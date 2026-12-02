@@ -24,4 +24,4 @@ keyAlias=upload
 keyPassword=...
 ```
 
-Without that file, `flutter build apk` signs the release build with the debug key and prints a warning. CI relies on this. A debug-signed build cannot be uploaded to Play.
+Without that file, `flutter build apk` signs the release build with the debug key and prints a warning. The warning also shows on `flutter run` debug builds, where it does not matter. CI relies on this. A debug-signed build cannot be uploaded to Play.

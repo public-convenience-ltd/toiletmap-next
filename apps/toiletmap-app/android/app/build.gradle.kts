@@ -68,9 +68,11 @@ android {
             if (keystorePropertiesFile.exists()) {
                 signingConfig = signingConfigs.getByName("release")
             } else {
+                // Gradle configures every build type on every build, so this
+                // also prints on debug runs. Word it so it reads right there.
                 logger.warn(
-                    "android/key.properties not found: signing the release build with the debug key. " +
-                        "This build cannot be uploaded to Play.",
+                    "android/key.properties not found: release builds will be signed with the debug key " +
+                        "and cannot be uploaded to Play. Debug builds are not affected.",
                 )
                 signingConfig = signingConfigs.getByName("debug")
             }
