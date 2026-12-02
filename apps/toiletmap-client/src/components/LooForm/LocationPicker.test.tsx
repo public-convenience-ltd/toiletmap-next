@@ -1276,7 +1276,7 @@ describe("LocationPicker: enter coordinates", () => {
     });
   });
 
-  it("shows an inline error for coordinates outside the UK, and Enter never submits the form", async () => {
+  it("shows an inline error for invalid coordinates, and Enter never submits the form", async () => {
     const user = userEvent.setup();
     const onSubmit = vi.fn((e: Event) => e.preventDefault());
     render(
@@ -1285,14 +1285,32 @@ describe("LocationPicker: enter coordinates", () => {
       </form>,
     );
     await user.click(screen.getByText("Enter coordinates"));
-    await user.type(field(), "48.85, 2.35{Enter}");
+    await user.type(field(), "51.5, 181{Enter}");
 
-    expect(screen.getByRole("alert")).toHaveTextContent(/aren't in the UK/);
+    expect(screen.getByRole("alert")).toHaveTextContent(/aren't valid/);
     expect(field()).toHaveAttribute("aria-invalid", "true");
     expect(onSubmit).not.toHaveBeenCalled();
 
     await user.type(field(), "x");
     expect(field()).not.toHaveAttribute("aria-invalid");
+  });
+
+  it("shows coordinates outside the UK on the map", async () => {
+    const user = userEvent.setup();
+    render(<LocationPicker mode="add" apiUrl="" location={null} onChange={vi.fn()} />);
+    await user.click(screen.getByText("Enter coordinates"));
+    await user.type(field(), "48.8566, 2.3522{Enter}");
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(theMap().setView).toHaveBeenLastCalledWith([48.8566, 2.3522], 18, { animate: false });
+  });
+
+  it("spots UK coordinates typed longitude first", async () => {
+    const user = userEvent.setup();
+    render(<LocationPicker mode="add" apiUrl="" location={null} onChange={vi.fn()} />);
+    await user.click(screen.getByText("Enter coordinates"));
+    await user.type(field(), "-0.1276, 51.5034{Enter}");
+    expect(screen.getByRole("alert")).toHaveTextContent(/wrong way round/);
+    expect(theMap().setView).toHaveBeenCalledTimes(1);
   });
 
   it("re-syncs the box when the location changes for another reason, but never over typing", async () => {
@@ -1450,12 +1468,37 @@ describe("LocationPicker: use my location", () => {
     expect(theMap().setView).toHaveBeenCalledTimes(1); // only the initial view
   });
 
-  it("won't pan outside the UK", async () => {
+  it("works outside the UK too: the map is worldwide", async () => {
     const user = userEvent.setup();
-    stubGeolocation((success) => success(position(48.85, 2.35)));
+    stubGeolocation((success) => success(position(-33.8688, 151.2093)));
+    const controller = makeController();
+    render(
+      <LocationPicker
+        mode="add"
+        apiUrl=""
+        location={null}
+        onChange={vi.fn()}
+        controllerRef={controller}
+      />,
+    );
+    await user.click(button("Use my location"));
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(theMap().setView).toHaveBeenLastCalledWith([-33.8688, 151.2093], 18, {
+      animate: false,
+    });
+    expect(await resolveWith(controller)).toEqual({
+      kind: "ok",
+      location: { lat: -33.8688, lng: 151.2093 },
+      source: "auto",
+    });
+  });
+
+  it("won't pan to 0, 0 (a broken fix)", async () => {
+    const user = userEvent.setup();
+    stubGeolocation((success) => success(position(0, 0)));
     render(<LocationPicker mode="add" apiUrl="" location={null} onChange={vi.fn()} />);
     await user.click(button("Use my location"));
-    expect(screen.getByRole("alert")).toHaveTextContent(/outside the UK/);
+    expect(screen.getByRole("alert")).toHaveTextContent(/couldn't get your location/);
     expect(theMap().setView).toHaveBeenCalledTimes(1);
   });
 

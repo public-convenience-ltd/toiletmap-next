@@ -16,7 +16,7 @@ import {
 } from "../LooMap/mapView";
 import PlaceSearchAttribution from "../PlaceSearchAttribution";
 import { distanceMeters, isValidLatLng, type LatLng } from "./geometry";
-import { formatCoordinates, isInUk, parseCoordinates } from "./LocationPicker/coordinates";
+import { formatCoordinates, isNullIsland, parseCoordinates } from "./LocationPicker/coordinates";
 import styles from "./LocationPicker/LocationPicker.module.css";
 import {
   describeMove,
@@ -1342,10 +1342,11 @@ export default function LocationPicker({
           const map = mapRef.current;
           if (!map) return;
           const { latitude, longitude, accuracy } = position.coords;
-          if (!isInUk(latitude, longitude)) {
+          // Anywhere in the world is fine; exactly 0,0 is a broken fix, not a position.
+          if (isNullIsland(latitude, longitude)) {
             setGeo({
               kind: "error",
-              message: "You seem to be outside the UK. Move the map to the toilet instead.",
+              message: "We couldn't get your location. Move the map to the toilet instead.",
             });
             return;
           }
