@@ -1,0 +1,87 @@
+.opening-hours-display {
+  font-size: var(--text-compact-body);
+  line-height: var(--leading-body);
+}
+
+.opening-hours-display p {
+  margin: 0;
+}
+
+.opening-hours-display__empty,
+.opening-hours-display__note {
+  font-size: var(--text-compact-small);
+  line-height: var(--leading-compact);
+  color: var(--color-text-muted);
+}
+
+.opening-hours-display__note {
+  margin-block-start: var(--space-2xs);
+}
+
+/* Today, first: on frost-ice, the system's "this one" surface. */
+.opening-hours-display__today {
+  margin-block-end: var(--space-2xs);
+  padding: var(--space-3xs) var(--space-2xs);
+  border-radius: var(--radius-sm);
+  background: var(--color-frost-ice);
+  font-weight: 700;
+}
+
+.opening-hours-display__today-label::after {
+  content: ":";
+}
+
+.opening-hours-display__groups {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.opening-hours-display__group {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  column-gap: var(--space-s);
+  padding: var(--space-3xs) var(--space-2xs);
+}
+
+/* Closed days: muted and italic, and they say "Closed". */
+.opening-hours-display [data-closed] {
+  color: var(--color-text-muted);
+  font-style: italic;
+}
+
+.opening-hours-display__days,
+.opening-hours-display__table th {
+  font-weight: 600;
+  text-align: start;
+}
+
+.opening-hours-display__toggle {
+  margin-block-start: var(--space-3xs);
+  margin-inline-start: calc(-1 * var(--space-3xs));
+}
+
+.opening-hours-display__table {
+  width: 100%;
+  margin-block-start: var(--space-3xs);
+  border-collapse: collapse;
+}
+
+/* A real table (rows stay table rows, so screen readers keep the row semantics). */
+.opening-hours-display__table th,
+.opening-hours-display__table td {
+  padding: var(--space-3xs) var(--space-2xs);
+  font-weight: inherit;
+  vertical-align: top;
+}
+
+.opening-hours-display__table td {
+  text-align: end;
+}
+
+.opening-hours-display__table tr[data-today] {
+  border-radius: var(--radius-sm);
+  background: var(--color-frost-ice);
+  font-weight: 700;
+}

@@ -183,3 +183,20 @@
   border-radius: var(--radius-md);
   background: var(--color-primary-navy);
 }
+
+/* The facility vocabulary table: scrolls inside itself on a phone, not the page. */
+.vocabulary {
+  display: block;
+  max-width: 100%;
+  overflow-x: auto;
+  border-collapse: collapse;
+  font-size: var(--text--1);
+}
+
+.vocabulary th,
+.vocabulary td {
+  padding: var(--space-3xs) var(--space-2xs);
+  border-bottom: 1px solid var(--color-light-grey);
+  text-align: start;
+  vertical-align: top;
+}

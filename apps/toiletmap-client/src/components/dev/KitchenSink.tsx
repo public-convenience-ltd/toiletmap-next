@@ -9,18 +9,25 @@ import {
   Center,
   ConfirmDialog,
   createDefaultOpeningTimes,
+  DisclosureButton,
   Drawer,
+  FACILITIES,
+  FACILITY_ORDER,
+  FeatureList,
   Icon,
   IconButton,
   type IconName,
   InputField,
+  KeyValueList,
   Logo,
   MapOverlay,
   Notice,
   type NoticeTone,
+  OpeningHoursDisplay,
   OpeningHoursInput,
   type OpeningTimes,
   RadioInput,
+  SectionHeading,
   Sheet,
   Stack,
   Switch,
@@ -115,6 +122,13 @@ const radio = (value: string, defaultChecked = false) => ({
   defaultChecked,
 });
 
+/** Weekdays 9–5, Saturday 10–4, closed Sunday: not one sentence, so the display groups it. */
+const SAMPLE_WEEK: OpeningTimes = [
+  ...Array.from({ length: 5 }, (): [string, string] => ["09:00", "17:00"]),
+  ["10:00", "16:00"],
+  [],
+];
+
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 function Section({
@@ -160,6 +174,7 @@ export default function KitchenSink({ logoSrc }: { logoSrc: string }) {
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [sheetState, setSheetState] = useState<BottomSheetState>("peek");
   const [sheetGone, setSheetGone] = useState(false);
+  const [moreShown, setMoreShown] = useState(false);
 
   const closeDialog = (result: string) => {
     setDialog(null);
@@ -186,6 +201,7 @@ export default function KitchenSink({ logoSrc }: { logoSrc: string }) {
                 ["confirm", "ConfirmDialog"],
                 ["buttons", "Buttons"],
                 ["chips", "Badge and Tag"],
+                ["panel-parts", "Panel parts"],
                 ["inputs", "Form inputs"],
                 ["hours", "Opening hours"],
                 ["sheets", "Sheets and drawers"],
@@ -322,6 +338,19 @@ export default function KitchenSink({ logoSrc }: { logoSrc: string }) {
                 <li>Opening hours</li>
               </ul>
             </Notice>
+          </Example>
+          <Example label="With a label (names the kind of message in words)">
+            <Stack space="2xs">
+              <Notice tone="info" size="compact" label="Pending review" announce="off">
+                You suggested a change to this toilet. It's awaiting review.
+              </Notice>
+              <Notice tone="warning" size="compact" label="Removed" announce="off">
+                This toilet has been removed from the map.
+              </Notice>
+              <Notice tone="success" icon="clock" announce="off" title="A context glyph">
+                <code>icon</code> swaps only the glyph: the disc keeps the tone.
+              </Notice>
+            </Stack>
           </Example>
           <Example label="Banner (deprecated: renders a Notice)">
             <Banner variant="success" title="Thanks — a moderator will review your suggestion">
@@ -518,6 +547,18 @@ export default function KitchenSink({ logoSrc }: { logoSrc: string }) {
               <Button htmlElement="button" type="button" variant="primary">
                 <Icon icon="plus" /> With an icon
               </Button>
+              <Button htmlElement="a" variant="tertiary" href="#buttons-title">
+                Tertiary (reads as a link)
+              </Button>
+              <Button htmlElement="button" type="button" variant="tertiary" disabled>
+                Tertiary, disabled
+              </Button>
+            </div>
+          </Example>
+          <Example label="IconButton: subtle (2.25rem circle, --tap-min hit area)">
+            <div class={styles.row}>
+              <IconButton icon="chevron-down" variant="subtle" size="small" aria-label="Collapse" />
+              <IconButton icon="xmark" variant="subtle" aria-label="Close" />
             </div>
           </Example>
           <Example label="IconButton: ghost and filled, every size">
@@ -554,6 +595,25 @@ export default function KitchenSink({ logoSrc }: { logoSrc: string }) {
               ))}
             </div>
           </Example>
+          <Example label="Badge: subtle, with an icon (facts in a row)">
+            <div class={styles.row}>
+              <Badge tone="success" variant="subtle" icon="clock">
+                Open · closes 6pm
+              </Badge>
+              <Badge variant="subtle" icon="clock">
+                Closed · opens 9am tomorrow
+              </Badge>
+              <Badge tone="success" variant="subtle" icon="sterling-sign">
+                Free
+              </Badge>
+              <Badge tone="warning" variant="subtle" icon="key">
+                Needs a RADAR key
+              </Badge>
+              <Badge tone="error" variant="subtle">
+                Error
+              </Badge>
+            </div>
+          </Example>
           <Example label="Tag: inactive, active (toggles)">
             <div class={styles.row}>
               <Tag>Inactive</Tag>
@@ -561,6 +621,108 @@ export default function KitchenSink({ logoSrc }: { logoSrc: string }) {
                 Toggle me
               </Tag>
             </div>
+          </Example>
+        </Section>
+
+        <Section id="panel-parts" title="Panel parts">
+          <Example label="SectionHeading (an h3 by default)">
+            <SectionHeading level={4}>Opening hours</SectionHeading>
+          </Example>
+          <Example label="DisclosureButton: tertiary and secondary">
+            <div class={styles.row}>
+              <DisclosureButton
+                expanded={moreShown}
+                controls={moreShown ? "ks-more" : undefined}
+                onToggle={setMoreShown}
+              >
+                {moreShown ? "Show less" : "Show more"}
+              </DisclosureButton>
+              <DisclosureButton expanded={false} variant="secondary">
+                Details
+              </DisclosureButton>
+            </div>
+            {moreShown && <p id="ks-more">The rest of the text.</p>}
+          </Example>
+          <Example label="FeatureList: yes, no (neutral) and not known">
+            <FeatureList
+              aria-label="Facilities"
+              items={(["women", "men", "babyChange", "children", "attended"] as const).map(
+                (key, i) => ({
+                  key,
+                  label: FACILITIES[key].label,
+                  icon: FACILITIES[key].icon,
+                  value: [true, false, true, null, undefined][i],
+                }),
+              )}
+            />
+          </Example>
+          <Example label="KeyValueList: stacked and inline">
+            <Stack space="s">
+              <KeyValueList
+                items={[
+                  { key: "why", label: "Why it was removed", value: "Permanently closed" },
+                  {
+                    key: "dup",
+                    label: "Duplicate of",
+                    value: <a href="#panel-parts-title">Market Square toilets</a>,
+                  },
+                ]}
+              />
+              <KeyValueList
+                layout="inline"
+                items={[{ key: "cost", label: "Cost", value: "Paid: 20p" }]}
+              />
+            </Stack>
+          </Example>
+          <Example label="OpeningHoursDisplay: a mixed week (today is Wednesday), every day the same, not known">
+            <Stack space="s">
+              <OpeningHoursDisplay
+                hours={SAMPLE_WEEK}
+                today={2}
+                note="Hours may vary on bank holidays."
+              />
+              <OpeningHoursDisplay
+                hours={Array.from({ length: 7 }, (): [string, string] => ["00:00", "00:00"])}
+                today={2}
+              />
+              <OpeningHoursDisplay
+                hours={null}
+                empty={
+                  <>
+                    Hours not known. <a href="#panel-parts-title">Add them</a>
+                  </>
+                }
+              />
+            </Stack>
+          </Example>
+          <Example label="Facility vocabulary (FACILITIES, in FACILITY_ORDER)">
+            <table class={styles.vocabulary}>
+              <thead>
+                <tr>
+                  <th scope="col">Label</th>
+                  <th scope="col">Short</th>
+                  <th scope="col">Yes / no / not known</th>
+                  <th scope="col">Kind</th>
+                </tr>
+              </thead>
+              <tbody>
+                {FACILITY_ORDER.map((key) => {
+                  const t = FACILITIES[key];
+                  return (
+                    <tr key={key}>
+                      <th scope="row">
+                        <Icon icon={t.icon} /> {t.label}
+                      </th>
+                      <td>{t.shortLabel}</td>
+                      <td>
+                        {t.yes} / {t.no} / {t.unknown}
+                      </td>
+                      <td>{t.polarity}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
           </Example>
         </Section>
 

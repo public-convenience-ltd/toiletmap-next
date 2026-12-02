@@ -8,7 +8,13 @@ export interface IconButtonProps
   icon: IconName;
   "aria-label": string;
   size?: "small" | "medium" | "large" | "x-large";
-  variant?: "ghost" | "filled";
+  /**
+   * - "ghost" (the default): no fill until hovered;
+   * - "filled": a turquoise square, for a map control;
+   * - "subtle": a light grey circle drawn at 2.25rem, for a panel's Close or collapse button;
+   *   its hit area is still at least --tap-min (44px on touch screens).
+   */
+  variant?: "ghost" | "filled" | "subtle";
 }
 
 /** The ref is the underlying `<button>`, so callers can move focus to it. */
