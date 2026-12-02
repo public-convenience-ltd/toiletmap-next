@@ -5,7 +5,7 @@ This project uses data from https://www.toiletmap.org.uk/ to allow users to find
 ## Using the project
 
 - Install Flutter 3.44.9 (stable). CI pins this version in `.github/workflows/ci.yml`; change both together.
-- Run `flutter pub get`. `pubspec.lock` is committed, so everyone gets the same package versions. Run `flutter pub upgrade` only on purpose and commit the new lock file.
+- Run `make setup-app` from the repo root (CI does the same). It runs `flutter pub get --enforce-lockfile`, which installs the versions in the committed `pubspec.lock` and fails instead of changing it. Run `flutter pub upgrade` only on purpose and commit the new lock file.
 - Run the app on an emulator or mobile device.
 
 ## Checks
