@@ -1,5 +1,5 @@
 import type { Context } from "hono";
-import { ADMIN_ROLE_ID } from "../../../middleware/require-admin-role";
+import { ADMIN_PERMISSION } from "../../../common/permissions";
 import type { AppVariables, Env, RequestUser } from "../../../types";
 import { Layout } from "../../components/Layout";
 
@@ -23,7 +23,7 @@ const AccessDeniedPage = ({ user }: AccessDeniedProps) => {
         <i class="fa-solid fa-user-shield" aria-hidden="true" />
         <h3>Admin access required</h3>
         <p>
-          Hi {displayName}, your account does not have the required <code>{ADMIN_ROLE_ID}</code>{" "}
+          Hi {displayName}, your account does not have the required <code>{ADMIN_PERMISSION}</code>{" "}
           permission. The dataset explorer and contributor tooling are reserved for Toilet Map
           administrators.
         </p>
