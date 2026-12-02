@@ -2,13 +2,18 @@ import { env } from "cloudflare:workers";
 import type { APIRoute } from "astro";
 import {
   CMS_OAUTH_BASE_PATH,
+  CMS_OAUTH_RATE_LIMITED_RESULT,
+  CMS_OAUTH_RETRY_AFTER,
   CMS_OAUTH_STATE_COOKIE,
+  type CmsAuthResult,
   cmsAuthResultPage,
   cmsNotConfiguredPage,
   cmsOAuthConfig,
+  cmsOAuthRateLimited,
   cmsOAuthRedirectUri,
   constantTimeEquals,
   exchangeGitHubCode,
+  logCmsOAuthFailure,
   randomToken,
 } from "../../../utils/cmsOAuth";
 
@@ -20,47 +25,66 @@ import {
  */
 export const prerender = false;
 
-export const GET: APIRoute = async ({ url, cookies }) => {
+export const GET: APIRoute = async ({ url, cookies, request }) => {
   const origin = url.origin;
   const nonce = randomToken(16);
+  const fail = (
+    status: number,
+    result: Extract<CmsAuthResult, { error: string }>,
+    detail?: string,
+  ) => {
+    logCmsOAuthFailure("callback", result.errorCode, detail);
+    return cmsAuthResultPage({ origin, nonce, status, result });
+  };
+
+  if (await cmsOAuthRateLimited(env, request, "callback")) {
+    return cmsAuthResultPage({
+      origin,
+      nonce,
+      status: 429,
+      retryAfter: CMS_OAUTH_RETRY_AFTER,
+      result: CMS_OAUTH_RATE_LIMITED_RESULT,
+    });
+  }
+
   const storedState = cookies.get(CMS_OAUTH_STATE_COOKIE)?.value;
   cookies.delete(CMS_OAUTH_STATE_COOKIE, { path: CMS_OAUTH_BASE_PATH });
 
   const config = cmsOAuthConfig(env);
-  if (!config) return cmsNotConfiguredPage({ origin, nonce });
+  if (!config) {
+    logCmsOAuthFailure("callback", "NOT_CONFIGURED");
+    return cmsNotConfiguredPage({ origin, nonce });
+  }
 
   const returnedState = url.searchParams.get("state");
   if (!returnedState || !storedState || !constantTimeEquals(returnedState, storedState)) {
-    return cmsAuthResultPage({
-      origin,
-      nonce,
-      status: 400,
-      result: {
+    return fail(
+      400,
+      {
         error: "This sign-in link has expired or didn't start on this site. Please try again.",
         errorCode: "CSRF_DETECTED",
       },
-    });
+      // Which half was missing helps tell an expired cookie from a forged link.
+      !storedState ? "no state cookie" : !returnedState ? "no state" : "state mismatch",
+    );
   }
 
-  if (url.searchParams.get("error")) {
-    return cmsAuthResultPage({
-      origin,
-      nonce,
-      status: 400,
-      result: { error: "GitHub sign-in was cancelled or refused.", errorCode: "AUTH_DENIED" },
-    });
+  const githubError = url.searchParams.get("error");
+  if (githubError) {
+    return fail(
+      400,
+      { error: "GitHub sign-in was cancelled or refused.", errorCode: "AUTH_DENIED" },
+      // GitHub's codes are fixed words (access_denied, redirect_uri_mismatch, ...); this
+      // one comes from the URL, so only a short lower-case word is logged.
+      /^[a-z_]{1,64}$/.test(githubError) ? githubError : undefined,
+    );
   }
 
   const code = url.searchParams.get("code");
   if (!code) {
-    return cmsAuthResultPage({
-      origin,
-      nonce,
-      status: 400,
-      result: {
-        error: "GitHub didn't send a sign-in code. Please try again.",
-        errorCode: "MISSING_CODE",
-      },
+    return fail(400, {
+      error: "GitHub didn't send a sign-in code. Please try again.",
+      errorCode: "MISSING_CODE",
     });
   }
 
@@ -70,12 +94,7 @@ export const GET: APIRoute = async ({ url, cookies }) => {
     redirectUri: cmsOAuthRedirectUri(origin),
   });
   if (!exchange.ok) {
-    return cmsAuthResultPage({
-      origin,
-      nonce,
-      status: 502,
-      result: { error: exchange.error, errorCode: exchange.errorCode },
-    });
+    return fail(502, { error: exchange.error, errorCode: exchange.errorCode }, exchange.detail);
   }
   return cmsAuthResultPage({ origin, nonce, result: { token: exchange.token } });
 };

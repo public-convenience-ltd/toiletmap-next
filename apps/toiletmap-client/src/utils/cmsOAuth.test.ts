@@ -11,7 +11,9 @@ import {
   exchangeGitHubCode,
   GITHUB_TOKEN_URL,
   githubAuthorizeUrl,
+  logCmsOAuthFailure,
   randomToken,
+  resetCmsOAuthLogRepeats,
 } from "./cmsOAuth";
 
 const ORIGIN = "https://www.toiletmap.org.uk";
@@ -140,6 +142,48 @@ describe("exchangeGitHubCode", () => {
       expect(result.errorCode).toMatch(/^(TOKEN_REQUEST_FAILED|MALFORMED_RESPONSE)$/);
       expect(result.error).not.toContain("bad_verification_code");
     }
+  });
+});
+
+describe("exchangeGitHubCode: details for the logs", () => {
+  const config = { clientId: "client", clientSecret: "secret" };
+  const exchange = (impl: () => Promise<Response>) =>
+    exchangeGitHubCode({
+      config,
+      code: "c1",
+      redirectUri: `${ORIGIN}/api/cms-oauth/callback`,
+      fetchImpl: vi.fn(impl) as unknown as typeof fetch,
+    });
+
+  it.each([
+    [async () => Response.json({ error: "redirect_uri_mismatch" }), "redirect_uri_mismatch"],
+    [async () => Response.json({ error: "<b>not a code</b>" }), undefined],
+    [async () => Response.json({}), undefined],
+    [async () => new Response("nope", { status: 401 }), "HTTP 401"],
+    [() => Promise.reject(new TypeError("fetch failed")), "network error"],
+  ])("%#: keeps only a GitHub error code or HTTP status", async (impl, detail) => {
+    const result = await exchange(impl);
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.detail).toBe(detail);
+  });
+});
+
+describe("logCmsOAuthFailure", () => {
+  it("logs one line, and a repeat at most once a minute with a count", () => {
+    resetCmsOAuthLogRepeats();
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const t0 = 1_000_000;
+    logCmsOAuthFailure("callback", "CSRF_DETECTED", "no state cookie", t0);
+    logCmsOAuthFailure("callback", "CSRF_DETECTED", "no state cookie", t0 + 1_000);
+    logCmsOAuthFailure("callback", "CSRF_DETECTED", "no state cookie", t0 + 2_000);
+    logCmsOAuthFailure("auth", "NOT_CONFIGURED", undefined, t0 + 2_000);
+    logCmsOAuthFailure("callback", "CSRF_DETECTED", "no state cookie", t0 + 61_000);
+    expect(warn.mock.calls.map(([line]) => line)).toEqual([
+      "[cms-oauth] callback failed: CSRF_DETECTED (no state cookie)",
+      "[cms-oauth] auth failed: NOT_CONFIGURED",
+      "[cms-oauth] callback failed: CSRF_DETECTED (no state cookie) [2 more in the minute before]",
+    ]);
+    warn.mockRestore();
   });
 });
 

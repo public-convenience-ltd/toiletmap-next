@@ -16,6 +16,10 @@
  *
  * Until GITHUB_OAUTH_CLIENT_ID and GITHUB_OAUTH_CLIENT_SECRET are set, both endpoints answer
  * 503 "CMS sign-in isn't configured yet".
+ *
+ * Every /api/cms-oauth/* request counts against a per-IP limit (CMS_OAUTH_RATE_LIMIT), and
+ * every failed sign-in logs one "[cms-oauth] …" line with its error code. Logs never hold a
+ * token, a code, a state or an IP.
  */
 import { serializeJsonLd } from "./seo";
 
@@ -41,9 +45,16 @@ export const CMS_OAUTH_SCOPE = "public_repo";
 
 export const CMS_NOT_CONFIGURED_TITLE = "CMS sign-in isn't configured yet";
 
+/** The shape of a Cloudflare rate-limit binding (wrangler.jsonc `ratelimits`). */
+export interface CmsOAuthRateLimiter {
+  limit(options: { key: string }): Promise<{ success: boolean }>;
+}
+
 export interface CmsOAuthEnv {
   GITHUB_OAUTH_CLIENT_ID?: string;
   GITHUB_OAUTH_CLIENT_SECRET?: string;
+  /** Per-IP limit for /api/cms-oauth/* (production and preview only: absent in dev). */
+  CMS_OAUTH_RATE_LIMIT?: CmsOAuthRateLimiter;
 }
 
 export interface CmsOAuthConfig {
@@ -61,6 +72,82 @@ export function cmsOAuthConfig(env: CmsOAuthEnv | null | undefined): CmsOAuthCon
       : "";
   return clientId && clientSecret ? { clientId, clientSecret } : null;
 }
+
+/** Which endpoint a log line or limit is about. */
+export type CmsOAuthStep = "auth" | "callback" | "status";
+
+const LOG_REPEAT_MS = 60_000;
+const lastLogged = new Map<string, { at: number; repeats: number }>();
+
+/**
+ * One line in the worker's logs for a failed or refused sign-in step. Only fixed words go
+ * in: the step, our error code and an optional short detail (a GitHub error code or HTTP
+ * status), never a token, code, state, cookie or IP. So the lines come from a short, fixed
+ * list, and each is logged at most once a minute per isolate; the next one says how many
+ * repeats were left out.
+ */
+export function logCmsOAuthFailure(
+  step: CmsOAuthStep,
+  errorCode: string,
+  detail?: string,
+  now: number = Date.now(),
+): void {
+  const line = `[cms-oauth] ${step} failed: ${errorCode}${detail ? ` (${detail})` : ""}`;
+  const last = lastLogged.get(line);
+  if (last && now - last.at < LOG_REPEAT_MS) {
+    last.repeats += 1;
+    return;
+  }
+  lastLogged.set(line, { at: now, repeats: 0 });
+  console.warn(last?.repeats ? `${line} [${last.repeats} more in the minute before]` : line);
+}
+
+/** Forgets which lines were logged (tests only). */
+export function resetCmsOAuthLogRepeats(): void {
+  lastLogged.clear();
+}
+
+let missingLimiterLogged = false;
+
+/**
+ * Whether this request is over the per-IP limit (CMS_OAUTH_RATE_LIMIT: 20 requests a minute
+ * across /api/cms-oauth/*, keyed by cf-connecting-ip, which Cloudflare sets and the browser
+ * can't). Fails open, like toiletmap-server's limiters: without the binding (local dev,
+ * tests) or if it errors, the request goes through, and that is logged (once per isolate
+ * for a missing binding).
+ */
+export async function cmsOAuthRateLimited(
+  env: CmsOAuthEnv | null | undefined,
+  request: Request,
+  step: CmsOAuthStep,
+): Promise<boolean> {
+  const limiter = env?.CMS_OAUTH_RATE_LIMIT;
+  if (!limiter) {
+    if (!missingLimiterLogged) {
+      missingLimiterLogged = true;
+      console.warn("[cms-oauth] no CMS_OAUTH_RATE_LIMIT binding: sign-in is not rate limited");
+    }
+    return false;
+  }
+  const ip = request.headers.get("cf-connecting-ip") || "unknown";
+  try {
+    const { success } = await limiter.limit({ key: `cms-oauth:${ip}` });
+    if (success) return false;
+  } catch {
+    console.warn(`[cms-oauth] ${step}: the rate limiter failed, so the request went through`);
+    return false;
+  }
+  logCmsOAuthFailure(step, "RATE_LIMITED");
+  return true;
+}
+
+/** Seconds to wait after a 429: the limit's period. */
+export const CMS_OAUTH_RETRY_AFTER = 60;
+
+export const CMS_OAUTH_RATE_LIMITED_RESULT = {
+  error: "Too many sign-in attempts. Please wait a minute and try again.",
+  errorCode: "RATE_LIMITED",
+} as const;
 
 /** 32 random bytes as hex: the OAuth `state`, also used for script nonces. */
 export function randomToken(bytes = 32): string {
@@ -102,7 +189,17 @@ export function githubAuthorizeUrl({
 
 export type TokenExchangeResult =
   | { ok: true; token: string }
-  | { ok: false; error: string; errorCode: string };
+  | {
+      ok: false;
+      error: string;
+      errorCode: string;
+      /** For the logs only: GitHub's HTTP status or its error code (never shown to the editor). */
+      detail?: string;
+    };
+
+/** GitHub's `error` field is a fixed code such as `bad_verification_code`; anything else is dropped. */
+const githubErrorCode = (value: unknown): string | undefined =>
+  typeof value === "string" && /^[a-z_]{1,64}$/.test(value) ? value : undefined;
 
 /**
  * Swaps the code for an access token. GitHub answers 200 even for a bad code, with an
@@ -140,6 +237,7 @@ export async function exchangeGitHubCode({
       ok: false,
       error: "Couldn't reach GitHub. Please try again.",
       errorCode: "TOKEN_REQUEST_FAILED",
+      detail: "network error",
     };
   }
   if (!response.ok) {
@@ -147,6 +245,7 @@ export async function exchangeGitHubCode({
       ok: false,
       error: "GitHub didn't accept the sign-in. Please try again.",
       errorCode: "TOKEN_REQUEST_FAILED",
+      detail: `HTTP ${response.status}`,
     };
   }
   let data: { access_token?: unknown; error?: unknown };
@@ -166,6 +265,7 @@ export async function exchangeGitHubCode({
     ok: false,
     error: "GitHub didn't accept the sign-in. Please try again.",
     errorCode: "TOKEN_REQUEST_FAILED",
+    detail: githubErrorCode(data.error),
   };
 }
 
@@ -275,16 +375,21 @@ export function cmsAuthResultPage({
   result,
   nonce,
   status = 200,
+  retryAfter,
 }: {
   origin: string;
   result: CmsAuthResult;
   nonce: string;
   status?: number;
+  /** Seconds, for a 429. */
+  retryAfter?: number;
 }): Response {
   const success = "token" in result;
   const body = success
     ? "<p>Signing you in to the CMS… This window will close by itself.</p>"
     : `<p>${escapeHtml(result.error)}</p><p>You can close this window and try again from <a href="/cms/">the CMS</a>.</p>`;
+  const headers = cmsOAuthHeaders(nonce);
+  if (retryAfter) headers.set("Retry-After", String(retryAfter));
   return new Response(
     pageShell({
       title: success ? "Signing in" : "Sign-in failed",
@@ -292,7 +397,7 @@ export function cmsAuthResultPage({
       nonce,
       script: cmsAuthHandoffScript({ origin, result }),
     }),
-    { status, headers: cmsOAuthHeaders(nonce) },
+    { status, headers },
   );
 }
 

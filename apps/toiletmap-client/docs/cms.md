@@ -86,6 +86,21 @@ authenticator is involved:
 
 These routes are static Astro routes, so they take priority over the generic `/api/*` proxy.
 
+#### Rate limit and logs
+
+- **Rate limit:** each IP gets 20 requests a minute across `/api/cms-oauth/*` (the
+  `CMS_OAUTH_RATE_LIMIT` binding in `wrangler.jsonc`; namespace 3000 in production, 3001 in
+  previews). One sign-in takes about three requests. Over the limit, the popup shows "Too
+  many sign-in attempts" (429) and the status check answers 429, after which `/cms/` loads
+  the editor anyway. Without the binding (local dev) nothing is limited. If the limiter
+  fails, the request goes through and a line is logged.
+- **Logs:** every failed step logs one line, such as
+  `[cms-oauth] callback failed: TOKEN_REQUEST_FAILED (incorrect_client_credentials)` or
+  `[cms-oauth] callback failed: CSRF_DETECTED (no state cookie)`. The detail is GitHub's
+  error code or HTTP status. Lines never hold a token, a code, a state or an IP, and the same
+  line is logged at most once a minute (the next one counts the repeats). Search the
+  `toiletmap-client` worker's logs for `[cms-oauth]`.
+
 Until the GitHub OAuth app is set up:
 
 - `/api/cms-oauth/auth` and `/api/cms-oauth/callback` return **503 "CMS sign-in isn't
