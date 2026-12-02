@@ -63,8 +63,8 @@ src/
 │   ├── auth-context.ts        # Request auth resolver + enrichment
 │   ├── middleware.ts          # Shared Hono middleware (API + admin)
 │   ├── session.ts             # Cookie session management
-│   ├── userinfo.ts            # Auth0 /userinfo fetch helper
-│   └── verify.ts              # JWT verification + JWKS cache
+│   └── userinfo.ts            # Auth0 /userinfo fetch helper
+│                              # (JWT verification + JWKS cache: @toiletmap/auth in packages/auth)
 ├── docs/                      # OpenAPI documentation
 │   ├── openapi.ts             # OpenAPI spec generation
 │   └── generate.ts            # Doc generation script

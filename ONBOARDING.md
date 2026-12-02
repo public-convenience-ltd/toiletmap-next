@@ -483,7 +483,7 @@ Server-side rendered admin interface using Hono JSX:
 
 #### `src/auth/`
 
-**`verify.ts`**: JWT verification logic
+**`@toiletmap/auth`** (`packages/auth/src/verify.ts`, shared with the client): JWT verification logic
 
 - Downloads JWKS from Auth0
 - Verifies RS256 signatures
@@ -637,7 +637,7 @@ The audit trail is used for:
 4. **JWT verification process:**
 
    ```typescript
-   // src/auth/verify.ts
+   // packages/auth/src/verify.ts (@toiletmap/auth)
 
    // 1. Download JWKS from Auth0
    const jwks = await fetchJwks(issuerUrl);
