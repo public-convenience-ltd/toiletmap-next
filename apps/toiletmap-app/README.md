@@ -12,3 +12,16 @@ This project uses data from https://www.toiletmap.org.uk/ to allow users to find
 
 - `flutter analyze` must report no issues. It fails on infos too.
 - `flutter test` must not touch the network. Wrap calls in `http.runWithClient` with a `MockClient` (see `test/fetch_toilets_test.dart`).
+
+## Release signing (Android)
+
+Release builds read the upload keystore from `android/key.properties`, which is never committed:
+
+```properties
+storeFile=/path/to/upload-keystore.jks
+storePassword=...
+keyAlias=upload
+keyPassword=...
+```
+
+Without that file, `flutter build apk` signs the release build with the debug key and prints a warning. CI relies on this. A debug-signed build cannot be uploaded to Play.
