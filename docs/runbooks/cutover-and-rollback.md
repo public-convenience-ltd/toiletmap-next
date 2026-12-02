@@ -57,8 +57,10 @@ nothing for visitors if every record is copied first.
 
 In the Cloudflare zone, before any record is proxied:
 
-- **Bot Fight Mode off**, or `/api` exempt. Its challenge would break the Flutter app and the
-  site's own API calls.
+- **Bot Fight Mode off.** Its challenge would break the Flutter app and the site's own API
+  calls. The free Bot Fight Mode cannot be skipped for a path: WAF custom rules and Page
+  Rules do not apply to it. (On a Pro or higher plan, Super Bot Fight Mode with a WAF skip
+  rule for `/api` is the alternative.)
 - **Rocket Loader, Email Address Obfuscation and other script injection off.** They add inline
   scripts that the hash-based CSP would report (and later block).
 - **SSL/TLS mode: Full (strict).**
