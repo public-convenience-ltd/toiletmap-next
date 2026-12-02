@@ -1654,7 +1654,8 @@ export default function LocationPicker({
               id={ids.search}
               type="search"
               class={styles.input}
-              placeholder="Street, postcode or place"
+              // Place search (/api/geocode) only covers Great Britain; the map is worldwide.
+              placeholder="Place or postcode in Great Britain"
               value={search.query}
               autoComplete="off"
               aria-describedby={ids.searchStatus}
@@ -1677,7 +1678,7 @@ export default function LocationPicker({
               {search.isSearching
                 ? "Searching…"
                 : search.noResults
-                  ? "No places found. Try a postcode or street name."
+                  ? "No places found. Search only covers Great Britain. Elsewhere, move the map or enter coordinates."
                   : search.failed
                     ? "Place search isn't working right now. Try again in a moment."
                     : search.awaitingSubmit

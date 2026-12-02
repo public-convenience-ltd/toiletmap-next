@@ -1751,7 +1751,9 @@ describe("LocationPicker: search keyboard and feedback", () => {
     expect(status).toHaveAttribute("role", "status");
     answer(json({ results: [], attribution: null }));
     expect(
-      await screen.findByText("No places found. Try a postcode or street name."),
+      await screen.findByText(
+        "No places found. Search only covers Great Britain. Elsewhere, move the map or enter coordinates.",
+      ),
     ).toBeInTheDocument();
   });
 
