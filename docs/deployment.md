@@ -197,7 +197,7 @@ is a required check: a red result means "look at this", not "you cannot merge".
   request, on pushes to `main` and every Monday. Fix an advisory by updating the package
   (a fixed version must be 14 days old, see `minimumReleaseAge`). If it cannot reach
   production or has no usable fix yet, add it to `osv-scanner.toml` with a reason and an
-  `ignoreUntil` date. The Flutter app's `pubspec.lock` is not committed, so the app is not
+  `effectiveUntil` date. The Flutter app's `pubspec.lock` is not committed, so the app is not
   scanned.
 
 Both images are pinned by digest in `run:` lines, so bump them by hand like the linters.

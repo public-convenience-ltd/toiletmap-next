@@ -2,12 +2,12 @@
 # .github/workflows/security-scans.yml).
 #
 # Add an entry only when the advisory cannot reach production or cannot be fixed yet.
-# Every entry needs a reason and an ignoreUntil date, so it comes back for review.
+# Every entry needs a reason and an effectiveUntil date, so it comes back for review.
 # Prefer fixing: Renovate opens update PRs once a fix is 14 days old (renovate.json).
 
 [[IgnoredVulns]]
 id = "GHSA-ghv9-86vm-4v8m"
-ignoreUntil = 2026-12-19
+effectiveUntil = 2026-12-19
 reason = """\
 cross-spawn command injection, Windows only (batch files run through cmd.exe). \
 It is build tooling (eslint, prisma dev), never in a worker bundle, and CI runs on Linux. \
