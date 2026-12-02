@@ -358,8 +358,11 @@ describe("ToiletDetailsPanel", () => {
         />,
       );
       const badge = screen.getByTestId("open-now");
-      expect(badge).toHaveTextContent(/^Local hours: Mon–Fri 9am–5pm/);
+      expect(badge).toHaveTextContent(/^Hours in local time$/);
       expect(badge).toHaveAttribute("data-tone", "unknown");
+      // The week is said once, under Opening hours, not in the badge as well.
+      expect(screen.getAllByText(/Mon–Fri/)).toHaveLength(1);
+      expect(badge).not.toHaveTextContent(/Mon/);
       expect(screen.queryByText(/^Today/)).toBeNull();
     });
 

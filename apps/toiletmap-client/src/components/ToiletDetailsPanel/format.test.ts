@@ -223,13 +223,23 @@ describe("usesLondonClock", () => {
 });
 
 describe("hoursOnlyStatus", () => {
-  it("gives the hours with no verdict", () => {
-    const week = Array.from({ length: 7 }, (): [string, string] => ["09:00", "17:00"]);
-    expect(hoursOnlyStatus(week)).toEqual({
-      tone: "unknown",
-      text: "Local hours: Every day 9am–5pm",
+  type Day = [string, string] | [];
+  const week = (day: Day): Day[] => Array.from({ length: 7 }, () => day);
+
+  it("gives no verdict, and leaves the week to the Opening hours section", () => {
+    const weekdays: Day[] = [...week(["09:00", "17:00"]).slice(0, 5), [], []];
+    for (const hours of [week(["09:00", "17:00"]), weekdays]) {
+      expect(hoursOnlyStatus(hours)).toEqual({ tone: "unknown", text: "Hours in local time" });
+    }
+    expect(hoursOnlyStatus(null)).toEqual({ tone: "unknown", text: "Hours not known" });
+  });
+
+  it("still says open 24 hours or closed, which hold in any time zone", () => {
+    expect(hoursOnlyStatus(week(["00:00", "00:00"]))).toEqual({
+      tone: "open",
+      text: "Open 24 hours",
     });
-    expect(hoursOnlyStatus(null).text).toBe("Hours not known");
+    expect(hoursOnlyStatus(week([]))).toEqual({ tone: "closed", text: "Closed" });
   });
 });
 

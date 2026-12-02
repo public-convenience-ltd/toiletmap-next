@@ -1,4 +1,4 @@
-import { DAYS, isOpen24Every, isOpenNow, summariseOpeningTimes } from "@toiletmap/opening-hours";
+import { DAYS, isOpen24Every, isOpenNow, normaliseOpeningTimes } from "@toiletmap/opening-hours";
 import {
   FACILITIES,
   FACILITY_ORDER,
@@ -113,8 +113,10 @@ export function openStatus(
 }
 
 /**
- * The status for a toilet outside UK time: its hours, with no verdict ("Hours: Mon–Fri
- * 9am–5pm"), as we can't tell its local time.
+ * The status for a toilet outside UK time, as we can't tell its local time. Open 24 hours
+ * and closed every day hold in any time zone; otherwise it says only that the hours are local
+ * ones, with no verdict. The week itself is under Opening hours, so it isn't repeated here,
+ * and the badge stays short enough for the sheet's one-line header.
  */
 export function hoursOnlyStatus(openingTimes: LooDetail["openingTimes"] | undefined): {
   tone: StatusTone;
@@ -123,8 +125,15 @@ export function hoursOnlyStatus(openingTimes: LooDetail["openingTimes"] | undefi
   if (!Array.isArray(openingTimes) || openingTimes.length !== DAYS.length) {
     return { tone: "unknown", text: "Hours not known" };
   }
-  return { tone: "unknown", text: `Local hours: ${summariseOpeningTimes(openingTimes)}` };
+  if (isOpen24Every(openingTimes)) return { tone: "open", text: "Open 24 hours" };
+  if (normaliseOpeningTimes(openingTimes).every((day) => day.length !== 2)) {
+    return { tone: "closed", text: "Closed" };
+  }
+  return { tone: "unknown", text: LOCAL_HOURS_STATUS };
 }
+
+/** The status outside UK time when the toilet keeps hours: no open / closed verdict. */
+export const LOCAL_HOURS_STATUS = "Hours in local time";
 
 /** The first area's name ("Hackney"), or null. */
 export function areaName(toilet: Pick<LooDetail, "area">): string | null {

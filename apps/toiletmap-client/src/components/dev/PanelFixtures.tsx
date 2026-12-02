@@ -98,6 +98,14 @@ const DUPLICATE = loo(31, {
 
 const PENDING = loo(40, { name: "Broadway Market toilets" });
 
+const ABROAD = loo(90, {
+  name: "Sanisette, Place de la République",
+  location: { lat: 48.8676, lng: 2.3631 },
+  area: [],
+  radar: false,
+  noPayment: true,
+});
+
 interface Fixture {
   id: string;
   title: string;
@@ -200,15 +208,15 @@ export const FIXTURES: Fixture[] = [
   {
     id: "abroad",
     title: "Outside UK time (Paris): hours, no open / closed verdict",
-    toilet: loo(90, {
-      name: "Sanisette, Place de la République",
-      location: { lat: 48.8676, lng: 2.3631 },
-      area: [],
-      radar: false,
-      noPayment: true,
-    }),
+    toilet: ABROAD,
     mode: "card",
     expanded: false,
+  },
+  {
+    id: "abroad-sheet",
+    title: "Outside UK time, mobile sheet, expanded",
+    toilet: ABROAD,
+    mode: "sheet",
   },
 ];
 
