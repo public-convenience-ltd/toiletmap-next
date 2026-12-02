@@ -8,6 +8,7 @@ import {
   type CmsAuthResult,
   cmsAuthResultPage,
   cmsNotConfiguredPage,
+  cmsOAuthCallbackErrorDetail,
   cmsOAuthConfig,
   cmsOAuthRateLimited,
   cmsOAuthRedirectUri,
@@ -74,9 +75,9 @@ export const GET: APIRoute = async ({ url, cookies, request }) => {
     return fail(
       400,
       { error: "GitHub sign-in was cancelled or refused.", errorCode: "AUTH_DENIED" },
-      // GitHub's codes are fixed words (access_denied, redirect_uri_mismatch, ...); this
-      // one comes from the URL, so only a short lower-case word is logged.
-      /^[a-z_]{1,64}$/.test(githubError) ? githubError : undefined,
+      // This comes from the URL, so anyone can put any word in it: only GitHub's documented
+      // callback error codes are logged as they are, and anything else as "other".
+      cmsOAuthCallbackErrorDetail(githubError),
     );
   }
 

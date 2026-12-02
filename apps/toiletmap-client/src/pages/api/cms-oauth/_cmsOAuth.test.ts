@@ -414,7 +414,13 @@ describe("failure logs", () => {
       "an odd error parameter (not logged as such)",
       `?error=%3Cscript%3E&state=${SECRET_STATE}`,
       { [CMS_OAUTH_STATE_COOKIE]: SECRET_STATE },
-      "[cms-oauth] callback failed: AUTH_DENIED",
+      "[cms-oauth] callback failed: AUTH_DENIED (other)",
+    ],
+    [
+      "a made-up lower-case error code (not logged as such)",
+      `?error=made_up_word&state=${SECRET_STATE}`,
+      { [CMS_OAUTH_STATE_COOKIE]: SECRET_STATE },
+      "[cms-oauth] callback failed: AUTH_DENIED (other)",
     ],
     [
       "no code",

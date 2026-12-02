@@ -6,6 +6,7 @@ import {
   cmsAuthMessage,
   cmsAuthResultPage,
   cmsNotConfiguredPage,
+  cmsOAuthCallbackErrorDetail,
   cmsOAuthConfig,
   constantTimeEquals,
   exchangeGitHubCode,
@@ -184,6 +185,33 @@ describe("logCmsOAuthFailure", () => {
       "[cms-oauth] callback failed: CSRF_DETECTED (no state cookie) [2 more in the minute before]",
     ]);
     warn.mockRestore();
+  });
+
+  it("forgets old lines rather than keeping every distinct line it has seen", () => {
+    resetCmsOAuthLogRepeats();
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const t0 = 2_000_000;
+    logCmsOAuthFailure("callback", "CSRF_DETECTED", "first", t0);
+    for (let i = 0; i < 100; i++) logCmsOAuthFailure("callback", "X", `d${i}`, t0);
+    // The map passed its cap and was cleared, so "first" is logged again inside the minute.
+    logCmsOAuthFailure("callback", "CSRF_DETECTED", "first", t0 + 1_000);
+    const lines = warn.mock.calls.map(([line]) => line);
+    expect(lines.filter((line) => line.includes("(first)"))).toHaveLength(2);
+    warn.mockRestore();
+    resetCmsOAuthLogRepeats();
+  });
+});
+
+describe("cmsOAuthCallbackErrorDetail", () => {
+  it.each([
+    ["access_denied", "access_denied"],
+    ["redirect_uri_mismatch", "redirect_uri_mismatch"],
+    ["application_suspended", "application_suspended"],
+    ["made_up_word", "other"],
+    ["<script>", "other"],
+    ["", "other"],
+  ])("%s -> %s", (value, detail) => {
+    expect(cmsOAuthCallbackErrorDetail(value)).toBe(detail);
   });
 });
 

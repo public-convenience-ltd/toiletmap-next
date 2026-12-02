@@ -100,7 +100,9 @@ These routes are static Astro routes, so they take priority over the generic `/a
 - **Logs:** every failed step logs one line, such as
   `[cms-oauth] callback failed: TOKEN_REQUEST_FAILED (incorrect_client_credentials)` or
   `[cms-oauth] callback failed: CSRF_DETECTED (no state cookie)`. The detail is GitHub's
-  error code or HTTP status. Lines never hold a token, a code, a state or an IP, and the same
+  error code or HTTP status. When the editor cancels on GitHub, the callback's `error` is
+  logged only if it is one GitHub documents (`access_denied`, `redirect_uri_mismatch`,
+  `application_suspended`); anything else is logged as `other`. Lines never hold a token, a code, a state or an IP, and the same
   line is logged at most once a minute (the next one counts the repeats). Search the
   `toiletmap-client` worker's logs for `[cms-oauth]`.
 

@@ -76,15 +76,37 @@ export function cmsOAuthConfig(env: CmsOAuthEnv | null | undefined): CmsOAuthCon
 /** Which endpoint a log line or limit is about. */
 export type CmsOAuthStep = "auth" | "callback" | "status";
 
+/**
+ * The `error` values GitHub documents for its OAuth callback
+ * (docs.github.com, "Troubleshooting authorization request errors").
+ */
+const GITHUB_CALLBACK_ERRORS = new Set([
+  "access_denied",
+  "application_suspended",
+  "redirect_uri_mismatch",
+]);
+
+/**
+ * What to log for the callback's `error` query parameter. Anyone can call the callback with
+ * any `error`, so only GitHub's documented codes are logged as they are; anything else is
+ * "other". That keeps the log lines (and the repeat counter below) to a fixed list.
+ */
+export function cmsOAuthCallbackErrorDetail(value: string): string {
+  return GITHUB_CALLBACK_ERRORS.has(value) ? value : "other";
+}
+
 const LOG_REPEAT_MS = 60_000;
+/** A backstop: the map is cleared if it ever holds more lines than this. */
+const LOG_REPEAT_MAX_LINES = 100;
 const lastLogged = new Map<string, { at: number; repeats: number }>();
 
 /**
  * One line in the worker's logs for a failed or refused sign-in step. Only fixed words go
  * in: the step, our error code and an optional short detail (a GitHub error code or HTTP
- * status), never a token, code, state, cookie or IP. So the lines come from a short, fixed
- * list, and each is logged at most once a minute per isolate; the next one says how many
- * repeats were left out.
+ * status), never a token, code, state, cookie or IP. Each line is logged at most once a
+ * minute per isolate; the next one says how many repeats were left out. The details come
+ * from short lists, so there are few distinct lines, and the map that counts repeats is
+ * cleared if it ever passes LOG_REPEAT_MAX_LINES, so it can't grow without bound.
  */
 export function logCmsOAuthFailure(
   step: CmsOAuthStep,
@@ -98,6 +120,7 @@ export function logCmsOAuthFailure(
     last.repeats += 1;
     return;
   }
+  if (!last && lastLogged.size >= LOG_REPEAT_MAX_LINES) lastLogged.clear();
   lastLogged.set(line, { at: now, repeats: 0 });
   console.warn(last?.repeats ? `${line} [${last.repeats} more in the minute before]` : line);
 }
