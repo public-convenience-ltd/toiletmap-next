@@ -4,6 +4,6 @@ This project uses data from https://www.toiletmap.org.uk/ to allow users to find
 
 ## Using the project
 
-- Clone the project
-- Run `flutter pub get`
-- Run the app on an emulator or mobile device
+- Install Flutter 3.44.9 (stable). CI pins this version in `.github/workflows/ci.yml`; change both together.
+- Run `flutter pub get`. `pubspec.lock` is committed, so everyone gets the same package versions. Run `flutter pub upgrade` only on purpose and commit the new lock file.
+- Run the app on an emulator or mobile device.

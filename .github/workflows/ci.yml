@@ -308,11 +308,19 @@ jobs:
       - name: Setup Flutter
         uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
         with:
+          # Pinned so a new Flutter release can't turn CI red overnight.
+          # 3.47+ deprecates package:flutter/material.dart, so moving past
+          # 3.44 means migrating the app to package:material_ui first.
+          # Keep in step with apps/toiletmap-app/README.md.
           channel: stable
+          flutter-version: 3.44.9
           cache: true
 
       - name: Install dependencies
-        run: make setup-app
+        # Fails if pubspec.lock is missing or out of date, so CI builds
+        # exactly the package versions that were committed.
+        working-directory: apps/toiletmap-app
+        run: flutter pub get --enforce-lockfile
 
       - name: Run Flutter analyzer
         run: make lint-app
