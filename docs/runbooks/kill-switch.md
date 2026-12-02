@@ -49,21 +49,17 @@ Spellings accepted: `open`, `queue`, `read-only` (also `readonly`, `read_only`),
 **Any other value is treated as `read-only`** (fails closed) and logged as an error, so a
 typo never reopens writes. An empty value or a deleted key is `open`.
 
-## Before the first use (owner, once)
+## The namespace
 
-Production has no KV namespace yet, so `write_mode` is always `open` there. To create it:
-
-```bash
-cd apps/toiletmap-server
-pnpm exec wrangler kv namespace create toiletmap-server-settings
-```
-
-Add the printed id to `env.production` in `apps/toiletmap-server/wrangler.jsonc` (replacing
-the TODO there) and merge it:
+Production uses the KV namespace `toiletmap-server-settings`
+(id `3466ecae8b4e429c849d04cf53398800`, created 2026-12-02), bound as `SETTINGS` in
+`env.production` in `apps/toiletmap-server/wrangler.jsonc`:
 
 ```jsonc
-"kv_namespaces": [{ "binding": "SETTINGS", "id": "<printed id>" }],
+"kv_namespaces": [{ "binding": "SETTINGS", "id": "3466ecae8b4e429c849d04cf53398800" }],
 ```
+
+It starts with no `write_mode` key, which means `open`.
 
 Bindings are not inherited from the top level, so `env.production` needs its own entry. Keep
 the binding in `wrangler.jsonc` (never only in the dashboard): `wrangler deploy` replaces the

@@ -92,9 +92,8 @@ deploy-client fail until the owner has created it once:
 (see [the dataset export runbook](../apps/toiletmap-server/docs/operations/dataset-export.md#owner-setup-once)).
 
 The write kill switch (`write_mode`) is not a var: it lives in the server's `SETTINGS` KV
-namespace, so deploys never reset it. Production has no namespace yet (`write_mode` is
-always `open` there) until the owner creates it and adds the binding to `env.production`:
-see [the kill-switch runbook](runbooks/kill-switch.md). Other runbooks: [revert one
+namespace (`toiletmap-server-settings`, bound in `env.production`), so deploys never
+reset it: see [the kill-switch runbook](runbooks/kill-switch.md). Other runbooks: [revert one
 account's changes](runbooks/revert-by-account.md) and [erase a
 contributor](runbooks/erase-contributor.md).
 

@@ -64,8 +64,8 @@ type CacheEntry = { store: SettingsStore; mode: WriteMode; at: number };
 let cache: CacheEntry | null = null;
 
 /**
- * The current write mode. No `SETTINGS` binding means `open` (production and
- * preview have none until the owner creates the namespace). The value is
+ * The current write mode. No `SETTINGS` binding means `open` (previews have
+ * none on purpose; production binds `toiletmap-server-settings`). The value is
  * cached per isolate for {@link WRITE_MODE_CACHE_MS}. If KV cannot be read,
  * the last value read is kept; with none, `open` (logged), so a KV outage
  * never stops the map from being edited by itself.

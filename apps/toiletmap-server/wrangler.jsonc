@@ -69,12 +69,16 @@
         // Per-account daily cap on direct removals and moves (src/services/write-caps.ts).
         "ACCOUNT_DAILY_CAP": "10"
       },
-      // TODO(owner): the write kill switch has no KV namespace in production
-      // yet, so write_mode is always `open` here. Create it once with
-      //   pnpm exec wrangler kv namespace create toiletmap-server-settings
-      // and add the printed id below (docs/runbooks/kill-switch.md):
-      //   "kv_namespaces": [{ "binding": "SETTINGS", "id": "<id>" }],
-      // Bindings are not inherited from the top level, so this env needs its own.
+      // The write kill switch (key `write_mode`; docs/runbooks/kill-switch.md).
+      // KV namespace "toiletmap-server-settings", created 2026-12-02. Bindings
+      // are not inherited from the top level, so this env needs its own entry,
+      // and it must stay in this file: deploys replace dashboard bindings.
+      "kv_namespaces": [
+        {
+          "binding": "SETTINGS",
+          "id": "3466ecae8b4e429c849d04cf53398800"
+        }
+      ],
       // Production runtime database connection via Hyperdrive
       // Provides connection pooling, caching, and optimized database access
       "hyperdrive": [
