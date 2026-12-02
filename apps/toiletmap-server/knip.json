@@ -7,7 +7,6 @@
     "src/admin/pages/loos/edit/client/index.client.tsx",
     "scripts/**/*.ts",
     "src/docs/generate.ts",
-    "vite.config.ts",
     "vite.config.client.ts",
     "vitest.config.ts"
   ],
