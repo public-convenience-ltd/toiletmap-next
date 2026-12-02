@@ -37,13 +37,10 @@ export const DAYS = [
   "Sunday",
 ] as const;
 
-export type DayName = (typeof DAYS)[number];
-
 export const SHORT_DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"] as const;
 
-/** Indexes (Monday = 0) of the weekdays and the weekend. */
+/** Indexes (Monday = 0) of the weekdays. */
 export const WEEKDAY_INDEXES = [0, 1, 2, 3, 4] as const;
-export const WEEKEND_INDEXES = [5, 6] as const;
 
 export const DEFAULT_DAY_HOURS: [string, string] = ["09:00", "17:00"];
 export const TWENTY_FOUR_HOURS: [string, string] = ["00:00", "00:00"];
