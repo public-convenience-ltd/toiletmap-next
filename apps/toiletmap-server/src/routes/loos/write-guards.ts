@@ -1,4 +1,4 @@
-import { MAX_DIRECT_MOVE_METRES, SERVICE_AREA_BOUNDS } from "../../common/constants";
+import { MAX_DIRECT_MOVE_METRES } from "../../common/constants";
 import { haversineDistanceMetres } from "../../services/loo/diff";
 import type { Coordinates, LooMutationAttributes } from "../../services/loo/types";
 
@@ -12,7 +12,8 @@ import type { Coordinates, LooMutationAttributes } from "../../services/loo/type
  *   keep a category and can be moderated.
  * - `location: null` is refused: it would take the toilet off the map with no
  *   recorded reason.
- * - A new or changed location must lie inside {@link SERVICE_AREA_BOUNDS}.
+ * - A new or changed location may be anywhere in the world (the map is
+ *   worldwide) except exactly 0,0 ({@link isNullIsland}).
  * - `id` on create is refused: ids are generated.
  * - A move of an existing toilet by more than {@link MAX_DIRECT_MOVE_METRES}
  *   is queued, even for a trusted contributor (see {@link isLargeMove}).
@@ -23,7 +24,7 @@ export const ADMIN_ONLY_MUTATION_FIELDS = ["active", "removalReason"] as const;
 
 /** A refused non-admin write: the 400 body. `issues` uses Zod's formatted shape, keyed by field. */
 export type WriteRefusal = {
-  error: "admin_only_fields" | "location_required" | "location_out_of_area" | "id_not_allowed";
+  error: "admin_only_fields" | "location_required" | "location_invalid" | "id_not_allowed";
   message: string;
   issues: { _errors: string[]; [field: string]: string[] | { _errors: string[] } };
 };
@@ -43,14 +44,13 @@ const refusal = (
   },
 });
 
-/** Whether `location` lies inside {@link SERVICE_AREA_BOUNDS} (edges included). */
-export const isWithinServiceArea = ({ lat, lng }: Coordinates): boolean =>
-  Number.isFinite(lat) &&
-  Number.isFinite(lng) &&
-  lat >= SERVICE_AREA_BOUNDS.minLat &&
-  lat <= SERVICE_AREA_BOUNDS.maxLat &&
-  lng >= SERVICE_AREA_BOUNDS.minLng &&
-  lng <= SERVICE_AREA_BOUNDS.maxLng;
+/**
+ * Whether `location` is exactly 0,0 ("Null Island", in the Gulf of Guinea):
+ * the value a broken geolocation, an unset form field or a coding bug
+ * produces, never a real toilet. Range checks (lat -90..90, lng -180..180)
+ * are the schema's job.
+ */
+export const isNullIsland = ({ lat, lng }: Coordinates): boolean => lat === 0 && lng === 0;
 
 /**
  * Checks the fields a non-admin sent (before diffing): no admin-only field
@@ -84,12 +84,12 @@ export const checkNonAdminFields = (mutation: LooMutationAttributes): WriteRefus
 export const checkNonAdminLocation = (
   location: Coordinates | null | undefined,
 ): WriteRefusal | null => {
-  if (!location || isWithinServiceArea(location)) return null;
+  if (!location || !isNullIsland(location)) return null;
   return refusal(
-    "location_out_of_area",
-    "This location is outside the area the Toilet Map covers (Great Britain, Northern Ireland, " +
-      "the Isle of Man and the Channel Islands).",
-    { location: "location must be in the UK, the Isle of Man or the Channel Islands" },
+    "location_invalid",
+    "0,0 is not a real toilet location: it is what an unset or broken location looks like. " +
+      "Place the toilet on the map instead.",
+    { location: "location cannot be 0,0" },
   );
 };
 

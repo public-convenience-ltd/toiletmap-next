@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { MAX_DIRECT_MOVE_METRES, SERVICE_AREA_BOUNDS } from "../../src/common/constants";
+import { MAX_DIRECT_MOVE_METRES } from "../../src/common/constants";
 import {
   createMutationSchema,
   idsQuerySchema,
@@ -12,43 +12,17 @@ import {
   checkNonAdminFields,
   checkNonAdminLocation,
   isLargeMove,
-  isWithinServiceArea,
+  isNullIsland,
 } from "../../src/routes/loos/write-guards";
 
-describe("isWithinServiceArea (GB, NI, Isle of Man, Channel Islands)", () => {
-  it.each([
-    ["central London", 51.5072, -0.1276],
-    ["Muckle Flugga, Shetland (most northerly)", 60.855, -0.885],
-    ["Hirta, St Kilda (most westerly in GB)", 57.81, -8.58],
-    ["Belleek, County Fermanagh (west of NI)", 54.478, -8.09],
-    ["Ness Point, Lowestoft (most easterly)", 52.4815, 1.7629],
-    ["St Mary's, Isles of Scilly", 49.914, -6.311],
-    ["Douglas, Isle of Man", 54.15, -4.48],
-    ["St Helier, Jersey", 49.186, -2.106],
-    ["St Peter Port, Guernsey", 49.455, -2.536],
-    ["Alderney", 49.714, -2.198],
-    ["Les Minquiers (most southerly)", 48.97, -2.13],
-  ])("accepts %s", (_place, lat, lng) => {
-    expect(isWithinServiceArea({ lat, lng })).toBe(true);
-  });
-
-  it.each([
-    ["0,0 (null island)", 0, 0],
-    ["swapped London coordinates", -0.1276, 51.5072],
-    ["Paris", 48.8566, 2.3522],
-    ["Amsterdam", 52.3676, 4.9041],
-    ["New York", 40.7128, -74.006],
-    ["north of Shetland", 61.2, -1],
-  ])("refuses %s", (_place, lat, lng) => {
-    expect(isWithinServiceArea({ lat, lng })).toBe(false);
-  });
-
-  it("includes the box's edges and refuses non-finite values", () => {
-    const { minLat, maxLat, minLng, maxLng } = SERVICE_AREA_BOUNDS;
-    expect(isWithinServiceArea({ lat: minLat, lng: minLng })).toBe(true);
-    expect(isWithinServiceArea({ lat: maxLat, lng: maxLng })).toBe(true);
-    expect(isWithinServiceArea({ lat: Number.NaN, lng: 0 })).toBe(false);
-    expect(isWithinServiceArea({ lat: 52, lng: Number.POSITIVE_INFINITY })).toBe(false);
+describe("isNullIsland", () => {
+  it("is true only for exactly 0,0", () => {
+    expect(isNullIsland({ lat: 0, lng: 0 })).toBe(true);
+    expect(isNullIsland({ lat: -0, lng: 0 })).toBe(true);
+    expect(isNullIsland({ lat: 0, lng: 0.0001 })).toBe(false);
+    expect(isNullIsland({ lat: 0.0001, lng: 0 })).toBe(false);
+    expect(isNullIsland({ lat: 51.4779, lng: 0 })).toBe(false); // Greenwich meridian
+    expect(isNullIsland({ lat: 0, lng: 32.58 })).toBe(false); // the equator, Uganda
   });
 });
 
@@ -76,16 +50,23 @@ describe("checkNonAdminFields", () => {
   });
 });
 
-describe("checkNonAdminLocation", () => {
-  it("allows no location, or one inside the area", () => {
-    expect(checkNonAdminLocation(undefined)).toBe(null);
-    expect(checkNonAdminLocation({ lat: 53.48, lng: -2.24 })).toBe(null);
+describe("checkNonAdminLocation (the map is worldwide)", () => {
+  it.each([
+    ["no location", undefined],
+    ["Manchester", { lat: 53.48, lng: -2.24 }],
+    ["Paris", { lat: 48.8566, lng: 2.3522 }],
+    ["Sydney", { lat: -33.8688, lng: 151.2093 }],
+    ["Anchorage", { lat: 61.2181, lng: -149.9003 }],
+    ["the antimeridian", { lat: -16.5, lng: 180 }],
+    ["the South Pole", { lat: -90, lng: 0 }],
+  ])("allows %s", (_place, location) => {
+    expect(checkNonAdminLocation(location)).toBe(null);
   });
 
-  it("refuses a location outside the area, keyed to the location field", () => {
-    const refusal = checkNonAdminLocation({ lat: 48.8566, lng: 2.3522 });
-    expect(refusal?.error).toBe("location_out_of_area");
-    expect(refusal?.issues.location).toBeDefined();
+  it("refuses exactly 0,0 with location_invalid, keyed to the location field", () => {
+    const refusal = checkNonAdminLocation({ lat: 0, lng: 0 });
+    expect(refusal?.error).toBe("location_invalid");
+    expect(refusal?.issues.location).toEqual({ _errors: ["location cannot be 0,0"] });
   });
 });
 

@@ -72,8 +72,8 @@ export const proximitySchema = z
   .strict();
 
 /**
- * A location in a write: finite WGS84 degrees. Non-admin writes must also
- * fall inside `SERVICE_AREA_BOUNDS`, checked by the route (see write-guards.ts).
+ * A location in a write: finite WGS84 degrees, anywhere in the world. The
+ * route refuses exactly 0,0 from non-admins (see write-guards.ts).
  */
 const mutationCoordinatesSchema = z
   .object({

@@ -3,8 +3,8 @@
  * src/routes/loos/write-guards.ts):
  * - `active`, `removalReason` and `location: null` are 400s (report/restore
  *   instead), whether the write would go live or be queued;
- * - a new or changed location must be inside the GB / NI / Isle of Man /
- *   Channel Islands box;
+ * - a new or changed location may be anywhere in the world (the map is
+ *   worldwide) except exactly 0,0 ("Null Island"), a 400 `location_invalid`;
  * - a move of more than 50 m is queued even for a trusted contributor;
  * - only admins choose ids (POST) or create with PUT (unknown id: 404);
  * - ids everywhere are 24 hex characters.
@@ -51,6 +51,8 @@ const post = (body: unknown, headers: Headers) =>
 
 const LONDON = { lat: 51.5072, lng: -0.1276 };
 const PARIS = { lat: 48.8566, lng: 2.3522 };
+const SYDNEY = { lat: -33.8688, lng: 151.2093 };
+const NULL_ISLAND = { lat: 0, lng: 0 };
 
 /** `metres` due north of `from` (one degree of latitude is about 111.2 km). */
 const north = (from: { lat: number; lng: number }, metres: number) => ({
@@ -148,42 +150,79 @@ describe("non-admins cannot remove, restore or unlocate a toilet with PUT/POST",
   });
 });
 
-describe("locations must be inside GB, NI, the Isle of Man and the Channel Islands", () => {
-  it("refuses a trusted or anonymous create outside the area, and queues nothing", async () => {
+describe("locations may be anywhere in the world except 0,0", () => {
+  it("lets a trusted contributor create toilets outside the UK directly", async () => {
+    for (const location of [PARIS, SYDNEY, { lat: 60.8, lng: -0.88 } /* Unst */]) {
+      const created = await savedAndTracked(
+        await post({ name: "Worldwide loo", location }, trusted()),
+        201,
+      );
+      expect(created.location?.lat).toBeCloseTo(location.lat, 5);
+      expect(created.location?.lng).toBeCloseTo(location.lng, 5);
+    }
+  });
+
+  it("queues an anonymous create outside the UK, as anywhere else", async () => {
+    const response = await post({ name: "Sydney loo", location: SYDNEY }, anonymous);
+    expect(response.status).toBe(202);
+    const body = await readJson<QueuedBody>(response);
+    cleanupManager.trackPendingChange(body.id);
+    const pending = await getPrismaClient().pending_change.findUnique({ where: { id: body.id } });
+    expect(pending?.type).toBe("create");
+  });
+
+  it("applies a trusted small move of a toilet in Paris or Sydney directly", async () => {
+    for (const origin of [PARIS, SYDNEY]) {
+      const loo = await fixtures.loos.create({ location: origin });
+      const target = north(origin, 30);
+      const response = await put(loo.id, { location: target }, trusted());
+      expect(response.status).toBe(200);
+      expect((await readJson<SavedLooBody>(response)).location?.lat).toBeCloseTo(target.lat, 6);
+    }
+  });
+
+  it("queues a trusted move from London to Paris as a large move", async () => {
+    const loo = await fixtures.loos.create({ location: LONDON });
+    const response = await put(loo.id, { location: PARIS }, trusted());
+    expect(response.status).toBe(202);
+    const body = await readJson<QueuedBody & { reason?: string }>(response);
+    cleanupManager.trackPendingChange(body.id);
+    expect(body.reason).toBe("large_move");
+  });
+
+  it("refuses a trusted or anonymous create at 0,0, and queues nothing", async () => {
     await expectRefused(
-      await post({ name: "Paris loo", location: PARIS }, trusted()),
-      "location_out_of_area",
+      await post({ name: "Null Island loo", location: NULL_ISLAND }, trusted()),
+      "location_invalid",
       "location",
     );
     const before = await getPrismaClient().pending_change.count();
     await expectRefused(
-      await post({ name: "Paris loo", location: PARIS }, anonymous),
-      "location_out_of_area",
+      await post({ name: "Null Island loo", location: NULL_ISLAND }, anonymous),
+      "location_invalid",
+      "location",
     );
     expect(await getPrismaClient().pending_change.count()).toBe(before);
   });
 
-  it("accepts creates on the islands at the edges of the box", async () => {
-    for (const location of [
-      { lat: 60.8, lng: -0.88 }, // Unst, Shetland
-      { lat: 49.18, lng: -2.11 }, // Jersey
-      { lat: 54.15, lng: -4.48 }, // Douglas, Isle of Man
-      { lat: 54.6, lng: -5.93 }, // Belfast
-    ]) {
-      await savedAndTracked(await post({ name: "Edge loo", location }, trusted()), 201);
-    }
-  });
-
-  it("refuses a trusted or anonymous PUT that moves a toilet out of the area", async () => {
+  it("refuses a trusted or anonymous PUT that moves a toilet to 0,0", async () => {
     const loo = await fixtures.loos.create({ location: LONDON });
-    await expectRefused(await put(loo.id, { location: PARIS }, trusted()), "location_out_of_area");
-    await expectRefused(await put(loo.id, { location: PARIS }, anonymous), "location_out_of_area");
+    await expectRefused(
+      await put(loo.id, { location: NULL_ISLAND }, trusted()),
+      "location_invalid",
+    );
+    await expectRefused(
+      await put(loo.id, { location: NULL_ISLAND }, anonymous),
+      "location_invalid",
+    );
     expect(await pendingCount(loo.id)).toBe(0);
+    const after = await fixtures.loos.getRawById(loo.id);
+    expect(after?.updated_at?.toISOString()).toBe(loo.updatedAt);
   });
 
   it("does not spend the queued-write limit on a refused PUT, so the fix can be sent at once", async () => {
-    // One queued change a minute: the out-of-area attempt and an unchanged
-    // edit must not use it up.
+    // One queued change a minute: the 0,0 attempt and an unchanged edit must
+    // not use it up.
     let calls = 0;
     const limiter = { limit: vi.fn(async () => ({ success: ++calls <= 1 })) };
     const options = { env: { RATE_LIMIT_ANON_WRITE: limiter } };
@@ -191,7 +230,7 @@ describe("locations must be inside GB, NI, the Isle of Man and the Channel Islan
     const send = (body: unknown) =>
       callApi(`/api/loos/${loo.id}`, jsonRequest("PUT", body, anonymous), options);
 
-    await expectRefused(await send({ location: PARIS }), "location_out_of_area", "location");
+    await expectRefused(await send({ location: NULL_ISLAND }), "location_invalid", "location");
     expect((await send({ notes: "Same" })).status).toBe(200);
     const fixed = await send({ location: north(LONDON, 20) });
     expect(fixed.status).toBe(202);
@@ -199,9 +238,9 @@ describe("locations must be inside GB, NI, the Isle of Man and the Channel Islan
     expect(limiter.limit).toHaveBeenCalledTimes(1);
   });
 
-  it("does not block other edits to a toilet already outside the area", async () => {
-    const loo = await fixtures.loos.create({ location: PARIS, notes: "Before" });
-    const response = await put(loo.id, { notes: "After", location: PARIS }, trusted());
+  it("does not block other edits to a toilet already at 0,0", async () => {
+    const loo = await fixtures.loos.create({ location: NULL_ISLAND, notes: "Before" });
+    const response = await put(loo.id, { notes: "After", location: NULL_ISLAND }, trusted());
     expect(response.status).toBe(200);
     expect((await readJson<SavedLooBody>(response)).notes).toBe("After");
   });
@@ -221,16 +260,16 @@ describe("locations must be inside GB, NI, the Isle of Man and the Channel Islan
     }
   });
 
-  it("lets an admin create and move toilets anywhere", async () => {
+  it("lets an admin create at, and move a toilet to, 0,0 and anywhere else", async () => {
     const created = await savedAndTracked(
-      await post({ name: "Admin abroad", location: PARIS }, admin()),
+      await post({ name: "Admin at 0,0", location: NULL_ISLAND }, admin()),
       201,
     );
-    expect(created.location?.lat).toBeCloseTo(PARIS.lat, 5);
+    expect(created.location).toEqual(NULL_ISLAND);
 
     const loo = await fixtures.loos.create({ location: LONDON });
-    const moved = await put(loo.id, { location: PARIS }, admin());
-    expect(moved.status).toBe(200);
+    expect((await put(loo.id, { location: SYDNEY }, admin())).status).toBe(200);
+    expect((await put(loo.id, { location: NULL_ISLAND }, admin())).status).toBe(200);
   });
 });
 
