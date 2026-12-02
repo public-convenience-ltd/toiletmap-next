@@ -1,0 +1,17 @@
+# gitleaks false positives, by fingerprint (commit:file:rule:line). Each needs a reason.
+# CI scans only new commits, so these matter for full-history scans (the S6 gate).
+
+# A truncated "eyJhbGc..." JWT placeholder in a curl example, not a token
+# (replaced with $ACCESS_TOKEN later).
+c7428e77fdfc349b2979fb0f2aa13ac8f0e19b6b:ONBOARDING.md:curl-auth-header:528
+
+# The literal placeholder "YOUR_TOKEN" in curl examples. These commits are only on
+# refs/pull/1/head (an old PR branch), not on main.
+634e60e90abb48431ccf6fcc6076cfc1ab1e7ee2:docs/admin-api.md:curl-auth-header:155
+634e60e90abb48431ccf6fcc6076cfc1ab1e7ee2:docs/admin-api.md:curl-auth-header:161
+634e60e90abb48431ccf6fcc6076cfc1ab1e7ee2:docs/admin-api.md:curl-auth-header:167
+634e60e90abb48431ccf6fcc6076cfc1ab1e7ee2:docs/admin-api.md:curl-auth-header:87
+94db6994ace92d2231d68616d13abd05f02682a6:docs/admin-api.md:curl-auth-header:255
+94db6994ace92d2231d68616d13abd05f02682a6:docs/admin-api.md:curl-auth-header:261
+94db6994ace92d2231d68616d13abd05f02682a6:docs/admin-api.md:curl-auth-header:315
+94db6994ace92d2231d68616d13abd05f02682a6:docs/admin-api.md:curl-auth-header:384
