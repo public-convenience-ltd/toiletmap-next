@@ -83,14 +83,24 @@ site down.
    SELECT count(*) AS areas FROM public.areas;
    SELECT count(*) AS pending FROM public.pending_change;
    SELECT count(*) AS feedback FROM public.feedback;
-   SELECT max(version) AS last_migration FROM supabase_migrations.schema_migrations;
    SELECT rolname, rolcanlogin FROM pg_roles WHERE rolname LIKE 'toiletmap_web%';
-   SELECT tablename, policyname, roles FROM pg_policies WHERE schemaname = 'public';
+   SELECT table_schema, table_name FROM information_schema.tables
+   WHERE table_schema IN ('public', 'audit') ORDER BY 1, 2;
+   SELECT tablename, policyname, roles FROM pg_policies WHERE schemaname = 'public'
+   ORDER BY 1, 2;
+   ```
+
+   After a **Supabase restore** only, also compare the last migration. A dump does not
+   include Supabase's internal schemas, `supabase_migrations` among them, so this query
+   fails on a project loaded from a dump:
+
+   ```sql
+   SELECT max(version) AS last_migration FROM supabase_migrations.schema_migrations;
    ```
 
    **Pass:** `last_version` is at or just before the restore point; counts differ from
-   production only by changes made since then; the last migration matches; `toiletmap_web`
-   and its policies exist.
+   production only by changes made since then; the table and policy lists match production;
+   `toiletmap_web` exists; and, after a Supabase restore, the last migration matches.
 4. **Stop the timer** when the checks pass. That is your restore time.
 5. **Delete the scratch project** the same day. It is a full copy of personal data.
 6. **Record the drill** in the log below and commit it.
