@@ -55,6 +55,12 @@ and an alert instead.
   (`docs/runbooks/revert-by-account.md`), and the account blocked in Auth0.
 - Until the legacy site is read-only (S9), the kill switch does not stop its writes.
 
+**Before signing:** harden the Auth0 tenant. Turn on bot detection and breached-password
+protection (Attack Protection), and require a verified email, for example with an Auth0
+Action that refuses sign-in until the email is verified. These are tenant changes, not
+code in this repo. They make mass sign-ups harder. Check that your Auth0 plan includes
+them.
+
 **Look again** when the post-launch circuit breaker and revert UI are built, or at the
 first vandalism incident.
 
@@ -71,9 +77,9 @@ needs a GiST index and a query change, which is planned after launch.
 **What limits it (S1).**
 - Geohash prefixes must be 4 to 12 base32 characters. Query schemas are strict, and
   cache keys are built from validated values.
-- Proximity radius is at most 50 km. Searches wider than 5 km, the rich dump, search and
-  metrics take the heavy-read limit (20 a minute per IP) on top of the read limit (400 a
-  minute per IP).
+- Proximity radius is at most 50 km. Searches wider than 5 km, 4-character geohash
+  prefixes, the rich dump, search and metrics take the heavy-read limit (20 a minute per
+  IP) on top of the read limit (400 a minute per IP).
 
 **Look again** when "proximity via `ST_DWithin` plus a GiST index" is built (post-launch
 backlog), or if Supabase CPU or egress alerts fire.
