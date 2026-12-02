@@ -40,16 +40,21 @@ Take one before cutover day (S9 step 1) and before any migration that rewrites d
 time; if PITR is on, also note it as your restore point. `supabase db dump` runs `pg_dump`
 in Docker, so Docker must be running.
 
+The password is read without echo and URL-encoded in the shell, so it never appears in
+your shell history:
+
 ```bash
 cd apps/toiletmap-server
-DB_URL='postgresql://postgres.bdidtbneqztkyuqztmay:<url-encoded password>@aws-0-eu-west-2.pooler.supabase.com:5432/postgres?sslmode=require'
+printf 'postgres password: '; read -rs PGPW; echo
+PGPW_ENC=$(printf '%s' "$PGPW" | python3 -c 'import sys, urllib.parse; print(urllib.parse.quote(sys.stdin.read(), safe=""))')
+DB_URL="postgresql://postgres.bdidtbneqztkyuqztmay:${PGPW_ENC}@aws-0-eu-west-2.pooler.supabase.com:5432/postgres?sslmode=require"
 pnpm exec supabase db dump --db-url "$DB_URL" -f roles.sql --role-only
 pnpm exec supabase db dump --db-url "$DB_URL" -f schema.sql
 pnpm exec supabase db dump --db-url "$DB_URL" -f data.sql --data-only --use-copy
+unset PGPW PGPW_ENC DB_URL
 ```
 
-Move the three files somewhere encrypted at once, and clear `DB_URL` from your shell
-(`unset DB_URL`).
+Move the three files somewhere encrypted at once.
 
 ## Restore drill (before launch, then every six months)
 
@@ -71,6 +76,9 @@ site down.
        --file data.sql \
        --dbname "$SCRATCH_DB_URL"
      ```
+
+     Build `SCRATCH_DB_URL` the same way as `DB_URL` above (the scratch project's ref and
+     password), and `unset` it afterwards.
 
      This proves the dump, not Supabase's own backups. Note which you tested in the log.
 3. **Check the data.** Run this on the scratch project, then on production, and compare:
