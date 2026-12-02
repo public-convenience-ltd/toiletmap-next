@@ -1,8 +1,16 @@
 import type L from "leaflet";
 import type { RefObject } from "preact";
 import { useId, useRef, useState } from "preact/hooks";
-import type { IconName } from "toiletmap-design-system";
-import { Icon, IconButton, InputField, Notice, Tag } from "toiletmap-design-system";
+import {
+  FACILITIES,
+  type FacilityKey,
+  Icon,
+  IconButton,
+  type IconName,
+  InputField,
+  Notice,
+  Tag,
+} from "toiletmap-design-system";
 import { usePlaceSearch } from "../../hooks/usePlaceSearch";
 import type { ActiveFilters, FilterKey } from "../../types/filters";
 import PlaceSearchAttribution from "../PlaceSearchAttribution";
@@ -22,12 +30,19 @@ interface MapControlsPanelProps {
   locationError?: string | null;
 }
 
+/** Each filter's words and icon come from the shared facility vocabulary. */
+const filter = (key: FilterKey, facility: FacilityKey) => ({
+  key,
+  label: FACILITIES[facility].shortLabel,
+  icon: FACILITIES[facility].icon,
+});
+
 const FILTER_OPTIONS: Array<{ key: FilterKey; label: string; icon: IconName }> = [
-  { key: "ACCESSIBLE", label: "Accessible", icon: "wheelchair-move" },
-  { key: "BABY_CHNG", label: "Baby Change", icon: "baby" },
-  { key: "ALL_GENDER", label: "All Gender", icon: "person-dress" },
-  { key: "NO_PAYMENT", label: "Free", icon: "sterling-sign" },
-  { key: "RADAR", label: "Radar Key", icon: "key" },
+  filter("ACCESSIBLE", "accessible"),
+  filter("BABY_CHNG", "babyChange"),
+  filter("ALL_GENDER", "allGender"),
+  filter("NO_PAYMENT", "noPayment"),
+  filter("RADAR", "radar"),
 ];
 
 /** What the search box is doing, for the status line under it (empty when nothing to say). */
