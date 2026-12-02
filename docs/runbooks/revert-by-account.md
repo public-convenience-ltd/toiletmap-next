@@ -25,7 +25,7 @@ bumps `updated_at` (map clients pick it up through `/api/loos/updates`) and is a
 
 Limits: changes the legacy app made (no sub) and anonymous changes are not covered: an
 anonymous change only reaches the map through a moderator, so reject those in the queue.
-Writes made before `toiletmap.updated_by_sub` existed (migration `20261125000000`) carry no
+Writes made before `toilets.updated_by_sub` existed (migration `20261125000000`) carry no
 sub either.
 
 ## Steps
