@@ -56,8 +56,11 @@ dependency.
 - **Repository:** it edits `public-convenience-ltd/toiletmap-next` on `main`.
 - **Editorial workflow:** this is on (`publish_mode: editorial_workflow`).
   - Every change becomes a pull request with a preview deployment.
-  - Publishing an entry merges its pull request, and the merge deploys the site
-    (`.github/workflows/deploy-production.yml`).
+  - Publishing an entry squash-merges its pull request (`squash_merges: true`), and the
+    merge deploys the site (`.github/workflows/deploy-production.yml`).
+  - The branch rules still apply. GitHub refuses the merge until the pull request's
+    required checks (Biome, Type Check, Integration Tests) pass, unless the editor can
+    bypass the rules. If publishing fails straight after saving, wait for the checks.
   - Sveltia supports this with the GitHub backend.
 - **Search engines:** `/cms` is noindex in three ways: the page's robots meta tag,
   the `X-Robots-Tag` header (generated into `_headers` at build time, see
