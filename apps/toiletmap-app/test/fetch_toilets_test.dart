@@ -1,42 +1,93 @@
-// ignore_for_file: avoid_print
+import 'dart:convert';
+
 import 'package:flutter_test/flutter_test.dart';
-import 'package:toilet_map_2/util/map_util.dart';
-import 'package:toilet_map_2/model/osm_data.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:latlong2/latlong.dart';
-import 'package:toilet_map_2/util/logging.dart' as logging;
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:toilet_map_2/model/osm_data.dart';
+import 'package:toilet_map_2/util/map_util.dart';
 
+// fetchToilets() uses the top-level http functions, so http.runWithClient
+// swaps in a MockClient for the duration of each call. No request leaves
+// the machine.
 void main() {
-  test('Fetch toilets network request', () async {
-    // Setup logging
-    logging.setupLogging();
-
-    print("Starting reproduction test...");
-    
-    // Mock SharedPreferences to avoid missing plugin error
+  setUp(() {
     SharedPreferences.setMockInitialValues({});
+  });
 
-    // Mock location (from user logs)
-    final lat = 52.0261217;
-    final lng = 0.1203017;
-    final location = LatLng(lat, lng);
-    final osmData = OsmData(location: location);
+  final location = LatLng(52.0261217, 0.1203017);
 
-    print("Fetching toilets for location: $lat, $lng");
+  test('fetchToilets asks the API for loos near the location', () async {
+    late Uri requested;
+    final client = MockClient((request) async {
+      requested = request.url;
+      return http.Response(
+        jsonEncode({
+          'data': {
+            'loosByProximity': [
+              {
+                'id': 'abc123',
+                'name': 'Market Square',
+                'active': true,
+                'location': {'lat': 52.026, 'lng': 0.12},
+                'accessible': true,
+                'openingTimes': [
+                  ['09:00', '17:00'],
+                  [],
+                  [],
+                  [],
+                  [],
+                  [],
+                  [],
+                ],
+              },
+              {
+                'id': 'def456',
+                'active': true,
+                'location': {'lat': 52.027, 'lng': 0.121},
+              },
+            ],
+          },
+        }),
+        200,
+        headers: {'content-type': 'application/json'},
+      );
+    });
 
-    try {
-      final response = await MapUtil.instance.fetchToilets(osmData);
-      print("Success!");
-      print("Found ${response.data.loosByProximity.length} toilets.");
-      if (response.data.loosByProximity.isNotEmpty) {
-          print("First toilet: ${response.data.loosByProximity.first.name}");
-      }
-    } catch (e, stack) {
-      print("Error fetching toilets:");
-      print(e);
-      print(stack);
-      // Fail the test if it throws, so we see it in the output
-      fail("Exception thrown: $e");
-    }
+    final response = await http.runWithClient(
+      () => MapUtil.instance.fetchToilets(OsmData(location: location)),
+      () => client,
+    );
+
+    expect(requested.host, 'www.toiletmap.org.uk');
+    expect(requested.path, '/api/');
+    final query = requested.queryParameters['query']!;
+    expect(query, contains('loosByProximity'));
+    expect(query, contains('lat: 52.0261217'));
+    expect(query, contains('lng: 0.1203017'));
+    expect(query, contains('maxDistance: 2000'));
+
+    final loos = response.data.loosByProximity;
+    expect(loos, hasLength(2));
+    expect(loos.first.id, 'abc123');
+    expect(loos.first.name, 'Market Square');
+    expect(loos.first.accessible, isTrue);
+    expect(loos.first.location.toLatLng(), const LatLng(52.026, 0.12));
+    // Missing fields fall back to the model's defaults.
+    expect(loos.last.name, 'This loo has no name');
+    expect(loos.last.accessible, isFalse);
+  });
+
+  test('fetchToilets throws when the API does not answer 200', () async {
+    final client = MockClient((_) async => http.Response('busy', 503));
+
+    await expectLater(
+      http.runWithClient(
+        () => MapUtil.instance.fetchToilets(OsmData(location: location)),
+        () => client,
+      ),
+      throwsException,
+    );
   });
 }
