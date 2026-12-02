@@ -24,6 +24,7 @@ purpose: read it top to bottom, then follow the steps.
 | A secret may have leaked, or someone with access leaves | [credential-rotation.md](credential-rotation.md) |
 | Data was lost or corrupted | [restore.md](restore.md) |
 | Someone asks for their contributions to be erased | [erase-contributor.md](erase-contributor.md) |
+| Someone asks for a copy of their data (subject access) | `TODO`: no runbook yet. The plan's S7 asks for one. You have one month to answer. |
 
 ## Planned work
 
