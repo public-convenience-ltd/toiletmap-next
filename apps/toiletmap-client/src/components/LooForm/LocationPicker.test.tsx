@@ -1028,6 +1028,31 @@ describe("LocationPicker: nearby toilets", () => {
     return onChange;
   };
 
+  it("wraps the centre's longitude after panning onto another copy of the world", async () => {
+    const user = userEvent.setup();
+    // Fiji, then panned east across the antimeridian: Leaflet's centre reads 185, not -175.
+    const onChange = renderAdd({ initialView: { lat: -17.7, lng: 177.4, zoom: 18 } });
+    const L = (await import("leaflet")).default as unknown as { map: Mock };
+    expect(L.map).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ worldCopyJump: true }),
+    );
+    pan({ lat: -17.7, lng: 185 });
+
+    await waitFor(() =>
+      expect(proximityCalls().map((url) => new URL(url).searchParams.get("lng"))).toContain("-175"),
+    );
+    for (const url of proximityCalls()) {
+      expect(Math.abs(Number(new URL(url).searchParams.get("lng")))).toBeLessThanOrEqual(180);
+    }
+
+    await user.click(button("Use this location"));
+    await waitFor(() => expect(onChange).toHaveBeenCalledWith(-17.7, -175));
+    // Locked, the map is back on the copy of the world the pin is drawn on.
+    expect(pinMarkers()[0].getLatLng()).toEqual({ lat: -17.7, lng: -175 });
+    expect(theMap().getCenter()).toEqual({ lat: -17.7, lng: -175 });
+  });
+
   it("fetches removed ones too, excluding the toilet being edited", async () => {
     const user = userEvent.setup();
     render(

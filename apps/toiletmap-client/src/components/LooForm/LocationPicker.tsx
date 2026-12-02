@@ -13,6 +13,7 @@ import {
   PIN_PLACE_ZOOM,
   readMapView,
   toMapView,
+  wrapLng,
 } from "../LooMap/mapView";
 import PlaceSearchAttribution from "../PlaceSearchAttribution";
 import { distanceMeters, isValidLatLng, type LatLng } from "./geometry";
@@ -215,9 +216,10 @@ export interface LocationPickerProps {
 }
 
 const round6 = (n: number) => Number(n.toFixed(6));
+/** A map centre as data: Leaflet doesn't wrap it, so on another copy of the world it reads 185. */
 const toLatLng = (value: { lat: number; lng: number }): LatLng => ({
   lat: value.lat,
-  lng: value.lng,
+  lng: wrapLng(value.lng),
 });
 const hasValidLocation = (value: LatLng | null | undefined): value is LatLng =>
   !!value && isValidLatLng(value.lat, value.lng);
@@ -727,6 +729,9 @@ export default function LocationPicker({
       : resolveStartView(mode, initialView);
     const map = L.map(container.current, {
       zoomControl: false,
+      // Dragging past the antimeridian jumps back to the main copy of the world, where nearby
+      // toilets (drawn at -180..180) are.
+      worldCopyJump: true,
       // Zooming (wheel, double-click, pinch, +/-) always keeps the centre, so it never moves the pin.
       scrollWheelZoom: "center",
       doubleClickZoom: "center",
@@ -853,7 +858,12 @@ export default function LocationPicker({
       }).addTo(map);
     }
     const centreNow = map.getCenter();
-    if (distanceMeters(toLatLng(centreNow), location) > NOT_MOVED_METERS) {
+    // Also when the map is on another copy of the world (centre 185 for a pin at -175): the pin
+    // would be off screen there. The jump back looks like no move at all.
+    if (
+      distanceMeters(toLatLng(centreNow), location) > NOT_MOVED_METERS ||
+      Math.abs(centreNow.lng - location.lng) > 180
+    ) {
       moveMap("sync", () =>
         map.setView(at, Math.max(map.getZoom(), PLACED_ZOOM), { animate: false }),
       );
