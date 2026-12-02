@@ -70,7 +70,7 @@ test.describe("map", () => {
     await expect(page).toHaveURL(/\/loos\/[0-9a-f]{24}$/);
     const id = new URL(page.url()).pathname.split("/").pop() ?? "";
     const loo = await getLoo(id);
-    await expect(detailsPanelHeading(page)).toHaveText(loo.name ?? "Toilet");
+    await expect(detailsPanelHeading(page)).toHaveText(loo.name ?? "Public toilet");
   });
 
   test("legacy /loo/:id permanently redirects to /loos/:id", async ({ request, page, loos }) => {

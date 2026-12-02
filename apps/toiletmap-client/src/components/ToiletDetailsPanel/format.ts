@@ -1,5 +1,12 @@
-import { DAYS, isOpen24Every, isOpenNow, sameDay } from "@toiletmap/opening-hours";
-import type { IconName } from "toiletmap-design-system";
+import { DAYS, isOpen24Every, isOpenNow, normaliseOpeningTimes } from "@toiletmap/opening-hours";
+import {
+  FACILITIES,
+  FACILITY_ORDER,
+  type FacilityKey,
+  type FeatureItem,
+  facilityStatement,
+  type IconName,
+} from "toiletmap-design-system";
 import type { LooDetail } from "../../api/loos";
 import { removalCategoryLabel } from "../../api/reports";
 
@@ -67,16 +74,36 @@ export function directionsUrl(
   return `https://www.google.com/maps/dir/?api=1&destination=${point}&travelmode=walking`;
 }
 
+/**
+ * Whether the toilet keeps UK time (Europe/London), so "open now" can be worked out from its
+ * hours: Great Britain, Northern Ireland, the Isle of Man and the Channel Islands, and also
+ * Ireland, whose clocks always match London's. A coarse box: northern France (Normandy and
+ * the Calais coast) is cut out of its south-east corner.
+ *
+ * Outside it the panel shows the hours without an open / closed verdict, as working out the
+ * local time zone from the coordinates would need a time-zone boundary dataset.
+ */
+export function usesLondonClock(location: LatLng | null | undefined): boolean {
+  if (!location || !Number.isFinite(location.lat) || !Number.isFinite(location.lng)) return true;
+  const { lat, lng } = location;
+  if (lat < 49 || lat > 61 || lng < -11 || lng > 1.8) return false;
+  // East of the Channel Islands, south of the English coast: France.
+  if (lng > -1.9 && lat < 50.5) return false;
+  // The Pas-de-Calais coast, south of Dover.
+  if (lng > 1.4 && lat < 51) return false;
+  return true;
+}
+
 export type StatusTone = "open" | "closed" | "unknown";
 
-/** The summary's status chip: "Open now · closes 6pm", "Closed · opens 9am tomorrow", … */
+/** The open-now badge: "Open · closes 6pm", "Closed · opens 9am tomorrow", … */
 export function openStatus(
   openingTimes: LooDetail["openingTimes"] | undefined,
   now: Date,
 ): { tone: StatusTone; text: string } {
   const status = isOpenNow(openingTimes, now);
   if (status.state === "open") {
-    if (status.closesAt) return { tone: "open", text: `Open now · closes ${status.closesAt}` };
+    if (status.closesAt) return { tone: "open", text: `Open · closes ${status.closesAt}` };
     return { tone: "open", text: isOpen24Every(openingTimes) ? "Open 24 hours" : "Open now" };
   }
   if (status.state === "closed") {
@@ -85,7 +112,50 @@ export function openStatus(
   return { tone: "unknown", text: "Hours not known" };
 }
 
-function formatDate(iso: string | null): string {
+/**
+ * The status for a toilet outside UK time, as we can't tell its local time. Open 24 hours
+ * and closed every day hold in any time zone; otherwise it says only that the hours are local
+ * ones, with no verdict. The week itself is under Opening hours, so it isn't repeated here,
+ * and the badge stays short enough for the sheet's one-line header.
+ */
+export function hoursOnlyStatus(openingTimes: LooDetail["openingTimes"] | undefined): {
+  tone: StatusTone;
+  text: string;
+} {
+  if (!Array.isArray(openingTimes) || openingTimes.length !== DAYS.length) {
+    return { tone: "unknown", text: "Hours not known" };
+  }
+  if (isOpen24Every(openingTimes)) return { tone: "open", text: "Open 24 hours" };
+  if (normaliseOpeningTimes(openingTimes).every((day) => day.length !== 2)) {
+    return { tone: "closed", text: "Closed" };
+  }
+  return { tone: "unknown", text: LOCAL_HOURS_STATUS };
+}
+
+/** The status outside UK time when the toilet keeps hours: no open / closed verdict. */
+export const LOCAL_HOURS_STATUS = "Hours in local time";
+
+/** The first area's name ("Hackney"), or null. */
+export function areaName(toilet: Pick<LooDetail, "area">): string | null {
+  const areas = toilet.area;
+  if (!Array.isArray(areas)) return null;
+  for (const area of areas) {
+    const name =
+      area && typeof area === "object" && typeof (area as { name?: unknown }).name === "string"
+        ? (area as { name: string }).name.trim()
+        : "";
+    if (name) return name;
+  }
+  return null;
+}
+
+/** "Hackney · 350 m away", "Hackney", "350 m away", or null. */
+export function whereText(area: string | null, distance: string | null): string | null {
+  const parts = [area, distance].filter((part): part is string => !!part);
+  return parts.length > 0 ? parts.join(" · ") : null;
+}
+
+export function formatDate(iso: string | null): string {
   if (!iso) return "Unknown";
   return new Intl.DateTimeFormat("en-GB", {
     day: "numeric",
@@ -94,24 +164,62 @@ function formatDate(iso: string | null): string {
   }).format(new Date(iso));
 }
 
+const DAY_MS = 86_400_000;
+
+/** "today", "yesterday", "5 days ago", "3 months ago", "2 years ago". */
+export function relativeAge(thenMs: number, nowMs: number): string {
+  const days = Math.floor(Math.max(0, nowMs - thenMs) / DAY_MS);
+  if (days < 1) return "today";
+  if (days < 2) return "yesterday";
+  if (days < 31) return `${days} days ago`;
+  if (days < 365) {
+    const months = Math.max(1, Math.floor(days / 30.44));
+    return months === 1 ? "1 month ago" : `${months} months ago`;
+  }
+  const years = Math.floor(days / 365) || 1;
+  return years === 1 ? "1 year ago" : `${years} years ago`;
+}
+
+/** After this long without a check or an edit, the freshness line turns to the warning tone. */
+export const STALE_AFTER_MS = 365 * DAY_MS;
+
+export interface Freshness {
+  /** "Checked 2 years ago", "Updated 3 months ago", or "Not checked yet". */
+  text: string;
+  /** The exact date ("2 March 2024") for the hover title and screen readers, or null. */
+  date: string | null;
+  /** The ISO time, for `<time datetime>`, or null. */
+  iso: string | null;
+  /** Over 12 months since anyone checked or changed it. */
+  stale: boolean;
+}
+
 /**
- * The freshness line: whichever of the last verification and the last edit is more recent,
- * with the matching label (verifying doesn't bump `updatedAt`, and an edit doesn't verify).
+ * When someone last confirmed the toilet: whichever of the last verification ("Checked") and
+ * the last edit ("Updated") is more recent (verifying doesn't bump `updatedAt`, and an edit
+ * doesn't verify).
  */
-export function freshnessLine(
+export function freshness(
   verifiedAt: string | null | undefined,
   updatedAt: string | null | undefined,
-): string {
+  now: Date,
+): Freshness {
   const time = (iso: string | null | undefined) => {
     const ms = iso ? Date.parse(iso) : Number.NaN;
     return Number.isFinite(ms) ? ms : null;
   };
   const verified = time(verifiedAt);
   const updated = time(updatedAt);
-  if (verified !== null && (updated === null || verified >= updated)) {
-    return `Last verified: ${formatDate(verifiedAt ?? null)}`;
-  }
-  return `Last updated: ${formatDate(updated === null ? null : (updatedAt ?? null))}`;
+  const useVerified = verified !== null && (updated === null || verified >= updated);
+  const ms = useVerified ? verified : updated;
+  const iso = useVerified ? (verifiedAt ?? null) : (updatedAt ?? null);
+  if (ms === null) return { text: "Not checked yet", date: null, iso: null, stale: true };
+  return {
+    text: `${useVerified ? "Checked" : "Updated"} ${relativeAge(ms, now.getTime())}`,
+    date: formatDate(iso),
+    iso,
+    stale: now.getTime() - ms > STALE_AFTER_MS,
+  };
 }
 
 export const REMOVED_MESSAGE = "This toilet has been removed from the map";
@@ -140,103 +248,95 @@ function restates(reason: string, category: unknown, label: string): boolean {
 }
 
 /**
- * "Removed from the map: <category> — <reason>" for a removed toilet, or null when neither is
- * recorded (the generic {@link REMOVED_MESSAGE} is shown instead).
+ * Why a removed toilet was removed, as labelled facts: the category ("Permanently closed or
+ * demolished") and the reporter's words. A reason that only restates the category ("Reported
+ * as not open to the public." under "Not open to the public") is left out.
  */
-export function removalSummary(toilet: LooDetail): string | null {
+export function removalDetails(toilet: LooDetail): {
+  category: string | null;
+  reason: string | null;
+} {
   const label = removalCategoryLabel(toilet.removalCategory);
   const given = typeof toilet.removalReason === "string" ? toilet.removalReason.trim() : "";
-  // A reason that only restates the category ("Reported as not open to the public." under
-  // "Not open to the public") says nothing new: show the category alone.
   const reason = label && restates(given, toilet.removalCategory, label) ? "" : given;
-  if (!label && !reason) return null;
-  return `Removed from the map${label ? `: ${label}` : ""}${reason ? ` — ${reason}` : ""}`;
-}
-
-export interface KeyFeature {
-  key: string;
-  label: string;
-  icon: "wheelchair-move" | "baby" | "key" | "toilet";
-}
-
-/**
- * Up to four headline features for the summary, in a fixed order; only what's present.
- * Payment isn't one: it's a text chip ({@link paymentChip}), as an icon couldn't tell free
- * from paid.
- */
-export function keyFeatures(toilet: LooDetail): KeyFeature[] {
-  const features: KeyFeature[] = [];
-  if (toilet.accessible === true)
-    features.push({ key: "accessible", label: "Accessible", icon: "wheelchair-move" });
-  if (toilet.babyChange === true)
-    features.push({ key: "babyChange", label: "Baby changing", icon: "baby" });
-  if (toilet.radar === true) features.push({ key: "radar", label: "RADAR key", icon: "key" });
-  if (toilet.allGender === true)
-    features.push({ key: "allGender", label: "All-gender", icon: "toilet" });
-  return features;
+  return { category: label, reason: reason || null };
 }
 
 /** "Free", "Paid" or "Paid: 20p", or null when it isn't known whether it costs anything. */
 export function paymentText(
   toilet: Pick<LooDetail, "noPayment" | "paymentDetails">,
 ): string | null {
-  if (toilet.noPayment === true) return "Free";
+  if (toilet.noPayment === true) return FACILITIES.noPayment.yes;
   if (toilet.noPayment === false) {
     const details = typeof toilet.paymentDetails === "string" ? toilet.paymentDetails.trim() : "";
-    return details ? `Paid: ${details}` : "Paid";
+    return details ? `${FACILITIES.noPayment.no}: ${details}` : FACILITIES.noPayment.no;
   }
   return null;
 }
 
-/** True when all seven days are known and have the same hours (one sentence says it all). */
-export function isUniformWeek(
-  openingTimes: readonly (readonly string[] | null | undefined)[] | null | undefined,
-): boolean {
-  if (!Array.isArray(openingTimes) || openingTimes.length !== DAYS.length) return false;
-  const first = openingTimes[0];
-  return openingTimes.every((day) => Array.isArray(day) && sameDay(day, first));
-}
-
-type FacilityKey =
-  | "accessible"
-  | "allGender"
-  | "men"
-  | "women"
-  | "children"
-  | "babyChange"
-  | "radar"
-  | "automatic";
-
-export const FACILITIES: ReadonlyArray<{ key: FacilityKey; label: string; icon: IconName }> = [
-  { key: "accessible", label: "Accessible", icon: "wheelchair-move" },
-  { key: "allGender", label: "All-gender", icon: "toilet" },
-  { key: "men", label: "Men", icon: "person" },
-  { key: "women", label: "Women", icon: "person-dress" },
-  { key: "children", label: "Children", icon: "child" },
-  { key: "babyChange", label: "Baby changing", icon: "baby" },
-  { key: "radar", label: "RADAR key", icon: "key" },
-  { key: "automatic", label: "Automatic", icon: "gear" },
-];
-
-export interface KnownFacility {
-  key: FacilityKey;
-  label: string;
+export interface Essential {
+  key: "cost" | "access" | "radar" | "urinalOnly";
+  text: string;
   icon: IconName;
-  value: boolean;
+  tone: "neutral" | "success" | "warning";
 }
 
 /**
- * The facilities split into those with a yes / no answer (shown as rows) and the labels of
- * the unknown ones, payment included (one "Not known: …" line).
+ * The essentials, in fixed slots: cost and access always (saying "not known" when they
+ * aren't), then, in the warning tone and only when true, the limits (a RADAR key, urinals
+ * only).
  */
-export function splitFacilities(toilet: LooDetail): { known: KnownFacility[]; unknown: string[] } {
-  const known: KnownFacility[] = [];
-  const unknown: string[] = [];
-  for (const facility of FACILITIES) {
-    const value = toilet[facility.key];
-    if (typeof value === "boolean") known.push({ ...facility, value });
-    else unknown.push(facility.label);
+export function essentials(toilet: LooDetail): Essential[] {
+  const cost = paymentText(toilet);
+  const list: Essential[] = [
+    {
+      key: "cost",
+      text: cost ?? FACILITIES.noPayment.unknown,
+      icon: FACILITIES.noPayment.icon,
+      tone: toilet.noPayment === true ? "success" : "neutral",
+    },
+    {
+      key: "access",
+      text: facilityStatement("accessible", toilet.accessible),
+      icon: FACILITIES.accessible.icon,
+      tone: toilet.accessible === true ? "success" : "neutral",
+    },
+  ];
+  if (toilet.radar === true) {
+    list.push({
+      key: "radar",
+      text: FACILITIES.radar.yes,
+      icon: FACILITIES.radar.icon,
+      tone: "warning",
+    });
   }
-  if (paymentText(toilet) === null) unknown.push("Payment");
-  return { known, unknown };
+  if (toilet.urinalOnly === true) {
+    list.push({
+      key: "urinalOnly",
+      text: FACILITIES.urinalOnly.yes,
+      icon: FACILITIES.urinalOnly.icon,
+      tone: "warning",
+    });
+  }
+  return list;
+}
+
+/**
+ * The facilities list, in the shared fixed order, without what the essentials already say:
+ * cost and access always, and a limit (RADAR key, urinals only) when it is true.
+ */
+export function facilityItems(toilet: LooDetail): FeatureItem[] {
+  return FACILITY_ORDER.filter((key: FacilityKey) => {
+    if (key === "noPayment" || key === "accessible") return false;
+    if ((key === "radar" || key === "urinalOnly") && toilet[key] === true) return false;
+    return true;
+  }).map((key) => {
+    const value = toilet[key];
+    return {
+      key,
+      label: FACILITIES[key].label,
+      icon: FACILITIES[key].icon,
+      value: typeof value === "boolean" ? value : null,
+    };
+  });
 }

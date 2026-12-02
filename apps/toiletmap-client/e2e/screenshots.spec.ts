@@ -84,4 +84,22 @@ test.describe("key-state screenshots @screenshots", () => {
     await expect(page.getByRole("heading", { name: "We can't find that page" })).toBeVisible();
     await shot(page, testInfo, "08-not-found");
   });
+
+  test("details panel states (/dev/panel)", async ({ page }, testInfo) => {
+    await page.goto("/dev/panel");
+    const frames = page.locator("[data-fixture]");
+    await expect(frames.first().locator(".toilet-panel h2")).toBeVisible();
+    // Every fixture renders its panel, with its name as the only h2 inside it.
+    for (const frame of await frames.all()) {
+      const id = await frame.getAttribute("data-fixture");
+      await expect(frame.locator(".toilet-panel h2"), `${id}: the panel renders`).toHaveCount(1);
+      await frame.scrollIntoViewIfNeeded();
+      await page.waitForTimeout(250);
+      await frame.screenshot({
+        path: `test-results/screenshots/${testInfo.project.name}/panel-${id}.png`,
+        animations: "disabled",
+        caret: "hide",
+      });
+    }
+  });
 });

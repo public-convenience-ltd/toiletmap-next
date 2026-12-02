@@ -45,6 +45,7 @@ describe("developer-only pages", () => {
       new URL("../pages/dev/components.astro", import.meta.url),
       "utf8",
     ),
+    "/dev/panel": readFileSync(new URL("../pages/dev/panel.astro", import.meta.url), "utf8"),
   };
 
   it.each(Object.entries(pages))(

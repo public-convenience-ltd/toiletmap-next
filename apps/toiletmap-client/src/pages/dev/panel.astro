@@ -1,0 +1,16 @@
+---
+import { env } from "cloudflare:workers";
+import PanelFixtures from "../../components/dev/PanelFixtures";
+import BaseLayout from "../../layouts/BaseLayout.astro";
+import { developerPageResponse } from "../../utils/developerControls";
+
+// Dev and preview builds only, like /dev/components: a 404 anywhere else.
+const blocked = developerPageResponse(env.ENVIRONMENT, import.meta.env.DEV);
+if (blocked) return blocked;
+---
+
+<BaseLayout title="Details panel states · Toilet Map" noindex nofollow>
+  <main>
+    <PanelFixtures client:only="preact" />
+  </main>
+</BaseLayout>

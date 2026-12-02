@@ -1,16 +1,22 @@
 import { describe, expect, it } from "vitest";
 import type { LooDetail } from "../../api/loos";
 import {
+  areaName,
   directionsUrl,
   distanceText,
+  essentials,
+  facilityItems,
   formatDistance,
+  freshness,
   haversineMetres,
+  hoursOnlyStatus,
   isApplePlatform,
-  isUniformWeek,
-  keyFeatures,
   openStatus,
   paymentText,
-  splitFacilities,
+  relativeAge,
+  removalDetails,
+  usesLondonClock,
+  whereText,
 } from "./format";
 
 describe("haversineMetres", () => {
@@ -113,7 +119,7 @@ describe("openStatus", () => {
       every(["09:00", "18:00"]),
       tuesday("12:00"),
       "open",
-      "Open now · closes 6pm",
+      "Open · closes 6pm",
     ],
     [
       "closed, opens later today",
@@ -141,14 +147,14 @@ describe("openStatus", () => {
       every(["20:00", "04:00"]),
       tuesday("23:00"),
       "open",
-      "Open now · closes 4am",
+      "Open · closes 4am",
     ],
     [
       "overnight, after midnight",
       every(["20:00", "04:00"]),
       tuesday("02:00"),
       "open",
-      "Open now · closes 4am",
+      "Open · closes 4am",
     ],
     ["closed every day", every([]), tuesday("12:00"), "closed", "Closed"],
     ["unknown", null, tuesday("12:00"), "unknown", "Hours not known"],
@@ -159,7 +165,7 @@ describe("openStatus", () => {
   it("uses London time in summer (BST)", () => {
     // 08:30 UTC on 7 July 2026 is 09:30 in London.
     expect(openStatus(every(["09:00", "17:00"]), new Date("2026-07-07T08:30:00Z")).text).toBe(
-      "Open now · closes 5pm",
+      "Open · closes 5pm",
     );
   });
 });
@@ -182,33 +188,6 @@ const base: LooDetail = {
   updatedAt: null,
 };
 
-describe("keyFeatures", () => {
-  it("lists only the features that are there, in a fixed order", () => {
-    expect(keyFeatures(base)).toEqual([]);
-    expect(keyFeatures({ ...base, accessible: false, radar: false })).toEqual([]);
-    const all = keyFeatures({
-      ...base,
-      accessible: true,
-      babyChange: true,
-      radar: true,
-      noPayment: true,
-      allGender: true,
-    });
-    expect(all.map((f) => [f.label, f.icon])).toEqual([
-      ["Accessible", "wheelchair-move"],
-      ["Baby changing", "baby"],
-      ["RADAR key", "key"],
-      // The toilet icon: person-dress is the women's icon.
-      ["All-gender", "toilet"],
-    ]);
-  });
-
-  it("leaves payment to its text chip: one £ icon read as paid even when free", () => {
-    expect(keyFeatures({ ...base, noPayment: true })).toEqual([]);
-    expect(keyFeatures({ ...base, noPayment: false })).toEqual([]);
-  });
-});
-
 describe("paymentText", () => {
   it.each([
     [{ noPayment: true, paymentDetails: "ignored" }, "Free"],
@@ -221,52 +200,162 @@ describe("paymentText", () => {
   });
 });
 
-describe("isUniformWeek", () => {
-  const week = (day: string[]) => Array.from({ length: 7 }, () => [...day]);
-
-  it("is true when all seven days have the same hours", () => {
-    expect(isUniformWeek(week(["09:00", "17:00"]))).toBe(true);
-    expect(isUniformWeek(week(["00:00", "00:00"]))).toBe(true);
-    // Any 24-hour pair counts as the same.
-    expect(isUniformWeek([...week(["00:00", "00:00"]).slice(0, 6), ["00:00", "24:00"]])).toBe(true);
-    expect(isUniformWeek(week([]))).toBe(true);
+describe("usesLondonClock", () => {
+  it.each([
+    ["London", 51.5, -0.12, true],
+    ["Belfast", 54.6, -5.93, true],
+    ["Shetland", 60.15, -1.15, true],
+    ["Jersey", 49.19, -2.11, true],
+    ["Dover", 51.13, 1.31, true],
+    ["Dublin (same clocks)", 53.35, -6.26, true],
+    ["Calais", 50.95, 1.85, false],
+    ["Boulogne", 50.72, 1.61, false],
+    ["Cherbourg", 49.64, -1.62, false],
+    ["Paris", 48.86, 2.35, false],
+    ["New York", 40.71, -74.0, false],
+  ] as const)("%s", (_name, lat, lng, expected) => {
+    expect(usesLondonClock({ lat, lng })).toBe(expected);
   });
 
-  it("is false for a varied, partly known or missing week", () => {
-    expect(isUniformWeek([...week(["09:00", "17:00"]).slice(0, 6), []])).toBe(false);
-    expect(isUniformWeek(week(["09:00", "17:00"]).slice(0, 6))).toBe(false);
-    const gap: (string[] | undefined)[] = week(["09:00", "17:00"]);
-    gap[3] = undefined;
-    expect(isUniformWeek(gap)).toBe(false);
-    expect(isUniformWeek(null)).toBe(false);
-    expect(isUniformWeek(undefined)).toBe(false);
+  it("assumes UK time when the location isn't known", () => {
+    expect(usesLondonClock(null)).toBe(true);
   });
 });
 
-describe("splitFacilities", () => {
-  it("splits yes / no answers from the unknown ones, payment included", () => {
-    const { known, unknown } = splitFacilities({
-      ...base,
-      accessible: true,
-      men: false,
-      allGender: true,
-    });
-    expect(known.map((f) => [f.label, f.icon, f.value])).toEqual([
-      ["Accessible", "wheelchair-move", true],
-      ["All-gender", "toilet", true],
-      ["Men", "person", false],
-    ]);
-    expect(unknown).toEqual([
-      "Women",
-      "Children",
-      "Baby changing",
-      "RADAR key",
-      "Automatic",
-      "Payment",
-    ]);
+describe("hoursOnlyStatus", () => {
+  type Day = [string, string] | [];
+  const week = (day: Day): Day[] => Array.from({ length: 7 }, () => day);
+
+  it("gives no verdict, and leaves the week to the Opening hours section", () => {
+    const weekdays: Day[] = [...week(["09:00", "17:00"]).slice(0, 5), [], []];
+    for (const hours of [week(["09:00", "17:00"]), weekdays]) {
+      expect(hoursOnlyStatus(hours)).toEqual({ tone: "unknown", text: "Hours in local time" });
+    }
+    expect(hoursOnlyStatus(null)).toEqual({ tone: "unknown", text: "Hours not known" });
   });
 
-  it("counts payment as known when it's free or paid", () => {
-    expect(splitFacilities({ ...base, noPayment: false }).unknown).not.toContain("Payment");
+  it("still says open 24 hours or closed, which hold in any time zone", () => {
+    expect(hoursOnlyStatus(week(["00:00", "00:00"]))).toEqual({
+      tone: "open",
+      text: "Open 24 hours",
+    });
+    expect(hoursOnlyStatus(week([]))).toEqual({ tone: "closed", text: "Closed" });
+  });
+});
+
+describe("where", () => {
+  it("joins the area and the distance", () => {
+    expect(areaName({ area: [{ name: " Hackney ", type: "borough" }] })).toBe("Hackney");
+    expect(areaName({ area: [] })).toBeNull();
+    expect(areaName({ area: null })).toBeNull();
+    expect(whereText("Hackney", "350 m away")).toBe("Hackney · 350 m away");
+    expect(whereText(null, "350 m away")).toBe("350 m away");
+    expect(whereText(null, null)).toBeNull();
+  });
+});
+
+describe("freshness", () => {
+  const now = new Date("2026-12-02T12:00:00Z");
+
+  it.each([
+    [0, "today"],
+    [1, "yesterday"],
+    [5, "5 days ago"],
+    [45, "1 month ago"],
+    [200, "6 months ago"],
+    [400, "1 year ago"],
+    [800, "2 years ago"],
+  ])("%i days → %s", (days, text) => {
+    expect(relativeAge(now.getTime() - days * 86_400_000, now.getTime())).toBe(text);
+  });
+
+  it("says Checked for a verification and Updated for an edit, whichever is newer", () => {
+    expect(freshness("2026-11-30T12:00:00Z", "2026-10-01T12:00:00Z", now)).toMatchObject({
+      text: "Checked 2 days ago",
+      date: "30 November 2026",
+      stale: false,
+    });
+    expect(freshness("2026-10-01T12:00:00Z", "2026-11-30T12:00:00Z", now).text).toBe(
+      "Updated 2 days ago",
+    );
+  });
+
+  it("turns stale after 12 months, and when never checked", () => {
+    expect(freshness(null, "2024-11-01T12:00:00Z", now)).toMatchObject({
+      text: "Updated 2 years ago",
+      stale: true,
+    });
+    expect(freshness(null, null, now)).toEqual({
+      text: "Not checked yet",
+      date: null,
+      iso: null,
+      stale: true,
+    });
+  });
+});
+
+describe("removalDetails", () => {
+  it("gives the category and the reason, dropping a reason that restates the category", () => {
+    expect(
+      removalDetails({
+        ...base,
+        removalCategory: "permanently_closed",
+        removalReason: " Knocked down ",
+      }),
+    ).toEqual({ category: "Permanently closed or demolished", reason: "Knocked down" });
+    expect(
+      removalDetails({
+        ...base,
+        removalCategory: "not_public",
+        removalReason: "Reported as not open to the public.",
+      }),
+    ).toEqual({ category: "Not open to the public", reason: null });
+    expect(removalDetails(base)).toEqual({ category: null, reason: null });
+  });
+});
+
+describe("essentials", () => {
+  it("always has cost and access, saying when they aren't known", () => {
+    expect(essentials(base).map((e) => [e.key, e.text, e.tone])).toEqual([
+      ["cost", "Cost not known", "neutral"],
+      ["access", "Accessibility not known", "neutral"],
+    ]);
+    expect(
+      essentials({ ...base, noPayment: true, accessible: true }).map((e) => [e.text, e.tone]),
+    ).toEqual([
+      ["Free", "success"],
+      ["Wheelchair accessible", "success"],
+    ]);
+    expect(essentials({ ...base, accessible: false })[1].text).toBe("Not accessible");
+  });
+
+  it("adds the limits in the warning tone, only when true", () => {
+    expect(essentials({ ...base, radar: false, urinalOnly: false })).toHaveLength(2);
+    const limits = essentials({ ...base, radar: true, urinalOnly: true }).slice(2);
+    expect(limits.map((e) => [e.text, e.tone])).toEqual([
+      ["Needs a RADAR key", "warning"],
+      ["Urinals only, no cubicles", "warning"],
+    ]);
+  });
+});
+
+describe("facilityItems", () => {
+  it("lists every facility in the fixed order, without what the essentials say", () => {
+    expect(facilityItems(base).map((f) => f.key)).toEqual([
+      "radar",
+      "urinalOnly",
+      "allGender",
+      "women",
+      "men",
+      "children",
+      "babyChange",
+      "attended",
+      "automatic",
+    ]);
+    const items = facilityItems({ ...base, radar: true, urinalOnly: true, babyChange: false });
+    expect(items.map((f) => f.key)).not.toContain("radar");
+    expect(items.map((f) => f.key)).not.toContain("urinalOnly");
+    expect(items.find((f) => f.key === "babyChange")?.value).toBe(false);
+    expect(items.find((f) => f.key === "men")?.value).toBeNull();
   });
 });
