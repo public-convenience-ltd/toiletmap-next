@@ -56,6 +56,14 @@ describe("filterLoos", () => {
       filterLoos([A, B, C], { ...DEFAULT_FILTERS, ACCESSIBLE: true, NO_PAYMENT: true }),
     ).toEqual([C]);
   });
+
+  it("keeps only automatic toilets under the Automatic filter (the server's 0b100 bit)", () => {
+    const auto: CompressedLoo = ["d", "gcpvj3", 0b000100];
+    const autoAccessible: CompressedLoo = ["e", "gcpvj4", 0b001100];
+    expect(
+      filterLoos([A, B, C, auto, autoAccessible], { ...DEFAULT_FILTERS, AUTOMATIC: true }),
+    ).toEqual([auto, autoAccessible]);
+  });
 });
 
 describe("MapMarkers", () => {
