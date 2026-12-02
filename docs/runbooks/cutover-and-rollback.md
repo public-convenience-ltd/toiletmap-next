@@ -147,7 +147,12 @@ rejects its three mutations and hides add, edit, remove and sign-in.
 4. **Smoke check URLs:** set the repository variables `PRODUCTION_CLIENT_URL` to
    `https://www.toiletmap.org.uk` and `PRODUCTION_SERVER_URL` to `https://api.toiletmap.org.uk`
    (GitHub, Settings, Secrets and variables, Actions, Variables).
-5. Run the smoke tests below, then the browser checks.
+5. **CMS sign-in:** in the CMS GitHub OAuth app (GitHub, public-convenience-ltd, Settings,
+   Developer settings, OAuth Apps), set the **Authorization callback URL** to
+   `https://www.toiletmap.org.uk/api/cms-oauth/callback`, or check it already is. If it was
+   registered against `workers.dev` ([CMS doc](../../apps/toiletmap-client/docs/cms.md#setting-up-github-sign-in-owner-once)),
+   `/cms` sign-in on `www` fails until it is changed.
+6. Run the smoke tests below, then the browser checks.
 
 ## Smoke tests
 
@@ -180,6 +185,7 @@ In a browser (phone and desktop):
 - a signed-in edit (goes live) and a signed-out edit (sent for review);
 - report a toilet as closed, then restore it;
 - `/dataset` downloads;
+- `/cms`: sign in with GitHub;
 - `/admin` on `api.`: sign in, open the queue at `/admin/pending`.
 
 ## Rollback
@@ -199,7 +205,10 @@ loading, the Flutter app failing): point `www` back at the legacy site. **[Owner
    loads.
 6. Turn legacy read-only **off** if the rollback will last more than a few hours.
 7. Set the two smoke URL variables back (or delete them for the `workers.dev` defaults).
-8. Open an incident ([incident.md](incident.md)) and fix forward on `workers.dev`. Cut over
+8. If the rollback will last and editors need `/cms`, set the CMS OAuth app's callback back
+   to `https://toiletmap-client.gbtoiletmap.workers.dev/api/cms-oauth/callback` and have them
+   use `/cms` there. Change it back to `www` when you cut over again.
+9. Open an incident ([incident.md](incident.md)) and fix forward on `workers.dev`. Cut over
    again only after the fix has been checked there.
 
 `api.` can stay attached during a rollback: nothing on the legacy site uses it.
