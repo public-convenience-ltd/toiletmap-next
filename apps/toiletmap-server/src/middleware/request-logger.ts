@@ -5,18 +5,16 @@ import { createLogger } from "../utils/logger";
 /**
  * Request logging middleware
  *
- * Logs all HTTP requests with structured logging including:
- * - Request method and path
- * - Response status and timing
- * - User information (if authenticated)
- * - Error details (if any)
+ * Logs every HTTP request with a request id, the method, the path (never the
+ * query string, which can hold a search term or an address), the status, the
+ * timing and whether the caller was signed in.
  *
- * The client IP and user agent are left out for paths matching
- * `omitClientDetails` (the legacy GraphQL endpoint promises not to log them).
+ * It never logs who the caller is: no IP address, user agent, Auth0 sub,
+ * email or contributor name (L15). The request id ties the lines of one
+ * request together; nothing ties requests to a person.
  */
 export const requestLogger = (
   env?: "production" | "preview" | "development",
-  { omitClientDetails = () => false }: { omitClientDetails?: (path: string) => boolean } = {},
 ): MiddlewareHandler<{ Bindings: Env; Variables: AppVariables }> => {
   const logger = createLogger(env);
 
@@ -26,48 +24,26 @@ export const requestLogger = (
     const method = c.req.method;
     const path = c.req.path;
 
-    // Log incoming request. Feedback promises never to log the submitter's
-    // IP, so its line carries neither IP nor user agent (nor does any path
-    // matching `omitClientDetails`).
-    const isFeedback = path === "/api/feedback" || path.startsWith("/api/feedback/");
-    logger.info("Incoming request", {
-      requestId,
-      method,
-      path,
-      ...(isFeedback || omitClientDetails(path)
-        ? {}
-        : {
-            userAgent: c.req.header("user-agent"),
-            // Never X-Forwarded-For, which the caller controls.
-            ip: c.req.header("cf-connecting-ip"),
-          }),
-    });
+    logger.info("Incoming request", { requestId, method, path });
 
     try {
       await next();
-
-      // Log successful response
-      const duration = Date.now() - startTime;
-      const status = c.res.status;
 
       logger.info("Request completed", {
         requestId,
         method,
         path,
-        status,
-        duration,
-        userId: c.get("user")?.sub,
+        status: c.res.status,
+        duration: Date.now() - startTime,
+        signedIn: Boolean(c.get("user")),
       });
     } catch (error) {
-      // Log error
-      const duration = Date.now() - startTime;
-
       logger.error("Request failed", {
         requestId,
         method,
         path,
-        duration,
-        userId: c.get("user")?.sub,
+        duration: Date.now() - startTime,
+        signedIn: Boolean(c.get("user")),
         error:
           error instanceof Error
             ? {

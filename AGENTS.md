@@ -655,6 +655,7 @@ const contributor = contributorPath.split('.').reduce(
 - ❌ Skip E2E tests when adding/modifying endpoints
 - ❌ Use filesystem operations in Cloudflare Workers (not supported)
 - ❌ Deploy without running `pnpm check` first
+- ❌ Log who a caller is: no IP, user agent, query string or search term, email, Auth0 sub or contributor name (L15). Log `requestId`, route, status or `signedIn` instead; `src/utils/logger.ts` drops `PERSONAL_DATA_KEYS` as a backstop
 
 ### DO
 

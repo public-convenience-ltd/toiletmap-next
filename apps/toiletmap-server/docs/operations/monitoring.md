@@ -58,7 +58,7 @@ All logs use JSON format with consistent structure:
     "requestId": "123e4567-e89b-12d3-a456-426614174000",
     "method": "GET",
     "path": "/api/loos/search",
-    "userId": "auth0|123456",
+    "signedIn": true,
     "error": {
       "name": "PrismaClientKnownRequestError",
       "message": "Connection timeout",
@@ -69,6 +69,8 @@ All logs use JSON format with consistent structure:
 ```
 
 **Important**: Error details including stack traces are logged server-side for debugging but are NEVER exposed to clients in production/preview environments. Client-facing error responses are sanitized to prevent information leakage.
+
+**No personal data in logs**: logs never say who a caller is. There is no IP address, user agent, query string (search terms), email, Auth0 sub or contributor name in any line, and rate-limit keys are never logged. Use `requestId` to follow one request and `signedIn` to tell signed-in from anonymous traffic. As a backstop, the logger drops the fields listed in `PERSONAL_DATA_KEYS` (`src/utils/logger.ts`). Who did what lives in the database (`toilets.updated_by_sub`, the audit history), not in logs.
 
 **Log Levels**:
 - `error`: Errors requiring immediate attention
@@ -332,12 +334,6 @@ Configure alerts in **Cloudflare Dashboard** > **Notifications**:
 
 ```
 level:error AND message:"Database" OR message:"Prisma"
-```
-
-### Track Specific User Activity
-
-```
-context.userId:"auth0|123456"
 ```
 
 ### Monitor Rate Limiting

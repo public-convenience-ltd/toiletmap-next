@@ -142,10 +142,9 @@ export const userStatistics = async (c: AdminContext) => {
       : await insightsService.getPopularContributors(8);
   } catch (error) {
     if (error instanceof Error) {
-      logger.logError(error, { searchTerm });
+      logger.logError(error, { action: "load contributor suggestions" });
     } else {
       logger.error("Failed to load contributor suggestions in admin page", {
-        searchTerm,
         errorMessage: String(error),
       });
     }
@@ -159,10 +158,9 @@ export const userStatistics = async (c: AdminContext) => {
       stats = await insightsService.getContributorStats(selectedHandle);
     } catch (error) {
       if (error instanceof Error) {
-        logger.logError(error, { contributor: selectedHandle });
+        logger.logError(error, { action: "load contributor stats" });
       } else {
         logger.error("Failed to load contributor stats in admin page", {
-          contributor: selectedHandle,
           errorMessage: String(error),
         });
       }

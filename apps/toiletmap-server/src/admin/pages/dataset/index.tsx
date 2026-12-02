@@ -155,8 +155,7 @@ export const datasetRegenerate = async (c: AdminContext) => {
   }
 
   const logger = createLogger(getEnvironmentName(c.env));
-  const sub = c.get("user")?.sub;
-  logger.info("Dataset export requested from admin", { userId: sub });
+  logger.info("Dataset export requested from admin");
 
   const looService = c.get("looService");
   const run = runDatasetExport({
@@ -172,7 +171,6 @@ export const datasetRegenerate = async (c: AdminContext) => {
   const outcome = await run;
 
   logger.info("Admin dataset export finished", {
-    userId: sub,
     outcome: outcome.status,
     ...(outcome.status === "published" ? { rowCount: outcome.manifest.rowCount } : {}),
     ...(outcome.status === "skipped" || outcome.status === "refused"

@@ -3,6 +3,11 @@
  *
  * Provides JSON-formatted logs compatible with Cloudflare Workers logging
  * and log aggregation services.
+ *
+ * Logs never say who a caller is (L15): no IP address, user agent, search
+ * term, email, Auth0 sub or contributor name. Call sites log non-identifying
+ * fields instead (request id, route, status, `signedIn`). As a backstop, the
+ * logger drops the top-level context fields in {@link PERSONAL_DATA_KEYS}.
  */
 
 type LogLevel = "debug" | "info" | "warn" | "error";
@@ -10,8 +15,8 @@ type LogLevel = "debug" | "info" | "warn" | "error";
 interface LogContext {
   /** Request ID for correlation */
   requestId?: string;
-  /** User ID or subject */
-  userId?: string;
+  /** Whether the caller was signed in (never who they are) */
+  signedIn?: boolean;
   /** HTTP method */
   method?: string;
   /** Request path */
@@ -55,6 +60,33 @@ interface LoggerConfig {
   jsonFormat: boolean;
 }
 
+/**
+ * Context fields that would identify a person. The logger drops them, so a
+ * call site that adds one by mistake logs nothing personal.
+ */
+export const PERSONAL_DATA_KEYS: ReadonlySet<string> = new Set([
+  "ip",
+  "clientIp",
+  "userAgent",
+  "email",
+  "searchTerm",
+  "query",
+  "contributor",
+  "handle",
+  "userId",
+  "sub",
+]);
+
+/** `context` without the fields in {@link PERSONAL_DATA_KEYS}. */
+export const withoutPersonalData = (context?: LogContext): LogContext | undefined => {
+  if (!context) return context;
+  const kept: LogContext = {};
+  for (const [key, value] of Object.entries(context)) {
+    if (!PERSONAL_DATA_KEYS.has(key)) kept[key] = value;
+  }
+  return kept;
+};
+
 const LOG_LEVELS: Record<LogLevel, number> = {
   debug: 0,
   info: 1,
@@ -93,7 +125,7 @@ class Logger {
       message,
       timestamp: new Date().toISOString(),
       service: this.config.service,
-      context,
+      context: withoutPersonalData(context),
     };
 
     if (this.config.jsonFormat) {
@@ -110,7 +142,7 @@ class Logger {
       }
     } else {
       // Human-readable format for development
-      const contextStr = context ? ` ${JSON.stringify(context)}` : "";
+      const contextStr = entry.context ? ` ${JSON.stringify(entry.context)}` : "";
       const output = `[${entry.timestamp}] ${level.toUpperCase()}: ${message}${contextStr}`;
 
       if (level === "error") {

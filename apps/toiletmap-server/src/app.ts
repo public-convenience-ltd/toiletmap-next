@@ -43,11 +43,9 @@ export const createApp = (env: Env) => {
     warn: (message, details) => logger.warn(message, details),
   });
 
-  // Apply request logging globally (except for health checks)
-  // The legacy GraphQL endpoint logs no IP or user agent (see its README section).
-  const requestLoggingMiddleware = requestLogger(environment, {
-    omitClientDetails: isLegacyGraphqlPath,
-  });
+  // Apply request logging globally (except for health checks). It never logs
+  // who the caller is (no IP, user agent or account).
+  const requestLoggingMiddleware = requestLogger(environment);
   app.use("*", (c, next) => {
     if (c.req.path.startsWith("/health")) {
       return next();
@@ -179,7 +177,7 @@ export const createApp = (env: Env) => {
         message: err.message,
         stack: err.stack,
       },
-      userId: c.get("user")?.sub,
+      signedIn: Boolean(c.get("user")),
     });
 
     // Return sanitized error response (no stack traces or sensitive info in public environments)
