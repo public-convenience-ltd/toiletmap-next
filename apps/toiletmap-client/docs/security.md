@@ -109,8 +109,10 @@ its documentation. It allows:
   anyone can publish a package;
 - the few modules Sveltia imports at run time, each at the exact version its build pins
   (`SVELTIA_MODULE_SOURCES`): Shiki for code blocks, exifr for image metadata and Day.js
-  locales. Features that need other modules (the map widget, image transformations, PDF
-  thumbnails) are left out, and `src/cms.test.ts` fails if `config.yml` turns them on;
+  locales. Features that need other modules are left out. `src/cms.test.ts` fails if
+  `config.yml` turns on the map widget or image transformations. PDF thumbnails have no
+  config switch (Sveltia tries pdfjs whenever a PDF is in the media library), so they just
+  won't render under this policy, and no test covers that;
 - fonts and icons from Fontsource on jsDelivr (`https://cdn.jsdelivr.net/fontsource/fonts/`);
 - connections to `https://api.github.com`, `https://www.githubstatus.com` and unpkg;
 - images from this site, `blob:`, `data:` and `REMOTE_IMAGE_ORIGINS` (which covers GitHub
