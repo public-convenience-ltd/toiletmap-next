@@ -27,6 +27,11 @@ export interface NoticeProps {
   /** A short summary in bold above the body. */
   title?: ComponentChildren;
   /**
+   * A short uppercase label above the title ("Pending review", "Removed"). It names the
+   * message's kind in words, so the tone never relies on colour alone.
+   */
+  label?: ComponentChildren;
+  /**
    * Renders the title as a heading of this level (e.g. 2 for a page-level message). Without
    * it the title is a bold paragraph, which keeps the page's heading outline clean.
    */
@@ -50,18 +55,25 @@ export interface NoticeProps {
   autoFocus?: boolean;
   /** "compact" is smaller and tighter, for notices inside panels and cards. */
   size?: "default" | "compact";
-  /** Replaces the tone's icon; `false` hides it. */
+  /**
+   * Replaces the glyph inside the tone's disc (the disc keeps the tone's colour); `false`
+   * hides the disc.
+   */
   icon?: IconName | false;
   id?: string;
   class?: string;
   style?: JSX.CSSProperties | string;
 }
 
-const TONE_ICONS: Record<NoticeTone, IconName> = {
-  info: "info",
-  success: "success",
-  warning: "warning",
-  error: "circle-xmark",
+/**
+ * The glyph inside each tone's disc: its own shape per tone (i, tick, !, ×), so the tones can
+ * be told apart in greyscale. "i" and "!" are type (drawn by CSS), the tick and cross are icons.
+ */
+const TONE_GLYPHS: Record<NoticeTone, IconName | "i" | "!"> = {
+  info: "i",
+  success: "check",
+  warning: "!",
+  error: "xmark",
 };
 
 const ROLES: Record<Exclude<NoticeAnnounce, "off">, "status" | "alert"> = {
@@ -72,14 +84,17 @@ const ROLES: Record<Exclude<NoticeAnnounce, "off">, "status" | "alert"> = {
 /**
  * An inline message: info, success, warning or error.
  *
- * Every tone has the same layout (icon, optional title, body, optional actions and dismiss)
- * and takes its colours from the `--color-{tone}-*` tokens, all AA against the background.
+ * A "sign plate": a rounded plate in a brand tint with a full outline (no coloured stripe),
+ * a round tone disc on the first line, an optional uppercase label, the title and the body.
+ * Every tone has the same layout and takes its colours from the `--notice-{tone}-*` tokens;
+ * text is navy on every tone.
  * Screen readers only announce a live region whose content changes, so render a polite
  * notice into a container that is already on the page when the message should be read out.
  */
 export default function Notice({
   tone = "info",
   title,
+  label,
   headingLevel,
   children,
   action,
@@ -103,7 +118,8 @@ export default function Notice({
 
   const live = autoFocus ? "off" : (announce ?? (tone === "error" ? "assertive" : "polite"));
   const role = autoFocus ? "group" : live === "off" ? undefined : ROLES[live];
-  const iconName = icon === undefined ? TONE_ICONS[tone] : icon;
+  const glyph = icon === undefined ? TONE_GLYPHS[tone] : icon;
+  const hasLabel = label !== undefined && label !== null && label !== "";
   const hasTitle = title !== undefined && title !== null && title !== "";
   const TitleTag = headingLevel ? (`h${headingLevel}` as const) : "p";
   const hasActions = !!action || (actions !== undefined && actions !== null && actions !== false);
@@ -128,12 +144,18 @@ export default function Notice({
       aria-labelledby={autoFocus && hasTitle ? titleId : undefined}
       tabIndex={autoFocus ? -1 : undefined}
     >
-      {iconName && (
-        <span class="notice__icon">
-          <Icon icon={iconName} size={size === "compact" ? "medium" : "large"} />
+      {glyph && (
+        <span class="notice__icon notice__disc" aria-hidden="true">
+          {glyph === "i" || glyph === "!" ? (
+            // Drawn by CSS (::before), so it adds nothing to the notice's text.
+            <span class="notice__glyph" data-glyph={glyph} />
+          ) : (
+            <Icon icon={glyph} size="small" />
+          )}
         </span>
       )}
       <div class="notice__body">
+        {hasLabel && <p class="notice__label">{label}</p>}
         {hasTitle && (
           <TitleTag id={titleId} class="notice__title">
             {title}

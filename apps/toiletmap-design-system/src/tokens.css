@@ -47,6 +47,34 @@
   --color-error-border: var(--color-accent-pink);
   --color-error-icon: var(--color-text-error);
 
+  /*
+   * Notice plates ("sign plate"): brand tints with a full outline, and a round tone disc
+   * (accent fill, on-accent glyph). Separate from the status tones above, so Badge and the
+   * chips don't change with them. Text on every surface stays --color-text (at least 14:1);
+   * accents are shapes, at least 3:1 against their surface or ringed in navy.
+   */
+  --color-signal-amber: #ffc94a;
+
+  --notice-info-surface: var(--color-frost-ice);
+  --notice-info-edge: var(--color-primary-navy);
+  --notice-info-accent: var(--color-primary-navy);
+  --notice-info-on-accent: var(--color-base-white);
+
+  --notice-success-surface: var(--color-base-white);
+  --notice-success-edge: #137a68;
+  --notice-success-accent: var(--color-accent-turquoise);
+  --notice-success-on-accent: var(--color-primary-navy);
+
+  --notice-warning-surface: #fff6d6;
+  --notice-warning-edge: #b45f00;
+  --notice-warning-accent: var(--color-signal-amber);
+  --notice-warning-on-accent: var(--color-primary-navy);
+
+  --notice-error-surface: #fdecef;
+  --notice-error-edge: var(--color-accent-pink);
+  --notice-error-accent: var(--color-accent-pink);
+  --notice-error-on-accent: var(--color-base-white);
+
   /* A destructive action (a ConfirmDialog's "Discard" or "Remove"). White text is 7.4:1. */
   --color-destructive: var(--color-text-error);
   --color-destructive-hover: #7f1229;
@@ -107,6 +135,17 @@
   --text-3: clamp(1.73rem, calc(1.56rem + 0.82vw), 2.2rem);
   --text-4: clamp(2.07rem, calc(1.84rem + 1.17vw), 2.75rem);
   --text-5: clamp(2.49rem, calc(2.16rem + 1.64vw), 3.43rem);
+
+  /*
+   * Compact type, for dense panels (the toilet details card and sheet, at most ~400px wide):
+   * body text held at the 16px floor of --text-0 (its 18px desktop size reads as oversized
+   * in a narrow column, and 16px keeps iOS from zooming on a focused field), and a small
+   * size that never drops below 14px for secondary lines, labels and section headings.
+   */
+  --text-compact-body: min(1rem, var(--text-0));
+  --text-compact-small: max(0.875rem, var(--text--1));
+  --leading-body: 1.5;
+  --leading-compact: 1.4;
 
   /* Layout */
   --toilet-max-width: 1680px;
