@@ -71,8 +71,9 @@ test.describe("opening hours", () => {
     await waitForSaved(page, loo.id);
     expect((await getLoo(loo.id)).openingTimes).toEqual(expected);
     // The details panel reads the saved hours back: a week that isn't the same every day is
-    // shown as a Monday-to-Sunday table (in its details, which the panel opens with).
+    // grouped (Mon–Fri, Sat–Sun), with the full Monday-to-Sunday table on request.
     await expectDetailsExpanded(page);
+    await detailsPanel(page).getByRole("button", { name: "Show every day" }).click();
     const rows = detailsPanel(page).getByRole("table").getByRole("row");
     await expect(rows).toHaveCount(7);
     const days = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
