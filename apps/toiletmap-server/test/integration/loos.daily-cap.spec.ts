@@ -15,6 +15,7 @@ import { randomBytes } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { __adminRoleTestUtils } from "../../src/middleware/require-admin-role";
 import { __moderationAlertTestUtils } from "../../src/services/moderation-alert";
+import { DEFAULT_ACCOUNT_DAILY_CAP } from "../../src/services/write-caps";
 import type { Env } from "../../src/types";
 import { getPrismaClient, getTestContext } from "./setup";
 import { cleanupManager } from "./utils/cleanup";
@@ -192,13 +193,27 @@ describe("per-account daily cap on removals and moves", () => {
     );
   });
 
-  it("allows 10 a day when ACCOUNT_DAILY_CAP is unset", async () => {
-    // Invalid values also fall back to 10: see test/unit/write-safety.test.ts.
-    const headers = bearerFor(freshSub());
+  it("allows DEFAULT_ACCOUNT_DAILY_CAP (100) a day when ACCOUNT_DAILY_CAP is unset", async () => {
+    // Invalid values also fall back to the default: see test/unit/write-safety.test.ts.
+    // Seed all but one of the account's removals straight into the database
+    // (with the account's sub as the actor, as the server writes them), rather
+    // than sending ~100 requests: each test request opens its own Prisma pool,
+    // and that many in a few seconds exhausts the local Postgres connections.
+    expect(DEFAULT_ACCOUNT_DAILY_CAP).toBe(100);
+    const sub = freshSub();
+    const seeded = await Promise.all(
+      Array.from({ length: DEFAULT_ACCOUNT_DAILY_CAP - 1 }, () => fixtures.loos.create()),
+    );
+    const ids = seeded.map((loo) => loo.id);
+    await getPrismaClient().$transaction([
+      getPrismaClient().$executeRaw`SELECT set_config('toiletmap.actor_sub', ${sub}, true)`,
+      getPrismaClient()
+        .$executeRaw`UPDATE public.toilets SET active = false WHERE id = ANY(${ids}::text[])`,
+    ]);
+
+    const headers = bearerFor(sub);
     const options = { env: { ACCOUNT_DAILY_CAP: undefined } };
-    for (let i = 0; i < 10; i++) {
-      expect((await report(headers, options)).response.status).toBe(200);
-    }
+    expect((await report(headers, options)).response.status).toBe(200);
     await expectCapped((await report(headers, options)).response, "remove");
   });
 });

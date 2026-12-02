@@ -33,7 +33,7 @@
     "AUTH0_SCOPE": "openid profile email offline_access roles",
     "ENVIRONMENT": "development",
     "ALLOWED_ORIGINS": "http://localhost:8787,http://localhost:4321",
-    "ACCOUNT_DAILY_CAP": "10"
+    "ACCOUNT_DAILY_CAP": "100"
   },
   // Operational settings that must survive deploys (src/services/write-mode.ts):
   // key `write_mode` = open | queue | read-only. Local dev only: `wrangler dev`
@@ -67,7 +67,7 @@
         "AUTH0_SCOPE": "openid profile email offline_access roles",
         "ALLOWED_ORIGINS": "https://www.toiletmap.org.uk,https://toiletmap.org.uk,https://toiletmap-client.gbtoiletmap.workers.dev",
         // Per-account daily cap on direct removals and moves (src/services/write-caps.ts).
-        "ACCOUNT_DAILY_CAP": "10"
+        "ACCOUNT_DAILY_CAP": "100"
       },
       // The write kill switch (key `write_mode`; docs/runbooks/kill-switch.md).
       // KV namespace "toiletmap-server-settings", created 2026-12-02. Bindings
@@ -146,7 +146,7 @@
         "AUTH0_PERMISSIONS_KEY": "https://toiletmap.org.uk/permissions",
         "AUTH0_SCOPE": "openid profile email offline_access roles",
         "ALLOWED_ORIGINS": "https://toiletmap-client.gbtoiletmap.workers.dev",
-        "ACCOUNT_DAILY_CAP": "10"
+        "ACCOUNT_DAILY_CAP": "100"
       },
       // No SETTINGS KV namespace for preview workers (write_mode is `open`).
       // TODO(owner): to rehearse the kill switch on previews, create a

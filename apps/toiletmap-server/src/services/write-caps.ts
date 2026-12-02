@@ -21,7 +21,7 @@ type AppContext = Context<{ Variables: AppVariables; Bindings: Env }>;
  * per-account advisory lock (LooService.runUnderDailyCap), so parallel
  * requests from one account cannot all slip past the last slot.
  */
-export const DEFAULT_ACCOUNT_DAILY_CAP = 10;
+export const DEFAULT_ACCOUNT_DAILY_CAP = 100;
 
 export const DAILY_CAP_WINDOW_HOURS = 24;
 

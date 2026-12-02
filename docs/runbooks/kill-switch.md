@@ -131,7 +131,7 @@ The integration tests drive the mode through an in-memory KV
 ## Related
 
 - Per-account daily caps and the removal alert: `src/services/write-caps.ts`,
-  `ACCOUNT_DAILY_CAP` in `wrangler.jsonc` (default 10 removals and moves a day; admins
+  `ACCOUNT_DAILY_CAP` in `wrangler.jsonc` (default 100 removals and moves a day; admins
   exempt; past it, `202 reason: "daily_cap"`).
 - Undo one account's changes: [revert-by-account.md](revert-by-account.md).
 - Block the account in the Auth0 dashboard first: its changes are then queued in any mode.

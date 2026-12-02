@@ -96,7 +96,7 @@ describe("parseAccountDailyCap", () => {
   });
 
   it("defaults to 10", () => {
-    expect(DEFAULT_ACCOUNT_DAILY_CAP).toBe(10);
+    expect(DEFAULT_ACCOUNT_DAILY_CAP).toBe(100);
   });
 });
 
