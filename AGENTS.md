@@ -469,7 +469,7 @@ The dataset explorer (`src/admin/pages/loos/list.tsx`) provides:
 ### User Tooling
 
 - **User Statistics (`/admin/users/statistics`, alias `/admin/users`)**
-  - Contributor search with autosuggest (backed by `UserInsightsService`)
+  - Contributor search with autosuggest (backed by `UserInsightsService`). `"Anonymous"` is the placeholder that approved anonymous changes are credited to, not an account: the list shown before a search leaves it out, but a search finds it
   - Activity snapshot cards, area coverage, recent loos, and audit timeline
   - Quick links into `/admin/loos/:id` and `/api/loos/:id`
 - **User Administration (`/admin/users/admin`)**
