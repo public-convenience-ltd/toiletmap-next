@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/preact";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/preact";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { clearLooDetailCache, type LooDetail, primeLooDetail } from "../../api/loos";
@@ -10,8 +10,9 @@ import ToiletDetailsPanel, {
   RESTORE_NOW_BUTTON_LABEL,
   RESTORE_QUEUED_MESSAGE,
   RESTORED_MESSAGE,
-  removalSummary,
+  SUGGEST_EDIT_LABEL,
   type ToiletDetailsPanelProps,
+  UNNAMED_TOILET,
   VERIFIED_MESSAGE,
   VERIFY_LABEL,
 } from "./index";
@@ -65,10 +66,17 @@ const visibleText = (el: Element | null | undefined) => {
   for (const svg of Array.from(copy.querySelectorAll("svg"))) svg.remove();
   return copy.textContent ?? "";
 };
+/** The freshness line says "Checked …", with this exact date on hover. */
+const expectCheckedOn = (date: string) => {
+  const badge = screen.getByTestId("freshness");
+  expect(badge).toHaveTextContent(/^Checked /);
+  expect(badge.querySelector("time")).toHaveAttribute("title", date);
+};
 const editLinks = () => screen.queryAllByRole("link", { name: /edit/i });
 const restoreButton = () =>
   screen.getByRole("button", { name: /^It's still here — (ask to restore|restore it)$/ });
-const VERIFY_PROMPT = "Still here?";
+const verifyButton = () => screen.getByRole("button", { name: VERIFY_LABEL });
+const queryVerify = () => screen.queryByRole("button", { name: VERIFY_LABEL });
 const detailsToggle = () => screen.getByRole("button", { name: "Details" });
 
 /** Node's own (non-functional) localStorage shadows happy-dom's here, so use a memory one. */
@@ -150,7 +158,7 @@ describe("ToiletDetailsPanel", () => {
         "expanded",
       );
       const details = document.getElementById(detailsToggle().getAttribute("aria-controls") ?? "");
-      expect(details).toContainElement(screen.getByText(VERIFY_PROMPT));
+      expect(details).toContainElement(screen.getByRole("button", { name: VERIFY_LABEL }));
       expect(details).toContainElement(screen.getByRole("heading", { name: /opening hours/i }));
       expect(screen.queryByText(new RegExp(REMOVED_MESSAGE))).not.toBeInTheDocument();
       expect(screen.queryByText(PENDING_MESSAGE)).not.toBeInTheDocument();
@@ -158,6 +166,45 @@ describe("ToiletDetailsPanel", () => {
       const statuses = screen.queryAllByRole("status");
       expect(statuses.filter((el) => !details?.contains(el))).toHaveLength(0);
       expect(statuses.map((el) => el.textContent)).toEqual([""]);
+    });
+
+    it("follows the information hierarchy: where, open now, essentials, actions, then the details", () => {
+      render(
+        <ToiletDetailsPanel
+          toilet={{
+            ...toilet,
+            notes: "Round the back",
+            area: [{ name: "Hackney", type: "borough" }],
+          }}
+          onClose={noop}
+          userLocation={{ lat: 51.5, lng: -0.145 }}
+        />,
+      );
+      const region = screen.getByRole("region", { name: "High Street toilets" });
+      const order = [
+        screen.getByRole("heading", { level: 2 }),
+        screen.getByText("Hackney · 350 m away"),
+        screen.getByTestId("open-now"),
+        screen.getByRole("list", { name: "Essentials" }),
+        screen.getByRole("link", { name: /directions/i }),
+        screen.getByRole("button", { name: /share/i }),
+        screen.getByRole("heading", { name: "Good to know" }),
+        screen.getByRole("heading", { name: "Opening hours" }),
+        screen.getByRole("heading", { name: "Facilities" }),
+        screen.getByRole("heading", { name: "Is this right?" }),
+      ];
+      for (let i = 1; i < order.length; i++) {
+        expect(
+          order[i - 1].compareDocumentPosition(order[i]) & Node.DOCUMENT_POSITION_FOLLOWING,
+          `${order[i - 1].textContent} before ${order[i].textContent}`,
+        ).toBeTruthy();
+      }
+      // The section headings, in order, and only these.
+      expect(
+        within(region)
+          .getAllByRole("heading", { level: 3 })
+          .map((h) => h.textContent),
+      ).toEqual(["Good to know", "Opening hours", "Facilities", "Is this right?"]);
     });
 
     it("is a region named by its heading", () => {
@@ -168,75 +215,70 @@ describe("ToiletDetailsPanel", () => {
 
     it("names an unnamed toilet", () => {
       render(<ToiletDetailsPanel toilet={{ ...toilet, name: "  " }} onClose={noop} />);
-      expect(screen.getByRole("heading", { level: 2, name: "Toilet" })).toBeInTheDocument();
+      expect(screen.getByRole("heading", { level: 2, name: UNNAMED_TOILET })).toBeInTheDocument();
     });
 
-    it("shows the key features as labelled chips, all-gender with the toilet icon", () => {
-      render(
+    it("shows cost and access in fixed slots, and the limits only when true", () => {
+      const { rerender } = render(<ToiletDetailsPanel toilet={toilet} onClose={noop} />);
+      const essentials = () =>
+        within(screen.getByRole("list", { name: "Essentials" }))
+          .getAllByRole("listitem")
+          .map((item) => [
+            item.textContent,
+            item.querySelector("use")?.getAttribute("href")?.replace("/sprites/solid.svg#", ""),
+          ]);
+      expect(essentials()).toEqual([
+        ["Free", "sterling-sign"],
+        ["Wheelchair accessible", "wheelchair-move"],
+      ]);
+      rerender(
         <ToiletDetailsPanel
-          toilet={{ ...toilet, babyChange: true, radar: true, allGender: true }}
+          toilet={{
+            ...toilet,
+            noPayment: null,
+            accessible: null,
+            radar: true,
+            urinalOnly: true,
+          }}
           onClose={noop}
         />,
       );
-      const list = screen.getByRole("list", { name: "Key features" });
-      const chips = within(list)
-        .getAllByRole("listitem")
-        .map((item) => [
-          item.textContent,
-          item.querySelector("use")?.getAttribute("href"),
-          // The word names it: the icon is decoration, not a second name.
-          item.querySelector("svg")?.getAttribute("aria-hidden"),
-        ]);
-      expect(chips).toEqual([
-        ["Accessible", "/sprites/solid.svg#wheelchair-move", "true"],
-        ["Baby changing", "/sprites/solid.svg#baby", "true"],
-        ["RADAR key", "/sprites/solid.svg#key", "true"],
-        // Not the women's icon (person-dress).
-        ["All-gender", "/sprites/solid.svg#toilet", "true"],
+      expect(essentials()).toEqual([
+        ["Cost not known", "sterling-sign"],
+        ["Accessibility not known", "wheelchair-move"],
+        ["Needs a RADAR key", "key"],
+        ["Urinals only, no cubicles", "toilet"],
       ]);
+      // The limits are in the warning tone.
+      const radar = screen.getByText("Needs a RADAR key");
+      expect(radar).toHaveClass("badge--warning");
     });
 
     it.each([
       [{ noPayment: true }, "Free"],
       [{ noPayment: false, paymentDetails: null }, "Paid"],
       [{ noPayment: false, paymentDetails: " 20p " }, "Paid: 20p"],
-    ] as const)("shows payment %j as a text chip, not an icon", (fields, text) => {
-      // The summary on its own (the details' payment row has its own icon).
-      renderCollapsed({ toilet: { ...toilet, ...fields } });
-      const chip = screen.getByTestId("payment");
-      expect(chip).toHaveTextContent(new RegExp(`^${text}$`));
-      expect(chip.parentElement).toBe(screen.getByTestId("open-now").parentElement);
-      // The same £ icon used to mean both free and paid.
-      expect(document.querySelector('use[href$="#sterling-sign"]')).toBeNull();
+    ] as const)("shows payment %j in words, once", (fields, text) => {
+      renderExpanded({ toilet: { ...toilet, ...fields } });
+      expect(screen.getByTestId("payment")).toHaveTextContent(new RegExp(`^${text}$`));
+      // Not repeated in the details.
+      expect(screen.getAllByText(text)).toHaveLength(1);
     });
 
-    it("leaves the payment chip out when it isn't known, or the toilet is removed", () => {
-      const { unmount } = render(
-        <ToiletDetailsPanel toilet={{ ...toilet, noPayment: null }} onClose={noop} />,
-      );
-      expect(screen.queryByTestId("payment")).toBeNull();
-      unmount();
+    it("leaves the essentials out for a removed toilet", () => {
       render(<ToiletDetailsPanel toilet={removedToilet} onClose={noop} />);
+      expect(screen.queryByRole("list", { name: "Essentials" })).toBeNull();
       expect(screen.queryByTestId("payment")).toBeNull();
     });
 
-    it("keeps the key features on the open-now line, so the summary stays short", () => {
+    it("keeps the essentials out of the actions' row", () => {
       render(<ToiletDetailsPanel toilet={toilet} onClose={noop} />);
-      const list = screen.getByRole("list", { name: "Key features" });
-      expect(list.parentElement).toBe(screen.getByTestId("open-now").parentElement);
+      const actions = screen.getByRole("link", { name: /directions/i }).parentElement;
+      expect(actions).not.toContainElement(screen.getByRole("list", { name: "Essentials" }));
+      expect(actions).not.toContainElement(screen.getByTestId("open-now"));
     });
 
-    it("leaves out unknown features (and the list when there are none)", () => {
-      render(
-        <ToiletDetailsPanel
-          toilet={{ ...toilet, accessible: false, noPayment: null }}
-          onClose={noop}
-        />,
-      );
-      expect(screen.queryByRole("list", { name: "Key features" })).not.toBeInTheDocument();
-    });
-
-    it("shows the distance when the viewer's location is known", () => {
+    it("shows the area and the distance when known", () => {
       const { rerender } = render(
         <ToiletDetailsPanel
           toilet={toilet}
@@ -247,10 +289,18 @@ describe("ToiletDetailsPanel", () => {
       expect(screen.getByText("350 m away")).toBeInTheDocument();
       rerender(<ToiletDetailsPanel toilet={toilet} onClose={noop} userLocation={null} />);
       expect(screen.queryByText(/away$/)).not.toBeInTheDocument();
+      rerender(
+        <ToiletDetailsPanel
+          toilet={{ ...toilet, area: [{ name: "Camden", type: "borough" }] }}
+          onClose={noop}
+          userLocation={null}
+        />,
+      );
+      expect(screen.getByText("Camden")).toBeInTheDocument();
     });
 
     it.each([
-      ["Tuesday 10:30, open", "2026-11-17T10:30:00Z", weekdays, "Open now · closes 5pm", "open"],
+      ["Tuesday 10:30, open", "2026-11-17T10:30:00Z", weekdays, "Open · closes 5pm", "open"],
       ["Sunday, closed", "2026-11-22T12:00:00Z", weekdays, "Closed · opens 9am tomorrow", "closed"],
       [
         "Tuesday 08:00, opens later",
@@ -270,11 +320,11 @@ describe("ToiletDetailsPanel", () => {
         "overnight, after midnight",
         "2026-11-18T01:00:00Z",
         Array.from({ length: 7 }, () => ["18:00", "02:00"]),
-        "Open now · closes 2am",
+        "Open · closes 2am",
         "open",
       ],
       ["hours unknown", "2026-11-17T10:30:00Z", null, "Hours not known", "unknown"],
-    ] as const)("status chip: %s", (_label, now, openingTimes, text, tone) => {
+    ] as const)("status badge: %s", (_label, now, openingTimes, text, tone) => {
       vi.useFakeTimers({ toFake: ["Date"] });
       vi.setSystemTime(new Date(now));
       render(
@@ -283,9 +333,34 @@ describe("ToiletDetailsPanel", () => {
           onClose={noop}
         />,
       );
-      const chip = screen.getByTestId("open-now");
-      expect(chip).toHaveTextContent(text);
-      expect(chip).toHaveAttribute("data-tone", tone);
+      const badge = screen.getByTestId("open-now");
+      expect(badge).toHaveTextContent(text);
+      expect(badge).toHaveAttribute("data-tone", tone);
+      expect(badge.querySelector("use")?.getAttribute("href")).toBe("/sprites/solid.svg#clock");
+    });
+
+    it("updates open now every minute", () => {
+      vi.useFakeTimers();
+      vi.setSystemTime(new Date("2026-11-17T16:59:30Z"));
+      render(<ToiletDetailsPanel toilet={{ ...toilet, openingTimes: weekdays }} onClose={noop} />);
+      expect(screen.getByTestId("open-now")).toHaveTextContent("Open · closes 5pm");
+      act(() => {
+        vi.advanceTimersByTime(60_000);
+      });
+      expect(screen.getByTestId("open-now")).toHaveTextContent("Closed · opens 9am tomorrow");
+    });
+
+    it("gives no open / closed verdict outside UK time, and marks no day as today", () => {
+      render(
+        <ToiletDetailsPanel
+          toilet={{ ...toilet, location: { lat: 48.86, lng: 2.35 }, openingTimes: weekdays }}
+          onClose={noop}
+        />,
+      );
+      const badge = screen.getByTestId("open-now");
+      expect(badge).toHaveTextContent(/^Local hours: Mon–Fri 9am–5pm/);
+      expect(badge).toHaveAttribute("data-tone", "unknown");
+      expect(screen.queryByText(/^Today/)).toBeNull();
     });
 
     describe("directions", () => {
@@ -331,15 +406,13 @@ describe("ToiletDetailsPanel", () => {
         "peek",
       );
       // The details aren't rendered while collapsed.
-      expect(screen.queryByText(VERIFY_PROMPT)).not.toBeInTheDocument();
+      expect(queryVerify()).not.toBeInTheDocument();
       expect(screen.queryByRole("heading", { name: /opening hours/i })).not.toBeInTheDocument();
       await user.click(detailsToggle());
       expect(detailsToggle()).toHaveAttribute("aria-expanded", "true");
       const detailsId = detailsToggle().getAttribute("aria-controls");
       expect(detailsId).toBeTruthy();
-      expect(document.getElementById(detailsId ?? "")).toContainElement(
-        screen.getByText(VERIFY_PROMPT),
-      );
+      expect(document.getElementById(detailsId ?? "")).toContainElement(verifyButton());
     });
 
     it("opens each toilet expanded, also after the last one was collapsed", async () => {
@@ -354,7 +427,7 @@ describe("ToiletDetailsPanel", () => {
       rerender(<ToiletDetailsPanel key={other.id} toilet={other} onClose={noop} />);
       expect(screen.getByRole("heading", { level: 2, name: "Station toilets" })).toBeVisible();
       expect(detailsToggle()).toHaveAttribute("aria-expanded", "true");
-      expect(screen.getByText(VERIFY_PROMPT)).toBeInTheDocument();
+      expect(verifyButton()).toBeInTheDocument();
       // And back again (Back/Forward): expanded again too.
       rerender(<ToiletDetailsPanel key={toilet.id} toilet={toilet} onClose={noop} />);
       expect(screen.getByRole("heading", { level: 2, name: "High Street toilets" })).toBeVisible();
@@ -447,18 +520,18 @@ describe("ToiletDetailsPanel", () => {
       const handle = screen.getByRole("button", { name: "Toilet details" });
       expect(handle).toHaveAttribute("aria-expanded", "true");
       expect(detailsToggle()).toHaveAttribute("aria-expanded", "true");
-      expect(screen.getByText(VERIFY_PROMPT)).toBeInTheDocument();
+      expect(verifyButton()).toBeInTheDocument();
 
       await user.click(handle);
       expect(region).toHaveAttribute("data-state", "peek");
       expect(handle).toHaveAttribute("aria-expanded", "false");
       expect(detailsToggle()).toHaveAttribute("aria-expanded", "false");
-      expect(screen.queryByText(VERIFY_PROMPT)).not.toBeInTheDocument();
+      expect(queryVerify()).not.toBeInTheDocument();
 
       await user.click(handle);
       expect(region).toHaveAttribute("data-state", "expanded");
       expect(handle).toHaveAttribute("aria-expanded", "true");
-      expect(screen.getByText(VERIFY_PROMPT)).toBeInTheDocument();
+      expect(verifyButton()).toBeInTheDocument();
     });
 
     it("collapses when the handle is dragged down, and closes on a second drag", () => {
@@ -502,13 +575,13 @@ describe("ToiletDetailsPanel", () => {
       for (const el of [
         directions,
         screen.getByTestId("payment"),
-        screen.getByRole("list", { name: "Key features" }),
+        screen.getByRole("list", { name: "Essentials" }),
       ]) {
         expect(header).not.toContainElement(el);
         expect(extras).toContainElement(el);
       }
       // ...followed by the details.
-      expect(extras.nextElementSibling).toContainElement(screen.getByText(VERIFY_PROMPT));
+      expect(extras.nextElementSibling).toContainElement(verifyButton());
       expect(children.indexOf(extras)).toBe(children.indexOf(header) + 1);
     });
 
@@ -519,7 +592,7 @@ describe("ToiletDetailsPanel", () => {
       const heading = screen.getByRole("heading", { level: 2 });
       const summary = heading.closest(".bottom-sheet__body > *") as HTMLElement;
       expect(summary).toContainElement(screen.getByRole("link", { name: /directions/i }));
-      expect(summary).toContainElement(screen.getByRole("list", { name: "Key features" }));
+      expect(summary).toContainElement(screen.getByRole("list", { name: "Essentials" }));
       expect(summary).toContainElement(screen.getByTestId("payment"));
       expect(summary).toContainElement(detailsToggle());
       expect(visibleText(detailsToggle()).trim()).toBe("Details");
@@ -543,7 +616,7 @@ describe("ToiletDetailsPanel", () => {
       expect(detailsToggle()).toHaveAttribute("aria-controls");
       expect(
         document.getElementById(detailsToggle().getAttribute("aria-controls") ?? ""),
-      ).toContainElement(screen.getByText(VERIFY_PROMPT));
+      ).toContainElement(verifyButton());
 
       // Escape on the pinned toggle collapses, keeping focus on the toggle.
       fireEvent.keyDown(detailsToggle(), { key: "Escape" });
@@ -629,7 +702,7 @@ describe("ToiletDetailsPanel", () => {
       expect(screen.queryByRole("link", { name: /directions/i })).not.toBeInTheDocument();
       expect(editLinks()).toHaveLength(0);
       expect(screen.queryByRole("link", { name: /report a problem/i })).not.toBeInTheDocument();
-      expect(screen.queryByText(VERIFY_PROMPT)).not.toBeInTheDocument();
+      expect(queryVerify()).not.toBeInTheDocument();
       expect(screen.queryByTestId("open-now")).not.toBeInTheDocument();
       // Without the removed record there's nothing to restore from here.
       expect(screen.queryByRole("button", { name: /ask to restore/i })).not.toBeInTheDocument();
@@ -658,44 +731,61 @@ describe("ToiletDetailsPanel", () => {
       );
     });
 
-    describe("last verified", () => {
-      it("falls back to the last update when never verified", () => {
-        renderExpanded();
-        expect(screen.getByText("Last updated: 1 November 2026")).toBeInTheDocument();
+    describe("is this right?", () => {
+      const freshnessBadge = () => screen.getByTestId("freshness");
+      beforeEach(() => {
+        vi.useFakeTimers({ toFake: ["Date"] });
+        vi.setSystemTime(new Date("2026-12-02T12:00:00Z"));
       });
 
-      it("shows the verified date when it is more recent than the last update", () => {
-        renderExpanded({ toilet: { ...toilet, verifiedAt: "2026-11-05T10:00:00.000Z" } });
-        expect(screen.getByText("Last verified: 5 November 2026")).toBeInTheDocument();
-        expect(screen.queryByText(/^Last updated/)).toBeNull();
+      it("falls back to the last update when never verified, with the exact date on hover", () => {
+        renderExpanded();
+        expect(visibleText(freshnessBadge())).toBe("Updated 1 month ago, on 1 November 2026");
+        const time = freshnessBadge().querySelector("time");
+        expect(time).toHaveAttribute("title", "1 November 2026");
+        expect(time).toHaveAttribute("datetime", toilet.updatedAt);
+        expect(freshnessBadge()).not.toHaveAttribute("data-stale");
+      });
+
+      it("says Checked when the verification is more recent than the last update", () => {
+        renderExpanded({ toilet: { ...toilet, verifiedAt: "2026-11-30T10:00:00.000Z" } });
+        expect(freshnessBadge()).toHaveTextContent(/^Checked 2 days ago/);
       });
 
       it("shows a later edit instead of an older verification", () => {
         renderExpanded({ toilet: { ...toilet, verifiedAt: "2025-10-05T10:00:00.000Z" } });
-        expect(screen.getByText("Last updated: 1 November 2026")).toBeInTheDocument();
-        expect(screen.queryByText(/^Last verified/)).toBeNull();
+        expect(freshnessBadge()).toHaveTextContent(/^Updated 1 month ago/);
+      });
+
+      it("is in the warning tone after 12 months", () => {
+        renderExpanded({ toilet: { ...toilet, updatedAt: "2024-10-01T10:00:00.000Z" } });
+        expect(freshnessBadge()).toHaveTextContent(/^Updated 2 years ago/);
+        expect(freshnessBadge()).toHaveClass("badge--warning");
+        expect(freshnessBadge()).toHaveAttribute("data-stale");
       });
     });
 
-    it('asks "Still here?" with a compact secondary Yes, so Directions is the one primary action', () => {
+    it("offers [Yes, it's still here] and [No, suggest an edit] as secondary buttons, so Directions is the one primary action", () => {
       const { container } = renderExpanded();
-      const yes = screen.getByRole("button", { name: VERIFY_LABEL });
-      expect(visibleText(yes)).toBe("Yes");
+      const yes = verifyButton();
+      const edit = screen.getByRole("link", { name: SUGGEST_EDIT_LABEL });
+      expect(visibleText(yes)).toBe(VERIFY_LABEL);
       expect(yes).toHaveClass("button", "button--secondary");
-      expect(screen.getByText(VERIFY_PROMPT).parentElement).toBe(yes.parentElement);
+      expect(edit).toHaveClass("button", "button--secondary");
+      expect(edit.parentElement).toBe(yes.parentElement);
       const primary = Array.from(container.querySelectorAll(".button")).filter(
-        (el) => !el.classList.contains("button--secondary"),
+        (el) => !el.matches(".button--secondary, .button--tertiary"),
       );
       expect(primary.map((el) => visibleText(el).trim())).toEqual(["Directions"]);
     });
 
-    it("offers Suggest an edit and Report a problem as one row of text actions", () => {
+    it("offers Report a problem as a link-style button below", () => {
       renderExpanded();
-      const edit = screen.getByRole("link", { name: "Suggest an edit" });
       const report = screen.getByRole("link", { name: "Report a problem" });
-      expect(edit.parentElement).toBe(report.parentElement);
-      expect(edit).not.toHaveClass("button");
-      expect(report).not.toHaveClass("button");
+      expect(report).toHaveClass("button", "button--tertiary");
+      expect(
+        verifyButton().compareDocumentPosition(report) & Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy();
     });
 
     it("has no second, tiny edit link under the hours", () => {
@@ -750,7 +840,7 @@ describe("ToiletDetailsPanel", () => {
         expect(thanks.closest('[role="status"]')).not.toBeNull();
         // The shared success Notice, not bespoke green text.
         expect(thanks.closest(".notice")).toHaveClass("notice--success", "notice--compact");
-        expect(screen.getByText("Last verified: 17 November 2026")).toBeInTheDocument();
+        expectCheckedOn("17 November 2026");
         expect(
           screen.queryByRole("button", { name: "Yes, it's still here" }),
         ).not.toBeInTheDocument();
@@ -769,7 +859,7 @@ describe("ToiletDetailsPanel", () => {
         await screen.findByText(VERIFIED_MESSAGE);
         await user.click(detailsToggle());
         await user.click(detailsToggle());
-        expect(screen.getByText("Last verified: 17 November 2026")).toBeInTheDocument();
+        expectCheckedOn("17 November 2026");
       });
 
       it("explains a rate limit and keeps the button", async () => {
@@ -791,52 +881,41 @@ describe("ToiletDetailsPanel", () => {
     });
 
     describe("removed toilets", () => {
-      it("summarises the removal category and reason", () => {
-        expect(removalSummary(removedToilet)).toBe(
-          "Removed from the map: Permanently closed or demolished — Demolished in October",
-        );
-        expect(removalSummary({ ...removedToilet, removalCategory: null })).toBe(
-          "Removed from the map — Demolished in October",
-        );
-        expect(removalSummary({ ...removedToilet, removalReason: null })).toBe(
-          "Removed from the map: Permanently closed or demolished",
-        );
-        expect(
-          removalSummary({ ...removedToilet, removalCategory: null, removalReason: " " }),
-        ).toBe(null);
+      /** The removed notice's labelled facts, as [label, value] pairs. */
+      const removalFacts = () =>
+        Array.from(document.querySelectorAll(".notice .key-value-list__item")).map((item) => [
+          item.querySelector("dt")?.textContent,
+          item.querySelector("dd")?.textContent,
+        ]);
+
+      it("labels the removal category and the reason", () => {
+        render(<ToiletDetailsPanel toilet={removedToilet} onClose={noop} />);
+        const notice = screen.getByText(`${REMOVED_MESSAGE}.`).closest(".notice");
+        expect(notice?.querySelector(".notice__label")).toHaveTextContent("Removed");
+        expect(removalFacts()).toEqual([
+          ["Why:", "Permanently closed or demolished"],
+          ["Details:", "Demolished in October"],
+        ]);
       });
 
       it("doesn't repeat a reason that only restates the category", () => {
         // The server's default sentence when a report had no details.
-        expect(
-          removalSummary({
-            ...removedToilet,
-            removalCategory: "not_public",
-            removalReason: "Reported as not open to the public.",
-          }),
-        ).toBe("Removed from the map: Not open to the public");
-        expect(
-          removalSummary({
-            ...removedToilet,
-            removalCategory: "does_not_exist",
-            removalReason: "Reported as not existing at this location.",
-          }),
-        ).toBe("Removed from the map: Doesn't exist or is in the wrong place");
-        // Anything the reporter wrote is kept.
-        expect(
-          removalSummary({
-            ...removedToilet,
-            removalCategory: "not_public",
-            removalReason: "Staff only since the refit",
-          }),
-        ).toBe("Removed from the map: Not open to the public — Staff only since the refit");
+        render(
+          <ToiletDetailsPanel
+            toilet={{
+              ...removedToilet,
+              removalCategory: "not_public",
+              removalReason: "Reported as not open to the public.",
+            }}
+            onClose={noop}
+          />,
+        );
+        expect(removalFacts()).toEqual([["Why:", "Not open to the public"]]);
       });
 
       it("shows an inactive toilet as removed in the summary, with a restore action", () => {
         render(<ToiletDetailsPanel toilet={removedToilet} onClose={noop} />);
-        const notice = screen.getByText(
-          "Removed from the map: Permanently closed or demolished — Demolished in October",
-        );
+        const notice = screen.getByText("Permanently closed or demolished");
         expect(notice.closest('[role="status"]')).not.toBeNull();
         expect(screen.queryByRole("link", { name: /directions/i })).not.toBeInTheDocument();
         expect(editLinks()).toHaveLength(0);
@@ -851,7 +930,7 @@ describe("ToiletDetailsPanel", () => {
       it("has no edit links in its details either", () => {
         renderExpanded({ toilet: removedToilet });
         expect(editLinks()).toHaveLength(0);
-        expect(screen.queryByText(VERIFY_PROMPT)).not.toBeInTheDocument();
+        expect(queryVerify()).not.toBeInTheDocument();
       });
 
       it("falls back to the generic message without a recorded reason", () => {
@@ -881,11 +960,7 @@ describe("ToiletDetailsPanel", () => {
       it("uses the cached removed record when the map reports the toilet gone", () => {
         primeLooDetail(removedToilet);
         render(<ToiletDetailsPanel toilet={toilet} onClose={noop} removed />);
-        expect(
-          screen.getByText(
-            "Removed from the map: Permanently closed or demolished — Demolished in October",
-          ),
-        ).toBeInTheDocument();
+        expect(screen.getByText("Demolished in October")).toBeInTheDocument();
         expect(restoreButton()).toBeInTheDocument();
       });
     });
@@ -930,7 +1005,7 @@ describe("ToiletDetailsPanel", () => {
           details: "Open today",
           baseUpdatedAt: removedToilet.updatedAt,
         });
-        expect(screen.queryByText(/Removed from the map/)).not.toBeInTheDocument();
+        expect(screen.queryByText(`${REMOVED_MESSAGE}.`)).not.toBeInTheDocument();
         expect(screen.getByRole("link", { name: /directions/i })).toBeInTheDocument();
         expect(screen.getByRole("button", { name: "Yes, it's still here" })).toBeInTheDocument();
       });
@@ -947,7 +1022,7 @@ describe("ToiletDetailsPanel", () => {
         const stored = JSON.parse(localStorage.getItem(`${PENDING_KEY_PREFIX}${ID}`) ?? "null");
         expect(stored).toMatchObject({ kind: "restore", pendingId: "pending-9" });
         // Still removed until a moderator acts; no second restore button.
-        expect(screen.getByText(/Removed from the map/)).toBeInTheDocument();
+        expect(screen.getByText(`${REMOVED_MESSAGE}.`)).toBeInTheDocument();
         expect(screen.queryByRole("button", { name: /ask to restore/i })).not.toBeInTheDocument();
       });
 
@@ -961,7 +1036,7 @@ describe("ToiletDetailsPanel", () => {
         await user.click(screen.getByRole("button", { name: "Restore it" }));
 
         expect(await screen.findByText(RESTORE_QUEUED_MESSAGE)).toBeInTheDocument();
-        expect(screen.getByText(/Removed from the map/)).toBeInTheDocument();
+        expect(screen.getByText(`${REMOVED_MESSAGE}.`)).toBeInTheDocument();
         // No second restore button, under either label.
         expect(
           screen.queryByRole("button", { name: /^It's still here — (ask to restore|restore it)$/ }),
@@ -1063,45 +1138,48 @@ describe("ToiletDetailsPanel", () => {
   });
 
   describe("details", () => {
-    it("lists a varied week as Mon–Sun rows (no repeated summary), highlighting today (London)", () => {
+    const hoursSection = () =>
+      screen.getByRole("heading", { name: "Opening hours" }).closest("section") as HTMLElement;
+
+    it("shows today first, then the grouped week, and the full table on request (London)", async () => {
       vi.useFakeTimers({ toFake: ["Date"] });
       // Tuesday 17 Nov 2026, 10:30 in London (GMT).
       vi.setSystemTime(new Date("2026-11-17T10:30:00Z"));
+      const user = userEvent.setup();
       const { container } = renderExpanded({ toilet: { ...toilet, openingTimes: weekdays } });
-      // The table says it; the week's summary sentence isn't repeated above it.
-      expect(screen.queryByText("Mon–Fri 9am–5pm · Sat 10am–4pm · Sun closed")).toBeNull();
+      const hours = hoursSection();
+      expect(within(hours).getByText("Today").parentElement).toHaveTextContent("Today 9am–5pm");
+      const groups = Array.from(hours.querySelectorAll("li")).map((li) => visibleText(li));
+      expect(groups).toEqual(["Mon–Fri9am–5pm", "Sat10am–4pm", "SunClosed"]);
+      // Closed days look different (and say so).
+      expect(hours.querySelectorAll("li")[2]).toHaveAttribute("data-closed");
+      expect(screen.queryByRole("table")).toBeNull();
+
+      await user.click(within(hours).getByRole("button", { name: "Show every day" }));
       const table = screen.getByRole("table");
-      const rows = within(table)
-        .getAllByRole("row")
-        .map((row) => {
-          const [th, td] = Array.from(row.children);
-          return `${th.querySelector('[aria-hidden="true"]')?.textContent} ${td.textContent}`;
-        });
-      expect(rows).toEqual([
-        "Mon 9am–5pm",
-        "Tue 9am–5pm",
-        "Wed 9am–5pm",
-        "Thu 9am–5pm",
-        "Fri 9am–5pm",
-        "Sat 10am–4pm",
-        "Sun Closed",
-      ]);
-      // Screen readers get the full day name, and which one is today.
+      expect(within(table).getAllByRole("row")).toHaveLength(7);
+      // Screen readers get which one is today.
       expect(within(table).getByRole("rowheader", { name: "Tuesday (today)" })).toBeInTheDocument();
-      expect(within(table).getByRole("rowheader", { name: "Monday" })).toBeInTheDocument();
-      const today = container.querySelector('tr[aria-current="date"]');
-      expect(today?.textContent).toContain("Tuesday");
       expect(container.querySelectorAll('tr[aria-current="date"]')).toHaveLength(1);
-      // No extra "Today" pill: the highlight and aria-current say it.
-      expect(screen.queryByText("Today")).toBeNull();
     });
 
     it("uses the London day near midnight UTC in summer", () => {
       vi.useFakeTimers({ toFake: ["Date"] });
       // 23:30 UTC on Monday 6 July 2026 is 00:30 on Tuesday in London (BST).
       vi.setSystemTime(new Date("2026-07-06T23:30:00Z"));
-      const { container } = renderExpanded({ toilet: { ...toilet, openingTimes: weekdays } });
-      expect(container.querySelector('tr[aria-current="date"]')?.textContent).toContain("Tuesday");
+      renderExpanded({
+        toilet: {
+          ...toilet,
+          openingTimes: [
+            ...weekdays.slice(0, 1),
+            ["10:00", "12:00"],
+            ...weekdays.slice(2),
+          ] as LooDetail["openingTimes"],
+        },
+      });
+      expect(within(hoursSection()).getByText("Today").parentElement).toHaveTextContent(
+        "Today 10am–midday",
+      );
     });
 
     it.each([
@@ -1112,15 +1190,18 @@ describe("ToiletDetailsPanel", () => {
       renderExpanded({
         toilet: { ...toilet, openingTimes: openingTimes as LooDetail["openingTimes"] },
       });
-      const hours = screen.getByRole("heading", { name: /opening hours/i }).closest("section");
-      expect(within(hours as HTMLElement).getByText(text)).toBeInTheDocument();
+      expect(within(hoursSection()).getByText(text)).toBeInTheDocument();
       expect(screen.queryByRole("table")).toBeNull();
+      expect(within(hoursSection()).queryByRole("button")).toBeNull();
     });
 
-    it("says when the hours aren't known", () => {
+    it("says when the hours aren't known, and asks for them", () => {
       renderExpanded();
-      expect(screen.getByText("Opening hours not known")).toBeInTheDocument();
-      expect(screen.queryByRole("table")).not.toBeInTheDocument();
+      expect(within(hoursSection()).getByText(/^Hours not known\./)).toBeInTheDocument();
+      expect(within(hoursSection()).getByRole("link", { name: "Add them" })).toHaveAttribute(
+        "href",
+        `/loos/${ID}/edit`,
+      );
       expect(screen.queryByText("Hours may vary on bank holidays.")).toBeNull();
       expect(screen.getByTestId("open-now")).toHaveTextContent("Hours not known");
     });
@@ -1130,100 +1211,121 @@ describe("ToiletDetailsPanel", () => {
       if (!section) throw new Error("no facilities section");
       return section as HTMLElement;
     };
-
-    it("lists known facilities as icon rows, with Yes / No for screen readers only", () => {
-      const { unmount } = renderExpanded();
-      const section = facilitiesSection();
-      const rows = Array.from(section.querySelectorAll("dt")).map(
+    const facilityRows = () =>
+      Array.from(facilitiesSection().querySelectorAll("dt")).map(
         (dt) => `${visibleText(dt)}: ${visibleText(dt.nextElementSibling)}`,
       );
-      expect(rows).toEqual([
-        "Accessible: Yes",
-        "Men: Yes",
-        "Women: Yes",
+
+    it("lists every facility in a fixed order as Yes, No or Not known, without repeating the essentials", () => {
+      renderExpanded({ toilet: { ...toilet, attended: true, urinalOnly: false } });
+      expect(facilityRows()).toEqual([
+        "Needs a RADAR key: Not known",
+        "Urinals only: No",
+        "All-gender: Not known",
+        "Women's toilets: Yes",
+        "Men's toilets: Yes",
+        "Children's toilets: Not known",
         "Baby changing: No",
-        "Payment: Free",
+        "Staffed: Yes",
+        "Automatic: Not known",
       ]);
-      // The answer is a check or a cross; its words are visually hidden.
-      const babyChange = Array.from(section.querySelectorAll("dt")).find((dt) =>
-        dt.textContent?.includes("Baby changing"),
-      )?.nextElementSibling as HTMLElement;
-      expect(babyChange.querySelector("use")?.getAttribute("href")).toBe(
-        "/sprites/solid.svg#xmark",
-      );
-      expect(within(babyChange).getByText("No").className).toMatch(/visuallyHidden/);
-      // All-gender is the toilet icon here too.
-      unmount();
-      renderExpanded({ toilet: { ...toilet, allGender: true } });
-      const allGender = within(facilitiesSection()).getByText("All-gender").closest("dt");
-      expect(allGender?.querySelector("use")?.getAttribute("href")).toBe(
-        "/sprites/solid.svg#toilet",
-      );
+      // Cost and access are essentials: not repeated here.
+      expect(within(facilitiesSection()).queryByText(/accessible|free|paid/i)).toBeNull();
     });
 
-    it("collapses the unknown facilities into one line, with a link to add them", () => {
-      renderExpanded({ toilet: { ...toilet, noPayment: null } });
-      const section = facilitiesSection();
-      expect(
-        within(section).getByText(
-          /^Not known: All-gender, Children, RADAR key, Automatic, Payment\./,
-        ),
-      ).toBeInTheDocument();
-      expect(within(section).queryByText(/Don't know/)).toBeNull();
-      expect(within(section).getByRole("link", { name: "Add what you know" })).toHaveAttribute(
-        "href",
-        `/loos/${ID}/edit`,
-      );
+    it("draws no as a neutral cross and not known as a grey ?, never red", () => {
+      renderExpanded();
+      const row = (label: string) =>
+        within(facilitiesSection()).getByText(label).closest("[data-answer]") as HTMLElement;
+      const baby = row("Baby changing");
+      expect(baby).toHaveAttribute("data-answer", "no");
+      expect(baby.querySelector("dd use")?.getAttribute("href")).toBe("/sprites/solid.svg#xmark");
+      expect(within(baby).getByText("No")).toHaveClass("visually-hidden");
+      const children = row("Children's toilets");
+      expect(children).toHaveAttribute("data-answer", "unknown");
+      expect(within(children).getByText("Not known")).not.toHaveClass("visually-hidden");
     });
 
-    it("says so when no facilities are known, and hides them for a removed toilet", () => {
-      const unknown = {
-        accessible: null,
-        allGender: null,
-        men: null,
-        women: null,
-        children: null,
-        babyChange: null,
-        radar: null,
-        automatic: null,
-        noPayment: null,
-      };
-      const { unmount } = renderExpanded({ toilet: { ...toilet, ...unknown } });
+    it("leaves a limit out of the facilities when the essentials already say it", () => {
+      renderExpanded({ toilet: { ...toilet, radar: true } });
+      expect(within(facilitiesSection()).queryByText("Needs a RADAR key")).toBeNull();
+      expect(screen.getAllByText("Needs a RADAR key")).toHaveLength(1);
+    });
+
+    it("asks for what isn't known, and hides facilities and hours for a removed toilet", () => {
+      const { unmount } = renderExpanded();
       expect(
-        within(facilitiesSection()).getByText(/^Facilities not known yet\./),
-      ).toBeInTheDocument();
-      expect(within(facilitiesSection()).queryByRole("term")).toBeNull();
+        within(facilitiesSection()).getByRole("link", { name: "Add what you know" }),
+      ).toHaveAttribute("href", `/loos/${ID}/edit`);
       unmount();
-      // A removed toilet shows neither its facilities nor its hours (nor a link to add them).
-      renderExpanded({ toilet: { ...removedToilet, ...unknown } });
+      renderExpanded({ toilet: removedToilet });
       expect(screen.queryByRole("heading", { name: "Facilities" })).toBeNull();
       expect(screen.queryByRole("heading", { name: /opening hours/i })).toBeNull();
-      expect(screen.queryByRole("link", { name: /add them/i })).toBeNull();
+      expect(screen.queryByRole("link", { name: /add/i })).toBeNull();
     });
 
-    it.each([
-      [{ noPayment: false, paymentDetails: "20p coin" }, "Paid: 20p coin"],
-      [{ noPayment: false, paymentDetails: null }, "Paid"],
-      [{ noPayment: true }, "Free"],
-    ] as const)("shows payment details %j", (fields, text) => {
-      renderExpanded({ toilet: { ...toilet, ...fields } });
-      const payment = within(facilitiesSection()).getByText("Payment").closest("div");
-      expect(payment?.querySelector("dd")).toHaveTextContent(text);
-    });
-
-    it("shows notes with their line breaks", () => {
+    it("shows notes as a callout, with their line breaks", () => {
       renderExpanded({
         toilet: { ...toilet, notes: "  Key from the café\nClosed on match days " },
       });
       const notes = screen.getByText(/Key from the café/);
       expect(notes.tagName).toBe("P");
       expect(notes.textContent).toBe("Key from the café\nClosed on match days");
-      expect(screen.getByRole("heading", { name: "Notes" })).toBeInTheDocument();
+      expect(screen.getByRole("heading", { name: "Good to know" })).toBeInTheDocument();
+      // Short notes aren't cut.
+      expect(notes).not.toHaveAttribute("data-clamped");
+      expect(screen.queryByRole("button", { name: "Show more" })).toBeNull();
+    });
+
+    it("cuts long notes to three lines, with Show more", async () => {
+      const user = userEvent.setup();
+      const long = Array.from({ length: 5 }, (_, i) => `Line ${i + 1}`).join("\n");
+      renderExpanded({ toilet: { ...toilet, notes: long } });
+      const notes = screen.getByText(/Line 5/);
+      expect(notes).toHaveAttribute("data-clamped");
+      const more = screen.getByRole("button", { name: "Show more" });
+      expect(more).toHaveAttribute("aria-expanded", "false");
+      expect(more).toHaveAttribute("aria-controls", notes.id);
+      await user.click(more);
+      expect(notes).not.toHaveAttribute("data-clamped");
+      expect(screen.getByRole("button", { name: "Show less" })).toHaveAttribute(
+        "aria-expanded",
+        "true",
+      );
     });
 
     it("leaves out empty notes", () => {
       renderExpanded({ toilet: { ...toilet, notes: "   " } });
-      expect(screen.queryByRole("heading", { name: "Notes" })).not.toBeInTheDocument();
+      expect(screen.queryByRole("heading", { name: "Good to know" })).not.toBeInTheDocument();
+    });
+  });
+
+  describe("share", () => {
+    it("opens the share sheet with the toilet's page where there is one", async () => {
+      const share = vi.fn().mockResolvedValue(undefined);
+      vi.stubGlobal("navigator", { ...navigator, share, clipboard: undefined });
+      renderExpanded();
+      fireEvent.click(screen.getByRole("button", { name: /share/i }));
+      await waitFor(() => expect(share).toHaveBeenCalledTimes(1));
+      expect(share).toHaveBeenCalledWith({
+        title: "High Street toilets",
+        url: `${window.location.origin}/loos/${ID}`,
+      });
+    });
+
+    it("copies the link where there is no share sheet", async () => {
+      const writeText = vi.fn().mockResolvedValue(undefined);
+      vi.stubGlobal("navigator", { ...navigator, share: undefined, clipboard: { writeText } });
+      renderExpanded();
+      fireEvent.click(screen.getByRole("button", { name: /share/i }));
+      await waitFor(() =>
+        expect(writeText).toHaveBeenCalledWith(`${window.location.origin}/loos/${ID}`),
+      );
+    });
+
+    it("isn't offered for a removed toilet", () => {
+      render(<ToiletDetailsPanel toilet={removedToilet} onClose={noop} />);
+      expect(screen.queryByRole("button", { name: /share/i })).toBeNull();
     });
   });
 });

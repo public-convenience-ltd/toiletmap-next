@@ -259,11 +259,11 @@ test.describe("details panel", () => {
     await expect(detailsPanelHeading(page)).toBeFocused();
     await expect(page.getByRole("region", { name: loo.name ?? "" })).toBeVisible();
 
-    // Expanded: the summary (open-now chip, key features, Directions, an expanded Details
-    // toggle) with the details below it. In the sheet the key features and Directions lead the
+    // Expanded: the summary (open-now badge, essentials, Directions, an expanded Details
+    // toggle) with the details below it. In the sheet the essentials and Directions lead the
     // scrolling content under the pinned header: still on screen as it opens.
     await expect(detailsPanel(page).getByTestId("open-now")).toHaveText("Open 24 hours");
-    await expect(detailsPanel(page).getByRole("list", { name: "Key features" })).toBeVisible();
+    await expect(detailsPanel(page).getByRole("list", { name: "Essentials" })).toBeVisible();
     if (isSheet(page)) {
       await expect(detailsPanel(page).getByRole("link", { name: "Directions" })).toBeInViewport();
     }
@@ -425,20 +425,33 @@ test.describe("details panel", () => {
       ).toBeGreaterThan(scrollerBox.height / 2);
     }
 
-    // The summary shows the price as text; the details have the facilities (one row each with
-    // a yes / no answer, payment as its own row), the unknown ones on one line, the notes and
-    // a week table with today's row marked.
+    // The essentials say the cost and access once, in words; the details have the facilities
+    // (one row each, Yes, No or Not known, without repeating the essentials), the notes and the
+    // week, its full table on request with today's row marked.
     await expect(detailsPanel(page).getByTestId("payment")).toHaveText("Paid: 20p");
+    await expect(detailsPanel(page).getByText("Paid: 20p")).toHaveCount(1);
+    const essentials = detailsPanel(page).getByRole("list", { name: "Essentials" });
+    await expect(essentials.getByRole("listitem")).toHaveText([
+      "Paid: 20p",
+      "Wheelchair accessible",
+    ]);
     const details = await detailsRegion(page);
     const facility = (label: string) =>
       details.locator("[data-answer]").filter({ has: page.getByText(label, { exact: true }) });
-    await expect(facility("Accessible")).toHaveAttribute("data-answer", "yes");
-    await expect(facility("Accessible")).toContainText("Yes");
     await expect(facility("Baby changing")).toHaveAttribute("data-answer", "no");
     await expect(facility("Baby changing")).toContainText("No");
-    await expect(details.getByText("Paid: 20p", { exact: true })).toBeAttached();
-    await expect(details.getByText(/^Not known: .*\bMen\b/)).toBeAttached();
+    await expect(facility("Men's toilets")).toHaveAttribute("data-answer", "unknown");
+    await expect(facility("Men's toilets")).toContainText("Not known");
+    await expect(details.getByText("Wheelchair accessible")).toHaveCount(0);
     await expect(details.getByText(/Line 8: the entrance/)).toBeAttached();
+    // The section headings, in the panel's order.
+    await expect(details.getByRole("heading", { level: 3 })).toHaveText([
+      "Good to know",
+      "Opening hours",
+      "Facilities",
+      "Is this right?",
+    ]);
+    await details.getByRole("button", { name: "Show every day" }).click();
     await expect(details.getByRole("row")).toHaveCount(7);
     await expect(details.locator('[aria-current="date"]')).toHaveCount(1);
     await expectSelectedMarkerClear(page, "expanded");

@@ -92,11 +92,10 @@ authedTest.describe("report a problem (trusted)", () => {
 
       // Same session: the map no longer draws it, and its panel says why.
       await page.goto(`/loos/${loo.id}`);
-      await expect(
-        page.getByText(
-          "Removed from the map: Permanently closed or demolished — Knocked down in October",
-        ),
-      ).toBeVisible();
+      // The removed notice gives the category and the reason as labelled facts.
+      const removed = page.locator(".toilet-panel .notice").filter({ hasText: "Removed" });
+      await expect(removed.getByText("Permanently closed or demolished")).toBeVisible();
+      await expect(removed.getByText("Knocked down in October")).toBeVisible();
       await expect(selectedMarker(page)).toHaveCount(0);
       // Even with the details open (as the panel opens), a removed toilet offers no verify /
       // edit / report.

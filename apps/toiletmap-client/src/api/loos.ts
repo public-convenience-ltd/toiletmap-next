@@ -24,6 +24,8 @@ export interface LooDetail {
   /** The toilet this one duplicates, when removed as a duplicate. */
   duplicateOf?: string | null;
   urinalOnly?: boolean | null;
+  /** The administrative area it is in (at most one): `[{ name: "Hackney", type: "London borough" }]`. */
+  area?: { name: string | null; type: string | null }[] | null;
   attended?: boolean | null;
   createdAt?: string | null;
   verifiedAt?: string | null;

@@ -1,6 +1,13 @@
 import type { ComponentChildren, Ref } from "preact";
-import { Button, Icon } from "toiletmap-design-system";
-import type { KeyFeature, StatusTone } from "./format";
+import {
+  Badge,
+  type BadgeTone,
+  Button,
+  DisclosureButton,
+  Icon,
+  IconButton,
+} from "toiletmap-design-system";
+import type { Essential, StatusTone } from "./format";
 import styles from "./ToiletDetailsPanel.module.css";
 
 export interface ToiletSummaryProps {
@@ -9,21 +16,22 @@ export interface ToiletSummaryProps {
   headingRef: Ref<HTMLHeadingElement>;
   /** The summary's (pinned header's) root, measured for the expanded sheet's scroll padding. */
   summaryRef?: Ref<HTMLDivElement>;
-  /** "350 m away", or null when the viewer's location is unknown. */
-  distance: string | null;
-  /** The open-now chip; null for a removed toilet. */
+  /** "Hackney · 350 m away", or null when neither is known. */
+  where: string | null;
+  /** The open-now badge; null for a removed toilet. */
   status: { tone: StatusTone; text: string } | null;
-  features: KeyFeature[];
-  /** "Free", "Paid" or "Paid: 20p"; null when not known (or removed). */
-  payment: string | null;
+  /** Cost, access and any limits, in fixed slots; empty for a removed toilet. */
+  essentials: Essential[];
   /** Directions link, or null (no location, or removed). */
   directionsHref: string | null;
+  /** Shares the toilet's page (the share sheet, or copies the link); null hides Share. */
+  onShare: (() => void) | null;
   /** Shown in place of Directions for a removed toilet that can be restored. */
   restoreAction?: ComponentChildren;
   expanded: boolean;
   /**
-   * The expanded bottom sheet: pin only a compact header (name, distance / open now, the
-   * Details and Close buttons) and move the rest to the top of the scrolling content.
+   * The expanded bottom sheet: pin only a compact header (name, where / open now, the
+   * collapse and Close buttons) and move the rest to the top of the scrolling content.
    */
   compact?: boolean;
   detailsId: string;
@@ -34,28 +42,36 @@ export interface ToiletSummaryProps {
   notices?: ComponentChildren;
 }
 
+const STATUS_TONES: Record<StatusTone, BadgeTone> = {
+  open: "success",
+  closed: "neutral",
+  unknown: "neutral",
+};
+
 /**
  * The top of the panel, above the details it opens with: all that shows once the Details
- * toggle (or the sheet's handle) collapses it.
+ * toggle (or the sheet's handle) collapses it. In order (the panel's information hierarchy):
+ *
+ * 1. where: the name, then the area and distance;
+ * 2. open now: one status badge;
+ * 3. essentials: cost and access always, and a RADAR key or urinals only when true;
+ * 4. notices (removed, pending, offline), then the actions: Directions, Share, Details.
  *
  * In the expanded bottom sheet (`compact`) only a slim header stays pinned: the name (at most
- * three lines) beside the collapse (Details) and Close buttons, and below them, across the full
- * width so the open-now status isn't cut short, the distance / open-now line. The
- * key features, the Free / Paid chip, any notices and Directions move to the top of the
- * scrolling content just below it, so the details get most of the sheet. Everywhere else (the
- * collapsed sheet, the desktop card) it is one block: name, a meta line with everything, any
- * notices, then Directions and Details.
+ * three lines) beside the collapse and Close buttons, and below them, across the full width,
+ * the where / open-now line. The essentials, notices and actions move to the top of the
+ * scrolling content just below it, so the details get most of the sheet.
  */
 export default function ToiletSummary({
   name,
   titleId,
   headingRef,
   summaryRef,
-  distance,
+  where,
   status,
-  features,
-  payment,
+  essentials,
   directionsHref,
+  onShare,
   restoreAction,
   expanded,
   compact = false,
@@ -65,24 +81,37 @@ export default function ToiletSummary({
   onClose,
   notices,
 }: ToiletSummaryProps) {
-  const distanceItem = distance && <span className={styles.distance}>{distance}</span>;
+  const whereItem = where && <p className={styles.where}>{where}</p>;
   const statusItem = status && (
-    <span className={styles.statusChip} data-tone={status.tone} data-testid="open-now">
+    <Badge
+      tone={STATUS_TONES[status.tone]}
+      variant="subtle"
+      icon="clock"
+      class={styles.status}
+      data-tone={status.tone}
+      data-testid="open-now"
+    >
       {status.text}
-    </span>
+    </Badge>
   );
-  const paymentItem = payment && (
-    <span className={styles.paymentChip} data-testid="payment">
-      {payment}
-    </span>
+  const meta = (whereItem || statusItem) && (
+    <div className={styles.meta}>
+      {whereItem}
+      {statusItem}
+    </div>
   );
-  // Words, not bare icons: "Accessible", "Baby changing", "RADAR key", "All-gender".
-  const featuresItem = features.length > 0 && (
-    <ul className={styles.keyFeatures} aria-label="Key features">
-      {features.map((feature) => (
-        <li key={feature.key} className={styles.keyFeature}>
-          <Icon icon={feature.icon} size="small" />
-          {feature.label}
+  const essentialsItem = essentials.length > 0 && (
+    <ul className={styles.essentials} aria-label="Essentials">
+      {essentials.map((item) => (
+        <li key={item.key}>
+          <Badge
+            tone={item.tone}
+            variant="subtle"
+            icon={item.icon}
+            data-testid={item.key === "cost" ? "payment" : undefined}
+          >
+            {item.text}
+          </Badge>
         </li>
       ))}
     </ul>
@@ -99,32 +128,21 @@ export default function ToiletSummary({
       Directions
     </Button>
   );
-  const toggleProps = {
-    ref: detailsToggleRef,
-    type: "button" as const,
-    "aria-expanded": expanded,
-    "aria-controls": expanded ? detailsId : undefined,
-    onClick: onToggleDetails,
-  };
-
-  // One line in the pinned header, the full width below the name and the buttons: distance
-  // and open now (the rest moves below the header).
-  const meta = compact
-    ? (distance || status) && (
-        <div className={styles.meta}>
-          {distanceItem}
-          {statusItem}
-        </div>
-      )
-    : (distance || status || payment || features.length > 0) && (
-        // One wrapping line: distance, open now, payment and the key feature icons.
-        <div className={styles.meta}>
-          {distanceItem}
-          {statusItem}
-          {paymentItem}
-          {featuresItem}
-        </div>
-      );
+  const share = onShare && (
+    <Button htmlElement="button" type="button" variant="secondary" onClick={onShare}>
+      <Icon icon="share" size="small" />
+      Share
+    </Button>
+  );
+  const actions = (extra?: ComponentChildren) =>
+    (directions || share || restoreAction || extra) && (
+      <div className={styles.actions}>
+        {directions}
+        {restoreAction}
+        {share}
+        {extra}
+      </div>
+    );
 
   return (
     <>
@@ -133,59 +151,52 @@ export default function ToiletSummary({
         ref={summaryRef}
       >
         <div className={styles.summaryHeader}>
-          <div className={styles.titleBlock}>
-            <h2 id={titleId} className={styles.name} tabIndex={-1} ref={headingRef}>
-              {name}
-            </h2>
-            {!compact && meta}
-          </div>
+          <h2 id={titleId} className={styles.name} tabIndex={-1} ref={headingRef}>
+            {name}
+          </h2>
           <div className={styles.headerControls}>
             {/* Pinned with the name, so the sheet can be collapsed from anywhere in it. */}
             {compact && (
-              <button {...toggleProps} className={styles.iconButton} aria-label="Details">
-                <Icon icon="chevron-down" size="small" />
-              </button>
+              <IconButton
+                ref={detailsToggleRef}
+                icon="chevron-down"
+                size="small"
+                variant="subtle"
+                aria-label="Details"
+                aria-expanded={expanded}
+                aria-controls={expanded ? detailsId : undefined}
+                onClick={onToggleDetails}
+              />
             )}
             {/* Always closes the panel: the handle, Details and Escape collapse it. */}
-            <button
-              type="button"
-              className={styles.iconButton}
-              aria-label="Close"
-              onClick={onClose}
-            >
-              <Icon icon="xmark" size="medium" />
-            </button>
+            <IconButton icon="xmark" variant="subtle" aria-label="Close" onClick={onClose} />
           </div>
         </div>
 
-        {compact && meta}
+        {meta}
 
+        {!compact && essentialsItem}
         {!compact && notices}
-
-        {!compact && (
-          <div className={styles.summaryActions}>
-            {directions}
-            {restoreAction}
-            <button {...toggleProps} className={`button button--secondary ${styles.detailsToggle}`}>
+        {!compact &&
+          actions(
+            <DisclosureButton
+              ref={detailsToggleRef}
+              variant="secondary"
+              expanded={expanded}
+              controls={expanded ? detailsId : undefined}
+              onToggle={onToggleDetails}
+            >
               Details
-              <Icon icon="chevron-down" size="small" class={styles.chevron} />
-            </button>
-          </div>
-        )}
+            </DisclosureButton>,
+          )}
       </div>
 
       {/* The expanded sheet: first thing in the scrolling content, just below the header. */}
       {compact && (
         <div className={styles.summaryExtras}>
+          {essentialsItem}
           {notices}
-          {(directions || restoreAction || paymentItem || featuresItem) && (
-            <div className={`${styles.summaryActions} ${styles.extrasRow}`}>
-              {directions}
-              {restoreAction}
-              {paymentItem}
-              {featuresItem}
-            </div>
-          )}
+          {actions()}
         </div>
       )}
     </>

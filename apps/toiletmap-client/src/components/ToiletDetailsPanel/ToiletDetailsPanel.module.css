@@ -1,52 +1,20 @@
 /* ── Containers ──────────────────────────────────────────────
  * The panel positions itself inside the map container. Rules use two classes so they win
  * over any older `.toilet-panel` placement rule whatever the stylesheet order.
- */
-
-/* ── Type scale ──────────────────────────────────────────────
- * Four sizes, all from the design system's steps, and nothing else sets a font size here:
  *
- *   name      --text-1 (bold)            the toilet's name, the largest text
- *   body      --panel-text-body          notes, opening hours, facilities, payment, restore
- *                                        text: one size, one line height
- *   heading   --panel-text-heading       section headings ("Opening hours", "Facilities",
- *                                        "Notes"): small, bold, uppercase and tracked, so they
- *                                        stand apart from the body by style, not by size
- *   small     --panel-text-small         secondary lines: distance / open now, last
- *                                        verified, small notes, "Not known: …", notices
- *
- * Body is --text-0 held at its 16px floor (the column is at most 400px wide, where the
- * step's 18px desktop size reads as oversized), which also keeps the textarea from zooming
- * on iOS. Small never drops below 14px.
+ * Type: the design system's compact panel sizes (tokens.css) and nothing else. The name is
+ * --text-1; body text --text-compact-body; secondary lines --text-compact-small. Pills, icon
+ * buttons, link buttons, section headings, facility rows, hours and visually hidden text all
+ * come from the design system: this file only places them.
  */
 
 .panel {
-  /* Secondary text: the DS muted text token (6.46:1 on white). */
-  --panel-muted: var(--color-text-muted);
-  --panel-text-body: min(1rem, var(--text-0));
-  --panel-text-small: max(0.875rem, var(--text--1));
-  --panel-text-heading: var(--panel-text-small);
-  --panel-leading-body: 1.5;
-  --panel-leading-small: 1.4;
-  /* The space between the panel's sections, and between a heading and its content. */
-  --panel-section-gap: var(--space-s);
-  --panel-heading-gap: var(--space-2xs);
   color: var(--color-primary-navy);
   font-family: var(--font-family);
-  font-size: var(--panel-text-body);
-  line-height: var(--panel-leading-body);
-}
-
-.visuallyHidden {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  margin: -1px;
-  padding: 0;
-  overflow: hidden;
-  clip: rect(0 0 0 0);
-  white-space: nowrap;
-  border: 0;
+  font-size: var(--text-compact-body);
+  line-height: var(--leading-body);
+  /* The space between the panel's sections. */
+  --panel-section-gap: var(--space-s);
 }
 
 /* Mobile: the DS BottomSheet places it; keep it over the map's floating buttons. The body
@@ -144,12 +112,9 @@
   gap: var(--space-2xs);
 }
 
-.titleBlock {
+.name {
   flex: 1;
   min-width: 0;
-}
-
-.name {
   margin: 0;
   font-size: var(--text-1);
   font-weight: 700;
@@ -167,89 +132,44 @@
   outline: none;
 }
 
+/* Where (area · distance) and open now: one wrapping line under the name. */
 .meta {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-3xs) var(--space-2xs);
-  margin: var(--space-3xs) 0 0;
-  font-size: var(--panel-text-small);
-  line-height: var(--panel-leading-small);
+  margin: 0;
+  font-size: var(--text-compact-small);
+  line-height: var(--leading-compact);
 }
 
-.distance {
-  color: var(--panel-muted);
+.where {
+  margin: 0;
+  color: var(--color-text-muted);
   font-weight: 600;
 }
 
-/* Chips: the DS status tones (AA text on their tints) and the pill radius. */
-.statusChip {
-  display: inline-block;
-  padding: 0.125rem 0.5rem;
-  border-radius: var(--radius-pill);
-  font-weight: 700;
-  line-height: var(--panel-leading-small);
-  background: var(--color-light-grey);
-  color: var(--color-text-muted);
-}
-
-.statusChip[data-tone="open"] {
-  background: var(--color-success-bg);
-  color: var(--color-success-icon);
-}
-
-.statusChip[data-tone="closed"] {
-  background: var(--color-error-bg);
-  color: var(--color-text-error);
-}
-
-/* "Free", "Paid", "Paid: 20p": words, as one £ icon can't tell free from paid. */
-.paymentChip {
-  display: inline-block;
-  max-width: 14rem;
-  padding: 0.125rem 0.5rem;
-  border-radius: var(--radius-pill);
-  font-weight: 700;
-  line-height: var(--panel-leading-small);
-  font-size: var(--panel-text-small);
-  background: var(--color-info-bg);
-  color: var(--color-primary-navy);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.iconButton {
-  position: relative;
-  flex-shrink: 0;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: var(--tap-min, 36px);
-  height: var(--tap-min, 36px);
+/* Cost, access and any limits: subtle badges in fixed slots. */
+.essentials {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3xs);
+  margin: 0;
   padding: 0;
-  border: 0;
-  border-radius: 50%;
-  background: var(--color-light-grey);
-  color: var(--color-primary-navy);
-  cursor: pointer;
+  list-style: none;
 }
 
-@media (hover: hover) {
-  .iconButton:hover {
-    background: #e8e8ee;
-  }
-}
-
-.iconButton:focus-visible {
-  outline: 2px solid var(--color-primary-navy);
-  outline-offset: 2px;
+/* Directions, Share (and Details): never in a row with badges. */
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2xs);
 }
 
 /* ── The expanded sheet's compact header ────────────────────
- * Handle, the name (at most three lines) beside the Details (collapse) and Close buttons, and
- * below them, across the full width, one line of distance and open now: about 73px for a
- * one-line name. The buttons are drawn at 2.25rem with a --tap-min (44px on touch) hit area.
+ * Handle, the name (at most three lines) beside the Details (collapse) and Close buttons
+ * (DS subtle icon buttons: drawn at 2.25rem, --tap-min hit area), and below them, across the
+ * full width, one line of where and open now.
  */
 .compactHeader {
   gap: var(--space-3xs);
@@ -275,34 +195,23 @@
   overflow-wrap: break-word;
 }
 
-/* One line, the full width of the sheet: the distance stays whole and the open-now chip is
- * cut short only if even that is too narrow. */
+/* One line, the full width of the sheet: open now stays whole, the area and distance are cut
+ * short if even that is too narrow. */
 .compactHeader .meta {
   flex-wrap: nowrap;
-  margin: 0;
   white-space: nowrap;
 }
 
-.compactHeader .distance {
-  flex-shrink: 0;
-}
-
-.compactHeader .statusChip {
+.compactHeader .where {
   min-width: 0;
-  padding-block: 0;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
-.compactHeader .iconButton {
-  width: 2.25rem;
-  height: 2.25rem;
-}
-
-.compactHeader .iconButton::before {
-  content: "";
-  position: absolute;
-  inset: calc((2.25rem - max(2.25rem, var(--tap-min, 44px))) / 2);
+.compactHeader .status {
+  flex: none;
+  padding-block: 0;
+  white-space: nowrap;
 }
 
 /* The rest of the summary, at the top of the expanded sheet's scrolling content. */
@@ -319,52 +228,6 @@
   display: none;
 }
 
-.extrasRow {
-  align-items: center;
-}
-
-.keyFeatures {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-3xs);
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-/* Labelled chips (icon + word), the same shape as the payment chip. */
-.keyFeature {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-3xs);
-  padding: 0.125rem 0.5rem;
-  border-radius: var(--radius-pill);
-  font-size: var(--panel-text-small);
-  font-weight: 600;
-  line-height: var(--panel-leading-small);
-  white-space: nowrap;
-  background: var(--color-info-bg);
-  color: var(--color-primary-navy);
-}
-
-.summaryActions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2xs);
-}
-
-.detailsToggle {
-  font: inherit;
-}
-
-.chevron {
-  transition: transform 0.15s ease;
-}
-
-.detailsToggle[aria-expanded="true"] .chevron {
-  transform: rotate(180deg);
-}
-
 /* ── Notices (compact DS Notices in the summary) ──────────── */
 
 .notices {
@@ -374,23 +237,11 @@
 }
 
 .notices :global(.notice) {
-  font-size: var(--panel-text-small);
-  line-height: var(--panel-leading-small);
   overflow-wrap: anywhere;
 }
 
 .focusTarget:focus {
   outline: none;
-}
-
-.linkButton {
-  padding: 0;
-  border: 0;
-  background: none;
-  color: inherit;
-  font: inherit;
-  text-decoration: underline;
-  cursor: pointer;
 }
 
 /* ── Details ─────────────────────────────────────────────── */
@@ -413,162 +264,54 @@
   min-width: 0;
 }
 
-/* One style for every section heading: a small, bold, tracked label in the secondary colour,
- * the same space below each. */
-.sectionHeading {
-  margin: 0 0 var(--panel-heading-gap);
-  font-size: var(--panel-text-heading);
-  font-weight: 700;
-  line-height: var(--panel-leading-small);
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--panel-muted);
-}
-
-/* Body text: one size and line height for everything a section says. */
-.notes,
-.hoursSummary,
-.hoursTable,
-.facility,
-.restoreText {
-  font-size: var(--panel-text-body);
-  line-height: var(--panel-leading-body);
-}
-
-/* Secondary lines: one smaller, muted size. */
-.muted,
-.smallNote,
-.unknownFacilities,
-.freshness {
-  font-size: var(--panel-text-small);
-  line-height: var(--panel-leading-small);
-  color: var(--panel-muted);
-}
-
-.sectionHeading:focus {
-  outline: none;
-}
-
-.sectionHeading:focus-visible {
-  outline: 2px solid var(--color-primary-navy);
-  outline-offset: 2px;
-}
-
-.muted {
-  margin: 0;
-}
-
-.hoursSummary {
-  margin: 0;
-}
-
-.hoursTable {
-  width: 100%;
-  border-collapse: collapse;
-}
-
-.hoursTable th,
-.hoursTable td {
-  padding: var(--space-3xs) var(--space-2xs);
-  font-weight: inherit;
-  vertical-align: top;
-}
-
-.hoursTable th {
-  text-align: left;
-}
-
-.hoursTable td {
-  text-align: right;
-  color: var(--color-text-muted);
-}
-
-/* Today: highlighted (and aria-current="date"), no extra pill. */
-.hoursTable tr.today {
-  background: var(--color-info-bg);
-  font-weight: 700;
-}
-
-.hoursTable tr.today td {
-  color: var(--color-primary-navy);
-}
-
-.hoursTable tr.today th {
-  border-radius: 4px 0 0 4px;
-}
-
-.hoursTable tr.today td {
-  border-radius: 0 4px 4px 0;
-}
-
-.smallNote {
-  margin: var(--space-2xs) 0 0;
-}
-
-/* Icon rows, two columns from about 340px: the answer is an icon (Yes / No for screen
- * readers), so labels fit on one line. */
-.facilities {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(9.5rem, 1fr));
-  align-items: start;
-  column-gap: var(--space-s);
-  margin: 0;
-}
-
-.facility {
+/* "Good to know": the notes as a frost-ice callout with the note icon. */
+.callout {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
+  align-items: flex-start;
   gap: var(--space-2xs);
-  min-height: 2rem;
-  padding: var(--space-3xs) 0;
-  border-bottom: 1px solid var(--color-light-grey);
+  padding: var(--space-2xs) var(--space-xs);
+  border-radius: var(--radius-md);
+  background: var(--color-frost-ice);
 }
 
-.facilityWide {
-  grid-column: 1 / -1;
+.calloutIcon {
+  flex: none;
+  padding-top: 0.3em;
 }
 
-.facility dt {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-3xs);
+.calloutBody {
   min-width: 0;
 }
 
-.facilityLabel {
-  min-width: 0;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.facility dd {
+/* The author's line breaks are kept. Long notes start cut to three lines. */
+.notes {
   margin: 0;
-  text-align: right;
-}
-
-.answer {
-  display: inline-flex;
-  align-items: center;
-  flex-shrink: 0;
-}
-
-.facility[data-answer="yes"] .answer {
-  color: var(--color-success-icon);
-}
-
-.facility[data-answer="no"] .answer {
-  color: var(--color-text-error);
-}
-
-.payment {
-  font-weight: 600;
+  white-space: pre-line;
   overflow-wrap: anywhere;
 }
 
-.unknownFacilities {
+.notes[data-clamped] {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+  overflow: hidden;
+}
+
+.inlineDisclosure {
+  margin-inline-start: calc(-1 * var(--space-3xs));
+}
+
+.prompt,
+.freshness {
   margin: var(--space-2xs) 0 0;
+  font-size: var(--text-compact-small);
+  line-height: var(--leading-compact);
+  color: var(--color-text-muted);
+}
+
+.freshness {
+  margin: 0 0 var(--space-2xs);
 }
 
 .inlineLink {
@@ -576,86 +319,20 @@
   font-weight: 600;
 }
 
-/* The author's line breaks are kept. */
-.notes {
-  margin: 0;
-  white-space: pre-line;
-  overflow-wrap: anywhere;
-}
-
-.freshness {
-  margin: 0 0 var(--space-2xs);
-}
-
-/* "Still here? [Yes]": a compact, secondary check, so Directions stays the one primary
- * action. */
-.verifyRow {
+/* [Yes, it's still here] [No, suggest an edit]: secondary, so Directions stays the one
+ * primary action. */
+.checkActions {
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
   gap: var(--space-2xs);
-  font-size: var(--panel-text-small);
-  line-height: var(--panel-leading-small);
-}
-
-.verifyPrompt {
-  font-weight: 600;
-}
-
-.compactButton {
-  padding-inline: var(--space-xs);
 }
 
 .verifyStatus:empty {
   display: none;
 }
 
-/* The verify result ("Thanks!", or what went wrong): a compact DS Notice on its own line. */
 .verifyStatus {
-  flex: 1 1 100%;
-  min-width: 0;
-}
-
-/* Suggest an edit · Report a problem: one row of text buttons (fits 360px). */
-.secondaryActions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  column-gap: var(--space-s);
   margin-top: var(--space-2xs);
-}
-
-.textAction {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-3xs);
-  min-height: var(--tap-min, 36px);
-  font-size: var(--panel-text-small);
-  line-height: var(--panel-leading-small);
-  font-weight: 600;
-  color: var(--color-primary-navy);
-  text-decoration: underline;
-  text-underline-offset: 0.15em;
-  white-space: nowrap;
-}
-
-.textAction:focus-visible {
-  outline: 2px solid var(--color-primary-navy);
-  outline-offset: 2px;
-  border-radius: 2px;
-}
-
-@media (hover: hover) {
-  .textAction:hover {
-    text-decoration-thickness: 2px;
-  }
-}
-
-.detailActions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2xs);
 }
 
 /* ── Restore ─────────────────────────────────────────────── */
@@ -675,15 +352,15 @@
 .restoreLabel {
   display: block;
   margin-bottom: var(--space-3xs);
-  font-size: var(--panel-text-small);
-  line-height: var(--panel-leading-small);
+  font-size: var(--text-compact-small);
+  line-height: var(--leading-compact);
   font-weight: 700;
 }
 
 /* The body size: never below 16px, so iOS doesn't zoom on focus. */
 .restoreTextarea {
   width: 100%;
-  font-size: var(--panel-text-body);
+  font-size: var(--text-compact-body);
 }
 
 /* ── Short screens ───────────────────────────────────────────
@@ -725,26 +402,5 @@
 
   .sheet[data-state="expanded"] :global(.bottom-sheet__body) {
     scroll-padding-top: 0;
-  }
-}
-
-/* ── Touch: 44px targets ─────────────────────────────────── */
-
-@media (pointer: coarse) {
-  .iconButton {
-    width: var(--tap-min, 44px);
-    height: var(--tap-min, 44px);
-  }
-
-  .summaryActions :global(.button),
-  .detailActions :global(.button) {
-    min-height: var(--tap-min, 44px);
-    border-radius: 22px;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .chevron {
-    transition: none;
   }
 }

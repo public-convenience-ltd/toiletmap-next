@@ -1,7 +1,14 @@
 import { londonClock } from "@toiletmap/opening-hours";
 import type { JSX } from "preact";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { BottomSheet, Button, ConfirmDialog, Notice } from "toiletmap-design-system";
+import {
+  BottomSheet,
+  Button,
+  ConfirmDialog,
+  KeyValueList,
+  Notice,
+  toast,
+} from "toiletmap-design-system";
 import { type LooDetail, peekLooDetail } from "../../api/loos";
 import {
   type ChangeOutcome,
@@ -13,17 +20,21 @@ import {
 } from "../../api/reports";
 import { loginHref } from "../../utils/returnTo";
 import {
+  areaName,
   directionsUrl,
   distanceText,
-  keyFeatures,
+  essentials,
+  hoursOnlyStatus,
   type LatLng,
   openStatus,
-  paymentText,
   REMOVED_MESSAGE,
-  removalSummary,
+  removalDetails,
+  usesLondonClock,
+  whereText,
 } from "./format";
 import {
   type PanelLayout,
+  type PanelMode,
   type PanelState,
   useLayoutReporter,
   usePanelMode,
@@ -34,11 +45,14 @@ import styles from "./ToiletDetailsPanel.module.css";
 import ToiletSummary from "./ToiletSummary";
 
 export type { LatLng } from "./format";
-export { freshnessLine, REMOVED_MESSAGE, removalSummary } from "./format";
+export { freshness, REMOVED_MESSAGE, removalDetails } from "./format";
 export type { Occludes, PanelLayout, PanelMode, PanelState } from "./layout";
-export { VERIFIED_MESSAGE, VERIFY_LABEL } from "./ToiletDetails";
+export { SUGGEST_EDIT_LABEL, VERIFIED_MESSAGE, VERIFY_LABEL } from "./ToiletDetails";
 
 export const PENDING_MESSAGE = "You suggested a change to this toilet — it's awaiting review.";
+/** The name shown for a toilet that has none. */
+export const UNNAMED_TOILET = "Public toilet";
+export const LINK_COPIED_MESSAGE = "Link copied";
 export const RESTORED_MESSAGE = "Thanks — it's back on the map.";
 export const RESTORE_QUEUED_MESSAGE = "Thanks — a moderator will review your request.";
 /** The restore button, for someone whose restore a moderator checks first. */
@@ -112,6 +126,43 @@ export interface ToiletDetailsPanelProps {
   onLayoutChange?: (layout: PanelLayout) => void;
   /** Desktop card: px from the top of the map container (below the search bar). */
   cardTop?: number;
+  /** Fixtures only (/dev/panel): force the card or the sheet, whatever the viewport. */
+  mode?: PanelMode;
+  /** Fixtures only: open collapsed to the summary. */
+  initialExpanded?: boolean;
+  /** Fixtures only: a fixed "now", for the open-now badge and the freshness line. */
+  now?: Date;
+}
+
+/** The toilet's page, to share: the share sheet where there is one, else the clipboard. */
+async function shareToilet(id: string, name: string) {
+  const url = new URL(`/loos/${encodeURIComponent(id)}`, window.location.origin).href;
+  if (typeof navigator.share === "function") {
+    try {
+      await navigator.share({ title: name, url });
+      return;
+    } catch (error) {
+      // Dismissed by the user: nothing to say. Anything else falls back to copying.
+      if (error instanceof DOMException && error.name === "AbortError") return;
+    }
+  }
+  try {
+    await navigator.clipboard.writeText(url);
+    toast.show({ id: "share", tone: "success", message: LINK_COPIED_MESSAGE });
+  } catch {
+    toast.show({ id: "share", tone: "warning", message: `Couldn't copy the link: ${url}` });
+  }
+}
+
+/** The current time, ticking every minute so "open now" stays right while the panel is open. */
+function useMinuteClock(fixed: Date | undefined): Date {
+  const [now, setNow] = useState(() => fixed ?? new Date());
+  useEffect(() => {
+    if (fixed) return;
+    const timer = setInterval(() => setNow(new Date()), 60_000);
+    return () => clearInterval(timer);
+  }, [fixed]);
+  return fixed ?? now;
 }
 
 /**
@@ -147,15 +198,19 @@ export default function ToiletDetailsPanel({
   returnFocusTo,
   onLayoutChange,
   cardTop,
+  mode: forcedMode,
+  initialExpanded = true,
+  now: fixedNow,
 }: ToiletDetailsPanelProps) {
-  const mode = usePanelMode();
+  const viewportMode = usePanelMode();
+  const mode = forcedMode ?? viewportMode;
   const uid = useId();
   const titleId = `${uid}-title`;
   const detailsId = `${uid}-details`;
   // Every open starts expanded (marker tap, deep link, Back/Forward, another toilet: LooMap
   // keys the panel by toilet id, so each toilet mounts afresh). The first layout report is
   // therefore the expanded size, which LooMap pans the marker clear of.
-  const [expanded, setExpanded] = useState(true);
+  const [expanded, setExpanded] = useState(initialExpanded);
   const panelState: PanelState = expanded ? "expanded" : "peek";
 
   const rootRef = useRef<HTMLElement>(null);
@@ -167,8 +222,7 @@ export default function ToiletDetailsPanel({
   const returnFocusRef = useRef(returnFocusTo);
   returnFocusRef.current = returnFocusTo;
 
-  const now = new Date();
-  const today = londonClock(now).dayIndex;
+  const now = useMinuteClock(fixedNow);
 
   /** The toilet as changed by an action in this panel (a restore), until the prop changes. */
   const [local, setLocal] = useState<{ base: LooDetail; value: LooDetail } | null>(null);
@@ -189,7 +243,11 @@ export default function ToiletDetailsPanel({
   const isRemoved = override ? override.active === false : removed || current.active === false;
   /** We have the removed record itself, so it can be restored from here. */
   const canRestore = isRemoved && current.active === false;
-  const summary = canRestore ? removalSummary(current) : null;
+  const removal = canRestore ? removalDetails(current) : null;
+  // Open now needs the toilet's local time: known for UK time only (see usesLondonClock).
+  const londonTime = usesLondonClock(current.location);
+  const today = londonTime ? londonClock(now).dayIndex : null;
+  const displayName = current.name?.trim() || UNNAMED_TOILET;
   const duplicateOf =
     isRemoved && typeof current.duplicateOf === "string" && current.duplicateOf
       ? current.duplicateOf
@@ -336,8 +394,12 @@ export default function ToiletDetailsPanel({
   const restoreResult = (() => {
     if (restore.status !== "done") return null;
     const r = restore.outcome;
-    const line = (tone: "success" | "info" | "warning" | "error", body: JSX.Element | string) => (
-      <Notice tone={tone} size="compact" announce="off">
+    const line = (
+      tone: "success" | "info" | "warning" | "error",
+      body: JSX.Element | string,
+      action?: { label: string; onClick: () => void },
+    ) => (
+      <Notice tone={tone} size="compact" announce="off" action={action}>
         {body}
       </Notice>
     );
@@ -351,17 +413,8 @@ export default function ToiletDetailsPanel({
       case "conflict":
         return line(
           "warning",
-          <>
-            Someone else changed this toilet since you opened it.{" "}
-            <button
-              type="button"
-              className={styles.linkButton}
-              onClick={() => window.location.reload()}
-            >
-              Reload
-            </button>{" "}
-            to see the latest version.
-          </>,
+          "Someone else changed this toilet since you opened it. Reload to see the latest version.",
+          { label: "Reload", onClick: () => window.location.reload() },
         );
       case "notFound":
         return line("error", "We couldn't find this toilet — it may have been deleted.");
@@ -392,15 +445,24 @@ export default function ToiletDetailsPanel({
     notice || isRemoved || showPending || panelRestoreResult ? (
       <div className={styles.notices}>
         {isRemoved && (
-          <Notice tone="warning" size="compact">
-            <p>{summary ?? `${REMOVED_MESSAGE}.`}</p>
-            {duplicateOf && (
-              <p>
-                <a href={`/loos/${encodeURIComponent(duplicateOf)}`}>
-                  See the toilet it duplicates
-                </a>
-              </p>
-            )}
+          <Notice tone="warning" size="compact" label="Removed">
+            <p>{REMOVED_MESSAGE}.</p>
+            <KeyValueList
+              layout="inline"
+              items={[
+                { key: "why", label: "Why:", value: removal?.category },
+                { key: "details", label: "Details:", value: removal?.reason },
+                {
+                  key: "duplicate",
+                  label: "Duplicate of:",
+                  value: duplicateOf && (
+                    <a href={`/loos/${encodeURIComponent(duplicateOf)}`}>
+                      See the toilet it duplicates
+                    </a>
+                  ),
+                },
+              ]}
+            />
           </Notice>
         )}
         {panelRestoreResult && (
@@ -410,7 +472,7 @@ export default function ToiletDetailsPanel({
           </div>
         )}
         {showPending && (
-          <Notice tone="info" size="compact">
+          <Notice tone="info" size="compact" label="Pending review">
             {PENDING_MESSAGE}
           </Notice>
         )}
@@ -474,7 +536,7 @@ export default function ToiletDetailsPanel({
         </>
       }
     >
-      <p className={styles.restoreText}>
+      <p>
         {canWriteDirectly
           ? `If ${restoreName} is still here and open to the public, it will go back on the map straight away.`
           : `If ${restoreName} is still here and open to the public, tell us and a moderator will check before it goes back on the map.`}
@@ -484,15 +546,24 @@ export default function ToiletDetailsPanel({
 
   const summaryView = (
     <ToiletSummary
-      name={current.name?.trim() || "Toilet"}
+      name={displayName}
       titleId={titleId}
       headingRef={headingRef}
       summaryRef={summaryRef}
-      distance={isRemoved ? null : distanceText(userLocation, current.location)}
-      status={isRemoved ? null : openStatus(current.openingTimes, now)}
-      features={isRemoved ? [] : keyFeatures(current)}
-      payment={isRemoved ? null : paymentText(current)}
+      where={whereText(
+        areaName(current),
+        isRemoved ? null : distanceText(userLocation, current.location),
+      )}
+      status={
+        isRemoved
+          ? null
+          : londonTime
+            ? openStatus(current.openingTimes, now)
+            : hoursOnlyStatus(current.openingTimes)
+      }
+      essentials={isRemoved ? [] : essentials(current)}
       directionsHref={directionsHref}
+      onShare={isRemoved ? null : () => shareToilet(toilet.id, displayName).catch(() => undefined)}
       restoreAction={restoreAction}
       expanded={expanded}
       compact={compactHeader}
@@ -510,6 +581,7 @@ export default function ToiletDetailsPanel({
       toilet={current}
       isRemoved={isRemoved}
       today={today}
+      now={now}
       verify={verify}
       onVerify={onVerify}
       verifiedAt={verify.status === "done" ? verify.verifiedAt : current.verifiedAt}

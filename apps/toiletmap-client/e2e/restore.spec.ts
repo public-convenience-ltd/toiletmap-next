@@ -30,11 +30,10 @@ authedTest.describe("restore a removed toilet (trusted)", () => {
 
       await page.goto(`/loos/${loo.id}`);
       await expect(detailsPanelHeading(page)).toHaveText(loo.name ?? "");
-      await expect(
-        page.getByText(
-          "Removed from the map: Permanently closed or demolished — Demolished for the new library",
-        ),
-      ).toBeVisible();
+      // The removed notice gives the category and the reason as labelled facts.
+      const removed = page.locator(".toilet-panel .notice").filter({ hasText: "Removed" });
+      await expect(removed.getByText("Permanently closed or demolished")).toBeVisible();
+      await expect(removed.getByText("Demolished for the new library")).toBeVisible();
       await expect(selectedMarker(page)).toHaveCount(0);
       await waitForWarmMapCache(page);
       expect(await mapCacheHas(page, loo.id)).toBe(false);
@@ -49,7 +48,7 @@ authedTest.describe("restore a removed toilet (trusted)", () => {
 
       await expect(page.getByText("Thanks — it's back on the map.")).toBeVisible();
       await expect(page.getByRole("button", { name: "Yes, it's still here" })).toBeVisible();
-      await expect(page.getByText(/^Removed from the map/)).toHaveCount(0);
+      await expect(page.getByText("This toilet has been removed from the map.")).toHaveCount(0);
 
       const after = await getLoo(loo.id);
       expect(after).toMatchObject({ active: true, removalCategory: null, duplicateOf: null });
