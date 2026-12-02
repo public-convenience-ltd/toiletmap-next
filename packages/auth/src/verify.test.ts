@@ -6,7 +6,7 @@ import {
   JwksUnavailableError,
   matchesAudience,
   normalizeUser,
-} from "../../../../packages/auth/src/verify";
+} from "./verify";
 
 describe("matchesAudience", () => {
   it("never matches an empty expected audience", () => {
