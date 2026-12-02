@@ -130,10 +130,9 @@ export const userAdministration = async (c: AdminContext) => {
       state.searchResults = await managementClient.searchUsers(searchTerm, 6);
     } catch (error) {
       if (error instanceof Error) {
-        logger.logError(error, { searchTerm });
+        logger.logError(error, { action: "search Auth0 users" });
       } else {
         logger.error("Failed to search Auth0 users in admin page", {
-          searchTerm,
           errorMessage: String(error),
         });
       }
@@ -153,10 +152,9 @@ export const userAdministration = async (c: AdminContext) => {
       }
     } catch (error) {
       if (error instanceof Error) {
-        logger.logError(error, { userId: selectedUserId });
+        logger.logError(error, { action: "load Auth0 user profile" });
       } else {
         logger.error("Failed to load Auth0 user profile in admin page", {
-          userId: selectedUserId,
           errorMessage: String(error),
         });
       }
@@ -630,10 +628,9 @@ export const updateUserPermissions = async (c: AdminContext) => {
     return c.redirect(`${redirectUrl.pathname}${redirectUrl.search}`, 303);
   } catch (error) {
     if (error instanceof Error) {
-      logger.logError(error, { userId, permission, intent });
+      logger.logError(error, { action: "update Auth0 permission", permission, intent });
     } else {
       logger.error("Failed to update Auth0 permission", {
-        userId,
         permission,
         intent,
         errorMessage: String(error),

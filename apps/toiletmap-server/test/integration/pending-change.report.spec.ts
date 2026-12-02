@@ -122,7 +122,7 @@ describe("moderating removal requests", () => {
     expect(row?.contributors.at(-1)).toBe("keen-volunteer");
   });
 
-  it("credits the moderator for an anonymous removal and links duplicates", async () => {
+  it("credits an anonymous removal to Anonymous, not the moderator, and links duplicates", async () => {
     const survivor = await fixtures.loos.create();
     const loo = await fixtures.loos.create();
     const change = await seedPending("remove", loo.id, {
@@ -137,7 +137,8 @@ describe("moderating removal requests", () => {
     expect(noticeOf(response)).toBe("/admin/pending?notice=approved");
     const row = await looRow(loo.id);
     expect(row?.duplicate_of).toBe(survivor.id);
-    expect(row?.contributors.at(-1)).toBe("Test Admin");
+    expect(row?.contributors.at(-1)).toBe("Anonymous");
+    expect(row?.contributors).not.toContain("Test Admin");
   });
 
   it("applies a double-submitted removal approval exactly once", async () => {

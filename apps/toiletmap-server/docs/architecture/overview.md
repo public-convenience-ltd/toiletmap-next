@@ -291,7 +291,7 @@ logger.info("Request completed", {
   path,
   status,
   duration,
-  userId,
+  signedIn, // never who: no IP, user agent, sub, email or name
 });
 ```
 

@@ -57,7 +57,6 @@ export const runUnderDailyCap = async <T>(
   } catch (error) {
     if (!(error instanceof DailyCapCountError)) throw error;
     logger.error("Could not count the account's recent removals and moves; queueing", {
-      userId: user.sub,
       errorMessage: error.message,
     });
     return { overCap: true };

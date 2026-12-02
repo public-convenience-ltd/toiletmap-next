@@ -1,5 +1,4 @@
 import type { Context, MiddlewareHandler } from "hono";
-import { isLegacyGraphqlPath } from "../routes/legacy-graphql/path";
 import type { AppVariables, Env } from "../types";
 import { logger } from "../utils/logger";
 
@@ -16,15 +15,6 @@ interface CloudflareRateLimitConfig {
   keyGenerator: (c: Context<{ Bindings: Env; Variables: AppVariables }>) => string;
   message?: string;
   name?: string;
-  /** Paths whose "Rate limit exceeded" log must not include the (IP-based) key. */
-  omitKeyFromLogs?: (path: string) => boolean;
-  /**
-   * Include the rate-limit key (which usually contains the client IP) in the
-   * "Rate limit exceeded" log line. Default true; false (or a function
-   * returning false for the request) for endpoints that promise never to log
-   * the IP (feedback).
-   */
-  logKey?: boolean | ((c: Context<{ Bindings: Env; Variables: AppVariables }>) => boolean);
 }
 
 const missingBindingsLogged = new Set<CloudflareRateLimitConfig["binding"]>();
@@ -34,6 +24,9 @@ const missingBindingsLogged = new Set<CloudflareRateLimitConfig["binding"]>();
  *
  * Uses Cloudflare's native Rate Limiting API for datacenter-level rate limiting.
  * Rate limits are per Cloudflare location.
+ *
+ * The key (a client IP or an Auth0 sub) is never logged: the "Rate limit
+ * exceeded" line names only the limiter, path and method.
  *
  * @see https://developers.cloudflare.com/workers/runtime-apis/bindings/rate-limit/
  *
@@ -60,8 +53,6 @@ const cloudflareRateLimit = (
     keyGenerator,
     message = "Too many requests, please try again later",
     name = binding,
-    omitKeyFromLogs = () => false,
-    logKey = true,
   } = config;
 
   return async (c, next) => {
@@ -89,9 +80,6 @@ const cloudflareRateLimit = (
       if (!success) {
         logger.warn("Rate limit exceeded", {
           rateLimiter: name,
-          ...(!omitKeyFromLogs(c.req.path) && (typeof logKey === "function" ? logKey(c) : logKey)
-            ? { key }
-            : {}),
           path: c.req.path,
           method: c.req.method,
         });
@@ -127,13 +115,6 @@ const cloudflareRateLimit = (
 };
 
 /**
- * `POST /api/feedback` promises never to log the client IP, so the global
- * read limiter (which also runs for it) leaves its key out there too.
- */
-const isFeedbackPath = (path: string): boolean =>
-  path === "/api/feedback" || path.startsWith("/api/feedback/");
-
-/**
  * The client IP for rate-limit keys: `cf-connecting-ip`, which Cloudflare
  * sets on every request from the internet and the client worker's proxy sets
  * over the service binding. `X-Forwarded-For` is never used: the caller
@@ -162,9 +143,6 @@ export const rateLimiters = {
     keyGenerator: (c) => `read:${getClientIp(c)}`,
     message: "Too many requests, please try again later",
     name: "read",
-    // The legacy GraphQL endpoint logs no client IP.
-    omitKeyFromLogs: isLegacyGraphqlPath,
-    logKey: (c) => !isFeedbackPath(c.req.path),
   }),
 
   /** Write operations (20 req/min, user or IP-based) */
@@ -189,27 +167,25 @@ export const rateLimiters = {
   /**
    * Public feedback (`POST /api/feedback`): the write binding (20 req/min)
    * under its own per-IP key, so feedback does not eat into a caller's edit
-   * budget. The key is never logged.
+   * budget.
    */
   feedback: cloudflareRateLimit({
     binding: "RATE_LIMIT_WRITE",
     keyGenerator: (c) => `feedback:${getClientIp(c)}`,
     message: "Too many messages, please try again in a minute",
     name: "feedback",
-    logKey: false,
   }),
 
   /**
    * Explicit place searches (`GET /api/geocode` without `mode=suggest`, the
    * ones that may reach Nominatim): the write binding (20 req/min) under its
-   * own per-IP key, on top of the read limiter. The key is never logged.
+   * own per-IP key, on top of the read limiter.
    */
   geocode: cloudflareRateLimit({
     binding: "RATE_LIMIT_WRITE",
     keyGenerator: (c) => `geocode:${getClientIp(c)}`,
     message: "Too many place searches, please try again in a minute",
     name: "geocode",
-    logKey: false,
   }),
 
   /**
@@ -218,14 +194,13 @@ export const rateLimiters = {
    * GraphQL queries): the write binding (20 req/min) under its own per-IP
    * key, on top of the read limiter. Cache hits count too. Admins skip it on
    * the REST routes (the dataset explorer pages through `/search`); the
-   * legacy GraphQL endpoint never looks at the caller and never logs the key.
+   * legacy GraphQL endpoint never looks at the caller.
    */
   heavyRead: cloudflareRateLimit({
     binding: "RATE_LIMIT_WRITE",
     keyGenerator: (c) => `heavy:${getClientIp(c)}`,
     message: "Too many large requests, please try again in a minute",
     name: "heavy-read",
-    omitKeyFromLogs: isLegacyGraphqlPath,
   }),
 
   /** Admin operations (60 req/min, user or IP-based) */

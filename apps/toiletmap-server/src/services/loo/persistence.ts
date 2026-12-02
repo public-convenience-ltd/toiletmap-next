@@ -74,10 +74,20 @@ const toColumnValueSql = (column: string, value: unknown) => {
 };
 
 /**
+ * The contributor name an approved queued change is credited to when its
+ * submitter had none (an anonymous change). Appending it, rather than
+ * nothing, keeps the change from being shown as the previous contributor's
+ * in the toilet's history. Public reports already show this name when a
+ * record has no contributor.
+ */
+export const ANONYMOUS_CONTRIBUTOR = "Anonymous";
+
+/**
  * Who a write is attributed to: the contributor name appended to
  * `contributors` (public, shown as a count) and the Auth0 `sub` stored
- * privately in `toilets.updated_by_sub`. Both are null for an anonymous
- * change (for an approved queued change: its submitter, not the moderator).
+ * privately in `toilets.updated_by_sub`. For an approved queued change both
+ * are its submitter's, never the moderator's: the contributor is
+ * {@link ANONYMOUS_CONTRIBUTOR} and the sub null when it was anonymous.
  */
 export type WriteActor = {
   contributor: string | null;
