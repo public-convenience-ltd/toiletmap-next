@@ -166,15 +166,17 @@ function useMinuteClock(fixed: Date | undefined): Date {
 }
 
 /**
- * The toilet details panel. It always opens expanded: the summary (name, distance, open now,
- * key features, Directions and the Details toggle) with the rest (hours, facilities, the
- * verify / edit / report actions) below it. The Details toggle or the sheet's handle
- * collapses it to the summary alone, and expands it again.
+ * The toilet details panel. It always opens expanded: the summary (see ToiletSummary: where
+ * (the name, then the area and distance), open now, the essentials (cost, access and any
+ * limits), notices, then Directions, Share and the Details toggle) with the details below it
+ * (notes, opening hours, facilities, when it was last checked, and the verify / edit / report
+ * actions). The Details toggle or the sheet's handle collapses it to the summary alone, and
+ * expands it again.
  *
  * - Below 768px: a non-modal bottom sheet (expanded / peek). Expanded, it is capped at 70% of
  *   the map (less on a short map, so the selected marker always fits above it) and pins only
- *   a compact header (name, distance / open now, Details and Close); the key features,
- *   payment, notices and Directions scroll, first, with the details.
+ *   a compact header (the name, the where / open-now line, Details and Close); the
+ *   essentials, notices and actions scroll, first, with the details.
  * - From 768px, and on a phone in landscape (600px wide or more, at most 500px tall): a
  *   floating card on the left, under the search bar, scrolling inside.
  *
