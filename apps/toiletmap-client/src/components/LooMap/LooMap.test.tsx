@@ -744,6 +744,19 @@ describe("LooMap empty state", () => {
     act(() => fakeMap.fire("moveend"));
     expect(screen.getByText(EMPTY_MESSAGE)).toBeInTheDocument();
   });
+
+  it("counts a toilet just west of the antimeridian when the view runs past 180", () => {
+    // Taveuni, Fiji (-16.8, -179.95), seen in a view whose (unwrapped) bounds run 170..190.
+    setMapData({ data: [["fiji", "2j003j", 1]] });
+    fakeMap.getBounds.mockReturnValue({
+      contains: (point: unknown) => {
+        const [, lng] = point as [number, number];
+        return lng >= 170 && lng <= 190;
+      },
+    });
+    render(<LooMap apiUrl="" />);
+    expect(screen.queryByText(EMPTY_MESSAGE)).not.toBeInTheDocument();
+  });
 });
 
 describe("LooMap view memory and 'Add a toilet here'", () => {
@@ -826,6 +839,29 @@ describe("LooMap view memory and 'Add a toilet here'", () => {
       zoom: 16,
     });
     expect(addLink()).toHaveAttribute("href", "/loos/add?lat=52.2053&lng=0.1218&zoom=16");
+  });
+
+  it("wraps the centre's longitude after panning onto another copy of the world", () => {
+    render(<LooMap apiUrl="" />);
+    fakeMap.getCenter.mockReturnValue({ lat: -17.7, lng: 190 });
+    fakeMap.getZoom.mockReturnValue(12);
+    act(() => fakeMap.fire("moveend"));
+
+    expect(JSON.parse(localStorage.getItem(VIEW_KEY) ?? "null")).toEqual({
+      lat: -17.7,
+      lng: -170,
+      zoom: 12,
+    });
+    expect(addLink()).toHaveAttribute("href", "/loos/add?lat=-17.7&lng=-170&zoom=12");
+  });
+
+  it("jumps back to the main copy of the world when panned past the antimeridian", async () => {
+    const L = (await import("leaflet")).default;
+    render(<LooMap apiUrl="" />);
+    expect(L.map).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ worldCopyJump: true }),
+    );
   });
 
   it("keeps working when storage is unavailable", () => {

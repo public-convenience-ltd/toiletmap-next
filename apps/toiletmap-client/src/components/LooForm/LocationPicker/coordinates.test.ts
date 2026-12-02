@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { formatCoordinates, isInUk, parseCoordinates } from "./coordinates";
+import {
+  formatCoordinates,
+  isInUk,
+  isNullIsland,
+  isValidLatLng,
+  parseCoordinates,
+} from "./coordinates";
 
 const ok = (lat: number, lng: number) => ({ ok: true, lat, lng });
 
@@ -68,23 +74,115 @@ describe("parseCoordinates", () => {
   });
 
   it.each([
-    ["48.8566, 2.3522"], // Paris
-    ["40.7128, -74.006"], // New York
-    ["61.1, -0.5"],
-    ["51.5, 2.6"],
-    ["91, 0"],
-  ])("rejects %j as outside the UK", (input) => {
-    expect(parseCoordinates(input)).toEqual({
-      ok: false,
-      error: expect.stringMatching(/aren't in the UK/),
-    });
+    ["48.8566, 2.3522", ok(48.8566, 2.3522)], // Paris
+    ["40.7128, -74.006", ok(40.7128, -74.006)], // New York
+    ["-33.8688, 151.2093", ok(-33.8688, 151.2093)], // Sydney
+    ["33.8688° S, 151.2093° E", ok(-33.8688, 151.2093)],
+    ["61.1, -0.5", ok(61.1, -0.5)], // north of Shetland
+    ["51.5, 2.6", ok(51.5, 2.6)], // the North Sea off Belgium
+    ["90, 180", ok(90, 180)],
+    ["-90, -180", ok(-90, -180)],
+    ["0, 32.58", ok(0, 32.58)], // the equator
+    ["51.4779, 0", ok(51.4779, 0)], // the Greenwich meridian
+    ["https://www.google.com/maps/@-33.8568,151.2153,17z", ok(-33.8568, 151.2153)],
+  ])("accepts %j anywhere in the world", (input, expected) => {
+    expect(parseCoordinates(input)).toEqual(expected);
   });
 
-  it("spots longitude-first input", () => {
-    expect(parseCoordinates("-0.1276, 51.5034")).toEqual({
+  it.each([
+    ["151.2093, -33.8688"], // Sydney, longitude first: a latitude over 90
+    ["-122.4194, 37.7749"], // San Francisco, longitude first
+  ])("spots longitude-first %j (it only works swapped)", (input) => {
+    expect(parseCoordinates(input)).toEqual({
+      ok: false,
+      error: expect.stringMatching(
+        /^Those look the wrong way round\. Enter the latitude first, for example 51\.5034, -0\.1276\.$/,
+      ),
+    });
+    // A latitude over 90 is never usable as typed.
+    expect(parseCoordinates(input, { acceptAsTyped: true })).toEqual({
       ok: false,
       error: expect.stringMatching(/wrong way round/),
     });
+  });
+
+  it.each([
+    ["-0.1276, 51.5034", ok(-0.1276, 51.5034)], // London, longitude first
+    ["-3.1883, 55.9533", ok(-3.1883, 55.9533)], // Edinburgh, longitude first
+  ])("guesses plain %j is UK longitude-first, but lets the user insist", (input, asTyped) => {
+    expect(parseCoordinates(input)).toEqual({
+      ok: false,
+      error: expect.stringMatching(
+        /wrong way round.*choose Show on map again to use them as typed\.$/,
+      ),
+      usableAsTyped: true,
+    });
+    expect(parseCoordinates(input, { acceptAsTyped: true })).toEqual(asTyped);
+  });
+
+  it.each([
+    ["4.6167° S, 55.45° E", ok(-4.6167, 55.45)], // Victoria, Mahé, Seychelles
+    ["4.62 S, 55.45 E", ok(-4.62, 55.45)],
+    ["55.45 E, 4.6167 S", ok(-4.6167, 55.45)],
+    ["https://www.google.com/maps/place/x/@-4.62,55.45,17z", ok(-4.62, 55.45)],
+    ["https://www.google.com/maps/place/x/@-4.6,55.4,17z/data=!3d-4.62!4d55.45", ok(-4.62, 55.45)],
+    ["https://maps.google.com/?q=-4.62,55.45", ok(-4.62, 55.45)],
+  ])(
+    "trusts the order of %j (letters or a map link), even where swapped is the UK",
+    (input, expected) => {
+      expect(parseCoordinates(input)).toEqual(expected);
+    },
+  );
+
+  it("never lets acceptAsTyped past the range or 0, 0 checks", () => {
+    expect(parseCoordinates("51.5, 181", { acceptAsTyped: true })).toEqual({
+      ok: false,
+      error: expect.stringMatching(/aren't valid/),
+    });
+    expect(parseCoordinates("0, 0", { acceptAsTyped: true })).toEqual({
+      ok: false,
+      error: expect.stringMatching(/^0, 0 isn't/),
+    });
+  });
+
+  it.each([["51.5, 181"], ["91, 181"], ["-200, 10"], ["12, -180.5"]])(
+    "rejects %j as out of range",
+    (input) => {
+      expect(parseCoordinates(input)).toEqual({
+        ok: false,
+        error: expect.stringMatching(/aren't valid/),
+      });
+    },
+  );
+
+  it.each([["0, 0"], ["0.0, -0"], ["https://maps.google.com/?q=0,0"]])(
+    "rejects %j (0, 0 is an unset location, not a toilet)",
+    (input) => {
+      expect(parseCoordinates(input)).toEqual({
+        ok: false,
+        error: expect.stringMatching(/^0, 0 isn't a toilet's location/),
+      });
+    },
+  );
+});
+
+describe("isValidLatLng", () => {
+  it("accepts finite WGS84 degrees, edges included", () => {
+    expect(isValidLatLng(90, 180)).toBe(true);
+    expect(isValidLatLng(-90, -180)).toBe(true);
+    expect(isValidLatLng(90.0001, 0)).toBe(false);
+    expect(isValidLatLng(0, -180.0001)).toBe(false);
+    expect(isValidLatLng(Number.NaN, 0)).toBe(false);
+    expect(isValidLatLng(0, Number.POSITIVE_INFINITY)).toBe(false);
+  });
+});
+
+describe("isNullIsland", () => {
+  it("is true only for exactly 0, 0", () => {
+    expect(isNullIsland(0, 0)).toBe(true);
+    expect(isNullIsland(-0, 0)).toBe(true);
+    expect(isNullIsland(0, 0.0001)).toBe(false);
+    expect(isNullIsland(51.4779, 0)).toBe(false);
   });
 });
 

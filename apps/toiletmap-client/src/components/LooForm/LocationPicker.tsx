@@ -13,10 +13,11 @@ import {
   PIN_PLACE_ZOOM,
   readMapView,
   toMapView,
+  wrapLng,
 } from "../LooMap/mapView";
 import PlaceSearchAttribution from "../PlaceSearchAttribution";
 import { distanceMeters, isValidLatLng, type LatLng } from "./geometry";
-import { formatCoordinates, isInUk, parseCoordinates } from "./LocationPicker/coordinates";
+import { formatCoordinates, isNullIsland, parseCoordinates } from "./LocationPicker/coordinates";
 import styles from "./LocationPicker/LocationPicker.module.css";
 import {
   describeMove,
@@ -215,9 +216,10 @@ export interface LocationPickerProps {
 }
 
 const round6 = (n: number) => Number(n.toFixed(6));
+/** A map centre as data: Leaflet doesn't wrap it, so on another copy of the world it reads 185. */
 const toLatLng = (value: { lat: number; lng: number }): LatLng => ({
   lat: value.lat,
-  lng: value.lng,
+  lng: wrapLng(value.lng),
 });
 const hasValidLocation = (value: LatLng | null | undefined): value is LatLng =>
   !!value && isValidLatLng(value.lat, value.lng);
@@ -486,6 +488,8 @@ export default function LocationPicker({
   const [coordError, setCoordError] = useState<string | null>(null);
   /** True while the coordinate box holds text the user typed and hasn't used yet. */
   const coordDirtyRef = useRef(false);
+  /** Text refused only by the "wrong way round?" guess: shown again unchanged, it's used as typed. */
+  const coordGuessRefusedRef = useRef<string | null>(null);
 
   const search = usePlaceSearch({
     mapRef,
@@ -725,6 +729,9 @@ export default function LocationPicker({
       : resolveStartView(mode, initialView);
     const map = L.map(container.current, {
       zoomControl: false,
+      // Dragging past the antimeridian jumps back to the main copy of the world, where nearby
+      // toilets (drawn at -180..180) are.
+      worldCopyJump: true,
       // Zooming (wheel, double-click, pinch, +/-) always keeps the centre, so it never moves the pin.
       scrollWheelZoom: "center",
       doubleClickZoom: "center",
@@ -851,7 +858,12 @@ export default function LocationPicker({
       }).addTo(map);
     }
     const centreNow = map.getCenter();
-    if (distanceMeters(toLatLng(centreNow), location) > NOT_MOVED_METERS) {
+    // Also when the map is on another copy of the world (centre 185 for a pin at -175): the pin
+    // would be off screen there. The jump back looks like no move at all.
+    if (
+      distanceMeters(toLatLng(centreNow), location) > NOT_MOVED_METERS ||
+      Math.abs(centreNow.lng - location.lng) > 180
+    ) {
       moveMap("sync", () =>
         map.setView(at, Math.max(map.getZoom(), PLACED_ZOOM), { animate: false }),
       );
@@ -1342,10 +1354,11 @@ export default function LocationPicker({
           const map = mapRef.current;
           if (!map) return;
           const { latitude, longitude, accuracy } = position.coords;
-          if (!isInUk(latitude, longitude)) {
+          // Anywhere in the world is fine; exactly 0,0 is a broken fix, not a position.
+          if (isNullIsland(latitude, longitude)) {
             setGeo({
               kind: "error",
-              message: "You seem to be outside the UK. Move the map to the toilet instead.",
+              message: "We couldn't get your location. Move the map to the toilet instead.",
             });
             return;
           }
@@ -1385,7 +1398,11 @@ export default function LocationPicker({
 
   const showCoordinates = () => {
     const map = mapRef.current;
-    const parsed = parseCoordinates(coordText);
+    const text = coordText.trim();
+    const parsed = parseCoordinates(text, {
+      acceptAsTyped: text !== "" && text === coordGuessRefusedRef.current,
+    });
+    coordGuessRefusedRef.current = !parsed.ok && parsed.usableAsTyped ? text : null;
     if (!parsed.ok) {
       setCoordError(parsed.error);
       return;
@@ -1637,7 +1654,8 @@ export default function LocationPicker({
               id={ids.search}
               type="search"
               class={styles.input}
-              placeholder="Street, postcode or place"
+              // Place search (/api/geocode) only covers Great Britain; the map is worldwide.
+              placeholder="Place or postcode in Great Britain"
               value={search.query}
               autoComplete="off"
               aria-describedby={ids.searchStatus}
@@ -1660,7 +1678,7 @@ export default function LocationPicker({
               {search.isSearching
                 ? "Searching…"
                 : search.noResults
-                  ? "No places found. Try a postcode or street name."
+                  ? "No places found. Search only covers Great Britain. Elsewhere, move the map or enter coordinates."
                   : search.failed
                     ? "Place search isn't working right now. Try again in a moment."
                     : search.awaitingSubmit

@@ -9,6 +9,7 @@ import {
   readMapView,
   toMapView,
   withoutMapViewParams,
+  wrapLng,
   writeMapView,
 } from "./mapView";
 
@@ -39,6 +40,24 @@ const throwingStorage = (): Storage =>
       throw new Error("QuotaExceededError");
     },
   }) as unknown as Storage;
+
+describe("wrapLng", () => {
+  it.each([
+    [0, 0],
+    [-0.09, -0.09],
+    [180, 180],
+    [-180, -180],
+    [185, -175],
+    [190, -170],
+    [-190, 170],
+    [-185.5, 174.5],
+    [540, -180], // the same meridian as 180
+    [-541, 179],
+    [174.7 + 720, 174.7],
+  ])("wraps %d to %d", (lng, expected) => {
+    expect(wrapLng(lng)).toBeCloseTo(expected, 9);
+  });
+});
 
 describe("toMapView", () => {
   it("accepts numbers and numeric strings, rounding and clamping the zoom", () => {
