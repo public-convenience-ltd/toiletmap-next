@@ -61,9 +61,8 @@ isPublicEnvironment(env: Env): boolean
 
 #### 2. Error Sanitizer (`src/utils/error-sanitizer.ts`)
 
-Provides sanitization functions for different contexts:
+Sanitizes health check errors:
 
-**For Health Checks:**
 ```typescript
 sanitizeHealthCheckError(
   env: Env,
@@ -76,17 +75,8 @@ sanitizeHealthCheckError(
 - Public environments: Returns `"database check failed"` (generic)
 - Development: Returns actual error message for debugging
 
-**For API Endpoints:**
-```typescript
-sanitizeApiError(
-  env: Env,
-  error: unknown,
-  fallbackMessage?: string
-): SanitizedApiError
-```
-
-- Public environments: Returns generic message, no stack trace
-- Development: Returns error details and stack trace
+Other routes don't sanitize errors themselves: they throw, and the global
+handler below returns a generic message in public environments.
 
 #### 3. Global Error Handler (`src/app.ts`)
 
@@ -448,30 +438,15 @@ When adding new endpoints or features:
 
 1. **Validation errors** → Use Zod validator, returns 400
 2. **Business logic errors** → Throw errors, let global handler catch them
-3. **Custom error messages** → Use `sanitizeApiError()` utility
-4. **Health checks** → Use `sanitizeHealthCheckError()` utility
+3. **Health checks** → Use `sanitizeHealthCheckError()` utility
 
 **Example:**
 
 ```typescript
-// Good: Uses sanitizer
+// Good: let the global handler log it and return a generic 500
 async someEndpoint(c: AppContext) {
-  try {
-    const result = await someOperation();
-    return c.json(result);
-  } catch (error) {
-    // Log full details
-    logger.error('Operation failed', { error });
-
-    // Return sanitized error
-    const sanitized = sanitizeApiError(
-      c.env,
-      error,
-      'Failed to complete operation'
-    );
-
-    return c.json(sanitized, 500);
-  }
+  const result = await someOperation();
+  return c.json(result);
 }
 
 // Bad: Exposes raw error
