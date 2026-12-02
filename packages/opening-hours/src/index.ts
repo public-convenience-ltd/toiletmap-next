@@ -63,7 +63,7 @@ export function isValidTime(value: unknown): value is string {
  * closing times are equal, or 00:00–24:00 (midnight to midnight).
  */
 export function is24h(day: DayLike | null | undefined): boolean {
-  if (!day || day.length !== 2 || day[0] === "") return false;
+  if (day?.length !== 2 || day[0] === "") return false;
   return day[0] === day[1] || (day[0] === "00:00" && day[1] === "24:00");
 }
 
@@ -77,7 +77,7 @@ export function isClosedDay(day: DayLike | null | undefined): boolean {
 
 /** True for a valid open range that runs past midnight (close earlier than open). */
 export function isOvernight(day: DayLike | null | undefined): boolean {
-  if (!day || day.length !== 2 || !isValidTime(day[0]) || !isValidTime(day[1])) return false;
+  if (day?.length !== 2 || !isValidTime(day[0]) || !isValidTime(day[1])) return false;
   if (is24h(day)) return false;
   const close = toMinutes(day[1]);
   // Closing at 00:00 or 24:00 is midnight at the end of the same day.
@@ -163,7 +163,9 @@ export function createDefaultOpeningTimes(): OpeningTimes {
 }
 
 /** Normalises any partial or malformed array into exactly seven day entries. */
-export function normaliseOpeningTimes(value: readonly (DayLike | null | undefined)[]): OpeningTimes {
+export function normaliseOpeningTimes(
+  value: readonly (DayLike | null | undefined)[],
+): OpeningTimes {
   return DAYS.map((_, index) => {
     const day = value[index];
     return Array.isArray(day) ? (day as DayHours) : [];
@@ -190,11 +192,7 @@ export function sameDay(a: DayLike | null | undefined, b: DayLike | null | undef
 
 /** True when every day is open 24 hours. */
 export function isOpen24Every(value: OpeningTimesLike | null | undefined): boolean {
-  return (
-    Array.isArray(value) &&
-    value.length === DAYS.length &&
-    value.every((day) => is24h(day))
-  );
+  return Array.isArray(value) && value.length === DAYS.length && value.every((day) => is24h(day));
 }
 
 // ── Formatting ────────────────────────────────────────────────────────────────
@@ -225,7 +223,7 @@ export function formatTime(time: string): string {
 
 /** "9am–5pm", "10pm–6am", "Open 24 hours" or "Closed". */
 export function formatRange(day: DayLike | null | undefined): string {
-  if (!day || day.length !== 2) return "Closed";
+  if (day?.length !== 2) return "Closed";
   if (is24h(day)) return "Open 24 hours";
   return `${formatTime(day[0])}–${formatTime(day[1])}`;
 }
