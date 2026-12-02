@@ -121,9 +121,14 @@ Do it on **staging first** (preview workers use it), then production.
    and keep the same ones (only the user and password change).
 4. Point Hyperdrive at it: Cloudflare dashboard, Hyperdrive, the config, edit the origin user
    and password. (Or `pnpm exec wrangler hyperdrive update <id> --origin-user ... --origin-password ...`,
-   but that puts the password in shell history.) No deploy is needed. Check:
+   but that puts the password in shell history.) No deploy is needed. Check the server on
+   that database:
 
    ```bash
+   # Staging (Hyperdrive 7649...): any open PR's preview server, linked in the PR's
+   # "Cloudflare Preview Deployed" comment
+   curl -s https://<branch>-toiletmap-server.gbtoiletmap.workers.dev/health/ready
+   # Production (Hyperdrive 2bd6...)
    curl -s https://toiletmap-server.gbtoiletmap.workers.dev/health/ready
    ```
 
@@ -136,6 +141,18 @@ Do it on **staging first** (preview workers use it), then production.
    SELECT usename, application_name, count(*) FROM pg_stat_activity
    WHERE usename LIKE 'toiletmap_web%' GROUP BY 1, 2;
    ```
+
+   Step 7 only blocks new logins, so deal with any row still showing `toiletmap_web` itself:
+   - If `application_name` points at something you have not updated, update it (as in
+     steps 4 and 5) and wait again.
+   - If they are only leftover pooled connections (Hyperdrive or Vercel), and the checks in
+     steps 4 and 5 pass on the new login, end them:
+
+     ```sql
+     SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE usename = 'toiletmap_web';
+     ```
+
+   Run the query again. When only the new login shows, go on.
 
 7. Switch the old login off. It stays as the group role the policies point at:
 
