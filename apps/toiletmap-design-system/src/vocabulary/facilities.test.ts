@@ -17,6 +17,11 @@ describe("facility vocabulary", () => {
     }
   });
 
+  it("gives every facility its own icon, so rows in one list can be told apart", () => {
+    const icons = FACILITY_ORDER.map((key) => FACILITIES[key].icon);
+    expect(new Set(icons).size).toBe(icons.length);
+  });
+
   it("gives each answer its own statement", () => {
     expect(facilityStatement("noPayment", true)).toBe("Free");
     expect(facilityStatement("noPayment", false)).toBe("Paid");
