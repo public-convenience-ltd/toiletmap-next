@@ -409,8 +409,8 @@ Service layer contains business logic and data access:
 - `getByProximity(lat, lng, radius)` - Spatial proximity search
 - `getWithinGeohash(geohash)` - Geohash prefix search
 - `getReports(id)` - Audit trail
-- `create(id, data, contributor)` - Insert new loo
-- `upsert(id, data, contributor)` - Update or insert
+- `create(id, data, actor)` - Insert new loo (`actor: WriteActor = {contributor, sub}`)
+- `upsert(id, data, actor)` - Update, or insert if missing. Only PUT /api/loos/:id calls it, and only for confirmed admins (anyone else gets 404 for an unknown id)
 
 **`loo/sql.ts`**: Complex SQL queries
 
@@ -583,9 +583,11 @@ const loos = await looService.getWithinGeohash("gcpuv");
 
 Every mutation creates an audit record in the `record_version` table:
 
+The writer's Auth0 `sub` is set per transaction in `toiletmap.actor_sub` (`setWriteActorSub`), and a trigger copies it to `toilets.updated_by_sub` (migration 20261125000000_write_attribution.sql).
+
 ```typescript
 // When updating a toilet
-await looService.upsert(id, data, contributor)
+await looService.upsert(id, data, actor) // actor: { contributor, sub }
 
 // This automatically creates a record_version entry:
 {
