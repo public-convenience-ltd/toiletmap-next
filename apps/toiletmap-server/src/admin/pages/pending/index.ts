@@ -9,7 +9,7 @@ import {
   isStaleBase,
 } from "../../../services/loo/diff";
 import type { StateChangeResult } from "../../../services/loo/loo.service";
-import type { WriteActor } from "../../../services/loo/persistence";
+import { ANONYMOUS_CONTRIBUTOR, type WriteActor } from "../../../services/loo/persistence";
 import {
   type LooMutationAttributes,
   type LooResponse,
@@ -589,7 +589,6 @@ export const pendingApprove = async (c: AdminContext) => {
   const user = c.get("user");
   const pendingChangeService = c.get("pendingChangeService");
   const looService = c.get("looService");
-  const moderatorName = user?.name ?? "Admin";
 
   // The version the moderator reviewed. Absent (e.g. a scripted POST) means
   // no check; otherwise approval only applies to that exact version.
@@ -604,11 +603,12 @@ export const pendingApprove = async (c: AdminContext) => {
       "approved",
       user?.sub ?? "admin",
       async (tx, change) => {
-        // Credit the signed-in submitter when known; anonymous changes are
-        // credited to the approving moderator by name. The account (sub) is
-        // always the submitter's (null when anonymous), never the moderator's.
+        // Credit the submitter, never the moderator: their contributor name,
+        // or "Anonymous" when they had none (anonymous, or a signed-in
+        // account without a name). The account (sub) is the submitter's too
+        // (null when anonymous).
         const actor: WriteActor = {
-          contributor: change.submitted_by ?? moderatorName,
+          contributor: change.submitted_by ?? ANONYMOUS_CONTRIBUTOR,
           sub: change.submitter_sub ?? null,
         };
 
