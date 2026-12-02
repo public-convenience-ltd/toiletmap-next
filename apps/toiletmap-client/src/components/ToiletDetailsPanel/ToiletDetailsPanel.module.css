@@ -166,6 +166,12 @@
   gap: var(--space-2xs);
 }
 
+/* Slimmer than the DS default, so Directions, Share and Details stay on one line on a phone
+ * 360px wide (and on the card): a second line would push the collapsed sheet past 30%. */
+.actions :global(.button) {
+  padding-inline: var(--space-xs);
+}
+
 /* ── The expanded sheet's compact header ────────────────────
  * Handle, the name (at most three lines) beside the Details (collapse) and Close buttons
  * (DS subtle icon buttons: drawn at 2.25rem, --tap-min hit area), and below them, across the
