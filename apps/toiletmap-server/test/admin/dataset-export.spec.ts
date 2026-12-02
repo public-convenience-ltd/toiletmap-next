@@ -119,13 +119,14 @@ describe("Admin: regenerate dataset", () => {
     expect(getAllForExport).toHaveBeenCalledTimes(1);
   });
 
-  it("logs who triggered it by sub only", async () => {
+  it("logs the run without saying who triggered it", async () => {
     const log = vi.spyOn(console, "log").mockImplementation(() => undefined);
     await regenerate(setup({ EXPORTS: bucket.asBinding() }));
-    const lines = log.mock.calls.map((call) => call.join(" "));
-    const requested = lines.find((line) => line.includes("Dataset export requested from admin"));
-    expect(requested).toContain(ADMIN_SUB);
-    expect(lines.join("\n")).not.toMatch(/@example\.com/);
+    const lines = log.mock.calls.map((call) => call.join(" ")).join("\n");
+    expect(lines).toContain("Dataset export requested from admin");
+    expect(lines).toContain("Admin dataset export finished");
+    expect(lines).not.toContain(ADMIN_SUB);
+    expect(lines).not.toMatch(/@example\.com/);
   });
 
   it("is admin-only", async () => {
