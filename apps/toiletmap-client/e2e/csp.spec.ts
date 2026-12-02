@@ -184,6 +184,13 @@ test.describe("Content Security Policy", () => {
     await expectNoViolations(page);
   });
 
+  test("the details panel states", async ({ page }) => {
+    const response = await page.goto("/dev/panel");
+    expectSitePolicy(response);
+    await expect(page.locator(".toilet-panel").first()).toBeVisible();
+    await expectNoViolations(page);
+  });
+
   test("a sign-in error page", async ({ page }) => {
     const response = await page.goto("/auth/error?reason=expired");
     expect(response?.status()).toBe(400);

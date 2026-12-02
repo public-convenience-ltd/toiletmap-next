@@ -65,6 +65,7 @@ describe("isTrackedPath", () => {
     "/cms/",
     "/cms/index.html",
     "/dev/components",
+    "/dev/panel",
     "/auth/login",
     "/auth/callback",
     "/admin",
