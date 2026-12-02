@@ -5,7 +5,11 @@ import { parseFrontmatter } from "astro/markdown";
 import { describe, expect, it } from "vitest";
 import { pageSchema, postSchema } from "./utils/contentSchemas";
 import { DISALLOWED_PATHS, robotsTxt } from "./utils/robots";
-import { cmsContentSecurityPolicy, SVELTIA_CMS_VERSION } from "./utils/securityHeaders";
+import {
+  cmsContentSecurityPolicy,
+  SVELTIA_CMS_VERSION,
+  SVELTIA_MODULE_SOURCES,
+} from "./utils/securityHeaders";
 import { withStaticSecurityHeaders } from "./utils/staticSecurityHeaders";
 
 /**
@@ -141,13 +145,27 @@ describe("public/cms/index.html and cms-loader.js", () => {
     expect(loader).not.toMatch(/@latest|@\^|@~/);
   });
 
-  it("loads the version the /cms CSP allows scripts from, and only that package", () => {
+  it("loads the version the /cms CSP allows scripts from", () => {
     const version = loader.match(/const SVELTIA_VERSION = "([^"]+)";/)?.[1];
     expect(version).toBe(SVELTIA_CMS_VERSION);
     const scriptSrc = cmsContentSecurityPolicy()
       .split("; ")
       .find((directive) => directive.startsWith("script-src "));
-    expect(scriptSrc).toBe(`script-src 'self' https://unpkg.com/@sveltia/cms@${version}/`);
+    expect(scriptSrc).toBe(
+      [
+        "script-src 'self'",
+        `https://unpkg.com/@sveltia/cms@${version}/`,
+        ...SVELTIA_MODULE_SOURCES,
+      ].join(" "),
+    );
+  });
+
+  it("uses no feature whose modules the /cms CSP leaves out", () => {
+    // See SVELTIA_MODULE_SOURCES: the map widget and image transformations load code (and
+    // WebAssembly) from unpkg that the policy doesn't allow.
+    const raw = read(join(cmsDir, "config.yml"));
+    expect(raw).not.toMatch(/widget:\s*map\b/);
+    expect(raw).not.toMatch(/\btransformations:|\bmedia_libraries:/);
   });
 
   it("signs in through the page's own origin", () => {

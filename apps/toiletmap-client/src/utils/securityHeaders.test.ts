@@ -14,8 +14,11 @@ import {
   inlineScripts,
   isProduction,
   PERMISSIONS_POLICY,
+  REMOTE_IMAGE_ORIGINS,
   SITE_CSP_ENFORCED,
   SVELTIA_CMS_VERSION,
+  SVELTIA_FONT_SOURCE,
+  SVELTIA_MODULE_SOURCES,
   scriptHash,
   siteContentSecurityPolicy,
 } from "./securityHeaders";
@@ -159,21 +162,45 @@ describe("cmsContentSecurityPolicy", () => {
     expect(policy["script-src"]).toEqual([
       "'self'",
       `https://unpkg.com/@sveltia/cms@${SVELTIA_CMS_VERSION}/`,
+      ...SVELTIA_MODULE_SOURCES,
     ]);
     expect(policy["script-src"]).not.toContain("https://unpkg.com");
-    expect(policy["connect-src"]).toEqual(
-      expect.arrayContaining([
-        "'self'",
-        "https://api.github.com",
-        "https://raw.githubusercontent.com",
-        "https://unpkg.com",
-      ]),
-    );
-    expect(policy["img-src"]).toEqual(
-      expect.arrayContaining(["https://*.githubusercontent.com", "blob:", "data:"]),
-    );
+    expect(policy["connect-src"]).toEqual([
+      "'self'",
+      "blob:",
+      "data:",
+      "https://unpkg.com",
+      "https://api.github.com",
+      "https://www.githubstatus.com",
+    ]);
     expect(policy["frame-ancestors"]).toEqual(["'none'"]);
     expect(policy["script-src"]).not.toContain("'unsafe-inline'");
+    expect(policy["script-src"]).not.toContain("'unsafe-eval'");
+    expect(policy["script-src"]).not.toContain("'wasm-unsafe-eval'");
+  });
+
+  it("allows run-time modules only at exact package versions on unpkg", () => {
+    // `name@1.2.3/` or `@scope/name@1.2.3/`: a bare or ranged name could serve anything.
+    const exactVersion =
+      /^https:\/\/unpkg\.com\/(@[a-z0-9-]+\/)?[a-z0-9.-]+@\d+\.\d+\.\d+\/[^\s;,]+$/;
+    for (const source of SVELTIA_MODULE_SOURCES) expect(source).toMatch(exactVersion);
+  });
+
+  it("loads Sveltia's fonts and icons from Fontsource, not Google Fonts", () => {
+    const policy = directives(cmsContentSecurityPolicy());
+    expect(policy["font-src"]).toEqual(["'self'", "data:", SVELTIA_FONT_SOURCE]);
+    expect(SVELTIA_FONT_SOURCE).toBe("https://cdn.jsdelivr.net/fontsource/fonts/");
+    expect(policy["style-src"]).toEqual(["'self'", "'unsafe-inline'"]);
+  });
+
+  it("shows images from this site, blob:/data: previews and the hosts posts use only", () => {
+    const policy = directives(cmsContentSecurityPolicy());
+    expect(policy["img-src"]).toEqual(["'self'", "data:", "blob:", ...REMOTE_IMAGE_ORIGINS]);
+    expect(policy["img-src"].join(" ")).not.toContain("*");
+  });
+
+  it("lets Sveltia use its blob: web app manifest", () => {
+    expect(directives(cmsContentSecurityPolicy())["manifest-src"]).toEqual(["'self'", "blob:"]);
   });
 
   it("is used for /cms and everything under it, and only there", () => {

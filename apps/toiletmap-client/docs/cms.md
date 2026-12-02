@@ -153,5 +153,19 @@ Until the GitHub OAuth app is set up:
    and set `SVELTIA_INTEGRITY` to `sha384-<hash>`. Set the same version in
    `SVELTIA_CMS_VERSION` (`src/utils/securityHeaders.ts`): the `/cms` CSP only allows scripts
    from that exact package path on unpkg.
-4. **Test it.** Run `pnpm test`; `src/cms.test.ts` checks the pin, that the CSP allows the
-   same version, and the config. Then try `/cms/` locally.
+4. **Check what the new build loads.** The `/cms` CSP also allows a few modules and fonts at
+   the exact versions the build pins (`SVELTIA_MODULE_SOURCES` and `SVELTIA_FONT_SOURCE`).
+   A new Sveltia version can move them. This prints them:
+
+   ```sh
+   curl -sSL https://unpkg.com/@sveltia/cms@<version>/dist/sveltia-cms.js \
+     | grep -oE '(exifr|dayjs):`\^[0-9.]+`|@[0-9.]+/dist/shiki-engine\.js|/(langs|themes)@[0-9.]+/|https://cdn\.jsdelivr\.net/[a-z]+/' \
+     | sort -u
+   ```
+
+   For 0.258.1 it prints `exifr` 7.1.3, `dayjs` 1.11.23, the Shiki engine from
+   `@sveltia/ui` 0.89.0, `@shikijs` langs and themes 4.6.0 and `cdn.jsdelivr.net/fontsource/`.
+   Update any version that changed. If a new host shows up, check what uses it before
+   allowing it.
+5. **Test it.** Run `pnpm test`; `src/cms.test.ts` checks the pin, that the CSP allows the
+   same version, and the config. Then try `/cms/` locally with the browser console open.
