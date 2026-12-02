@@ -2,8 +2,9 @@
  * GitHub sign-in for the CMS (/cms, Sveltia CMS): the OAuth "authorization code" flow behind
  * /api/cms-oauth/auth and /api/cms-oauth/callback (see docs/cms.md).
  *
- * 1. The CMS opens a popup at /api/cms-oauth/auth?provider=github&scope=public_repo.
- * 2. We set a random `state` in a short-lived httpOnly cookie and redirect to GitHub.
+ * 1. The CMS opens a popup at /api/cms-oauth/auth?provider=github&scope=public_repo,user.
+ * 2. We set a random `state` in a short-lived httpOnly cookie and redirect to GitHub, always
+ *    asking for `public_repo` only (CMS_OAUTH_SCOPE), whatever the popup URL asked for.
  * 3. GitHub sends the editor back to /api/cms-oauth/callback?code=...&state=...; we check the
  *    state against the cookie, swap the code for a token (with the client secret, which never
  *    leaves the worker) and answer with a tiny page that hands the token to the CMS window.
@@ -30,13 +31,13 @@ export const GITHUB_AUTHORIZE_URL = "https://github.com/login/oauth/authorize";
 export const GITHUB_TOKEN_URL = "https://github.com/login/oauth/access_token";
 
 /**
- * Scopes the CMS may ask for. The repository is public, so `public_repo` (the config's
- * `auth_scope`) is enough to commit and open pull requests; `repo` is allowed in case it
- * ever goes private. Anything else falls back to `public_repo`.
+ * The only scope we ever ask GitHub for. The repository is public, so `public_repo` is enough
+ * to commit and open pull requests. Sveltia asks for `public_repo,user` (its `auth_scope` plus
+ * `user`), but reading the editor's public profile needs no scope, so whatever the popup URL
+ * asks for is ignored. A `repo` token would reach every private repository the editor can
+ * see, which a public-repo CMS never needs.
  */
-export const CMS_OAUTH_SCOPES = ["public_repo", "repo"] as const;
-export type CmsOAuthScope = (typeof CMS_OAUTH_SCOPES)[number];
-export const DEFAULT_CMS_OAUTH_SCOPE: CmsOAuthScope = "public_repo";
+export const CMS_OAUTH_SCOPE = "public_repo";
 
 export const CMS_NOT_CONFIGURED_TITLE = "CMS sign-in isn't configured yet";
 
@@ -59,14 +60,6 @@ export function cmsOAuthConfig(env: CmsOAuthEnv | null | undefined): CmsOAuthCon
       ? env.GITHUB_OAUTH_CLIENT_SECRET.trim()
       : "";
   return clientId && clientSecret ? { clientId, clientSecret } : null;
-}
-
-/** The requested scope if it is one we allow, else `public_repo`. */
-export function cmsOAuthScope(requested: string | null | undefined): CmsOAuthScope {
-  const scope = requested?.trim();
-  return (CMS_OAUTH_SCOPES as readonly string[]).includes(scope ?? "")
-    ? (scope as CmsOAuthScope)
-    : DEFAULT_CMS_OAUTH_SCOPE;
 }
 
 /** 32 random bytes as hex: the OAuth `state`, also used for script nonces. */
@@ -92,18 +85,16 @@ export function cmsOAuthRedirectUri(origin: string): string {
 export function githubAuthorizeUrl({
   clientId,
   redirectUri,
-  scope,
   state,
 }: {
   clientId: string;
   redirectUri: string;
-  scope: CmsOAuthScope;
   state: string;
 }): string {
   const url = new URL(GITHUB_AUTHORIZE_URL);
   url.searchParams.set("client_id", clientId);
   url.searchParams.set("redirect_uri", redirectUri);
-  url.searchParams.set("scope", scope);
+  url.searchParams.set("scope", CMS_OAUTH_SCOPE);
   url.searchParams.set("state", state);
   url.searchParams.set("allow_signup", "false");
   return url.toString();

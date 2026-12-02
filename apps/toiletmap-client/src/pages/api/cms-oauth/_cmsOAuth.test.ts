@@ -111,7 +111,7 @@ describe("GET /api/cms-oauth/auth", () => {
     const cookies = makeCookies();
     const res = await call(auth, {
       url: new URL(
-        "/api/cms-oauth/auth?provider=github&site_id=site.example&scope=public_repo",
+        "/api/cms-oauth/auth?provider=github&site_id=site.example&scope=public_repo,user",
         ORIGIN,
       ),
       cookies,
@@ -147,9 +147,14 @@ describe("GET /api/cms-oauth/auth", () => {
     expect(a.jar.get(CMS_OAUTH_STATE_COOKIE)).not.toBe(b.jar.get(CMS_OAUTH_STATE_COOKIE));
   });
 
-  it("never asks for more than repo access", async () => {
+  it.each([
+    "public_repo,user", // what Sveltia asks for
+    "repo",
+    "repo,admin:org,workflow",
+    "",
+  ])("only ever asks GitHub for public_repo (scope=%s)", async (scope) => {
     const res = await call(auth, {
-      url: new URL("/api/cms-oauth/auth?provider=github&scope=repo,admin:org,workflow", ORIGIN),
+      url: new URL(`/api/cms-oauth/auth?provider=github&scope=${scope}`, ORIGIN),
       cookies: makeCookies(),
     });
     expect(new URL(res.headers.get("location") ?? "").searchParams.get("scope")).toBe(

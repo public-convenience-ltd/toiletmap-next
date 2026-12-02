@@ -72,8 +72,11 @@ Editors sign in with GitHub. Our own worker runs the OAuth flow, so no third-par
 authenticator is involved:
 
 1. The CMS opens a popup at `/api/cms-oauth/auth`. The worker stores a random `state` in a
-   10-minute httpOnly cookie, then redirects to GitHub (scope `public_repo`, because the
-   repository is public).
+   10-minute httpOnly cookie, then redirects to GitHub.
+   - It always asks for scope `public_repo`, because the repository is public.
+   - Sveltia asks for `public_repo,user`, but the worker ignores that. The public profile
+     Sveltia reads needs no scope, and a `repo` token would reach every private repository
+     the editor can see.
 2. GitHub sends the editor back to `/api/cms-oauth/callback`. The worker:
    - checks the state;
    - exchanges the code for a token using the client secret, which never leaves the worker;

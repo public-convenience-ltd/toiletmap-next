@@ -7,7 +7,6 @@ import {
   cmsAuthResultPage,
   cmsNotConfiguredPage,
   cmsOAuthConfig,
-  cmsOAuthScope,
   constantTimeEquals,
   exchangeGitHubCode,
   GITHUB_TOKEN_URL,
@@ -63,16 +62,6 @@ describe("cmsOAuthConfig", () => {
   });
 });
 
-describe("cmsOAuthScope", () => {
-  it("allows public_repo and repo only, defaulting to public_repo", () => {
-    expect(cmsOAuthScope("public_repo")).toBe("public_repo");
-    expect(cmsOAuthScope("repo")).toBe("repo");
-    expect(cmsOAuthScope(null)).toBe("public_repo");
-    expect(cmsOAuthScope("repo,workflow")).toBe("public_repo");
-    expect(cmsOAuthScope("admin:org")).toBe("public_repo");
-  });
-});
-
 describe("randomToken / constantTimeEquals", () => {
   it("makes long, unpredictable hex tokens", () => {
     const a = randomToken();
@@ -94,7 +83,6 @@ describe("githubAuthorizeUrl", () => {
       githubAuthorizeUrl({
         clientId: "client",
         redirectUri: `${ORIGIN}/api/cms-oauth/callback`,
-        scope: "public_repo",
         state: "s1",
       }),
     );

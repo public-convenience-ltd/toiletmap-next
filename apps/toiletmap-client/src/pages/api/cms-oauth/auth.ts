@@ -9,7 +9,6 @@ import {
   cmsNotConfiguredPage,
   cmsOAuthConfig,
   cmsOAuthRedirectUri,
-  cmsOAuthScope,
   githubAuthorizeUrl,
   randomToken,
 } from "../../../utils/cmsOAuth";
@@ -50,7 +49,6 @@ export const GET: APIRoute = ({ url, cookies }) => {
   const location = githubAuthorizeUrl({
     clientId: config.clientId,
     redirectUri: cmsOAuthRedirectUri(origin),
-    scope: cmsOAuthScope(url.searchParams.get("scope")),
     state,
   });
   return new Response(null, {
