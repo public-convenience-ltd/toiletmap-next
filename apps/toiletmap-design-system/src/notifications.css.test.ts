@@ -98,6 +98,20 @@ describe("notice plate tokens", () => {
   it.each(TONES)("%s: the outline is at least 3:1 against white", (tone) => {
     expect(contrastRatio(hex(`--notice-${tone}-edge`), WHITE)).toBeGreaterThanOrEqual(3);
   });
+
+  it.each(TONES)("%s: the disc stands out from its plate, by colour or by a navy ring", (tone) => {
+    const surface = hex(`--notice-${tone}-surface`);
+    const ring = declarationsFor(
+      parseCss(read("components/Notice/Notice.css")),
+      `.notice--${tone}`,
+    )["--notice-disc-ring"];
+    if (ring === undefined) {
+      expect(contrastRatio(hex(`--notice-${tone}-accent`), surface)).toBeGreaterThanOrEqual(3);
+    } else {
+      expect(ring).toBe("var(--color-primary-navy)");
+      expect(contrastRatio(hex("--color-primary-navy"), surface)).toBeGreaterThanOrEqual(3);
+    }
+  });
 });
 
 describe("Notice.css", () => {

@@ -34,7 +34,10 @@
   --notice-on-accent: var(--notice-info-on-accent);
 }
 
-/* The turquoise disc is pale against a white plate: a navy ring draws its edge. */
+/*
+ * The turquoise disc is pale against a white plate, and the amber disc against its cream one:
+ * a navy ring draws their edge.
+ */
 .notice--success {
   --notice-surface: var(--notice-success-surface);
   --notice-edge: var(--notice-success-edge);
@@ -48,6 +51,7 @@
   --notice-edge: var(--notice-warning-edge);
   --notice-accent: var(--notice-warning-accent);
   --notice-on-accent: var(--notice-warning-on-accent);
+  --notice-disc-ring: var(--color-primary-navy);
 }
 
 .notice--error {
