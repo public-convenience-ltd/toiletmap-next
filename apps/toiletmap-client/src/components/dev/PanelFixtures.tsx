@@ -220,6 +220,15 @@ export const FIXTURES: Fixture[] = [
   },
 ];
 
+/**
+ * States S3b lists that the map doesn't have yet, so there is nothing to show for them: the
+ * panel opens once the toilet's details have loaded.
+ */
+export const NOT_BUILT_YET = [
+  "Loading after a marker tap (a skeleton from the marker's filter mask)",
+  "A failed load, with an inline Retry",
+];
+
 // The panel reads a pending suggestion from this browser's storage, and a removed toilet's
 // record from the detail cache.
 rememberPendingChange(PENDING.id, "edit", "fixture");
@@ -253,6 +262,12 @@ export default function PanelFixtures() {
           The real <code>ToiletDetailsPanel</code> in each state, in map-sized frames, with "now"
           fixed at Wednesday 2 December 2026, 2pm. This page only exists in dev and preview builds.
         </p>
+        <p>Not here yet, because the map doesn't have these states:</p>
+        <ul>
+          {NOT_BUILT_YET.map((state) => (
+            <li key={state}>{state}.</li>
+          ))}
+        </ul>
       </header>
       <div class={styles.grid}>
         {FIXTURES.map((fixture) => (
