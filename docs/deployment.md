@@ -188,8 +188,14 @@ Or use the worker's Deployments tab in the Cloudflare dashboard. A rollback last
 worker is next deployed, so also revert the bad commit on `main`; the revert redeploys through
 the normal pipeline.
 
-**Database:** rolling back code does not undo migrations. Fix forward with a new migration.
-For data loss, use Supabase backups or point-in-time recovery.
+**Database:** migrations are not rolled back automatically, and rolling back code does not
+undo them. Fix forward with a new migration that reverses the change, merged to `main` like
+any other. Additive migrations (new tables, columns, indexes) normally need no rollback for
+the old code to keep working. For data loss, use Supabase's backups / point-in-time recovery
+([restore runbook](runbooks/restore.md)).
+
+Incidents, the domain cutover and its rollback, and credential rotation have their own
+runbooks: see [runbooks/](runbooks/README.md).
 
 ## Switching to manual deploys
 
