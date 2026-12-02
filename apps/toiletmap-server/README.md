@@ -222,7 +222,7 @@ These apply to `POST /api/loos` and `PUT /api/loos/:id` for every caller except 
 
 - **Ids** (everyone, reads too): every loo id (path, `?ids=`, `exclude`, body `id`, `areaId`, `duplicateOf`) must be 24 hex characters (upper case is lower-cased); anything else is a 400. For non-admins, a `POST` with an `id` is a 400 `id_not_allowed`, and a `PUT` to an unknown id is a 404 (it no longer creates the loo).
 - **Removal fields**: `active` or `removalReason` in the body is a 400 `admin_only_fields`; use `POST /api/loos/:id/report` and `/restore`. `location: null` is a 400 `location_required`.
-- **Service area**: a new loo, or a changed location, outside lat 48.9 to 61.0 and lng -8.7 to 1.9 is a 400 `location_out_of_area`.
+- **Location**: a location anywhere in the world is accepted (lat -90 to 90, lng -180 to 180, as before), but a new loo, or a changed location, at exactly 0,0 ("Null Island", what an unset or broken location produces) is a 400 `location_invalid`.
 - **Queued instead of applied** (202 `{queued: true, id, reason}`): a move of more than 50 m (`large_move`), an account's removals and moves past `ACCOUNT_DAILY_CAP` in 24 hours (`daily_cap`), and every write while the kill switch is in `queue` mode (`queue_mode`).
 - **Kill switch**: while `write_mode` is `read-only`, every write under `/api/loos` (admins included) is a 503 `read_only` with `Retry-After: 300`. See [docs/runbooks/kill-switch.md](../../docs/runbooks/kill-switch.md).
 

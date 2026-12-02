@@ -93,7 +93,7 @@ const schemas: Record<string, SchemaObject | ReferenceObject> = {
   Coordinates: {
     type: "object",
     description:
-      "Geographic coordinates (WGS84). In writes, lat must be within -90..90 and lng within -180..180; a non-admin's new or changed location must also be inside the box lat 48.9..61.0, lng -8.7..1.9 (Great Britain, Northern Ireland, the Isle of Man and the Channel Islands), or the write fails with 400 `location_out_of_area`.",
+      'Geographic coordinates (WGS84). In writes, lat must be within -90..90 and lng within -180..180; any location in the world is accepted, but a non-admin\'s new or changed location of exactly 0,0 ("Null Island", what an unset or broken location produces) fails with 400 `location_invalid`.',
     properties: {
       lat: { type: "number", minimum: -90, maximum: 90, example: 51.5074 },
       lng: { type: "number", minimum: -180, maximum: 180, example: -0.1278 },
@@ -1218,7 +1218,7 @@ export const openApiDocument: OpenAPIObject = {
         tags: ["Loos"],
         summary: "Create a loo",
         description:
-          "Signed-in callers create the loo directly (201) unless they are blocked in Auth0. Anonymous and blocked callers have the new loo queued for moderation (202), as does anyone whose block status cannot be confirmed. Only admins may send `id`, `active`, `removalReason` or `location: null`, or place a loo outside the GB / NI / Isle of Man / Channel Islands box; anyone else gets 400 with an `error` code (`id_not_allowed`, `admin_only_fields`, `location_required`, `location_out_of_area`).",
+          "Signed-in callers create the loo directly (201) unless they are blocked in Auth0. Anonymous and blocked callers have the new loo queued for moderation (202), as does anyone whose block status cannot be confirmed. Loos may be placed anywhere in the world. Only admins may send `id`, `active`, `removalReason` or `location: null`, or place a loo at exactly 0,0; anyone else gets 400 with an `error` code (`id_not_allowed`, `admin_only_fields`, `location_required`, `location_invalid`).",
         security: [{ bearerAuth: [] }, { cookieAuth: [] }, {}],
         requestBody: {
           required: true,
@@ -1312,7 +1312,7 @@ export const openApiDocument: OpenAPIObject = {
         tags: ["Loos"],
         summary: "Update a loo (admins: or create it)",
         description:
-          "Signed-in callers write directly unless they are blocked in Auth0. Only admins may create a loo with PUT (an unknown id is a 404 for everyone else), send `active`, `removalReason` or `location: null` (400 `admin_only_fields` / `location_required`; use `/report` and `/restore`), or move a loo outside the GB / NI / Isle of Man / Channel Islands box (400 `location_out_of_area`). A non-admin move of more than 50 m is queued even for a trusted caller (202, `reason: large_move`). Anonymous and blocked callers (and anyone whose block status cannot be confirmed) can only suggest changes to existing loos: the changed fields are queued for moderation (202). Only fields that differ from the stored record are applied or queued. Reactivating a removed loo also clears its `removalCategory` and `duplicateOf`.",
+          "Signed-in callers write directly unless they are blocked in Auth0. Only admins may create a loo with PUT (an unknown id is a 404 for everyone else), send `active`, `removalReason` or `location: null` (400 `admin_only_fields` / `location_required`; use `/report` and `/restore`), or move a loo to exactly 0,0 (400 `location_invalid`); anywhere else in the world is accepted. A non-admin move of more than 50 m is queued even for a trusted caller (202, `reason: large_move`). Anonymous and blocked callers (and anyone whose block status cannot be confirmed) can only suggest changes to existing loos: the changed fields are queued for moderation (202). Only fields that differ from the stored record are applied or queued. Reactivating a removed loo also clears its `removalCategory` and `duplicateOf`.",
         parameters: [idPathParameter],
         security: [{ bearerAuth: [] }, { cookieAuth: [] }, {}],
         requestBody: {
