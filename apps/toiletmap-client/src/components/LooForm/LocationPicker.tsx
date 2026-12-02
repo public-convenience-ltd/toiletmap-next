@@ -486,6 +486,8 @@ export default function LocationPicker({
   const [coordError, setCoordError] = useState<string | null>(null);
   /** True while the coordinate box holds text the user typed and hasn't used yet. */
   const coordDirtyRef = useRef(false);
+  /** Text refused only by the "wrong way round?" guess: shown again unchanged, it's used as typed. */
+  const coordGuessRefusedRef = useRef<string | null>(null);
 
   const search = usePlaceSearch({
     mapRef,
@@ -1386,7 +1388,11 @@ export default function LocationPicker({
 
   const showCoordinates = () => {
     const map = mapRef.current;
-    const parsed = parseCoordinates(coordText);
+    const text = coordText.trim();
+    const parsed = parseCoordinates(text, {
+      acceptAsTyped: text !== "" && text === coordGuessRefusedRef.current,
+    });
+    coordGuessRefusedRef.current = !parsed.ok && parsed.usableAsTyped ? text : null;
     if (!parsed.ok) {
       setCoordError(parsed.error);
       return;

@@ -26,13 +26,24 @@ export const isNullIsland = (lat: number, lng: number): boolean => lat === 0 && 
 
 export type ParsedCoordinates =
   | { ok: true; lat: number; lng: number }
-  | { ok: false; error: string };
+  /**
+   * `usableAsTyped`: only a guess says these are the wrong way round (swapped, they land in the
+   * UK). They may be a real place (the Seychelles is -4.62, 55.45), so the user can insist:
+   * parse the same text again with `acceptAsTyped`.
+   */
+  | { ok: false; error: string; usableAsTyped?: true };
+
+export interface ParseCoordinatesOptions {
+  /** Skip only the "swapped, they land in the UK" guess (never the range or 0, 0 checks). */
+  acceptAsTyped?: boolean;
+}
 
 export const COORDINATES_EXAMPLE = "51.5034, -0.1276";
 
 const EMPTY_ERROR = `Enter a latitude and longitude, for example ${COORDINATES_EXAMPLE}.`;
 const FORMAT_ERROR = `Enter the latitude, then the longitude, separated by a comma, for example ${COORDINATES_EXAMPLE}.`;
 const SWAPPED_ERROR = `Those look the wrong way round. Enter the latitude first, for example ${COORDINATES_EXAMPLE}.`;
+const UK_SWAPPED_ERROR = `Those look the wrong way round. Enter the latitude first, for example ${COORDINATES_EXAMPLE}, or choose Show on map again to use them as typed.`;
 const OUT_OF_RANGE_ERROR =
   "Those coordinates aren't valid. Latitude goes from -90 to 90 and longitude from -180 to 180.";
 const NULL_ISLAND_ERROR =
@@ -52,8 +63,14 @@ const PART = new RegExp(String.raw`^(${NUMBER})\s*°?\s*([NSEW])?$`, "i");
 
 const toNumber = (text: string) => Number(text.replace("−", "-"));
 
+/**
+ * A latitude and longitude, and whether their order is known (`explicit`): N/S/E/W letters say
+ * which is which, and a map link is always latitude first. Plain "a, b" numbers are a guess.
+ */
+type Pair = LatLng & { explicit: boolean };
+
 /** Interpret "lat, lng" / "lat lng" text (with optional ° and N/S/E/W). Null when it isn't a pair. */
-function parsePair(text: string): LatLng | null {
+function parsePair(text: string): Pair | null {
   const cleaned = text
     .trim()
     .replace(/^[([]\s*/, "")
@@ -86,25 +103,28 @@ function parsePair(text: string): LatLng | null {
   const isLngLetter = (h: string | null) => h === "E" || h === "W";
   const isLatLetter = (h: string | null) => h === "N" || h === "S";
 
+  const explicit = Boolean(first.hemisphere || second.hemisphere);
+
   // Hemisphere letters say which is which: "0.1276 W, 51.5034 N" is unambiguous.
   if (isLngLetter(first.hemisphere) && (isLatLetter(second.hemisphere) || !second.hemisphere)) {
-    return { lat: signed(second), lng: signed(first) };
+    return { lat: signed(second), lng: signed(first), explicit };
   }
-  return { lat: signed(first), lng: signed(second) };
+  return { lat: signed(first), lng: signed(second), explicit };
 }
 
-function fromUrl(text: string): LatLng | null {
+/** Map links always put the latitude first, so their order is never a guess. */
+function fromUrl(text: string): Pair | null {
   const place = text.match(GOOGLE_PLACE);
-  if (place) return { lat: toNumber(place[1]), lng: toNumber(place[2]) };
+  if (place) return { lat: toNumber(place[1]), lng: toNumber(place[2]), explicit: true };
   const at = text.match(GOOGLE_AT);
-  if (at) return { lat: toNumber(at[1]), lng: toNumber(at[2]) };
+  if (at) return { lat: toNumber(at[1]), lng: toNumber(at[2]), explicit: true };
   try {
     const url = new URL(text);
     for (const name of QUERY_PARAMS) {
       const value = url.searchParams.get(name);
       if (!value) continue;
       const pair = parsePair(value);
-      if (pair) return pair;
+      if (pair) return { ...pair, explicit: true };
     }
   } catch {
     // not a URL
@@ -117,7 +137,10 @@ function fromUrl(text: string): LatLng | null {
  * or a Google Maps link (`…/@51.5034,-0.1276,17z`, `…!3d51.5034!4d-0.1276`, `?q=51.5,-0.12`).
  * Any valid latitude and longitude is accepted (the map is worldwide), except exactly 0, 0.
  */
-export function parseCoordinates(input: string): ParsedCoordinates {
+export function parseCoordinates(
+  input: string,
+  { acceptAsTyped = false }: ParseCoordinatesOptions = {},
+): ParsedCoordinates {
   const text = input.trim();
   if (!text) return { ok: false, error: EMPTY_ERROR };
 
@@ -134,14 +157,18 @@ export function parseCoordinates(input: string): ParsedCoordinates {
     };
   }
 
-  const { lat, lng } = pair;
+  const { lat, lng, explicit } = pair;
   // Longitude first is a common mistake (GeoJSON order). Catch it when the pair only works the
-  // other way round (|latitude| over 90), or when swapping it lands in the UK and as typed it
-  // doesn't: "-0.1276, 51.5034" is the Indian Ocean as typed, but London swapped.
+  // other way round (|latitude| over 90), or when plain numbers swapped land in the UK and as
+  // typed they don't: "-0.1276, 51.5034" is the Indian Ocean as typed, but London swapped. That
+  // second check is only a guess (the Seychelles is -4.62, 55.45), so it skips N/S/E/W letters
+  // and map links, and the user can insist on plain numbers (`acceptAsTyped`).
   if (!isValidLatLng(lat, lng)) {
     return { ok: false, error: isValidLatLng(lng, lat) ? SWAPPED_ERROR : OUT_OF_RANGE_ERROR };
   }
-  if (!isInUk(lat, lng) && isInUk(lng, lat)) return { ok: false, error: SWAPPED_ERROR };
+  if (!explicit && !acceptAsTyped && !isInUk(lat, lng) && isInUk(lng, lat)) {
+    return { ok: false, error: UK_SWAPPED_ERROR, usableAsTyped: true };
+  }
   if (isNullIsland(lat, lng)) return { ok: false, error: NULL_ISLAND_ERROR };
   return { ok: true, lat, lng };
 }

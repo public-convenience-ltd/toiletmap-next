@@ -90,14 +90,58 @@ describe("parseCoordinates", () => {
   });
 
   it.each([
-    ["-0.1276, 51.5034"], // London, longitude first
-    ["-3.1883, 55.9533"], // Edinburgh, longitude first
     ["151.2093, -33.8688"], // Sydney, longitude first: a latitude over 90
     ["-122.4194, 37.7749"], // San Francisco, longitude first
-  ])("spots longitude-first %j", (input) => {
+  ])("spots longitude-first %j (it only works swapped)", (input) => {
     expect(parseCoordinates(input)).toEqual({
       ok: false,
+      error: expect.stringMatching(
+        /^Those look the wrong way round\. Enter the latitude first, for example 51\.5034, -0\.1276\.$/,
+      ),
+    });
+    // A latitude over 90 is never usable as typed.
+    expect(parseCoordinates(input, { acceptAsTyped: true })).toEqual({
+      ok: false,
       error: expect.stringMatching(/wrong way round/),
+    });
+  });
+
+  it.each([
+    ["-0.1276, 51.5034", ok(-0.1276, 51.5034)], // London, longitude first
+    ["-3.1883, 55.9533", ok(-3.1883, 55.9533)], // Edinburgh, longitude first
+  ])("guesses plain %j is UK longitude-first, but lets the user insist", (input, asTyped) => {
+    expect(parseCoordinates(input)).toEqual({
+      ok: false,
+      error: expect.stringMatching(
+        /wrong way round.*choose Show on map again to use them as typed\.$/,
+      ),
+      usableAsTyped: true,
+    });
+    expect(parseCoordinates(input, { acceptAsTyped: true })).toEqual(asTyped);
+  });
+
+  it.each([
+    ["4.6167° S, 55.45° E", ok(-4.6167, 55.45)], // Victoria, Mahé, Seychelles
+    ["4.62 S, 55.45 E", ok(-4.62, 55.45)],
+    ["55.45 E, 4.6167 S", ok(-4.6167, 55.45)],
+    ["https://www.google.com/maps/place/x/@-4.62,55.45,17z", ok(-4.62, 55.45)],
+    ["https://www.google.com/maps/place/x/@-4.6,55.4,17z/data=!3d-4.62!4d55.45", ok(-4.62, 55.45)],
+    ["https://maps.google.com/?q=-4.62,55.45", ok(-4.62, 55.45)],
+  ])(
+    "trusts the order of %j (letters or a map link), even where swapped is the UK",
+    (input, expected) => {
+      expect(parseCoordinates(input)).toEqual(expected);
+    },
+  );
+
+  it("never lets acceptAsTyped past the range or 0, 0 checks", () => {
+    expect(parseCoordinates("51.5, 181", { acceptAsTyped: true })).toEqual({
+      ok: false,
+      error: expect.stringMatching(/aren't valid/),
+    });
+    expect(parseCoordinates("0, 0", { acceptAsTyped: true })).toEqual({
+      ok: false,
+      error: expect.stringMatching(/^0, 0 isn't/),
     });
   });
 

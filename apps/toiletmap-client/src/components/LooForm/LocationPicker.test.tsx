@@ -1310,7 +1310,42 @@ describe("LocationPicker: enter coordinates", () => {
     await user.click(screen.getByText("Enter coordinates"));
     await user.type(field(), "-0.1276, 51.5034{Enter}");
     expect(screen.getByRole("alert")).toHaveTextContent(/wrong way round/);
+    expect(screen.getByRole("alert")).toHaveTextContent(/Show on map again to use them as typed/);
     expect(theMap().setView).toHaveBeenCalledTimes(1);
+  });
+
+  it("uses guessed-swapped coordinates as typed when shown again unchanged", async () => {
+    const user = userEvent.setup();
+    render(<LocationPicker mode="add" apiUrl="" location={null} onChange={vi.fn()} />);
+    await user.click(screen.getByText("Enter coordinates"));
+    // Victoria, Mahé (Seychelles): swapped it would be in the UK.
+    await user.type(field(), "-4.62, 55.45{Enter}");
+    expect(screen.getByRole("alert")).toHaveTextContent(/wrong way round/);
+    expect(theMap().setView).toHaveBeenCalledTimes(1);
+
+    await user.click(screen.getByRole("button", { name: "Show on map" }));
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(theMap().setView).toHaveBeenLastCalledWith([-4.62, 55.45], 18, { animate: false });
+  });
+
+  it("asks again when the guessed-swapped text is changed before showing it", async () => {
+    const user = userEvent.setup();
+    render(<LocationPicker mode="add" apiUrl="" location={null} onChange={vi.fn()} />);
+    await user.click(screen.getByText("Enter coordinates"));
+    await user.type(field(), "-0.1276, 51.5034{Enter}");
+    await user.clear(field());
+    await user.type(field(), "-3.1883, 55.9533{Enter}");
+    expect(screen.getByRole("alert")).toHaveTextContent(/wrong way round/);
+    expect(theMap().setView).toHaveBeenCalledTimes(1);
+  });
+
+  it("trusts hemisphere letters where swapped would be the UK", async () => {
+    const user = userEvent.setup();
+    render(<LocationPicker mode="add" apiUrl="" location={null} onChange={vi.fn()} />);
+    await user.click(screen.getByText("Enter coordinates"));
+    await user.type(field(), "4.62 S, 55.45 E{Enter}");
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(theMap().setView).toHaveBeenLastCalledWith([-4.62, 55.45], 18, { animate: false });
   });
 
   it("re-syncs the box when the location changes for another reason, but never over typing", async () => {
