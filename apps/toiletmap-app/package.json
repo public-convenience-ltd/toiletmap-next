@@ -8,6 +8,6 @@
     "build:ios": "flutter build ios",
     "test": "flutter test",
     "lint": "flutter analyze",
-    "setup": "flutter pub get"
+    "setup": "flutter pub get --enforce-lockfile"
   }
 }
