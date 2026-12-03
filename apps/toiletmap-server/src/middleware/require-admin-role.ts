@@ -6,8 +6,6 @@ import { Auth0ManagementClient, hasAuth0ManagementConfig } from "../services/aut
 import type { AppVariables, Env, RequestUser } from "../types";
 import { logger } from "../utils/logger";
 
-export const ADMIN_ROLE_ID = ADMIN_PERMISSION;
-
 export const hasAdminRole = (user?: RequestUser | null): boolean => {
   if (!user) return false;
   const permissions = Array.isArray(user.permissions) ? user.permissions : [];

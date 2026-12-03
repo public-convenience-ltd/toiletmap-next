@@ -1,0 +1,21 @@
+{
+  "$schema": "https://unpkg.com/knip@6/schema.json",
+  "rules": {
+    "exports": "warn",
+    "types": "warn",
+    "nsExports": "warn",
+    "nsTypes": "warn",
+    "duplicates": "warn",
+    "enumMembers": "warn"
+  },
+  "ignoreBinaries": ["flutter", "typecheck"],
+  "workspaces": {
+    "apps/toiletmap-server": {
+      "entry": ["scripts/**/*.ts", "test/fixtures/legacy-graphql/capture.mjs"],
+      "ignoreDependencies": ["@prisma/client"]
+    },
+    "apps/toiletmap-client": {
+      "entry": ["public/cms/cms-loader.js"]
+    }
+  }
+}

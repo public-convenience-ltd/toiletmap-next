@@ -15,7 +15,7 @@ Read endpoints such as `/api/loos/:id/reports` use `optionalAuth` so anonymous u
 Each middleware relies on `src/auth/auth-context.ts` which:
 
 1. Looks for an `Authorization: Bearer` header before falling back to the `access_token` cookie (the `id_token` cookie is never a credential).
-2. Verifies JWTs via the cached Auth0 JWKS (`src/auth/verify.ts`). If the JWKS cannot be fetched, `optionalAuth` continues as anonymous.
+2. Verifies JWTs via the cached Auth0 JWKS (`packages/auth/src/verify.ts`, imported as `@toiletmap/auth`). If the JWKS cannot be fetched, `optionalAuth` continues as anonymous.
 3. Takes `name`, `email` and `nickname` from the verified `id_token` cookie (same `sub`) or Auth0 `/userinfo`, so they are present on `c.get('user')` and mirrored under `user.profile`.
 
 Cookie-authenticated state-changing requests must be same-origin (see `src/middleware/csrf.ts`); send a Bearer token from scripts and other clients.

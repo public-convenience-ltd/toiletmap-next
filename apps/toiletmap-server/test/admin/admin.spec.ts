@@ -1,7 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createApp } from "../../src/app";
-import { __adminRoleTestUtils, ADMIN_ROLE_ID } from "../../src/middleware/require-admin-role";
+import { ADMIN_PERMISSION } from "../../src/common/permissions";
+import { __adminRoleTestUtils } from "../../src/middleware/require-admin-role";
 import * as prismaModule from "../../src/prisma";
 import { Auth0ManagementClient } from "../../src/services/auth0/management";
 import { type ContributorStats, UserInsightsService } from "../../src/services/contributor";
@@ -53,7 +54,7 @@ const buildSessionCookie = (options?: SessionOptions, activeEnv: Env | undefined
   }
   const { issueToken } = getTestContext();
   const hasCustomPermissions = options ? Object.hasOwn(options, "permissions") : false;
-  const permissions = hasCustomPermissions ? (options?.permissions ?? null) : [ADMIN_ROLE_ID];
+  const permissions = hasCustomPermissions ? (options?.permissions ?? null) : [ADMIN_PERMISSION];
   const sub = options?.sub ?? "auth0|test-user";
   const claims: Record<string, unknown> = { sub };
   if (permissions !== null) {
@@ -200,7 +201,7 @@ beforeEach(() => {
   env = buildEnv();
   mockGetUserPermissions = vi.fn().mockResolvedValue([
     {
-      permission_name: ADMIN_ROLE_ID,
+      permission_name: ADMIN_PERMISSION,
       resource_server_identifier: env.AUTH0_AUDIENCE,
     },
   ]);
@@ -738,7 +739,7 @@ describe("Admin Routes", () => {
     "offers only the admin toggle and explains blocking (blocked: %s, admin: %s)",
     async (blocked, isAdmin, hint) => {
       const adminPermission = {
-        permission_name: ADMIN_ROLE_ID,
+        permission_name: ADMIN_PERMISSION,
         resource_server_identifier: env.AUTH0_AUDIENCE,
       };
       vi.spyOn(Auth0ManagementClient, "fromEnv").mockReturnValue(

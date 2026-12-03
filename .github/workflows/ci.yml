@@ -34,6 +34,34 @@ jobs:
       - name: Run Biome CI check
         run: pnpm ci:check
 
+  # Not a required check yet. Fails on unused files, dependencies and
+  # unlisted dependencies; unused exports and types are only listed (warnings)
+  # until they are trimmed. Config: knip.json.
+  knip:
+    name: Knip (unused code)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
+
+      - name: Setup Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24
+          cache: 'pnpm'
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Run knip
+        run: pnpm knip
+
   workflow-lint:
     name: Workflow Lint
     runs-on: ubuntu-latest
@@ -86,6 +114,9 @@ jobs:
       - name: Run type check (tests)
         run: pnpm typecheck:test
 
+      - name: Type check the shared auth package
+        run: pnpm --filter @toiletmap/auth typecheck
+
   integration-tests:
     name: Integration Tests
     runs-on: ubuntu-latest
@@ -119,6 +150,11 @@ jobs:
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
+
+      # JWT verification tests (packages/auth): no database needed. They ran in
+      # the server suite until they moved into the package.
+      - name: Run shared auth package tests
+        run: pnpm --filter @toiletmap/auth test
 
       - name: Run integration tests
         run: pnpm test:e2e

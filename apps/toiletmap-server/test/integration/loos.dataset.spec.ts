@@ -6,7 +6,7 @@ import { cleanupManager } from "./utils/cleanup";
 import { type LegacyToiletRecord, legacyRecordToMutation } from "./utils/legacy-records";
 import { callApi, jsonRequest } from "./utils/test-client";
 
-const datasetPath = new URL("../../toilets-2025-11-04.json", import.meta.url);
+const datasetPath = new URL("../fixtures/legacy-dataset/toilets-2025-11-04.json", import.meta.url);
 const toiletsDataset = JSON.parse(readFileSync(datasetPath, "utf-8")) as LegacyToiletRecord[];
 
 describe("Legacy dataset upsert coverage", () => {
