@@ -127,7 +127,11 @@ revert changes the worker, so it redeploys the fixed code through the normal pip
 **Database:** migrations are not rolled back automatically, and rolling back code does not
 undo them. Fix forward with a new migration that reverses the change, merged to `main` like
 any other. Additive migrations (new tables, columns, indexes) normally need no rollback for
-the old code to keep working. For data loss, use Supabase's backups / point-in-time recovery.
+the old code to keep working. For data loss, use Supabase's backups / point-in-time recovery
+([restore runbook](runbooks/restore.md)).
+
+Incidents, the domain cutover and its rollback, and credential rotation have their own
+runbooks: see [runbooks/](runbooks/README.md).
 
 ## Switching to manual deploys
 

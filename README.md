@@ -184,7 +184,8 @@ Production deploys automatically when a pull request is merged to `main`
 ([.github/workflows/deploy-production.yml](.github/workflows/deploy-production.yml)): production
 migrations first, then the server, then the client, then a smoke check. Workers whose code didn't
 change are skipped. See [docs/deployment.md](docs/deployment.md) for the order, where secrets live,
-rolling back and switching to manual deploys. By hand:
+rolling back and switching to manual deploys, and [docs/runbooks/](docs/runbooks/README.md) for
+incidents, the cutover, credential rotation and restores. By hand:
 
 ```bash
 make deploy-server                           # deploys server
