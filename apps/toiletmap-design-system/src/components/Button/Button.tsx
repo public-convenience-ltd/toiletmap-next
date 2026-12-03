@@ -3,8 +3,14 @@ import { forwardRef } from "preact/compat";
 
 // Shared visual props — separate from element-specific attrs
 interface ButtonBaseProps {
-  /** "destructive" is a primary action that deletes or discards something (white on red). */
-  variant: "primary" | "secondary" | "destructive";
+  /**
+   * - "primary": the one main action (turquoise pill);
+   * - "secondary": other actions (white pill, navy outline);
+   * - "tertiary": a low-emphasis action that reads as a link (underlined navy text), still
+   *   tap-sized ("Report a problem", "Show more");
+   * - "destructive": a primary action that deletes or discards something (white on red).
+   */
+  variant: "primary" | "secondary" | "tertiary" | "destructive";
   children: ComponentChildren;
 }
 
@@ -30,7 +36,9 @@ export type ButtonProps = ButtonElementProps | AnchorElementProps;
 const buttonClass = (variant: string, ...extra: unknown[]) =>
   [
     "button",
-    variant === "secondary" || variant === "destructive" ? `button--${variant}` : "",
+    variant === "secondary" || variant === "tertiary" || variant === "destructive"
+      ? `button--${variant}`
+      : "",
     ...extra.filter((c): c is string => typeof c === "string"),
   ]
     .filter(Boolean)

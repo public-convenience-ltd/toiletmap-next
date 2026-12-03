@@ -1,0 +1,31 @@
+.key-value-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2xs);
+  margin: 0;
+  font-size: var(--text-compact-body);
+  line-height: var(--leading-body);
+}
+
+.key-value-list__label {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-3xs);
+  font-size: var(--text-compact-small);
+  font-weight: 700;
+  line-height: var(--leading-compact);
+  color: var(--color-text-muted);
+}
+
+.key-value-list__value {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+/* Inline: label and value side by side, wrapping under each other when they don't fit. */
+.key-value-list--inline .key-value-list__item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: var(--space-2xs);
+}

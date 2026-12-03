@@ -6,6 +6,8 @@
 @import "./components/Sheet/Sheet.css";
 @import "./components/Tag/Tag.css";
 @import "./components/Button/Button.css";
+/* After Button.css: builds on .button. */
+@import "./components/DisclosureButton/DisclosureButton.css";
 /* After Button.css: these restyle buttons inside them. */
 @import "./components/Notice/Notice.css";
 @import "./components/Toast/Toast.css";
@@ -23,6 +25,10 @@
 @import "./components/TextArea/TextArea.css";
 @import "./components/TriStateToggle/TriStateToggle.css";
 @import "./components/OpeningHoursInput/OpeningHoursInput.css";
+@import "./components/OpeningHoursDisplay/OpeningHoursDisplay.css";
+@import "./components/FeatureList/FeatureList.css";
+@import "./components/KeyValueList/KeyValueList.css";
+@import "./components/SectionHeading/SectionHeading.css";
 /* Long-form text (content pages and posts). */
 @import "./components/Prose/Prose.css";
 

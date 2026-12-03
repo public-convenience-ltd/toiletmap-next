@@ -40,3 +40,45 @@
   --badge-bg: var(--color-error-bg);
   --badge-border: var(--color-error-border);
 }
+
+/*
+ * Subtle: the tint alone (the outline stays, transparent, so forced-colours mode still draws
+ * it), with the tone's darker colour for the text. Every pair is AA (notifications.css.test).
+ */
+.badge--subtle {
+  --badge-border: transparent;
+  font-weight: 600;
+}
+
+.badge--subtle.badge--neutral {
+  --badge-text: var(--color-text-muted);
+}
+
+.badge--subtle.badge--info {
+  --badge-text: var(--color-info-icon);
+}
+
+.badge--subtle.badge--success {
+  --badge-text: var(--color-success-icon);
+}
+
+.badge--subtle.badge--warning {
+  --badge-text: var(--color-warning-icon);
+}
+
+.badge--subtle.badge--error {
+  --badge-text: var(--color-text-error);
+}
+
+.badge__icon {
+  flex: none;
+  align-items: center;
+}
+
+/* A subtle badge can hold a longer fact ("Paid: 20p in the slot"): it wraps rather than
+ * overflow a narrow column. */
+.badge--subtle {
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}

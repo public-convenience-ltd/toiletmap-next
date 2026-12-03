@@ -1,21 +1,26 @@
 /*
- * Notice: one look for every inline message. The tone only swaps the four
- * custom properties below; layout, spacing and type are shared.
+ * Notice: one look for every inline message, a "sign plate". A rounded plate in a brand tint
+ * with a full outline the same weight all round (no coloured stripe: that idiom belongs to
+ * Prose blockquotes), and a round tone disc on the first line that echoes the dot in the map
+ * pin. The tone only swaps the custom properties below; layout, spacing and type are shared.
+ * The outline is a real border, so the plate stays outlined in forced-colours mode.
  */
 .notice {
-  --notice-bg: var(--color-info-bg);
-  --notice-border: var(--color-info-border);
-  --notice-icon: var(--color-info-icon);
+  --notice-surface: var(--notice-info-surface);
+  --notice-edge: var(--notice-info-edge);
+  --notice-accent: var(--notice-info-accent);
+  --notice-on-accent: var(--notice-info-on-accent);
+  --notice-disc-ring: transparent;
+  --notice-disc-size: 1.5rem;
 
   display: flex;
   align-items: flex-start;
   gap: var(--space-xs);
   box-sizing: border-box;
   padding: var(--space-xs) var(--space-s);
-  border: 1px solid var(--notice-border);
-  border-inline-start-width: 4px;
-  border-radius: var(--radius-md);
-  background: var(--notice-bg);
+  border: 1.5px solid var(--notice-edge);
+  border-radius: var(--radius-lg);
+  background: var(--notice-surface);
   color: var(--color-text);
   font-size: var(--text-0);
   line-height: 1.5;
@@ -23,27 +28,37 @@
 }
 
 .notice--info {
-  --notice-bg: var(--color-info-bg);
-  --notice-border: var(--color-info-border);
-  --notice-icon: var(--color-info-icon);
+  --notice-surface: var(--notice-info-surface);
+  --notice-edge: var(--notice-info-edge);
+  --notice-accent: var(--notice-info-accent);
+  --notice-on-accent: var(--notice-info-on-accent);
 }
 
+/*
+ * The turquoise disc is pale against a white plate, and the amber disc against its cream one:
+ * a navy ring draws their edge.
+ */
 .notice--success {
-  --notice-bg: var(--color-success-bg);
-  --notice-border: var(--color-success-border);
-  --notice-icon: var(--color-success-icon);
+  --notice-surface: var(--notice-success-surface);
+  --notice-edge: var(--notice-success-edge);
+  --notice-accent: var(--notice-success-accent);
+  --notice-on-accent: var(--notice-success-on-accent);
+  --notice-disc-ring: var(--color-primary-navy);
 }
 
 .notice--warning {
-  --notice-bg: var(--color-warning-bg);
-  --notice-border: var(--color-warning-border);
-  --notice-icon: var(--color-warning-icon);
+  --notice-surface: var(--notice-warning-surface);
+  --notice-edge: var(--notice-warning-edge);
+  --notice-accent: var(--notice-warning-accent);
+  --notice-on-accent: var(--notice-warning-on-accent);
+  --notice-disc-ring: var(--color-primary-navy);
 }
 
 .notice--error {
-  --notice-bg: var(--color-error-bg);
-  --notice-border: var(--color-error-border);
-  --notice-icon: var(--color-error-icon);
+  --notice-surface: var(--notice-error-surface);
+  --notice-edge: var(--notice-error-edge);
+  --notice-accent: var(--notice-error-accent);
+  --notice-on-accent: var(--notice-error-on-accent);
 }
 
 .notice:focus {
@@ -55,17 +70,54 @@
   outline-offset: var(--focus-ring-offset);
 }
 
+/*
+ * The tone disc: the accent colour with the glyph in the on-accent colour, centred on the
+ * first line of text (1.5 × the font size) as far as its size allows.
+ */
 .notice__icon {
-  display: flex;
+  display: inline-flex;
   flex: none;
-  /* Line the icon up with the first line of text. */
-  padding-block-start: 0.2em;
-  color: var(--notice-icon);
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  width: var(--notice-disc-size);
+  height: var(--notice-disc-size);
+  margin-block-start: max(0px, calc((1.5em - var(--notice-disc-size)) / 2));
+  border-radius: 50%;
+  background: var(--notice-accent);
+  box-shadow: inset 0 0 0 1.5px var(--notice-disc-ring);
+  color: var(--notice-on-accent);
+  line-height: 1;
+}
+
+.notice__icon svg {
+  width: 0.75rem;
+  height: 0.75rem;
+}
+
+.notice__glyph {
+  font-size: 0.9375rem;
+  font-weight: 800;
+  line-height: 1;
+}
+
+.notice__glyph::before {
+  content: attr(data-glyph);
 }
 
 .notice__body {
   flex: 1 1 auto;
   min-width: 0;
+}
+
+/* "PENDING REVIEW", "REMOVED": the kind of message, in words. */
+.notice__label {
+  margin: 0 0 var(--space-3xs);
+  font-size: var(--text--2);
+  font-weight: 700;
+  line-height: 1.4;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
 }
 
 .notice__title {
@@ -128,13 +180,20 @@
  * as a one-line one.
  */
 .notice--compact {
+  --notice-disc-size: 1.25rem;
   gap: var(--space-2xs);
   padding: var(--space-2xs) var(--space-xs);
+  border-radius: 12px;
   font-size: var(--text--1);
 }
 
-.notice--compact .notice__icon {
-  padding-block-start: 0.2em;
+.notice--compact .notice__icon svg {
+  width: 0.625rem;
+  height: 0.625rem;
+}
+
+.notice--compact .notice__glyph {
+  font-size: 0.8125rem;
 }
 
 .notice--compact .notice__actions {
@@ -150,4 +209,11 @@
   margin-block: max(calc((var(--text--1) * 1.5 - var(--tap-min)) / 2), calc(-1 * var(--space-2xs)))
     calc(-1 * var(--space-3xs) - 2px);
   margin-inline-end: calc(-1 * var(--space-3xs));
+}
+
+/* Forced colours drop backgrounds: keep the disc as an outlined circle. */
+@media (forced-colors: active) {
+  .notice__icon {
+    border: 1.5px solid CanvasText;
+  }
 }

@@ -1,0 +1,19 @@
+/* Builds on .button (secondary or tertiary): the chevron turns when open. */
+.disclosure-button {
+  font: inherit;
+  font-weight: 600;
+}
+
+.disclosure-button__chevron {
+  transition: transform 0.15s ease;
+}
+
+.disclosure-button[aria-expanded="true"] .disclosure-button__chevron {
+  transform: rotate(180deg);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .disclosure-button__chevron {
+    transition: none;
+  }
+}

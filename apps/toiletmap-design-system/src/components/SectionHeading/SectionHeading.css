@@ -1,0 +1,19 @@
+/* A section label: the compact small size, bold, uppercase and tracked, in the muted colour. */
+.section-heading {
+  margin: 0 0 var(--space-2xs);
+  font-size: var(--text-compact-small);
+  font-weight: 700;
+  line-height: var(--leading-compact);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--color-text-muted);
+}
+
+.section-heading:focus {
+  outline: none;
+}
+
+.section-heading:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-ring-offset);
+}
