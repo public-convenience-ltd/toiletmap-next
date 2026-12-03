@@ -184,7 +184,7 @@ our `/api/event`, which forwards them to plausible.io; when unset, nothing is re
 both routes 404. See [docs/analytics.md](docs/analytics.md) for what is and isn't tracked
 (GPC / Do Not Track are honoured) and the privacy policy wording it needs.
 
-### `GITHUB_OAUTH_CLIENT_ID` / `GITHUB_OAUTH_CLIENT_SECRET` (optional, unset today)
+### `GITHUB_OAUTH_CLIENT_ID` / `GITHUB_OAUTH_CLIENT_SECRET` (optional; set in production)
 
 The GitHub OAuth app the CMS signs in with (worker secrets). Until both are set,
 `/api/cms-oauth/auth` and `/api/cms-oauth/callback` answer 503 "CMS sign-in isn't configured
@@ -279,7 +279,8 @@ cutover.
 `--env` passed to wrangler must match the build's environment: wrangler refuses
 to deploy `--env preview` from a production build (and vice versa). Validate
 without deploying via `pnpm build:production && pnpm exec wrangler deploy --env production --dry-run`
-and check the output lists `env.API (toiletmap-server)` and `env.EXPORTS (toiletmap-exports)`.
+and check the output lists `env.API (toiletmap-server)`, `env.EXPORTS (toiletmap-exports)` and
+`env.CMS_OAUTH_RATE_LIMIT` (the CMS sign-in's per-IP limit, [docs/cms.md](docs/cms.md)).
 
 > **Create the R2 bucket before the first production deploy.** The production
 > build binds the `EXPORTS` R2 bucket (`toiletmap-exports`, the dataset

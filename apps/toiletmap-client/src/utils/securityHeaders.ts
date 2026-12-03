@@ -131,33 +131,66 @@ export function siteContentSecurityPolicy({
 
 /**
  * The Sveltia CMS version public/cms/cms-loader.js loads (pinned, with SRI). src/cms.test.ts
- * checks the two agree: upgrade both together.
+ * checks the two agree: upgrade both together, and check SVELTIA_MODULE_SOURCES and
+ * SVELTIA_FONT_SOURCE against the new build (docs/cms.md, "Upgrading Sveltia CMS").
  */
 export const SVELTIA_CMS_VERSION = "0.258.1";
 /**
  * Scripts may come only from that exact package version on unpkg, not from all of unpkg
  * (where anyone can publish a package). Exact-version URLs don't redirect, so the path
- * match holds.
+ * match holds. Sveltia loads its own chunks from here too.
  */
 export const SVELTIA_SCRIPT_SOURCE = `https://unpkg.com/@sveltia/cms@${SVELTIA_CMS_VERSION}/`;
-/** Fetching from the CDN (never running what it returns: no 'unsafe-eval'). */
+/**
+ * Modules Sveltia imports from unpkg at run time, at the exact versions its build pins (read
+ * from sveltia-cms.js 0.258.1, not guessed). Only the ones our config can reach:
+ * - Shiki, for code blocks in the Markdown editor: the engine (from @sveltia/ui), and its
+ *   language and theme files;
+ * - exifr, which reads an uploaded image's metadata;
+ * - Day.js locales, loaded for the editor's language (en-GB, for one).
+ * Left out on purpose: the map widget (leaflet, terra-draw), image transformations (HEIC,
+ * WebP encoding, SVG optimising: they also need 'wasm-unsafe-eval'), PDF thumbnails (pdfjs),
+ * translation (turndown) and custom JS widgets (immutable). We use none of them; add the
+ * package's exact-version path here if config.yml ever does.
+ */
+export const SVELTIA_MODULE_SOURCES = [
+  "https://unpkg.com/@sveltia/ui@0.89.0/dist/shiki-engine.js",
+  "https://unpkg.com/@shikijs/langs@4.6.0/dist/",
+  "https://unpkg.com/@shikijs/themes@4.6.0/dist/",
+  "https://unpkg.com/exifr@7.1.3/dist/lite.esm.mjs",
+  "https://unpkg.com/dayjs@1.11.23/esm/",
+] as const;
+/** Sveltia's UI and icon fonts (Source Sans 3, Noto Mono, Material Symbols) via Fontsource. */
+export const SVELTIA_FONT_SOURCE = "https://cdn.jsdelivr.net/fontsource/fonts/";
+/**
+ * Fetching from the CDN (never running what it returns: no 'unsafe-eval'): the editor's
+ * translations and Sveltia's update check.
+ */
 const SVELTIA_CDN = "https://unpkg.com";
 
 /**
- * /cms (Sveltia CMS). Sveltia's documented needs for a GitHub backend: its code from the pinned
- * package on unpkg, the GitHub API and raw file contents, GitHub-hosted images (avatars, media
- * previews), blob:/data: previews and Google Fonts. Its "Sign in with GitHub" popup opens
- * /api/cms-oauth/auth on this origin, which CSP doesn't govern (see also COOP below).
+ * /cms (Sveltia CMS), from what the pinned build's code loads with a GitHub backend:
+ * - script-src: the pinned package (and its chunks) plus SVELTIA_MODULE_SOURCES;
+ * - font-src: Fontsource on jsDelivr (without it the icons show as words, like "edit");
+ * - connect-src: the GitHub API, GitHub's status page and unpkg (translations, update
+ *   check); file contents come through the API, never raw.githubusercontent.com;
+ * - img-src: blob: and data: (Sveltia previews repository images as blob: URLs) and the
+ *   remote hosts posts use (REMOTE_IMAGE_ORIGINS, which covers the editor's GitHub avatar);
+ * - manifest-src blob: (Sveltia builds its web app manifest as a blob: URL);
+ * - worker-src blob: and frame-src blob: for Sveltia's own workers and previews.
+ * Its "Sign in with GitHub" popup opens /api/cms-oauth/auth on this origin, which CSP doesn't
+ * govern (see also COOP below).
  */
 export function cmsContentSecurityPolicy(): string {
   return [
     "default-src 'self'",
-    `script-src 'self' ${SVELTIA_SCRIPT_SOURCE}`,
-    `style-src 'self' 'unsafe-inline' ${GOOGLE_FONTS_CSS}`,
-    "img-src 'self' data: blob: https://*.githubusercontent.com",
+    ["script-src 'self'", SVELTIA_SCRIPT_SOURCE, ...SVELTIA_MODULE_SOURCES].join(" "),
+    "style-src 'self' 'unsafe-inline'",
+    ["img-src 'self' data: blob:", ...REMOTE_IMAGE_ORIGINS].join(" "),
     "media-src 'self' blob:",
-    `font-src 'self' data: ${GOOGLE_FONTS_FILES}`,
-    `connect-src 'self' blob: data: ${SVELTIA_CDN} https://api.github.com https://raw.githubusercontent.com https://www.githubstatus.com`,
+    `font-src 'self' data: ${SVELTIA_FONT_SOURCE}`,
+    `connect-src 'self' blob: data: ${SVELTIA_CDN} https://api.github.com https://www.githubstatus.com`,
+    "manifest-src 'self' blob:",
     "frame-src 'self' blob:",
     "worker-src 'self' blob:",
     "object-src 'none'",

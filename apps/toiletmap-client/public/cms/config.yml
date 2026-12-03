@@ -15,7 +15,8 @@ backend:
   # same file works on whichever origin the GitHub OAuth app's callback URL names.
   base_url: https://www.toiletmap.org.uk
   auth_endpoint: api/cms-oauth/auth
-  # The repository is public: public_repo is enough to commit and open pull requests.
+  # The repository is public: public_repo is enough to commit and open pull requests. The
+  # sign-in worker only ever asks GitHub for public_repo (src/utils/cmsOAuth.ts).
   auth_scope: public_repo
   squash_merges: true
   commit_messages:
