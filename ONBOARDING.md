@@ -621,7 +621,7 @@ The audit trail is used for:
 2. **Client makes API request:**
 
    ```bash
-   curl -H "Authorization: Bearer eyJhbGc..." \
+   curl -H "Authorization: Bearer $ACCESS_TOKEN" \
      http://localhost:8787/api/loos
    ```
 

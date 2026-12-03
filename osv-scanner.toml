@@ -1,0 +1,15 @@
+# OSV-Scanner exceptions (used by the "Dependency Scan (OSV)" job in
+# .github/workflows/security-scans.yml).
+#
+# Add an entry only when the advisory cannot reach production or cannot be fixed yet.
+# Every entry needs a reason and an effectiveUntil date, so it comes back for review.
+# Prefer fixing: Renovate opens update PRs once a fix is 14 days old (renovate.json).
+
+[[IgnoredVulns]]
+id = "GHSA-ghv9-86vm-4v8m"
+effectiveUntil = 2026-12-19
+reason = """\
+cross-spawn command injection, Windows only (batch files run through cmd.exe). \
+It is build tooling (eslint, prisma dev), never in a worker bundle, and CI runs on Linux. \
+The fix (7.1.0, 2026-11-28) is newer than the repo's 14-day minimum release age; \
+take it once Renovate offers it, then delete this entry."""

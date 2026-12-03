@@ -189,3 +189,32 @@ permissions and each job asks for what it needs. The `Workflow Lint` CI job runs
 docker run --rm -v "$PWD:/repo" --workdir /repo rhysd/actionlint:1.7.12
 docker run --rm -v "$PWD:/repo:ro" --workdir /repo ghcr.io/zizmorcore/zizmor:1.32.0 --offline .github/workflows
 ```
+
+## Secret and dependency scans
+
+The `Security Scans` workflow (`.github/workflows/security-scans.yml`) has two jobs. Neither
+is a required check: a red result means "look at this", not "you cannot merge".
+
+- **Secret Scan (gitleaks)** scans only the commits a pull request adds, or that a push to
+  `main` adds, not the whole history. Findings are redacted in the log. A real secret must
+  be revoked and rotated: deleting the commit does not help once it has been pushed. A false
+  positive goes in `.gitleaksignore` by fingerprint, with a comment saying why.
+- **Dependency Scan (OSV)** checks `pnpm-lock.yaml` against the OSV database on every pull
+  request, on pushes to `main` and every Monday. Fix an advisory by updating the package
+  (a fixed version must be 14 days old, see `minimumReleaseAge`). If it cannot reach
+  production or has no usable fix yet, add it to `osv-scanner.toml` with a reason and an
+  `effectiveUntil` date. The Flutter app's `pubspec.lock` is not committed, so the app is not
+  scanned.
+
+Both images are pinned by digest in `run:` lines, so bump them by hand like the linters.
+To run the same scans locally (the full-history scan is what the S6 gate uses):
+
+```bash
+# Full history; the ignore file is picked up from the repo root.
+docker run --rm -v "$PWD:/repo:ro" ghcr.io/gitleaks/gitleaks:v8.30.1 git /repo --redact --log-opts="--all"
+docker run --rm -v "$PWD:/repo:ro" --workdir /repo ghcr.io/google/osv-scanner:v2.7.1 \
+  scan source --config osv-scanner.toml --lockfile pnpm-lock.yaml
+```
+
+The gitleaks command needs a normal clone: in a `git worktree`, `.git` is a file that
+points outside the mounted folder.
