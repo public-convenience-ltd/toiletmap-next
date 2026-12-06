@@ -131,8 +131,11 @@ the normal pipeline.
 **Database:** rolling back code does not undo migrations. Fix forward with a new migration.
 For data loss, use Supabase backups or point-in-time recovery.
 
-**Manual deploys only:** delete the `push:` trigger from `deploy-production.yml`, leaving
-`workflow_dispatch`, and run it from the Actions tab.
+## Switching to manual deploys
+
+Delete the `push:` trigger from `deploy-production.yml`, leaving `workflow_dispatch`. Then
+deploy from Actions, Deploy Production, Run workflow, with `main` selected. A manual run
+deploys both workers.
 
 ## Previews
 
