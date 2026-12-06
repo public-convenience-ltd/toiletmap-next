@@ -49,7 +49,7 @@ test.describe("layout", () => {
   }) => {
     const loo = await loos.create({ noPayment: false, paymentDetails: "20p" }, "layout review");
     const form = await openEditForm(page, loo.id);
-    await form.picker.movePin.click();
+    await form.picker.changeLocation.click();
     await expect(form.picker.useLocation).toBeVisible();
     await expectNoHorizontalOverflow(page);
     await form.picker.cancel.click();

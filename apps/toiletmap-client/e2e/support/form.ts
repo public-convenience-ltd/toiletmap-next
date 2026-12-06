@@ -5,24 +5,27 @@ export function locationPicker(page: Page) {
   return {
     /** The picker's Leaflet map (locked preview or moving). */
     map: page.locator('[aria-roledescription="map"]'),
-    movePin: page.getByRole("button", { name: "Move pin", exact: true }),
+    changeLocation: page.getByRole("button", { name: "Change location", exact: true }),
     useLocation: page.getByRole("button", { name: "Use this location" }),
     cancel: page.getByRole("button", { name: "Cancel", exact: true }).first(),
     reset: page.getByRole("button", { name: "Reset to original location" }),
     /** The picker's own "Zoom in" (next to the notice), not Leaflet's + control. */
     zoomIn: page.locator("button").filter({ hasText: /^Zoom in$/ }),
-    zoomNotice: page.getByText("Zoom in closer to place the pin accurately"),
+    zoomNotice: page.getByText("Zoom in closer to place the pin accurately."),
     coordsToggle: page.getByText("Enter coordinates", { exact: true }),
     coords: page.getByRole("textbox", { name: "Latitude, longitude" }),
     showOnMap: page.getByRole("button", { name: "Show on map" }),
     /**
-     * "Moved 23 m north-east" (aria-hidden; the status region announces it). Anchored at both
-     * ends: the line under the map and the announcement start with the same words.
+     * "Moved 23 m north-east" (aria-hidden; the status region announces it), shown once the map
+     * stops. Anchored at both ends: the announcement starts with the same words.
      */
     chip: page.getByText(/^Moved [\d.]+ k?m [a-z-]+$/),
-    /** The line under the map saying what the pin is doing ("Pin placed…", "Locked again."). */
+    /** The line under the map saying what the pin is doing ("Pin placed…", a big move…). */
     strip: page.locator("[id$='-strip']"),
-    bigMoveWarning: page.getByText("That's a big move — are you sure this is the same toilet?"),
+    /** A move over 50 m: one warning block, in the strip's place. */
+    bigMoveWarning: page.getByText(
+      /^That's [\d.]+ k?m from the saved spot\. Is it the same toilet\?$/,
+    ),
     addInstead: page.getByRole("link", { name: "Add as a new toilet instead" }),
     /** The duplicate prompt ("There's already a toilet 8 m away: …"). */
     duplicatePrompt: page.getByRole("group", { name: /^There's already a toilet \d+ m away/ }),
@@ -33,7 +36,7 @@ export function locationPicker(page: Page) {
 
 /**
  * Types "lat, lng" into the picker's "Enter coordinates" box and confirms it with
- * "Use this location" (the add form opens in move mode; the edit form needs "Move pin"
+ * "Use this location" (the add form opens in move mode; the edit form needs "Change location"
  * first, which the coordinate box does not: "Show on map" starts moving by itself).
  */
 export async function enterCoordinates(page: Page, target: { lat: number; lng: number }) {
@@ -43,7 +46,7 @@ export async function enterCoordinates(page: Page, target: { lat: number; lng: n
   await picker.coords.press("Enter");
   await expect(picker.useLocation).toBeFocused();
   await page.keyboard.press("Enter");
-  await expect(picker.movePin).toBeVisible();
+  await expect(picker.changeLocation).toBeVisible();
 }
 
 /** Locators for the LooForm island (/loos/:id/edit and /loos/add). */
@@ -104,7 +107,7 @@ export async function openEditForm(page: Page, id: string) {
   const form = looForm(page);
   await expect(form.heading).toHaveText("Edit toilet");
   await expect(form.pin).toBeVisible();
-  await expect(form.picker.movePin).toBeVisible();
+  await expect(form.picker.changeLocation).toBeVisible();
   return form;
 }
 

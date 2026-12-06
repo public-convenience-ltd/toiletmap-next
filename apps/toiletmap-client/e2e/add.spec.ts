@@ -69,7 +69,7 @@ test.describe("add (signed in)", () => {
     const form = looForm(page);
     await expect(form.picker.useLocation).toBeEnabled();
     await form.picker.useLocation.click();
-    await expect(form.picker.movePin).toBeVisible();
+    await expect(form.picker.changeLocation).toBeVisible();
     await form.picker.coordsToggle.click();
     const [lat, lng] = (await form.picker.coords.inputValue()).split(",").map(Number);
     expect(lat).toBeCloseTo(target.lat, 4);
