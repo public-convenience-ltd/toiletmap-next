@@ -36,3 +36,7 @@ This includes:
 - We try not to show toilets where you need to ask permission to use it, such as those that are for customers-only. The exception is platform-side toilets at stations. These are only accessible to ticket-holders but we feel it is still useful information, particularly when many trains don’t have toilets onboard.
 
 If you have any problems updating the toilets, or wish to send us toilet details or comments, please contact [gbtoiletmap@gmail.com](mailto:gbtoiletmap@gmail.com).
+
+## The Explorer
+
+The Explorer shows how many toilets are on the map, how many are accessible or free, and coverage in every area. It updates every few minutes. [Visit the Explorer](/explorer).

@@ -1,6 +1,7 @@
 /**
  * /robots.txt. Production lets crawlers in except for the CMS, sign-in, the API proxy,
- * developer pages and the contribution forms, and points at the sitemap. Preview and
+ * developer pages, the contribution forms and the explorer's filtered views, and points at
+ * the sitemap. Preview and
  * development deployments (the worker's ENVIRONMENT) turn every crawler away; their pages
  * also carry a noindex robots meta tag (BaseLayout). For prerendered pages that tag is decided
  * at build time, which is why previews are built with `build:preview` (deploy-preview.yml).
@@ -16,6 +17,9 @@ export const DISALLOWED_PATHS = [
   "/loos/add",
   "/loos/*/edit",
   "/loos/*/remove",
+  // Every filter, order, page and area of /explorer is a link, and each runs a search on
+  // the database. Crawlers get the plain /explorer only.
+  "/explorer?",
 ] as const;
 
 export const ROBOTS_CACHE_CONTROL = "public, max-age=3600";

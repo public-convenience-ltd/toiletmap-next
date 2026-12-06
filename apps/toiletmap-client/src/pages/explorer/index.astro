@@ -1,0 +1,214 @@
+---
+/**
+ * /explorer: the dataset in numbers, for anyone. It replaces the legacy explorer (its
+ * statistics, area breakdown and search) on one page:
+ * - the overview: toilets on the map and the share with each feature (static);
+ * - the toilet list: search, area, status, features and order, all in the URL, with pages
+ *   (ExplorerSearch: a plain GET form without JavaScript, live with it);
+ * - coverage by area: every area, sortable and searchable (AreaCoverage);
+ * - a link to the downloads (/dataset).
+ *
+ * Both API calls are made here with the visitor's IP (src/utils/explorerPage.ts) and only
+ * public fields reach the page (the allowlists in src/api/explorer.ts). If either fails,
+ * the page still renders: the list retries in the browser, the overview says it's missing.
+ */
+import { env } from "cloudflare:workers";
+import { EXPLORER_PATH, explorerSearchParams, parseExplorerQuery } from "../../api/explorer";
+import AreaCoverage from "../../components/Explorer/AreaCoverage";
+import ExplorerOverview from "../../components/Explorer/ExplorerOverview";
+import ExplorerSearch from "../../components/Explorer/ExplorerSearch";
+import SiteChrome from "../../components/SiteChrome/SiteChrome.astro";
+import BaseLayout from "../../layouts/BaseLayout.astro";
+import { BROWSER_API_URL } from "../../utils/api";
+import { loadExplorerResults, loadExplorerStatistics } from "../../utils/explorerPage";
+import { DATASET_PATH } from "../../utils/legacyRedirects";
+import { pageTitle } from "../../utils/seo";
+
+export const prerender = false;
+
+const query = parseExplorerQuery(Astro.url.searchParams);
+const options = {
+  env,
+  url: Astro.url,
+  clientIp: Astro.request.headers.get("cf-connecting-ip"),
+};
+const [statisticsLoad, initialResults] = await Promise.all([
+  loadExplorerStatistics(options),
+  loadExplorerResults(options, query),
+]);
+const statistics = statisticsLoad.kind === "ok" ? statisticsLoad.data : null;
+const areaNames = (statistics?.areas ?? [])
+  .filter((area) => area.active + area.removed > 0)
+  .map((area) => area.name);
+
+const showAllAreas = Astro.url.searchParams.get("areas") === "all";
+const showAllParams = explorerSearchParams(query);
+showAllParams.set("areas", "all");
+const showAllHref = `${EXPLORER_PATH}?${showAllParams}#areas`;
+
+// Only the plain page is for search engines; filtered and paged views point their
+// canonical at it.
+const noindex = Astro.url.search.length > 1;
+---
+
+<BaseLayout
+  title={pageTitle("Explore the data")}
+  description="Explore the Toilet Map's data: how many public toilets are on the map, how many are accessible, free or have baby change, coverage in every area, and a searchable list of every toilet."
+  canonical={EXPLORER_PATH}
+  noindex={noindex}
+>
+  <SiteChrome>
+    <main class="explorer-page">
+      <div class="explorer-page__column">
+        <header class="explorer-page__intro">
+          <h1>Explore the data</h1>
+          <p>
+            Every public toilet on the Toilet Map, in numbers. Search the list, see coverage in
+            your area, or <a href={DATASET_PATH}>download the whole dataset</a>.
+          </p>
+          <nav aria-label="On this page" class="explorer-page__jump">
+            <a href="#overview">Overview</a>
+            <a href="#find">Find toilets</a>
+            <a href="#areas">Coverage by area</a>
+            <a href="#download">Download</a>
+          </nav>
+        </header>
+
+        <section class="explorer-section" aria-labelledby="overview">
+          <h2 id="overview">Overview</h2>
+          {
+            statistics ? (
+              <ExplorerOverview statistics={statistics} />
+            ) : (
+              <p class="explorer-page__unavailable" data-explorer-unavailable>
+                The figures aren't available right now. Please try again later.
+              </p>
+            )
+          }
+        </section>
+
+        <section class="explorer-section" aria-labelledby="find">
+          <h2 id="find">Find toilets</h2>
+          <ExplorerSearch
+            client:idle
+            apiUrl={BROWSER_API_URL}
+            initialQuery={query}
+            initialResults={initialResults}
+            areaNames={areaNames}
+          />
+        </section>
+
+        {
+          statistics && statistics.areas.length > 0 && (
+            <section class="explorer-section" aria-labelledby="areas">
+              <h2 id="areas">Coverage by area</h2>
+              <p class="explorer-section__lead">
+                How many toilets each council area has on the map, and what share of them are
+                accessible, free, have baby change or were checked recently. Choose an area to
+                see its toilets.
+              </p>
+              <AreaCoverage
+                client:visible
+                areas={statistics.areas}
+                unassigned={statistics.unassigned}
+                verifiedWindowDays={statistics.verifiedWindowDays}
+                initialShowAll={showAllAreas}
+                showAllHref={showAllHref}
+              />
+            </section>
+          )
+        }
+
+        <section class="explorer-section explorer-download" aria-labelledby="download">
+          <h2 id="download">Download the data</h2>
+          <p>
+            Want every toilet in one file? The whole dataset is free to download as JSON or
+            CSV, updated every day, under the CC BY 4.0 licence.
+          </p>
+          <p>
+            <a class="button" href={DATASET_PATH}>Get the dataset</a>
+          </p>
+        </section>
+      </div>
+    </main>
+  </SiteChrome>
+</BaseLayout>
+
+<style>
+  .explorer-page {
+    color: var(--color-text);
+    font-size: var(--text-0);
+  }
+
+  .explorer-page__column {
+    box-sizing: content-box;
+    max-inline-size: 68rem;
+    margin-inline: auto;
+    padding-block: var(--space-l) var(--space-xl);
+    padding-inline: max(var(--space-s), var(--safe-left)) max(var(--space-s), var(--safe-right));
+  }
+
+  @media (min-width: 768px) {
+    .explorer-page__column {
+      padding-inline: var(--space-m);
+    }
+  }
+
+  .explorer-page h1 {
+    margin: 0;
+    font-size: var(--text-4);
+    line-height: 1.15;
+  }
+
+  .explorer-page__intro {
+    display: grid;
+    gap: var(--space-s);
+    max-inline-size: 70ch;
+  }
+
+  .explorer-page__intro p {
+    margin: 0;
+    font-size: var(--text-1);
+  }
+
+  .explorer-page__jump {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2xs) var(--space-m);
+    font-weight: 600;
+  }
+
+  .explorer-page__jump a {
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--tap-min);
+  }
+
+  .explorer-section {
+    display: grid;
+    gap: var(--space-s);
+    margin-block-start: var(--space-xl);
+  }
+
+  .explorer-section h2 {
+    margin: 0;
+    font-size: var(--text-3);
+    line-height: 1.2;
+    scroll-margin-top: var(--space-s);
+  }
+
+  .explorer-section > p {
+    margin: 0;
+    max-inline-size: 70ch;
+  }
+
+  .explorer-page__unavailable {
+    font-style: italic;
+  }
+
+  .explorer-download {
+    padding: var(--space-m);
+    border-radius: var(--radius-lg);
+    background: var(--color-frost-ice);
+  }
+</style>
