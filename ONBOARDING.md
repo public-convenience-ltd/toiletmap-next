@@ -828,8 +828,6 @@ The dataset explorer (`/admin/loos`) is the most complex admin page:
 
 ### User Tooling
 
-Two dedicated pages keep contributor analytics separate from Auth0 account management:
-
 #### User Statistics (`/admin/users/statistics`)
 
 - Search contributors by handle (with autosuggest)
@@ -837,15 +835,15 @@ Two dedicated pages keep contributor analytics separate from Auth0 account manag
 - Quick links back to dataset explorer and individual loos
 - Still powered by `UserInsightsService` and Prisma read models
 
-#### User Administration (`/admin/users/admin`)
+#### Admin access (Auth0 dashboard)
 
-- Searches Auth0 directory records by email, name, or `user_id`
-- Shows profile metadata (last login, total logins, created date) plus the raw permission list for our API
-- Provides a toggle button for `access:admin`, which unlocks the admin dashboard itself
-- Editing loos needs no permission: anyone signed in writes directly unless they are blocked in Auth0. To stop someone editing, block the user in the Auth0 dashboard (their changes are then queued for moderation)
-- Uses the new `Auth0ManagementClient` (`src/services/auth0/management.ts`) which wraps the Auth0 Management API with token caching
-- Requires a dedicated Auth0 M2M application (`AUTH0_MANAGEMENT_CLIENT_ID` / `AUTH0_MANAGEMENT_CLIENT_SECRET`). Optionally override the default audience via `AUTH0_MANAGEMENT_AUDIENCE`.
-- When credentials are missing, the page renders a warning banner and disables live search/updates so it is safe to deploy without the secrets.
+There is no user administration page. Admin access is granted and revoked in the Auth0 dashboard:
+
+- **Grant**: User Management → Users → the user → **Permissions** → Assign permissions → API `https://www.toiletmap.org.uk/api` → `access:admin`.
+- **Revoke**: delete that permission there. It takes effect within 60 seconds (the server re-checks permissions with the Auth0 Management API).
+- **Stop someone editing**: block the user there. Their changes are then queued for moderation, and a blocked admin loses `/admin` within 60 seconds.
+
+The server's `Auth0ManagementClient` (`src/services/auth0/management.ts`) is read-only. It calls only `GET /api/v2/users/{id}` (block status) and `GET /api/v2/users/{id}/permissions`, so the M2M application behind `AUTH0_MANAGEMENT_CLIENT_ID` / `AUTH0_MANAGEMENT_CLIENT_SECRET` needs only the `read:users` scope. Optionally override the default audience with `AUTH0_MANAGEMENT_AUDIENCE`.
 
 ## Toilet Map Client Architecture
 

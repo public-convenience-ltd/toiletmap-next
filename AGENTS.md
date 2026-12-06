@@ -265,8 +265,6 @@ Writes go live for anyone signed in unless they are blocked in Auth0 (`canWriteD
 - **GET /admin/loos/create** - Loo creation form
 - **POST /admin/loos** - Create loo via admin form (form submission)
 - **GET /admin/users/statistics** (alias `/admin/users`) - Contributor analytics / user statistics dashboard
-- **GET /admin/users/admin** - Auth0-backed user administration (view + edit permissions)
-- **POST /admin/users/admin/permissions** - Toggle `access:admin` via Auth0 Management API
 - **POST /admin/dataset/regenerate** - Run the dataset export now (button on `/admin/loos`; refused within 5 minutes of another run)
 - **GET /admin/logout** - Clear session and redirect to login
 
@@ -476,12 +474,7 @@ The dataset explorer (`src/admin/pages/loos/list.tsx`) provides:
   - Contributor search with autosuggest (backed by `UserInsightsService`). `"Anonymous"` is the placeholder that approved anonymous changes are credited to, not an account: the list shown before a search leaves it out, but a search finds it
   - Activity snapshot cards, area coverage, recent loos, and audit timeline
   - Quick links into `/admin/loos/:id` and `/api/loos/:id`
-- **User Administration (`/admin/users/admin`)**
-  - Searches the Auth0 directory by email/name/subject
-  - Shows profile metadata (created, last login, login count) and all API permissions
-  - Toggle button for `access:admin` (dashboard access). Editing needs no permission; the page tells admins to block a user in the Auth0 dashboard to stop them editing, and says when the selected user is blocked
-  - Powered by `Auth0ManagementClient` (`src/services/auth0/management.ts`) which wraps the Auth0 Management API with token caching
-  - Requires dedicated `AUTH0_MANAGEMENT_CLIENT_ID` / `AUTH0_MANAGEMENT_CLIENT_SECRET` credentials (plus optional `AUTH0_MANAGEMENT_AUDIENCE`). Missing credentials trigger a warning banner and disable write actions.
+- **Admin access is managed in the Auth0 dashboard**, not in the admin: grant or revoke `access:admin` there (User Management → Users → the user → Permissions, API `https://www.toiletmap.org.uk/api`), and block a user there to stop them editing. A revoke or block takes effect within 60s. The server's `Auth0ManagementClient` (`src/services/auth0/management.ts`) is read-only: it calls only `GET /api/v2/users/{id}` and `GET /api/v2/users/{id}/permissions`, so its M2M application needs only the `read:users` scope.
 
 ### Loo Creation Form (`/admin/loos/create`)
 
@@ -542,7 +535,7 @@ wrangler secret put AUTH0_MANAGEMENT_CLIENT_SECRET
 
 Required secrets:
 - `AUTH0_CLIENT_SECRET` - OAuth2 client secret (admin login + user-facing API)
-- `AUTH0_MANAGEMENT_CLIENT_SECRET` - Auth0 Management API client secret (required for `/admin/users/admin`)
+- `AUTH0_MANAGEMENT_CLIENT_SECRET` - Auth0 Management API client secret: block-status and permission lookups (read:users only)
 
 ### Deployment Workflow
 

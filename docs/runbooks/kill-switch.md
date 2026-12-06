@@ -22,9 +22,10 @@ In every mode:
 - Reads (the map, `/api/loos/*` GETs, legacy GraphQL, the dataset export) are unaffected; KV
   is only read for state-changing requests.
 - `POST /api/feedback` stays open, so people can still tell us about problems.
-- Other admin actions stay open: permission changes in `/admin/users/admin` (you may need to
-  remove someone's `access:admin` during an incident), feedback deletion (erasure) and
-  regenerating the dataset export.
+- Other admin actions stay open: feedback deletion (erasure) and regenerating the dataset
+  export. To remove someone's `access:admin` during an incident, delete it in the Auth0
+  dashboard (User Management → Users → the user → Permissions), or block the user there.
+  Either takes effect within 60 seconds.
 - The website shows "Editing is paused" on the add/edit form (keeping what was typed), the
   report flow, restore and "Yes, it's still here" when the server answers `read_only`.
 

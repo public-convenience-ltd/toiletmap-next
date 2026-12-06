@@ -12,6 +12,15 @@ The Toilet Map API and Admin Interface use [Auth0](https://auth0.com/) for authe
 
 - **Read endpoints**: Fully public, no authentication required.
 
+## Admin Access and Blocking
+
+There is no user administration page in the admin. Both are managed in the Auth0 dashboard:
+
+- **Grant admin**: User Management → Users → the user → **Permissions** → Assign permissions → API `https://www.toiletmap.org.uk/api` → `access:admin`. **Revoke**: delete it there.
+- **Stop someone editing**: block the user. Their writes are queued for moderation, and a blocked admin loses admin access.
+
+The server re-checks both with the Auth0 Management API (cached per user for 60 s), so a change takes effect within a minute. Its `Auth0ManagementClient` (`src/services/auth0/management.ts`) is read-only: it calls only `GET /api/v2/users/{id}` and `GET /api/v2/users/{id}/permissions`, so the M2M application needs only the `read:users` scope.
+
 ## Token Verification
 
 Both the server and client worker import `authenticateToken` from `@toiletmap/auth`:
@@ -40,5 +49,6 @@ JWKS keys are fetched from `${AUTH0_ISSUER_BASE_URL}/.well-known/jwks.json` and 
 | `AUTH0_AUDIENCE` | Both | API identifier in Auth0 |
 | `AUTH0_CLIENT_ID` | Both | Application client ID |
 | `AUTH0_CLIENT_SECRET` | Client worker | Used in PKCE token exchange |
+| `AUTH0_MANAGEMENT_CLIENT_ID` / `_SECRET` | Server | Auth0 Management API M2M app: block-status and permission lookups (`read:users` only) |
 
 See `.dev.vars.example` in each app for the full variable list.

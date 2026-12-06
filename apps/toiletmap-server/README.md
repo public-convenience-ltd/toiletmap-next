@@ -234,7 +234,7 @@ These apply to `POST /api/loos` and `PUT /api/loos/:id` for every caller except 
 | `/admin/loos`        | GET      | Loo management  |
 | `/admin/loos/create` | GET/POST | Create loo form |
 | `/admin/loos/:id`    | GET/POST | Edit loo form   |
-| `/admin/users`       | GET      | User management |
+| `/admin/users`       | GET      | User statistics |
 | `/admin/dataset/regenerate` | POST | Run the dataset export now (guarded: not within 5 min of another run) |
 | `/admin/login`       | GET      | Login page      |
 
