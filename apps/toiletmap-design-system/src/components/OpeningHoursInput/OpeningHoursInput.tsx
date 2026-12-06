@@ -1,7 +1,8 @@
-import { useId, useRef, useState } from "preact/hooks";
+import { useEffect, useId, useRef, useState } from "preact/hooks";
 import "./OpeningHoursInput.css";
 import {
   allDay24,
+  copyDayTo,
   createDefaultOpeningTimes,
   DAYS,
   type DayHours,
@@ -115,6 +116,15 @@ const displayTime = (time: string) => (time === "24:00" ? "00:00" : time);
 
 type DayStatus = "closed" | "open" | "24h";
 
+/** A copy made by "Copy to all open days", undoable while nothing has been edited since. */
+interface CopyMade {
+  /** The key of the row that was copied from. */
+  source: string;
+  before: OpeningTimes;
+  after: OpeningTimes;
+  count: number;
+}
+
 /**
  * `keepOpen` is set while the user is typing in a row whose times happen to
  * match (e.g. 09:00 to 17:00 passing through 17:00 to 17:00): such a pair
@@ -139,6 +149,10 @@ const STATUS_OPTIONS: { value: DayStatus; label: string }[] = [
  * custom hours come back after "Don't know" or "Open 24/7", hours collapsed
  * by a simpler layout come back when switching back before editing, and a
  * row set to Closed or 24 hours gets its last times back when set to Open.
+ *
+ * In "Different each day", the row last edited offers "Copy to all open
+ * days": a one-shot copy of its hours to every other Open day (Closed and 24
+ * hour days are left alone), undoable until the next edit.
  */
 export default function OpeningHoursInput({
   value,
@@ -167,6 +181,17 @@ export default function OpeningHoursInput({
   const collapsed = useRef<{ before: OpeningTimes; after: OpeningTimes } | null>(null);
   // Each row's last open range, restored when it goes from Closed or 24 hours back to Open.
   const lastRange = useRef<Record<string, [string, string]>>({});
+  // The row whose times were last typed (or that was last set to Open): the only
+  // row that offers "Copy to all open days", so the grid stays quiet.
+  const [lastEdited, setLastEdited] = useState<string | null>(null);
+  const [copyMade, setCopyMade] = useState<CopyMade | null>(null);
+  // An element id to focus after the next render (the copy's Undo button).
+  const focusNext = useRef<string | null>(null);
+  useEffect(() => {
+    if (!focusNext.current) return;
+    document.getElementById(focusNext.current)?.focus();
+    focusNext.current = null;
+  });
 
   const mode: Mode =
     hours === null ? "unknown" : isOpen24Every(hours) && !preferSet ? "24h" : "set";
@@ -187,10 +212,16 @@ export default function OpeningHoursInput({
       return next;
     });
 
+  const forgetCopy = () => {
+    setLastEdited(null);
+    setCopyMade(null);
+  };
+
   const chooseMode = (next: Mode) => {
     if (next === mode) return;
     setKeepOpen(new Set());
     collapsed.current = null;
+    forgetCopy();
     if (next === "unknown") {
       setPreferSet(false);
       onChange(null);
@@ -211,6 +242,7 @@ export default function OpeningHoursInput({
     if (!hours) return;
     setLayout(next);
     setKeepOpen(new Set());
+    forgetCopy();
     const stash =
       collapsed.current && sameWeek(hours, collapsed.current.after) ? collapsed.current : null;
     // Switching back before any edit undoes the merge.
@@ -232,6 +264,7 @@ export default function OpeningHoursInput({
   const setRow = (row: Row, next: DayHours) => {
     if (!hours) return;
     setPreferSet(true);
+    setCopyMade(null);
     onChange(
       hours.map((day, index) => (row.indexes.includes(index) ? ([...next] as DayHours) : day)),
     );
@@ -243,7 +276,10 @@ export default function OpeningHoursInput({
     if (keep) setRowKeepOpen(row.key, false);
     if (status === "closed") setRow(row, []);
     else if (status === "24h") setRow(row, TWENTY_FOUR_HOURS);
-    else setRow(row, lastRange.current[row.key] ?? DEFAULT_DAY_HOURS);
+    else {
+      setLastEdited(row.key);
+      setRow(row, lastRange.current[row.key] ?? DEFAULT_DAY_HOURS);
+    }
   };
 
   const setTime = (row: Row, current: DayHours, position: 0 | 1, time: string) => {
@@ -251,8 +287,40 @@ export default function OpeningHoursInput({
     const next: [string, string] = [current[0], current[1]];
     next[position] = time;
     setRowKeepOpen(row.key, is24h(next));
+    setLastEdited(row.key);
     setRow(row, next);
   };
+
+  /** Indexes of the days shown as Open (with times, not 24 hours), other than `except`. */
+  const otherOpenDays = (week: OpeningTimes, except: number) =>
+    ROWS.custom
+      .filter((r) => r.indexes[0] !== except)
+      .filter((r) => statusOf(week[r.indexes[0]], keepOpen.has(r.key)) === "open")
+      .map((r) => r.indexes[0]);
+
+  const copyToOpenDays = (row: Row) => {
+    if (!hours) return;
+    const source = row.indexes[0];
+    const targets = otherOpenDays(hours, source);
+    const after = copyDayTo(hours, source, targets);
+    // Stay on one row per day, even if the copied hours would fit a simpler layout.
+    setLayout("custom");
+    setPreferSet(true);
+    setKeepOpen(new Set());
+    collapsed.current = null;
+    setCopyMade({ source: row.key, before: copyWeek(hours), after, count: targets.length });
+    focusNext.current = `${baseId}-row-${row.key}-undo`;
+    onChange(after);
+  };
+
+  const undoCopy = (made: CopyMade) => {
+    setCopyMade(null);
+    focusNext.current = `${baseId}-row-${made.source}-open`;
+    onChange(copyWeek(made.before));
+  };
+
+  // The copy can be undone while the hours are still exactly what it made.
+  const undoable = copyMade && hours && sameWeek(hours, copyMade.after) ? copyMade : null;
 
   // Rows that lost focus with matching times become what the data says: 24 hours.
   const leaveRow = (row: Row, event: FocusEvent) => {
@@ -353,6 +421,17 @@ export default function OpeningHoursInput({
                   lastRange.current[row.key] = [day[0], day[1]];
                 }
               }
+              const showUndo = effectiveLayout === "custom" && undoable?.source === row.key;
+              const offerCopy =
+                effectiveLayout === "custom" &&
+                !showUndo &&
+                lastEdited === row.key &&
+                status === "open" &&
+                !is24h(day) &&
+                isValidTime(day[0]) &&
+                isValidTime(day[1]) &&
+                otherOpenDays(hours, row.indexes[0]).some((index) => !sameDay(hours[index], day));
+              const copiedId = `${rowId}-copied`;
               const invalidOpen = invalid && !isValidTime(day[0]);
               const invalidClose = invalid && !isValidTime(day[1]);
               const firstInvalid = invalidOpen ? 0 : invalidClose ? 1 : null;
@@ -451,6 +530,35 @@ export default function OpeningHoursInput({
                           ? "The opening and closing times are the same, so this counts as open 24 hours."
                           : "Closes the next morning"}
                       </p>
+                    )}
+
+                    {offerCopy && (
+                      <div class="oh-copy">
+                        <button
+                          type="button"
+                          class="oh-link-button"
+                          onClick={() => copyToOpenDays(row)}
+                        >
+                          Copy to all open days
+                        </button>
+                      </div>
+                    )}
+
+                    {showUndo && undoable && (
+                      <div class="oh-copy">
+                        <span id={copiedId} role="status">
+                          Copied to {undoable.count} other {undoable.count === 1 ? "day" : "days"}.
+                        </span>{" "}
+                        <button
+                          type="button"
+                          id={`${rowId}-undo`}
+                          class="oh-link-button"
+                          aria-describedby={copiedId}
+                          onClick={() => undoCopy(undoable)}
+                        >
+                          Undo
+                        </button>
+                      </div>
                     )}
                   </div>
                 </fieldset>
