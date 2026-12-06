@@ -245,10 +245,12 @@ test.describe("details panel", () => {
     await expect(detailsPanelHeading(page)).toBeFocused();
     await expect(page.getByRole("region", { name: loo.name ?? "" })).toBeVisible();
 
-    // Expanded: Close (which collapses) and the details, with no open-now or feature chips.
+    // Expanded: Close (which collapses) and the details in the original's columns.
     await expectDetailsExpanded(page);
-    await expect(detailsPanel(page).getByTestId("open-now")).toHaveCount(0);
-    await expect(detailsPanel(page).getByRole("list", { name: "Key features" })).toHaveCount(0);
+    await expect(detailsPanel(page).getByRole("heading", { level: 3 })).toHaveText([
+      "Features",
+      "Opening Hours",
+    ]);
     await expect(detailsPanel(page).getByRole("link", { name: "Directions" })).toBeVisible();
     await expect(
       page.getByRole("button", { name: "Yes, this information is correct" }),
@@ -511,6 +513,62 @@ test.describe("details panel", () => {
     }
   });
 
+  test("search suggestions and the filters open over the expanded panel, not under it", async ({
+    page,
+    loos,
+  }, testInfo) => {
+    test.skip(testInfo.project.name !== "desktop-chromium", "the desktop layout");
+    await page.setViewportSize({ width: 1440, height: 900 });
+    // Never the real geocoder: eight places, so the list reaches its full height.
+    await page.route(/\/api\/geocode(\?|$)/, (route) =>
+      route.fulfill({
+        json: {
+          results: Array.from({ length: 8 }, (_, i) => ({
+            label: `Place ${i + 1}, Somewhere, England`,
+            lat: 51.5 + i / 100,
+            lng: -0.1,
+            kind: "place",
+          })),
+          attribution: "© OpenStreetMap contributors",
+        },
+      }),
+    );
+    const loo = await loos.create(
+      { location: deepLinkSpot(), accessible: true },
+      "panel under search",
+    );
+    await page.goto(`/loos/${loo.id}`);
+    await expect(detailsPanelHeading(page)).toHaveText(loo.name ?? "");
+    await expectDetailsExpanded(page);
+
+    /** Whether the middle of the element is what the pointer would hit there. */
+    const onTop = (locator: Locator) =>
+      locator.evaluate((el) => {
+        el.scrollIntoView({ block: "nearest" });
+        const r = el.getBoundingClientRect();
+        const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+        return !!hit && el.contains(hit);
+      });
+
+    const searchbox = page.getByRole("searchbox", { name: "Search for a location" });
+    await searchbox.fill("Somewhere");
+    await searchbox.press("Enter");
+    const suggestions = page
+      .getByRole("list", { name: "Location suggestions" })
+      .getByRole("button");
+    await expect(suggestions).toHaveCount(8);
+    expect(await onTop(suggestions.last()), "the last suggestion is above the panel").toBe(true);
+
+    await page.getByRole("button", { name: /^Filters/ }).click();
+    const accessible = page.getByRole("button", { name: "Accessible", exact: true });
+    await accessible.click();
+    const reset = page.getByRole("button", { name: "Reset filters" });
+    await expect(reset).toBeVisible();
+    await expectDetailsExpanded(page);
+    expect(await onTop(reset), "Reset filters is above the panel").toBe(true);
+    await reset.click();
+  });
+
   test("on a landscape phone a toilet with notices keeps Directions reachable and its marker clear", async ({
     page,
     loos,
@@ -520,7 +578,7 @@ test.describe("details panel", () => {
       { location: deepLinkSpot(), notes: LONG_NOTES, openingTimes: WEEKDAYS_AND_WEEKENDS },
       "panel landscape notices",
     );
-    // A notice above the name (a pending suggestion remembered in this browser), and the
+    // A notice below the name (a pending suggestion remembered in this browser), and the
     // "your changes are live" toast (?saved=1), which is outside the panel.
     await page.addInitScript(({ key, entry }) => localStorage.setItem(key, entry), {
       key: `toiletmap-pending:${loo.id}`,
