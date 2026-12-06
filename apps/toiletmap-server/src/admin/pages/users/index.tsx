@@ -457,9 +457,6 @@ export const userStatistics = async (c: AdminContext) => {
               Jump to my stats
             </Button>
           )}
-          <Button variant="secondary" href="/admin/users/admin">
-            User administration
-          </Button>
           <Button variant="secondary" href="/admin/loos">
             Back to dataset
           </Button>
