@@ -13,9 +13,9 @@ export interface Insets {
 }
 
 /**
- * What the details panel reports through `onLayoutChange` (shared contract P1): whether it is
- * a bottom sheet or a floating card, peeking or expanded, and how much of the map container
- * it covers.
+ * What the details panel reports through `onLayoutChange` (shared contract P1): the viewport's
+ * mode (where toasts go), collapsed ("peek") or expanded, and how much of the map container
+ * it covers (a strip along the bottom).
  */
 export interface PanelLayout {
   mode: "sheet" | "card";
@@ -188,13 +188,57 @@ export function layoutChanged(prev: PanelLayout | null, next: PanelLayout | null
 }
 
 /**
- * Where the desktop details card should start (px from the top of the map container): just
- * below the floating search bar, as tall as it currently is (filters or suggestions open).
- * Undefined while the bar has no size (not laid out yet), so the card keeps its CSS default.
+ * The CSS property on the map root holding the height the open panel covers at the bottom
+ * of the map (LooMap.css lifts the bottom-right buttons and the attribution above it).
  */
-export function cardTopBelow(chrome: RectLike, container: RectLike, gap = 8): number | undefined {
-  if (chrome.bottom <= chrome.top) return undefined;
-  return Math.max(0, Math.round(chrome.bottom - container.top + gap));
+export const PANEL_COVER_VAR = "--toilet-panel-cover";
+
+/** The part of a rect above a strip `bottom` px tall along its bottom edge. */
+export function aboveBottomInset<T extends RectLike>(rect: T, bottom: number): RectLike {
+  return {
+    top: rect.top,
+    right: rect.right,
+    left: rect.left,
+    bottom: Math.max(rect.top, rect.bottom - clampPx(bottom)),
+  };
+}
+
+/**
+ * Insets measured against {@link aboveBottomInset}, back in the whole container's terms: a
+ * bottom inset grows by the strip below. Others are unchanged.
+ */
+export function shiftBottom(insets: Insets, bottom: number): Insets {
+  return insets.bottom > 0 ? { ...insets, bottom: insets.bottom + clampPx(bottom) } : insets;
+}
+
+/**
+ * The data attribute on the map root set while the open panel leaves the bottom-right buttons
+ * no room below the search bar (LooMap.css hides them then).
+ */
+export const CONTROLS_CROWDED_ATTR = "data-controls-crowded";
+
+/**
+ * Whether a column of buttons, lifted above the panel, would reach up into the controls at the
+ * top of the map (the search bar, the buttons beside it) or past the map's top edge, keeping
+ * `gap` px clear. Boxes with no size (hidden) don't count.
+ */
+export function columnCrowded(
+  column: RectLike,
+  above: readonly RectLike[],
+  container: RectLike,
+  gap: number,
+): boolean {
+  if (column.bottom - column.top <= 0 || column.right - column.left <= 0) return false;
+  if (column.top < container.top + gap) return true;
+  return above.some(
+    (rect) =>
+      rect.bottom - rect.top > 0 &&
+      rect.right - rect.left > 0 &&
+      rect.left < column.right &&
+      column.left < rect.right &&
+      column.top < rect.bottom + gap &&
+      rect.top < column.bottom,
+  );
 }
 
 /** Whether the viewer asked for reduced motion (false where matchMedia isn't available). */

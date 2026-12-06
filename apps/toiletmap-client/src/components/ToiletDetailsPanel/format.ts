@@ -1,4 +1,4 @@
-import { DAYS, isOpen24Every, isOpenNow, sameDay } from "@toiletmap/opening-hours";
+import { DAYS, TIME_ZONE } from "@toiletmap/opening-hours";
 import type { IconName } from "toiletmap-design-system";
 import type { LooDetail } from "../../api/loos";
 import { removalCategoryLabel } from "../../api/reports";
@@ -20,23 +20,24 @@ export function haversineMetres(a: LatLng, b: LatLng): number {
   return 2 * EARTH_RADIUS_M * Math.asin(Math.min(1, Math.sqrt(h)));
 }
 
-/** "40 m", "850 m", "1.2 km", "14 km". Metres are rounded to 10 below 1 km. */
+/**
+ * The legacy panel's distance: "40m", "350m", "1.2km" (metres rounded, kilometres to one
+ * decimal place). Empty for nonsense.
+ */
 export function formatDistance(metres: number): string {
   if (!Number.isFinite(metres) || metres < 0) return "";
-  if (metres < 995) return `${Math.max(10, Math.round(metres / 10) * 10)} m`;
-  const km = metres / 1000;
-  return km < 9.95 ? `${km.toFixed(1)} km` : `${Math.round(km)} km`;
+  if (metres < 1000) return `${Math.round(metres)}m`;
+  return `${Math.round(metres / 100) / 10}km`;
 }
 
-/** The distance line ("350 m away"), or null when either end is unknown. */
+/** The distance from the viewer ("350m"), or null when either end is unknown. */
 export function distanceText(
   from: LatLng | null | undefined,
   to: LatLng | null | undefined,
 ): string | null {
   if (!from || !to) return null;
   if (![from.lat, from.lng, to.lat, to.lng].every(Number.isFinite)) return null;
-  const text = formatDistance(haversineMetres(from, to));
-  return text ? `${text} away` : null;
+  return formatDistance(haversineMetres(from, to)) || null;
 }
 
 export interface PlatformInfo {
@@ -67,51 +68,78 @@ export function directionsUrl(
   return `https://www.google.com/maps/dir/?api=1&destination=${point}&travelmode=walking`;
 }
 
-export type StatusTone = "open" | "closed" | "unknown";
-
-/** The summary's status chip: "Open now · closes 6pm", "Closed · opens 9am tomorrow", … */
-export function openStatus(
-  openingTimes: LooDetail["openingTimes"] | undefined,
-  now: Date,
-): { tone: StatusTone; text: string } {
-  const status = isOpenNow(openingTimes, now);
-  if (status.state === "open") {
-    if (status.closesAt) return { tone: "open", text: `Open now · closes ${status.closesAt}` };
-    return { tone: "open", text: isOpen24Every(openingTimes) ? "Open 24 hours" : "Open now" };
-  }
-  if (status.state === "closed") {
-    return { tone: "closed", text: status.opensAt ? `Closed · opens ${status.opensAt}` : "Closed" };
-  }
-  return { tone: "unknown", text: "Hours not known" };
-}
-
-function formatDate(iso: string | null): string {
-  if (!iso) return "Unknown";
-  return new Intl.DateTimeFormat("en-GB", {
-    day: "numeric",
-    month: "long",
-    year: "numeric",
-  }).format(new Date(iso));
-}
+let londonDateFormatter: Intl.DateTimeFormat | null = null;
 
 /**
- * The freshness line: whichever of the last verification and the last edit is more recent,
- * with the matching label (verifying doesn't bump `updatedAt`, and an edit doesn't verify).
+ * "16/11/2026, 10:31 PM": the legacy panel's date and time (date-fns "dd/MM/yyyy, hh:mm aa"),
+ * in Europe/London. Null for a missing or invalid date.
  */
-export function freshnessLine(
+export function formatDateTime(iso: string | null | undefined): string | null {
+  const ms = iso ? Date.parse(iso) : Number.NaN;
+  if (!Number.isFinite(ms)) return null;
+  londonDateFormatter ??= new Intl.DateTimeFormat("en-GB", {
+    timeZone: TIME_ZONE,
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h12",
+  });
+  const parts = londonDateFormatter.formatToParts(new Date(ms));
+  const get = (type: Intl.DateTimeFormatPartTypes) =>
+    parts.find((part) => part.type === type)?.value ?? "";
+  const hour = get("hour").padStart(2, "0");
+  const period = get("dayPeriod").replace(/\./g, "").toUpperCase();
+  return `${get("day")}/${get("month")}/${get("year")}, ${hour}:${get("minute")} ${period}`;
+}
+
+const MINUTE_MS = 60_000;
+
+/**
+ * Which date the panel shows, by the legacy rule: the last verification when the toilet
+ * hasn't been updated more than a minute after it (verifying used to touch `updatedAt`),
+ * else the last update.
+ */
+export function lastChecked(
   verifiedAt: string | null | undefined,
   updatedAt: string | null | undefined,
-): string {
+): { label: "verified" | "updated"; iso: string | null } {
   const time = (iso: string | null | undefined) => {
     const ms = iso ? Date.parse(iso) : Number.NaN;
     return Number.isFinite(ms) ? ms : null;
   };
   const verified = time(verifiedAt);
   const updated = time(updatedAt);
-  if (verified !== null && (updated === null || verified >= updated)) {
-    return `Last verified: ${formatDate(verifiedAt ?? null)}`;
+  if (verified !== null && (updated === null || updated < verified + MINUTE_MS)) {
+    return { label: "verified", iso: verifiedAt ?? null };
   }
-  return `Last updated: ${formatDate(updated === null ? null : (updatedAt ?? null))}`;
+  return { label: "updated", iso: updated === null ? null : (updatedAt ?? null) };
+}
+
+/** "Last verified: 16/11/2026, 10:31 PM" or "Last updated: …" (see {@link lastChecked}). */
+export function freshnessLine(
+  verifiedAt: string | null | undefined,
+  updatedAt: string | null | undefined,
+): string {
+  const { label, iso } = lastChecked(verifiedAt, updatedAt);
+  return `Last ${label}: ${formatDateTime(iso) ?? "Unknown"}`;
+}
+
+/** Monday first, as `openingTimes` is. */
+export const WEEKDAYS = DAYS;
+
+/**
+ * One day's hours as the legacy panel showed them: "07:30 - 20:30", "24 Hours" (open and
+ * close the same, i.e. 00:00-00:00), "Closed" ([]) or "Unknown".
+ */
+export function timeRangeLabel(range: readonly string[] | null | undefined): string {
+  if (Array.isArray(range) && range.length === 0) return "Closed";
+  if (Array.isArray(range) && range.length === 2) {
+    if (range[0] === range[1]) return "24 Hours";
+    return range.join(" - ");
+  }
+  return "Unknown";
 }
 
 export const REMOVED_MESSAGE = "This toilet has been removed from the map";
@@ -153,90 +181,34 @@ export function removalSummary(toilet: LooDetail): string | null {
   return `Removed from the map${label ? `: ${label}` : ""}${reason ? ` — ${reason}` : ""}`;
 }
 
-export interface KeyFeature {
-  key: string;
-  label: string;
-  icon: "wheelchair-move" | "baby" | "key" | "toilet";
-}
+/** A feature's answer: yes, no, or not known (null, or missing from older records). */
+export type FeatureValue = boolean | null;
 
-/**
- * Up to four headline features for the summary, in a fixed order; only what's present.
- * Payment isn't one: it's a text chip ({@link paymentChip}), as an icon couldn't tell free
- * from paid.
- */
-export function keyFeatures(toilet: LooDetail): KeyFeature[] {
-  const features: KeyFeature[] = [];
-  if (toilet.accessible === true)
-    features.push({ key: "accessible", label: "Accessible", icon: "wheelchair-move" });
-  if (toilet.babyChange === true)
-    features.push({ key: "babyChange", label: "Baby changing", icon: "baby" });
-  if (toilet.radar === true) features.push({ key: "radar", label: "RADAR key", icon: "key" });
-  if (toilet.allGender === true)
-    features.push({ key: "allGender", label: "All-gender", icon: "toilet" });
-  return features;
-}
-
-/** "Free", "Paid" or "Paid: 20p", or null when it isn't known whether it costs anything. */
-export function paymentText(
-  toilet: Pick<LooDetail, "noPayment" | "paymentDetails">,
-): string | null {
-  if (toilet.noPayment === true) return "Free";
-  if (toilet.noPayment === false) {
-    const details = typeof toilet.paymentDetails === "string" ? toilet.paymentDetails.trim() : "";
-    return details ? `Paid: ${details}` : "Paid";
-  }
-  return null;
-}
-
-/** True when all seven days are known and have the same hours (one sentence says it all). */
-export function isUniformWeek(
-  openingTimes: readonly (readonly string[] | null | undefined)[] | null | undefined,
-): boolean {
-  if (!Array.isArray(openingTimes) || openingTimes.length !== DAYS.length) return false;
-  const first = openingTimes[0];
-  return openingTimes.every((day) => Array.isArray(day) && sameDay(day, first));
-}
-
-type FacilityKey =
-  | "accessible"
-  | "allGender"
-  | "men"
-  | "women"
-  | "children"
-  | "babyChange"
-  | "radar"
-  | "automatic";
-
-export const FACILITIES: ReadonlyArray<{ key: FacilityKey; label: string; icon: IconName }> = [
-  { key: "accessible", label: "Accessible", icon: "wheelchair-move" },
-  { key: "allGender", label: "All-gender", icon: "toilet" },
-  { key: "men", label: "Men", icon: "person" },
-  { key: "women", label: "Women", icon: "person-dress" },
-  { key: "children", label: "Children", icon: "child" },
-  { key: "babyChange", label: "Baby changing", icon: "baby" },
-  { key: "radar", label: "RADAR key", icon: "key" },
-  { key: "automatic", label: "Automatic", icon: "gear" },
-];
-
-export interface KnownFacility {
-  key: FacilityKey;
+export interface Feature {
   label: string;
   icon: IconName;
-  value: boolean;
+  value: FeatureValue;
 }
 
+const answer = (value: unknown): FeatureValue => (typeof value === "boolean" ? value : null);
+
 /**
- * The facilities split into those with a yes / no answer (shown as rows) and the labels of
- * the unknown ones, payment included (one "Not known: …" line).
+ * The feature rows, as the legacy panel listed them: RADAR Key only for an accessible
+ * toilet, and "Free" last (noPayment).
  */
-export function splitFacilities(toilet: LooDetail): { known: KnownFacility[]; unknown: string[] } {
-  const known: KnownFacility[] = [];
-  const unknown: string[] = [];
-  for (const facility of FACILITIES) {
-    const value = toilet[facility.key];
-    if (typeof value === "boolean") known.push({ ...facility, value });
-    else unknown.push(facility.label);
-  }
-  if (paymentText(toilet) === null) unknown.push("Payment");
-  return { known, unknown };
+export function getFeatures(toilet: LooDetail): Feature[] {
+  return [
+    { label: "Women", icon: "person-dress", value: answer(toilet.women) },
+    { label: "Men", icon: "person", value: answer(toilet.men) },
+    { label: "Accessible", icon: "wheelchair-move", value: answer(toilet.accessible) },
+    ...(toilet.accessible === true
+      ? [{ label: "RADAR Key", icon: "key" as const, value: answer(toilet.radar) }]
+      : []),
+    { label: "Gender Neutral", icon: "toilet", value: answer(toilet.allGender) },
+    { label: "Children", icon: "child", value: answer(toilet.children) },
+    { label: "Baby Changing", icon: "baby", value: answer(toilet.babyChange) },
+    { label: "Urinal Only", icon: "toilet", value: answer(toilet.urinalOnly) },
+    { label: "Automatic", icon: "gear", value: answer(toilet.automatic) },
+    { label: "Free", icon: "sterling-sign", value: answer(toilet.noPayment) },
+  ];
 }
