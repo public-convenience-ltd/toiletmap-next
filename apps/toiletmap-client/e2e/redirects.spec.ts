@@ -8,7 +8,7 @@ import { waitForMap } from "./support/map";
  */
 const CASES: [legacy: string, location: string][] = [
   ["/map/-0.1276/51.5072", "/?lat=51.5072&lng=-0.1276&zoom=16"],
-  ["/explorer/search", "/dataset"],
+  ["/explorer/search?text=cafe", "/explorer?q=cafe"],
   ["/explorer/loos/abc", "/loos/abc"],
   ["/login?returnTo=%2Fabout", "/auth/login?returnTo=%2Fabout"],
   ["/api/auth/login?returnTo=%2F%2Fevil.example", "/auth/login"],

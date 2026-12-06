@@ -8,7 +8,7 @@
     "duplicates": "warn",
     "enumMembers": "warn"
   },
-  "ignoreBinaries": ["flutter", "typecheck"],
+  "ignoreBinaries": ["flutter"],
   "workspaces": {
     "apps/toiletmap-server": {
       "entry": ["scripts/**/*.ts", "test/fixtures/legacy-graphql/capture.mjs"],

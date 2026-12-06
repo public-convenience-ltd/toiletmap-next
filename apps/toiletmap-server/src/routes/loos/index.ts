@@ -3,7 +3,13 @@ import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { every } from "hono/combine";
 import { optionalAuth } from "../../auth/middleware";
-import { HEAVY_PROXIMITY_RADIUS, MIN_GEOHASH_PREFIX_LENGTH } from "../../common/constants";
+import {
+  HEAVY_PROXIMITY_RADIUS,
+  HEAVY_SEARCH_LIMIT,
+  HEAVY_SEARCH_OFFSET,
+  MIN_GEOHASH_PREFIX_LENGTH,
+  SEARCH_CACHE_SECONDS,
+} from "../../common/constants";
 import { validate } from "../../common/validator";
 import {
   type CacheKeyValue,
@@ -27,7 +33,7 @@ import type {
   LooMutationBase,
   StateChangeResult,
 } from "../../services/loo/loo.service";
-import { toCompressedLoo } from "../../services/loo/mappers";
+import { toCompressedLoo, toSearchLoo } from "../../services/loo/mappers";
 import type { WriteActor } from "../../services/loo/persistence";
 import type { LooResponse } from "../../services/loo/types";
 import {
@@ -67,6 +73,7 @@ import {
   reportsQuerySchema,
   restoreSchema,
   searchQuerySchema,
+  statisticsQuerySchema,
   updateMutationSchema,
   updatesQuerySchema,
 } from "./schemas";
@@ -166,6 +173,23 @@ const heavyReadLimit =
       return;
     }
     return rateLimiters.heavyRead(c, next);
+  };
+
+/**
+ * {@link cacheResponse} for anonymous callers only. A signed-in caller (an admin paging
+ * the dataset just after an edit, say) always gets a fresh answer.
+ */
+const cacheForAnonymous =
+  (
+    ttl: number,
+    key: (c: Context) => string,
+  ): MiddlewareHandler<{ Variables: AppVariables; Bindings: Env }> =>
+  async (c, next) => {
+    if (c.get("user")) {
+      await next();
+      return;
+    }
+    return cacheResponse(ttl, key)(c, next);
   };
 
 /** Validated query and path parameters of the current request (registered validators only). */
@@ -444,11 +468,24 @@ loosRouter.get(
   },
 );
 
-/** GET /loos/search */
+/**
+ * GET /loos/search
+ *
+ * Only a big page (more than HEAVY_SEARCH_LIMIT rows) or a deep one (past
+ * HEAVY_SEARCH_OFFSET) is a heavy read, so the website's explorer (25 a page) only uses
+ * the read limit. The answer is the same for every caller (no `removalReason`), so
+ * anonymous searches are cached for a minute under their validated parameters.
+ */
 loosRouter.get(
   "/search",
   validate("query", searchQuerySchema, "Invalid search query"),
-  heavyReadLimit(() => true),
+  heavyReadLimit((c) => {
+    const { limit, page } = validated(c, "query") as { limit: number; page: number };
+    return limit > HEAVY_SEARCH_LIMIT || (page - 1) * limit > HEAVY_SEARCH_OFFSET;
+  }),
+  cacheForAnonymous(SEARCH_CACHE_SECONDS, (c) =>
+    normalisedCacheKey(c, "loos/search", validated(c, "query")),
+  ),
   async (c) => {
     const params = c.req.valid("query");
     const looService = c.get("looService");
@@ -458,7 +495,7 @@ loosRouter.get(
     const hasMore = offset + data.length < total;
 
     return c.json({
-      data,
+      data: data.map(toSearchLoo),
       count: data.length,
       total,
       page: params.page,
@@ -480,6 +517,28 @@ loosRouter.get(
       recentWindowDays,
     });
     return c.json(metrics);
+  },
+);
+
+/**
+ * Seconds `/loos/statistics` is cached, in browsers and the edge cache. The counts are a
+ * public overview, so ten minutes of staleness is fine.
+ */
+export const STATISTICS_CACHE_SECONDS = 600;
+
+/**
+ * GET /loos/statistics: headline and per-area counts for the website's explorer page.
+ * Aggregates only (no names, notes, contributors or removal reasons). Takes no parameters
+ * and is the same for every caller, so it is cached; one cheap aggregate per miss, so it
+ * is not a heavy read.
+ */
+loosRouter.get(
+  "/statistics",
+  validate("query", statisticsQuerySchema, "Invalid statistics query"),
+  cacheResponse(STATISTICS_CACHE_SECONDS, (c) => normalisedCacheKey(c, "loos/statistics", {})),
+  async (c) => {
+    const looService = c.get("looService");
+    return c.json(await looService.getStatistics());
   },
 );
 

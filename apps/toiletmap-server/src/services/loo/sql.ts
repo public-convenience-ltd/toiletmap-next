@@ -117,6 +117,7 @@ type SearchFilterParams = Pick<
   LooSearchParams,
   | "search"
   | "areaName"
+  | "area"
   | "areaType"
   | "active"
   | "accessible"
@@ -146,6 +147,10 @@ const buildSearchFilterConditions = (params: SearchFilterParams) => {
   if (params.areaName) {
     const likeTerm = `%${escapeForLike(params.areaName)}%`;
     conditions.push(likeCondition("area.name", likeTerm));
+  }
+
+  if (params.area) {
+    conditions.push(Prisma.sql`LOWER(area.name) = LOWER(${params.area})`);
   }
 
   if (params.areaType) {
@@ -185,6 +190,7 @@ const buildWhereClauseFromConditions = (conditions: Prisma.Sql[]) =>
 const extractSearchFilters = (params: LooSearchParams): SearchFilterParams => ({
   search: params.search,
   areaName: params.areaName,
+  area: params.area,
   areaType: params.areaType,
   active: params.active,
   accessible: params.accessible,

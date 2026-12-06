@@ -158,7 +158,7 @@ test.describe("map page layout on phones", () => {
       await toggle.click();
       await expect(toggle).toHaveAttribute("aria-expanded", "true");
       const drawer = page.locator(`[id="${await toggle.getAttribute("aria-controls")}"]`);
-      for (const name of ["Privacy Policy", "Dataset", "App", "Support Us"]) {
+      for (const name of ["Privacy Policy", "Dataset", "Explorer", "App", "Support Us"]) {
         await expect(
           drawer.getByRole("link", { name, exact: true }),
           `${path}: ${name}`,
