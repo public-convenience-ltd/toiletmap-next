@@ -13,6 +13,8 @@ Context for AI coding agents working in this repository. Humans should start at 
 - `packages/auth`: Auth0 token verification for both workers.
 - `packages/opening-hours`: opening-times rules for the server, client and design system.
 
+Paths starting with `src/` or `test/` are under `apps/toiletmap-server/` unless noted.
+
 ## Docs
 
 Start at the README's [Documentation](README.md#documentation) index. Most used:
@@ -53,11 +55,16 @@ Start the database first with `make db-start`. Other CI jobs are listed in
   (`src/utils/logger.ts`) as a backstop.
 - **Writes** go through `decideWrite` and the write guards. Never add a path that bypasses
   them. See [docs/write-safety.md](docs/write-safety.md).
-- **Prisma**: import from `src/prisma.ts`, which picks the Workers or Node client. Never
-  import from `src/generated/` or `node_modules/.prisma/` directly.
+- **Prisma**: get the Prisma client and the `Prisma` namespace from `src/prisma.ts`. It picks
+  the Workers or Node client. Type-only imports from `src/generated/prisma/client` are fine.
+  Never import from `node_modules/.prisma/`.
 - **Routes stay thin**: validate with `validate()` and Zod, call a service, return its result.
+- **Geocoding follows Nominatim's usage policy**: `mode=suggest` never reaches Nominatim,
+  results with `attribution` show it, and the User-Agent stays fixed. See the
+  [server README](apps/toiletmap-server/README.md#geocoding).
 - **Tests make no network calls.** Mock `fetch` for geocoders, Slack and Auth0.
-- **Docs**: name the file or constant rather than copying a number.
+- **Docs**: prefer naming the constant or config key. If you copy a number, name its source
+  next to it.
 - **Workflows**: pin every action to a full commit SHA with a version comment. Checked by
   `test/unit/deploy-workflows.test.ts`; Wrangler config by `test/unit/wrangler-config.test.ts`.
 

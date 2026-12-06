@@ -83,6 +83,12 @@ const BANNED = [
   { text: "src/auth/verify.ts" },
   { text: "@/generated" },
   { text: "Last Updated" },
+  // Progress notes. The fixture README must stay byte-identical.
+  {
+    text: "Phase N",
+    pattern: /\bPhase \d/,
+    allow: ["apps/toiletmap-server/test/fixtures/legacy-graphql/README.md"],
+  },
   // AGENTS.md explains why it is wrong.
   { text: "pnpm deploy", allow: ["AGENTS.md"] },
 ];

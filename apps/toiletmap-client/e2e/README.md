@@ -5,7 +5,7 @@ Browser tests for the client, run against the real local stack:
 | Piece | Where | Started by |
 | --- | --- | --- |
 | Postgres + PostGIS (Supabase) | `127.0.0.1:54322` | **you** (Playwright never starts it) |
-| Mock Auth0 (`scripts/start-auth-server.ts`) | `http://127.0.0.1:44555` | Playwright (`pnpm --filter toiletmap-server auth:server`) |
+| Mock Auth0 (`apps/toiletmap-server/scripts/start-auth-server.ts`) | `http://127.0.0.1:44555` | Playwright (`pnpm --filter toiletmap-server auth:server`) |
 | toiletmap-server (`wrangler dev`) | `http://localhost:8787` | Playwright (`build:client`, then `dev:server`, in `toiletmap-server`) |
 | Client (`astro dev`) | `http://localhost:4321` | Playwright, with `e2e/wrangler.e2e.jsonc` |
 

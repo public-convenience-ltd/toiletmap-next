@@ -26,8 +26,9 @@ There are two delivery paths, because static assets never run the worker:
   headers.
 - **Static assets** (prerendered pages, `/cms`, `/_astro/*`, images): the build writes
   `_headers` rules. A catch-all `/*` rule goes first and the `/cms` rules last.
-- **`astro dev`** sends every page through the middleware and ignores `_headers`, so `/cms`
-  has no headers in dev.
+
+`astro dev` sends every page through the middleware and ignores `_headers`, so `/cms` has no
+headers in dev.
 
 ## CSP in one page
 

@@ -63,9 +63,10 @@ flowchart LR
   pages -- "/js/p.js, /api/event" --> plausible
 ```
 
-- The browser never calls the server directly. It calls the client's same-origin `/api/*`
-  proxy (`apps/toiletmap-client/src/utils/api.ts`). See
+- The public site's browser never calls the server directly. It calls the client's
+  same-origin `/api/*` proxy (`apps/toiletmap-client/src/utils/api.ts`). See
   [client security](../apps/toiletmap-client/docs/security.md#api-proxy).
+- Admin pages are served by the server itself, so the admin browser calls it directly.
 - The server's database connection goes through Hyperdrive (see
   [Database connection](#database-connection)).
 - The server has no `/auth/*` routes. Website sign-in lives in the client; admin sign-in is
@@ -178,14 +179,21 @@ Facts that matter when you change them:
 - Hyperdrive pools connections per transaction. Session state does not survive between
   transactions, so anything that must reach a trigger is set transaction-local. That is why
   `actor_sub` uses `set_config(..., true)`.
-- Hyperdrive query caching is a dashboard setting, not in this repository.
+- Each Hyperdrive config (production, preview) holds its own origin credentials. Production
+  connects as `toiletmap_web`. To rotate the password, update the Hyperdrive config in
+  Cloudflare. Neither config is in this repository.
+- Hyperdrive caches read queries for 60 s by default, unless caching is disabled in the
+  dashboard. With caching on, reads such as the dataset version (the `/dump` ETag), the
+  `/updates` cursor and the readiness check can be up to a minute stale. Whether it is off
+  for production and preview is an open question for the owner.
 
 ## Prisma
 
 There are two generated clients, both gitignored and built by `pnpm prisma:generate`:
 `src/generated/prisma` (Workers) and `test/integration/generated/client` (Node, for tests).
-Import from `src/prisma.ts`. It loads the Node client under Vitest and the Workers client
-otherwise.
+Get the client and the `Prisma` namespace from `src/prisma.ts`. It loads the Node client under
+Vitest and the Workers client otherwise. Type-only imports from `src/generated/prisma/client`
+are fine.
 
 Migrations are SQL files in `supabase/migrations/`. Never use `prisma migrate`.
 
@@ -194,8 +202,9 @@ Migrations are SQL files in `supabase/migrations/`. Never use `prisma migrate`.
 `/admin` is server-rendered with `hono/jsx`. Interactive parts are `hono/jsx/dom` islands
 (`*.client.tsx`), bundled by `vite.config.client.ts` into `public/admin/` and served from
 `ASSETS`. Every page needs a session with `access:admin`, confirmed live through the Auth0
-Management API (`src/middleware/require-admin-role.ts`). The routes are in
-`src/admin/index.tsx`.
+Management API (`src/middleware/require-admin-role.ts`). Local development without Management
+credentials trusts the token alone; see [admin access](auth.md#admin-access). The routes are
+in `src/admin/index.tsx`.
 
 ## Errors
 

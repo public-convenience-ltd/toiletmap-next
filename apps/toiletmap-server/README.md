@@ -65,6 +65,20 @@ These apply to every caller. Constants are in `src/common/constants.ts`.
   REST routes.
 - Loo write bodies are capped at `LOO_WRITE_BODY_MAX_BYTES` (`src/routes/loos/index.ts`).
 
+### Geocoding
+
+`GET /api/geocode` (`src/services/geocode/geocode.ts`) uses postcodes.io and OpenStreetMap's
+Nominatim. Nominatim's [usage policy](https://operations.osmfoundation.org/policies/nominatim/)
+sets these rules:
+
+- `mode=suggest` (search as you type) only asks postcodes.io, never Nominatim. Nominatim
+  forbids autocomplete.
+- The client types ahead only for postcode-shaped input. Places are searched on Enter
+  (`apps/toiletmap-client/src/hooks/usePlaceSearch.ts`).
+- Nominatim results carry `attribution` (OpenStreetMap, ODbL). The UI must show it.
+- Every upstream call sends the fixed `GEOCODER_USER_AGENT`.
+- The query is never logged.
+
 ### Legacy GraphQL compatibility endpoint
 
 `/api/graphql` serves the legacy `www.toiletmap.org.uk/api` GraphQL API for existing callers:

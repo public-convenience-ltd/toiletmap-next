@@ -63,6 +63,9 @@ flowchart TD
   pending --> r202["202 queued"]
 ```
 
+`/verify` has no body and is never queued. Once the queued-write limiter passes, a non-direct
+verify is applied (200).
+
 `optionalAuth` has already run on `/api/*` (see the
 [pipeline](architecture.md#server-request-pipeline)), so the user is known at the gate.
 

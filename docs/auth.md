@@ -56,13 +56,19 @@ Every `/admin` page needs `access:admin` in the token **and** confirmed now by t
 Management API (`requireAdminRole` in `src/middleware/require-admin-role.ts`). The user must
 also not be blocked. Answers are cached per user for 60 s, and during an Auth0 outage the last
 good answer is used for `PERMISSION_GRACE_MS`. Otherwise the page is a 403. When Auth0
-confirms the user is not an admin, the session is cleared.
+confirms the user is not an admin, or is blocked, the session is cleared.
+
+Two exceptions trust the token's claim alone. One is local development
+(`ENVIRONMENT=development` without Management credentials). The other is a machine-to-machine
+token.
 
 `isConfirmedAdmin` makes the same check for admin extras on public routes (contributor names
 in reports, skipping the heavy-read limit, admin-only write fields).
 
-To grant or remove admin access, change the user's `access:admin` permission in the Auth0
-dashboard. To stop someone editing, block the user in Auth0.
+Admins can grant or remove `access:admin` at `/admin/users/admin`
+(`src/admin/pages/users/admin.tsx`). So the Management API client needs scopes to read and
+update user permissions. The admin rework plans to make it read-only and move grants to the
+Auth0 dashboard. To stop someone editing, block the user in Auth0.
 
 ## Website sign-in
 

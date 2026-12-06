@@ -95,9 +95,15 @@ need the Cloudflare ones at repository level).
 Worker secrets live on the workers in Cloudflare (`wrangler secret put`); deploys do not touch
 them. Server: `AUTH0_CLIENT_ID`, `AUTH0_CLIENT_SECRET`, `AUTH0_MANAGEMENT_CLIENT_ID`,
 `AUTH0_MANAGEMENT_CLIENT_SECRET`, and optional `MODERATION_SLACK_WEBHOOK` and
-`TURNSTILE_SECRET_KEY`. Client: `AUTH0_CLIENT_ID`, `AUTH0_CLIENT_SECRET`, and optional
+`TURNSTILE_SECRET_KEY`. Do not set `TURNSTILE_SECRET_KEY` yet: it makes `POST /api/feedback`
+require a Turnstile token. The Flutter app cannot send one, and the website's feedback form
+has no widget yet. Client: `AUTH0_CLIENT_ID`, `AUTH0_CLIENT_SECRET`, and optional
 `GITHUB_OAUTH_CLIENT_ID` and `GITHUB_OAUTH_CLIENT_SECRET`. Plain vars live in each
 `wrangler.jsonc`; a deploy replaces any var set in the dashboard, so change vars in the file.
+
+The production database password (role `toiletmap_web`) lives in the Hyperdrive config in
+Cloudflare, not in a secret. Rotate it there
+([database connection](architecture.md#database-connection)).
 
 Both workers' production config binds the R2 bucket `toiletmap-exports`. Cloudflare rejects a
 deploy whose bucket does not exist, so the owner creates it once

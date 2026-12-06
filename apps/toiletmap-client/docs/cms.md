@@ -36,15 +36,15 @@ or in the browser at **`/cms`** (Sveltia CMS), which commits the same files thro
 
 The pages were ported word for word, apart from these (recorded so nobody hunts for them):
 
-- **About:** the legacy page ended with "The Explorer" and a "Visit the Explorer" link. It is
-  left out until `/explorer` exists again (Phase 7, with the other legacy redirects). The two
-  PDF downloads were buttons; they are ordinary links in the Markdown now (same files).
+- **About:** the legacy page ended with "The Explorer" and a "Visit the Explorer" link. That
+  section is left out; `/explorer` redirects to `/dataset`. The two PDF downloads were
+  buttons; they are ordinary links in the Markdown now (same files).
 - **Contact:** one new sentence linking the feedback form.
 - **Privacy pages:** same wording. Astro's smartypants turns straight quotes and apostrophes
   into curly ones (`"App"` becomes “App”), and `/app/privacy`'s "Last updated" line is a
   normal first paragraph rather than a subtitle. Set `markdown.smartypants: false` in
   astro.config if a byte-exact copy is ever needed (it also affects posts).
-- **Footer:** links to `/dataset`, the dataset page Phase 6 adds.
+- **Footer:** links to `/dataset`.
 
 ## The CMS
 
