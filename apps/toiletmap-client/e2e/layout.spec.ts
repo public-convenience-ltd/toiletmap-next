@@ -3,13 +3,7 @@ import { e2eName } from "./support/api";
 import { expect, test } from "./support/fixtures";
 import { openEditForm } from "./support/form";
 import { expectNoHorizontalOverflow } from "./support/layout";
-import {
-  collapseDetails,
-  detailsToggle,
-  expandDetails,
-  expectDetailsExpanded,
-  waitForMap,
-} from "./support/map";
+import { collapseDetails, expandDetails, expectDetailsExpanded, waitForMap } from "./support/map";
 
 test.describe("layout", () => {
   test("home has no horizontal overflow", async ({ page }) => {
@@ -132,6 +126,26 @@ test.describe("map page layout on phones", () => {
     });
   }
 
+  // A 360×560 phone (browser chrome showing): the map is short, so lifted above the open
+  // panel the bottom-right buttons would reach the search bar. They give way instead.
+  test("the map buttons don't cover the search bar with a toilet open at 360×560", async ({
+    page,
+    loos,
+  }) => {
+    const loo = await loos.create(
+      { notes: "Round the back, past the bike racks.", accessible: true },
+      "layout short phone",
+    );
+    await page.setViewportSize({ width: 360, height: 560 });
+    await page.goto(`/loos/${loo.id}`);
+    await expect(page.locator(".toilet-panel h2")).toBeVisible();
+    await expectDetailsExpanded(page);
+    await expect(page.getByRole("searchbox", { name: "Search for a location" })).toBeVisible();
+    await expect.poll(() => overlappingMapControls(page)).toEqual([]);
+    await collapseDetails(page);
+    await expect.poll(() => overlappingMapControls(page)).toEqual([]);
+  });
+
   test("the page asks for an unzoomed, edge-to-edge viewport", async ({ page }) => {
     await page.goto("/");
     await expect(page.locator('meta[name="viewport"]')).toHaveAttribute(
@@ -193,7 +207,7 @@ test.describe("map page layout on phones", () => {
     await expect(toggle).toHaveAttribute("aria-expanded", "false");
     await expect(page.locator(".toilet-panel h2")).toBeVisible();
     // Not collapsed either: it is still open expanded, as it opened.
-    await expect(detailsToggle(page)).toHaveAttribute("aria-expanded", "true");
+    await expectDetailsExpanded(page);
     await expect(page).toHaveURL(new RegExp(`/loos/${loo.id}$`));
   });
 

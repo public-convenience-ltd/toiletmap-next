@@ -1,214 +1,123 @@
-import { DAYS, formatRange, SHORT_DAYS, summariseOpeningTimes } from "@toiletmap/opening-hours";
-import { Button, Icon, Notice } from "toiletmap-design-system";
+import { Icon } from "toiletmap-design-system";
 import type { LooDetail } from "../../api/loos";
-import { freshnessLine, isUniformWeek, paymentText, splitFacilities } from "./format";
+import { type FeatureValue, getFeatures, timeRangeLabel, WEEKDAYS } from "./format";
 import styles from "./ToiletDetailsPanel.module.css";
 
-export const VERIFIED_MESSAGE = "Thanks!";
-/** The verify button's accessible name; it reads "Yes" next to the "Still here?" prompt. */
-export const VERIFY_LABEL = "Yes, it's still here";
+const VALUE_ICONS = {
+  yes: { icon: "check", label: "Available" },
+  no: { icon: "xmark", label: "Unavailable" },
+  unknown: { icon: "question", label: "Unknown" },
+} as const;
 
-export type VerifyState =
-  | { status: "idle" | "sending" }
-  | { status: "done"; verifiedAt: string }
-  | { status: "error"; message: string };
+const valueKey = (value: FeatureValue) =>
+  value === true ? "yes" : value === false ? "no" : "unknown";
 
-export interface ToiletDetailsProps {
-  id: string;
-  toilet: LooDetail;
-  isRemoved: boolean;
-  /** Today's index (Mon = 0) in Europe/London. */
-  today: number;
-  verify: VerifyState;
-  onVerify: () => void;
-  /** The verified date to show (a fresh verification in this panel wins). */
-  verifiedAt: string | null | undefined;
-}
-
-function OpeningHours({
-  hours,
-  today,
-}: {
-  hours: LooDetail["openingTimes"] | undefined;
-  today: number;
-}) {
-  if (hours === null || hours === undefined) {
-    return <p className={styles.muted}>Opening hours not known</p>;
-  }
-  // The same hours every day: one sentence says it all.
-  if (isUniformWeek(hours)) {
-    return <p className={styles.hoursSummary}>{summariseOpeningTimes(hours)}</p>;
-  }
+/** A feature's answer: a tick, a (pink) cross or a (pink) question mark, each named. */
+export function FeatureValueIcon({ value }: { value: FeatureValue }) {
+  const key = valueKey(value);
+  const { icon, label } = VALUE_ICONS[key];
   return (
-    <table className={styles.hoursTable}>
-      <tbody>
-        {DAYS.map((day, i) => (
-          <tr
-            key={day}
-            className={i === today ? styles.today : undefined}
-            aria-current={i === today ? "date" : undefined}
-          >
-            <th scope="row">
-              <span aria-hidden="true">{SHORT_DAYS[i]}</span>
-              <span className={styles.visuallyHidden}>
-                {day}
-                {i === today ? " (today)" : ""}
-              </span>
-            </th>
-            <td>{hours[i] === undefined ? "Not known" : formatRange(hours[i])}</td>
-          </tr>
-        ))}
-      </tbody>
-    </table>
+    <span className={styles.featureValue} data-value={key} title={label}>
+      <Icon icon={icon} size="medium" aria-label={label} />
+    </span>
   );
 }
 
-function Facilities({ toilet, editHref }: { toilet: LooDetail; editHref: string | null }) {
-  const { known, unknown } = splitFacilities(toilet);
-  const payment = paymentText(toilet);
-  const addLink = editHref && (
-    <a href={editHref} className={styles.inlineLink}>
-      Add what you know
-    </a>
-  );
-
-  if (known.length === 0 && payment === null) {
-    return <p className={styles.unknownFacilities}>Facilities not known yet. {addLink}</p>;
-  }
-
+/** "Features": one row per feature, its icon and label on the left, the answer on the right. */
+export function Features({ toilet }: { toilet: LooDetail }) {
   return (
-    <>
-      <dl className={styles.facilities}>
-        {known.map(({ key, label, icon, value }) => (
-          <div key={key} className={styles.facility} data-answer={value ? "yes" : "no"}>
-            <dt>
-              <Icon icon={icon} size="small" />
-              <span className={styles.facilityLabel}>{label}</span>
-            </dt>
-            <dd className={styles.answer}>
-              <Icon icon={value ? "check" : "xmark"} size="small" />
-              <span className={styles.visuallyHidden}>{value ? "Yes" : "No"}</span>
-            </dd>
-          </div>
+    <div className={styles.column}>
+      <h3 className={styles.sectionHeading}>Features</h3>
+      <ul className={styles.list}>
+        {getFeatures(toilet).map((feature) => (
+          <li className={styles.listItem} key={feature.label}>
+            <span className={styles.featureLabel}>
+              <Icon icon={feature.icon} size="medium" />
+              {feature.label}
+            </span>
+            <FeatureValueIcon value={feature.value} />
+          </li>
         ))}
-        {payment !== null && (
-          <div className={`${styles.facility} ${styles.facilityWide}`}>
-            <dt>
-              <Icon icon="sterling-sign" size="small" />
-              <span className={styles.facilityLabel}>Payment</span>
-            </dt>
-            <dd className={styles.payment}>{payment}</dd>
-          </div>
-        )}
-      </dl>
-      {unknown.length > 0 && (
-        <p className={styles.unknownFacilities}>
-          Not known: {unknown.join(", ")}. {addLink}
-        </p>
-      )}
-    </>
+      </ul>
+    </div>
   );
 }
 
 /**
- * Everything below the summary: hours, facilities, payment, notes, freshness and actions. A
- * removed toilet shows only its notes and when it was last updated: its hours and facilities
- * (often "not known") no longer help anyone find a toilet.
+ * "Fee" (only for a toilet known to charge) and "Notes". The column is there even when
+ * neither applies, as on the original site: the grid keeps its place, so Opening Hours stays
+ * in the fourth column.
  */
-export default function ToiletDetails({
-  id,
-  toilet,
-  isRemoved,
-  today,
-  verify,
-  onVerify,
-  verifiedAt,
-}: ToiletDetailsProps) {
-  const looHref = `/loos/${encodeURIComponent(toilet.id)}`;
-  const hours = toilet.openingTimes;
+export function FeeAndNotes({ toilet, showFee }: { toilet: LooDetail; showFee: boolean }) {
   const notes = typeof toilet.notes === "string" ? toilet.notes.trim() : "";
-
+  const fee = showFee && toilet.noPayment === false;
+  if (!fee && !notes) return <div className={styles.column} />;
+  const details = typeof toilet.paymentDetails === "string" ? toilet.paymentDetails.trim() : "";
   return (
-    <div id={id} className={styles.details}>
-      {!isRemoved && (
-        <section className={styles.section} aria-labelledby={`${id}-hours`}>
-          <h3 id={`${id}-hours`} className={styles.sectionHeading}>
-            Opening hours
-          </h3>
-          <OpeningHours hours={hours} today={today} />
-          {hours !== null && hours !== undefined && (
-            <p className={styles.smallNote}>Hours may vary on bank holidays.</p>
-          )}
-        </section>
+    <div className={styles.column}>
+      {fee && (
+        <>
+          <h3 className={styles.sectionHeading}>Fee</h3>
+          <p>{details || "Unknown"}</p>
+        </>
       )}
-
-      {!isRemoved && (
-        <section className={styles.section} aria-labelledby={`${id}-facilities`}>
-          <h3 id={`${id}-facilities`} className={styles.sectionHeading}>
-            Facilities
-          </h3>
-          <Facilities toilet={toilet} editHref={`${looHref}/edit`} />
-        </section>
-      )}
-
       {notes && (
-        <section className={styles.section} aria-labelledby={`${id}-notes`}>
-          <h3 id={`${id}-notes`} className={styles.sectionHeading}>
-            Notes
-          </h3>
+        <>
+          <h3 className={styles.sectionHeading}>Notes</h3>
           <p className={styles.notes}>{notes}</p>
-        </section>
+        </>
       )}
+    </div>
+  );
+}
 
-      <section className={styles.section}>
-        <p className={styles.freshness}>{freshnessLine(verifiedAt, toilet.updatedAt)}</p>
-        {!isRemoved && (
-          <>
-            <div className={styles.verifyRow}>
-              {verify.status !== "done" && (
-                <>
-                  <span className={styles.verifyPrompt}>Still here?</span>
-                  <Button
-                    htmlElement="button"
-                    type="button"
-                    variant="secondary"
-                    class={styles.compactButton}
-                    aria-label={VERIFY_LABEL}
-                    onClick={onVerify}
-                    disabled={verify.status === "sending"}
-                    aria-busy={verify.status === "sending"}
-                  >
-                    Yes
-                  </Button>
-                </>
-              )}
-              {/* The live region stays on the page; the result is a compact DS Notice in it. */}
-              <div role="status" className={styles.verifyStatus}>
-                {verify.status === "done" && (
-                  <Notice tone="success" size="compact" announce="off">
-                    {VERIFIED_MESSAGE}
-                  </Notice>
-                )}
-                {verify.status === "error" && (
-                  <Notice tone="error" size="compact" announce="off">
-                    {verify.message}
-                  </Notice>
-                )}
-              </div>
-            </div>
-            <div className={styles.secondaryActions}>
-              <a className={styles.textAction} href={`${looHref}/edit`}>
-                <Icon icon="pen-to-square" size="small" />
-                Suggest an edit
-              </a>
-              <a className={styles.textAction} href={`${looHref}/remove`}>
-                <Icon icon="warning" size="small" />
-                Report a problem
-              </a>
-            </div>
-          </>
-        )}
-      </section>
+export interface OpeningHoursProps {
+  hours: LooDetail["openingTimes"] | undefined;
+  /** Today's index (Monday = 0) in Europe/London. */
+  today: number;
+  editHref: string;
+  titleId: string;
+  onBackToTop: () => void;
+}
+
+/**
+ * "Opening Hours": Monday to Sunday with the legacy labels, today highlighted, the
+ * seasonal-hours warning with an edit link, and (on phones) "Back to top".
+ */
+export function OpeningHours({ hours, today, editHref, titleId, onBackToTop }: OpeningHoursProps) {
+  return (
+    <div className={styles.column}>
+      <h3 className={styles.sectionHeading}>
+        <Icon icon="clock" />
+        <span>Opening Hours</span>
+      </h3>
+      <ul className={styles.list}>
+        {WEEKDAYS.map((day, i) => (
+          <li
+            key={day}
+            className={i === today ? `${styles.listItem} ${styles.today}` : styles.listItem}
+            aria-current={i === today ? "date" : undefined}
+          >
+            <span>{day}</span>
+            <span>{timeRangeLabel(Array.isArray(hours) ? hours[i] : null)}</span>
+          </li>
+        ))}
+      </ul>
+      <p className={styles.hoursWarning}>
+        Hours may vary with national holidays or seasonal changes. If you know these hours to be out
+        of date please <a href={editHref}>edit this toilet</a>.
+      </p>
+      <a
+        className={styles.backToTop}
+        href={`#${titleId}`}
+        onClick={(event) => {
+          // Scroll the panel, not the page, and leave the address (a #fragment) alone.
+          event.preventDefault();
+          onBackToTop();
+        }}
+      >
+        Back to top
+      </a>
     </div>
   );
 }

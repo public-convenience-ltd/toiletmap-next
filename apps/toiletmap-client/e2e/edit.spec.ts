@@ -136,9 +136,9 @@ test.describe("edit (signed in)", () => {
     await page.goto(`/loos/${loo.id}`);
     await expect(detailsPanelHeading(page)).toHaveText(loo.name ?? "");
 
-    // The panel opens expanded: Suggest an edit is in its details straight away.
+    // The panel opens expanded: "No? Edit" is in its details straight away.
     await expectDetailsExpanded(page);
-    await page.locator(".toilet-panel").getByRole("link", { name: "Suggest an edit" }).click();
+    await page.locator(".toilet-panel").getByRole("link", { name: "Edit", exact: true }).click();
     const form = looForm(page);
     await expect(form.heading).toHaveText("Edit toilet");
     const newName = e2eName("edit from panel renamed");

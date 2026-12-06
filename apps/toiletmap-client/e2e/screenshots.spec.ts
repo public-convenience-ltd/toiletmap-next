@@ -1,7 +1,12 @@
 import type { Page, TestInfo } from "@playwright/test";
 import { expect, test } from "./support/fixtures";
 import { looForm, openEditForm, SAVED_BANNER_TEXT, toasts } from "./support/form";
-import { detailsPanelHeading, waitForMap, waitForMapToSettle } from "./support/map";
+import {
+  collapseDetails,
+  detailsPanelHeading,
+  waitForMap,
+  waitForMapToSettle,
+} from "./support/map";
 
 /**
  * Key-state screenshots for reviewing UI changes (tagged @screenshots). They run with the rest
@@ -42,6 +47,11 @@ test.describe("key-state screenshots @screenshots", () => {
     await expect(toasts(page).getByText(SAVED_BANNER_TEXT)).toBeVisible();
     await waitForMapToSettle(page.locator("#map"));
     await shot(page, testInfo, "02-panel-saved-toast");
+
+    // Collapsed: the name, Close, Directions and Details.
+    await collapseDetails(page);
+    await waitForMapToSettle(page.locator("#map"));
+    await shot(page, testInfo, "02b-panel-collapsed");
   });
 
   test("edit form, review sheet and discard dialog", async ({ page, loos }, testInfo) => {
