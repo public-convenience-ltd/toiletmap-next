@@ -81,7 +81,7 @@ describe("ToiletDetailsPanel.module.css (the original site's panel)", () => {
   it("follows the original type scale", () => {
     expect(rule(".name")["font-size"]).toBe("var(--text-3)");
     expect(rule(".sectionHeading")["font-size"]).toBe("var(--text-1)");
-    expect(rule(".panel")["font-size"]).toBe("var(--text-0)");
+    expect(rule(".panel")["font-size"]).toBe("1rem");
     expect(rule(".hoursWarning")["font-size"]).toBe("var(--text--2)");
   });
 
@@ -99,6 +99,14 @@ describe("LooMap.css with the panel open", () => {
     expect(mapRule(".map-chrome-bottom-right").bottom).toBe(
       "max(var(--map-safe-bottom) + var(--space-l, 32px), var(--toilet-panel-cover, 0px) + var(--space-s, 12px))",
     );
+  });
+
+  it("hides them on a short screen, where there is no room above the panel", () => {
+    expect(
+      mapRule(".loo-map-container:has(.toilet-panel) .map-chrome-bottom-right", [
+        "@media (max-height: 500px)",
+      ]),
+    ).toEqual({ display: "none" });
   });
 
   it("lifts Leaflet's attribution above the panel", () => {

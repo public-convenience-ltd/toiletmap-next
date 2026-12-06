@@ -135,6 +135,16 @@
   align-items: flex-end;
 }
 
+/*
+ * A short screen (a phone in landscape) has no room above an open panel for the buttons: they
+ * would reach up over the search bar. They come back when the panel closes.
+ */
+@media (max-height: 500px) {
+  .loo-map-container:has(.toilet-panel) .map-chrome-bottom-right {
+    display: none;
+  }
+}
+
 /* Leaflet's attribution (bottom right) too. */
 .loo-map-container .leaflet-bottom {
   bottom: var(--toilet-panel-cover, 0px);

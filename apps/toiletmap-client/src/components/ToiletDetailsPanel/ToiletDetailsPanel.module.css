@@ -2,7 +2,7 @@
  * The toilet details panel, after the original site's (toiletmap ToiletDetailsPanel.css): one
  * white strip across the bottom of the map, its top corners rounded, its content in the
  * site's centred gutter (DS Center). The type follows the original's global styles: the name
- * --text-3, headings --text-1, body --text-0, small print --text--2.
+ * --text-3, headings --text-1, body the browser's 1rem, small print --text--2.
  */
 
 .panel {
@@ -20,13 +20,13 @@
   box-shadow: var(--shadow-sheet);
   color: var(--color-primary-navy);
   font-family: var(--font-family);
-  font-size: var(--text-0);
+  font-size: 1rem;
   line-height: 1.5;
 }
 
 /* The restore dialog (a DS ConfirmDialog, rendered outside the panel): the panel's type. */
 .dialog {
-  font-size: var(--text-0);
+  font-size: 1rem;
   line-height: 1.5;
 }
 
