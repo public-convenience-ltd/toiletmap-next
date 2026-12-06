@@ -65,17 +65,32 @@ export async function expectDetailsExpanded(page: Page): Promise<void> {
 }
 
 /**
- * Closes the details panel with Escape from inside it (its heading, where focus goes on
- * open). The panel opens expanded, so the first Escape collapses it and the second closes it.
+ * Collapses the expanded details panel with Escape from inside it (its heading, where focus
+ * goes on open).
  */
-export async function closeDetailsWithEscape(page: Page): Promise<void> {
+export async function collapseDetailsWithEscape(page: Page): Promise<void> {
   await expectDetailsExpanded(page);
   await detailsPanelHeading(page).focus();
   await page.keyboard.press("Escape");
   await expect(detailsToggle(page)).toHaveAttribute("aria-expanded", "false");
   await expect(detailsPanel(page)).toHaveCount(1);
+}
+
+/** Closes the collapsed details panel with Escape from inside it. */
+export async function closeCollapsedWithEscape(page: Page): Promise<void> {
+  await expect(detailsToggle(page)).toHaveAttribute("aria-expanded", "false");
+  await detailsPanelHeading(page).focus();
   await page.keyboard.press("Escape");
   await expect(detailsPanel(page)).toHaveCount(0);
+}
+
+/**
+ * Closes the details panel with Escape from inside it. The panel opens expanded, so the
+ * first Escape collapses it and the second closes it.
+ */
+export async function closeDetailsWithEscape(page: Page): Promise<void> {
+  await collapseDetailsWithEscape(page);
+  await closeCollapsedWithEscape(page);
 }
 
 /**

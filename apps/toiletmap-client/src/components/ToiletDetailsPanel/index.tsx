@@ -589,7 +589,7 @@ export default function ToiletDetailsPanel({
       </div>
     </div>
   ) : (
-    <>
+    <div className={styles.collapsed}>
       <div className={styles.collapsedTitle}>
         {title}
         {removalBadge}
@@ -625,7 +625,7 @@ export default function ToiletDetailsPanel({
           <span>Details</span>
         </Button>
       </div>
-    </>
+    </div>
   );
 
   return (

@@ -5,7 +5,6 @@ import { SAVED_BANNER_TEXT, toasts } from "./support/form";
 import { expectNoHorizontalOverflow } from "./support/layout";
 import {
   closeButton,
-  closeDetails,
   collapseButton,
   collapseDetails,
   deepLinkSpot,
@@ -201,7 +200,7 @@ const column = (details: Locator, heading: string) =>
 const featureAnswer = (details: Locator, label: string) =>
   column(details, "Features")
     .getByRole("listitem")
-    .filter({ hasText: new RegExp(`^${label}$`) })
+    .filter({ has: details.page().getByText(label, { exact: true }) })
     .getByRole("img");
 
 test.describe("details panel", () => {
@@ -221,10 +220,13 @@ test.describe("details panel", () => {
     // Close it (Close collapses, then Close closes), then move the toilet to the bottom of the
     // map, where the panel will open, so the tap has to bring the marker back into view. Both
     // icons are anchored at the pin's tip, so the plain marker's tip is where the selected
-    // one's was.
+    // one's was. Collapsing can nudge the map, so measure the marker after it.
+    await collapseDetails(page);
+    await waitForMapToSettle(page.locator("#map"));
     const before = (await selectedMarker(page).boundingBox()) as Box;
     const tip = { x: before.x + before.width / 2, y: before.y + before.height };
-    await closeDetails(page);
+    await closeButton(page).click();
+    await expect(detailsPanel(page)).toHaveCount(0);
     await expect(page).toHaveURL(/\/$/);
     await markerWithTipAt(page, tip);
     const map = (await page.locator("#map").boundingBox()) as Box;

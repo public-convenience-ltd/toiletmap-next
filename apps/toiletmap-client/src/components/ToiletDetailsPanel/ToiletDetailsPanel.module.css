@@ -111,6 +111,54 @@
   width: min(100%, 250px);
 }
 
+/*
+ * A short screen (a phone on its side): one row, the name then Directions, Details and Close,
+ * with any badge and notices below. Stacked, the collapsed panel would cover most of the map
+ * and leave no room for the selected marker.
+ */
+@media (max-height: 500px) {
+  .collapsed {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    align-items: center;
+    gap: var(--space-2xs) var(--space-s);
+  }
+
+  .collapsedTitle {
+    display: contents;
+  }
+
+  .collapsed .heading {
+    grid-row: 1;
+    grid-column: 1;
+  }
+
+  .collapsed .name {
+    font-size: var(--text-1);
+  }
+
+  .collapsed .actions {
+    grid-row: 1;
+    grid-column: 2;
+    flex-wrap: nowrap;
+  }
+
+  .collapsed .actions :global(.button) {
+    width: auto;
+  }
+
+  .collapsed .closeButton {
+    grid-row: 1;
+    grid-column: 3;
+  }
+
+  .collapsed .removalBadge,
+  .collapsedNotices {
+    grid-column: 1 / -1;
+    margin: 0;
+  }
+}
+
 /* ── Expanded ─────────────────────────────────────────────── */
 
 .expanded {

@@ -58,6 +58,15 @@ describe("ToiletDetailsPanel.module.css (the original site's panel)", () => {
     expect(rule(".closeButton")["margin-inline-start"]).toBe("auto");
   });
 
+  it("puts the collapsed panel on one row on a short screen", () => {
+    const short = ["@media (max-height: 500px)"];
+    expect(rule(".collapsed", short).display).toBe("grid");
+    expect(rule(".collapsedTitle", short).display).toBe("contents");
+    expect(rule(".collapsed .actions", short)["grid-row"]).toBe("1");
+    expect(rule(".collapsed .closeButton", short)["grid-row"]).toBe("1");
+    expect(rule(".collapsed .name", short)["font-size"]).toBe("var(--text-1)");
+  });
+
   it("puts the expanded panel's Close top right", () => {
     expect(rule(".collapseButton")["align-self"]).toBe("flex-end");
   });
