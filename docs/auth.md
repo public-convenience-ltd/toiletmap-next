@@ -45,9 +45,9 @@ requests are not affected.
 1. `GET /admin/login` redirects to Auth0's `/authorize` with `state` and `nonce` cookies.
    The redirect URI is `<request origin>/admin/callback`; `AUTH0_REDIRECT_URI` is only a
    fallback.
-2. `GET /admin/callback` checks `state` (400), the nonce cookie (400 when missing), exchanges
-   the code, verifies the id_token and its nonce (401), verifies the access token, and checks
-   both name the same `sub` (401). Only then does it set the cookies.
+2. `GET /admin/callback` checks `state` and the nonce cookie (400 when wrong or missing).
+   It exchanges the code and verifies the id_token, its nonce and the access token (401).
+   Both tokens must name the same `sub` (401). Only then does it set the cookies.
 3. `GET /admin/logout` clears the cookies. It needs a session.
 
 ## Admin access

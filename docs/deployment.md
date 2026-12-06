@@ -139,10 +139,10 @@ deploys both workers.
 
 ## Previews
 
-`deploy-preview.yml` deploys every pushed branch (except `main`, `postgres-staging`,
-`renovate/**` and `dependabot/**`) as `<branch>-toiletmap-server` and
-`<branch>-toiletmap-client`, sets their Auth0 client secrets with `wrangler secret put`, and
-comments the URLs on the pull request. A newer push cancels an older run for the same branch.
+`deploy-preview.yml` deploys every pushed branch as `<branch>-toiletmap-server` and
+`<branch>-toiletmap-client`. It skips `main`, `postgres-staging`, `renovate/**` and
+`dependabot/**`. It sets their Auth0 client secrets with `wrangler secret put` and comments
+the URLs on the pull request. A newer push cancels an older run for the same branch.
 
 What a preview lacks:
 
@@ -159,10 +159,11 @@ is deleted. Reopening a closed pull request does not redeploy: push a commit.
 ## Checking the workflows
 
 Every third-party action is pinned to a full commit SHA with its version in a comment
-(`uses: actions/checkout@<sha> # v4.4.0`); Renovate keeps those `uses:` pins and comments up
-to date (`pinDigests: true`). The actionlint and zizmor images in the `Workflow Lint` job are
-pinned by digest inside `run:` lines, which Renovate does not track: bump them by hand. CI is read-only (`contents: read`); the other workflows default to no
-permissions and each job asks for what it needs. The `Workflow Lint` CI job runs both linters; locally:
+(`uses: actions/checkout@<sha> # v4.4.0`). Renovate keeps those pins and comments up to date
+(`pinDigests: true`). The actionlint and zizmor images in the `Workflow Lint` job are pinned
+by digest inside `run:` lines. Renovate does not track those: bump them by hand. CI is
+read-only (`contents: read`). The other workflows default to no permissions, and each job
+asks for what it needs. The `Workflow Lint` CI job runs both linters; locally:
 
 ```bash
 docker run --rm -v "$PWD:/repo" --workdir /repo rhysd/actionlint:1.7.12

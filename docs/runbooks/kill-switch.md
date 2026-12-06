@@ -1,9 +1,9 @@
 # Runbook: the write kill switch (`write_mode`)
 
 Stops or holds every loo change made **through this API** (the website and admins) within
-about a minute, without a deploy. Use it when an account or a script is damaging the map
-faster than moderators can undo it, during a database incident, or to freeze the data for a
-migration.
+about a minute, without a deploy. Use it when an account or a script damages the map
+faster than moderators can undo it. Also use it in a database incident, or to freeze the data
+for a migration.
 
 Code: `apps/toiletmap-server/src/services/write-mode.ts` (the setting) and
 `src/middleware/write-mode.ts` (where it is enforced). Rules: [write safety](../write-safety.md#kill-switch).

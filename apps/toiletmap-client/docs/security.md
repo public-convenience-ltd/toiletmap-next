@@ -79,10 +79,14 @@ report-uri /api/csp-report; report-to csp
 ### The CMS policy
 
 `/cms` has its own policy for Sveltia CMS, built from what the pinned Sveltia build fetches.
-It allows the pinned package on unpkg (`SVELTIA_CMS_VERSION`, checked against
-`public/cms/cms-loader.js` by `src/cms.test.ts`), the few modules Sveltia imports at run time
-(`SVELTIA_MODULE_SOURCES`), Fontsource fonts on jsDelivr, the GitHub API, and `blob:` workers
-and frames. Details and upgrades: [cms.md](cms.md).
+It allows:
+
+- the pinned package on unpkg (`SVELTIA_CMS_VERSION`, checked against
+  `public/cms/cms-loader.js` by `src/cms.test.ts`);
+- the few modules Sveltia imports at run time (`SVELTIA_MODULE_SOURCES`);
+- Fontsource fonts on jsDelivr, the GitHub API, and `blob:` workers and frames.
+
+Details and upgrades: [cms.md](cms.md).
 
 ### Report-only
 
@@ -96,9 +100,9 @@ violation (report-only violations fire the same event). Not yet checked: the pro
 build, Safari and Firefox, Sveltia signed in, and scripts the Cloudflare zone may inject on
 the real domain.
 
-**Turning on enforcement**: once the `[csp]` logs show no unexplained reports after the DNS
-cutover, set `SITE_CSP_ENFORCED = true` (and `CMS_CSP_ENFORCED` after a clean signed-in CMS
-session), run the client tests and `csp.spec.ts`, and deploy. The enforced production policy
+**Turning on enforcement**: wait until the `[csp]` logs show no unexplained reports after the
+DNS cutover. Then set `SITE_CSP_ENFORCED = true`, run the client tests and `csp.spec.ts`, and
+deploy. Set `CMS_CSP_ENFORCED` after a clean signed-in CMS session. The enforced production policy
 also gets `upgrade-insecure-requests`.
 
 ## API proxy

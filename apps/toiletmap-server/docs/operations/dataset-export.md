@@ -15,8 +15,8 @@ CSV to an R2 bucket. The client serves the files at `/dataset/latest/*` and
 | Admin | `POST /admin/dataset/regenerate`, a button in the admin |
 
 Preview and local workers have no bucket and no cron. There the run skips with "not
-configured", the admin button is disabled, and the client's `/dataset` page says downloads are
-only on the live site (the file routes answer 503).
+configured" and the admin button is disabled. The client's `/dataset` page says downloads are
+only on the live site, and the file routes answer 503.
 
 ### Objects
 
