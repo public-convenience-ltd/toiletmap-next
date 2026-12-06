@@ -19,51 +19,86 @@ export const deepLinkSpot = () => ({
 /** The toilet name heading in the details panel. */
 export const detailsPanelHeading = (page: Page) => page.locator(".toilet-panel h2");
 
-/** The details panel: a bottom sheet below 768px, a floating card from 768px and on a landscape phone. */
+/** The details panel: a strip along the bottom of the map at every width. */
 export const detailsPanel = (page: Page) => page.locator(".toilet-panel");
 
-/** The summary's "Details" toggle (the sheet's drag handle is a separate button). */
+/** The collapsed panel's "Details" button, which expands it. */
 export const detailsToggle = (page: Page) =>
   detailsPanel(page).getByRole("button", { name: "Details", exact: true });
 
+/** The expanded panel's "Close" button (top right), which collapses it. */
+export const collapseButton = (page: Page) =>
+  detailsPanel(page).getByRole("button", { name: "Close", exact: true, expanded: true });
+
+/** The collapsed panel's "Close" button, which closes it. */
+export const closeButton = (page: Page) =>
+  detailsPanel(page)
+    .locator("button:not([aria-expanded])")
+    .filter({ hasText: /^Close$/ });
+
 /**
- * Makes sure the details panel is expanded, so the opening hours, facilities and the
+ * Makes sure the details panel is expanded, so the opening hours, features and the
  * verify / edit / report actions are on screen. The panel opens expanded (a marker tap, a
- * deep link, Back/Forward), so this only clicks "Details" if it has been collapsed:
- * clicking it on an expanded panel would collapse it.
+ * deep link, Back/Forward), so this only clicks "Details" if it has been collapsed.
  */
 export async function expandDetails(page: Page): Promise<void> {
-  const toggle = detailsToggle(page);
-  await expect(toggle).toBeVisible();
-  if ((await toggle.getAttribute("aria-expanded")) !== "true") await toggle.click();
-  await expect(toggle).toHaveAttribute("aria-expanded", "true");
+  await expect(detailsPanel(page)).toBeVisible();
+  if ((await detailsPanel(page).getAttribute("data-state")) !== "expanded") {
+    await detailsToggle(page).click();
+  }
+  await expectDetailsExpanded(page);
 }
 
-/** Collapses the details panel to its summary with the "Details" toggle (if expanded). */
+/** Collapses the details panel with its Close button (if expanded). */
 export async function collapseDetails(page: Page): Promise<void> {
-  const toggle = detailsToggle(page);
-  await expect(toggle).toBeVisible();
-  if ((await toggle.getAttribute("aria-expanded")) !== "false") await toggle.click();
-  await expect(toggle).toHaveAttribute("aria-expanded", "false");
+  await expect(detailsPanel(page)).toBeVisible();
+  if ((await detailsPanel(page).getAttribute("data-state")) === "expanded") {
+    await collapseButton(page).click();
+  }
+  await expect(detailsToggle(page)).toHaveAttribute("aria-expanded", "false");
 }
 
 /** Asserts the panel is open expanded, as every open (tap, deep link, Back/Forward) is. */
 export async function expectDetailsExpanded(page: Page): Promise<void> {
-  await expect(detailsToggle(page)).toHaveAttribute("aria-expanded", "true");
+  await expect(detailsPanel(page)).toHaveAttribute("data-state", "expanded");
+  await expect(collapseButton(page)).toBeVisible();
 }
 
 /**
- * Closes the details panel with Escape from inside it (its heading, where focus goes on
- * open). The panel opens expanded, so the first Escape collapses it to the summary and the
- * second closes it.
+ * Collapses the expanded details panel with Escape from inside it (its heading, where focus
+ * goes on open).
  */
-export async function closeDetailsWithEscape(page: Page): Promise<void> {
+export async function collapseDetailsWithEscape(page: Page): Promise<void> {
   await expectDetailsExpanded(page);
   await detailsPanelHeading(page).focus();
   await page.keyboard.press("Escape");
   await expect(detailsToggle(page)).toHaveAttribute("aria-expanded", "false");
   await expect(detailsPanel(page)).toHaveCount(1);
+}
+
+/** Closes the collapsed details panel with Escape from inside it. */
+export async function closeCollapsedWithEscape(page: Page): Promise<void> {
+  await expect(detailsToggle(page)).toHaveAttribute("aria-expanded", "false");
+  await detailsPanelHeading(page).focus();
   await page.keyboard.press("Escape");
+  await expect(detailsPanel(page)).toHaveCount(0);
+}
+
+/**
+ * Closes the details panel with Escape from inside it. The panel opens expanded, so the
+ * first Escape collapses it and the second closes it.
+ */
+export async function closeDetailsWithEscape(page: Page): Promise<void> {
+  await collapseDetailsWithEscape(page);
+  await closeCollapsedWithEscape(page);
+}
+
+/**
+ * Closes the details panel with its buttons: Close (collapses), then Close again (closes).
+ */
+export async function closeDetails(page: Page): Promise<void> {
+  await collapseDetails(page);
+  await closeButton(page).click();
   await expect(detailsPanel(page)).toHaveCount(0);
 }
 

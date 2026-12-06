@@ -29,38 +29,20 @@ const noop = () => undefined;
 describe("measureOccludes", () => {
   const container = { width: 1280, height: 720 };
 
-  it("covers a bottom strip for the sheet", () => {
-    expect(
-      measureOccludes("sheet", { top: 480, left: 0, width: 400, height: 240 }, container),
-    ).toEqual({
+  it("covers a bottom strip: everything below the panel's top", () => {
+    expect(measureOccludes({ top: 320, left: 0, width: 1280, height: 400 }, container)).toEqual({
       top: 0,
       right: 0,
-      bottom: 240,
+      bottom: 400,
       left: 0,
     });
   });
 
-  it("covers a left strip for the card", () => {
-    expect(
-      measureOccludes("card", { top: 88, left: 16, width: 400, height: 300 }, container),
-    ).toEqual({
-      top: 0,
-      right: 0,
-      bottom: 0,
-      left: 416,
-    });
-  });
-
   it("covers nothing while the panel has no size, and never more than the container", () => {
-    expect(
-      measureOccludes("sheet", { top: 0, left: 0, width: 0, height: 0 }, container).bottom,
-    ).toBe(0);
-    expect(
-      measureOccludes("card", { top: 0, left: 1000, width: 400, height: 10 }, container).left,
-    ).toBe(1280);
-    expect(
-      measureOccludes("sheet", { top: -50, left: 0, width: 10, height: 900 }, container).bottom,
-    ).toBe(720);
+    expect(measureOccludes({ top: 0, left: 0, width: 0, height: 0 }, container).bottom).toBe(0);
+    expect(measureOccludes({ top: -50, left: 0, width: 10, height: 900 }, container).bottom).toBe(
+      720,
+    );
   });
 });
 
@@ -145,19 +127,19 @@ describe("onLayoutChange (ResizeObserver)", () => {
   /** The box the next mounted panel starts with. */
   const panelDefaults = document.createElement("i");
 
-  it("reports the expanded desktop card's left strip on open, then again on collapse", async () => {
+  it("reports the expanded panel's bottom strip on open, then again on collapse", async () => {
     setViewport("card");
     boxes.set(mapContainer, { top: 0, left: 0, width: 1280, height: 720 });
-    boxes.set(panelDefaults, { top: 88, left: 16, width: 400, height: 600 });
+    boxes.set(panelDefaults, { top: 300, left: 0, width: 1280, height: 420 });
     const onLayoutChange = vi.fn<(layout: PanelLayout) => void>();
     render(<ToiletDetailsPanel toilet={toilet} onClose={noop} onLayoutChange={onLayoutChange} />, {
       container: mapContainer,
     });
-    // The very first report is already the expanded card: the map pans clear of it at once.
+    // The very first report is already the expanded panel: the map pans clear of it at once.
     expect(onLayoutChange.mock.calls[0]?.[0]).toEqual({
       mode: "card",
       state: "expanded",
-      occludes: { top: 0, right: 0, bottom: 0, left: 416 },
+      occludes: { top: 0, right: 0, bottom: 420, left: 0 },
     });
     expect(onLayoutChange.mock.calls.every(([layout]) => layout.state === "expanded")).toBe(true);
     // The panel and the map container are both observed.
@@ -165,34 +147,18 @@ describe("onLayoutChange (ResizeObserver)", () => {
       expect.arrayContaining([panel(), mapContainer]),
     );
 
+    // The expanded panel's Close collapses it to the title and buttons.
     const user = userEvent.setup();
-    boxes.set(panel(), { top: 88, left: 16, width: 400, height: 180 });
-    await user.click(screen.getByRole("button", { name: "Details" }));
+    boxes.set(panel(), { top: 560, left: 0, width: 1280, height: 160 });
+    await user.click(screen.getByRole("button", { name: "Close", expanded: true }));
     expect(onLayoutChange).toHaveBeenLastCalledWith({
       mode: "card",
       state: "peek",
-      occludes: { top: 0, right: 0, bottom: 0, left: 416 },
+      occludes: { top: 0, right: 0, bottom: 160, left: 0 },
     });
   });
 
-  it("reports the expanded sheet on open, capped by the CSS at 70% of the map", () => {
-    setViewport("sheet");
-    boxes.set(mapContainer, { top: 0, left: 0, width: 412, height: 800 });
-    boxes.set(panelDefaults, { top: 240, left: 0, width: 412, height: 560 });
-    const onLayoutChange = vi.fn<(layout: PanelLayout) => void>();
-    render(<ToiletDetailsPanel toilet={toilet} onClose={noop} onLayoutChange={onLayoutChange} />, {
-      container: mapContainer,
-    });
-    // No peek-sized report first: a phone's marker is panned above the 70% sheet straight away.
-    expect(onLayoutChange.mock.calls[0]?.[0]).toEqual({
-      mode: "sheet",
-      state: "expanded",
-      occludes: { top: 0, right: 0, bottom: 560, left: 0 },
-    });
-    expect(onLayoutChange.mock.calls.every(([layout]) => layout.state === "expanded")).toBe(true);
-  });
-
-  it("reports the sheet's bottom strip as it resizes, without repeats", async () => {
+  it("reports the same bottom strip on a phone, as it resizes, without repeats", () => {
     setViewport("sheet");
     boxes.set(mapContainer, { top: 0, left: 0, width: 412, height: 800 });
     boxes.set(panelDefaults, { top: 320, left: 0, width: 412, height: 480 });
@@ -200,27 +166,22 @@ describe("onLayoutChange (ResizeObserver)", () => {
     render(<ToiletDetailsPanel toilet={toilet} onClose={noop} onLayoutChange={onLayoutChange} />, {
       container: mapContainer,
     });
+    expect(onLayoutChange.mock.calls[0]?.[0]).toEqual({
+      mode: "sheet",
+      state: "expanded",
+      occludes: { top: 0, right: 0, bottom: 480, left: 0 },
+    });
     const calls = onLayoutChange.mock.calls.length;
     resize();
     expect(onLayoutChange).toHaveBeenCalledTimes(calls);
 
-    // Collapsed with the handle, the sheet shrinks to the summary.
-    const user = userEvent.setup();
-    boxes.set(panel(), { top: 600, left: 0, width: 412, height: 200 });
-    await user.click(screen.getByRole("button", { name: "Toilet details" }));
-    expect(onLayoutChange).toHaveBeenLastCalledWith({
-      mode: "sheet",
-      state: "peek",
-      occludes: { top: 0, right: 0, bottom: 200, left: 0 },
-    });
-
-    // The content grows (e.g. a notice appears): the sheet's top moves up.
-    boxes.set(panel(), { top: 480, left: 0, width: 412, height: 320 });
+    // The content grows (e.g. a notice appears): the panel's top moves up.
+    boxes.set(panel(), { top: 280, left: 0, width: 412, height: 520 });
     resize();
     expect(onLayoutChange).toHaveBeenLastCalledWith({
       mode: "sheet",
-      state: "peek",
-      occludes: { top: 0, right: 0, bottom: 320, left: 0 },
+      state: "expanded",
+      occludes: { top: 0, right: 0, bottom: 520, left: 0 },
     });
   });
 

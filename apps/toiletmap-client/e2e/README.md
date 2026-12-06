@@ -44,7 +44,7 @@ CLOUDFLARE_VITE_WRANGLER_CONFIG_PATH=e2e/wrangler.e2e.jsonc ASTRO_DEV_BACKGROUND
   the client falls back to another.
 - `ASTRO_DEV_BACKGROUND=1` stops Astro from detaching `astro dev` when it detects an AI agent.
 - `ASTRO_DEV_TOOLBAR=off` (read by `astro.config.ts`) hides the dev toolbar, which would cover
-  the map's details sheet on phones.
+  the map's details panel on phones.
 
 Overrides: `E2E_DATABASE_URL` (default
 `postgresql://postgres:postgres@127.0.0.1:54322/postgres`), `E2E_CLIENT_URL`,
@@ -136,9 +136,11 @@ coordinates" box.
 (`triggerMapSync`) instead of waiting for the poll, and reads the IndexedDB cache directly
 (`readMapCache`). After a signed-in save, use `waitForSaved` (`support/form.ts`).
 
-**Details panel.** `panel.spec.ts` covers opening, expanding, collapsing and closing on every
-project. Every open is expanded: assert it with `expectDetailsExpanded` (`support/map.ts`)
-rather than clicking Details, which would collapse it.
+**Details panel.** The panel is a strip along the bottom of the map, as on the original site.
+Expanded, its Close collapses it; collapsed, its Close closes it. `panel.spec.ts` covers
+opening, expanding, collapsing, closing, focus and the marker staying clear on every project.
+Every open is expanded: assert it with `expectDetailsExpanded` (`support/map.ts`).
+`closeDetails` clicks Close twice and `closeDetailsWithEscape` presses Escape twice.
 
 **Headers, redirects and sign-in.** `csp.spec.ts` fails on any CSP violation on the main pages
 ([security](../docs/security.md#report-only)). `redirects.spec.ts` checks the legacy

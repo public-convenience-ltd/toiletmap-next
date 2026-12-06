@@ -101,7 +101,9 @@ authedTest.describe("report a problem (trusted)", () => {
       // Even with the details open (as the panel opens), a removed toilet offers no verify /
       // edit / report.
       await expectDetailsExpanded(page);
-      await expect(page.getByRole("button", { name: "Yes, it's still here" })).toHaveCount(0);
+      await expect(
+        page.getByRole("button", { name: "Yes, this information is correct" }),
+      ).toHaveCount(0);
       await expect(
         page.locator(".toilet-panel").getByRole("link", { name: "Report a problem" }),
       ).toHaveCount(0);
