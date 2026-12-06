@@ -54,9 +54,10 @@ flowchart TD
   body --> valid["validate()<br/>(400)"]
   valid --> guards["Admin-only fields and<br/>write guards (400)"]
   guards --> decide{"decideWrite:<br/>direct?"}
-  decide -- yes --> write["Write, under the daily cap<br/>for removals and moves"]
+  decide -- yes --> held{"Large move, or<br/>over the daily cap?"}
+  held -- no --> write["Write"]
   write --> ok["200 or 201"]
-  write -- "over cap or large move" --> qlimit
+  held -- yes --> qlimit
   decide -- no --> qlimit["Queued-write limiter<br/>(429)"]
   qlimit --> pending["pending_change row"]
   pending --> r202["202 queued"]

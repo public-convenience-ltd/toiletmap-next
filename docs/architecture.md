@@ -44,6 +44,7 @@ flowchart LR
   proxy -- "/api, /api/ only" --> graphql
   pages -- "SSR fetches" --> rest
   admins --> adminUi
+  admins -- "admin islands: /api/loos" --> rest
   cron --> exportJob
 
   rest --> db
@@ -175,7 +176,7 @@ Facts that matter when you change them:
   `postgres` (`test/integration/utils/env.ts`).
 - Override the local URL with `CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_TEST_HYPERDRIVE`.
 - Hyperdrive pools connections per transaction. Session state does not survive between
-  statements, so anything that must reach a trigger is set transaction-local. That is why
+  transactions, so anything that must reach a trigger is set transaction-local. That is why
   `actor_sub` uses `set_config(..., true)`.
 - Hyperdrive query caching is a dashboard setting, not in this repository.
 
