@@ -392,8 +392,8 @@ jobs:
         run: |
           pnpm prisma:generate
           pnpm build:client
-          pnpm exec wrangler deploy --dry-run
-          # Production carries config the default env lacks (EXPORTS bucket, cron).
+          pnpm exec wrangler deploy --dry-run --env development
+          # Production carries config development lacks (EXPORTS bucket, cron).
           pnpm exec wrangler deploy --dry-run --env production
 
       - name: Build & Dry-Run Deploy (Client)

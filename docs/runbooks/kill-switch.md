@@ -118,11 +118,12 @@ Never remove that entry during an incident.
 
 ## Local development and tests
 
-`wrangler dev` binds a local `SETTINGS` store (top level of `wrangler.jsonc`):
+`pnpm dev:server` (`wrangler dev --env development`) binds a local `SETTINGS` store
+(`env.development` in `wrangler.jsonc`):
 
 ```bash
-pnpm exec wrangler kv key put --binding SETTINGS --local write_mode read-only
-pnpm exec wrangler kv key delete --binding SETTINGS --local write_mode
+pnpm exec wrangler kv key put --binding SETTINGS --env development --local write_mode read-only
+pnpm exec wrangler kv key delete --binding SETTINGS --env development --local write_mode
 ```
 
 The integration tests drive the mode through an in-memory KV
