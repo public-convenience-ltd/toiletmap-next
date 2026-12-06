@@ -5,8 +5,8 @@
  *
  * Paths the new site serves natively need no redirect: /, /loos/:id, /loos/:id/edit,
  * /loos/:id/remove, /loos/add, /posts, /posts/:slug, /about, /contact, /privacy, /app,
- * /app/privacy, /dataset (Phase 6) and the API under /api (the proxy, and the Phase 6.2
- * legacy GraphQL endpoint).
+ * /app/privacy, /dataset (Phase 6), /explorer and the API under /api (the proxy, and the
+ * Phase 6.2 legacy GraphQL endpoint).
  *
  * Each redirect is a route (src/pages/map/[...path].ts and friends) calling
  * legacyRedirectResponse, rather than middleware: a route always matches, while middleware
@@ -18,8 +18,11 @@ import { loginHref, safeReturnTo } from "./returnTo";
 /** The legacy map's default zoom (its MapState), for /map/:lng/:lat links without one. */
 export const LEGACY_MAP_ZOOM = 16;
 
-/** The dataset page (Phase 6), which replaces the legacy dataset explorer. */
+/** The dataset page (Phase 6): the downloads. */
 export const DATASET_PATH = "/dataset";
+
+/** The explorer page (src/pages/explorer/index.astro), which replaces the legacy explorer. */
+const EXPLORER_PATH = "/explorer";
 
 const withSearch = (path: string, search: URLSearchParams): string => {
   const query = search.toString();
@@ -64,15 +67,25 @@ function mapRedirect(segments: string[], search: URLSearchParams): string {
 }
 
 /**
- * `/explorer/loos/:id` is a toilet's page; the rest of the legacy explorer (its overview and
- * search) became the dataset page. The explorer's search parameters don't apply there.
+ * The legacy explorer's other pages, now all one page: `/explorer/loos/:id` is a toilet's
+ * page, `/explorer/search` is the explorer with its search kept (legacy `text` and
+ * `areaName` become `q` and `area`; its other parameters, such as a 0-based `page`, don't
+ * carry over), and anything else is the explorer itself.
  */
-function explorerRedirect(segments: string[]): string {
+function explorerRedirect(segments: string[], search: URLSearchParams): string {
   if (segments.length === 2 && segments[0] === "loos") {
     const id = decode(segments[1] ?? "");
     if (id) return `/loos/${encodeURIComponent(id)}`;
   }
-  return DATASET_PATH;
+  if (segments.length === 1 && segments[0] === "search") {
+    const params = new URLSearchParams();
+    const text = search.get("text")?.trim();
+    const area = search.get("areaName")?.trim();
+    if (text) params.set("q", text);
+    if (area) params.set("area", area);
+    return withSearch(EXPLORER_PATH, params);
+  }
+  return EXPLORER_PATH;
 }
 
 /** `/login` and `/api/auth/login`: sign in, returning to a same-origin `returnTo` if given. */
@@ -116,8 +129,13 @@ export function legacyRedirectLocation(url: URL): string | null {
 
   const map = segmentsOf(pathname, "/map");
   if (map) return mapRedirect(map, search);
-  const explorer = segmentsOf(pathname, "/explorer");
-  if (explorer) return explorerRedirect(explorer);
+  // `/explorer` is a page (src/pages/explorer/index.astro): only `/explorer/` (and
+  // `/explorer//`) redirect to it, with their query.
+  if (pathname === EXPLORER_PATH) {
+    return url.pathname === EXPLORER_PATH ? null : withSearch(EXPLORER_PATH, search);
+  }
+  const explorer = segmentsOf(pathname, EXPLORER_PATH);
+  if (explorer) return explorerRedirect(explorer, search);
   if (pathname === "/login") return loginRedirect(search);
   const auth = segmentsOf(pathname, "/api/auth");
   if (auth) return authRedirect(auth, search);

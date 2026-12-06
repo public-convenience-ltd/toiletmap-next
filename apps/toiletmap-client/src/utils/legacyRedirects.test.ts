@@ -23,15 +23,21 @@ const REDIRECTS: [legacy: string, location: string][] = [
   ["/map/0/95", "/"],
   ["/map/200/51", "/"],
   ["/map/-0.1/51.5/12/extra", "/"],
-  // The dataset explorer became the dataset page; its toilet pages are the toilets' pages.
-  ["/explorer", "/dataset"],
-  ["/explorer/", "/dataset"],
-  ["/explorer/search", "/dataset"],
-  ["/explorer/search?text=cafe&page=2", "/dataset"],
+  // The legacy explorer's pages are one page now (/explorer, native); its toilet pages are
+  // the toilets' pages. A search keeps its words and area.
+  ["/explorer/", "/explorer"],
+  ["/explorer/?utm_source=x", "/explorer?utm_source=x"],
+  ["/explorer/search", "/explorer"],
+  ["/explorer/search?text=cafe&page=2", "/explorer?q=cafe"],
+  [
+    "/explorer/search?text=%20cafe%20&areaName=Leeds&sort=NEWEST_FIRST",
+    "/explorer?q=cafe&area=Leeds",
+  ],
+  ["/explorer/search?areaName=City%20of%20London", "/explorer?area=City+of+London"],
   ["/explorer/loos/abc123", "/loos/abc123"],
   ["/explorer/loos/abc123/", "/loos/abc123"],
   ["/explorer/loos/a%20b", "/loos/a%20b"],
-  ["/explorer/anything/else", "/dataset"],
+  ["/explorer/anything/else", "/explorer"],
   // The legacy "Contributing / Log in" page.
   ["/login", "/auth/login"],
   ["/login?returnTo=%2Floos%2Fabc%2Fedit", "/auth/login?returnTo=%2Floos%2Fabc%2Fedit"],
@@ -66,6 +72,8 @@ const NOT_REDIRECTED = [
   "/posts/loos-in-the-news",
   "/about",
   "/dataset",
+  "/explorer",
+  "/explorer?q=cafe",
   "/api/loos",
   "/api/auth/me",
   "/api/auth/login/extra",
@@ -103,9 +111,9 @@ describe("legacyRedirectLocation", () => {
 
 describe("legacyRedirectResponse", () => {
   it("is a permanent redirect", () => {
-    const res = legacyRedirectResponse(at("/explorer"));
+    const res = legacyRedirectResponse(at("/explorer/search"));
     expect(res.status).toBe(301);
-    expect(res.headers.get("Location")).toBe("/dataset");
+    expect(res.headers.get("Location")).toBe("/explorer");
     expect(res.headers.get("Cache-Control")).toBe("public, max-age=3600");
   });
 
@@ -126,7 +134,7 @@ describe("the redirect routes", () => {
   // Each legacy prefix has a route that hands the URL to legacyRedirectResponse.
   const ROUTES: [module: string, path: string, location: string][] = [
     ["../pages/map/[...path]", "/map/-0.1276/51.5072", "/?lat=51.5072&lng=-0.1276&zoom=16"],
-    ["../pages/explorer/[...path]", "/explorer/search", "/dataset"],
+    ["../pages/explorer/[...path]", "/explorer/search", "/explorer"],
     ["../pages/login", "/login?returnTo=%2Fabout", "/auth/login?returnTo=%2Fabout"],
     ["../pages/api/auth/[...path]", "/api/auth/logout", "/auth/logout"],
     ["../pages/api/admin", "/api/admin", "/cms/"],

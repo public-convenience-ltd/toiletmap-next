@@ -91,9 +91,13 @@ fetches in `.astro` pages use `fetchApi(env, Astro.url, path)` from
 - `/loo/*` - legacy aliases, 301-redirected to `/loos/*` (query string preserved)
 - `/dataset` - the open dataset page: downloads, fields, CC BY 4.0 licence
 - `/dataset/latest/*`, `/dataset/archive/YYYY-MM-DD/*` - the export files (`toilets.json`, `toilets.csv`, `manifest.json`), streamed from the `EXPORTS` R2 bucket with ETag/304 and caching headers. The bucket is bound in `env.production` only: in dev and preview the page says downloads are live-site only and the files answer 503. See [the server's dataset export doc](../toiletmap-server/docs/operations/dataset-export.md).
+- `/explorer` - the dataset in numbers: toilets on the map and the share with each feature,
+  a searchable, filterable list of toilets (filters in the URL; a plain GET form without
+  JavaScript) and coverage by area. Data from `GET /api/loos/statistics` and
+  `GET /api/loos/search`, cut down to public fields in `src/api/explorer.ts`
 - `/map/:lng/:lat`, `/explorer/*`, `/login`, `/api/auth/*`, `/api/admin`,
   `/api/decap-oauth/*` - the legacy site's URLs, 301-redirected (`?lat&lng` map view,
-  `/dataset`, `/auth/*`, `/cms/`); the table is in [docs/security.md](docs/security.md)
+  `/explorer`, `/auth/*`, `/cms/`); the table is in [docs/security.md](docs/security.md)
 - `/auth/login?returnTo=<path>`, `/auth/callback`, `/auth/logout`, `/auth/error` - sign-in,
   back to a same-origin path, with friendly error pages
 - `/feedback` - message to the team (`POST /api/feedback` through the proxy; the email is

@@ -1,0 +1,466 @@
+/*
+ * The explorer page (src/pages/explorer/index.astro): the overview, the toilet list and the
+ * area table. Mobile first; design-system tokens only.
+ */
+
+.muted {
+  color: var(--color-text-muted);
+}
+
+.label {
+  display: block;
+  font-weight: 700;
+  margin-bottom: var(--space-3xs);
+}
+
+.field {
+  min-width: 0;
+}
+
+/* Never below 16px, so iOS doesn't zoom on focus; 44px tall, a comfortable tap target. */
+.input,
+.select {
+  font-size: max(16px, var(--text-0));
+  min-height: 44px;
+  margin-top: 0;
+}
+
+.select {
+  appearance: none;
+  padding-inline-end: calc(var(--space-xs) + 1.25rem);
+  background-image:
+    linear-gradient(45deg, transparent 50%, var(--color-primary-navy) 50%),
+    linear-gradient(135deg, var(--color-primary-navy) 50%, transparent 50%);
+  background-position:
+    calc(100% - 1.15rem) 55%,
+    calc(100% - 0.8rem) 55%;
+  background-size: 0.35rem 0.35rem;
+  background-repeat: no-repeat;
+  text-overflow: ellipsis;
+}
+
+.focusTarget:focus {
+  outline: none;
+}
+
+.focusTarget:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-ring-offset);
+  border-radius: var(--radius-sm);
+}
+
+.noticeText {
+  margin: 0;
+}
+
+/* ---------------------------------------------------------------- Overview */
+
+.overview {
+  display: grid;
+  gap: var(--space-m);
+}
+
+.headline {
+  display: grid;
+  gap: var(--space-2xs);
+  padding: var(--space-m);
+  border-radius: var(--radius-lg);
+  background: var(--color-primary-navy);
+  color: var(--color-base-white);
+}
+
+.hero {
+  margin: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: var(--space-2xs);
+}
+
+.heroValue {
+  font-size: var(--text-5);
+  font-weight: 700;
+  line-height: 1.1;
+  color: var(--color-accent-turquoise);
+  font-variant-numeric: tabular-nums;
+}
+
+.heroLabel {
+  font-size: var(--text-1);
+  font-weight: 600;
+}
+
+.facts {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3xs) var(--space-m);
+  font-size: var(--text--1);
+}
+
+.meters {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: var(--space-s);
+}
+
+/* A meter row: the name and figure on one line, the bar under them. */
+.meter {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: var(--space-3xs) var(--space-s);
+  align-items: baseline;
+}
+
+.meterName {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2xs);
+  font-weight: 600;
+}
+
+.meterFigure {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.meterTrack {
+  grid-column: 1 / -1;
+  display: block;
+  height: 8px;
+  border-radius: var(--radius-pill);
+  background: color-mix(in srgb, var(--color-primary-navy) 12%, var(--color-base-white));
+  overflow: hidden;
+}
+
+.meterFill {
+  display: block;
+  height: 100%;
+  min-width: 2px;
+  border-radius: var(--radius-pill);
+  background: var(--color-primary-navy);
+}
+
+@media (min-width: 768px) {
+  .overview {
+    grid-template-columns: minmax(16rem, 1fr) 2fr;
+    align-items: start;
+  }
+
+  .meters {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: var(--space-l);
+  }
+}
+
+/* -------------------------------------------------------------------- List */
+
+.search {
+  display: grid;
+  gap: var(--space-s);
+}
+
+.filters {
+  display: grid;
+  gap: var(--space-s);
+  padding: var(--space-s);
+  border-radius: var(--radius-lg);
+  background: var(--color-light-grey);
+}
+
+.searchBox {
+  display: flex;
+  gap: var(--space-2xs);
+}
+
+.searchBox > :first-child {
+  flex: 1;
+  min-width: 0;
+}
+
+.searchBox :global(.button) {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-3xs);
+  min-height: 44px;
+}
+
+.selectRow {
+  display: grid;
+  gap: var(--space-s);
+}
+
+@media (min-width: 600px) {
+  .selectRow {
+    grid-template-columns: 2fr 1fr 1fr;
+  }
+}
+
+.featureFilters {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+
+.chips {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2xs);
+}
+
+/* A design-system Tag, as a label around a real checkbox (so the form works without JS). */
+.chip {
+  position: relative;
+  min-height: var(--tap-min);
+  background: var(--color-base-white);
+  border-color: rgba(10, 22, 94, 0.2);
+}
+
+.chip:global(.tag--active) {
+  background: var(--color-accent-turquoise);
+  border-color: var(--color-primary-navy);
+}
+
+.chipInput {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.chip:has(.chipInput:focus-visible) {
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-ring-offset);
+}
+
+.resultsHeader {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-2xs) var(--space-s);
+}
+
+.resultsHeading {
+  margin: 0;
+  font-size: var(--text-1);
+  scroll-margin-top: var(--space-s);
+}
+
+.listNotice {
+  margin: 0;
+}
+
+.empty {
+  margin: 0;
+}
+
+/* ------------------------------------------------------------------ Tables */
+
+.tableWrap {
+  overflow-x: auto;
+  border: 1px solid rgba(10, 22, 94, 0.15);
+  border-radius: var(--radius-md);
+}
+
+.tableWrap:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-ring-offset);
+}
+
+.table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--text--1);
+}
+
+.table th,
+.table td {
+  padding: var(--space-2xs) var(--space-xs);
+  text-align: start;
+  vertical-align: top;
+  border-bottom: 1px solid rgba(10, 22, 94, 0.1);
+}
+
+.table thead th {
+  background: var(--color-light-grey);
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.table tbody tr:last-child > * {
+  border-bottom: 0;
+}
+
+.table tbody th {
+  font-weight: 400;
+}
+
+.stale {
+  opacity: 0.55;
+  transition: opacity 0.2s ease;
+}
+
+.nameCell {
+  min-width: 9rem;
+}
+
+.nameCell a {
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.subline {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3xs) var(--space-2xs);
+  margin-top: var(--space-3xs);
+}
+
+.featureIcons {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3xs);
+}
+
+.featureIcons li {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.75rem;
+  height: 1.75rem;
+  border-radius: var(--radius-pill);
+  background: var(--color-frost-ice);
+}
+
+.dateCell {
+  white-space: nowrap;
+}
+
+.wideOnly {
+  display: none;
+}
+
+@media (min-width: 600px) {
+  .wideOnly {
+    display: table-cell;
+  }
+
+  .table {
+    font-size: var(--text-0);
+  }
+}
+
+.pagination {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  gap: var(--space-s);
+}
+
+.pagination > :last-child {
+  justify-self: end;
+}
+
+.pagination :global(.button) {
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+}
+
+.pageOf {
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+
+/* ------------------------------------------------------------------- Areas */
+
+.coverage {
+  display: grid;
+  gap: var(--space-s);
+}
+
+.showAll {
+  justify-self: start;
+}
+
+.coverage > p {
+  margin: 0;
+}
+
+.areaFilter {
+  max-width: 24rem;
+}
+
+/* The area column stays put while the numbers scroll sideways. */
+.areaTable .nameCol {
+  position: sticky;
+  inset-inline-start: 0;
+  z-index: 1;
+  min-width: 8rem;
+  max-width: 14rem;
+  background: var(--color-base-white);
+  box-shadow: 1px 0 0 rgba(10, 22, 94, 0.1);
+}
+
+.areaTable thead .nameCol {
+  background: var(--color-light-grey);
+}
+
+.areaTable .nameCol a {
+  font-weight: 600;
+}
+
+.number {
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.areaTable thead th:not(.nameCol) {
+  text-align: end;
+}
+
+.sortButton {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-3xs);
+  min-height: var(--tap-min);
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.sortButton:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-ring-offset);
+  border-radius: var(--radius-sm);
+}
+
+.sortMark {
+  color: var(--color-text-muted);
+  font-size: 0.85em;
+}
+
+.footnote {
+  font-size: var(--text--1);
+  color: var(--color-text-muted);
+}

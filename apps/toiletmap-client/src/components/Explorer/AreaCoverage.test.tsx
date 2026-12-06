@@ -1,0 +1,125 @@
+import { render, screen, within } from "@testing-library/preact";
+import userEvent from "@testing-library/user-event";
+import { describe, expect, it } from "vitest";
+import type { ExplorerArea, ExplorerCounts } from "../../api/explorer";
+import AreaCoverage, { AREAS_SHOWN } from "./AreaCoverage";
+
+const counts = (active: number, change: Partial<ExplorerCounts> = {}): ExplorerCounts => ({
+  active,
+  removed: 1,
+  accessible: Math.floor(active / 2),
+  noPayment: active,
+  babyChange: 0,
+  radar: 0,
+  allGender: 0,
+  verifiedRecently: 0,
+  ...change,
+});
+
+// Area 1 has 1 toilet, area 30 has 30, plus an empty one.
+const areas: ExplorerArea[] = [
+  ...Array.from({ length: 30 }, (_, n) => ({
+    name: `Area ${String(n + 1).padStart(2, "0")}`,
+    ...counts(n + 1),
+  })),
+  { name: "Empty Isle", ...counts(0, { removed: 0 }) },
+];
+
+const setup = (initialShowAll = false) => {
+  const user = userEvent.setup();
+  render(
+    <AreaCoverage
+      areas={areas}
+      unassigned={counts(3)}
+      verifiedWindowDays={365}
+      initialShowAll={initialShowAll}
+      showAllHref="/explorer?areas=all#areas"
+    />,
+  );
+  return user;
+};
+
+const areaNames = () =>
+  within(screen.getByRole("table"))
+    .getAllByRole("rowheader")
+    .map((cell) => cell.textContent);
+
+describe("AreaCoverage", () => {
+  it("shows the areas with most toilets first, then the rest on request", async () => {
+    const user = setup();
+    expect(areaNames()).toHaveLength(AREAS_SHOWN);
+    expect(areaNames()[0]).toBe("Area 30");
+    expect(screen.getByText(`Showing ${AREAS_SHOWN} of 31 areas.`)).toBeInTheDocument();
+    const showAll = screen.getByRole("link", { name: "Show all 31 areas" });
+    expect(showAll).toHaveAttribute("href", "/explorer?areas=all#areas");
+    await user.click(showAll);
+    expect(areaNames()).toHaveLength(31);
+    expect(screen.queryByRole("link", { name: /Show all/ })).not.toBeInTheDocument();
+  });
+
+  it("starts with every area for ?areas=all", () => {
+    setup(true);
+    expect(areaNames()).toHaveLength(31);
+  });
+
+  it("gives counts and shares of each area's toilets", () => {
+    setup();
+    const row = screen.getByRole("rowheader", { name: "Area 20" }).closest("tr");
+    // Toilets, Accessible, Free, Baby change, Checked, Removed.
+    expect(
+      within(row as HTMLElement)
+        .getAllByRole("cell")
+        .map((cell) => cell.textContent),
+    ).toEqual(["20", "50%", "100%", "0%", "0%", "1"]);
+  });
+
+  it("sorts by any column, with aria-sort on the header", async () => {
+    const user = setup(true);
+    const areaHeader = screen.getByRole("columnheader", { name: /Area/ });
+    const toiletsHeader = screen.getByRole("columnheader", { name: /Toilets/ });
+    expect(toiletsHeader).toHaveAttribute("aria-sort", "descending");
+    await user.click(within(areaHeader).getByRole("button"));
+    expect(areaHeader).toHaveAttribute("aria-sort", "ascending");
+    expect(toiletsHeader).not.toHaveAttribute("aria-sort");
+    expect(areaNames()[0]).toBe("Area 01");
+    await user.click(within(areaHeader).getByRole("button"));
+    expect(areaNames()[0]).toBe("Empty Isle");
+    await user.click(within(toiletsHeader).getByRole("button"));
+    expect(areaNames()[0]).toBe("Area 30");
+    await user.click(within(toiletsHeader).getByRole("button"));
+    expect(areaNames()[0]).toBe("Empty Isle");
+  });
+
+  it("finds an area by name", async () => {
+    const user = setup();
+    await user.type(screen.getByRole("searchbox", { name: "Find an area" }), "isle");
+    expect(areaNames()).toEqual(["Empty Isle"]);
+    expect(screen.getByText("1 area matches.")).toBeInTheDocument();
+  });
+
+  it("links each area with toilets to the list, filtered to it", () => {
+    setup(true);
+    expect(screen.getByRole("link", { name: "Area 05" })).toHaveAttribute(
+      "href",
+      "/explorer?area=Area+05#toilets",
+    );
+    // Nothing to list for an area without toilets.
+    expect(screen.queryByRole("link", { name: "Empty Isle" })).not.toBeInTheDocument();
+    const empty = screen.getByRole("rowheader", { name: "Empty Isle" }).closest("tr");
+    // No share of nothing.
+    expect(within(empty as HTMLElement).getAllByRole("cell")[1]).toHaveTextContent("–");
+  });
+
+  it("counts toilets outside every area", () => {
+    setup();
+    expect(screen.getByText(/3 toilets are outside every area we know/)).toBeInTheDocument();
+  });
+
+  it("lets keyboard users scroll the table", () => {
+    setup();
+    expect(screen.getByRole("region", { name: /Coverage by area/ })).toHaveAttribute(
+      "tabindex",
+      "0",
+    );
+  });
+});

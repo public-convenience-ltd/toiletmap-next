@@ -165,7 +165,8 @@ prerendered catch-all page. The full table is unit-tested in
 | `/map/:lng/:lat` (longitude first) | `/?lat=:lat&lng=:lng&zoom=16` (the legacy default zoom; other query parameters kept) | `src/pages/map/[...path].ts` |
 | `/map/:lng/:lat/:zoom` | `/?lat=:lat&lng=:lng&zoom=:zoom` (zoom clamped to 0–19) | same |
 | `/map`, and unreadable or out-of-range coordinates | `/` | same |
-| `/explorer`, `/explorer/search`, `/explorer/*` | `/dataset` (Phase 6; the explorer's own query is dropped) | `src/pages/explorer/[...path].ts` |
+| `/explorer/search?text=…&areaName=…` | `/explorer?q=…&area=…` (the explorer page; other legacy parameters are dropped) | `src/pages/explorer/[...path].ts` |
+| `/explorer/`, `/explorer/*` | `/explorer` | same |
 | `/explorer/loos/:id` | `/loos/:id` | same |
 | `/login` (legacy "Contributing / Log in" page) | `/auth/login`, with `?returnTo=` kept if it is same-origin | `src/pages/login.ts` |
 | `/api/auth/login` | `/auth/login` (same `returnTo` rule) | `src/pages/api/auth/[...path].ts` |
@@ -186,11 +187,12 @@ lead to a session. The others are `public, max-age=3600`.
 - `/posts` and `/posts/:slug`;
 - `/about`, `/contact`, `/privacy`, `/app` and `/app/privacy`;
 - `/dataset` (Phase 6);
+- `/explorer` (the dataset in numbers: overview, toilet list, coverage by area);
 - the PDFs and `/images/uploads/*`;
 - `/api/feedback` (POST, as before) and the GraphQL `/api` (Phase 6.2).
 
-With Phases 6 and 6.2 merged, every `/explorer*` redirect and the footer's Dataset link land
-on the real `/dataset` page.
+Old `/explorer*` links land on the explorer page (or a toilet's page), and the footer's
+Dataset link on the real `/dataset` page.
 
 **Not redirected (404):**
 
