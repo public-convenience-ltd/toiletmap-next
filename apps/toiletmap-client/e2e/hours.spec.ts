@@ -99,6 +99,54 @@ test.describe("opening hours", () => {
     await expect(h.summary).toHaveText("Opening hours not known");
   });
 
+  test("copy one day's hours to all open days, leaving closed days closed", async ({
+    page,
+    loos,
+  }) => {
+    const loo = await loos.create(
+      {
+        openingTimes: [
+          ["09:00", "17:00"],
+          ["08:00", "18:00"],
+          ["10:00", "16:00"],
+          ["07:00", "19:00"],
+          ["09:30", "17:30"],
+          ["10:00", "14:00"],
+          [],
+        ],
+      },
+      "hours copy to open days",
+    );
+    const form = await openEditForm(page, loo.id);
+    const h = hours(page);
+    const copy = h.section.getByRole("button", { name: "Copy to all open days" });
+
+    await expect(h.section.getByRole("radio", { name: "Different each day" })).toBeChecked();
+    // Quiet until a row is edited.
+    await expect(copy).toHaveCount(0);
+    await h.opens("Monday").fill("08:30");
+    await expect(copy).toHaveCount(1);
+    await expect(
+      h.row("Monday").getByRole("button", { name: "Copy to all open days" }),
+    ).toBeVisible();
+
+    await copy.click();
+    const undo = h.row("Monday").getByRole("button", { name: "Undo" });
+    await expect(h.row("Monday").getByRole("status")).toHaveText("Copied to 5 other days.");
+    await expect(undo).toBeFocused();
+    await expect(h.summary).toHaveText("Mon–Sat 8:30am–5pm · Sun closed");
+    await expect(h.section.getByRole("radio", { name: "Different each day" })).toBeChecked();
+    await expect(h.row("Sunday").getByRole("radio", { name: "Closed" })).toBeChecked();
+
+    const put = nextSave(page, "PUT");
+    await form.submit();
+    const expected = [...Array.from({ length: 6 }, () => ["08:30", "17:00"]), []];
+    const body = jsonBody(await put);
+    expect(body.openingTimes).toEqual(expected);
+    await waitForSaved(page, loo.id);
+    expect((await getLoo(loo.id)).openingTimes).toEqual(expected);
+  });
+
   test("unknown hours stay unknown (null) when another field is edited", async ({ page, loos }) => {
     const loo = await loos.create({ notes: "Old notes" }, "hours stay null");
     const form = await openEditForm(page, loo.id);
