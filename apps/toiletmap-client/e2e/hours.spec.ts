@@ -132,7 +132,7 @@ test.describe("opening hours", () => {
 
     await copy.click();
     const undo = h.row("Monday").getByRole("button", { name: "Undo" });
-    await expect(h.row("Monday").getByRole("status")).toHaveText("Copied to 5 other days.");
+    await expect(h.row("Monday").getByText("Copied to 5 other days.")).toBeVisible();
     await expect(undo).toBeFocused();
     await expect(h.summary).toHaveText("Mon–Sat 8:30am–5pm · Sun closed");
     await expect(h.section.getByRole("radio", { name: "Different each day" })).toBeChecked();

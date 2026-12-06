@@ -693,7 +693,7 @@ describe("OpeningHoursInput: copy to all open days", () => {
     Array.from(container.querySelectorAll("button")).filter((b) => b.textContent?.trim() === text);
   const copyButtons = () => buttons("Copy to all open days");
   const undoButton = () => buttons("Undo")[0] as HTMLButtonElement | undefined;
-  const copiedLine = () => container.querySelector(".oh-copy [role='status']")?.textContent;
+  const copiedLine = () => container.querySelector(".oh-copy span")?.textContent;
 
   it("shows nothing until a row is edited, then one button on that row only", () => {
     renderControlled(mixedWeek());
@@ -795,6 +795,8 @@ describe("OpeningHoursInput: copy to all open days", () => {
     expect(document.activeElement).toBe(undo);
     const described = container.querySelector(`[id="${undo.getAttribute("aria-describedby")}"]`);
     expect(described?.textContent).toBe("Copied to 5 other days.");
+    // Only the summary is a live region, so the two do not talk over each other.
+    expect(container.querySelectorAll('[role="status"]')).toHaveLength(1);
 
     click(undo);
     expect(changes.at(-1)).toEqual(before);

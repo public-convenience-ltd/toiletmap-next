@@ -546,7 +546,10 @@ export default function OpeningHoursInput({
 
                     {showUndo && undoable && (
                       <div class="oh-copy">
-                        <span id={copiedId} role="status">
+                        {/* Not a live region: focus moves to Undo, which reads this line
+                            through aria-describedby. A second live region would talk over
+                            the summary status above. */}
+                        <span id={copiedId}>
                           Copied to {undoable.count} other {undoable.count === 1 ? "day" : "days"}.
                         </span>{" "}
                         <button
