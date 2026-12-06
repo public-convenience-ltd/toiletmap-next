@@ -24,7 +24,7 @@ and a mock Auth0 on http://127.0.0.1:44555. Full steps:
 | `pnpm test:unit [file]` | Unit tests (`test/unit/`); no database or Docker |
 | `pnpm test:integration [file]` | Integration and admin tests (`test/integration/`, `test/admin/`); need the local database |
 | `pnpm typecheck`, `pnpm typecheck:test` | Type checks for `src/`, and for tests and scripts |
-| `pnpm check` | Both type checks and a dry-run deploy |
+| `pnpm check` | `prisma:generate` and `build:client`, then both type checks and a dry-run deploy |
 | `pnpm auth:server` | The mock Auth0 alone |
 | `pnpm token:issue` | A bearer token from the running mock Auth0 |
 | `pnpm docs:generate` | Regenerates `docs/openapi.json` from `src/docs/openapi.ts` |

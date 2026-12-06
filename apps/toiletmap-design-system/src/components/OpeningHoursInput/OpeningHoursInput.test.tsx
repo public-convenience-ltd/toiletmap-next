@@ -676,3 +676,185 @@ describe("OpeningHoursInput: errors", () => {
     expect(container.querySelector("[data-first-invalid-for]")).toBeNull();
   });
 });
+
+describe("OpeningHoursInput: copy to all open days", () => {
+  /** Mon–Fri different, Sat open, Sun closed. */
+  const mixedWeek = (): OpeningTimes => [
+    ["09:00", "17:00"],
+    ["08:00", "18:00"],
+    ["10:00", "16:00"],
+    ["07:00", "19:00"],
+    ["09:30", "17:30"],
+    ["10:00", "14:00"],
+    [],
+  ];
+
+  const buttons = (text: string) =>
+    Array.from(container.querySelectorAll("button")).filter((b) => b.textContent?.trim() === text);
+  const copyButtons = () => buttons("Copy to all open days");
+  const undoButton = () => buttons("Undo")[0] as HTMLButtonElement | undefined;
+  const copiedLine = () => container.querySelector(".oh-copy span")?.textContent;
+
+  it("shows nothing until a row is edited, then one button on that row only", () => {
+    renderControlled(mixedWeek());
+    expect(copyButtons()).toHaveLength(0);
+    typeTime(byLabel("Monday closing time") as HTMLInputElement, "18:30");
+    expect(copyButtons()).toHaveLength(1);
+    expect(row("Monday")?.contains(copyButtons()[0])).toBe(true);
+    expect(copyButtons()[0].type).toBe("button");
+
+    typeTime(byLabel("Wednesday opening time") as HTMLInputElement, "09:00");
+    expect(copyButtons()).toHaveLength(1);
+    expect(row("Wednesday")?.contains(copyButtons()[0])).toBe(true);
+  });
+
+  it("shows the button after setting a row to Open", () => {
+    renderControlled(mixedWeek());
+    click(radio("Open", row("Sunday") as HTMLFieldSetElement));
+    expect(copyButtons()).toHaveLength(1);
+    expect(row("Sunday")?.contains(copyButtons()[0])).toBe(true);
+  });
+
+  it("copies to every other open day, leaving closed and 24-hour days alone", () => {
+    const value = mixedWeek();
+    value[3] = ["00:00", "00:00"];
+    const changes = renderControlled(value);
+    typeTime(byLabel("Monday opening time") as HTMLInputElement, "08:30");
+    click(copyButtons()[0]);
+    expect(changes.at(-1)).toEqual([
+      ["08:30", "17:00"],
+      ["08:30", "17:00"],
+      ["08:30", "17:00"],
+      ["00:00", "00:00"],
+      ["08:30", "17:00"],
+      ["08:30", "17:00"],
+      [],
+    ]);
+    expect(radio("Different each day").checked).toBe(true);
+    expect(rows()).toHaveLength(7);
+    expect(radio("Closed", row("Sunday") as HTMLFieldSetElement).checked).toBe(true);
+    expect(radio("24 hours", row("Thursday") as HTMLFieldSetElement).checked).toBe(true);
+    expect(summary()).toBe(
+      "Mon–Wed 8:30am–5pm · Thu open 24 hours · Fri–Sat 8:30am–5pm · Sun closed",
+    );
+  });
+
+  it("hides the button when every open day already has the row's hours", () => {
+    const value: OpeningTimes = [...week(["09:00", "17:00"]).slice(0, 6), []];
+    value[0] = ["10:00", "17:00"];
+    renderControlled(value);
+    typeTime(byLabel("Monday opening time") as HTMLInputElement, "09:00");
+    expect(copyButtons()).toHaveLength(0);
+    typeTime(byLabel("Monday opening time") as HTMLInputElement, "09:15");
+    expect(copyButtons()).toHaveLength(1);
+  });
+
+  it("hides the button on Closed and 24-hour rows, and with no other open day", () => {
+    renderControlled(mixedWeek());
+    const monday = row("Monday") as HTMLFieldSetElement;
+    typeTime(byLabel("Monday opening time") as HTMLInputElement, "08:00");
+    expect(copyButtons()).toHaveLength(1);
+    click(radio("Closed", monday));
+    expect(copyButtons()).toHaveLength(0);
+    click(radio("Open", monday));
+    expect(copyButtons()).toHaveLength(1);
+    click(radio("24 hours", monday));
+    expect(copyButtons()).toHaveLength(0);
+
+    act(() => render(null, container));
+    renderControlled([["09:00", "17:00"], [], [], [], [], [], ["00:00", "00:00"]]);
+    typeTime(byLabel("Monday opening time") as HTMLInputElement, "08:00");
+    expect(copyButtons()).toHaveLength(0);
+  });
+
+  it("hides the button while a row's times are incomplete", () => {
+    renderControlled(mixedWeek());
+    typeTime(byLabel("Monday opening time") as HTMLInputElement, "");
+    expect(copyButtons()).toHaveLength(0);
+  });
+
+  it("never shows the button in Same every day or Weekdays + weekends", () => {
+    renderControlled(null);
+    click(radio("Set the hours"));
+    typeTime(byLabel("Every day opening time") as HTMLInputElement, "08:00");
+    expect(copyButtons()).toHaveLength(0);
+    click(radio("Weekdays + weekends"));
+    typeTime(byLabel("Monday to Friday opening time") as HTMLInputElement, "07:00");
+    expect(copyButtons()).toHaveLength(0);
+  });
+
+  it("says how many days were copied to, focuses Undo, and Undo restores the hours", () => {
+    const changes = renderControlled(mixedWeek());
+    typeTime(byLabel("Monday closing time") as HTMLInputElement, "18:30");
+    const before = changes.at(-1);
+    click(copyButtons()[0]);
+    expect(copiedLine()).toBe("Copied to 5 other days.");
+    expect(copyButtons()).toHaveLength(0);
+    const undo = undoButton() as HTMLButtonElement;
+    expect(row("Monday")?.contains(undo)).toBe(true);
+    expect(document.activeElement).toBe(undo);
+    const described = container.querySelector(`[id="${undo.getAttribute("aria-describedby")}"]`);
+    expect(described?.textContent).toBe("Copied to 5 other days.");
+    // Only the summary is a live region, so the two do not talk over each other.
+    expect(container.querySelectorAll('[role="status"]')).toHaveLength(1);
+
+    click(undo);
+    expect(changes.at(-1)).toEqual(before);
+    expect(undoButton()).toBeUndefined();
+    expect(copiedLine()).toBeUndefined();
+    expect(document.activeElement).toBe(byLabel("Monday opening time"));
+    // Monday still differs from the others, so the copy is offered again.
+    expect(copyButtons()).toHaveLength(1);
+  });
+
+  it("says 1 other day when only one other day is open", () => {
+    renderControlled([["09:00", "17:00"], [], [], [], [], ["10:00", "16:00"], []]);
+    typeTime(byLabel("Monday opening time") as HTMLInputElement, "08:00");
+    click(copyButtons()[0]);
+    expect(copiedLine()).toBe("Copied to 1 other day.");
+  });
+
+  it("removes Undo after a later edit", () => {
+    const changes = renderControlled(mixedWeek());
+    typeTime(byLabel("Monday opening time") as HTMLInputElement, "08:00");
+    click(copyButtons()[0]);
+    expect(undoButton()).toBeDefined();
+    typeTime(byLabel("Tuesday closing time") as HTMLInputElement, "20:00");
+    expect(undoButton()).toBeUndefined();
+    expect(copiedLine()).toBeUndefined();
+    expect((changes.at(-1) as OpeningTimes)[0]).toEqual(["08:00", "17:00"]);
+    expect((changes.at(-1) as OpeningTimes)[1]).toEqual(["08:00", "20:00"]);
+  });
+
+  it("removes Undo when a status changes or the layout changes", () => {
+    renderControlled(mixedWeek());
+    typeTime(byLabel("Monday opening time") as HTMLInputElement, "08:00");
+    click(copyButtons()[0]);
+    click(radio("Closed", row("Saturday") as HTMLFieldSetElement));
+    expect(undoButton()).toBeUndefined();
+
+    typeTime(byLabel("Monday opening time") as HTMLInputElement, "07:00");
+    click(copyButtons()[0]);
+    click(radio("Weekdays + weekends"));
+    expect(undoButton()).toBeUndefined();
+    expect(copyButtons()).toHaveLength(0);
+  });
+
+  it("stays on Different each day when the copied hours would fit a simpler layout", () => {
+    const changes = renderControlled([
+      ["09:00", "17:00"],
+      ["08:00", "18:00"],
+      ["08:00", "18:00"],
+      ["08:00", "18:00"],
+      ["08:00", "18:00"],
+      ["08:00", "18:00"],
+      ["08:00", "18:00"],
+    ]);
+    typeTime(byLabel("Monday opening time") as HTMLInputElement, "08:00");
+    click(copyButtons()[0]);
+    expect(changes.at(-1)).toEqual(week(["08:00", "17:00"]));
+    expect(radio("Different each day").checked).toBe(true);
+    expect(rows()).toHaveLength(7);
+    expect(copiedLine()).toBe("Copied to 6 other days.");
+  });
+});
