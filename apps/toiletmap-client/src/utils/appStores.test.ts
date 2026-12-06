@@ -18,7 +18,7 @@ const read = (path: string) => readFileSync(resolve(flutter, path), "utf8");
 describe("app store links", () => {
   it("use the Android application id from the Flutter project", () => {
     const gradle = read("android/app/build.gradle.kts");
-    expect(gradle).toMatch(new RegExp(`applicationId\\s*=\\s*"${APP_ID.replace(/\./g, "\\.")}"`));
+    expect(gradle.match(/applicationId\s*=\s*"([^"]+)"/)?.[1]).toBe(APP_ID);
     expect(GOOGLE_PLAY_URL).toBe(
       "https://play.google.com/store/apps/details?id=uk.org.toiletmap.app",
     );
