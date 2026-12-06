@@ -32,7 +32,7 @@ plausible.io and ad blockers' third-party lists don't apply. The code is in
 [src/utils/plausible.ts](../src/utils/plausible.ts).
 
 - **Script tag.** [src/components/Analytics.astro](../src/components/Analytics.astro), in
-  `<head>` of every page (src/layouts/BaseLayout.astro), renders
+  `<head>` of every page (`src/layouts/BaseLayout.astro`), renders
   `<script defer data-domain="…" data-api="/api/event" src="/js/p.js"></script>`.
   With `PLAUSIBLE_DOMAIN` unset it renders nothing at all.
 - **`GET /js/p.js`** ([src/pages/js/p.js.ts](../src/pages/js/p.js.ts)) serves Plausible's
@@ -51,14 +51,14 @@ plausible.io and ad blockers' third-party lists don't apply. The code is in
 Not tracked:
 
 - `/cms`, `/dev/*`, `/auth/*`, `/admin`, and the contribution forms (`/loos/add`,
-  `/loos/:id/edit`, `/loos/:id/remove`, `/loos/:id/report`): pages where people sign in or
-  enter data. The list is `UNTRACKED_PATH_PATTERNS` in `src/utils/plausible.ts`.
+  `/loos/:id/edit`, `/loos/:id/remove`): pages where people sign in or enter data. The list
+  is `UNTRACKED_PATH_PATTERNS` in `src/utils/plausible.ts`.
 - Visitors whose browser sends **Global Privacy Control** (`Sec-GPC: 1`) or **Do Not Track**
   (`DNT: 1`): the script tag is left out of their pages, and `/api/event` drops (202, not
   forwarded) any event they send anyway, e.g. from a cached or prerendered page.
 
-When a client Content-Security-Policy is added, `script-src 'self'` and `connect-src 'self'`
-already cover both routes; no Plausible host is needed.
+The site's Content Security Policy allows both routes through `script-src 'self'` and
+`connect-src 'self'`, so no Plausible host is listed ([security.md](security.md#the-site-policy)).
 
 ## Privacy policy wording
 
@@ -76,8 +76,5 @@ Add something like this to the privacy policy before turning analytics on:
 > Control or Do Not Track. Plausible is run by Plausible Insights OÜ in the EU and keeps
 > its data in the EU. See [Plausible's data policy](https://plausible.io/data-policy).
 
-This is a draft: check the details against Plausible's current data policy before
-publishing. Plausible sets no cookies and stores nothing on the device, which is why it is
-commonly run without a cookie consent banner; whether the site needs one is a call for
-whoever owns the privacy policy (the lawful basis would normally be legitimate interests:
-understanding how the site is used).
+This is a draft: check it against Plausible's current data policy, and let the privacy
+policy's owner decide whether a consent banner is needed, before publishing.
