@@ -332,6 +332,34 @@ describe("edge-cache keys", () => {
     expect(calls).toHaveLength(1);
   });
 
+  it("search: anonymous answers share one entry per normalised query; signed-in callers skip it", async () => {
+    const { service, calls } = createFakeService();
+    const first = await fetchCached(service, "/api/loos/search?area=Leeds&limit=25&page=1");
+    expect(first.status).toBe(200);
+    expect(first.headers.get("Cache-Control")).toBe("public, max-age=60");
+    await Promise.all(pending);
+    for (const path of [
+      "/api/loos/search?page=1&limit=25&area=Leeds",
+      "/api/loos/search?area=%20Leeds%20&limit=25&sort=updated-desc",
+    ]) {
+      expect((await fetchCached(service, path)).status, path).toBe(200);
+    }
+    expect(calls.filter((call) => call.name === "search")).toHaveLength(1);
+    expect([...store.keys()]).toEqual([
+      "https://unit.test/__cache/loos/search?area=Leeds&limit=25&page=1&sort=updated-desc",
+    ]);
+
+    const signedIn = { sub: "auth0|someone", permissions: [] } as unknown as RequestUser;
+    const fresh = await buildApp(service, signedIn).fetch(
+      new Request("https://unit.test/api/loos/search?area=Leeds&limit=25"),
+      {} as Env,
+      cachingCtx,
+    );
+    expect(fresh.status).toBe(200);
+    expect(fresh.headers.get("Cache-Control")).toBeNull();
+    expect(calls.filter((call) => call.name === "search")).toHaveLength(2);
+  });
+
   it("normalisedCacheKey sorts parameters and drops undefined ones", () => {
     const c = { req: { url: "https://api.example/api/loos/x?z=1" } } as never;
     expect(normalisedCacheKey(c, "r", { b: 2, a: "x y", skip: undefined, n: null })).toBe(
@@ -349,7 +377,8 @@ describe("heavy-read limiter", () => {
 
   it.each([
     "/api/loos/dump?rich=true",
-    "/api/loos/search",
+    "/api/loos/search?limit=51",
+    "/api/loos/search?limit=25&page=42",
     "/api/loos/metrics",
     "/api/loos/proximity?lat=51.5&lng=-0.12&radius=5001",
     "/api/loos/geohash/gcpv",
@@ -368,6 +397,10 @@ describe("heavy-read limiter", () => {
     "/api/loos/geohash/gcpvj",
     `/api/loos?ids=${LOO_ID}`,
     "/api/loos/statistics",
+    // The explorer's pages: 25 rows, at most 1000 in.
+    "/api/loos/search",
+    "/api/loos/search?limit=25&page=41&area=Leeds&sort=verified-asc",
+    "/api/loos/search?limit=50&page=21",
   ])("leaves the light read %s alone", async (path) => {
     const { service } = createFakeService();
     const { limit, env } = denying();
@@ -376,18 +409,20 @@ describe("heavy-read limiter", () => {
   });
 
   const admin = { sub: "auth0|admin", permissions: ["access:admin"] } as RequestUser;
+  // A page of 200, as the admin dataset explorer can ask for.
+  const HEAVY_SEARCH = "/api/loos/search?limit=200";
 
   it("exempts admins (the dataset explorer pages through /search and /metrics)", async () => {
     const { service } = createFakeService();
     const { limit, env: limiterEnv } = denying();
     // Local development without Management credentials trusts the token's claim.
     const env: Partial<Env> = { ...limiterEnv, ENVIRONMENT: "development" };
-    expect((await request(service, "/api/loos/search", { env, user: admin })).status).toBe(200);
+    expect((await request(service, HEAVY_SEARCH, { env, user: admin })).status).toBe(200);
     expect((await request(service, "/api/loos/metrics", { env, user: admin })).status).toBe(200);
     expect(limit).not.toHaveBeenCalled();
 
     const signedIn = { sub: "auth0|someone", permissions: [] } as unknown as RequestUser;
-    expect((await request(service, "/api/loos/search", { env, user: signedIn })).status).toBe(429);
+    expect((await request(service, HEAVY_SEARCH, { env, user: signedIn })).status).toBe(429);
   });
 
   describe("with the Auth0 Management API", () => {
@@ -423,7 +458,7 @@ describe("heavy-read limiter", () => {
       stubManagement(["access:admin"]);
       const { service } = createFakeService();
       const { limit, env } = denying();
-      const response = await request(service, "/api/loos/search", {
+      const response = await request(service, HEAVY_SEARCH, {
         env: managementEnv(env),
         user: admin,
       });
@@ -435,7 +470,7 @@ describe("heavy-read limiter", () => {
       stubManagement([]);
       const { service } = createFakeService();
       const { limit, env } = denying();
-      const response = await request(service, "/api/loos/search", {
+      const response = await request(service, HEAVY_SEARCH, {
         env: managementEnv(env),
         user: admin,
       });

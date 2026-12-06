@@ -3,7 +3,13 @@ import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { every } from "hono/combine";
 import { optionalAuth } from "../../auth/middleware";
-import { HEAVY_PROXIMITY_RADIUS, MIN_GEOHASH_PREFIX_LENGTH } from "../../common/constants";
+import {
+  HEAVY_PROXIMITY_RADIUS,
+  HEAVY_SEARCH_LIMIT,
+  HEAVY_SEARCH_OFFSET,
+  MIN_GEOHASH_PREFIX_LENGTH,
+  SEARCH_CACHE_SECONDS,
+} from "../../common/constants";
 import { validate } from "../../common/validator";
 import {
   type CacheKeyValue,
@@ -167,6 +173,23 @@ const heavyReadLimit =
       return;
     }
     return rateLimiters.heavyRead(c, next);
+  };
+
+/**
+ * {@link cacheResponse} for anonymous callers only. A signed-in caller (an admin paging
+ * the dataset just after an edit, say) always gets a fresh answer.
+ */
+const cacheForAnonymous =
+  (
+    ttl: number,
+    key: (c: Context) => string,
+  ): MiddlewareHandler<{ Variables: AppVariables; Bindings: Env }> =>
+  async (c, next) => {
+    if (c.get("user")) {
+      await next();
+      return;
+    }
+    return cacheResponse(ttl, key)(c, next);
   };
 
 /** Validated query and path parameters of the current request (registered validators only). */
@@ -445,11 +468,24 @@ loosRouter.get(
   },
 );
 
-/** GET /loos/search */
+/**
+ * GET /loos/search
+ *
+ * Only a big page (more than HEAVY_SEARCH_LIMIT rows) or a deep one (past
+ * HEAVY_SEARCH_OFFSET) is a heavy read, so the website's explorer (25 a page) only uses
+ * the read limit. The answer is the same for every caller (no `removalReason`), so
+ * anonymous searches are cached for a minute under their validated parameters.
+ */
 loosRouter.get(
   "/search",
   validate("query", searchQuerySchema, "Invalid search query"),
-  heavyReadLimit(() => true),
+  heavyReadLimit((c) => {
+    const { limit, page } = validated(c, "query") as { limit: number; page: number };
+    return limit > HEAVY_SEARCH_LIMIT || (page - 1) * limit > HEAVY_SEARCH_OFFSET;
+  }),
+  cacheForAnonymous(SEARCH_CACHE_SECONDS, (c) =>
+    normalisedCacheKey(c, "loos/search", validated(c, "query")),
+  ),
   async (c) => {
     const params = c.req.valid("query");
     const looService = c.get("looService");

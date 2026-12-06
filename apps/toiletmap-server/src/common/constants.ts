@@ -37,6 +37,18 @@ export const MAX_SEARCH_OFFSET = 100_000;
 /** Highest `page` the search endpoint accepts (reachable only at `limit=1`). */
 export const MAX_SEARCH_PAGE = MAX_SEARCH_OFFSET + 1;
 
+/**
+ * A search counts as a heavy read (the stricter per-IP limit) only when it asks
+ * for more than this many rows, or starts past {@link HEAVY_SEARCH_OFFSET}. The
+ * website's /explorer asks for 25 at a time, so ordinary browsing only uses the
+ * read limit.
+ */
+export const HEAVY_SEARCH_LIMIT = 50;
+export const HEAVY_SEARCH_OFFSET = 1000;
+
+/** Seconds an anonymous search answer is cached, in browsers and the edge cache. */
+export const SEARCH_CACHE_SECONDS = 60;
+
 /** Most ids one `GET /api/loos?ids=` request may ask for (after removing duplicates). */
 export const MAX_IDS_PER_REQUEST = 100;
 

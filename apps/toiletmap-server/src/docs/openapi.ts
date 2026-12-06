@@ -1747,6 +1747,8 @@ export const openApiDocument: OpenAPIObject = {
       get: {
         tags: ["Loos"],
         summary: "Search loos with filters",
+        description:
+          "Results leave out `removalReason`. A page of more than 50 rows, or one starting past row 1000, takes the stricter heavy-read rate limit (admins exempt). Anonymous answers are cached for 60 seconds.",
         parameters: searchFilterParameters,
         responses: {
           200: {
