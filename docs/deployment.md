@@ -1,6 +1,6 @@
 # Production deployment
 
-Production deploys automatically on every push to `main` (a merged pull request), via
+Production deploys automatically on every push to `main` (a merged pull request), through
 [`.github/workflows/deploy-production.yml`](../.github/workflows/deploy-production.yml)
 ("Deploy Production"). It can also be run by hand: Actions, Deploy Production, Run workflow.
 
@@ -11,97 +11,110 @@ changes ─┐
 migrate ─┴─> deploy-server ─> deploy-client ─> smoke
 ```
 
+`changes` and `migrate` run in parallel. `smoke` runs after either worker deploys, so also
+after a client-only deploy.
+
 | Job | What it does | When it runs |
 | --- | --- | --- |
-| `changes` | Compares the pushed commit with the commit of the last **successful** run of this workflow on `main` (looked up with the Actions API) to decide which workers changed. | Always. |
-| `migrate` | `supabase db push` against the production Supabase project (the commands the old `supabase-migrations-prod.yml` ran). A no-op when no migration is pending. | Always, first, but only from `main`. This is the **only** place production migrations run. |
-| `deploy-server` | `pnpm prisma:generate`, `pnpm build:client` (admin UI), then `pnpm run deploy` (`wrangler deploy --env production`) in `apps/toiletmap-server`. | After `migrate` succeeds, when server code changed. |
-| `deploy-client` | `pnpm build:production` (`CLOUDFLARE_ENV=production astro build`), the built-asset check, then `wrangler deploy --env production` in `apps/toiletmap-client`. | After `migrate` succeeds and the server deploy succeeded or was skipped, when client code changed. |
-| `smoke` | `curl`s the client home page, the server's `/health/ready`, the proximity API through the client (`/api/loos/proximity?lat=51.5072&lng=-0.1276`) and the Flutter app's legacy GraphQL URL through the client (`/api/?query={loosByProximity(...)}`), retrying for about a minute. Fails unless each returns 200, the two API bodies have the expected shape, and the GraphQL response has no `errors`. Not in the `production` environment (it uses no secrets). | After either worker was deployed. |
+| `changes` | Compares the pushed commit with the commit of the last **successful** run of this workflow on `main` to decide which workers changed. | Always. |
+| `migrate` | `supabase db push` against the production Supabase project. A no-op when nothing is pending. | Always, only from `main`. The **only** place production migrations run. |
+| `deploy-server` | `pnpm prisma:generate`, `pnpm build:client` (admin assets), the "Check required worker secrets" step (fails unless `AUTH0_MANAGEMENT_CLIENT_ID` and `AUTH0_MANAGEMENT_CLIENT_SECRET` are set on the worker), then `pnpm run deploy` in `apps/toiletmap-server`. | After `migrate`, when server code changed. |
+| `deploy-client` | `pnpm build:production`, the built-asset check, then `wrangler deploy --env production` in `apps/toiletmap-client`. | After `migrate`, and after the server deploy succeeded or was skipped, when client code changed. |
+| `smoke` | `curl`s the client home page, the server's `/health/ready`, the proximity API through the client and the Flutter app's legacy GraphQL URL through the client. Retries each for up to about 3 minutes. Fails unless each returns 200 with the expected body shape and no GraphQL `errors`. Uses no secrets and no environment. | After either worker deployed. |
 
-"Server code changed" means anything under `apps/toiletmap-server/`; "client code changed"
-anything under `apps/toiletmap-client/` (blog posts and other Markdown content under its
-`src/` and `public/` count). Changes to `packages/`, `apps/toiletmap-design-system/`, the root
-`package.json`, `pnpm-lock.yaml`, `pnpm-workspace.yaml` or the workflow itself deploy both.
-Docs (`docs/`, `apps/*/docs/`), other Markdown, e2e/integration tests and `*.test.ts(x)`
-deploy nothing (the migrate job still runs). A manual run, a re-run, or a push that can't be
-compared (no earlier successful run, or a force-push that dropped its commit) deploys both
-workers.
+**What counts as a change.** Server: anything under `apps/toiletmap-server/`. Client:
+anything under `apps/toiletmap-client/`, including Markdown content under its `src/` and
+`public/`. `packages/`, `apps/toiletmap-design-system/`, the root `package.json`,
+`pnpm-lock.yaml`, `pnpm-workspace.yaml` and the workflow itself deploy both. These deploy
+nothing (the migrate job still runs): `docs/`, `apps/*/docs/`, other Markdown,
+`apps/toiletmap-server/test/`, `apps/toiletmap-client/e2e/` and `*.test.ts(x)`. A manual run,
+a re-run, or a push that cannot be compared deploys both workers.
 
-`migrate`, `deploy-server` and `deploy-client` also check `github.ref == 'refs/heads/main'`, so
-"Run workflow" started from another branch deploys nothing. The `production` environment's
-main-only deployment branch rule is the hard control; the job conditions are a second one.
+`migrate`, `deploy-server` and `deploy-client` also require `refs/heads/main`, so "Run
+workflow" from another branch deploys nothing. The `production` environment's main-only
+branch rule is the hard control.
 
-Comparing with the last successful run rather than the previous push matters when a run
-deployed nothing: one that failed (say the server deploy), or one GitHub cancelled while it
-was queued (see below). Its changes are still pending, so the next run picks them up, even
-if that next push only touched docs or the other worker.
+Comparing with the last successful run, not the previous push, means a failed or cancelled
+run's changes are picked up by the next run, even a docs-only one.
 
-Why this order: migrations are written to be additive, so the database is migrated before
-any code that needs the new schema goes live, and the old code keeps working against it in
-between. The server goes before the client because the client calls it. Nothing deploys if
-the migration fails, and the client doesn't deploy if the server deploy failed.
+**Why this order.** Migrations are additive, so the database is migrated before the code that
+needs it, and the old code keeps working meanwhile. The server goes before the client because
+the client calls it. Nothing deploys if the migration fails, and the client waits for a good
+server deploy.
 
-Runs are serialised (`concurrency: production`, never cancelled part-way). GitHub keeps
-at most one run *waiting* behind the running one: a second merge waits for the first deploy
-to finish, but a third merge arriving while the second is still waiting replaces it (the
-waiting run is cancelled before it starts). Nothing is lost, because the run that does go
-ahead compares with the last successful deploy, so it deploys everything the cancelled run
-would have.
+Runs are serialised (`concurrency: production`, never cancelled part-way). GitHub keeps at most
+one run waiting; a newer merge replaces the waiting run. Nothing is lost, because the next run
+compares with the last successful deploy.
 
-**The deploy does not wait for CI.** CI (`ci.yml`) runs on the same push, in parallel. Keep
-`main` protected so pull requests can only merge once CI has passed.
+**The deploy does not wait for CI.** CI runs on the same push, in parallel. Branch protection
+on `main` makes pull requests pass CI before they merge.
 
-### Deploying by hand (what the workflow mirrors)
+### Deploying by hand
 
 ```bash
-make deploy-server   # pnpm --filter toiletmap-server run deploy (wrangler deploy --env production)
-make deploy-client   # pnpm --filter toiletmap-client run deploy (build:production + wrangler deploy --env production)
+pnpm --filter toiletmap-server run deploy
+pnpm --filter toiletmap-client run deploy   # build:production, then deploy
 ```
 
-`make deploy-server` assumes `pnpm prisma:generate` and `pnpm build:client` have been run in
-`apps/toiletmap-server`. Migrations are not part of either: run the workflow, or
-`supabase db push` (see [ONBOARDING.md](../ONBOARDING.md#migrations)), first.
+`run` is required, because pnpm has a built-in `deploy` command. The server deploy assumes
+`pnpm prisma:generate` and `pnpm build:client` have run in `apps/toiletmap-server`, and it
+skips the secrets check. Neither runs migrations: run the workflow, or `supabase db push`,
+first. Always deploy the client with `pnpm run deploy`: a plain `pnpm build` has no `API`
+binding (see the [client README](../apps/toiletmap-client/README.md#deploy)).
+
+### Migrations
+
+Write migrations as described in [AGENTS.md](../AGENTS.md#hard-rules). Production applies them
+in the `migrate` job above. Staging: `supabase-migrations-stage.yml` pushes them to the staging
+project on every push to `postgres-staging`, or by hand from any branch.
+
+## After a deploy
+
+The `smoke` job covers the basics. To check more by hand:
+
+- `GET /health/ready` answers 200 and `GET /health/live` 200.
+- Responses carry `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, a CSP and HSTS.
+- The server's `ALLOWED_ORIGINS` lists exact origins only; wildcards are ignored.
+- Never test a write against production: it lands in the moderation queue or on the map.
 
 ## Where secrets live
 
-GitHub (Settings, Secrets and variables, Actions), used only by the steps that need them:
+GitHub (Settings, Secrets and variables, Actions):
 
 | Secret | Used by |
 | --- | --- |
-| `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID` | the two `wrangler deploy` steps (also the preview workflows) |
-| `SUPABASE_ACCESS_TOKEN`, `SUPABASE_PRODUCTION_DB_PASSWORD` | the `migrate` step |
+| `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID` | Deploys, the secrets check, previews and their teardown |
+| `SUPABASE_ACCESS_TOKEN`, `SUPABASE_PRODUCTION_DB_PASSWORD` | The production `migrate` job |
+| `SUPABASE_STAGE_DB_PASSWORD` | Staging migrations |
+| `AUTH0_CLIENT_ID`, `AUTH0_CLIENT_SECRET` | Preview workers (set with `wrangler secret put`) |
 
-They are repository secrets today. Every job that uses them (migrate, deploy-server,
-deploy-client) declares `environment: production`, so they can be moved into a protected
-**production** environment (Settings, Environments) without editing the workflow: create the
-environment, add the four secrets there, delete the repository copies (the preview workflows
-still need the Cloudflare ones at repository level), and restrict the environment's deployment
-branches to `main`. If you add required reviewers, note that GitHub asks for approval once per
-job (migrate, deploy-server, deploy-client). `smoke` has no environment.
+They are repository secrets. The production jobs declare `environment: production`, so the
+production ones can move into that environment without editing the workflow (previews still
+need the Cloudflare ones at repository level).
 
-Worker secrets (`AUTH0_CLIENT_ID`, `AUTH0_CLIENT_SECRET`, and the server's Auth0 management
-secrets) live on the workers in Cloudflare (`wrangler secret put`). Deploys don't touch them.
-Plain vars live in each app's `wrangler.jsonc` (`env.production.vars`); a deploy replaces
-any var set in the Cloudflare dashboard with the file's, so change vars in the file.
+Worker secrets live on the workers in Cloudflare (`wrangler secret put`); deploys do not touch
+them. Server: `AUTH0_CLIENT_ID`, `AUTH0_CLIENT_SECRET`, `AUTH0_MANAGEMENT_CLIENT_ID`,
+`AUTH0_MANAGEMENT_CLIENT_SECRET`, and optional `MODERATION_SLACK_WEBHOOK` and
+`TURNSTILE_SECRET_KEY`. Do not set `TURNSTILE_SECRET_KEY` yet: it makes `POST /api/feedback`
+require a Turnstile token. The Flutter app cannot send one, and the website's feedback form
+has no widget yet. Client: `AUTH0_CLIENT_ID`, `AUTH0_CLIENT_SECRET`, `GITHUB_OAUTH_CLIENT_ID`
+and `GITHUB_OAUTH_CLIENT_SECRET` (set in production; they turn on CMS sign-in,
+[cms.md](../apps/toiletmap-client/docs/cms.md)). Plain vars live in each
+`wrangler.jsonc`; a deploy replaces any var set in the dashboard, so change vars in the file.
 
-Both workers' production config binds the dataset export's R2 bucket (`toiletmap-exports`,
-`EXPORTS`). Cloudflare rejects a deploy whose bucket doesn't exist, so deploy-server and
-deploy-client fail until the owner has created it once:
-`pnpm exec wrangler r2 bucket create toiletmap-exports`
-(see [the dataset export runbook](../apps/toiletmap-server/docs/operations/dataset-export.md#owner-setup-once)).
+The production database password (role `toiletmap_web`) lives in the Hyperdrive config in
+Cloudflare, not in a secret. Rotate it there
+([database connection](architecture.md#database-connection)).
+
+Both workers' production config binds the R2 bucket `toiletmap-exports`. Cloudflare rejects a
+deploy whose bucket does not exist, so the owner creates it once
+([dataset export](../apps/toiletmap-server/docs/operations/dataset-export.md#owner-setup-once)).
 
 The write kill switch (`write_mode`) is not a var: it lives in the server's `SETTINGS` KV
-namespace (`toiletmap-server-settings`, bound in `env.production`), so deploys never
-reset it: see [the kill-switch runbook](runbooks/kill-switch.md). Other runbooks: [revert one
-account's changes](runbooks/revert-by-account.md) and [erase a
-contributor](runbooks/erase-contributor.md).
+namespace, so deploys never reset it ([kill-switch runbook](runbooks/kill-switch.md)).
 
-Optional **repository** variables (not environment variables: `smoke` has no environment):
-`PRODUCTION_CLIENT_URL` and `PRODUCTION_SERVER_URL` override
-the smoke check's URLs (defaults: `https://toiletmap-client.gbtoiletmap.workers.dev` and
-`https://toiletmap-server.gbtoiletmap.workers.dev`), e.g. once the site moves to its own
-domain.
+Optional **repository** variables `PRODUCTION_CLIENT_URL` and `PRODUCTION_SERVER_URL`
+override the smoke check's URLs (defaults: the two `workers.dev` hosts).
 
 ## Rolling back
 
@@ -119,71 +132,48 @@ pnpm exec wrangler rollback --env production                   # or: rollback <v
 ```
 
 Or use the worker's Deployments tab in the Cloudflare dashboard. A rollback lasts until that
-worker is next deployed: the next push to `main` that changes the worker (or a manual run,
-which deploys both) deploys `main` again. A push that only touches docs or the other worker
-leaves the rollback in place. So also revert the bad commit on `main` (a revert PR); the
-revert changes the worker, so it redeploys the fixed code through the normal pipeline.
+worker is next deployed, so also revert the bad commit on `main`; the revert redeploys through
+the normal pipeline.
 
-**Database:** migrations are not rolled back automatically, and rolling back code does not
-undo them. Fix forward with a new migration that reverses the change, merged to `main` like
-any other. Additive migrations (new tables, columns, indexes) normally need no rollback for
-the old code to keep working. For data loss, use Supabase's backups / point-in-time recovery.
+**Database:** rolling back code does not undo migrations. Fix forward with a new migration.
+For data loss, use Supabase backups or point-in-time recovery.
 
 ## Switching to manual deploys
 
-Edit `.github/workflows/deploy-production.yml` and delete the `push:` trigger, leaving:
-
-```yaml
-on:
-  workflow_dispatch:
-```
-
-Then deploy (migrations included, same order) from Actions, Deploy Production, Run
-workflow, with `main` selected. A manual run always deploys both workers. To deploy
-without the workflow at all, use `make deploy-server` / `make deploy-client` as above,
-running migrations first.
-
-To keep automatic deploys but gate them on CI instead, replace the `push:` trigger with a
-`workflow_run` trigger on "CI Checks" (`types: [completed]`, `branches: [main]`) and add
-`if: github.event.workflow_run.conclusion == 'success'` to the jobs; the `changes` job
-would then also accept `workflow_run` events and diff the last successful deploy against
-`github.event.workflow_run.head_sha` instead of `GITHUB_SHA`.
+Delete the `push:` trigger from `deploy-production.yml`, leaving `workflow_dispatch`. Then
+deploy from Actions, Deploy Production, Run workflow, with `main` selected. A manual run
+deploys both workers.
 
 ## Previews
 
-`deploy-preview.yml` deploys every pushed branch (except `main` and `postgres-staging`) as
-`<branch>-toiletmap-server` and `<branch>-toiletmap-client` (`wrangler deploy --env preview
---name ...`), sets each worker's `AUTH0_CLIENT_ID` and `AUTH0_CLIENT_SECRET` with
-`wrangler secret put` (stdin, never `--var`), and comments the URLs on the branch's PR. Secrets
-are in the deploy steps only, and only the comment job can write to pull requests. Runs are
-serialised per branch (`concurrency: preview-<branch>`, a newer push cancels the older run).
+`deploy-preview.yml` deploys every pushed branch as `<branch>-toiletmap-server` and
+`<branch>-toiletmap-client`. It skips `main`, `postgres-staging`, `renovate/**` and
+`dependabot/**`. It sets their Auth0 client secrets with `wrangler secret put` and comments
+the URLs on the pull request. A newer push cancels an older run for the same branch.
 
-The preview server uses its own rate-limit namespaces (2000-2004, production uses 1000-1004),
-so previews never spend production's limits or its Nominatim budget. All previews share them,
-and per-IP limits on a preview are not per visitor: preview clients call the preview server
-over `PUBLIC_API_URL` (no service binding), so every visitor arrives from the client worker.
-Branches named `renovate/**` or `dependabot/**` get CI but no preview.
+What a preview lacks:
 
-`teardown-preview.yml` deletes both preview workers when a pull request from this repository
-closes (merged or not, into any base) and when a branch is deleted. It is in the same
-concurrency group as the branch's deploys, so it waits for one already running. A worker that
-is already gone (wrangler's `[code: 10007]` / `[code: 10090]`) counts as success; any other
-error, or an exit without `Successfully deleted`, fails the run. Previews are only deployed on
-push, so reopening a closed PR does not bring its preview back: push a commit. Workers
-left from before this ran on every close (orphans) have to be deleted by hand:
-`pnpm exec wrangler delete --name <branch>-toiletmap-server` (and `-client`).
+- No Auth0 Management credentials, so `/admin` denies everyone and signed-in writes are
+  queued.
+- No `SETTINGS` KV (always `open`), no R2 bucket and no cron.
+- No service binding: the preview client calls its server over `PUBLIC_API_URL`.
+- Its own Hyperdrive, which points at the staging database, not production
+  ([database connection](architecture.md#database-connection)). Previews run no migrations:
+  to try a branch's new migration there, run `supabase-migrations-stage.yml` by hand from it.
+- Its own rate-limit namespaces
+  ([rate limiting](../apps/toiletmap-server/docs/operations/rate-limiting.md#namespaces)).
 
-There is no `deploy:preview` script: `wrangler versions upload --env preview` would have
-uploaded to the production worker names. Production sets `preview_urls: false`; its
-`workers.dev` URLs stay on until the custom-domain cutover.
+`teardown-preview.yml` deletes both preview workers when a pull request closes or its branch
+is deleted. Reopening a closed pull request does not redeploy: push a commit.
 
 ## Checking the workflows
 
 Every third-party action is pinned to a full commit SHA with its version in a comment
-(`uses: actions/checkout@<sha> # v4.4.0`); Renovate keeps those `uses:` pins and comments up
-to date (`pinDigests: true`). The actionlint and zizmor images in the `Workflow Lint` job are
-pinned by digest inside `run:` lines, which Renovate does not track: bump them by hand. CI is read-only (`contents: read`); the other workflows default to no
-permissions and each job asks for what it needs. The `Workflow Lint` CI job runs both linters; locally:
+(`uses: actions/checkout@<sha> # v4.4.0`). Renovate keeps those pins and comments up to date
+(`pinDigests: true`). The actionlint and zizmor images in the `Workflow Lint` job are pinned
+by digest inside `run:` lines. Renovate does not track those: bump them by hand. CI is
+read-only (`contents: read`). The other workflows default to no permissions, and each job
+asks for what it needs. The `Workflow Lint` CI job runs both linters; locally:
 
 ```bash
 docker run --rm -v "$PWD:/repo" --workdir /repo rhysd/actionlint:1.7.12
