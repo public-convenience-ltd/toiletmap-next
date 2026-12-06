@@ -43,11 +43,15 @@ export function Features({ toilet }: { toilet: LooDetail }) {
   );
 }
 
-/** "Fee" (only for a toilet known to charge) and "Notes"; nothing when neither applies. */
+/**
+ * "Fee" (only for a toilet known to charge) and "Notes". The column is there even when
+ * neither applies, as on the original site: the grid keeps its place, so Opening Hours stays
+ * in the fourth column.
+ */
 export function FeeAndNotes({ toilet, showFee }: { toilet: LooDetail; showFee: boolean }) {
   const notes = typeof toilet.notes === "string" ? toilet.notes.trim() : "";
   const fee = showFee && toilet.noPayment === false;
-  if (!fee && !notes) return null;
+  if (!fee && !notes) return <div className={styles.column} />;
   const details = typeof toilet.paymentDetails === "string" ? toilet.paymentDetails.trim() : "";
   return (
     <div className={styles.column}>

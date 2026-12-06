@@ -1,9 +1,10 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/preact";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/preact";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { clearLooDetailCache, type LooDetail, primeLooDetail } from "../../api/loos";
 import { PENDING_KEY_PREFIX, PENDING_TTL_MS } from "../../api/reports";
 import ToiletDetailsPanel, {
+  type PanelControl,
   PENDING_MESSAGE,
   REMOVED_MESSAGE,
   RESTORE_BUTTON_LABEL,
@@ -188,11 +189,16 @@ describe("ToiletDetailsPanel", () => {
       expect(screen.queryByText("346m")).not.toBeInTheDocument();
     });
 
-    it("has no open-now or key-feature chips", () => {
-      renderExpanded({ toilet: { ...toilet, openingTimes: weekdays } });
-      expect(screen.queryByTestId("open-now")).toBeNull();
-      expect(screen.queryByTestId("payment")).toBeNull();
-      expect(screen.queryByRole("list", { name: "Key features" })).toBeNull();
+    it("keeps four columns, the Fee and Notes one empty for a free toilet with no notes", () => {
+      renderExpanded();
+      const details = document.getElementById(
+        collapseButton().getAttribute("aria-controls") ?? "",
+      ) as HTMLElement;
+      const columns = Array.from(details.children);
+      expect(columns).toHaveLength(4);
+      // As on the original site: the grid keeps the place, so Opening Hours stays fourth.
+      expect(columns[2]).toBeEmptyDOMElement();
+      expect(columns[3]).toContainElement(screen.getByRole("heading", { name: "Opening Hours" }));
     });
 
     describe("directions", () => {
@@ -297,14 +303,15 @@ describe("ToiletDetailsPanel", () => {
         expect(screen.queryByText(/^Last verified/)).toBeNull();
       });
 
-      it("is plain text, followed by a Report a problem link", () => {
+      it("is plain text, followed on the same line by a Report a problem link", () => {
         renderExpanded();
-        const line = screen.getByText(/^Last updated:/);
-        expect(line.querySelector("a")).toBeNull();
-        expect(screen.getByRole("link", { name: "Report a problem" })).toHaveAttribute(
-          "href",
-          `/loos/${ID}/remove`,
-        );
+        const date = screen.getByText(/^Last updated:/);
+        expect(date.querySelector("a")).toBeNull();
+        const report = screen.getByRole("link", { name: "Report a problem" });
+        expect(report).toHaveAttribute("href", `/loos/${ID}/remove`);
+        // One line, so the heading column fits in its 350px as the original's did.
+        expect(date.parentElement).toBe(report.parentElement);
+        expect(date.parentElement?.tagName).toBe("P");
       });
     });
 
@@ -566,6 +573,58 @@ describe("ToiletDetailsPanel", () => {
       expect(collapseButton()).toBeInTheDocument();
     });
 
+    it("Escape on the map collapses it first through controlRef, then lets the map close it", () => {
+      const onClose = vi.fn();
+      const controlRef: { current: PanelControl | null } = { current: null };
+      const map = document.createElement("div");
+      map.tabIndex = -1;
+      document.body.appendChild(map);
+      const { unmount } = renderExpanded({ onClose, controlRef });
+      map.focus();
+      let collapsed = false;
+      act(() => {
+        collapsed = controlRef.current?.collapse() ?? false;
+      });
+      expect(collapsed).toBe(true);
+      expect(detailsToggle()).toHaveAttribute("aria-expanded", "false");
+      // Focus stays on the map, where Escape was pressed.
+      expect(map).toHaveFocus();
+      // Already collapsed: the map closes it.
+      expect(controlRef.current?.collapse()).toBe(false);
+      expect(onClose).not.toHaveBeenCalled();
+      unmount();
+      expect(controlRef.current).toBeNull();
+      map.remove();
+    });
+
+    it("collapsing through controlRef with nothing focused moves focus to Details", () => {
+      const controlRef: { current: PanelControl | null } = { current: null };
+      renderExpanded({ controlRef });
+      (document.activeElement as HTMLElement | null)?.blur();
+      act(() => {
+        controlRef.current?.collapse();
+      });
+      expect(detailsToggle()).toHaveFocus();
+    });
+
+    it("on a short screen puts the collapsed Close after Directions and Details", () => {
+      vi.stubGlobal(
+        "matchMedia",
+        vi.fn((query: string) => ({
+          matches: query === "(max-height: 500px)" || query.includes("min-width: 600px"),
+          media: query,
+          addEventListener: noop,
+          removeEventListener: noop,
+        })),
+      );
+      renderCollapsed();
+      const close = closeButton();
+      // The one-row layout shows Directions, Details, Close: the tab order follows.
+      const order = close.compareDocumentPosition(detailsToggle());
+      expect(order & Node.DOCUMENT_POSITION_PRECEDING).toBeTruthy();
+      expect(close.parentElement).toBe(detailsToggle().parentElement?.parentElement);
+    });
+
     it("moves focus to Details when collapsing from inside the details", () => {
       renderExpanded();
       const edit = screen.getByRole("link", { name: "Edit" });
@@ -615,6 +674,11 @@ describe("ToiletDetailsPanel", () => {
       expect(screen.queryByText(VERIFY_PROMPT)).not.toBeInTheDocument();
       expect(screen.queryByRole("heading", { name: "Features" })).toBeNull();
       expect(screen.queryByRole("heading", { name: "Opening Hours" })).toBeNull();
+      // Their places stay (empty), so the heading column is as wide as any other toilet's.
+      const details = document.getElementById(
+        collapseButton().getAttribute("aria-controls") ?? "",
+      ) as HTMLElement;
+      expect(details.children).toHaveLength(4);
       // Without the removed record there's nothing to restore from here.
       expect(screen.queryByRole("button", { name: /ask to restore/i })).not.toBeInTheDocument();
       // Still closable.
@@ -628,15 +692,16 @@ describe("ToiletDetailsPanel", () => {
       expect(restoreButton().closest("div")?.parentElement).toBe(detailsToggle().parentElement);
     });
 
-    it("shows the map's offline notice above the name, without a second live region", () => {
+    it("shows the map's offline notice below the name, without a second live region", () => {
       renderExpanded({ notice: "You're offline" });
       const notice = screen.getByText("You're offline").closest(".notice");
       expect(notice).toHaveClass("notice--warning");
       // The map's own copy is the live region; this one is hidden from screen readers.
       expect(notice?.closest('[aria-hidden="true"]')).not.toBeNull();
       expect(notice?.closest('[role="status"], [role="alert"]')).toBeNull();
+      // After the heading, where focus goes on open, so a screen reader reads on to it.
       const position = notice?.compareDocumentPosition(screen.getByRole("heading", { level: 2 }));
-      expect((position ?? 0) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect((position ?? 0) & Node.DOCUMENT_POSITION_PRECEDING).toBeTruthy();
     });
 
     it("keeps the offline notice when collapsed", () => {
@@ -691,6 +756,8 @@ describe("ToiletDetailsPanel", () => {
         expect(thanks.closest(".notice")).toHaveClass("notice--success", "notice--compact");
         expect(screen.getByText("Last verified: 17/11/2026, 09:30 AM")).toBeInTheDocument();
         expect(screen.queryByRole("button", { name: VERIFY_LABEL })).not.toBeInTheDocument();
+        // Yes has gone: focus stays in the panel, on the result.
+        await waitFor(() => expect(thanks.closest('[role="status"]')).toHaveFocus());
         const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
         expect(url).toBe(`/api/loos/${ID}/verify`);
         expect(init.method).toBe("POST");

@@ -34,19 +34,30 @@ const matches = (query: string) => {
   }
 };
 
-/** "card" where CARD_MEDIA_QUERY matches, else "sheet"; follows it as the window resizes. */
-export function usePanelMode(): PanelMode {
-  const [card, setCard] = useState(() => matches(CARD_MEDIA_QUERY));
+/** Whether a media query matches; follows it as the window resizes. */
+export function useMediaQuery(query: string): boolean {
+  const [match, setMatch] = useState(() => matches(query));
   useEffect(() => {
     if (typeof window === "undefined" || !window.matchMedia) return;
-    const list = window.matchMedia(CARD_MEDIA_QUERY);
-    const onChange = () => setCard(list.matches);
+    const list = window.matchMedia(query);
+    const onChange = () => setMatch(list.matches);
     onChange();
     list.addEventListener?.("change", onChange);
     return () => list.removeEventListener?.("change", onChange);
-  }, []);
-  return card ? "card" : "sheet";
+  }, [query]);
+  return match;
 }
+
+/** "card" where CARD_MEDIA_QUERY matches, else "sheet"; follows it as the window resizes. */
+export function usePanelMode(): PanelMode {
+  return useMediaQuery(CARD_MEDIA_QUERY) ? "card" : "sheet";
+}
+
+/**
+ * A short screen (a phone on its side), where the collapsed panel is one row (the CSS's
+ * `@media (max-height: 500px)`).
+ */
+export const SHORT_MEDIA_QUERY = "(max-height: 500px)";
 
 const clamp = (value: number, max: number) =>
   Math.round(Math.min(Math.max(value, 0), Math.max(max, 0)));

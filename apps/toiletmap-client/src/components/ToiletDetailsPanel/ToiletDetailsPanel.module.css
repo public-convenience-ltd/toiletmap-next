@@ -17,11 +17,25 @@
   overflow-y: auto;
   background: var(--color-base-white);
   border-radius: 17px 17px 0 0;
-  box-shadow: var(--shadow-sheet);
   color: var(--color-primary-navy);
   font-family: var(--font-family);
   font-size: 1rem;
   line-height: 1.5;
+}
+
+/*
+ * Where the site footer sits below the map (as LooMap.css's panel layer), the panel ends on
+ * it, as the original did; on phones it keeps a little room above the home indicator.
+ */
+@media (min-width: 768px) and (min-height: 500.02px) {
+  .panel {
+    padding-block-end: 0;
+  }
+}
+
+/* The original's anchor buttons (Directions, Edit) were underlined; the DS Button isn't. */
+.panel a:global(.button) {
+  text-decoration: underline;
 }
 
 /* The restore dialog (a DS ConfirmDialog, rendered outside the panel): the panel's type. */
@@ -211,6 +225,16 @@
 @media (prefers-reduced-motion: no-preference) {
   .container {
     scroll-behavior: smooth;
+  }
+}
+
+/*
+ * A removed toilet's empty Features and Opening Hours places. Where the columns stack (phones)
+ * they would only add gaps.
+ */
+@media (max-width: 767.98px) {
+  .placeholder {
+    display: none;
   }
 }
 

@@ -21,7 +21,14 @@ import {
   REMOVED_MESSAGE,
   removalSummary,
 } from "./format";
-import { type PanelLayout, type PanelState, useLayoutReporter, usePanelMode } from "./layout";
+import {
+  type PanelLayout,
+  type PanelState,
+  SHORT_MEDIA_QUERY,
+  useLayoutReporter,
+  useMediaQuery,
+  usePanelMode,
+} from "./layout";
 import { Features, FeeAndNotes, OpeningHours } from "./ToiletDetails";
 import styles from "./ToiletDetailsPanel.module.css";
 
@@ -74,6 +81,15 @@ function focusReturnTarget(returnFocusTo: HTMLElement | null | undefined) {
   target?.focus({ preventScroll: true });
 }
 
+/** What the map can ask of the open panel (see `controlRef`). */
+export interface PanelControl {
+  /**
+   * Collapses the expanded panel, for Escape pressed outside it (on the map, or with nothing
+   * focused). Returns false when it is already collapsed, so the map closes it instead.
+   */
+  collapse: () => boolean;
+}
+
 type RestoreState = { status: "idle" | "sending" } | { status: "done"; outcome: ChangeOutcome };
 
 export type VerifyState =
@@ -112,6 +128,8 @@ export interface ToiletDetailsPanelProps {
    * container (a strip along the bottom), so the map can keep the selected marker clear of it.
    */
   onLayoutChange?: (layout: PanelLayout) => void;
+  /** Filled with the panel's controls while it is open, so the map's Escape collapses it first. */
+  controlRef?: { current: PanelControl | null };
 }
 
 /**
@@ -125,7 +143,8 @@ export interface ToiletDetailsPanelProps {
  * - Collapsed: the name (with the distance), a Close button that closes it, and Directions
  *   and Details buttons.
  *
- * Escape inside the panel collapses it, then closes it. Focus moves to the heading on open,
+ * Escape collapses it, then closes it (inside the panel here; elsewhere on the map through
+ * `controlRef`). Focus moves to the heading on open,
  * to the Close button on expanding, to Details on collapsing, and back to `returnFocusTo` (or
  * the search box) on close.
  *
@@ -141,8 +160,11 @@ export default function ToiletDetailsPanel({
   userLocation = null,
   returnFocusTo,
   onLayoutChange,
+  controlRef,
 }: ToiletDetailsPanelProps) {
   const mode = usePanelMode();
+  /** A phone on its side: the collapsed panel is one row, Close at its end (CSS). */
+  const short = useMediaQuery(SHORT_MEDIA_QUERY);
   const uid = useId();
   const titleId = `${uid}-title`;
   const detailsId = `${uid}-details`;
@@ -150,6 +172,8 @@ export default function ToiletDetailsPanel({
   // by toilet id, so each toilet mounts afresh.
   const [expanded, setExpanded] = useState(true);
   const panelState: PanelState = expanded ? "expanded" : "peek";
+  const expandedRef = useRef(expanded);
+  expandedRef.current = expanded;
 
   const rootRef = useRef<HTMLElement>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);
@@ -171,6 +195,7 @@ export default function ToiletDetailsPanel({
   const [restoreDetails, setRestoreDetails] = useState("");
   const [pending, setPending] = useState<PendingChange | null>(() => readPendingChange(toilet.id));
   const restoreResultRef = useRef<HTMLDivElement>(null);
+  const verifyStatusRef = useRef<HTMLDivElement>(null);
   const restoreActionRef = useRef<HTMLDivElement>(null);
 
   const override = local && local.base === toilet ? local.value : null;
@@ -226,6 +251,38 @@ export default function ToiletDetailsPanel({
   useEffect(() => {
     if (restore.status === "done") restoreResultRef.current?.focus();
   }, [restore.status]);
+
+  // A verification that succeeds removes the Yes button, taking focus with it: keep focus in
+  // the panel, on the result.
+  useEffect(() => {
+    if (verify.status !== "done" && verify.status !== "error") return;
+    const active = document.activeElement;
+    if (!active || active === document.body || !active.isConnected) {
+      verifyStatusRef.current?.focus({ preventScroll: true });
+    }
+  }, [verify.status]);
+
+  // Escape on the map (outside the panel) collapses the expanded panel before closing it.
+  useEffect(() => {
+    if (!controlRef) return;
+    const control: PanelControl = {
+      collapse: () => {
+        if (!expandedRef.current) return false;
+        // Focus moves to Details only from inside the panel or from nowhere: Escape on the
+        // map leaves it on the map.
+        const active = document.activeElement;
+        const lost = !active || active === document.body || !active.isConnected;
+        focusAfterToggle.current =
+          lost || rootRef.current?.contains(active) === true ? "details" : null;
+        setExpanded(false);
+        return true;
+      },
+    };
+    controlRef.current = control;
+    return () => {
+      if (controlRef.current === control) controlRef.current = null;
+    };
+  }, [controlRef]);
 
   const expand = () => {
     focusAfterToggle.current = "close";
@@ -449,8 +506,18 @@ export default function ToiletDetailsPanel({
     ) : null;
 
   const verifiedAt = verify.status === "done" ? verify.verifiedAt : current.verifiedAt;
+  // "Report a problem" shares the line, so the heading column fits in its 350px as the
+  // original's did.
   const lastChecked = (
-    <p className={styles.lastChecked}>{freshnessLine(verifiedAt, current.updatedAt)}</p>
+    <p>
+      <span>{freshnessLine(verifiedAt, current.updatedAt)}</span>
+      {!isRemoved && (
+        <>
+          <span aria-hidden="true"> · </span>
+          <a href={`${looHref}/remove`}>Report a problem</a>
+        </>
+      )}
+    </p>
   );
 
   const verifyFragment = isRemoved ? null : (
@@ -480,7 +547,12 @@ export default function ToiletDetailsPanel({
         </p>
       </div>
       {/* The live region stays on the page; the result is a compact DS Notice in it. */}
-      <div role="status" className={styles.verifyStatus}>
+      <div
+        ref={verifyStatusRef}
+        role="status"
+        tabIndex={-1}
+        className={`${styles.verifyStatus} ${styles.focusTarget}`}
+      >
         {verify.status === "done" && (
           <Notice tone="success" size="compact" announce="off">
             {VERIFIED_MESSAGE}
@@ -543,6 +615,20 @@ export default function ToiletDetailsPanel({
     </ConfirmDialog>
   ) : null;
 
+  /** The collapsed panel's Close, which closes it. */
+  const closePanelButton = (
+    <Button
+      htmlElement="button"
+      type="button"
+      variant="secondary"
+      class={styles.closeButton}
+      onClick={close}
+    >
+      <Icon icon="xmark" size="small" />
+      <span>Close</span>
+    </Button>
+  );
+
   const body = expanded ? (
     <div className={styles.expanded}>
       <Button
@@ -561,24 +647,23 @@ export default function ToiletDetailsPanel({
       <div id={detailsId} className={styles.container} ref={scrollRef}>
         <div className={styles.headingColumn}>
           <Stack>
-            {notices}
             {title}
+            {notices}
             {removalBadge}
             {duplicateLink}
             {directions}
             {restoreAction}
             {verifyFragment}
             {lastChecked}
-            {!isRemoved && (
-              <p className={styles.small}>
-                <a href={`${looHref}/remove`}>Report a problem</a>
-              </p>
-            )}
           </Stack>
         </div>
-        {!isRemoved && <Features toilet={current} />}
+        {/* A removed toilet keeps the four columns too (empty but for any notes), so its
+            heading column is no wider than any other toilet's. */}
+        {isRemoved ? <div className={styles.placeholder} /> : <Features toilet={current} />}
         <FeeAndNotes toilet={current} showFee={!isRemoved} />
-        {!isRemoved && (
+        {isRemoved ? (
+          <div className={styles.placeholder} />
+        ) : (
           <OpeningHours
             hours={current.openingTimes}
             today={today}
@@ -594,16 +679,7 @@ export default function ToiletDetailsPanel({
       <div className={styles.collapsedTitle}>
         {title}
         {removalBadge}
-        <Button
-          htmlElement="button"
-          type="button"
-          variant="secondary"
-          class={styles.closeButton}
-          onClick={close}
-        >
-          <Icon icon="xmark" size="small" />
-          <span>Close</span>
-        </Button>
+        {!short && closePanelButton}
       </div>
       {(duplicateLink || notices) && (
         <div className={styles.collapsedNotices}>
@@ -626,6 +702,9 @@ export default function ToiletDetailsPanel({
           <span>Details</span>
         </Button>
       </div>
+      {/* On a short screen Close ends the one row, so it comes after the buttons in the
+          tab order too. */}
+      {short && closePanelButton}
     </div>
   );
 

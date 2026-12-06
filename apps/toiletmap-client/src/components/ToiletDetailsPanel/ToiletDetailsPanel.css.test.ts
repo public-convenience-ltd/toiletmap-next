@@ -21,6 +21,8 @@ describe("ToiletDetailsPanel.module.css (the original site's panel)", () => {
     expect(panel.width).toBeUndefined();
     expect(panel["border-radius"]).toBe("17px 17px 0 0");
     expect(panel.background).toBe("var(--color-base-white)");
+    // No shadow: the original had none.
+    expect(panel["box-shadow"]).toBeUndefined();
   });
 
   it("keeps its content clear of the home indicator and the side safe areas", () => {
@@ -29,6 +31,18 @@ describe("ToiletDetailsPanel.module.css (the original site's panel)", () => {
       "calc(var(--toilet-gutter) / 2) calc(var(--space-s) + var(--safe-bottom, 0px))",
     );
     expect(panel["padding-inline"]).toBe("var(--safe-left, 0px) var(--safe-right, 0px)");
+    // Where the footer is below the map, the panel ends on it, as the original did.
+    expect(rule(".panel", ["@media (min-width: 768px) and (min-height: 500.02px)"])).toEqual({
+      "padding-block-end": "0",
+    });
+  });
+
+  it("underlines its anchor buttons (Directions, Edit), as the original did", () => {
+    expect(rule(".panel a:global(.button)")["text-decoration"]).toBe("underline");
+  });
+
+  it("drops a removed toilet's empty column places where the columns stack", () => {
+    expect(rule(".placeholder", ["@media (max-width: 767.98px)"])).toEqual({ display: "none" });
   });
 
   it("lays the details out in 250px columns, scrolling inside at most 350px", () => {
@@ -111,12 +125,52 @@ describe("LooMap.css with the panel open", () => {
     );
   });
 
-  it("hides them on a short screen, where there is no room above the panel", () => {
+  it("hides the buttons on a short screen, where there is no room above the panel", () => {
+    const short = ["@media (max-height: 500px)"];
+    for (const control of [".map-zoom-controls", ".add-toilet-here"]) {
+      expect(mapRule(`.loo-map-container:has(.toilet-panel) ${control}`, short)).toEqual({
+        display: "none",
+      });
+    }
+  });
+
+  it("hides the buttons on a phone while the panel is expanded", () => {
+    const narrow = ["@media (max-width: 767.98px)"];
+    for (const control of [".map-zoom-controls", ".add-toilet-here"]) {
+      expect(
+        mapRule(`.loo-map-container:has(.toilet-panel[data-state="expanded"]) ${control}`, narrow),
+      ).toEqual({ display: "none" });
+    }
+  });
+
+  it("hides the buttons, still laid out, where LooMap finds no room for them", () => {
+    for (const control of [".map-zoom-controls", ".add-toilet-here"]) {
+      expect(mapRule(`.loo-map-container[data-controls-crowded] ${control}`)).toEqual({
+        visibility: "hidden",
+      });
+    }
+  });
+
+  it("never hides the column's notices, which hold the map's live regions", () => {
+    // Whatever the screen: the panel's copy of the freshness notice is aria-hidden.
+    const hides = mapRules.filter(
+      (r) =>
+        r.selectors.some((s) =>
+          /map-chrome-bottom-right$|map-notices|map-freshness-notice/.test(s),
+        ) &&
+        (r.declarations.display === "none" || r.declarations.visibility === "hidden"),
+    );
+    expect(hides).toEqual([]);
+  });
+
+  it("lifts the search bar above the panel while it is in use", () => {
+    const lifted = "calc(var(--z-sheet, 1500) + 1)";
+    expect(mapRule(".map-chrome-top:focus-within")["z-index"]).toBe(lifted);
     expect(
-      mapRule(".loo-map-container:has(.toilet-panel) .map-chrome-bottom-right", [
-        "@media (max-height: 500px)",
-      ]),
-    ).toEqual({ display: "none" });
+      mapRule('.map-chrome-top:has(ul[aria-label="Location suggestions"], [aria-expanded="true"])')[
+        "z-index"
+      ],
+    ).toBe(lifted);
   });
 
   it("lifts Leaflet's attribution above the panel", () => {
