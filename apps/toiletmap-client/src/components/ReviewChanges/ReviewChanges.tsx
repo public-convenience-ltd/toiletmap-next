@@ -16,6 +16,12 @@ export interface ReviewChangesProps {
    * button says "Send for review" rather than "Confirm and save".
    */
   canWriteDirectly: boolean;
+  /**
+   * Editing: the change moves the toilet more than BIG_MOVE_METERS. The server sends such a
+   * move to a moderator even from a signed-in user, so the sheet says that instead of "live
+   * straight away", and its button says "Send for review".
+   */
+  moderatorChecksMove?: boolean;
   onBack: () => void;
   onConfirm: () => void;
 }
@@ -24,6 +30,9 @@ export interface ReviewChangesProps {
 export const SEND_FOR_REVIEW_LABEL = "Send for review";
 /** The primary button for someone whose change goes live straight away. */
 export const CONFIRM_AND_SAVE_LABEL = "Confirm and save";
+/** The note for a signed-in user's change that includes a move over 50 m. */
+export const MODERATOR_CHECKS_MOVE =
+  "A moderator will check the new location before it appears on the map.";
 
 /**
  * The "check your changes" sheet shown before a save: each change in plain language
@@ -42,10 +51,12 @@ export default function ReviewChanges({
   submitting,
   saved = false,
   canWriteDirectly,
+  moderatorChecksMove = false,
   onBack,
   onConfirm,
 }: ReviewChangesProps) {
   const busy = submitting || saved;
+  const goesLive = canWriteDirectly && !(mode === "edit" && moderatorChecksMove);
   const count = items.length;
   const intro =
     mode === "add"
@@ -56,9 +67,11 @@ export default function ReviewChanges({
       ? canWriteDirectly
         ? "The toilet will go on the map straight away."
         : "A moderator will check the new toilet before it appears on the map."
-      : canWriteDirectly
+      : goesLive
         ? "Your change will go live straight away."
-        : "A moderator will check your change before it appears on the map.";
+        : canWriteDirectly
+          ? MODERATOR_CHECKS_MOVE
+          : "A moderator will check your change before it appears on the map.";
 
   return (
     <ConfirmDialog
@@ -67,7 +80,7 @@ export default function ReviewChanges({
       class={styles.review}
       title={mode === "add" ? "Check the new toilet" : "Check your changes"}
       initialFocus="title"
-      confirmLabel={canWriteDirectly ? CONFIRM_AND_SAVE_LABEL : SEND_FOR_REVIEW_LABEL}
+      confirmLabel={goesLive ? CONFIRM_AND_SAVE_LABEL : SEND_FOR_REVIEW_LABEL}
       cancelLabel="Back to editing"
       busy={busy}
       busyLabel={saved ? "Saved" : "Saving…"}

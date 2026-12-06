@@ -664,6 +664,20 @@ describe("LooForm (edit)", () => {
     expect(screen.queryByText("There's a problem")).toBeNull();
   });
 
+  it("says a big move once: in the error summary, not again under the map", async () => {
+    const user = userEvent.setup();
+    pickerProps.resolution = { kind: "blocked", issue: "bigMove" };
+    renderEdit();
+    await changeName(user, "Renamed");
+    await user.click(saveButton());
+    const link = await screen.findByRole("link", { name: MESSAGES.locationBigMove });
+    // The picker's own warning block is the message in place.
+    expect(screen.getAllByText(MESSAGES.locationBigMove)).toHaveLength(1);
+    expect(document.getElementById("field-location")).not.toHaveAttribute("aria-describedby");
+    await user.click(link);
+    expect(pickerProps.fixIssue).toHaveBeenCalledWith("bigMove");
+  });
+
   it("lists every problem at once: a blocked pin and a missing name", async () => {
     const user = userEvent.setup();
     pickerProps.resolution = { kind: "blocked", issue: "bigMove" };
@@ -1040,11 +1054,10 @@ describe("LooForm: a pending move", () => {
   });
 });
 
-describe("LooForm: 'Save the new location?' (changes that go live)", () => {
+describe("LooForm: the review sheet is the one confirmation for a move", () => {
   const renderTrusted = () => renderEdit(makeLoo(), true, { canWriteDirectly: true });
-  const locationDialog = () => screen.findByRole("alertdialog", { name: "Save the new location?" });
 
-  it("asks before saving a move that was kept automatically", async () => {
+  it("a move kept automatically goes straight to the review sheet, which lists it", async () => {
     const user = userEvent.setup();
     fetchMock.mockResolvedValue(jsonResponse(200, makeLoo({ location: NUDGED })));
     renderTrusted();
@@ -1053,46 +1066,39 @@ describe("LooForm: 'Save the new location?' (changes that go live)", () => {
     expect(saveButton()).toHaveTextContent("Save 1 change");
     await user.click(saveButton());
 
-    const dialog = await locationDialog();
-    expect(dialog).toHaveAccessibleDescription("You moved the pin 22 m north.");
-    await waitFor(() =>
-      expect(
-        within(dialog).getByRole("button", { name: "Yes, save the new location" }),
-      ).toHaveFocus(),
-    );
+    // No "Save the new location?" dialog first.
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(await screen.findByRole("dialog", { name: "Check your changes" })).toBeVisible();
+    expect(reviewLines()).toEqual(["Location: Moved 22 m north"]);
+    // A small move goes live like any other change.
+    expect(
+      within(reviewSheet()).getByText("Your change will go live straight away."),
+    ).toBeInTheDocument();
     expect(fetchMock).not.toHaveBeenCalled();
 
-    // The move was the only change, so this was its check: no review sheet asking again.
-    await user.click(within(dialog).getByRole("button", { name: "Yes, save the new location" }));
+    await user.click(confirmButton());
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
-    expect(screen.queryByRole("dialog", { name: "Check your changes" })).toBeNull();
     expect(request().body).toEqual({ location: NUDGED, baseUpdatedAt: BASE_UPDATED_AT });
   });
 
-  it("asks the picker to settle for Save, so a typed-coordinates move gets this check, not an error", async () => {
-    const user = userEvent.setup();
-    fetchMock.mockResolvedValue(jsonResponse(200, makeLoo({ location: NUDGED })));
-    renderTrusted();
-    // The picker keeps a coordinates jump for Save (LocationPicker.test): a move kept "auto".
-    await user.click(screen.getByRole("button", { name: "Stub: nudge pin" }));
-    await user.click(saveButton());
-    expect(pickerProps.resolveOptions).toEqual({ save: true });
-    expect(await locationDialog()).toBeVisible();
-    expect(screen.queryByText("There's a problem")).toBeNull();
-  });
-
-  it("'Yes, save the new location' with other changes still shows them in the review sheet", async () => {
+  it("a move and one other change reach the sheet with one Save press", async () => {
     const user = userEvent.setup();
     fetchMock.mockResolvedValue(jsonResponse(200, makeLoo({ name: "Renamed", location: NUDGED })));
     renderTrusted();
     await changeName(user, "Renamed");
+    // Still pending in the picker: Save keeps it (asking the picker to settle for Save).
     await user.click(screen.getByRole("button", { name: "Stub: nudge pin" }));
+    expect(saveButton()).toHaveTextContent("Save 2 changes");
     await user.click(saveButton());
-    await user.click(
-      within(await locationDialog()).getByRole("button", { name: "Yes, save the new location" }),
-    );
+    expect(pickerProps.resolveOptions).toEqual({ save: true });
+
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(screen.queryByText("There's a problem")).toBeNull();
     expect(await screen.findByRole("dialog", { name: "Check your changes" })).toBeVisible();
-    expect(fetchMock).not.toHaveBeenCalled();
+    expect(reviewLines()).toEqual([
+      "Name: High Street toilets → changes to Renamed",
+      "Location: Moved 22 m north",
+    ]);
     await user.click(confirmButton());
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
     expect(request().body).toEqual({
@@ -1102,87 +1108,56 @@ describe("LooForm: 'Save the new location?' (changes that go live)", () => {
     });
   });
 
-  it("still asks after a reload restores a move that was kept automatically", async () => {
+  it("'Back to editing' keeps the move, which Reset to original location (in the picker) undoes", async () => {
     const user = userEvent.setup();
-    const first = renderTrusted();
-    await user.click(screen.getByRole("button", { name: "Stub: nudge pin" }));
-    await user.click(screen.getByRole("button", { name: "Stub: move on" }));
-    expect(JSON.parse(sessionStorage.getItem(draftKey(LOO_ID)) ?? "null")).toMatchObject({
-      form: { location: NUDGED },
-      locationUnconfirmed: true,
-    });
-    first.unmount();
-
     renderTrusted();
-    expect(screen.getByTestId("picker-location")).toHaveTextContent(`${NUDGED.lat},${NUDGED.lng}`);
+    await user.click(screen.getByRole("button", { name: "Stub: nudge pin" }));
     await user.click(saveButton());
-    expect(await locationDialog()).toHaveAccessibleDescription("You moved the pin 22 m north.");
+    await user.click(await screen.findByRole("button", { name: "Back to editing" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
     expect(fetchMock).not.toHaveBeenCalled();
+    expect(screen.getByTestId("picker-location")).toHaveTextContent(`${NUDGED.lat},${NUDGED.lng}`);
   });
 
-  it("asks for a pending move Save kept, too", async () => {
+  it("a signed-in user's move over 50 m: the sheet says a moderator checks it", async () => {
     const user = userEvent.setup();
-    renderTrusted();
-    await user.click(screen.getByRole("button", { name: "Stub: nudge pin" }));
-    await user.click(saveButton());
-    expect(await locationDialog()).toBeVisible();
-  });
-
-  it("'No, keep the old location' saves the other changes without the move", async () => {
-    const user = userEvent.setup();
-    fetchMock.mockResolvedValue(jsonResponse(200, makeLoo({ name: "Renamed" })));
+    fetchMock.mockResolvedValue(jsonResponse(202, { queued: true, id: "pending-move" }));
     renderTrusted();
     await changeName(user, "Renamed");
-    await user.click(screen.getByRole("button", { name: "Stub: nudge pin" }));
-    expect(saveButton()).toHaveTextContent("Save 2 changes");
-    await user.click(saveButton());
-    await user.click(
-      within(await locationDialog()).getByRole("button", { name: "No, keep the old location" }),
-    );
-
-    expect(await screen.findByRole("dialog", { name: "Check your changes" })).toBeVisible();
-    expect(reviewLines()).toEqual(["Name: High Street toilets → changes to Renamed"]);
-    await user.click(confirmButton());
-    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
-    expect(request().body).toEqual({ name: "Renamed", baseUpdatedAt: BASE_UPDATED_AT });
-    expect(screen.getByTestId("picker-location")).toHaveTextContent("51.501234567,-0.141234567");
-  });
-
-  it("'No, keep the old location' with nothing else changed goes back to the form", async () => {
-    const user = userEvent.setup();
-    renderTrusted();
-    await user.click(screen.getByRole("button", { name: "Stub: nudge pin" }));
-    await user.click(saveButton());
-    await user.click(
-      within(await locationDialog()).getByRole("button", { name: "No, keep the old location" }),
-    );
-
-    expect(screen.queryByRole("alertdialog")).toBeNull();
-    expect(screen.queryByRole("dialog")).toBeNull();
-    expect(saveButton()).toHaveTextContent("No changes to save");
-    expect(saveButton()).toBeDisabled();
-    expect(screen.getByTestId("picker-location")).toHaveTextContent("51.501234567,-0.141234567");
-    expect(fetchMock).not.toHaveBeenCalled();
-    await waitFor(() => expect(document.activeElement?.id).toBe("field-location"));
-  });
-
-  it("doesn't ask about a move confirmed with 'Use this location'", async () => {
-    const user = userEvent.setup();
-    renderTrusted();
     await user.click(screen.getByRole("button", { name: "Stub: move pin far" }));
     await user.click(saveButton());
-    expect(await screen.findByRole("dialog", { name: "Check your changes" })).toBeVisible();
-    expect(screen.queryByRole("alertdialog")).toBeNull();
+
+    const sheet = await screen.findByRole("dialog", { name: "Check your changes" });
+    expect(reviewLines()).toContainEqual(expect.stringMatching(/^Location: Moved \d+(\.\d)? km/));
+    expect(within(sheet).queryByText("Your change will go live straight away.")).toBeNull();
+    expect(
+      within(sheet).getByText(
+        "A moderator will check the new location before it appears on the map.",
+      ),
+    ).toBeInTheDocument();
+    expect(within(sheet).getByRole("button", { name: "Send for review" })).toBeInTheDocument();
+    expect(within(sheet).queryByRole("button", { name: "Confirm and save" })).toBeNull();
   });
 
-  it("isn't shown to anonymous users (the review sheet lists the move instead)", async () => {
+  it("isn't different for anonymous users: the review sheet lists the move", async () => {
     const user = userEvent.setup();
     renderEdit(makeLoo(), false);
     await user.click(screen.getByRole("button", { name: "Stub: nudge pin" }));
     await user.click(screen.getByRole("button", { name: "Stub: move on" }));
     await user.click(saveButton());
     expect(await screen.findByRole("dialog", { name: "Check your changes" })).toBeVisible();
+    expect(reviewLines()).toEqual(["Location: Moved 22 m north"]);
     expect(screen.queryByRole("alertdialog")).toBeNull();
+  });
+
+  it("doesn't keep a 'never confirmed' flag in the draft any more", async () => {
+    const user = userEvent.setup();
+    renderTrusted();
+    await user.click(screen.getByRole("button", { name: "Stub: nudge pin" }));
+    await user.click(screen.getByRole("button", { name: "Stub: move on" }));
+    const stored = JSON.parse(sessionStorage.getItem(draftKey(LOO_ID)) ?? "null");
+    expect(stored).toMatchObject({ form: { location: NUDGED } });
+    expect(stored).not.toHaveProperty("locationUnconfirmed");
   });
 });
 
