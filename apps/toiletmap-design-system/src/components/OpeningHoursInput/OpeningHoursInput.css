@@ -224,6 +224,36 @@
   color: var(--color-text-muted);
 }
 
+/* "Copy to all open days", and the "Copied to N other days. Undo" line after it */
+.oh-copy {
+  grid-column: 3;
+  margin: 0;
+  font-size: var(--text--1);
+  color: var(--color-text-muted);
+}
+
+.oh-link-button {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-weight: 600;
+  color: var(--color-primary-navy);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
+.oh-link-button:hover {
+  text-decoration-thickness: 2px;
+}
+
+.oh-link-button:focus-visible {
+  outline: 2px solid var(--color-primary-navy);
+  outline-offset: 2px;
+  border-radius: 2px;
+}
+
 /* Error */
 .oh-error {
   font-size: var(--text--1);
@@ -236,6 +266,10 @@
 @media (pointer: coarse) {
   .oh-toggle-label,
   .oh-time-field {
+    min-height: 44px;
+  }
+
+  .oh-link-button {
     min-height: 44px;
   }
 }
@@ -252,7 +286,8 @@
   .oh-day,
   .oh-status,
   .oh-times,
-  .oh-row-note {
+  .oh-row-note,
+  .oh-copy {
     grid-column: 1;
   }
 
