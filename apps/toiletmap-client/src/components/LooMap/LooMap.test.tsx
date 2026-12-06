@@ -252,7 +252,9 @@ describe("LooMap history", () => {
 
     await user.click(screen.getByRole("button", { name: "Marker aaa" }));
     await panelHeading("Toilet aaa");
-    await user.click(screen.getByRole("button", { name: /close/i }));
+    // The open panel's Close collapses it (as on the original site); the second closes it.
+    await user.click(screen.getByRole("button", { name: "Close", expanded: true }));
+    await user.click(screen.getByRole("button", { name: "Close" }));
 
     expect(back).toHaveBeenCalledTimes(1);
     expect(screen.queryByRole("heading", { name: "Toilet aaa" })).not.toBeInTheDocument();
@@ -265,7 +267,9 @@ describe("LooMap history", () => {
     render(<LooMap apiUrl="" initialToiletId="aaa" />);
     await panelHeading("Toilet aaa");
 
-    await user.click(screen.getByRole("button", { name: /close/i }));
+    // The open panel's Close collapses it (as on the original site); the second closes it.
+    await user.click(screen.getByRole("button", { name: "Close", expanded: true }));
+    await user.click(screen.getByRole("button", { name: "Close" }));
     expect(back).not.toHaveBeenCalled();
     expect(window.location.pathname).toBe("/");
   });

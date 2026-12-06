@@ -2,13 +2,24 @@ import { getLoo } from "./support/api";
 import { expect, test } from "./support/fixtures";
 import { detailsPanelHeading, expectDetailsExpanded } from "./support/map";
 
-/** "Yes, it's still here" (POST /api/loos/:id/verify) works for anyone and bumps verified_at only. */
+/**
+ * "Is this information correct? Yes" (POST /api/loos/:id/verify) works for anyone and bumps
+ * verified_at only.
+ */
 
+const VERIFY_LABEL = "Yes, this information is correct";
+
+/** The panel's date, "dd/MM/yyyy" in London (the time after it isn't checked). */
 const formatDate = (date: Date) =>
-  new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "long", year: "numeric" }).format(date);
+  new Intl.DateTimeFormat("en-GB", {
+    timeZone: "Europe/London",
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+  }).format(date);
 
 test.describe("verify", () => {
-  test("an anonymous 'Yes, it's still here' updates Last verified", async ({ page, loos }) => {
+  test("an anonymous 'Yes' updates Last verified", async ({ page, loos }) => {
     const loo = await loos.create({}, "verify anonymous");
     const before = await getLoo(loo.id);
     expect(before.verifiedAt ?? null).toBeNull();
@@ -22,11 +33,12 @@ test.describe("verify", () => {
     const sent = page.waitForResponse(
       (res) => res.request().method() === "POST" && new URL(res.url()).pathname.endsWith("/verify"),
     );
-    await page.getByRole("button", { name: "Yes, it's still here" }).click();
+    await expect(page.getByText("Is this information correct?")).toBeVisible();
+    await page.getByRole("button", { name: VERIFY_LABEL }).click();
     expect((await sent).status()).toBe(200);
     await expect(page.locator(".toilet-panel").getByRole("status")).toContainText("Thanks!");
-    await expect(page.getByText(`Last verified: ${formatDate(new Date())}`)).toBeVisible();
-    await expect(page.getByRole("button", { name: "Yes, it's still here" })).toHaveCount(0);
+    await expect(page.getByText(`Last verified: ${formatDate(new Date())}, `)).toBeVisible();
+    await expect(page.getByRole("button", { name: VERIFY_LABEL })).toHaveCount(0);
 
     const after = await getLoo(loo.id);
     expect(Date.now() - Date.parse(String(after.verifiedAt))).toBeLessThan(5 * 60_000);
@@ -37,6 +49,6 @@ test.describe("verify", () => {
     // A fresh load shows the stored date too.
     await page.reload();
     await expectDetailsExpanded(page);
-    await expect(page.getByText(`Last verified: ${formatDate(new Date())}`)).toBeVisible();
+    await expect(page.getByText(`Last verified: ${formatDate(new Date())}, `)).toBeVisible();
   });
 });

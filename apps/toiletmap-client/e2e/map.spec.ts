@@ -1,7 +1,8 @@
 import { getLoo } from "./support/api";
 import { expect, test } from "./support/fixtures";
 import {
-  closeDetailsWithEscape,
+  closeCollapsedWithEscape,
+  collapseDetailsWithEscape,
   deepLinkSpot,
   detailsPanelHeading,
   firstUnobscuredMarker,
@@ -36,12 +37,14 @@ test.describe("map", () => {
     // The selected toilet's marker is drawn highlighted (taller icon).
     const highlighted = page.locator("#map .loo-marker svg[height='44']");
     await expect(highlighted).toHaveCount(1);
+
+    // It opens expanded: Escape collapses it first, then closes it. Collapsing can nudge the
+    // map (the marker is kept clear of the smaller panel), so measure the marker after it.
+    await collapseDetailsWithEscape(page);
     await waitForMapToSettle(page.locator("#map"));
     const box = await highlighted.boundingBox();
     if (!box) throw new Error("highlighted marker has no bounding box");
-
-    // It opens expanded: Escape collapses it first, then closes it.
-    await closeDetailsWithEscape(page);
+    await closeCollapsedWithEscape(page);
     await expect(page).toHaveURL(/\/$/);
 
     // The deep link left the marker clear of the floating controls (see the test below), so
@@ -70,7 +73,7 @@ test.describe("map", () => {
     await expect(page).toHaveURL(/\/loos\/[0-9a-f]{24}$/);
     const id = new URL(page.url()).pathname.split("/").pop() ?? "";
     const loo = await getLoo(id);
-    await expect(detailsPanelHeading(page)).toHaveText(loo.name ?? "Toilet");
+    await expect(detailsPanelHeading(page)).toHaveText(loo.name ?? "Unnamed Toilet");
   });
 
   test("legacy /loo/:id permanently redirects to /loos/:id", async ({ request, page, loos }) => {

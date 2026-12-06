@@ -4,8 +4,10 @@ import { authedTest, expect, test } from "./support/fixtures";
 import { openEditForm, QUESTIONS, SAVED_BANNER_TEXT, waitForSaved } from "./support/form";
 import {
   clickMarkerAt,
+  closeCollapsedWithEscape,
   closeDetailsWithEscape,
   collapseDetails,
+  collapseDetailsWithEscape,
   detailsPanelHeading,
   expectDetailsExpanded,
   firstUnobscuredMarker,
@@ -15,6 +17,7 @@ import {
   syncUntil,
   triggerMapSync,
   waitForMap,
+  waitForMapToSettle,
   waitForWarmMapCache,
 } from "./support/map";
 
@@ -118,10 +121,13 @@ authedTest.describe("freshness after a signed-in edit", () => {
       expect(requests.dumps).toHaveLength(0);
 
       // Close the panel and open the toilet again from its marker: same document, new name.
+      // It opened expanded: Escape collapses it, then closes it. Collapsing can nudge the map,
+      // so measure the marker after it.
+      await collapseDetailsWithEscape(page);
+      await waitForMapToSettle(page.locator("#map"));
       const box = await selectedMarker(page).boundingBox();
       if (!box) throw new Error("the selected marker has no bounding box");
-      // It opened expanded: Escape collapses it, then closes it.
-      await closeDetailsWithEscape(page);
+      await closeCollapsedWithEscape(page);
       await expect(page).toHaveURL(HOME_URL);
       await tagDocument(page);
       await clickMarkerAt(page, box);
@@ -256,7 +262,9 @@ test.describe("freshness of the cached map", () => {
     await (await firstUnobscuredMarker(page)).click();
     await expect(page).toHaveURL(ID_URL);
     const firstId = idOf(page);
-    await expect(detailsPanelHeading(page)).toHaveText((await getLoo(firstId)).name ?? "Toilet");
+    await expect(detailsPanelHeading(page)).toHaveText(
+      (await getLoo(firstId)).name ?? "Unnamed Toilet",
+    );
     expect(await historyLength()).toBe(startLength + 1);
     // It opens expanded. Collapse it, so the next toilet is seen to open expanded afresh.
     await expectDetailsExpanded(page);
@@ -273,7 +281,7 @@ test.describe("freshness of the cached map", () => {
     await expect(page).not.toHaveURL(new RegExp(`/loos/${firstId}$`));
     await expect(page).toHaveURL(ID_URL);
     const secondId = idOf(page);
-    const secondName = (await getLoo(secondId)).name ?? "Toilet";
+    const secondName = (await getLoo(secondId)).name ?? "Unnamed Toilet";
     await expect(detailsPanelHeading(page)).toHaveText(secondName);
     expect(await historyLength()).toBe(startLength + 1);
     await expectDetailsExpanded(page);
