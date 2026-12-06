@@ -205,6 +205,17 @@ Management API (`src/middleware/require-admin-role.ts`). Local development witho
 credentials trusts the token alone; see [admin access](auth.md#admin-access). The routes are
 in `src/admin/index.tsx`.
 
+The admin has no forms for toilets. Admins add, edit, remove and restore toilets on the public
+site, with the same flow as everyone else. The toilet page links to the site's
+`/loos/<id>/edit`, `/loos/<id>`, and `/loos/<id>/remove` or `/loos/<id>?restore=1`; the toilet
+list links to `/loos/add`. The links open in a new tab. `siteUrl()`
+(`src/admin/utils/site-url.ts`) builds them from the server var `PUBLIC_SITE_URL`, the site's
+origin (`wrangler.jsonc`: `http://localhost:4321` in development, the client's workers.dev URL
+in preview and production until cutover). When it is unset or not an http(s) URL, the links are
+hidden. The old `/admin/loos/create` and `/admin/loos/<id>/edit` URLs redirect to the site (to
+`/admin/loos` without the var). The two workers keep separate sessions, so an admin may need to
+sign in on the site too.
+
 ## Errors
 
 - `validate()` (`src/common/validator.ts`) answers 400 `{message, issues}`, where `issues` is

@@ -89,3 +89,5 @@ paths.
 - The edge cache (`caches.default`) stores nothing on `workers.dev`.
 - Geohash prefix queries are case-sensitive.
 - Admin pages live in `apps/toiletmap-server/src/admin/`; the route list is `index.tsx`.
+  The admin has no toilet forms: admins add and edit toilets on the site, through links built
+  from the server var `PUBLIC_SITE_URL` (see [architecture](docs/architecture.md#admin)).

@@ -58,7 +58,8 @@ database (Auth0, Slack, email).
 3. **Connect** with `psql` and the production database's direct connection string
    (`postgres` role), in a shell that does not log it.
 4. **Look for free text** that names the person, and decide with the requester what to do
-   with it (edit those toilets in `/admin/loos/<id>` afterwards):
+   with it (afterwards, edit those toilets on the site: open each one at `/admin/loos/<id>` and
+   choose "Edit on the site"; a removal reason cannot be edited there, so change it in SQL):
 
    ```sql
    SELECT id, name, notes, removal_reason FROM public.toilets

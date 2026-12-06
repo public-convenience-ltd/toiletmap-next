@@ -63,7 +63,7 @@ describe("default Content-Security-Policy", () => {
     );
   };
 
-  it("no longer allows the Leaflet CDN (the admin has no map picker)", async () => {
+  it("does not allow unpkg.com (the admin has no map picker)", async () => {
     const directives = await policy();
     for (const sources of directives.values()) {
       expect(sources).not.toContain("https://unpkg.com");
