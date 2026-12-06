@@ -21,6 +21,7 @@ interface FooterProps {
 export const defaultFooterLinks: FooterLink[] = [
   { href: "/privacy", label: "Privacy Policy" },
   { href: "/dataset", label: "Dataset" },
+  { href: "/explorer", label: "Explorer" },
   { href: "/app", label: "App" },
   {
     href: "https://www.patreon.com/toiletmap",

@@ -51,6 +51,7 @@ describe("Header", () => {
       "Add a toilet",
       "Privacy Policy",
       "Dataset",
+      "Explorer",
       "App",
       "Support Us",
     ]);
