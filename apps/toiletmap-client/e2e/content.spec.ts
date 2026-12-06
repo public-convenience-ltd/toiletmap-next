@@ -51,6 +51,46 @@ test.describe("content pages", () => {
   });
 });
 
+test.describe("app page", () => {
+  test("/app links to both stores and the app privacy policy", async ({ page }) => {
+    // Reached from the footer, as on the legacy site.
+    await page.goto("/about");
+    await page.getByRole("contentinfo").getByRole("link", { name: "App", exact: true }).click();
+    await expect(page).toHaveURL(/\/app$/);
+    await expect(page).toHaveTitle("Get the App – Toilet Map");
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("Toilet Map app");
+
+    const stores = page.getByRole("list", { name: "Get the app" });
+    await expect(stores.getByRole("link", { name: "Download on the App Store" })).toHaveAttribute(
+      "href",
+      "https://apps.apple.com/gb/app/toiletmapapp/id6758782546",
+    );
+    await expect(stores.getByRole("link", { name: "Get it on Google Play" })).toHaveAttribute(
+      "href",
+      "https://play.google.com/store/apps/details?id=uk.org.toiletmap.app",
+    );
+    await expect(page.locator('meta[name="apple-itunes-app"]')).toHaveAttribute(
+      "content",
+      "app-id=6758782546",
+    );
+
+    // Every screenshot loads (they are lazy: scroll them in first).
+    const shots = page.locator(".app-screens img");
+    await expect(shots).toHaveCount(4);
+    for (const shot of await shots.all()) {
+      await shot.scrollIntoViewIfNeeded();
+      await expect
+        .poll(() => shot.evaluate((img: HTMLImageElement) => (img.complete ? img.naturalWidth : 0)))
+        .toBeGreaterThan(0);
+    }
+    await expectNoHorizontalOverflow(page);
+
+    await page.getByRole("link", { name: "Read the app privacy policy" }).click();
+    await expect(page).toHaveURL(/\/app\/privacy$/);
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("Privacy Policy - Toilet Map");
+  });
+});
+
 test.describe("blog", () => {
   test("/posts lists the posts, newest first", async ({ page }) => {
     await page.goto("/posts");
