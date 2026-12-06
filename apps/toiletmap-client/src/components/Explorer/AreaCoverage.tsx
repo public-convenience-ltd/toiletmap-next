@@ -183,9 +183,15 @@ export default function AreaCoverage({
                     {area.active + area.removed > 0 ? (
                       <a
                         href={explorerHref(
-                          { ...DEFAULT_EXPLORER_QUERY, area: area.name },
+                          // An area with only removed toilets lists those.
+                          {
+                            ...DEFAULT_EXPLORER_QUERY,
+                            area: area.name,
+                            status: area.active > 0 ? "active" : "removed",
+                          },
                           `#${TOILETS_ANCHOR}`,
                         )}
+                        rel="nofollow"
                       >
                         {area.name}
                       </a>

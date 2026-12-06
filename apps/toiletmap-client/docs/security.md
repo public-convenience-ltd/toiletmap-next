@@ -165,7 +165,7 @@ prerendered catch-all page. The full table is unit-tested in
 | `/map/:lng/:lat` (longitude first) | `/?lat=:lat&lng=:lng&zoom=16` (the legacy default zoom; other query parameters kept) | `src/pages/map/[...path].ts` |
 | `/map/:lng/:lat/:zoom` | `/?lat=:lat&lng=:lng&zoom=:zoom` (zoom clamped to 0–19) | same |
 | `/map`, and unreadable or out-of-range coordinates | `/` | same |
-| `/explorer/search?text=…&areaName=…` | `/explorer?q=…&area=…` (the explorer page; other legacy parameters are dropped) | `src/pages/explorer/[...path].ts` |
+| `/explorer/search?text=…&areaName=…` | `/explorer?q=…&area=…` (the explorer page; `sort=OLDEST_FIRST` becomes `sort=updated-oldest`, other legacy parameters are dropped) | `src/pages/explorer/[...path].ts` |
 | `/explorer/`, `/explorer/*` | `/explorer` | same |
 | `/explorer/loos/:id` | `/loos/:id` | same |
 | `/login` (legacy "Contributing / Log in" page) | `/auth/login`, with `?returnTo=` kept if it is same-origin | `src/pages/login.ts` |

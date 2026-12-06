@@ -2,7 +2,8 @@
  * Server-side loading for the explorer page (/explorer): the statistics and the first page
  * of the list, straight upstream (service binding or PUBLIC_API_URL, see fetchApi) with the
  * visitor's IP, so the API's rate limits count the visitor, not the worker. Each has a
- * timeout: past it, the page renders without that part and the island fetches it instead.
+ * timeout. If the list fails, the island loads it again in the browser. If the statistics
+ * fail, the overview says the figures aren't available and the area table is left out.
  *
  * Nothing in this module may be imported by browser islands.
  */

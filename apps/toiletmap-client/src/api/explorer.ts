@@ -37,6 +37,10 @@ export const EXPLORER_SORTS = {
   updated: { label: "Recently updated", api: "updated-desc" },
   checked: { label: "Recently checked", api: "verified-desc" },
   added: { label: "Recently added", api: "created-desc" },
+  // The oldest first, for spotting details that may be out of date. Toilets never
+  // checked come last (the API sorts missing dates last).
+  "updated-oldest": { label: "Updated longest ago", api: "updated-asc" },
+  "checked-oldest": { label: "Checked longest ago", api: "verified-asc" },
   name: { label: "Name (A to Z)", api: "name-asc" },
 } as const;
 export type ExplorerSort = keyof typeof EXPLORER_SORTS;
@@ -76,10 +80,15 @@ export const DEFAULT_EXPLORER_QUERY: ExplorerQuery = {
   page: 1,
 };
 
-const cleanText = (value: string | null | undefined): string =>
-  Array.from((value ?? "").trim().replace(/\s+/g, " "))
-    .slice(0, EXPLORER_TEXT_MAX_LENGTH)
-    .join("");
+/**
+ * Trimmed, spaces collapsed, and cut to the API's limit. The limit counts UTF-16 code
+ * units (as the API's `max(200)` and the input's `maxLength` do), not characters; a cut
+ * never splits an emoji in half.
+ */
+export const cleanText = (value: string | null | undefined): string => {
+  const cut = (value ?? "").trim().replace(/\s+/g, " ").slice(0, EXPLORER_TEXT_MAX_LENGTH);
+  return (/[\uD800-\uDBFF]$/.test(cut) ? cut.slice(0, -1) : cut).trim();
+};
 
 /**
  * The query in a page URL. Anything unknown or out of range falls back to the default,
@@ -266,7 +275,7 @@ export function parseStatistics(body: unknown): ExplorerStatistics | null {
 
 export type ExplorerFetch<T> =
   | { kind: "ok"; data: T }
-  /** 429: the API's limit on large searches. */
+  /** 429: the API's rate limit. */
   | { kind: "rateLimited" }
   | { kind: "error" };
 
@@ -296,18 +305,6 @@ export async function fetchExplorerResults(
     signal,
   });
   return readExplorerResponse(response, parseSearchResponse);
-}
-
-/** The statistics, from the browser (when the page could not load them). */
-export async function fetchExplorerStatistics(
-  baseUrl: string,
-  signal?: AbortSignal,
-): Promise<ExplorerFetch<ExplorerStatistics>> {
-  const response = await fetch(getApiUrl(baseUrl, STATISTICS_API_PATH), {
-    headers: { accept: "application/json" },
-    signal,
-  });
-  return readExplorerResponse(response, parseStatistics);
 }
 
 // ---------------------------------------------------------------------------

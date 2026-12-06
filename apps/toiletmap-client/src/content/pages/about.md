@@ -39,4 +39,4 @@ If you have any problems updating the toilets, or wish to send us toilet details
 
 ## The Explorer
 
-[Visit the Explorer](/explorer) to get an overview of the statistics and details related to the Toilet Map. These statistics are calculated on-demand, so will be up to date, and can help to provide an overview of public toilet coverage across the country.
+The Explorer shows how many toilets are on the map, how many are accessible or free, and coverage in every area. It updates every few minutes. [Visit the Explorer](/explorer).

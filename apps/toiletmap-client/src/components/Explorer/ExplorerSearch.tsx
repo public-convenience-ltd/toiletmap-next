@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import { Badge, Button, Icon, InputField, Notice } from "toiletmap-design-system";
 import {
+  cleanText,
   DEFAULT_EXPLORER_QUERY,
   EXPLORER_FEATURES,
   EXPLORER_MAX_PAGE,
@@ -70,6 +71,8 @@ const SORT_CAPTIONS: Record<ExplorerSort, string> = {
   updated: "most recently updated first",
   checked: "most recently checked first",
   added: "most recently added first",
+  "updated-oldest": "updated longest ago first",
+  "checked-oldest": "checked longest ago first",
   name: "by name, A to Z",
 };
 
@@ -130,6 +133,8 @@ export default function ExplorerSearch({
   const lastLoaded = useRef<string | null>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);
   const debounce = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // A rate-limited first render waits for "Try again" (or any change) before asking again.
+  const skipFirstLoad = useRef(initialResults?.kind === "rateLimited");
 
   // The first list came with the page: remember it.
   if (lastLoaded.current === null && initialResults?.kind === "ok") {
@@ -168,8 +173,8 @@ export default function ExplorerSearch({
       setList({ kind: "ok", results: cached });
       return;
     }
-    // A rate-limited first render waits for the visitor to press "Try again".
-    if (retry === 0 && lastLoaded.current === null && initialResults?.kind === "rateLimited") {
+    if (skipFirstLoad.current) {
+      skipFirstLoad.current = false;
       return;
     }
     const controller = new AbortController();
@@ -224,7 +229,7 @@ export default function ExplorerSearch({
     setDraft(value);
     if (debounce.current) clearTimeout(debounce.current);
     debounce.current = setTimeout(() => {
-      const q = value.trim().replace(/\s+/g, " ").slice(0, EXPLORER_TEXT_MAX_LENGTH);
+      const q = cleanText(value);
       if (q !== latest.current.q) update({ q }, "replace");
     }, SEARCH_DEBOUNCE_MS);
   };
@@ -232,7 +237,7 @@ export default function ExplorerSearch({
   const onSubmit = (event: Event) => {
     event.preventDefault();
     if (debounce.current) clearTimeout(debounce.current);
-    const q = draft.trim().replace(/\s+/g, " ").slice(0, EXPLORER_TEXT_MAX_LENGTH);
+    const q = cleanText(draft);
     if (q !== query.q) update({ q });
   };
 
@@ -479,6 +484,17 @@ export default function ExplorerSearch({
         </div>
       )}
 
+      {shown && shown.loos.length > 0 && (
+        <ul class={styles.legend} aria-label="Feature icons">
+          {EXPLORER_FEATURES.map((feature) => (
+            <li key={feature.key}>
+              <Icon icon={feature.icon} size="small" />
+              <span>{feature.label}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+
       {shown && shown.loos.length === 0 && total > 0 && (
         <p>
           There are no toilets on this page.{" "}
@@ -503,7 +519,7 @@ export default function ExplorerSearch({
           {page > 1 ? (
             <a
               href={explorerHref({ ...query, page: previous }, `#${TOILETS_ANCHOR}`)}
-              rel="prev"
+              rel="prev nofollow"
               class="button button--secondary"
               onClick={(event) => goToPage(event, previous)}
             >
@@ -518,7 +534,7 @@ export default function ExplorerSearch({
           {page < pages ? (
             <a
               href={explorerHref({ ...query, page: page + 1 }, `#${TOILETS_ANCHOR}`)}
-              rel="next"
+              rel="next nofollow"
               class="button button--secondary"
               onClick={(event) => goToPage(event, page + 1)}
             >

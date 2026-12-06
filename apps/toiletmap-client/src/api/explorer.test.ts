@@ -80,6 +80,15 @@ describe("parseExplorerQuery", () => {
   it("keeps searches within the API's 200 characters", () => {
     expect(parseExplorerQuery(params(`q=${"a".repeat(500)}`)).q).toHaveLength(200);
   });
+
+  it("counts the 200 in UTF-16 units, as the API does, and never splits an emoji", () => {
+    const emoji = "\u{1F6BD}"; // two UTF-16 units
+    const q = parseExplorerQuery(params(`q=${encodeURIComponent(emoji.repeat(150))}`)).q;
+    expect(q).toBe(emoji.repeat(100));
+    const odd = parseExplorerQuery(params(`q=${encodeURIComponent(`a${emoji.repeat(150)}`)}`)).q;
+    // 199 units: "a" and 99 whole emoji.
+    expect(odd).toBe(`a${emoji.repeat(99)}`);
+  });
 });
 
 describe("explorerHref", () => {

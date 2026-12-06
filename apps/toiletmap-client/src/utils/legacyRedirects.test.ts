@@ -34,6 +34,10 @@ const REDIRECTS: [legacy: string, location: string][] = [
     "/explorer?q=cafe&area=Leeds",
   ],
   ["/explorer/search?areaName=City%20of%20London", "/explorer?area=City+of+London"],
+  [
+    "/explorer/search?text=cafe&sort=OLDEST_FIRST&fromDate=2020-01-01T00%3A00%3A00.000Z",
+    "/explorer?q=cafe&sort=updated-oldest",
+  ],
   ["/explorer/loos/abc123", "/loos/abc123"],
   ["/explorer/loos/abc123/", "/loos/abc123"],
   ["/explorer/loos/a%20b", "/loos/a%20b"],

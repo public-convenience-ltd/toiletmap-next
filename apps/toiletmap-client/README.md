@@ -132,7 +132,8 @@ fetches in `.astro` pages use `fetchApi(env, Astro.url, path)` from
   so old links keep working); active ones get a title, description, canonical and schema.org
   `PublicToilet` JSON-LD (`utils/looSeo.ts`).
 - `site` in `astro.config.ts` is `SITE_URL` or `https://www.toiletmap.org.uk`. robots.txt
-  disallows `/cms`, `/auth`, `/api`, `/dev` and the contribution forms in production and
+  disallows `/cms`, `/auth`, `/api`, `/dev`, the contribution forms and filtered `/explorer?…`
+  views in production and
   everything on previews. The sitemap lists the fixed pages, the `pages` and `posts`
   collections (`src/content.config.ts`) and every active toilet from `/api/loos/dump`
   (503 with `Retry-After` when the API is down).

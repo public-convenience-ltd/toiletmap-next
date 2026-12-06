@@ -37,8 +37,9 @@ or in the browser at **`/cms`** (Sveltia CMS), which commits the same files thro
 The pages were ported word for word, apart from these (recorded so nobody hunts for them):
 
 - **About:** the legacy page ended with "The Explorer" and a "Visit the Explorer" link; it
-  links to the new `/explorer` page. "a overview" became "an overview". The two PDF downloads
-  were buttons; they are ordinary links in the Markdown now (same files).
+  links to the new `/explorer` page. Its text is new: the legacy sentence said the
+  statistics were "calculated on-demand", but they are cached for a few minutes now. The
+  two PDF downloads were buttons; they are ordinary links in the Markdown now (same files).
 - **Contact:** one new sentence linking the feedback form.
 - **Privacy pages:** same wording. Astro's smartypants turns straight quotes and apostrophes
   into curly ones (`"App"` becomes “App”), and `/app/privacy`'s "Last updated" line is a

@@ -146,9 +146,42 @@ describe("ExplorerSearch — first render", () => {
     expect(await screen.findByRole("link", { name: "Toilet 99" })).toBeInTheDocument();
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
+
+  it("after a rate-limited first render, still searches when a filter changes", async () => {
+    const user = setup({ initialResults: { kind: "rateLimited" } });
+    await user.click(screen.getByRole("checkbox", { name: "RADAR key" }));
+    expect(await screen.findByRole("link", { name: "Toilet 99" })).toBeInTheDocument();
+    expect(screen.queryByText(RATE_LIMITED_MESSAGE)).not.toBeInTheDocument();
+    expect(requested()).toEqual([
+      { active: "true", radar: "true", sort: "updated-desc", limit: "25", page: "1" },
+    ]);
+  });
+
+  it("shows a key to the feature icons", () => {
+    setup();
+    const key = screen.getByRole("list", { name: "Feature icons" });
+    expect(
+      within(key)
+        .getAllByRole("listitem")
+        .map((item) => item.textContent),
+    ).toEqual(["Accessible", "Free", "Baby change", "RADAR key", "All gender"]);
+  });
+
+  it("keeps crawlers off the page links", () => {
+    setup();
+    expect(screen.getByRole("link", { name: "Next" })).toHaveAttribute("rel", "next nofollow");
+  });
 });
 
 describe("ExplorerSearch — filters", () => {
+  it("orders by the oldest check first", async () => {
+    const user = setup();
+    await user.selectOptions(screen.getByRole("combobox", { name: "Order" }), "checked-oldest");
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    expect(requested()[0]?.sort).toBe("verified-asc");
+    expect(window.location.search).toBe("?sort=checked-oldest");
+  });
+
   it("filters by a feature, in place, and records it in the address bar", async () => {
     const user = setup();
     await user.click(screen.getByRole("checkbox", { name: "Baby change" }));

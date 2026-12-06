@@ -6,8 +6,8 @@ import { expect, test } from "./support/fixtures";
  * The explorer page (/explorer, src/pages/explorer/index.astro): the overview, the toilet list
  * (ExplorerSearch) and coverage by area (AreaCoverage), against the real server.
  *
- * The list uses GET /api/loos/search, a "heavy" read the server limits to 20 a minute per IP,
- * so these tests load as few lists as they can.
+ * The list uses GET /api/loos/search: 25 a page is a light read, and anonymous answers are
+ * cached for a minute, so each test searches with a name of its own.
  */
 
 const list = (page: Page) => page.locator("[data-explorer-search]");

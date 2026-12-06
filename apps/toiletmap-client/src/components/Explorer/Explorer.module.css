@@ -343,6 +343,24 @@ label.chip:has(.chipInput:focus-visible) {
   background: var(--color-frost-ice);
 }
 
+/* The key to the feature icons, under the list (tooltips don't show on touch). */
+.legend {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3xs) var(--space-s);
+  font-size: var(--text--1);
+  color: var(--color-text-muted);
+}
+
+.legend li {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-3xs);
+}
+
 .dateCell {
   white-space: nowrap;
 }

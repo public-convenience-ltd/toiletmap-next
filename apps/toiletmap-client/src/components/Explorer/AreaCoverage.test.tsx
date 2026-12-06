@@ -110,6 +110,21 @@ describe("AreaCoverage", () => {
     expect(within(empty as HTMLElement).getAllByRole("cell")[1]).toHaveTextContent("–");
   });
 
+  it("links an area whose toilets were all removed to its removed toilets", () => {
+    render(
+      <AreaCoverage
+        areas={[{ name: "Ghost Town", ...counts(0, { removed: 2 }) }]}
+        unassigned={counts(0, { removed: 0 })}
+        verifiedWindowDays={365}
+        initialShowAll={false}
+        showAllHref="/explorer?areas=all#areas"
+      />,
+    );
+    const link = screen.getByRole("link", { name: "Ghost Town" });
+    expect(link).toHaveAttribute("href", "/explorer?area=Ghost+Town&status=removed#toilets");
+    expect(link).toHaveAttribute("rel", "nofollow");
+  });
+
   it("counts toilets outside every area", () => {
     setup();
     expect(screen.getByText(/3 toilets are outside every area we know/)).toBeInTheDocument();

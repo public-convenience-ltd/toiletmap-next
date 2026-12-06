@@ -69,8 +69,9 @@ function mapRedirect(segments: string[], search: URLSearchParams): string {
 /**
  * The legacy explorer's other pages, now all one page: `/explorer/loos/:id` is a toilet's
  * page, `/explorer/search` is the explorer with its search kept (legacy `text` and
- * `areaName` become `q` and `area`; its other parameters, such as a 0-based `page`, don't
- * carry over), and anything else is the explorer itself.
+ * `areaName` become `q` and `area`, and `sort=OLDEST_FIRST` becomes `sort=updated-oldest`;
+ * its other parameters, such as a 0-based `page` and the `fromDate`/`toDate` filters,
+ * don't carry over), and anything else is the explorer itself.
  */
 function explorerRedirect(segments: string[], search: URLSearchParams): string {
   if (segments.length === 2 && segments[0] === "loos") {
@@ -83,6 +84,7 @@ function explorerRedirect(segments: string[], search: URLSearchParams): string {
     const area = search.get("areaName")?.trim();
     if (text) params.set("q", text);
     if (area) params.set("area", area);
+    if (search.get("sort") === "OLDEST_FIRST") params.set("sort", "updated-oldest");
     return withSearch(EXPLORER_PATH, params);
   }
   return EXPLORER_PATH;
