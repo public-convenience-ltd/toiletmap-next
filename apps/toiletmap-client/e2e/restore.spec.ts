@@ -48,7 +48,9 @@ authedTest.describe("restore a removed toilet (trusted)", () => {
       await page.getByRole("button", { name: "Restore it", exact: true }).click();
 
       await expect(page.getByText("Thanks — it's back on the map.")).toBeVisible();
-      await expect(page.getByRole("button", { name: "Yes, it's still here" })).toBeVisible();
+      await expect(
+        page.getByRole("button", { name: "Yes, this information is correct" }),
+      ).toBeVisible();
       await expect(page.getByText(/^Removed from the map/)).toHaveCount(0);
 
       const after = await getLoo(loo.id);

@@ -1,13 +1,12 @@
 # Runbook: erase (pseudonymise) one contributor
 
-For a right-to-erasure request from someone who contributed under a handle, before the admin
-UI has an erase action. The person's handle is replaced with a pseudonym everywhere the app
+For a right-to-erasure request from someone who contributed under a handle. The person's handle is replaced with a pseudonym everywhere the app
 stores contributor names, and their Auth0 sub is cleared. The toilet data they contributed
 stays (it is about public facilities, not about them); only who contributed it is erased.
 
-SQL: [`sql/erase-contributor.sql`](sql/erase-contributor.sql). Rehearsed by
-`apps/toiletmap-server/test/integration/runbooks.spec.ts`; rehearse it on staging before
-the first production use.
+SQL: [`sql/erase-contributor.sql`](sql/erase-contributor.sql). The SQL is tested by
+`apps/toiletmap-server/test/integration/runbooks.spec.ts`; the `psql` command below is not.
+Rehearse it on staging before the first production use.
 
 ## Deadlines (UK GDPR, Articles 12 and 17)
 
@@ -39,15 +38,17 @@ map never shows contributors). The rewrite of `toilets` adds history rows of its
 are scrubbed in the same transaction.
 
 Not covered, check by hand (step 4): free text that names the person (notes, removal
-reasons, pending payloads), the `feedback` table (emails and messages), `reviewed_by` if the
-person was a moderator, and anything outside this database (Auth0, Slack, email).
+reasons, pending payloads), `pending_change.ip` on their queued changes, the `feedback` table
+(emails and messages), `reviewed_by` if the person was a moderator, and anything outside this
+database (Auth0, Slack, email).
 
 ## Steps
 
-1. **Find the handle and sub.** The handle is the name shown as contributor in
-   `/admin/loos/<id>` history or `/admin/users/statistics`. The sub is the Auth0 `user_id`
-   (Auth0 dashboard, Users). If there is no Auth0 account (a legacy-only contributor), pass
-   `-v sub=''`.
+1. **Find the handle and sub.** The handle is the contributor name shown in a toilet's
+   history in `/admin/loos/<id>`. To list the toilets that carry it:
+   `SELECT id, name FROM public.toilets WHERE 'Their Name' = ANY(contributors)`. The sub is the
+   Auth0 `user_id` (Auth0 dashboard, Users). If there is no Auth0 account (a legacy-only
+   contributor), pass `-v sub=''`.
 2. **Pick a pseudonym**, unique and meaningless, for example:
 
    ```bash
@@ -63,6 +64,8 @@ person was a moderator, and anything outside this database (Auth0, Slack, email)
    SELECT id, name, notes, removal_reason FROM public.toilets
    WHERE notes ILIKE '%Their Name%' OR removal_reason ILIKE '%Their Name%';
    SELECT id, submitted_at FROM public.pending_change WHERE payload::text ILIKE '%Their Name%';
+   SELECT id, submitted_at FROM public.pending_change
+   WHERE ip IS NOT NULL AND (submitted_by = 'Their Name' OR submitter_sub = 'auth0|REPLACE_ME');
    SELECT id, created_at FROM public.feedback
    WHERE email ILIKE '%their@email%' OR feedback_text ILIKE '%Their Name%';
    ```

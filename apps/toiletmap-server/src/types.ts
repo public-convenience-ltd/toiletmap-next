@@ -81,15 +81,14 @@ export interface Env {
   /**
    * KV namespace for operational settings that must survive deploys. Key
    * `write_mode` is the write kill switch: `open` | `queue` | `read-only`
-   * (src/services/write-mode.ts, docs/runbooks/kill-switch.md). Bound for
-   * local dev only until the owner creates the production namespace; absent
-   * means `open`.
+   * (src/services/write-mode.ts, docs/runbooks/kill-switch.md). Bound in
+   * production and development; previews have none. Absent means `open`.
    */
   SETTINGS?: KVNamespace;
 
   /**
    * Per-account limit on direct removals and moves in any 24 hours (default
-   * 10; a non-negative integer, `0` queues every one). Past it, the write is
+   * 100; a non-negative integer, `0` queues every one). Past it, the write is
    * queued (202, `reason: "daily_cap"`). Confirmed admins are exempt. See
    * src/services/write-caps.ts.
    */

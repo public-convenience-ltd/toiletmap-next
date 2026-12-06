@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
-  cardTopBelow,
+  aboveBottomInset,
   centreOffset,
+  columnCrowded,
   controlsInsets,
   insetsForRect,
   layoutChanged,
@@ -11,6 +12,7 @@ import {
   panPadding,
   prefersReducedMotion,
   sanitiseInsets,
+  shiftBottom,
   toastLayout,
 } from "./viewport";
 
@@ -225,14 +227,63 @@ describe("prefersReducedMotion", () => {
   });
 });
 
-describe("cardTopBelow", () => {
-  it("starts the card just below the bar, in container coordinates", () => {
-    expect(cardTopBelow(rect(440, 76, 520, 56), DESKTOP)).toBe(76 + 56 - 64 + 8);
-    expect(cardTopBelow(rect(440, 76, 520, 200), DESKTOP, 12)).toBe(76 + 200 - 64 + 12);
+describe("controls above the panel", () => {
+  // The desktop map with a 400px panel along its bottom, and the zoom / "Add a toilet here"
+  // column just above it on the right.
+  const column = rect(1100, 64 + 656 - 400 - 140, 168, 128);
+
+  it("measures the part of the map above the panel", () => {
+    expect(aboveBottomInset(DESKTOP, 400)).toEqual({
+      top: 64,
+      left: 0,
+      right: 1280,
+      bottom: 64 + 656 - 400,
+    });
+    expect(aboveBottomInset(DESKTOP, 10_000).bottom).toBe(64);
   });
 
-  it("is undefined before the bar is laid out", () => {
-    expect(cardTopBelow(rect(0, 0, 0, 0), DESKTOP)).toBeUndefined();
+  it("counts the buttons above the panel as a bottom inset, not a tall right one", () => {
+    const above = controlsInsets([column], aboveBottomInset(DESKTOP, 400));
+    expect(above).toEqual({ top: 0, right: 0, bottom: 140, left: 0 });
+    expect(shiftBottom(above, 400)).toEqual({ top: 0, right: 0, bottom: 540, left: 0 });
+    // Measured against the whole map it would cover the right edge instead.
+    expect(controlsInsets([column], DESKTOP).right).toBe(180);
+  });
+
+  it("leaves other sides alone", () => {
+    expect(shiftBottom({ top: 50, right: 0, bottom: 0, left: 0 }, 400)).toEqual({
+      top: 50,
+      right: 0,
+      bottom: 0,
+      left: 0,
+    });
+  });
+});
+
+describe("columnCrowded", () => {
+  // A 360×560 phone: the map below a 56px header, the search bar 12…77px down it.
+  const map = rect(0, 56, 360, 492);
+  const search = rect(12, 56 + 12, 336, 65);
+
+  it("is crowded where the lifted column reaches into the search bar", () => {
+    // "Add a toilet here" lifted above a 385px panel: 48…96px down the map.
+    expect(columnCrowded(rect(200, 56 + 48, 148, 48), [search], map, 8)).toBe(true);
+  });
+
+  it("keeps a gap below the search bar", () => {
+    expect(columnCrowded(rect(200, 56 + 77 + 4, 148, 48), [search], map, 8)).toBe(true);
+    expect(columnCrowded(rect(200, 56 + 77 + 8, 148, 48), [search], map, 8)).toBe(false);
+  });
+
+  it("is crowded past the top of the map, wherever the bar is", () => {
+    expect(columnCrowded(rect(300, 50, 48, 48), [], map, 8)).toBe(true);
+  });
+
+  it("is not crowded beside the bar, or when either box has no size", () => {
+    const narrowBar = rect(12, 56 + 12, 200, 65);
+    expect(columnCrowded(rect(250, 56 + 20, 100, 48), [narrowBar], map, 8)).toBe(false);
+    expect(columnCrowded(rect(200, 56 + 48, 0, 0), [search], map, 8)).toBe(false);
+    expect(columnCrowded(rect(200, 56 + 48, 148, 48), [rect(12, 68, 0, 0)], map, 8)).toBe(false);
   });
 });
 
