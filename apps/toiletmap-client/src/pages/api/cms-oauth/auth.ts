@@ -3,14 +3,17 @@ import type { APIRoute } from "astro";
 import {
   CMS_OAUTH_BASE_PATH,
   CMS_OAUTH_PROVIDER,
+  CMS_OAUTH_RATE_LIMITED_RESULT,
+  CMS_OAUTH_RETRY_AFTER,
   CMS_OAUTH_STATE_COOKIE,
   CMS_OAUTH_STATE_MAX_AGE,
   cmsAuthResultPage,
   cmsNotConfiguredPage,
   cmsOAuthConfig,
+  cmsOAuthRateLimited,
   cmsOAuthRedirectUri,
-  cmsOAuthScope,
   githubAuthorizeUrl,
+  logCmsOAuthFailure,
   randomToken,
 } from "../../../utils/cmsOAuth";
 
@@ -22,14 +25,27 @@ import {
  */
 export const prerender = false;
 
-export const GET: APIRoute = ({ url, cookies }) => {
+export const GET: APIRoute = async ({ url, cookies, request }) => {
   const origin = url.origin;
   const nonce = randomToken(16);
+  if (await cmsOAuthRateLimited(env, request, "auth")) {
+    return cmsAuthResultPage({
+      origin,
+      nonce,
+      status: 429,
+      retryAfter: CMS_OAUTH_RETRY_AFTER,
+      result: CMS_OAUTH_RATE_LIMITED_RESULT,
+    });
+  }
   const config = cmsOAuthConfig(env);
-  if (!config) return cmsNotConfiguredPage({ origin, nonce });
+  if (!config) {
+    logCmsOAuthFailure("auth", "NOT_CONFIGURED");
+    return cmsNotConfiguredPage({ origin, nonce });
+  }
 
   const provider = url.searchParams.get("provider");
   if (provider && provider !== CMS_OAUTH_PROVIDER) {
+    logCmsOAuthFailure("auth", "UNSUPPORTED_BACKEND");
     return cmsAuthResultPage({
       origin,
       nonce,
@@ -50,7 +66,6 @@ export const GET: APIRoute = ({ url, cookies }) => {
   const location = githubAuthorizeUrl({
     clientId: config.clientId,
     redirectUri: cmsOAuthRedirectUri(origin),
-    scope: cmsOAuthScope(url.searchParams.get("scope")),
     state,
   });
   return new Response(null, {

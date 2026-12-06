@@ -3,6 +3,7 @@
 // Runtime types generated with workerd@1.20260426.1 2025-12-01 global_fetch_strictly_public,nodejs_compat
 declare namespace Cloudflare {
 	interface PreviewEnv {
+		CMS_OAUTH_RATE_LIMIT: RateLimit;
 		ASSETS: Fetcher;
 		AUTH0_ISSUER_BASE_URL: "https://gbptm.eu.auth0.com/";
 		AUTH0_SCOPE: "openid profile email";
@@ -13,6 +14,7 @@ declare namespace Cloudflare {
 		PUBLIC_AUTH0_AUDIENCE: string;
 	}
 	interface ProductionEnv {
+		CMS_OAUTH_RATE_LIMIT: RateLimit;
 		ASSETS: Fetcher;
 		API: Fetcher;
 		EXPORTS: R2Bucket;
@@ -25,6 +27,7 @@ declare namespace Cloudflare {
 		PUBLIC_AUTH0_AUDIENCE: string;
 	}
 	interface Env {
+		CMS_OAUTH_RATE_LIMIT?: RateLimit;
 		ASSETS: Fetcher;
 		API?: Fetcher;
 		EXPORTS?: R2Bucket;

@@ -99,16 +99,25 @@ report-uri /api/csp-report; report-to csp
   `src/contentImages.test.ts` fails for a post or page image on any other host: copy it into
   `public/images/uploads` (where the CMS keeps uploads) or add the host.
 
-`/cms` has its own policy (`cmsContentSecurityPolicy`) for Sveltia CMS. It allows:
+`/cms` has its own policy (`cmsContentSecurityPolicy`) for Sveltia CMS. Its sources come from
+the pinned Sveltia build's code (what it fetches, imports and puts in its styles), not from
+its documentation. It allows:
 
 - scripts from `'self'` and only the pinned package on unpkg,
   `https://unpkg.com/@sveltia/cms@<version>/` (`SVELTIA_CMS_VERSION`, which
   `src/cms.test.ts` checks against `public/cms/cms-loader.js`), not all of unpkg, where
   anyone can publish a package;
-- connections to `https://api.github.com`, `https://raw.githubusercontent.com`,
-  `https://www.githubstatus.com` and unpkg;
-- images from `https://*.githubusercontent.com`, plus `blob:` and `data:`;
-- Google Fonts, and `blob:` frames, media and workers.
+- the few modules Sveltia imports at run time, each at the exact version its build pins
+  (`SVELTIA_MODULE_SOURCES`): Shiki for code blocks, exifr for image metadata and Day.js
+  locales. Features that need other modules are left out. `src/cms.test.ts` fails if
+  `config.yml` turns on the map widget or image transformations. PDF thumbnails have no
+  config switch (Sveltia tries pdfjs whenever a PDF is in the media library), so they just
+  won't render under this policy, and no test covers that;
+- fonts and icons from Fontsource on jsDelivr (`https://cdn.jsdelivr.net/fontsource/fonts/`);
+- connections to `https://api.github.com`, `https://www.githubstatus.com` and unpkg;
+- images from this site, `blob:`, `data:` and `REMOTE_IMAGE_ORIGINS` (which covers GitHub
+  avatars);
+- a `blob:` web app manifest, and `blob:` frames, media and workers.
 
 ### Report-only for now (`SITE_CSP_ENFORCED`, `CMS_CSP_ENFORCED`)
 
@@ -116,8 +125,9 @@ Both policies ship as `Content-Security-Policy-Report-Only`. Browsers report vio
 `/api/csp-report`, and each report becomes one `[csp] …` line in the worker logs (no query
 strings; nothing stored). Bodies over 16 KiB are dropped while being read, and lines go
 through a per-isolate budget (`createCspLogBudget`: duplicates skipped, sampled after the
-first 20 a minute, at most 50 a minute, plus a count of what was skipped), since this worker
-has no rate-limit binding. These things block enforcement:
+first 20 a minute, at most 50 a minute, plus a count of what was skipped), since this endpoint
+has no rate-limit binding (the worker's only one is the CMS sign-in's). These things block
+enforcement:
 
 1. **Only `astro dev` in Chromium so far.** `e2e/csp.spec.ts` passes with zero violations on
    desktop Chromium against `astro dev`. It covers the map, a toilet, the add, edit and report
@@ -127,9 +137,9 @@ has no rate-limit binding. These things block enforcement:
    production build on a preview, in Safari and Firefox too (watch the `[csp]` logs).
 2. **Sveltia CMS signed in.** The spec only loads `/cms` up to its "sign-in isn't configured"
    notice. That's because loading Sveltia needs unpkg and GitHub, and tests make no live calls.
-   Its full runtime needs (chunks, previews, fonts) are taken from Sveltia's documentation, not
-   observed. Sign in once on a preview with the browser console open, or watch the `[csp]`
-   logs.
+   Its run-time needs were read from the pinned build's code, not yet observed in a browser.
+   Sign in once with the browser console open (open a post, upload an image, add a code
+   block), or watch the `[csp]` logs. Then `CMS_CSP_ENFORCED` can be turned on.
 3. **The production zone.** Cloudflare features on the real domain can inject inline scripts:
    Web Analytics, Rocket Loader, email obfuscation, bot-fight JavaScript detections. They can't
    be seen before the DNS cutover. Watch the `[csp]` logs for a week after cutover.
