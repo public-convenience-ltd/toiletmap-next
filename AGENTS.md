@@ -39,8 +39,8 @@ Start the database first with `make db-start`. Other CI jobs are listed in
 
 ## Hard rules
 
-- **Migrations** are Supabase SQL files: `supabase/migrations/YYYYMMDDHHMMSS_name.sql` in
-  `apps/toiletmap-server`. Make them idempotent and additive, with rollback steps in a
+- **Migrations** are Supabase SQL files in `apps/toiletmap-server/supabase/migrations/`,
+  named `YYYYMMDDHHMMSS_description.sql`. Make them idempotent and additive, with rollback steps in a
   comment. Never run `prisma migrate`. Apply locally with
   `pnpm exec supabase migration up --local`. Production applies them on merge to `main`.
 - **Legacy GraphQL is frozen.** No new fields; new features go to REST. Its output is pinned

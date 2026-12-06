@@ -38,7 +38,7 @@ Auth0. `pnpm dev` starts `astro dev` on http://localhost:4321 and the mock Auth0
 | `src/middleware.ts` | Security headers on worker-rendered responses |
 | `src/content/`, `src/content.config.ts` | Markdown pages and posts, edited through `/cms` |
 | `src/types/`, `src/test/` | Shared types; test setup and fakes |
-| `public/` | Static files, including `cms/` and `images/uploads/` |
+| `public/` | Static files, including `public/cms/` and `public/images/uploads/` |
 | `e2e/` | Playwright specs |
 
 ## Routes

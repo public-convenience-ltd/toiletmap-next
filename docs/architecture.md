@@ -220,7 +220,7 @@ Server (`apps/toiletmap-server`):
 | --- | --- |
 | `src/app.ts`, `src/index.ts` | App setup; Worker `fetch` and `scheduled` |
 | `src/routes/` | Route handlers and Zod schemas, one folder per area |
-| `src/services/` | Business logic and SQL (`loo/`, `pending-change/`, `export/`, `geocode/`, ...) |
+| `src/services/` | Business logic and SQL: loos, pending changes, export, geocoding, and more |
 | `src/middleware/` | Rate limits, CSRF, headers, cache, kill switch, admin checks |
 | `src/auth/` | Request auth, session cookies, userinfo |
 | `src/admin/` | Admin pages and islands |
