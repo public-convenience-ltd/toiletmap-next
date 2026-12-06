@@ -233,9 +233,10 @@ export default function ToiletDetailsPanel({
   };
 
   const collapse = () => {
-    const active = document.activeElement;
-    // Focus inside the panel would be lost with the details: move it to Details.
-    if (active && rootRef.current?.contains(active)) focusAfterToggle.current = "details";
+    // Only Close and Escape inside the panel collapse it, and Close goes with the details:
+    // move focus to Details. (Safari doesn't focus a clicked button, so don't check where
+    // focus is now.)
+    focusAfterToggle.current = "details";
     setExpanded(false);
   };
 

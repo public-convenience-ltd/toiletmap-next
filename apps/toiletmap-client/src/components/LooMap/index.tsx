@@ -139,6 +139,8 @@ export default function LooMap({
   const userLocation = useUserLocation();
   /** The top row of floating controls (search bar, developer buttons). */
   const chromeTopRef = useRef<HTMLDivElement>(null);
+  /** The toast region's wrapper (a toast leaving re-reveals the selected marker). */
+  const toastsRef = useRef<HTMLDivElement>(null);
   const mapData: MapDataView = useMapData(apiUrl);
   const { data } = mapData;
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
@@ -630,6 +632,21 @@ export default function LooMap({
     };
   }, []);
 
+  // A toast leaving frees the room it took, which the last reveal may have kept the selected
+  // marker out of (on a short screen it can fill the space above the panel): reveal it again.
+  useEffect(() => {
+    const region = toastsRef.current;
+    if (!region || typeof MutationObserver === "undefined") return;
+    let count = region.querySelectorAll(".toast").length;
+    const observer = new MutationObserver(() => {
+      const next = region.querySelectorAll(".toast").length;
+      if (next < count && shownIdRef.current !== null) revealSelected("inside");
+      count = next;
+    });
+    observer.observe(region, { childList: true, subtree: true });
+    return () => observer.disconnect();
+  }, []);
+
   /** "Find a toilet near me": start tracking the viewer, and centre on their first fix. */
   const handleFindNearMe = () => {
     userLocation.locate((fix) => {
@@ -775,6 +792,7 @@ export default function LooMap({
 
       {/* Toasts ("your changes are live"): clear of the panel and the controls (measureToasts). */}
       <div
+        ref={toastsRef}
         className="map-toasts"
         style={{
           ...(toastPosition.left === null ? {} : { "--map-toast-left": `${toastPosition.left}px` }),

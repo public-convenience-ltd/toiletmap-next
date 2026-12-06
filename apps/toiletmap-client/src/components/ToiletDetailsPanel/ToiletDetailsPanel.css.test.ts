@@ -65,6 +65,7 @@ describe("ToiletDetailsPanel.module.css (the original site's panel)", () => {
     expect(rule(".collapsed .actions", short)["grid-row"]).toBe("1");
     expect(rule(".collapsed .closeButton", short)["grid-row"]).toBe("1");
     expect(rule(".collapsed .name", short)["font-size"]).toBe("var(--text-1)");
+    expect(rule(".collapsed .name", short)["white-space"]).toBe("nowrap");
   });
 
   it("puts the expanded panel's Close top right", () => {

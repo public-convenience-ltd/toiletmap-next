@@ -376,6 +376,27 @@ describe("LooMap keeps the selected marker in view", () => {
     expect(fakeMap.panBy).toHaveBeenCalledWith([0, 194], { animate: false });
   });
 
+  it("brings the marker back into the room the toast leaves when it goes", async () => {
+    panel.firstLayout = EXPANDED_SHEET;
+    const user = userEvent.setup();
+    window.history.replaceState(null, "", "/loos/aaa?saved=1");
+    render(<LooMap apiUrl="" initialToiletId="aaa" />);
+    await screen.findByRole("heading", { name: "Toilet aaa" });
+    await screen.findByText("Thanks — your changes are live.");
+    await waitFor(() => expect(fakeMap.panBy).toHaveBeenCalled());
+    await nextFrame();
+    expect(fakeMap.panInside).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole("button", { name: "Dismiss message" }));
+    // Checked again without the toast: the free area starts below the bar again.
+    await waitFor(() => expect(fakeMap.panInside).toHaveBeenCalledTimes(1));
+    expect(fakeMap.panInside).toHaveBeenLastCalledWith([51.5, -0.1], {
+      paddingTopLeft: [SIDE, TOP],
+      paddingBottomRight: [SIDE, 576],
+      animate: true,
+    });
+  });
+
   it("ignores the freshness notice while it is hidden in the panel (no phantom left inset)", async () => {
     mapState.current = { ...mapState.current, status: "offline" };
     const user = userEvent.setup();

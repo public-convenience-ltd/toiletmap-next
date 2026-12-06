@@ -289,8 +289,10 @@ test.describe("details panel", () => {
     const collapsed = await settledBox(detailsPanel(page));
     expect(Math.round(collapsed.y + collapsed.height)).toBe(Math.round(map.y + map.height));
     if (!isShort(page)) {
-      expect(collapsed.height, "collapsed, it takes at most 30% of the screen").toBeLessThanOrEqual(
-        viewport.height * 0.3,
+      // The original's collapsed panel took about 44% of a 390×667 screen, with a two-line
+      // name and the buttons stacked.
+      expect(collapsed.height, "collapsed, it takes at most 45% of the screen").toBeLessThanOrEqual(
+        viewport.height * 0.45,
       );
     }
     await expectSelectedMarkerClear(page, "collapsed");

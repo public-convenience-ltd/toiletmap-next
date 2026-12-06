@@ -117,6 +117,10 @@
  * and leave no room for the selected marker.
  */
 @media (max-height: 500px) {
+  .panel:has(.collapsed) {
+    padding-block: var(--space-2xs) calc(var(--space-2xs) + var(--safe-bottom, 0px));
+  }
+
   .collapsed {
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto auto;
@@ -133,8 +137,13 @@
     grid-column: 1;
   }
 
+  /* One line: the expanded panel shows the whole name. */
   .collapsed .name {
+    min-width: 0;
+    overflow: hidden;
     font-size: var(--text-1);
+    white-space: nowrap;
+    text-overflow: ellipsis;
   }
 
   .collapsed .actions {
@@ -156,6 +165,10 @@
   .collapsedNotices {
     grid-column: 1 / -1;
     margin: 0;
+  }
+
+  .collapsedNotices :global(.notice) {
+    padding-block: var(--space-3xs);
   }
 }
 
