@@ -17,4 +17,11 @@ cd "$(dirname "$0")/.."
 # Every project imports src/, which needs the generated Prisma clients.
 # Use the lockfile-pinned binaries rather than whatever npx resolves.
 pnpm exec prisma generate --schema prisma/schema.prisma
-pnpm exec vitest run "$@"
+
+# Drop a bare `--` (as in `pnpm test:unit -- <file>`): vitest would otherwise
+# ignore the file filter after it and run the whole project.
+args=()
+for arg in "$@"; do
+  [ "$arg" = "--" ] || args+=("$arg")
+done
+pnpm exec vitest run ${args[@]+"${args[@]}"}
