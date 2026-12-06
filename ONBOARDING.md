@@ -1464,7 +1464,7 @@ Let's add a `/admin/stats` page:
 
    ```bash
    # Test with production HYPERDRIVE binding
-   pnpm wrangler dev --remote
+   pnpm wrangler dev --env development --remote
    ```
 
    Option 2: Override TEST_HYPERDRIVE locally:
