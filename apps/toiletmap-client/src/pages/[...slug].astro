@@ -1,8 +1,8 @@
 ---
 /**
  * Text pages from the `pages` collection (src/content/pages/*.md): /about, /privacy,
- * /contact, /app and /app/privacy (the app's privacy policy, linked from its store
- * listing, so its URL must not change).
+ * /contact and /app/privacy (the app's privacy policy, linked from its store listing, so its
+ * URL must not change). /app has its own route (src/pages/app.astro; PAGES_WITH_OWN_ROUTE).
  *
  * Prerendered: they only change with a deploy (the CMS commits to git). The header reads the
  * sign-in state in the browser, so no visitor's state is baked in. Any other path falls
@@ -12,14 +12,16 @@
 import { getCollection, render } from "astro:content";
 import type { InferGetStaticPropsType } from "astro";
 import ContentLayout from "../layouts/ContentLayout.astro";
-import { pagePath } from "../utils/content";
+import { PAGES_WITH_OWN_ROUTE, pagePath } from "../utils/content";
 import { pageTitle } from "../utils/seo";
 
 export const prerender = true;
 
 export async function getStaticPaths() {
   const pages = await getCollection("pages");
-  return pages.map((page) => ({ params: { slug: page.id }, props: { page } }));
+  return pages
+    .filter((page) => !PAGES_WITH_OWN_ROUTE.includes(page.id))
+    .map((page) => ({ params: { slug: page.id }, props: { page } }));
 }
 
 type Props = InferGetStaticPropsType<typeof getStaticPaths>;

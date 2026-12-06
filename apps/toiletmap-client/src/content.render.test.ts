@@ -3,6 +3,12 @@ import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative, resolve, sep } from "node:path";
 import { parseFrontmatter } from "astro/markdown";
 import { describe, expect, it } from "vitest";
+import {
+  APP_PRIVACY_PATH,
+  APP_STORE_URL,
+  APPLE_ITUNES_APP_META,
+  GOOGLE_PLAY_URL,
+} from "./utils/appStores";
 import { pagePath, postPath } from "./utils/content";
 import { pageSchema, postSchema } from "./utils/contentSchemas";
 
@@ -104,6 +110,33 @@ describe.skipIf(!built)("built content pages (dist/client)", () => {
     expect(existsSync(join(client, "app/privacy.html"))).toBe(true);
     expect(existsSync(join(client, "app/privacy/index.html"))).toBe(false);
     expect(html("/app/privacy")).toContain("ACCESS_FINE_LOCATION / ACCESS_COARSE_LOCATION");
+  });
+
+  it("/app links to both app stores, the privacy policy and shows the screenshots", () => {
+    const out = html("/app");
+    const main = out.match(/<main\b[\s\S]*<\/main>/)?.[0] ?? "";
+    expect(main).toContain(`href="${APP_STORE_URL}"`);
+    expect(main).toContain(`href="${GOOGLE_PLAY_URL}"`);
+    expect(main).toContain(`href="${APP_PRIVACY_PATH}"`);
+    // The intro is the CMS-editable Markdown (src/content/pages/app.md).
+    expect(main).toMatch(/<div class="prose"[^>]*>\s*<p>Find a public toilet near you/);
+    for (const shot of ["map", "list", "details", "filters"]) {
+      expect(main).toContain(`src="/images/app/${shot}.jpg"`);
+    }
+    // The hero shows the map, so the screenshot row doesn't repeat it.
+    expect(main.match(/src="\/images\/app\/map\.jpg"/g)).toHaveLength(1);
+    expect(out).toContain(`<meta name="apple-itunes-app" content="${APPLE_ITUNES_APP_META}">`);
+    expect(out).toContain(`<meta property="og:image" content="${SITE}/images/app/og.jpg">`);
+    expect(out).toContain('"@type":"MobileApplication"');
+    // Built by src/pages/app.astro, not the generic text page (ContentLayout).
+    expect(main).toContain('class="app-hero');
+    expect(main).not.toContain("content-page");
+  });
+
+  it("puts the App Store banner on /app only", () => {
+    for (const path of ["/about", "/app/privacy"]) {
+      expect(html(path), path).not.toContain('name="apple-itunes-app"');
+    }
   });
 
   it.each(posts.map((post) => [postPath(post.id), post] as const))("%s renders", (path, post) => {

@@ -51,10 +51,11 @@ pnpm test:e2e             # client Playwright; see apps/toiletmap-client/e2e/REA
 pnpm typecheck            # every package, plus the server's tests and scripts
 pnpm check                # Biome lint and format (check:fix, lint, format to fix or narrow)
 pnpm docs:check           # Markdown links, quoted paths and stale strings
+pnpm check:all            # Biome, then the server's check (below)
 ```
 
-`pnpm --filter toiletmap-server check` adds the server's typechecks and a Wrangler dry-run
-deploy. More in [docs/testing.md](docs/testing.md).
+`pnpm --filter toiletmap-server check` generates Prisma and the admin assets, then runs the
+server's typechecks and a Wrangler dry-run deploy. More in [docs/testing.md](docs/testing.md).
 
 ## Documentation
 

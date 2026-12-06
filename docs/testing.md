@@ -12,9 +12,9 @@ pnpm test                                          # both: unit first, then inte
 ```
 
 Each runs `scripts/test.sh`: `prisma generate`, then `vitest run` with the arguments passed
-through (no `--` before a file). Unit files run in parallel. Integration files run one at a
-time, because they share the database, and use `test/integration/setup.ts` as their setup
-file. From the repository root, `pnpm test` runs the unit tests of every package and
+through (a bare `--` is dropped, so `pnpm test:unit -- <file>` also runs one file). Unit
+files run in parallel. Integration files run one at a time, because they share the database,
+and use `test/integration/setup.ts` as their setup file. From the repository root, `pnpm test` runs the unit tests of every package and
 `pnpm test:integration` the server's integration project.
 
 Tests never start the database: `pnpm bootstrap` does, or
