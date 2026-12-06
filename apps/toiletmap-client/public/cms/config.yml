@@ -120,7 +120,7 @@ collections:
         file: apps/toiletmap-client/src/content/pages/privacy.md
         fields: *pageFields
       - name: app
-        label: App (/app)
+        label: App (/app, the intro; store links and screenshots are in the code)
         file: apps/toiletmap-client/src/content/pages/app.md
         fields: *pageFields
       - name: app-privacy

@@ -26,6 +26,10 @@ or in the browser at **`/cms`** (Sveltia CMS), which commits the same files thro
   Its URL must not change. The build writes `app/privacy.html` (astro.config
   `build.format: "file"`), so it is served at exactly `/app/privacy`, with no
   trailing-slash redirect.
+- `/app` has its own route, `src/pages/app.astro`. `app.md` gives its title, heading,
+  description and the intro under the heading, so those stay editable in the CMS. The store
+  links (`src/utils/appStores.ts`), features and screenshots (`public/images/app/`) are in
+  code. It is the only page with a Smart App Banner (`apple-itunes-app`).
 - All of these pages are prerendered. The header works out whether the visitor is signed in
   from the browser (`SiteHeader`), so a prerendered page never has anyone's signed-in state
   baked into it.
@@ -45,6 +49,8 @@ The pages were ported word for word, apart from these (recorded so nobody hunts 
   normal first paragraph rather than a subtitle. Set `markdown.smartypants: false` in
   astro.config if a byte-exact copy is ever needed (it also affects posts).
 - **Footer:** links to `/dataset`, the dataset page Phase 6 adds.
+- **App:** the legacy page said an app was coming soon. It now shows the app, with links to
+  the App Store and Google Play, the features, screenshots and the privacy policy.
 
 ## The CMS
 

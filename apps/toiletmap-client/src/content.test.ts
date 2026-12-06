@@ -3,7 +3,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative, resolve, sep } from "node:path";
 import { parseFrontmatter } from "astro/markdown";
 import { describe, expect, it } from "vitest";
-import { pagePath, postPath } from "./utils/content";
+import { PAGES_WITH_OWN_ROUTE, pagePath, postPath } from "./utils/content";
 import { pageSchema, postSchema } from "./utils/contentSchemas";
 
 /**
@@ -137,6 +137,14 @@ describe("content collections", () => {
       "/app",
       "/app/privacy",
     ]);
+  });
+
+  it("gives each page with its own route a route file (the catch-all route skips them)", () => {
+    expect(PAGES_WITH_OWN_ROUTE).toEqual(["app"]);
+    for (const id of PAGES_WITH_OWN_ROUTE) {
+      expect(pages.map((page) => page.id)).toContain(id);
+      expect(existsSync(join(root, "src/pages", `${id}.astro`)), id).toBe(true);
+    }
   });
 
   it("keeps the post dates and authors from the legacy front matter", () => {

@@ -49,6 +49,14 @@ export function pagePath(id: string): string {
   return `/${encodePath(id)}`;
 }
 
+/**
+ * Pages in the `pages` collection with a route file of their own, which
+ * src/pages/[...slug].astro must not build. /app (src/pages/app.astro) puts the store links,
+ * features and screenshots around its Markdown, which stays the CMS-editable intro. They are
+ * still at pagePath(id) and in the sitemap.
+ */
+export const PAGES_WITH_OWN_ROUTE: readonly string[] = ["app"];
+
 /** Posts that are published (not drafts), newest first. */
 export function publishedPosts<T extends PostLike>(posts: readonly T[]): T[] {
   return posts
