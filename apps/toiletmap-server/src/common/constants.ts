@@ -61,3 +61,17 @@ export const HEAVY_PROXIMITY_RADIUS = 5000;
  * cache entry instead of each minting a new one.
  */
 export const PROXIMITY_COORDINATE_DECIMALS = 5;
+
+/**
+ * Loo ids: 24 lowercase hexadecimal characters (12 random bytes, the format
+ * of the legacy MongoDB ObjectIds and of `generateLooId`). Inputs are
+ * lowercased before they are checked.
+ */
+export const LOO_ID_PATTERN = /^[0-9a-f]{24}$/;
+
+/**
+ * Furthest (metres) a non-admin may move an existing toilet directly. A
+ * bigger move is queued for moderation even for a trusted contributor
+ * (matches the client's "big move" warning).
+ */
+export const MAX_DIRECT_MOVE_METRES = 50;

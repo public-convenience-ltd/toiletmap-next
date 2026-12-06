@@ -91,6 +91,12 @@ deploy-client fail until the owner has created it once:
 `pnpm exec wrangler r2 bucket create toiletmap-exports`
 (see [the dataset export runbook](../apps/toiletmap-server/docs/operations/dataset-export.md#owner-setup-once)).
 
+The write kill switch (`write_mode`) is not a var: it lives in the server's `SETTINGS` KV
+namespace (`toiletmap-server-settings`, bound in `env.production`), so deploys never
+reset it: see [the kill-switch runbook](runbooks/kill-switch.md). Other runbooks: [revert one
+account's changes](runbooks/revert-by-account.md) and [erase a
+contributor](runbooks/erase-contributor.md).
+
 Optional **repository** variables (not environment variables: `smoke` has no environment):
 `PRODUCTION_CLIENT_URL` and `PRODUCTION_SERVER_URL` override
 the smoke check's URLs (defaults: `https://toiletmap-client.gbtoiletmap.workers.dev` and

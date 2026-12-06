@@ -1,6 +1,6 @@
 # Architecture Overview
 
-toiletmap-server is a serverless API built on Cloudflare Workers that provides public access to UK toilet location data.
+toiletmap-server is a serverless API built on Cloudflare Workers that provides open access to public toilet location data.
 
 ## System Architecture
 

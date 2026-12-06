@@ -1028,6 +1028,31 @@ describe("LocationPicker: nearby toilets", () => {
     return onChange;
   };
 
+  it("wraps the centre's longitude after panning onto another copy of the world", async () => {
+    const user = userEvent.setup();
+    // Fiji, then panned east across the antimeridian: Leaflet's centre reads 185, not -175.
+    const onChange = renderAdd({ initialView: { lat: -17.7, lng: 177.4, zoom: 18 } });
+    const L = (await import("leaflet")).default as unknown as { map: Mock };
+    expect(L.map).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ worldCopyJump: true }),
+    );
+    pan({ lat: -17.7, lng: 185 });
+
+    await waitFor(() =>
+      expect(proximityCalls().map((url) => new URL(url).searchParams.get("lng"))).toContain("-175"),
+    );
+    for (const url of proximityCalls()) {
+      expect(Math.abs(Number(new URL(url).searchParams.get("lng")))).toBeLessThanOrEqual(180);
+    }
+
+    await user.click(button("Use this location"));
+    await waitFor(() => expect(onChange).toHaveBeenCalledWith(-17.7, -175));
+    // Locked, the map is back on the copy of the world the pin is drawn on.
+    expect(pinMarkers()[0].getLatLng()).toEqual({ lat: -17.7, lng: -175 });
+    expect(theMap().getCenter()).toEqual({ lat: -17.7, lng: -175 });
+  });
+
   it("fetches removed ones too, excluding the toilet being edited", async () => {
     const user = userEvent.setup();
     render(
@@ -1276,7 +1301,7 @@ describe("LocationPicker: enter coordinates", () => {
     });
   });
 
-  it("shows an inline error for coordinates outside the UK, and Enter never submits the form", async () => {
+  it("shows an inline error for invalid coordinates, and Enter never submits the form", async () => {
     const user = userEvent.setup();
     const onSubmit = vi.fn((e: Event) => e.preventDefault());
     render(
@@ -1285,14 +1310,67 @@ describe("LocationPicker: enter coordinates", () => {
       </form>,
     );
     await user.click(screen.getByText("Enter coordinates"));
-    await user.type(field(), "48.85, 2.35{Enter}");
+    await user.type(field(), "51.5, 181{Enter}");
 
-    expect(screen.getByRole("alert")).toHaveTextContent(/aren't in the UK/);
+    expect(screen.getByRole("alert")).toHaveTextContent(/aren't valid/);
     expect(field()).toHaveAttribute("aria-invalid", "true");
     expect(onSubmit).not.toHaveBeenCalled();
 
     await user.type(field(), "x");
     expect(field()).not.toHaveAttribute("aria-invalid");
+  });
+
+  it("shows coordinates outside the UK on the map", async () => {
+    const user = userEvent.setup();
+    render(<LocationPicker mode="add" apiUrl="" location={null} onChange={vi.fn()} />);
+    await user.click(screen.getByText("Enter coordinates"));
+    await user.type(field(), "48.8566, 2.3522{Enter}");
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(theMap().setView).toHaveBeenLastCalledWith([48.8566, 2.3522], 18, { animate: false });
+  });
+
+  it("spots UK coordinates typed longitude first", async () => {
+    const user = userEvent.setup();
+    render(<LocationPicker mode="add" apiUrl="" location={null} onChange={vi.fn()} />);
+    await user.click(screen.getByText("Enter coordinates"));
+    await user.type(field(), "-0.1276, 51.5034{Enter}");
+    expect(screen.getByRole("alert")).toHaveTextContent(/wrong way round/);
+    expect(screen.getByRole("alert")).toHaveTextContent(/Show on map again to use them as typed/);
+    expect(theMap().setView).toHaveBeenCalledTimes(1);
+  });
+
+  it("uses guessed-swapped coordinates as typed when shown again unchanged", async () => {
+    const user = userEvent.setup();
+    render(<LocationPicker mode="add" apiUrl="" location={null} onChange={vi.fn()} />);
+    await user.click(screen.getByText("Enter coordinates"));
+    // Victoria, Mahé (Seychelles): swapped it would be in the UK.
+    await user.type(field(), "-4.62, 55.45{Enter}");
+    expect(screen.getByRole("alert")).toHaveTextContent(/wrong way round/);
+    expect(theMap().setView).toHaveBeenCalledTimes(1);
+
+    await user.click(screen.getByRole("button", { name: "Show on map" }));
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(theMap().setView).toHaveBeenLastCalledWith([-4.62, 55.45], 18, { animate: false });
+  });
+
+  it("asks again when the guessed-swapped text is changed before showing it", async () => {
+    const user = userEvent.setup();
+    render(<LocationPicker mode="add" apiUrl="" location={null} onChange={vi.fn()} />);
+    await user.click(screen.getByText("Enter coordinates"));
+    await user.type(field(), "-0.1276, 51.5034{Enter}");
+    await user.clear(field());
+    await user.type(field(), "-3.1883, 55.9533{Enter}");
+    expect(screen.getByRole("alert")).toHaveTextContent(/wrong way round/);
+    expect(theMap().setView).toHaveBeenCalledTimes(1);
+  });
+
+  it("trusts hemisphere letters where swapped would be the UK", async () => {
+    const user = userEvent.setup();
+    render(<LocationPicker mode="add" apiUrl="" location={null} onChange={vi.fn()} />);
+    await user.click(screen.getByText("Enter coordinates"));
+    await user.type(field(), "4.62 S, 55.45 E{Enter}");
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(theMap().setView).toHaveBeenLastCalledWith([-4.62, 55.45], 18, { animate: false });
   });
 
   it("re-syncs the box when the location changes for another reason, but never over typing", async () => {
@@ -1450,12 +1528,37 @@ describe("LocationPicker: use my location", () => {
     expect(theMap().setView).toHaveBeenCalledTimes(1); // only the initial view
   });
 
-  it("won't pan outside the UK", async () => {
+  it("works outside the UK too: the map is worldwide", async () => {
     const user = userEvent.setup();
-    stubGeolocation((success) => success(position(48.85, 2.35)));
+    stubGeolocation((success) => success(position(-33.8688, 151.2093)));
+    const controller = makeController();
+    render(
+      <LocationPicker
+        mode="add"
+        apiUrl=""
+        location={null}
+        onChange={vi.fn()}
+        controllerRef={controller}
+      />,
+    );
+    await user.click(button("Use my location"));
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(theMap().setView).toHaveBeenLastCalledWith([-33.8688, 151.2093], 18, {
+      animate: false,
+    });
+    expect(await resolveWith(controller)).toEqual({
+      kind: "ok",
+      location: { lat: -33.8688, lng: 151.2093 },
+      source: "auto",
+    });
+  });
+
+  it("won't pan to 0, 0 (a broken fix)", async () => {
+    const user = userEvent.setup();
+    stubGeolocation((success) => success(position(0, 0)));
     render(<LocationPicker mode="add" apiUrl="" location={null} onChange={vi.fn()} />);
     await user.click(button("Use my location"));
-    expect(screen.getByRole("alert")).toHaveTextContent(/outside the UK/);
+    expect(screen.getByRole("alert")).toHaveTextContent(/couldn't get your location/);
     expect(theMap().setView).toHaveBeenCalledTimes(1);
   });
 
@@ -1648,7 +1751,9 @@ describe("LocationPicker: search keyboard and feedback", () => {
     expect(status).toHaveAttribute("role", "status");
     answer(json({ results: [], attribution: null }));
     expect(
-      await screen.findByText("No places found. Try a postcode or street name."),
+      await screen.findByText(
+        "No places found. Search only covers Great Britain. Elsewhere, move the map or enter coordinates.",
+      ),
     ).toBeInTheDocument();
   });
 

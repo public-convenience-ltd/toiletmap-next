@@ -20,6 +20,7 @@ import {
   initialMapView,
   type MapView,
   withoutMapViewParams,
+  wrapLng,
   writeMapView,
 } from "./mapView";
 import {
@@ -198,6 +199,9 @@ export default function LooMap({
     const reducedMotion = prefersReducedMotion();
     const created = L.map(mapContainer.current, {
       zoomControl: false,
+      // Panning past the antimeridian jumps back to the main copy of the world, where the markers
+      // (drawn at -180..180) are.
+      worldCopyJump: true,
       // With reduced motion, zooming and panning jump instead of animating.
       zoomAnimation: !reducedMotion,
       fadeAnimation: !reducedMotion,
@@ -212,7 +216,7 @@ export default function LooMap({
     // Remember the view for next time, and keep "Add a toilet here" pointing at the centre.
     created.on("moveend", () => {
       const centre = created.getCenter();
-      const view = { lat: centre.lat, lng: centre.lng, zoom: created.getZoom() };
+      const view = { lat: centre.lat, lng: wrapLng(centre.lng), zoom: created.getZoom() };
       writeMapView(view);
       setAddHref(addToiletHref(view));
       setViewBounds(created.getBounds());
@@ -444,7 +448,8 @@ export default function LooMap({
     if (data.length === 0 && mapData.status !== "ok") return false;
     return !filterLoos(data, activeFilters).some((loo) => {
       const { latitude, longitude } = ngeohash.decode(loo[1]);
-      return viewBounds.contains([latitude, longitude]);
+      // The bounds aren't wrapped: across the antimeridian they run past 180 (or -180).
+      return [0, 360, -360].some((shift) => viewBounds.contains([latitude, longitude + shift]));
     });
   }, [data, activeFilters, viewBounds, mapData.loading, mapData.status]);
 
