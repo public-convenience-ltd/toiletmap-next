@@ -1,7 +1,8 @@
 #!/usr/bin/env tsx
 import { startAuthServer } from "../test/integration/utils/auth-server";
 
-const FIXED_PORT = 44555;
+/** 44555 unless AUTH_SERVER_PORT is set (the e2e suite sets it to run a second stack). */
+const PORT = Number(process.env.AUTH_SERVER_PORT || 44555);
 
 /**
  * Starts a local test auth server for development.
@@ -16,17 +17,22 @@ const FIXED_PORT = 44555;
  * Usage:
  *   pnpm auth:server   # Standalone (pnpm dev already starts it automatically)
  *
- * The server will run on http://127.0.0.1:44555/
+ * The server will run on http://127.0.0.1:44555/ (or AUTH_SERVER_PORT)
  * You can now use admin UI login at http://localhost:8787/admin
  */
 async function main() {
+  if (!Number.isInteger(PORT) || PORT < 1 || PORT > 65_535) {
+    throw new Error(
+      `AUTH_SERVER_PORT must be a port number, got "${process.env.AUTH_SERVER_PORT}"`,
+    );
+  }
   console.log("🔐 Starting test auth server...\n");
 
   const audience = process.env.AUTH0_AUDIENCE || "https://toiletmap.org.uk";
 
   const authServer = await startAuthServer({
     audience,
-    port: FIXED_PORT, // Start on fixed port 44555
+    port: PORT,
   });
 
   console.log("✅ Test auth server started!\n");
