@@ -1,5 +1,5 @@
 import { expect, test } from "./support/fixtures";
-import { expectNoHorizontalOverflow } from "./support/layout";
+import { expectNoHorizontalOverflow, measureOverflow } from "./support/layout";
 
 /**
  * Content pages, the blog and the CMS (src/content/, src/pages/[...slug].astro,
@@ -83,7 +83,11 @@ test.describe("app page", () => {
         .poll(() => shot.evaluate((img: HTMLImageElement) => (img.complete ? img.naturalWidth : 0)))
         .toBeGreaterThan(0);
     }
-    await expectNoHorizontalOverflow(page);
+    // The page never scrolls sideways. On phones the screenshot row does, on purpose.
+    const overflow = await measureOverflow(page);
+    expect(overflow.scrollWidth).toBeLessThanOrEqual(overflow.clientWidth);
+    expect(overflow.offenders).toEqual([]);
+    expect(overflow.sidewaysScrollers.filter((s) => !s.startsWith("<ul.app-screens>"))).toEqual([]);
 
     await page.getByRole("link", { name: "Read the app privacy policy" }).click();
     await expect(page).toHaveURL(/\/app\/privacy$/);
