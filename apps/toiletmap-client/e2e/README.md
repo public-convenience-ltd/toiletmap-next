@@ -140,7 +140,11 @@ coordinates" box.
 Expanded, its Close collapses it; collapsed, its Close closes it. `panel.spec.ts` covers
 opening, expanding, collapsing, closing, focus and the marker staying clear on every project.
 Every open is expanded: assert it with `expectDetailsExpanded` (`support/map.ts`).
-`closeDetails` clicks Close twice and `closeDetailsWithEscape` presses Escape twice.
+`expandDetails` and `collapseDetails` click only when the panel is in the other state;
+`closeDetails` clicks Close twice and `closeDetailsWithEscape` presses Escape twice. The spec
+also checks that the map's buttons and attribution sit above the strip. On a phone on its side
+(the `mobile-landscape` projects) the expanded panel covers most of the map, so the marker is
+checked once it is collapsed.
 
 **Headers, redirects and sign-in.** `csp.spec.ts` fails on any CSP violation on the main pages
 ([security](../docs/security.md#report-only)). `redirects.spec.ts` checks the legacy
