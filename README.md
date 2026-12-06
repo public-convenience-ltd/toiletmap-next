@@ -24,44 +24,37 @@ by Public Convenience Ltd. This monorepo holds:
 
 1. Install Docker. Run `nvm use` (Node version from `.nvmrc`) and `corepack enable` (the pnpm
    version is pinned in `package.json`).
-2. `pnpm install`
-3. `make db-start`: starts the local Supabase database with migrations and seed data.
-4. `make dev-server`: the API and `/admin` on http://localhost:8787, and a mock Auth0 on
-   http://127.0.0.1:44555.
-5. In a second terminal:
-
-   ```bash
-   cp apps/toiletmap-client/.dev.vars.example apps/toiletmap-client/.dev.vars
-   make dev-client
-   ```
-
-   The site is on http://localhost:4321. Without `.dev.vars` the client talks to the
-   production API and Auth0.
-6. Sign in on the mock Auth0 page ("Continue as Test User"). For tokens and real Auth0, see
+2. `pnpm bootstrap`: installs dependencies, copies any missing env files from their examples
+   (server `.env` and `.dev.vars`, client `.dev.vars`), generates the Prisma clients, starts
+   the local Supabase database and applies new migrations. Safe to re-run.
+3. `pnpm dev`: the API and `/admin` on http://localhost:8787, the site on
+   http://localhost:4321 and a mock Auth0 on http://127.0.0.1:44555, in one terminal.
+4. Sign in on the mock Auth0 page ("Continue as Test User"). For tokens and real Auth0, see
    [docs/auth.md](docs/auth.md).
 
 Notes:
 
-- Both `dev` scripts start the mock Auth0. The second one logs a "port in use" error, which is
-  harmless.
-- The server needs no env file: `env.development` in `apps/toiletmap-server/wrangler.jsonc`
-  holds every local value. If you create a server `.dev.vars`, Wrangler ignores `.env`.
-- After pulling new migrations into a running database, run
+- Without `apps/toiletmap-client/.dev.vars` the client talks to the production API and Auth0.
+- The server's local values are in `env.development` in `apps/toiletmap-server/wrangler.jsonc`;
+  its env files only override them. With a server `.dev.vars`, Wrangler ignores `.env`.
+- After pulling new migrations, re-run `pnpm bootstrap`, or
   `pnpm exec supabase migration up --local` in `apps/toiletmap-server`.
+- Stop or reset the database with `pnpm --filter toiletmap-server supabase:stop` or
+  `supabase:reset` (reset wipes local data).
 
-## Tests
+## Tests and checks
 
 ```bash
-pnpm --filter toiletmap-server test:e2e        # needs make db-start
-pnpm --filter toiletmap-server typecheck
-pnpm --filter toiletmap-server typecheck:test
-pnpm --filter toiletmap-client test
-pnpm --filter toiletmap-client typecheck
-pnpm --filter toiletmap-design-system test
-pnpm ci:check                                  # Biome
+pnpm test                 # unit tests in every package; no database needed
+pnpm test:integration     # server integration and admin tests; needs the database
+pnpm test:e2e             # client Playwright; see apps/toiletmap-client/e2e/README.md
+pnpm typecheck            # every package, plus the server's tests and scripts
+pnpm check                # Biome lint and format (check:fix, lint, format to fix or narrow)
+pnpm docs:check           # Markdown links, quoted paths and stale strings
 ```
 
-More in [docs/testing.md](docs/testing.md).
+`pnpm --filter toiletmap-server check` adds the server's typechecks and a Wrangler dry-run
+deploy. More in [docs/testing.md](docs/testing.md).
 
 ## Documentation
 

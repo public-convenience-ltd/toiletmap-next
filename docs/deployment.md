@@ -52,15 +52,15 @@ on `main` makes pull requests pass CI before they merge.
 ### Deploying by hand
 
 ```bash
-make deploy-server   # pnpm --filter toiletmap-server run deploy
-make deploy-client   # pnpm --filter toiletmap-client run deploy (build:production + deploy)
+pnpm --filter toiletmap-server run deploy
+pnpm --filter toiletmap-client run deploy   # build:production, then deploy
 ```
 
-`make deploy-server` assumes `pnpm prisma:generate` and `pnpm build:client` have run in
-`apps/toiletmap-server`, and it skips the secrets check. Neither runs migrations: run the
-workflow, or `supabase db push`, first. Always deploy the client with `pnpm run deploy`: a
-plain `pnpm build` has no `API` binding (see the
-[client README](../apps/toiletmap-client/README.md#deploy)).
+`run` is required, because pnpm has a built-in `deploy` command. The server deploy assumes
+`pnpm prisma:generate` and `pnpm build:client` have run in `apps/toiletmap-server`, and it
+skips the secrets check. Neither runs migrations: run the workflow, or `supabase db push`,
+first. Always deploy the client with `pnpm run deploy`: a plain `pnpm build` has no `API`
+binding (see the [client README](../apps/toiletmap-client/README.md#deploy)).
 
 ### Migrations
 
@@ -97,8 +97,9 @@ them. Server: `AUTH0_CLIENT_ID`, `AUTH0_CLIENT_SECRET`, `AUTH0_MANAGEMENT_CLIENT
 `AUTH0_MANAGEMENT_CLIENT_SECRET`, and optional `MODERATION_SLACK_WEBHOOK` and
 `TURNSTILE_SECRET_KEY`. Do not set `TURNSTILE_SECRET_KEY` yet: it makes `POST /api/feedback`
 require a Turnstile token. The Flutter app cannot send one, and the website's feedback form
-has no widget yet. Client: `AUTH0_CLIENT_ID`, `AUTH0_CLIENT_SECRET`, and optional
-`GITHUB_OAUTH_CLIENT_ID` and `GITHUB_OAUTH_CLIENT_SECRET`. Plain vars live in each
+has no widget yet. Client: `AUTH0_CLIENT_ID`, `AUTH0_CLIENT_SECRET`, `GITHUB_OAUTH_CLIENT_ID`
+and `GITHUB_OAUTH_CLIENT_SECRET` (set in production; they turn on CMS sign-in,
+[cms.md](../apps/toiletmap-client/docs/cms.md)). Plain vars live in each
 `wrangler.jsonc`; a deploy replaces any var set in the dashboard, so change vars in the file.
 
 The production database password (role `toiletmap_web`) lives in the Hyperdrive config in
@@ -156,7 +157,10 @@ What a preview lacks:
   queued.
 - No `SETTINGS` KV (always `open`), no R2 bucket and no cron.
 - No service binding: the preview client calls its server over `PUBLIC_API_URL`.
-- Its own Hyperdrive and rate-limit namespaces
+- Its own Hyperdrive, which points at the staging database, not production
+  ([database connection](architecture.md#database-connection)). Previews run no migrations:
+  to try a branch's new migration there, run `supabase-migrations-stage.yml` by hand from it.
+- Its own rate-limit namespaces
   ([rate limiting](../apps/toiletmap-server/docs/operations/rate-limiting.md#namespaces)).
 
 `teardown-preview.yml` deletes both preview workers when a pull request closes or its branch

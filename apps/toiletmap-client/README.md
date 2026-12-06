@@ -7,9 +7,10 @@ toiletmap-server. How it fits with the rest: [docs/architecture.md](../../docs/a
 
 ## Run it
 
-Follow the [README](../../README.md#run-it-locally). The client needs
-`cp .dev.vars.example .dev.vars` before `pnpm dev`: without it, it uses the production API and
-Auth0. `pnpm dev` starts `astro dev` on http://localhost:4321 and the mock Auth0.
+Follow the [README](../../README.md#run-it-locally): `pnpm bootstrap`, then `pnpm dev` at the
+root runs the server and the client together. The client needs `.dev.vars` (bootstrap copies
+it from `.dev.vars.example`): without it, it uses the production API and Auth0. This
+package's `pnpm dev` starts only `astro dev` on http://localhost:4321 and the mock Auth0.
 
 ## Scripts
 

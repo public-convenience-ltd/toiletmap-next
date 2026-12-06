@@ -76,7 +76,7 @@ flowchart LR
 
 | Binding | Worker | Environments | Purpose |
 | --- | --- | --- | --- |
-| `HYPERDRIVE` | server | production, preview (own id) | Database connection |
+| `HYPERDRIVE` | server | production, preview (own id; preview's points at the staging database) | Database connection |
 | `TEST_HYPERDRIVE` | server | development | Local database (`localConnectionString`) |
 | `SETTINGS` (KV) | server | production, development | `write_mode` kill switch. Previews have none, so they are `open`. |
 | `EXPORTS` (R2) | both | production only | Dataset files. The server writes, the client reads. |
@@ -178,13 +178,13 @@ Facts that matter when you change them:
 - Hyperdrive pools connections per transaction. Session state does not survive between
   transactions, so anything that must reach a trigger is set transaction-local. That is why
   `actor_sub` uses `set_config(..., true)`.
-- Each Hyperdrive config (production, preview) holds its own origin credentials. Production
-  connects as `toiletmap_web`. To rotate the password, update the Hyperdrive config in
-  Cloudflare. Neither config is in this repository.
-- Hyperdrive caches read queries for 60 s by default, unless caching is disabled in the
-  dashboard. With caching on, reads such as the dataset version (the `/dump` ETag), the
-  `/updates` cursor and the readiness check can be up to a minute stale. Whether it is off
-  for production and preview is an open question for the owner.
+- Each Hyperdrive config holds its own origin credentials. Production's points at the
+  production database and connects as `toiletmap_web`; preview's (`76495702…` in
+  `wrangler.jsonc`) points at the staging database. To rotate a password, update the
+  Hyperdrive config in Cloudflare. Neither config is in this repository.
+- Query caching is turned off in both Hyperdrive configs, so every read sees the latest
+  write. Keep it off: with caching on, the dataset version (the `/dump` ETag), the `/updates`
+  cursor and the readiness check could be up to 60 s stale.
 
 ## Prisma
 

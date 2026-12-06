@@ -5,7 +5,7 @@ This project uses data from https://www.toiletmap.org.uk/ to allow users to find
 ## Using the project
 
 - Install Flutter 3.44.9 (stable). CI pins this version in `.github/workflows/ci.yml`; change both together.
-- Run `make setup-app` from the repo root (CI does the same). It runs `flutter pub get --enforce-lockfile`, which installs the versions in the committed `pubspec.lock` and fails instead of changing it. Run `flutter pub upgrade` only on purpose and commit the new lock file.
+- Run `pnpm --filter toiletmap-app run setup` from the repo root (CI does the same). It runs `flutter pub get --enforce-lockfile`, which installs the versions in the committed `pubspec.lock` and fails instead of changing it. Run `flutter pub upgrade` only on purpose and commit the new lock file.
 - Run the app on an emulator or mobile device.
 
 ## Data and keys
@@ -18,8 +18,9 @@ This project uses data from https://www.toiletmap.org.uk/ to allow users to find
 
 ## Checks
 
-From the repository root: `make lint-app` (`flutter analyze`), `make test-app`
-(`flutter test`) and `make build-app` (`flutter build apk`).
+From the repository root: `pnpm --filter toiletmap-app run lint` (`flutter analyze`),
+`pnpm --filter toiletmap-app run test` (`flutter test`) and
+`pnpm --filter toiletmap-app run build` (`flutter build apk`). CI runs the same.
 
 - `flutter analyze` must report no issues. It fails on infos too.
 - `flutter test` must not touch the network. Wrap calls in `http.runWithClient` with a `MockClient` (see `test/fetch_toilets_test.dart`).

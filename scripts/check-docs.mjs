@@ -45,6 +45,7 @@ const ALLOWED_PATH_PREFIXES = [
   ["dist/", "build output"],
   [".wrangler/", "Wrangler's local state"],
   ["e2e/.logs/", "Playwright web server logs (gitignored)"],
+  ["e2e/.wrangler.e2e.ports.jsonc", "written by playwright.config.ts for other ports (gitignored)"],
   ["playwright-report/", "Playwright output"],
   ["test-results/", "Playwright output"],
   ["android/key.properties", "the app's signing config, never committed"],
@@ -91,6 +92,17 @@ const BANNED = [
   },
   // AGENTS.md explains why it is wrong.
   { text: "pnpm deploy", allow: ["AGENTS.md"] },
+  // The Makefile was replaced by root pnpm scripts (#60). The client's `test:e2e` is still
+  // Playwright, so only the server's old name is banned.
+  { text: "Makefile" },
+  {
+    text: "make <target>",
+    pattern:
+      /\bmake (?:db|dev|test|build|deploy|setup|lint|prisma|token|cf|check|fix|format)-[a-z-]+/,
+  },
+  { text: "make check", pattern: /`make (?:check|lint|format|help)`/ },
+  { text: "test-e2e.sh" },
+  { text: "toiletmap-server test:e2e" },
 ];
 
 const PATH_EXTENSIONS =

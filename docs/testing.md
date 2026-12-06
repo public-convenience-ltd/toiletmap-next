@@ -2,22 +2,25 @@
 
 ## Server
 
-The server suite needs the local database. Tests never start it:
+From `apps/toiletmap-server` (projects in `vitest.config.ts`):
 
 ```bash
-make db-start                                      # local Supabase, with migrations and seed data
-pnpm --filter toiletmap-server test:e2e            # everything
-pnpm --filter toiletmap-server test:e2e test/integration/loos.read.spec.ts
+pnpm test:unit                                     # test/unit; no database or Docker
+pnpm test:integration                              # test/integration and test/admin; needs the database
+pnpm test:integration test/integration/loos.read.spec.ts
+pnpm test                                          # both: unit first, then integration
 ```
 
-`test:e2e` runs `scripts/test-e2e.sh`: `prisma generate`, then `vitest run` over
-`test/unit`, `test/admin` and `test/integration` (`vitest.config.ts`). Files run one at a
-time. `test/integration/setup.ts` is the setup file for every test, so unit tests need the
-database too.
+Each runs `scripts/test.sh`: `prisma generate`, then `vitest run` with the arguments passed
+through (no `--` before a file). Unit files run in parallel. Integration files run one at a
+time, because they share the database, and use `test/integration/setup.ts` as their setup
+file. From the repository root, `pnpm test` runs the unit tests of every package and
+`pnpm test:integration` the server's integration project.
 
-`setup.ts` fails fast with a message when:
+Tests never start the database: `pnpm bootstrap` does, or
+`pnpm --filter toiletmap-server supabase:start`. `setup.ts` fails fast with a message when:
 
-- the database is unreachable: start it with `make db-start`;
+- the database is unreachable: start it as above;
 - migrations are missing: run `pnpm exec supabase migration up --local` in
   `apps/toiletmap-server` (non-destructive), or `pnpm supabase:reset` to rebuild.
 
@@ -72,5 +75,6 @@ Browser tests (Playwright) run against the full local stack:
 ## CI
 
 `.github/workflows/ci.yml` runs on every pull request. Required checks: `Biome (Lint &
-Format)`, `Type Check` and `Integration Tests`. The other jobs (client checks, Playwright,
+Format)`, `Type Check` and `Integration Tests` (the server's `pnpm test`: unit, then
+integration). The other jobs (client checks, Playwright,
 Flutter, Knip, workflow lint, Cloudflare build, docs) run too but are not required.

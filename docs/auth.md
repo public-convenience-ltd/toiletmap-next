@@ -97,12 +97,14 @@ values in `apps/toiletmap-client/wrangler.jsonc`. Secrets are set with `wrangler
 
 ## Local development
 
-- `pnpm dev` in the server or the client starts a mock Auth0 on http://127.0.0.1:44555
-  (`apps/toiletmap-server/test/integration/utils/auth-server.ts`). Its login page has
+- `pnpm dev` (at the root, or in the server or the client) starts a mock Auth0 on
+  http://127.0.0.1:44555 (`apps/toiletmap-server/test/integration/utils/auth-server.ts`), or
+  reuses one already running there. Its login page has
   "Continue as Test User" and lets you edit the claims. Keys are at
   `/.well-known/jwks.json` and change on every start, so restarting it signs everyone out.
 - `env.development` in the server's `wrangler.jsonc` already points at the mock. The client
-  needs `.dev.vars` copied from `.dev.vars.example` (see the [README](../README.md#run-it-locally)).
+  needs `.dev.vars` copied from `.dev.vars.example`; `pnpm bootstrap` does it (see the
+  [README](../README.md#run-it-locally)).
 - A bearer token for curl: `pnpm -s --filter toiletmap-server token:issue`. It is the mock
   "Test User" token, which carries `access:admin`.
 - Real Auth0 locally: put the values in the server's `.dev.vars`. Wrangler reads `.dev.vars`

@@ -27,17 +27,20 @@ Start at the README's [Documentation](README.md#documentation) index. Most used:
 
 ## Commands
 
-The required CI checks, run from the repository root:
+From the repository root. Set up once with `pnpm bootstrap`; run everything with `pnpm dev`.
 
 ```bash
-pnpm ci:check                                  # Biome lint and format
-pnpm --filter toiletmap-server typecheck
-pnpm --filter toiletmap-server typecheck:test
-pnpm --filter toiletmap-server test:e2e        # unit, admin and integration; needs local Supabase
+pnpm ci:check                                  # Biome lint and format (CI's form of pnpm check)
+pnpm typecheck                                 # every package, plus server typecheck:test
+pnpm test                                      # unit tests everywhere; no database
+pnpm test:integration                          # server integration and admin; needs local Supabase
+pnpm --filter toiletmap-server test:integration test/integration/loos.read.spec.ts
 ```
 
-Start the database first with `make db-start`. Other CI jobs are listed in
-`.github/workflows/ci.yml`. `pnpm docs:check` checks Markdown links and paths.
+The required CI checks are Biome, the server typechecks and `Integration Tests`, which runs the
+server's `pnpm test` (unit, then integration). Other jobs are in `.github/workflows/ci.yml`.
+`pnpm test:e2e` is the client's Playwright suite. `pnpm docs:check` checks Markdown links and
+paths.
 
 ## Hard rules
 

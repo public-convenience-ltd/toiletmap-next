@@ -6,20 +6,23 @@ PostGIS on Supabase, reached through Hyperdrive. How it fits with the rest:
 
 ## Run it
 
-From the repository root: `make db-start`, then `make dev-server`. The API and `/admin` are
-on http://localhost:8787 and a mock Auth0 on http://127.0.0.1:44555. Full steps:
+From the repository root: `pnpm bootstrap` once, then `pnpm dev` (server and client), or this
+package's `pnpm dev` for the server alone. The API and `/admin` are on http://localhost:8787
+and a mock Auth0 on http://127.0.0.1:44555. Full steps:
 [README](../../README.md#run-it-locally).
 
 ## Scripts
 
 | Script | What it does |
 | --- | --- |
-| `pnpm dev` | Admin asset watcher, `wrangler dev --env development` and the mock Auth0 |
+| `pnpm dev` | Admin asset watcher, `wrangler dev --env development` and the mock Auth0 (reuses one already running) |
 | `pnpm dev:api` | The same without the mock Auth0 |
 | `pnpm build` | Admin assets, Prisma client and worker bundle |
 | `pnpm prisma:generate` | Both Prisma clients (Workers and Node) |
 | `pnpm supabase:start` / `supabase:stop` / `supabase:reset` | Local database |
-| `pnpm test:e2e [file]` | Unit, admin and integration tests ([testing](../../docs/testing.md)) |
+| `pnpm test` | All tests: the unit project, then integration (`scripts/test.sh`; [testing](../../docs/testing.md)) |
+| `pnpm test:unit [file]` | Unit tests (`test/unit/`); no database or Docker |
+| `pnpm test:integration [file]` | Integration and admin tests (`test/integration/`, `test/admin/`); need the local database |
 | `pnpm typecheck`, `pnpm typecheck:test` | Type checks for `src/`, and for tests and scripts |
 | `pnpm check` | Both type checks and a dry-run deploy |
 | `pnpm auth:server` | The mock Auth0 alone |
