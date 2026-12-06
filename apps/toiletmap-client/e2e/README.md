@@ -199,25 +199,25 @@ event, `triggerMapSync` in `support/map.ts`), and reads the cache record
 save, use `waitForSaved` (`support/form.ts`): it waits for the redirect to
 `/loos/<id>?saved=1`, the banner, and the param being stripped.
 
-**Details panel and phone layout.** `panel.spec.ts` covers the Phase 4 panel on
-every project: a marker tap or deep link opens it expanded (at most 70% of the
-map on phones and never within 10rem of its top, scrolling inside under a
-compact pinned header of name, open-now line, Details and Close, with
-Directions and the key features leading the scrolling content and the map
-still draggable around it; a card of at most 400px on the left on desktop), Details or the sheet's handle
-collapses it to the summary (at most 30% of a phone screen) and expands it
-again, Escape collapses then closes, Close closes at once, focus moves to the
-heading and back to the marker, and the selected marker's box never touches the
-panel or a floating control (`[data-map-control]`), expanded or collapsed.
-Every open (marker tap, deep link, switching toilets, Back/Forward) is
-expanded, so the verify / edit / report actions are on screen straight away:
-assert that with `expectDetailsExpanded` (`support/map.ts`) rather than
-clicking Details, which would collapse the panel. `expandDetails` and
-`collapseDetails` only click when the panel is in the other state, and
-`closeDetailsWithEscape` presses Escape twice (collapse, then close). On a phone in landscape
-(`mobile-landscape`: wide enough for the card, but short) a toilet with notices
-keeps Directions reachable by scrolling the card, its marker clear of the card,
-and the page free of horizontal overflow. `layout.spec.ts` checks that the
+**Details panel and phone layout.** `panel.spec.ts` covers the panel, which
+looks and works like the original site's: a white strip along the bottom of the
+map at every width. A marker tap or deep link opens it expanded: a Close button
+that collapses it, then the details in columns that scroll inside at most
+350px. Collapsed, it shows the name, a Close button that closes it, and
+Directions and Details. The spec checks the strip spans the map's width, the
+map's buttons and attribution sit above it, Escape collapses then closes, focus
+moves to the heading on open, to Close on expanding, to Details on collapsing
+and back to the marker on close, and the selected marker's box never touches
+the panel or a floating control (`[data-map-control]`). Every open (marker tap,
+deep link, switching toilets, Back/Forward) is expanded, so the verify / edit /
+report actions are on screen straight away: assert that with
+`expectDetailsExpanded` (`support/map.ts`). `expandDetails` and
+`collapseDetails` only click when the panel is in the other state,
+`closeDetails` clicks Close twice, and `closeDetailsWithEscape` presses Escape
+twice (collapse, then close). On a phone in landscape (`mobile-landscape`) the
+expanded panel covers most of the short map, so the marker is only checked
+once it is collapsed; Directions stays reachable and the page has no horizontal
+overflow. `layout.spec.ts` checks that the
 floating controls don't overlap at 360px and 430px, that map pages hide the
 footer below 768px (its links are in the menu drawer), that Escape in that
 menu closes the menu but not an open toilet, and the viewport meta. Its "page

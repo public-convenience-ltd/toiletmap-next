@@ -3,13 +3,7 @@ import { e2eName } from "./support/api";
 import { expect, test } from "./support/fixtures";
 import { openEditForm } from "./support/form";
 import { expectNoHorizontalOverflow } from "./support/layout";
-import {
-  collapseDetails,
-  detailsToggle,
-  expandDetails,
-  expectDetailsExpanded,
-  waitForMap,
-} from "./support/map";
+import { collapseDetails, expandDetails, expectDetailsExpanded, waitForMap } from "./support/map";
 
 test.describe("layout", () => {
   test("home has no horizontal overflow", async ({ page }) => {
@@ -193,7 +187,7 @@ test.describe("map page layout on phones", () => {
     await expect(toggle).toHaveAttribute("aria-expanded", "false");
     await expect(page.locator(".toilet-panel h2")).toBeVisible();
     // Not collapsed either: it is still open expanded, as it opened.
-    await expect(detailsToggle(page)).toHaveAttribute("aria-expanded", "true");
+    await expectDetailsExpanded(page);
     await expect(page).toHaveURL(new RegExp(`/loos/${loo.id}$`));
   });
 

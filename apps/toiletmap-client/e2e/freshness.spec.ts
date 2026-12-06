@@ -256,7 +256,9 @@ test.describe("freshness of the cached map", () => {
     await (await firstUnobscuredMarker(page)).click();
     await expect(page).toHaveURL(ID_URL);
     const firstId = idOf(page);
-    await expect(detailsPanelHeading(page)).toHaveText((await getLoo(firstId)).name ?? "Toilet");
+    await expect(detailsPanelHeading(page)).toHaveText(
+      (await getLoo(firstId)).name ?? "Unnamed Toilet",
+    );
     expect(await historyLength()).toBe(startLength + 1);
     // It opens expanded. Collapse it, so the next toilet is seen to open expanded afresh.
     await expectDetailsExpanded(page);
@@ -273,7 +275,7 @@ test.describe("freshness of the cached map", () => {
     await expect(page).not.toHaveURL(new RegExp(`/loos/${firstId}$`));
     await expect(page).toHaveURL(ID_URL);
     const secondId = idOf(page);
-    const secondName = (await getLoo(secondId)).name ?? "Toilet";
+    const secondName = (await getLoo(secondId)).name ?? "Unnamed Toilet";
     await expect(detailsPanelHeading(page)).toHaveText(secondName);
     expect(await historyLength()).toBe(startLength + 1);
     await expectDetailsExpanded(page);
