@@ -83,6 +83,7 @@ const ICONS: IconName[] = [
   "info",
   "warning",
   "success",
+  "wrench",
 ];
 
 const COLOUR_TOKENS = [
@@ -713,9 +714,17 @@ export default function KitchenSink({ logoSrc }: { logoSrc: string }) {
               )}
             </div>
           </Example>
-          <Sheet visible={sheet !== null} side={sheet ?? "bottom"} onClose={() => setSheet(null)}>
+          <Sheet
+            visible={sheet !== null}
+            side={sheet ?? "bottom"}
+            onClose={() => setSheet(null)}
+            aria-labelledby="ks-side-sheet-title"
+          >
             <div class={styles.sheetBody}>
-              <h3 class={styles.sheetTitle}>A {sheet} sheet</h3>
+              <h3 id="ks-side-sheet-title" class={styles.sheetTitle}>
+                A {sheet} sheet
+              </h3>
+              <p>Escape or the backdrop closes it; focus goes back to the button that opened it.</p>
               <Button
                 htmlElement="button"
                 type="button"
