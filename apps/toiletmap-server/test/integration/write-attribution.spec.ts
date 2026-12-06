@@ -6,6 +6,10 @@
  *   anonymous, and each record_version snapshot carries it;
  * - queued changes keep the submitter's sub in pending_change.submitter_sub,
  *   and approval stores the submitter's sub, never the moderator's;
+ * - approval credits the submitter's contributor name, or "Anonymous" for an
+ *   anonymous change, never the moderator's name;
+ * - the admin contributor list shown before a search leaves out the
+ *   "Anonymous" placeholder, but a search still finds it;
  * - a legacy-app write (toiletmap_web, no `toiletmap.actor_sub` setting)
  *   stores NULL, even after a new-app write, and still works;
  * - the sub never appears in a public response, GraphQL or the export.
@@ -13,6 +17,7 @@
 import { randomBytes } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createPrismaClient, type PrismaClientInstance } from "../../src/prisma";
+import { UserInsightsService } from "../../src/services/contributor";
 import { buildJson, toExportToilet } from "../../src/services/export/format";
 import { LooService } from "../../src/services/loo";
 import { getPrismaClient, getTestContext } from "./setup";
@@ -177,6 +182,75 @@ describe("queued changes: approval credits the submitter's sub", () => {
     expect(await updatedBySub(loo.id)).toBeNull();
   });
 
+  describe("credits the submitter's name, never the moderator's", () => {
+    const contributorsOf = async (id: string) =>
+      (await getPrismaClient().toilets.findUnique({ where: { id } }))?.contributors ?? [];
+
+    const queue = async (path: string, method: "POST" | "PUT", body: object, headers = {}) => {
+      const response = await callApi(path, jsonRequest(method, body, headers));
+      expect(response.status).toBe(202);
+      const { id } = await readJson<QueuedBody>(response);
+      cleanupManager.trackPendingChange(id);
+      return id;
+    };
+
+    it("credits an anonymous edit, removal and restoral to Anonymous", async () => {
+      const loo = await fixtures.loos.create({ notes: "Before" });
+
+      await approve(await queue(`/api/loos/${loo.id}`, "PUT", { notes: "Anon edit" }));
+      expect((await contributorsOf(loo.id)).at(-1)).toBe("Anonymous");
+      expect(await updatedBySub(loo.id)).toBeNull();
+
+      await approve(await queue(`/api/loos/${loo.id}/report`, "POST", { reason: "not_public" }));
+      expect((await contributorsOf(loo.id)).at(-1)).toBe("Anonymous");
+
+      await approve(await queue(`/api/loos/${loo.id}/restore`, "POST", {}));
+      const contributors = await contributorsOf(loo.id);
+      expect(contributors.slice(-3)).toEqual(["Anonymous", "Anonymous", "Anonymous"]);
+      expect(contributors).not.toContain(moderator.profile.name);
+
+      // Admin history names the submitter, not the moderator.
+      const reports = await callApi(`/api/loos/${loo.id}/reports?hydrate=true`, {
+        headers: bearer(uniqueSub(), ["access:admin"]),
+      });
+      const { data } = await readJson<{ data: Array<{ contributor: string }> }>(reports);
+      const names = data.map((report) => report.contributor);
+      expect(names.slice(-3)).toEqual(["Anonymous", "Anonymous", "Anonymous"]);
+      expect(names).not.toContain(moderator.profile.name);
+    });
+
+    it("credits an anonymous create to Anonymous", async () => {
+      const name = `Anon create ${randomBytes(4).toString("hex")}`;
+      await approve(await queue("/api/loos", "POST", { name, location: LONDON }));
+      const [row] = await getPrismaClient().$queryRaw<
+        { id: string; contributors: string[]; updated_by_sub: string | null }[]
+      >`SELECT id, contributors, updated_by_sub FROM public.toilets WHERE name = ${name}`;
+      if (!row) throw new Error("approved create not found");
+      cleanupManager.trackLoo(row.id);
+      expect(row.contributors).toEqual(["Anonymous"]);
+      expect(row.updated_by_sub).toBeNull();
+    });
+
+    it("credits a signed-in submitter's queued change to their contributor name", async () => {
+      const mover = uniqueSub();
+      const loo = await fixtures.loos.create({ location: LONDON });
+      const token = getTestContext().issueToken({
+        sub: mover,
+        app_metadata: { nickname: "queued-mover" },
+      });
+      await approve(
+        await queue(
+          `/api/loos/${loo.id}`,
+          "PUT",
+          { location: { lat: LONDON.lat + 0.01, lng: LONDON.lng } },
+          { Authorization: `Bearer ${token}` },
+        ),
+      );
+      expect((await contributorsOf(loo.id)).at(-1)).toBe("queued-mover");
+      expect(await updatedBySub(loo.id)).toBe(mover);
+    });
+  });
+
   describe("with Auth0 Management (blocked submitters)", () => {
     useAuth0ManagementStub();
 
@@ -334,5 +408,24 @@ describe("the sub is never published", () => {
     );
     expect(exported).toContain(id);
     expect(exported).not.toContain(sub);
+  });
+});
+
+describe("the Anonymous placeholder in the admin contributor statistics", () => {
+  it("is left out of the popular list, but a search finds it", async () => {
+    const handle = `popular-${randomBytes(4).toString("hex")}`;
+    const loo = await fixtures.loos.create({ contributor: handle });
+    // Anonymous outnumbers the real contributor on this loo.
+    for (let i = 0; i < 3; i += 1) {
+      await fixtures.loos.upsert(loo.id, { notes: `Anon ${i}` }, "Anonymous");
+    }
+
+    const insights = new UserInsightsService(getPrismaClient());
+    const popular = (await insights.getPopularContributors(100_000)).map((row) => row.handle);
+    expect(popular).toContain(handle);
+    expect(popular).not.toContain("Anonymous");
+
+    const found = (await insights.searchContributors("Anonymous")).map((row) => row.handle);
+    expect(found).toContain("Anonymous");
   });
 });

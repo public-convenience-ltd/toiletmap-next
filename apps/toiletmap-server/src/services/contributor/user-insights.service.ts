@@ -1,6 +1,7 @@
 import { RECENT_WINDOW_DAYS } from "../../common/constants";
 import { Prisma, type PrismaClientInstance } from "../../prisma";
 import { mapAuditRecordToReport } from "../loo/mappers";
+import { ANONYMOUS_CONTRIBUTOR } from "../loo/persistence";
 import type { ContributorReport, ContributorStats, ContributorSuggestion } from "./types";
 
 type RawCount = bigint | number | string | null | undefined;
@@ -221,6 +222,12 @@ export class UserInsightsService {
     }));
   }
 
+  /**
+   * The contributors with the most entries, shown before any search. Leaves
+   * out {@link ANONYMOUS_CONTRIBUTOR}: it is the placeholder that approved
+   * anonymous changes are credited to, not an account, and would otherwise
+   * top the list. A search for it still finds it.
+   */
   async getPopularContributors(limit = 8): Promise<ContributorSuggestion[]> {
     const rows = await this.prisma.$queryRaw<
       Array<{ handle: string; contributions: RawCount }>
@@ -231,6 +238,7 @@ export class UserInsightsService {
         CROSS JOIN LATERAL unnest(COALESCE(t.contributors, ARRAY[]::text[])) AS value
         WHERE value IS NOT NULL
           AND btrim(value) <> ''
+          AND btrim(value) <> ${ANONYMOUS_CONTRIBUTOR}
       )
       SELECT handle, COUNT(*)::bigint AS contributions
       FROM contributor_usage

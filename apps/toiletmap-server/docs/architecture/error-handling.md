@@ -93,7 +93,7 @@ app.onError((err, c) => {
       message: err.message,
       stack: err.stack,
     },
-    userId: c.get('user')?.sub,
+    signedIn: Boolean(c.get('user')),
   });
 
   // Return sanitized response in public environments
@@ -339,7 +339,7 @@ Generic error messages prevent attackers from:
     "requestId": "550e8400-e29b-41d4-a716-446655440000",
     "method": "POST",
     "path": "/api/loos",
-    "userId": "auth0|123456",
+    "signedIn": true,
     "error": {
       "name": "PrismaClientKnownRequestError",
       "message": "Unique constraint failed on the fields: (`id`)",
@@ -365,9 +365,6 @@ Generic error messages prevent attackers from:
 ```
 # All database errors
 level:error AND (message:"Database" OR message:"Prisma")
-
-# Specific user's errors
-context.userId:"auth0|123456"
 
 # Slow requests with errors
 level:error AND context.duration > 1000

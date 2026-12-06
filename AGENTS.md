@@ -231,7 +231,7 @@ Public routes still accept optional authentication so admin tokens can unlock ex
 - **POST /api/loos** - Create new loo (requires contributor info in JWT)
 - **PUT /api/loos/:id** - Update a loo; only admins may create one with PUT (an unknown id is a 404 for anyone else)
 
-**Write guards** (`src/routes/loos/write-guards.ts`, everyone except confirmed admins, queued or not): no `active`, `removalReason` or `location: null` in POST/PUT (400 `admin_only_fields` / `location_required`: use report/restore); a new or changed location may be anywhere in the world (the map is worldwide) except exactly 0,0, "Null Island" (400 `location_invalid`; admins may write 0,0); no `id` on POST (400 `id_not_allowed`); a move of more than 50 m is queued even for a trusted caller (202, `reason: "large_move"`). Every loo id (path, `?ids=`, `exclude`, body `id`, `areaId`, `duplicateOf`) is 24 hex characters, lowercased. Each write stores the caller's Auth0 sub in `toilets.updated_by_sub` (queued: `pending_change.submitter_sub`, which approval stores, never the moderator's).
+**Write guards** (`src/routes/loos/write-guards.ts`, everyone except confirmed admins, queued or not): no `active`, `removalReason` or `location: null` in POST/PUT (400 `admin_only_fields` / `location_required`: use report/restore); a new or changed location may be anywhere in the world (the map is worldwide) except exactly 0,0, "Null Island" (400 `location_invalid`; admins may write 0,0); no `id` on POST (400 `id_not_allowed`); a move of more than 50 m is queued even for a trusted caller (202, `reason: "large_move"`). Every loo id (path, `?ids=`, `exclude`, body `id`, `areaId`, `duplicateOf`) is 24 hex characters, lowercased. Each write stores the caller's Auth0 sub in `toilets.updated_by_sub` (queued: `pending_change.submitter_sub`, which approval stores, never the moderator's). Approval credits the submitter's contributor name (`pending_change.submitted_by`), or `"Anonymous"` when there is none, never the moderator's.
 
 Writes go live for anyone signed in unless they are blocked in Auth0 (`canWriteDirectly` in `src/middleware/require-admin-role.ts`; no permission is needed). Anonymous callers, blocked users, and users whose block status cannot be confirmed (Management API lookup failed) are queued as a `pending_change` and get `202 {queued: true, id}` (a queued PUT cannot create a new id). A session whose access token fails verification is anonymous (the `id_token` is never a credential), and machine-to-machine (client-credentials) tokens write directly only with `access:admin`. The block status comes from the Auth0 Management API (`blocked` on the user, cached per user for 60s; a failed lookup is remembered for 10s); without Management credentials nobody counts as blocked only in local dev and tests (`ENVIRONMENT=development`; the integration env defaults to it); every other environment, previews included and `ENVIRONMENT` unset, queues every signed-in change when credentials are missing. To stop someone editing, block the user in the Auth0 dashboard (blocking an admin also denies `/admin` within 60s and ends their admin session, and drops their API admin extras such as contributor names in reports; still remove `access:admin` if they should not get it back when unblocked). Every queued write uses the 1/min anon write limiter (keyed by IP, or by user for signed-in callers); signed-in writes also use the write limiter per user and per IP.
 
@@ -473,7 +473,7 @@ The dataset explorer (`src/admin/pages/loos/list.tsx`) provides:
 ### User Tooling
 
 - **User Statistics (`/admin/users/statistics`, alias `/admin/users`)**
-  - Contributor search with autosuggest (backed by `UserInsightsService`)
+  - Contributor search with autosuggest (backed by `UserInsightsService`). `"Anonymous"` is the placeholder that approved anonymous changes are credited to, not an account: the list shown before a search leaves it out, but a search finds it
   - Activity snapshot cards, area coverage, recent loos, and audit timeline
   - Quick links into `/admin/loos/:id` and `/api/loos/:id`
 - **User Administration (`/admin/users/admin`)**
@@ -659,6 +659,7 @@ const contributor = contributorPath.split('.').reduce(
 - ❌ Skip E2E tests when adding/modifying endpoints
 - ❌ Use filesystem operations in Cloudflare Workers (not supported)
 - ❌ Deploy without running `pnpm check` first
+- ❌ Log who a caller is: no IP, user agent, query string or search term, email, Auth0 sub or contributor name (L15). Log `requestId`, route, status or `signedIn` instead; `src/utils/logger.ts` drops `PERSONAL_DATA_KEYS` as a backstop
 
 ### DO
 
