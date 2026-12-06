@@ -1,6 +1,15 @@
 /* ── Page shell ─────────────────────────────────────────── */
 
 .page {
+  /* The sticky Save bar's height (44px buttons, its padding and border) and a little room:
+     the location picker scrolls "Use this location" into view clear of it. */
+  --form-action-bar-height: calc(
+    44px +
+    var(--space-2xs) +
+    max(var(--space-2xs), var(--safe-bottom, 0px)) +
+    1px +
+    var(--space-xs)
+  );
   box-sizing: border-box;
   max-width: var(--toilet-form-max-width, 720px);
   margin: 0 auto;

@@ -20,6 +20,7 @@ import { distanceMeters, isValidLatLng, type LatLng } from "./geometry";
 import { formatCoordinates, isNullIsland, parseCoordinates } from "./LocationPicker/coordinates";
 import styles from "./LocationPicker/LocationPicker.module.css";
 import {
+  BIG_MOVE_METERS,
   describeMove,
   formatDistance,
   type MoveSummary,
@@ -48,25 +49,31 @@ const NEARBY_DEBOUNCE_MS = 400;
 const APPROXIMATE_FIX_METERS = 50;
 /** After "Zoom in", the same button ignores presses for this long, so a double tap can't confirm. */
 export const ZOOM_IN_GUARD_MS = 500;
-/** How long the "Locked to stop accidental moves" message stays on the map. */
+/** How long the "Choose Change location to move the pin" message stays on the map. */
 const LOCKED_MESSAGE_MS = 4000;
 /** A pointer that travels further than this (px) is a drag, not a tap. */
 const DRAG_THRESHOLD_PX = 6;
 
-export const ZOOM_IN_MESSAGE = "Zoom in closer to place the pin accurately";
-export const BIG_MOVE_WARNING = "That's a big move — are you sure this is the same toilet?";
-/** Under the big-move warning: how to answer it (Save is blocked until then). */
-export const BIG_MOVE_HINT = "Confirm it with “Use this location”, or cancel it.";
-export const LOCKED_MESSAGE =
-  "Locked to stop accidental moves. Choose Move pin to change the location.";
-/**
- * The one-time intro, on the edit form only (adding works as it always has): what's new, in
- * words that agree with the locked strip under the map.
- */
-export const INTRO_MESSAGE =
-  "To change where this toilet is, choose Move pin first, then move the map.";
-/** localStorage key remembering that the one-time intro banner was dismissed. */
-export const INTRO_STORAGE_KEY = "toiletmap-picker-intro-dismissed";
+export const ZOOM_IN_MESSAGE = "Zoom in closer to place the pin accurately.";
+/** The on-map button that unlocks the locked preview. */
+export const CHANGE_LOCATION_LABEL = "Change location";
+export const LOCKED_MESSAGE = "Choose Change location to move the pin.";
+/** While moving (editing): what to do. The distance is only on the chip on the map. */
+export const MOVING_MESSAGE =
+  "Drag the map so the pin is on the toilet, then choose Use this location.";
+/** After a search, "Use my location" or typed coordinates moved the map (editing). */
+export const JUMP_MESSAGE = "Check the pin is on the toilet, then choose Use this location.";
+/** Adding: the pin is placed (by panning, a search, the device's location or coordinates). */
+export const PLACED_MESSAGE = "Pin placed. Move the map if the entrance is somewhere else.";
+/** Read by screen readers only: the nearby dots have no names of their own. */
+const NEARBY_DOTS_MESSAGE =
+  "Grey dots are toilets already on the map; hollow ones have been removed.";
+
+/** The big-move block's title: "That's 120 m from the saved spot. Is it the same toilet?" */
+export const bigMoveTitle = (meters: number) =>
+  `That's ${formatDistance(meters)} from the saved spot. Is it the same toilet?`;
+/** Under it: what happens to a big move (the server queues it for a moderator). */
+export const BIG_MOVE_BODY = `Moves over ${BIG_MOVE_METERS} m are checked by a moderator before they show on the map.`;
 
 /** A mouse (or trackpad) is the main pointer: dragging the locked map unlocks it. */
 const DESKTOP_POINTER_QUERY = "(hover: hover) and (pointer: fine)";
@@ -84,11 +91,16 @@ const INTERACTION_HANDLERS = [
 /** The centre pin while the map is too far out to place it: an outline, not the solid pin. */
 const HOLLOW_PIN_SVG = `<svg viewBox="-1 -1 21 33" height="33" width="21" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false"><path d="${PIN_PATH}" fill="white" fill-opacity="0.85" stroke="${BRAND_PINK}" stroke-width="2" stroke-dasharray="3 2"/><circle cx="10" cy="10" r="4" fill="none" stroke="${BRAND_PINK}" stroke-width="1.5"/></svg>`;
 
-const LockIcon = () => (
-  <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" focusable="false">
+/** A crosshair: "Use my location" beside the search box. */
+const LocateIcon = () => (
+  <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" focusable="false">
+    <circle cx="12" cy="12" r="7" fill="none" stroke="currentColor" stroke-width="2" />
+    <circle cx="12" cy="12" r="2.5" fill="currentColor" />
     <path
-      d="M4.5 7V5a3.5 3.5 0 0 1 7 0v2h.5A1.5 1.5 0 0 1 13.5 8.5v5A1.5 1.5 0 0 1 12 15H4a1.5 1.5 0 0 1-1.5-1.5v-5A1.5 1.5 0 0 1 4 7h.5Zm1.5 0h4V5a2 2 0 0 0-4 0v2Z"
-      fill="currentColor"
+      d="M12 1.5v4M12 18.5v4M1.5 12h4M18.5 12h4"
+      stroke="currentColor"
+      stroke-width="2"
+      stroke-linecap="round"
     />
   </svg>
 );
@@ -162,8 +174,8 @@ export interface LocationPickerHandle {
   /**
    * Keep a pending move if it is safe to, or say what blocks it. Moving on to another question
    * resolves without options. Save passes `save: true`: a jump to typed coordinates or the
-   * device's position is then kept too (the form asks "Save the new location?" about it, as
-   * it does for a dragged move), where moving on leaves it for "Use this location". A search
+   * device's position is then kept too (the review sheet lists it, as it does a dragged move),
+   * where moving on leaves it for "Use this location". A search
    * jump, a big move, too little zoom and a duplicate question still block.
    */
   resolve: (options?: ResolveOptions) => Promise<PickerResolution>;
@@ -257,22 +269,6 @@ const isDesktopPointer = () => {
   }
 };
 
-const readIntroDismissed = (): boolean => {
-  try {
-    return window.localStorage.getItem(INTRO_STORAGE_KEY) === "1";
-  } catch {
-    return false; // storage blocked: show the banner, it can still be dismissed for this page
-  }
-};
-
-const rememberIntroDismissed = () => {
-  try {
-    window.localStorage.setItem(INTRO_STORAGE_KEY, "1");
-  } catch {
-    // Storage full or disabled: it is only hidden for this page.
-  }
-};
-
 const geolocationErrorMessage = (error: GeolocationPositionError | { code?: number }) =>
   error.code === 1
     ? "Location access is blocked. Allow it in your browser settings, or move the map to the toilet."
@@ -340,7 +336,7 @@ function assessCandidate(args: {
  * and carry on with the form. The move is kept (and the map locked, so scrolling the page can't
  * move it) when the user goes on to another question or saves, unless it needs an answer first:
  * a big move, a search jump while editing, a possible duplicate, or a map zoomed out too far.
- * Editing opens locked; "Move pin" (or, with a mouse, dragging the map) unlocks it. A tap on the
+ * Editing opens locked; "Change location" (or, with a mouse, dragging the map) unlocks it. A tap on the
  * map never moves anything.
  */
 export default function LocationPicker({
@@ -403,11 +399,13 @@ export default function LocationPicker({
     setPhase(next);
   };
 
-  // The map's live centre and zoom (the pin, while moving, is the centre)…
-  const [centre, setCentre] = useState<LatLng | null>(null);
+  // The map's zoom (for the hollow pin), and where the map last came to rest. Everything the
+  // picker says (the chip, the line under the map, the big-move warning) follows where it
+  // rests, never the frames in between, so nothing ticks while the map is dragged.
   const [zoom, setZoom] = useState<number>(0);
-  // …and where it last came to rest.
   const [settled, setSettled] = useState<{ centre: LatLng; zoom: number } | null>(null);
+  /** The map is moving (between movestart and moveend): the chip hides until it stops. */
+  const [inMotion, setInMotion] = useState(false);
   const [announcement, setAnnouncement] = useState("");
 
   /** A new toilet's pin has been placed (by panning, or a search / location / coordinates). */
@@ -456,12 +454,17 @@ export default function LocationPicker({
   const mouseDragRef = useRef(false);
   /** Leaflet's own drag is in progress (a resize then leaves the centre alone). */
   const leafletDragRef = useRef(false);
-  /** The map's top on screen before Move pin, so the toolbar appearing above can't push it down. */
+  /** The map's top on screen before Change location, so the toolbar appearing above can't push it down. */
   const anchorTopRef = useRef<number | null>(null);
+  /** Change location was pressed: once the toolbar is in, scroll the map and its buttons into view. */
+  const revealRef = useRef(false);
   const actionsRef = useRef<HTMLDivElement>(null);
 
   const nearbyRef = useRef<{ centre: LatLng; loos: NearbyLoo[] } | null>(null);
-  const [nearbyCount, setNearbyCount] = useState(0);
+  /** The nearby dots drawn now, by kind (for the key on the map). */
+  const [nearbyShown, setNearbyShown] = useState({ active: 0, removed: 0 });
+  /** The last settled spot was a big move: the warning is announced only as a move crosses 50 m. */
+  const wasBigRef = useRef(false);
   const nearbyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const nearbyAbortRef = useRef<AbortController | null>(null);
 
@@ -482,7 +485,6 @@ export default function LocationPicker({
 
   const [lockedMessage, setLockedMessage] = useState(false);
   const lockedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const [introVisible, setIntroVisible] = useState(() => !readIntroDismissed());
 
   const [coordText, setCoordText] = useState(() => formatCoordinates(location));
   const [coordError, setCoordError] = useState<string | null>(null);
@@ -517,6 +519,10 @@ export default function LocationPicker({
     const value = latest.current.originalLocation;
     return hasValidLocation(value) ? value : null;
   };
+
+  /** "Use this location" (or "Zoom in"), when it is on screen. */
+  const confirmButton = () =>
+    rootRef.current?.querySelector<HTMLElement>('[data-focus="confirm"]') ?? null;
 
   /** Run a programmatic map move, so the moveend it fires is not mistaken for a pan. */
   const moveMap = (source: MoveSource, fn: () => void) => {
@@ -559,7 +565,8 @@ export default function LocationPicker({
         className: loo.active ? "picker-nearby" : "picker-nearby picker-nearby--removed",
       }).addTo(layer);
     }
-    setNearbyCount(loos.length);
+    const removed = loos.filter((loo) => !loo.active).length;
+    setNearbyShown({ active: loos.length - removed, removed });
   };
 
   const clearNearby = () => {
@@ -568,7 +575,7 @@ export default function LocationPicker({
     nearbyAbortRef.current?.abort();
     nearbyAbortRef.current = null;
     nearbyLayerRef.current?.clearLayers();
-    setNearbyCount(0);
+    setNearbyShown({ active: 0, removed: 0 });
   };
 
   /** Fetch the toilets around `at`. Null when the lookup failed (or was superseded). */
@@ -659,10 +666,10 @@ export default function LocationPicker({
         setCheckedAt(at);
         return;
       }
-      // The question replaces the buttons under the map: if one of them has focus (a keyboard
-      // user tabbed to "Use this location"), move it to the question instead of losing it.
+      // The question replaces "Use this location": if it has focus (a keyboard user tabbed to
+      // it), move focus to the question instead of losing it.
       const active = typeof document === "undefined" ? null : document.activeElement;
-      if (active && actionsRef.current?.contains(active)) pendingFocusRef.current = "prompt";
+      if (active && active === confirmButton()) pendingFocusRef.current = "prompt";
       showPrompt(match, at, false);
     }, NEARBY_DEBOUNCE_MS);
   };
@@ -671,7 +678,13 @@ export default function LocationPicker({
 
   /** A moveend while moving: was it a pan, a jump, or only a zoom? */
   const onSettle = (source: MoveSource, panned: boolean, z: number) => {
-    const isAdd = !originalNow();
+    const saved = originalNow();
+    const isAdd = !saved;
+    const map = mapRef.current;
+    const move = saved && map ? describeMove(saved, toLatLng(map.getCenter())) : null;
+    // The big-move warning is read out once, as a move first goes over 50 m.
+    const crossedBig = !!move?.big && !wasBigRef.current;
+    wasBigRef.current = !!move?.big;
     if (source === "user" && panned) {
       movedByUserRef.current = true;
       if (approximateRef.current !== null) setApproximate(null);
@@ -696,18 +709,11 @@ export default function LocationPicker({
       setPlacedBy(null);
       return;
     }
-    if (!isAdd) {
-      const saved = originalNow();
-      const map = mapRef.current;
-      if (source === "user" && panned && saved && map) {
-        const move = describeMove(saved, toLatLng(map.getCenter()));
-        if (!move.unmoved) {
-          setAnnouncement(
-            move.big
-              ? `${move.label}. A move this big is only kept with Use this location.`
-              : `${move.label}. This is kept when you carry on with the form.`,
-          );
-        }
+    if (move) {
+      if (source === "user" && panned && !move.unmoved) {
+        setAnnouncement(
+          crossedBig ? `${bigMoveTitle(move.meters)} ${BIG_MOVE_BODY}` : `${move.label}.`,
+        );
       }
       return;
     }
@@ -771,13 +777,12 @@ export default function LocationPicker({
     nearbyLayerRef.current = L.layerGroup().addTo(map);
 
     // No click/tap handler, ever: the pin is the map centre (while moving) or fixed (locked).
-    const syncView = () => {
-      setCentre(toLatLng(map.getCenter()));
-      setZoom(map.getZoom());
-    };
-    map.on("move zoomend", syncView);
+    // Nothing listens to "move" (every frame of a drag): the picker reads the map when it stops.
+    const syncView = () => setZoom(map.getZoom());
+    map.on("zoomend", syncView);
     map.on("movestart", () => {
       if (moveSourceRef.current === "resize") return; // the map didn't really move
+      setInMotion(true);
       setPrompt(null);
       dismissSearchRef.current();
     });
@@ -791,6 +796,7 @@ export default function LocationPicker({
       syncView();
       // Mid mouse drag (unlocking the locked map): it settles once, when the button comes up.
       if (mouseDragRef.current) return;
+      setInMotion(false);
       const at = toLatLng(map.getCenter());
       const z = map.getZoom();
       const last = lastSettledRef.current;
@@ -913,13 +919,25 @@ export default function LocationPicker({
           : rootRef.current?.querySelector<HTMLElement>(`[data-focus="${target}"]`);
       el?.focus(anchorTop !== null ? { preventScroll: true } : undefined);
     }
-    // Move pin adds the search box above the map: scroll by as much, so the map stays under the
-    // user's finger (WebKit has no scroll anchoring; where the browser already kept it in
-    // place, there is nothing left to do).
+    // Change location adds the search box above the map: scroll by as much, so the map stays
+    // under the user's finger (WebKit has no scroll anchoring; where the browser already kept
+    // it in place, there is nothing left to do).
     const box = anchorTop !== null ? container.current?.getBoundingClientRect() : null;
     if (box && anchorTop !== null) {
       const shift = box.top - anchorTop;
       if (Math.abs(shift) >= 1 && typeof window.scrollBy === "function") window.scrollBy(0, shift);
+    }
+    // Then (Change location only, not a drag that unlocked the map) bring the map's top and
+    // the buttons under it into view together: on a phone "Use this location" would otherwise
+    // be under the form's sticky Save bar (the buttons' scroll-margin-bottom clears it).
+    if (revealRef.current && phaseRef.current === "moving") {
+      revealRef.current = false;
+      const wrap = container.current?.parentElement;
+      const actions = actionsRef.current;
+      if (typeof wrap?.scrollIntoView === "function") wrap.scrollIntoView({ block: "nearest" });
+      if (typeof actions?.scrollIntoView === "function") {
+        actions.scrollIntoView({ block: "nearest" });
+      }
     }
   });
 
@@ -989,7 +1007,7 @@ export default function LocationPicker({
 
   const startMoving = (
     focus: FocusTarget = "map",
-    { anchor = false }: { anchor?: boolean } = {},
+    { anchor = false, reveal = false }: { anchor?: boolean; reveal?: boolean } = {},
   ) => {
     setPrompt(null);
     setLockedMessage(false);
@@ -997,10 +1015,14 @@ export default function LocationPicker({
     pendingFocusRef.current = focus;
     movedByUserRef.current = false;
     if (anchor) anchorTopRef.current = container.current?.getBoundingClientRect().top ?? null;
+    revealRef.current = reveal;
     const map = mapRef.current;
     if (map) lastSettledRef.current = toLatLng(map.getCenter());
+    const saved = originalNow();
+    const current = currentLocation();
+    wasBigRef.current = !!saved && !!current && describeMove(saved, current).big;
     setAnnouncement(
-      "Move the map until the pin in the centre is on the toilet. The move is kept when you carry on with the form.",
+      "Move the map until the pin in the centre is on the toilet, then choose Use this location.",
     );
     setPhaseNow("moving");
   };
@@ -1048,9 +1070,9 @@ export default function LocationPicker({
       setAnnouncement(
         move
           ? move.unmoved
-            ? "The pin is at the saved location. Locked again."
-            : `${move.label} from the saved location. Locked again.`
-          : "Pin placed and locked.",
+            ? "The pin is at the saved location."
+            : `${move.label} from the saved location.`
+          : "Pin placed.",
       );
     } else {
       setAnnouncement("Location set.");
@@ -1319,7 +1341,7 @@ export default function LocationPicker({
     );
     setAnnouncement("The pin is back at the original location.");
     if (phaseRef.current === "moving") {
-      finishMoving(); // focus goes to Move pin
+      finishMoving(); // focus goes to Change location
     } else {
       // The focused Reset button is about to disappear: keep focus in the picker.
       pendingFocusRef.current = "movePin";
@@ -1423,11 +1445,6 @@ export default function LocationPicker({
     );
   };
 
-  const dismissIntro = () => {
-    rememberIntroDismissed();
-    setIntroVisible(false);
-  };
-
   // ── The form's handle ────────────────────────────────────────
 
   useLayoutEffect(() => {
@@ -1450,13 +1467,16 @@ export default function LocationPicker({
       },
       fixIssue: (issue) => {
         if (phaseRef.current !== "moving") return;
+        const promptEl = rootRef.current?.querySelector<HTMLElement>('[data-focus="prompt"]');
         if (issue === "zoom") {
           if ((mapRef.current?.getZoom() ?? MIN_CONFIRM_ZOOM) < MIN_CONFIRM_ZOOM) zoomIn();
-          else rootRef.current?.querySelector<HTMLElement>('[data-focus="confirm"]')?.focus();
+          else confirmButton()?.focus();
         } else if (issue === "duplicate") {
-          rootRef.current?.querySelector<HTMLElement>('[data-focus="prompt"]')?.focus();
+          promptEl?.focus();
         } else {
-          rootRef.current?.querySelector<HTMLElement>('[data-focus="confirm"]')?.focus();
+          // "Use this location" (in the big-move warning, for a big move); the question when
+          // one is open in its place.
+          (confirmButton() ?? promptEl)?.focus();
         }
       },
     };
@@ -1472,68 +1492,61 @@ export default function LocationPicker({
 
   const moving = phase === "moving";
   const hasLocation = hasValidLocation(location);
-  const zoomTooFar = moving && zoom < MIN_CONFIRM_ZOOM;
-  const move = moving && original && centre ? describeMove(original, centre) : null;
+  /** Where the map came to rest while moving: everything under the map is about this spot. */
+  const view = moving ? settled : null;
+  /** The centre pin is hollow while the map is too far out (follows the zoom as it changes). */
+  const pinHollow = moving && zoom < MIN_CONFIRM_ZOOM;
+  const zoomTooFar = !!view && view.zoom < MIN_CONFIRM_ZOOM;
+  const move = view && original ? describeMove(original, view.centre) : null;
   const showLockedReset = !moving && shouldOfferLocationReset(original, location);
   const lockedMove = !moving && original && hasLocation ? describeMove(original, location) : null;
-  const liveCandidate =
-    moving && centre
-      ? assessCandidate({
-          at: centre,
-          zoom,
-          current: hasLocation ? location : null,
-          original,
-          placed: placedBy !== null,
-          jump: jump !== null,
-          promptOpen: prompt !== null,
-          approximate: approximate !== null,
-        })
-      : null;
+  const liveCandidate = view
+    ? assessCandidate({
+        at: view.centre,
+        zoom: view.zoom,
+        current: hasLocation ? location : null,
+        original,
+        placed: placedBy !== null,
+        jump: jump !== null,
+        promptOpen: prompt !== null,
+        approximate: approximate !== null,
+      })
+    : null;
   const placed = hasLocation || placedBy !== null;
   /** Something has to be answered before the pin can be kept where it is. */
-  const liveIssue = liveCandidate ? candidateIssue(liveCandidate, zoom, prompt !== null) : null;
-  /** The strip's accent: green only for a pin that is placed and would be kept as it is. */
+  const liveIssue =
+    liveCandidate && view ? candidateIssue(liveCandidate, view.zoom, prompt !== null) : null;
+  /** A move over 50 m, once the map has stopped: one warning, in the strip's place. */
+  const bigMove = moving && !zoomTooFar && move?.big ? move : null;
+  /** The strip's accent: placed is a pin that is placed and would be kept as it is. */
   const stripPlaced = moving
     ? liveCandidate?.kind === "move" && liveIssue === null
     : hasLocation || placedBy !== null;
+  /** Green only for a new toilet's pin, placed and locked; a warning only when it blocks. */
+  const stripTone = !moving
+    ? addFlow && placed
+      ? "success"
+      : "info"
+    : zoomTooFar
+      ? "warning"
+      : "info";
+  const nearbyCount = nearbyShown.active + nearbyShown.removed;
 
   const stripText = (): string => {
     if (!moving) {
-      if (lockedMove && !lockedMove.unmoved) {
-        return `${lockedMove.label} from the saved location. Locked again.`;
-      }
-      if (addFlow) return "Pin placed and locked, so scrolling won't move it.";
-      return "This is where the toilet is. It's locked so it can't be moved by accident.";
+      if (lockedMove && !lockedMove.unmoved) return `${lockedMove.label} from the saved location.`;
+      if (addFlow) return "Pin placed.";
+      return "This is where the toilet is.";
     }
     if (zoomTooFar) return ZOOM_IN_MESSAGE;
     if (addFlow) {
       if (!placed || liveCandidate?.kind === "same" || liveCandidate?.kind === "unplaced") {
         return "Move the map until the pin is on the toilet's entrance.";
       }
-      if (placedBy === "search") {
-        return "Pin placed at the search result. Move the map if the entrance is somewhere else.";
-      }
-      if (placedBy === "gps") {
-        return "Pin placed at your location. Move the map if the entrance is somewhere else.";
-      }
-      if (placedBy === "coords") {
-        return "Pin placed at the coordinates you entered. Move the map if the entrance is somewhere else.";
-      }
-      return "Pin placed. Keep moving the map to adjust it, or carry on with the form.";
+      return PLACED_MESSAGE;
     }
-    // The warning under the strip says what to do about it.
-    if (move?.big) return `${move.label}.`;
-    if (jump && move && !move.unmoved) {
-      return jump === "search"
-        ? "Check the pin after your search, then choose “Use this location”."
-        : jump === "gps"
-          ? "Check the pin is on the toilet, then choose “Use this location”."
-          : "Check the pin is on the toilet, then choose “Use this location”.";
-    }
-    if (move && !move.unmoved) {
-      return `${move.label}. This is kept when you carry on with the form.`;
-    }
-    return "Move the map until the pin is on the toilet's new position. The grey pin shows where it was.";
+    if (jump && move && !move.unmoved) return JUMP_MESSAGE;
+    return MOVING_MESSAGE;
   };
 
   const renderPrompt = () => {
@@ -1620,6 +1633,42 @@ export default function LocationPicker({
   const mapWrapClass = [styles.mapWrap, moving ? styles.mapWrapMoving : styles.mapWrapLocked]
     .filter(Boolean)
     .join(" ");
+  /** The chip shows how far the pin has moved, once the map has stopped (never mid-drag). */
+  const chip = move && !move.unmoved && view && !inMotion ? move : null;
+  /** The chip sits at the bottom (clear of the grey pin) when the pin moved south. */
+  const chipAtBottom = !!chip && !!original && !!view && original.lat > view.centre.lat;
+  const showKey = moving && nearbyCount > 0;
+
+  const actions = moving && (
+    <div class={styles.actions} ref={actionsRef}>
+      {/* While the duplicate question is open, its answers take the place of this button. */}
+      {!prompt && (
+        <Button
+          htmlElement="button"
+          type="button"
+          // Adding, it is optional (carrying on with the form keeps the pin), so it doesn't
+          // look like a step everyone must take; it is the answer when something blocks.
+          variant={addFlow && !zoomTooFar && liveIssue === null ? "secondary" : "primary"}
+          data-focus="confirm"
+          onClick={zoomTooFar ? zoomIn : confirm}
+          disabled={checking}
+          aria-describedby={zoomTooFar ? ids.strip : undefined}
+        >
+          {zoomTooFar ? "Zoom in" : checking ? "Checking…" : "Use this location"}
+        </Button>
+      )}
+      {hasLocation && (
+        <Button htmlElement="button" type="button" variant="secondary" onClick={cancelMoving}>
+          Cancel
+        </Button>
+      )}
+      {move && !move.unmoved && (
+        <button type="button" class={styles.linkButton} onClick={resetToOriginal}>
+          Reset to original location
+        </button>
+      )}
+    </div>
+  );
 
   return (
     <div
@@ -1628,96 +1677,93 @@ export default function LocationPicker({
       data-placed={placed ? "true" : undefined}
       ref={rootRef}
     >
-      {introVisible && !addFlow && (
-        <div class={styles.intro}>
-          <Notice tone="info" size="compact" announce="off" onDismiss={dismissIntro}>
-            {INTRO_MESSAGE}
-          </Notice>
-        </div>
-      )}
-
       {moving && (
         <div class={styles.toolbar}>
-          <div
-            class={styles.search}
-            ref={searchRef}
-            onFocusOut={(e) => {
-              // Tabbing out of the search box (and its results) closes them.
-              const next = e.relatedTarget;
-              if (next instanceof Node && !searchRef.current?.contains(next)) search.dismiss();
-            }}
-          >
-            <label class={styles.label} for={ids.search}>
-              Search for a place
-            </label>
-            <InputField
-              id={ids.search}
-              type="search"
-              class={styles.input}
-              // Place search (/api/geocode) only covers Great Britain; the map is worldwide.
-              placeholder="Place or postcode in Great Britain"
-              value={search.query}
-              autoComplete="off"
-              aria-describedby={ids.searchStatus}
-              onInput={(e) => search.handleSearchInput((e.target as HTMLInputElement).value)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter") {
-                  // Never submit the surrounding form from here. The keyboard's Go / Search key
-                  // picks the first result, or searches now if there are none yet.
-                  e.preventDefault();
-                  const first = search.suggestions[0];
-                  if (first) selectSuggestion(first);
-                  else search.searchNow();
-                } else if (e.key === "Escape" && searchOpen) {
-                  e.preventDefault();
-                  search.dismiss();
-                }
+          <label class={styles.label} for={ids.search}>
+            Search for a place
+          </label>
+          <div class={styles.searchRow}>
+            <div
+              class={styles.search}
+              ref={searchRef}
+              onFocusOut={(e) => {
+                // Tabbing out of the search box (and its results) closes them.
+                const next = e.relatedTarget;
+                if (next instanceof Node && !searchRef.current?.contains(next)) search.dismiss();
               }}
-            />
-            <p id={ids.searchStatus} class={styles.searchStatus} role="status" aria-live="polite">
-              {search.isSearching
-                ? "Searching…"
-                : search.noResults
-                  ? "No places found. Search only covers Great Britain. Elsewhere, move the map or enter coordinates."
-                  : search.failed
-                    ? "Place search isn't working right now. Try again in a moment."
-                    : search.awaitingSubmit
-                      ? "Press Enter to search for places."
-                      : ""}
-            </p>
-            {searchOpen && (
-              <div class={styles.suggestions}>
-                <ul class={styles.suggestionList} aria-label="Search results">
-                  {search.suggestions.map((s) => (
-                    <li key={`${s.label}@${s.lat},${s.lng}`}>
-                      <button
-                        type="button"
-                        class={styles.suggestion}
-                        onClick={() => selectSuggestion(s)}
-                      >
-                        {s.label}
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-                <PlaceSearchAttribution
-                  attribution={search.attribution}
-                  class={styles.searchAttribution}
-                />
-              </div>
+            >
+              <InputField
+                id={ids.search}
+                type="search"
+                class={styles.input}
+                // Place search (/api/geocode) only covers Great Britain; the map is worldwide.
+                placeholder="Place or postcode in Great Britain"
+                value={search.query}
+                autoComplete="off"
+                aria-describedby={ids.searchStatus}
+                onInput={(e) => search.handleSearchInput((e.target as HTMLInputElement).value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    // Never submit the surrounding form from here. The keyboard's Go / Search
+                    // key picks the first result, or searches now if there are none yet.
+                    e.preventDefault();
+                    const first = search.suggestions[0];
+                    if (first) selectSuggestion(first);
+                    else search.searchNow();
+                  } else if (e.key === "Escape" && searchOpen) {
+                    e.preventDefault();
+                    search.dismiss();
+                  }
+                }}
+              />
+              <p id={ids.searchStatus} class={styles.searchStatus} role="status" aria-live="polite">
+                {search.isSearching
+                  ? "Searching…"
+                  : search.noResults
+                    ? "No places found. Search only covers Great Britain. Elsewhere, move the map or enter coordinates."
+                    : search.failed
+                      ? "Place search isn't working right now. Try again in a moment."
+                      : search.awaitingSubmit
+                        ? "Press Enter to search for places."
+                        : ""}
+              </p>
+              {searchOpen && (
+                <div class={styles.suggestions}>
+                  <ul class={styles.suggestionList} aria-label="Search results">
+                    {search.suggestions.map((s) => (
+                      <li key={`${s.label}@${s.lat},${s.lng}`}>
+                        <button
+                          type="button"
+                          class={styles.suggestion}
+                          onClick={() => selectSuggestion(s)}
+                        >
+                          {s.label}
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                  <PlaceSearchAttribution
+                    attribution={search.attribution}
+                    class={styles.searchAttribution}
+                  />
+                </div>
+              )}
+            </div>
+            {geolocation && (
+              // In the search box's row: one compact line above the map, so on a phone the map
+              // and "Use this location" fit on screen together.
+              <button
+                type="button"
+                class={styles.locate}
+                onClick={locateMe}
+                disabled={geo.kind === "locating"}
+                aria-label={geo.kind === "locating" ? "Finding you…" : "Use my location"}
+                title="Use my location"
+              >
+                <LocateIcon />
+              </button>
             )}
           </div>
-          {geolocation && (
-            <Button
-              htmlElement="button"
-              type="button"
-              variant="secondary"
-              onClick={locateMe}
-              disabled={geo.kind === "locating"}
-            >
-              {geo.kind === "locating" ? "Finding you…" : "Use my location"}
-            </Button>
-          )}
         </div>
       )}
       {moving && (geo.kind === "error" || geo.kind === "approximate") && (
@@ -1742,7 +1788,7 @@ export default function LocationPicker({
           aria-label={
             moving
               ? "Move the map with the arrow keys or by dragging; the pin stays in the centre."
-              : "Preview of where the toilet is. Choose Move pin to change it."
+              : `Preview of where the toilet is. Choose ${CHANGE_LOCATION_LABEL} to move it.`
           }
           aria-describedby={ids.strip}
           tabIndex={moving ? 0 : -1}
@@ -1750,38 +1796,53 @@ export default function LocationPicker({
         {moving && (
           <>
             <span
-              class={
-                zoomTooFar ? `${styles.centrePin} ${styles.centrePinHollow}` : styles.centrePin
-              }
+              class={pinHollow ? `${styles.centrePin} ${styles.centrePinHollow}` : styles.centrePin}
               aria-hidden="true"
-              data-hollow={zoomTooFar ? "true" : undefined}
+              data-hollow={pinHollow ? "true" : undefined}
             >
               <span
                 class={styles.centrePinIcon}
                 dangerouslySetInnerHTML={{
-                  __html: zoomTooFar ? HOLLOW_PIN_SVG : getIconString("default"),
+                  __html: pinHollow ? HOLLOW_PIN_SVG : getIconString("default"),
                 }}
               />
             </span>
             <span class={styles.centreDot} aria-hidden="true" />
           </>
         )}
-        {move && !move.unmoved && original && centre && (
+        {chip && (
           <span
-            class={move.big ? `${styles.chip} ${styles.chipWarning}` : styles.chip}
+            class={chip.big ? `${styles.chip} ${styles.chipWarning}` : styles.chip}
             aria-hidden="true"
             // Kept clear of the grey pin: at the bottom when it is above the centre (a move south).
-            data-position={original.lat > centre.lat ? "bottom" : undefined}
+            data-position={chipAtBottom ? "bottom" : undefined}
           >
-            {move.label}
+            {chip.label}
+          </span>
+        )}
+        {showKey && (
+          // What the grey dots are. Screen readers get the same in the strip under the map.
+          <span
+            class={styles.mapKey}
+            aria-hidden="true"
+            data-raised={chipAtBottom ? "true" : undefined}
+          >
+            {nearbyShown.active > 0 && (
+              <span class={styles.mapKeyItem}>
+                <span class={styles.mapKeyDot} />
+                Other toilets
+              </span>
+            )}
+            {nearbyShown.removed > 0 && (
+              <span class={styles.mapKeyItem}>
+                <span class={`${styles.mapKeyDot} ${styles.mapKeyDotRemoved}`} />
+                Removed
+              </span>
+            )}
           </span>
         )}
         {!moving && (
           <>
-            <span class={styles.badge}>
-              <LockIcon />
-              Locked
-            </span>
             <div class={styles.mapActions}>
               <Button
                 htmlElement="button"
@@ -1789,9 +1850,9 @@ export default function LocationPicker({
                 variant="primary"
                 class={styles.movePin}
                 data-focus="movePin"
-                onClick={() => startMoving("map", { anchor: true })}
+                onClick={() => startMoving("map", { anchor: true, reveal: true })}
               >
-                Move pin
+                {CHANGE_LOCATION_LABEL}
               </Button>
             </div>
             {lockedMessage && (
@@ -1808,69 +1869,55 @@ export default function LocationPicker({
       </div>
 
       <div class={styles.panel}>
-        {/* What the pin is doing, as a compact DS Notice: success for a pin that is placed and
-            would be kept as it is, warning while something has to be answered, else info. */}
-        <div
-          id={ids.strip}
-          class={styles.strip}
-          data-placed={stripPlaced ? "true" : undefined}
-          data-blocked={liveIssue && !zoomTooFar ? "true" : undefined}
-          data-too-far={zoomTooFar ? "true" : undefined}
-        >
-          <Notice
-            tone={liveIssue || zoomTooFar ? "warning" : stripPlaced ? "success" : "info"}
-            size="compact"
-            announce="off"
+        {bigMove ? (
+          // A move over 50 m: one warning, in the strip's place (it is read out once, as the
+          // move first goes over 50 m, by the picker's own live region).
+          <div id={ids.strip} class={styles.strip} data-big-move="true" data-blocked="true">
+            <Notice
+              tone="warning"
+              size="compact"
+              announce="off"
+              title={bigMoveTitle(bigMove.meters)}
+            >
+              <p>{BIG_MOVE_BODY}</p>
+              {view && (
+                <p>
+                  <a
+                    href={addToiletHref({
+                      lat: view.centre.lat,
+                      lng: view.centre.lng,
+                      zoom: view.zoom,
+                    })}
+                  >
+                    Add as a new toilet instead
+                  </a>
+                </p>
+              )}
+              {nearbyCount > 0 && <span class={styles.srOnly}> {NEARBY_DOTS_MESSAGE}</span>}
+            </Notice>
+          </div>
+        ) : (
+          // What the pin is doing, as a compact DS Notice: a warning only while the map is too
+          // far out to place it; success for a new toilet's placed, locked pin; else info.
+          <div
+            id={ids.strip}
+            class={styles.strip}
+            data-placed={stripPlaced ? "true" : undefined}
+            data-blocked={liveIssue && !zoomTooFar ? "true" : undefined}
+            data-too-far={zoomTooFar ? "true" : undefined}
           >
-            {stripText()}
-            {moving &&
-              nearbyCount > 0 &&
-              " Grey dots are toilets already on the map; hollow ones have been removed."}
-          </Notice>
-        </div>
-
-        {moving && move?.big && (
-          <Notice tone="warning" size="compact" announce="assertive" title={BIG_MOVE_WARNING}>
-            <p>{BIG_MOVE_HINT}</p>
-            {centre && (
-              <p>
-                <a href={addToiletHref({ lat: centre.lat, lng: centre.lng, zoom })}>
-                  Add as a new toilet instead
-                </a>
-              </p>
-            )}
-          </Notice>
+            <Notice tone={stripTone} size="compact" announce="off">
+              {stripText()}
+              {moving && nearbyCount > 0 && (
+                <span class={styles.srOnly}> {NEARBY_DOTS_MESSAGE}</span>
+              )}
+            </Notice>
+          </div>
         )}
 
         {moving && renderPrompt()}
 
-        {moving && !prompt && (
-          <div class={styles.actions} ref={actionsRef}>
-            <Button
-              htmlElement="button"
-              type="button"
-              // Adding, it is optional (carrying on with the form keeps the pin), so it doesn't
-              // look like a step everyone must take; it is the answer when something blocks.
-              variant={addFlow && !zoomTooFar && liveIssue === null ? "secondary" : "primary"}
-              data-focus="confirm"
-              onClick={zoomTooFar ? zoomIn : confirm}
-              disabled={checking}
-              aria-describedby={zoomTooFar ? ids.strip : undefined}
-            >
-              {zoomTooFar ? "Zoom in" : checking ? "Checking…" : "Use this location"}
-            </Button>
-            {hasLocation && (
-              <Button htmlElement="button" type="button" variant="secondary" onClick={cancelMoving}>
-                Cancel
-              </Button>
-            )}
-            {move && !move.unmoved && (
-              <button type="button" class={styles.linkButton} onClick={resetToOriginal}>
-                Reset to original location
-              </button>
-            )}
-          </div>
-        )}
+        {actions}
 
         {showLockedReset && (
           <div class={styles.actions}>

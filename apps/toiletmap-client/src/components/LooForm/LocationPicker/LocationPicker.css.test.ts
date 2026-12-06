@@ -11,11 +11,11 @@ const rule = (selector: string, at: string[] = []) => declarationsFor(rules, sel
 const COARSE = "@media (pointer: coarse)";
 
 describe("LocationPicker.module.css on the map", () => {
-  it("keeps Move pin above the OpenStreetMap attribution", () => {
+  it("keeps Change location above the OpenStreetMap attribution", () => {
     expect(rule(".mapActions").bottom).toBe("calc(var(--space-xs) + 20px)");
   });
 
-  it("gives Leaflet's +/- a 44px target on touch screens, like Move pin", () => {
+  it("gives Leaflet's +/- a 44px target on touch screens, like Change location", () => {
     const zoom = rule(".map :global(.leaflet-control-zoom a)", [COARSE]);
     expect(zoom.width).toBe("44px");
     expect(zoom.height).toBe("44px");
@@ -27,6 +27,20 @@ describe("LocationPicker.module.css on the map", () => {
       top: "auto",
       bottom: "var(--space-xs)",
     });
+  });
+
+  it("has no Locked pill and no intro banner any more", () => {
+    expect(rule(".badge")).toEqual({});
+    expect(rule(".intro")).toEqual({});
+  });
+
+  it("puts the key to the grey dots bottom-left, above the chip when that is at the bottom", () => {
+    expect(rule(".mapKey")).toMatchObject({
+      position: "absolute",
+      left: "var(--space-xs)",
+      bottom: "var(--space-xs)",
+    });
+    expect(rule('.mapKey[data-raised="true"]').bottom).toBe("calc(var(--space-xs) + 2.25rem)");
   });
 
   it("keeps the link buttons (Reset to original location) underlined on touch screens", () => {
@@ -54,6 +68,16 @@ describe("LocationPicker.module.css search results", () => {
     const dropdown = Number(rule(".suggestions")["z-index"]);
     expect(dropdown).toBeGreaterThan(0);
     expect(dropdown).toBeLessThan(actionBar);
+  });
+
+  it("scrolls Use this location into view clear of the sticky Save bar", () => {
+    expect(rule(".actions")["scroll-margin-bottom"]).toBe("var(--form-action-bar-height, 0px)");
+    expect(declarationsFor(formRules, ".page")["--form-action-bar-height"]).toContain("44px");
+  });
+
+  it("puts Use my location in the search box's row, the field's height", () => {
+    expect(rule(".searchRow").display).toBe("flex");
+    expect(rule(".locate")).toMatchObject({ width: "2.875rem", height: "2.875rem" });
   });
 
   it("scrolls a long list inside the dropdown, keeping it a few results tall", () => {
