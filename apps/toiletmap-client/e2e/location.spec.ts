@@ -54,7 +54,8 @@ async function openEditForm(page: Page, id: string) {
 /** Saves the form, through its review sheet if it shows one. */
 async function save(page: Page, form: ReturnType<typeof looForm>) {
   await form.save.click();
-  const confirm = page.getByRole("button", { name: "Confirm and save" });
+  // "Send for review" when the sheet says a moderator checks it (a move over 50 m).
+  const confirm = page.getByRole("button", { name: /^(Confirm and save|Send for review)$/ });
   try {
     await confirm.click({ timeout: 3_000 });
   } catch {
@@ -425,7 +426,10 @@ test.describe("location picker", () => {
     await expect(p.strip).toContainText(
       "Moves over 50 m are checked by a moderator before they show on the map.",
     );
-    await expect(page.getByText(/from the saved spot/)).toHaveCount(1);
+    // Shown once (the picker's polite live region, role=status, also reads it out once).
+    await expect(
+      page.getByText(/from the saved spot/).and(page.locator(":not([role=status])")),
+    ).toHaveCount(1);
     await expect(
       p.strip.getByRole("link", { name: "Add as a new toilet instead" }),
     ).toHaveAttribute("href", /^\/loos\/add\?lat=[-\d.]+&lng=[-\d.]+&zoom=\d+$/);

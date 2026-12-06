@@ -122,7 +122,9 @@ test.describe("location picker guard rails", () => {
     await expect(form.picker.strip).toContainText(
       "Moves over 50 m are checked by a moderator before they show on the map.",
     );
-    await expect(page.getByText(/from the saved spot/)).toHaveCount(1);
+    await expect(
+      page.getByText(/from the saved spot/).and(page.locator(":not([role=status])")),
+    ).toHaveCount(1);
 
     // A big move is never kept by itself: Save says how to answer it, once (in the summary).
     await form.save.click();
