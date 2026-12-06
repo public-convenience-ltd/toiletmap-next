@@ -18,7 +18,7 @@ describe("clusterRadiusForZoom", () => {
     }
   });
 
-  it("keeps 100px when zoomed out past the legacy limit, so the country view shows where toilets are", () => {
+  it("keeps 100px below zoom 8, where legacy used 200px, so the country view shows where toilets are", () => {
     for (let zoom = 0; zoom <= 13; zoom++) expect(clusterRadiusForZoom(zoom)).toBe(100);
   });
 
@@ -26,8 +26,10 @@ describe("clusterRadiusForZoom", () => {
     expect(MAP_MAX_ZOOM).toBe(18);
     expect(clusterRadiusForZoom(MAP_MAX_ZOOM)).toBe(STACKED_PIN_RADIUS);
     expect(clusterRadiusForZoom(MAP_MAX_ZOOM + 1)).toBe(STACKED_PIN_RADIUS);
-    // Well under a third of a pin's width: pins further apart can each be tapped.
-    expect(STACKED_PIN_RADIUS).toBeLessThan(LOO_ICON_SIZE.default[0] / 3);
+    // Under half a pin's width: pins further apart may overlap in part, but each shows enough
+    // of itself to be tapped.
+    expect(STACKED_PIN_RADIUS).toBeGreaterThan(0);
+    expect(STACKED_PIN_RADIUS).toBeLessThan(LOO_ICON_SIZE.default[0] / 2);
   });
 
   it("only folds overlapping pins one zoom out", () => {

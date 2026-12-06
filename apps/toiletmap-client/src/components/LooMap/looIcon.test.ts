@@ -43,4 +43,11 @@ describe("makeIcon", () => {
   it("marks the muted pin with its own class", () => {
     expect(makeIcon("muted").options.className).toBe("loo-marker loo-marker--muted");
   });
+
+  it("names the marker's button when given a label, and only then", () => {
+    const named = makeIcon("default", "Toilet").createIcon();
+    expect(named.getAttribute("aria-label")).toBe("Toilet");
+    expect(named.className).toContain("loo-marker");
+    expect(makeIcon("default").createIcon().hasAttribute("aria-label")).toBe(false);
+  });
 });

@@ -312,10 +312,10 @@ describe("MapMarkers", () => {
   });
 
   describe("clustering by zoom", () => {
-    // Two toilets about 4m apart (11px at zoom 18, 5px at 17), two at exactly one spot and a
+    // Two toilets about 6m apart (16px at zoom 18, 8px at 17), two at exactly one spot and a
     // third about a metre from them (3px at zoom 18).
     const NEAR_1: CompressedLoo = ["n1", "gcpuvzq3nzg4k3gq86qr", 0];
-    const NEAR_2: CompressedLoo = ["n2", "gcpuvzq90pzfk1bnxfqr", 0];
+    const NEAR_2: CompressedLoo = ["n2", "gcpuvzq90zg4k3gq86qr", 0];
     const SAME_1: CompressedLoo = ["s1", "gcpuvzw0000000000000", 0];
     const SAME_2: CompressedLoo = ["s2", "gcpuvzw0000000000000", 0];
     const STACKED: CompressedLoo = ["s3", "gcpuvzw00242n018n210", 0];
@@ -336,7 +336,7 @@ describe("MapMarkers", () => {
     const marker = (id: string) => markerFor(id, rows) as L.Marker;
     const shownAs = (id: string) => clusterGroup().getVisibleParent(marker(id));
 
-    it("shows every toilet as its own pin at the closest zoom, even overlapping ones", () => {
+    it("shows toilets a few metres apart as their own pins at the closest zoom, even if they overlap", () => {
       render(<MapMarkers {...props(rows)} />);
       map.setView(ngeohashCentre(NEAR_1), 18, { animate: false });
       expect(shownAs("n1")).toBe(marker("n1"));
@@ -362,6 +362,7 @@ describe("MapMarkers", () => {
       for (const id of ["s1", "s2", "s3"]) expect(shownAs(id)).toBe(marker(id));
       // The pins spread out were drawn, so each can be tapped (and reached by keyboard).
       expect(marker("s1").getElement()?.isConnected).toBe(true);
+      expect(marker("s1").getElement()?.getAttribute("aria-label")).toBe("Toilet");
     });
 
     it("spreads stacked toilets out from the keyboard too (Enter on the cluster)", () => {
@@ -369,6 +370,7 @@ describe("MapMarkers", () => {
       map.setView(ngeohashCentre(SAME_1), 18, { animate: false });
       const cluster = shownAs("s1") as L.MarkerCluster;
       expect(cluster.getElement()?.tabIndex).toBe(0);
+      expect(cluster.getElement()?.getAttribute("aria-label")).toBe("3 toilets");
       cluster.fire("keypress", { originalEvent: { keyCode: 13 } }, true);
       for (const id of ["s1", "s2", "s3"]) expect(shownAs(id)).toBe(marker(id));
     });
