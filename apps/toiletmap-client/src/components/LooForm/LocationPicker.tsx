@@ -65,13 +65,18 @@ export const MOVING_MESSAGE =
 export const JUMP_MESSAGE = "Check the pin is on the toilet, then choose Use this location.";
 /** Adding: the pin is placed (by panning, a search, the device's location or coordinates). */
 export const PLACED_MESSAGE = "Pin placed. Move the map if the entrance is somewhere else.";
+/** While the "same toilet?" question is open: it hides Use this location, so don't name it. */
+export const PROMPT_OPEN_MESSAGE = "Answer the question below, or move the map.";
 /** Read by screen readers only: the nearby dots have no names of their own. */
 const NEARBY_DOTS_MESSAGE =
   "Grey dots are toilets already on the map; hollow ones have been removed.";
 
-/** The big-move block's title: "That's 120 m from the saved spot. Is it the same toilet?" */
-export const bigMoveTitle = (meters: number) =>
-  `That's ${formatDistance(meters)} from the saved spot. Is it the same toilet?`;
+/**
+ * The big-move block's title: "That's 120 m from the saved spot. Is it the same toilet?"
+ * Without its question while the duplicate prompt asks one of its own (`ask` false).
+ */
+export const bigMoveTitle = (meters: number, ask = true) =>
+  `That's ${formatDistance(meters)} from the saved spot.${ask ? " Is it the same toilet?" : ""}`;
 /** Under it: what happens to a big move (the server queues it for a moderator). */
 export const BIG_MOVE_BODY = `Moves over ${BIG_MOVE_METERS} m are checked by a moderator before they show on the map.`;
 
@@ -465,6 +470,8 @@ export default function LocationPicker({
   const [nearbyShown, setNearbyShown] = useState({ active: 0, removed: 0 });
   /** The last settled spot was a big move: the warning is announced only as a move crosses 50 m. */
   const wasBigRef = useRef(false);
+  /** Set by onSettle when a search, "Use my location" or coordinates jump crosses 50 m. */
+  const jumpBigNoteRef = useRef<string | null>(null);
   const nearbyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const nearbyAbortRef = useRef<AbortController | null>(null);
 
@@ -700,6 +707,9 @@ export default function LocationPicker({
         }
       } else {
         setJump(source);
+        // The jump's own "Map moved to …" message carries the warning (see announceJump).
+        jumpBigNoteRef.current =
+          crossedBig && move ? `${bigMoveTitle(move.meters)} ${BIG_MOVE_BODY}` : null;
       }
       return;
     } else if (source === "gpsApprox") {
@@ -1356,13 +1366,25 @@ export default function LocationPicker({
     pendingFocusRef.current = "confirm";
   };
 
+  /**
+   * Announce a jump (search, "Use my location", coordinates). If it first took an edit over
+   * 50 m, the big-move warning is added: the block itself is not a live region.
+   */
+  const announceJump = (message: string) => {
+    const note = jumpBigNoteRef.current;
+    jumpBigNoteRef.current = null;
+    setAnnouncement(note ? `${message} ${note}` : message);
+  };
+
   const selectSuggestion = (s: (typeof search.suggestions)[number]) => {
-    setAnnouncement(`Map moved to ${s.label}.`);
+    jumpBigNoteRef.current = null;
     moveMap("search", () => search.handleSuggestionSelect(s));
     pendingFocusRef.current = "map";
-    if (!originalNow() && placedByRef.current === "search") {
-      setAnnouncement(`Pin placed at ${s.label}.`);
-    }
+    announceJump(
+      !originalNow() && placedByRef.current === "search"
+        ? `Pin placed at ${s.label}.`
+        : `Map moved to ${s.label}.`,
+    );
   };
 
   const geolocation = typeof navigator !== "undefined" ? navigator.geolocation : undefined;
@@ -1389,6 +1411,7 @@ export default function LocationPicker({
           const isAdd = !originalNow();
           // A rough fix never places a new toilet's pin, nor replaces one kept before.
           setApproximate(approximate && isAdd ? accuracy : null);
+          jumpBigNoteRef.current = null;
           moveMap(approximate && isAdd ? "gpsApprox" : "gps", () =>
             map.setView([latitude, longitude], Math.max(map.getZoom(), FOCUS_ZOOM), {
               animate: false,
@@ -1404,7 +1427,7 @@ export default function LocationPicker({
                 }
               : { kind: "idle" },
           );
-          setAnnouncement(
+          announceJump(
             isAdd && placedByRef.current === "gps"
               ? "Pin placed at your location."
               : "Map moved to your location.",
@@ -1435,12 +1458,13 @@ export default function LocationPicker({
     if (phaseRef.current !== "moving") startMoving(null);
     setPrompt(null);
     pendingFocusRef.current = "confirm";
+    jumpBigNoteRef.current = null;
     moveMap("coords", () =>
       map.setView([parsed.lat, parsed.lng], Math.max(map.getZoom(), FOCUS_ZOOM), {
         animate: false,
       }),
     );
-    setAnnouncement(
+    announceJump(
       `Map moved to ${formatCoordinates(parsed)}. Check the pin, then choose Use this location.`,
     );
   };
@@ -1539,6 +1563,7 @@ export default function LocationPicker({
       return "This is where the toilet is.";
     }
     if (zoomTooFar) return ZOOM_IN_MESSAGE;
+    if (prompt) return PROMPT_OPEN_MESSAGE;
     if (addFlow) {
       if (!placed || liveCandidate?.kind === "same" || liveCandidate?.kind === "unplaced") {
         return "Move the map until the pin is on the toilet's entrance.";
@@ -1877,7 +1902,7 @@ export default function LocationPicker({
               tone="warning"
               size="compact"
               announce="off"
-              title={bigMoveTitle(bigMove.meters)}
+              title={bigMoveTitle(bigMove.meters, !prompt)}
             >
               <p>{BIG_MOVE_BODY}</p>
               {view && (

@@ -461,14 +461,14 @@ export default function KitchenSink({ logoSrc }: { logoSrc: string }) {
           </Example>
           <ConfirmDialog
             open={dialog === "default"}
-            title="Save the new location?"
-            confirmLabel="Yes, save the new location"
-            cancelLabel="No, keep the old location"
-            onConfirm={() => closeDialog("saved")}
-            onCancel={() => closeDialog("kept the old location")}
+            title="Is the pin on the toilet?"
+            confirmLabel="Yes, it's on the toilet"
+            cancelLabel="Move the map"
+            onConfirm={() => closeDialog("kept the pin")}
+            onCancel={() => closeDialog("moving the map")}
             onDismiss={() => closeDialog("dismissed")}
           >
-            <p>You moved the pin 120 m.</p>
+            <p>The pin is at your approximate location, which is only accurate to about 120 m.</p>
           </ConfirmDialog>
           <ConfirmDialog
             open={dialog === "destructive"}

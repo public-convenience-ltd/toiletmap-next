@@ -107,7 +107,7 @@ describe("ReviewChanges", () => {
   });
 
   it("says a moderator checks a trusted user's move over 50 m, not that it goes live", () => {
-    renderSheet({ moderatorChecksMove: true });
+    renderSheet({ moderatorChecksMove: true, items: [ITEMS[1]] });
     const dialog = screen.getByRole("dialog", { name: "Check your changes" });
     expect(within(dialog).queryByText("Your change will go live straight away.")).toBeNull();
     expect(
@@ -115,6 +115,20 @@ describe("ReviewChanges", () => {
         "A moderator will check the new location before it appears on the map.",
       ),
     ).toBeInTheDocument();
+    expect(within(dialog).getByRole("button", { name: "Send for review" })).toBeInTheDocument();
+    expect(within(dialog).queryByRole("button", { name: "Confirm and save" })).toBeNull();
+  });
+
+  it("says the whole change waits for a moderator when a big move comes with other changes", () => {
+    // The server queues every changed field with the move, not only the location.
+    renderSheet({ moderatorChecksMove: true });
+    const dialog = screen.getByRole("dialog", { name: "Check your changes" });
+    expect(
+      within(dialog).getByText(
+        "A moderator will check your changes, including the new location, before they appear on the map.",
+      ),
+    ).toBeInTheDocument();
+    expect(within(dialog).queryByText(/check the new location before it appears/)).toBeNull();
     expect(within(dialog).getByRole("button", { name: "Send for review" })).toBeInTheDocument();
     expect(within(dialog).queryByRole("button", { name: "Confirm and save" })).toBeNull();
   });

@@ -30,9 +30,15 @@ export interface ReviewChangesProps {
 export const SEND_FOR_REVIEW_LABEL = "Send for review";
 /** The primary button for someone whose change goes live straight away. */
 export const CONFIRM_AND_SAVE_LABEL = "Confirm and save";
-/** The note for a signed-in user's change that includes a move over 50 m. */
+/** The note for a signed-in user's change that is only a move over 50 m. */
 export const MODERATOR_CHECKS_MOVE =
   "A moderator will check the new location before it appears on the map.";
+/**
+ * The note when a move over 50 m comes with other changes: the server holds back the whole
+ * edit, not just the location, so none of it goes live until a moderator has checked it.
+ */
+export const MODERATOR_CHECKS_MOVE_AND_CHANGES =
+  "A moderator will check your changes, including the new location, before they appear on the map.";
 
 /**
  * The "check your changes" sheet shown before a save: each change in plain language
@@ -70,7 +76,9 @@ export default function ReviewChanges({
       : goesLive
         ? "Your change will go live straight away."
         : canWriteDirectly
-          ? MODERATOR_CHECKS_MOVE
+          ? count > 1
+            ? MODERATOR_CHECKS_MOVE_AND_CHANGES
+            : MODERATOR_CHECKS_MOVE
           : "A moderator will check your change before it appears on the map.";
 
   return (

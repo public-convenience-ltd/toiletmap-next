@@ -102,7 +102,8 @@ test.describe("review sheet", () => {
     await expect(form.review.getByText("Your change will go live straight away.")).toBeVisible();
     await form.backToEditing.click();
 
-    // A move over 50 m (about 220 m): the sheet says a moderator checks it, not "live".
+    // A move over 50 m (about 220 m) with a new name: the sheet says a moderator checks both
+    // (the server queues the whole edit), not "live".
     await form.picker.changeLocation.click();
     await enterCoordinates(page, { lat: Number((origin.lat + 0.002).toFixed(6)), lng: origin.lng });
     await form.save.click();
@@ -113,7 +114,7 @@ test.describe("review sheet", () => {
     await expect(form.review.getByText("Your change will go live straight away.")).toHaveCount(0);
     await expect(
       form.review.getByText(
-        "A moderator will check the new location before it appears on the map.",
+        "A moderator will check your changes, including the new location, before they appear on the map.",
       ),
     ).toBeVisible();
     await expect(form.review.getByRole("button", { name: "Send for review" })).toBeVisible();

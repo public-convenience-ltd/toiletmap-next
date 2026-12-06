@@ -1130,9 +1130,10 @@ describe("LooForm: the review sheet is the one confirmation for a move", () => {
     const sheet = await screen.findByRole("dialog", { name: "Check your changes" });
     expect(reviewLines()).toContainEqual(expect.stringMatching(/^Location: Moved \d+(\.\d)? km/));
     expect(within(sheet).queryByText("Your change will go live straight away.")).toBeNull();
+    // The name change waits too: the server queues the whole edit with the move.
     expect(
       within(sheet).getByText(
-        "A moderator will check the new location before it appears on the map.",
+        "A moderator will check your changes, including the new location, before they appear on the map.",
       ),
     ).toBeInTheDocument();
     expect(within(sheet).getByRole("button", { name: "Send for review" })).toBeInTheDocument();

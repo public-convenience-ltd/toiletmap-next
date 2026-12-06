@@ -15,6 +15,7 @@ import LocationPicker, {
   MOVING_MESSAGE,
   type PickerResolution,
   PLACED_MESSAGE,
+  PROMPT_OPEN_MESSAGE,
   ZOOM_IN_GUARD_MS,
   ZOOM_IN_MESSAGE,
 } from "./LocationPicker";
@@ -668,7 +669,7 @@ describe("LocationPicker: edit mode", () => {
     for (const marker of fake.markers) expect(marker.options.icon).toBeDefined();
   });
 
-  it("'Move pin' unlocks the map, shows the ghost and centre pin, and focuses the map", async () => {
+  it("'Change location' unlocks the map, shows the ghost and centre pin, and focuses the map", async () => {
     const user = userEvent.setup();
     render(
       <LocationPicker
@@ -698,7 +699,7 @@ describe("LocationPicker: edit mode", () => {
     expect(button("Cancel")).toBeInTheDocument();
   });
 
-  it("shows a live 'Moved 23 m north-east' chip as the map pans", async () => {
+  it("shows a 'Moved 23 m north-east' chip once the map stops", async () => {
     const user = userEvent.setup();
     render(
       <LocationPicker
@@ -773,7 +774,7 @@ describe("LocationPicker: edit mode", () => {
     expect(theMap().setView).toHaveBeenCalledWith([ORIGINAL.lat, ORIGINAL.lng], 18, {
       animate: false,
     });
-    // No second "Use this location" needed: back in the locked preview, focus on Move pin.
+    // No second "Use this location" needed: back in the locked preview, focus on Change location.
     expect(queryButton("Use this location")).toBeNull();
     expect(button("Change location")).toHaveFocus();
     expect(theMap().dragging.enabled()).toBe(false);
@@ -1272,11 +1273,27 @@ describe("LocationPicker: nearby toilets", () => {
       expect(queryButton("Use this location")).toBeNull();
       expect(button("Reset to original location")).toBeInTheDocument();
       expect(strip()).not.toHaveTextContent(/kept|carry on/);
+      // The strip doesn't name the button the question has hidden.
+      expect(strip()).toHaveTextContent(PROMPT_OPEN_MESSAGE);
+      expect(strip()).not.toHaveTextContent("Use this location");
 
       await user.click(button("Cancel"));
       expect(await screen.findByRole("button", { name: "Change location" })).toBeInTheDocument();
       expect(screen.queryByText(/There's already a toilet/)).toBeNull();
       expect(onChange).not.toHaveBeenCalled();
+    });
+
+    it("asks only one 'same toilet?' question when a move over 50 m lands by another toilet", async () => {
+      const user = userEvent.setup();
+      proximityRows = [near(80, { id: "far-neighbour" })];
+      render(<Harness initial={SPOT} originalLocation={SPOT} onChange={vi.fn()} />);
+      await user.click(button("Change location"));
+      pan(offset(SPOT, 79, 0), 18);
+      await screen.findByRole("group", { name: /There's already a toilet/ }, { timeout: 2000 });
+      // The big-move block keeps its distance and note, but drops its own question.
+      expect(strip()).toHaveTextContent("That's 79 m from the saved spot.");
+      expect(strip()).toHaveTextContent(BIG_MOVE_BODY);
+      expect(strip()).not.toHaveTextContent("Is it the same toilet?");
     });
 
     it("never offers to restore a removed toilet", async () => {
@@ -1307,6 +1324,9 @@ describe("LocationPicker: nearby toilets", () => {
     const onChange = renderAdd();
     await user.click(button("Use this location"));
     await screen.findByText(/There's already a toilet/);
+    // Not "Pin placed": the question is open, and the strip doesn't name a hidden button.
+    expect(strip()).toHaveTextContent(PROMPT_OPEN_MESSAGE);
+    expect(strip()).not.toHaveTextContent(/Pin placed|Use this location/);
     pan(offset(SPOT, 200, 0));
     expect(screen.queryByText(/There's already a toilet/)).toBeNull();
     expect(button("Use this location")).toBeInTheDocument();
@@ -2076,6 +2096,86 @@ describe("LocationPicker: a small move is kept when you carry on with the form",
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
+  /** The warning read out with a jump: "That's … from the saved spot. Is it the same toilet? Moves over 50 m …" */
+  const BIG_MOVE_SPOKEN = new RegExp(
+    `from the saved spot\\. Is it the same toilet\\? ${BIG_MOVE_BODY.replace(/\./g, "\\.")}`,
+  );
+
+  it("reads out the big-move warning when typed coordinates jump over 50 m", async () => {
+    const user = userEvent.setup();
+    renderEdit();
+    await user.click(screen.getByText("Enter coordinates"));
+    const field = screen.getByRole("textbox", { name: "Latitude, longitude" });
+    await user.clear(field);
+    const far = offset(ORIGINAL, 220, 0);
+    await user.type(field, `${far.lat.toFixed(6)}, ${far.lng.toFixed(6)}`);
+    await user.click(button("Show on map"));
+    expect(statusText()).toMatch(
+      /Map moved to .*\. Check the pin, then choose Use this location\./,
+    );
+    expect(statusText()).toMatch(BIG_MOVE_SPOKEN);
+    // Said once: a later nudge only gives the distance.
+    pan(offset(ORIGINAL, 240, 0));
+    expect(statusText()).toContain("Moved 240 m north.");
+    expect(statusText()).not.toContain("from the saved spot");
+  });
+
+  it("reads out the big-move warning when 'Use my location' jumps over 50 m", async () => {
+    const user = userEvent.setup();
+    const far = offset(ORIGINAL, 0, 300);
+    Object.defineProperty(navigator, "geolocation", {
+      configurable: true,
+      value: {
+        getCurrentPosition: vi.fn((success: PositionCallback) =>
+          success({
+            coords: { latitude: far.lat, longitude: far.lng, accuracy: 10 },
+          } as GeolocationPosition),
+        ),
+      },
+    });
+    try {
+      renderEdit();
+      await user.click(button("Change location"));
+      await user.click(button("Use my location"));
+      expect(statusText()).toMatch(/Map moved to your location\. /);
+      expect(statusText()).toMatch(BIG_MOVE_SPOKEN);
+    } finally {
+      Reflect.deleteProperty(navigator, "geolocation");
+    }
+  });
+
+  it("reads out the big-move warning when a search result jumps over 50 m", async () => {
+    const user = userEvent.setup();
+    const far = offset(ORIGINAL, 1000, 0);
+    fetchMock.mockImplementation((input) => {
+      if (String(input).startsWith("/api/geocode?")) {
+        return Promise.resolve(
+          json({ results: [{ label: "Hyde Park", ...far, kind: "place" }], attribution: OSM }),
+        );
+      }
+      return Promise.resolve(json({ data: [] }));
+    });
+    renderEdit();
+    await user.click(button("Change location"));
+    await user.type(screen.getByRole("searchbox", { name: "Search for a place" }), "Hyde{Enter}");
+    await user.click(await screen.findByRole("button", { name: "Hyde Park" }));
+    expect(statusText()).toMatch(/Map moved to Hyde Park\. /);
+    expect(statusText()).toMatch(BIG_MOVE_SPOKEN);
+  });
+
+  it("says nothing about a big move when a jump stays within 50 m", async () => {
+    const user = userEvent.setup();
+    renderEdit();
+    await user.click(screen.getByText("Enter coordinates"));
+    const field = screen.getByRole("textbox", { name: "Latitude, longitude" });
+    await user.clear(field);
+    const close = offset(ORIGINAL, 20, 0);
+    await user.type(field, `${close.lat.toFixed(6)}, ${close.lng.toFixed(6)}`);
+    await user.click(button("Show on map"));
+    expect(statusText()).toMatch(/Map moved to /);
+    expect(statusText()).not.toContain("from the saved spot");
+  });
+
   describe("never keeps a risky move by itself", () => {
     const cases: [string, () => void, PickerResolution][] = [
       [
@@ -2759,7 +2859,7 @@ describe("LocationPicker: what the strip and buttons look like", () => {
     expect(button("Use this location")).not.toHaveClass("button--secondary");
   });
 
-  it("Move pin keeps the map where it was on screen as the search box appears above it", async () => {
+  it("Change location keeps the map where it was on screen as the search box appears above it", async () => {
     const user = userEvent.setup();
     render(<Harness initial={ORIGINAL} originalLocation={ORIGINAL} onChange={vi.fn()} />);
     const map = fake.containers[0];
@@ -2768,7 +2868,7 @@ describe("LocationPicker: what the strip and buttons look like", () => {
     const scrollBy = vi.fn();
     vi.stubGlobal("scrollBy", scrollBy);
     const click = user.click(button("Change location"));
-    top = 200; // read as Move pin is pressed…
+    top = 200; // read as Change location is pressed…
     await click;
     expect(scrollBy).not.toHaveBeenCalled(); // (nothing moved in happy-dom)
 
