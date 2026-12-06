@@ -19,6 +19,7 @@
     "check:fix": "biome check --write .",
     "ci:check": "biome ci .",
     "knip": "knip",
+    "docs:check": "node scripts/check-docs.mjs",
     "prepare": "husky"
   },
   "pnpm": {
