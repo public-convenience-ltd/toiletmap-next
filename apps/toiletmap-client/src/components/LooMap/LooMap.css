@@ -119,12 +119,25 @@
   box-shadow: var(--shadow-2);
 }
 
-/* Zoom buttons above "Add a toilet here", bottom right. */
+/*
+ * Zoom buttons above "Add a toilet here", bottom right. While a toilet is open they sit just
+ * above its panel, which LooMap measures into --toilet-panel-cover.
+ */
 .map-chrome-bottom-right {
   right: calc(var(--safe-right, 0px) + var(--space-s, 12px));
-  bottom: calc(var(--map-safe-bottom) + var(--space-l, 32px));
+  bottom: max(
+    var(--map-safe-bottom) +
+    var(--space-l, 32px),
+    var(--toilet-panel-cover, 0px) +
+    var(--space-s, 12px)
+  );
   flex-direction: column;
   align-items: flex-end;
+}
+
+/* Leaflet's attribution (bottom right) too. */
+.loo-map-container .leaflet-bottom {
+  bottom: var(--toilet-panel-cover, 0px);
 }
 
 /* Desktop only: phones and tablets pinch to zoom. */
@@ -257,22 +270,23 @@
 
 /*
  * The details panel's layer (the panel itself is `.toilet-panel`): covers the map container
- * (above the chrome) without taking
- * pointer events, so the panel (ToiletDetailsPanel) positions itself inside it as a bottom
- * sheet or a floating card and reports what it covers through onLayoutChange.
+ * (above the chrome) without taking pointer events, so the panel (ToiletDetailsPanel)
+ * positions itself inside it along the bottom and reports what it covers through
+ * onLayoutChange. A size container, so the panel can cap its height by the map's (cqh).
  */
 .toilet-panel-layer {
   position: absolute;
   inset: 0;
   z-index: var(--z-sheet, 1500);
   pointer-events: none;
+  container-type: size;
 }
 
 .toilet-panel-layer > * {
   pointer-events: auto;
 }
 
-/* Where the footer is below the map it has padded the bottom inset; the card doesn't again. */
+/* Where the footer is below the map it has padded the bottom inset; the panel doesn't again. */
 @media (min-width: 768px) and (min-height: 500.02px) {
   .toilet-panel-layer {
     --safe-bottom: 0px;

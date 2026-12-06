@@ -46,15 +46,17 @@ import UserLocationMarker from "./UserLocationMarker";
 import { type CompressedLoo, useMapData } from "./useMapData";
 import { useUserLocation } from "./useUserLocation";
 import {
-  cardTopBelow,
+  aboveBottomInset,
   centreOffset,
   controlsInsets,
   insetsForRect,
   layoutChanged,
   NO_INSETS,
+  PANEL_COVER_VAR,
   type PanelLayout,
   panPadding,
   prefersReducedMotion,
+  shiftBottom,
   type ToastLayout,
   toastLayout,
   toastLayoutEqual,
@@ -137,8 +139,6 @@ export default function LooMap({
   const userLocation = useUserLocation();
   /** The top row of floating controls (search bar, developer buttons). */
   const chromeTopRef = useRef<HTMLDivElement>(null);
-  /** Where the desktop details card starts: below the search bar, however tall it is. */
-  const [cardTop, setCardTop] = useState<number | undefined>(undefined);
   const mapData: MapDataView = useMapData(apiUrl);
   const { data } = mapData;
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
@@ -159,7 +159,7 @@ export default function LooMap({
     savedParam?.saved ? (savedParam.added ? ADDED_MESSAGE : SAVED_MESSAGE) : null,
   );
   const mountedRef = useRef(true);
-  /** The panel's mode for this viewport (card from 768px), open or not: where toasts go. */
+  /** The panel's mode for this viewport ("card" from 768px), open or not: where toasts go. */
   const panelMode = usePanelMode();
   const panelModeRef = useRef(panelMode);
   panelModeRef.current = panelMode;
@@ -276,6 +276,7 @@ export default function LooMap({
     if (!toilet) {
       panelLayoutRef.current = null;
       pendingRevealRef.current = null;
+      setPanelCover(0);
     }
     shownIdRef.current = toilet?.id ?? null;
     setSelectedToilet(toilet);
@@ -507,14 +508,20 @@ export default function LooMap({
     const size = { width: containerRect.width, height: containerRect.height };
     if (size.width <= 0 || size.height <= 0) return;
     // A toast showing now (e.g. "your changes are live" as the saved toilet opens) counts as
-    // a control too, so the marker isn't revealed underneath it.
-    const controls = controlsInsets(
-      Array.from(root.querySelectorAll("[data-map-control], .map-toasts .toast"), (el) =>
-        el.getBoundingClientRect(),
+    // a control too, so the marker isn't revealed underneath it. The controls are measured
+    // against the part of the map above the panel (the bottom-right buttons sit just above
+    // it), then shifted back down by the panel's height.
+    const occludes = panelOccludes(containerRect);
+    const controls = shiftBottom(
+      controlsInsets(
+        Array.from(root.querySelectorAll("[data-map-control], .map-toasts .toast"), (el) =>
+          el.getBoundingClientRect(),
+        ),
+        aboveBottomInset(containerRect, occludes.bottom),
       ),
-      containerRect,
+      occludes.bottom,
     );
-    const padding = panPadding(size, panelOccludes(containerRect), controls);
+    const padding = panPadding(size, occludes, controls);
     const latlng: [number, number] = [location.lat, location.lng];
     if (reveal === "centre") {
       m.setView(latlng, Math.max(m.getZoom(), SELECTED_MIN_ZOOM), { animate: false });
@@ -525,11 +532,23 @@ export default function LooMap({
     }
   };
 
+  /**
+   * Lifts the bottom-right buttons and Leaflet's attribution above the panel (LooMap.css):
+   * straight on the DOM, so a reveal measuring them right after sees them in place.
+   */
+  const setPanelCover = (px: number) => {
+    const root = rootRef.current;
+    if (!root) return;
+    if (px > 0) root.style.setProperty(PANEL_COVER_VAR, `${px}px`);
+    else root.style.removeProperty(PANEL_COVER_VAR);
+  };
+
   /** Shared contract P1: the panel reports its size and position whenever they change. */
   const handlePanelLayout = (layout: PanelLayout) => {
     if (shownIdRef.current === null) return;
     const prev = panelLayoutRef.current;
     panelLayoutRef.current = layout;
+    setPanelCover(layout.occludes.bottom);
     const pending = pendingRevealRef.current;
     pendingRevealRef.current = null;
     // Expanding (or switching to the card) can cover the marker: keep it in view.
@@ -591,25 +610,18 @@ export default function LooMap({
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
-  // Keep the card below the search bar as the bar grows (filters, suggestions). The bar
-  // itself, not the whole top row: below 768px (a phone in landscape gets the card too) the
-  // settings buttons are stacked beside it, and the card on the left needn't clear them.
+  // Keep the toasts clear of the search bar as it grows (filters, suggestions) and of the
+  // controls as the window resizes.
   useEffect(() => {
     const chrome = chromeTopRef.current;
     const container = mapContainer.current;
     if (!chrome || !container) return;
-    const measure = () => {
-      const bar = chrome.querySelector("search") ?? chrome;
-      const top = cardTopBelow(bar.getBoundingClientRect(), container.getBoundingClientRect());
-      setCardTop((prev) => (prev === top ? prev : top));
-      measureToasts();
-    };
-    measure();
+    measureToasts();
     window.addEventListener("resize", measureToasts);
     if (typeof ResizeObserver === "undefined") {
       return () => window.removeEventListener("resize", measureToasts);
     }
-    const observer = new ResizeObserver(measure);
+    const observer = new ResizeObserver(() => measureToasts());
     observer.observe(chrome);
     observer.observe(container);
     return () => {
@@ -785,7 +797,6 @@ export default function LooMap({
             onLayoutChange={handlePanelLayout}
             notice={notice ?? undefined}
             returnFocusTo={mapContainer.current}
-            cardTop={cardTop}
             userLocation={userLocation.location ?? undefined}
           />
         </div>

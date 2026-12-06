@@ -1,381 +1,264 @@
-/* ── Containers ──────────────────────────────────────────────
- * The panel positions itself inside the map container. Rules use two classes so they win
- * over any older `.toilet-panel` placement rule whatever the stylesheet order.
- */
-
-/* ── Type scale ──────────────────────────────────────────────
- * Four sizes, all from the design system's steps, and nothing else sets a font size here:
- *
- *   name      --text-1 (bold)            the toilet's name, the largest text
- *   body      --panel-text-body          notes, opening hours, facilities, payment, restore
- *                                        text: one size, one line height
- *   heading   --panel-text-heading       section headings ("Opening hours", "Facilities",
- *                                        "Notes"): small, bold, uppercase and tracked, so they
- *                                        stand apart from the body by style, not by size
- *   small     --panel-text-small         secondary lines: distance / open now, last
- *                                        verified, small notes, "Not known: …", notices
- *
- * Body is --text-0 held at its 16px floor (the column is at most 400px wide, where the
- * step's 18px desktop size reads as oversized), which also keeps the textarea from zooming
- * on iOS. Small never drops below 14px.
+/*
+ * The toilet details panel, after the original site's (toiletmap ToiletDetailsPanel.css): one
+ * white strip across the bottom of the map, its top corners rounded, its content in the
+ * site's centred gutter (DS Center). The type follows the original's global styles: the name
+ * --text-3, headings --text-1, body --text-0, small print --text--2.
  */
 
 .panel {
-  /* Secondary text: the DS muted text token (6.46:1 on white). */
-  --panel-muted: var(--color-text-muted);
-  --panel-text-body: min(1rem, var(--text-0));
-  --panel-text-small: max(0.875rem, var(--text--1));
-  --panel-text-heading: var(--panel-text-small);
-  --panel-leading-body: 1.5;
-  --panel-leading-small: 1.4;
-  /* The space between the panel's sections, and between a heading and its content. */
-  --panel-section-gap: var(--space-s);
-  --panel-heading-gap: var(--space-2xs);
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: var(--z-sheet, 1500);
+  max-height: 100%;
+  padding-block: calc(var(--toilet-gutter) / 2) calc(var(--space-s) + var(--safe-bottom, 0px));
+  padding-inline: var(--safe-left, 0px) var(--safe-right, 0px);
+  overflow-y: auto;
+  background: var(--color-base-white);
+  border-radius: 17px 17px 0 0;
+  box-shadow: var(--shadow-sheet);
   color: var(--color-primary-navy);
   font-family: var(--font-family);
-  font-size: var(--panel-text-body);
-  line-height: var(--panel-leading-body);
+  font-size: var(--text-0);
+  line-height: 1.5;
 }
 
-.visuallyHidden {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  margin: -1px;
-  padding: 0;
-  overflow: hidden;
-  clip: rect(0 0 0 0);
-  white-space: nowrap;
-  border: 0;
+/* The restore dialog (a DS ConfirmDialog, rendered outside the panel): the panel's type. */
+.dialog {
+  font-size: var(--text-0);
+  line-height: 1.5;
 }
 
-/* Mobile: the DS BottomSheet places it; keep it over the map's floating buttons. The body
- * pads the bottom by the larger of --space-s and the safe area, so the content adds none. */
-.panel.sheet {
-  z-index: var(--z-sheet, 1500);
-  --bottom-sheet-padding-bottom: var(--space-s);
-  /*
-   * The expanded sheet's height cap (the design system's default is 60%): 70% of the map,
-   * but always leaving its top 10rem clear, room for the search bar (its bottom edge is
-   * about 4.75rem down) and the selected marker (2.75rem) with a 1rem margin above and below,
-   * so LooMap can keep the marker in view above the sheet on a short map (an iPhone SE in
-   * Safari). On an iPhone SE, iPhone 13 or Pixel 7 the 70% applies.
-   */
-  --bottom-sheet-max-height: min(70%, 100% - 10rem);
+/* No browser margins; zero specificity, so the DS Stack's spacing still applies. */
+:where(.panel) :where(h2, h3, p, ul, li) {
+  margin: 0;
 }
 
-/* Desktop (≥768px) and a phone in landscape: a floating card on the left, below the search bar. */
-.panel.card {
-  --toilet-panel-gap: var(--space-s);
-  position: absolute;
-  top: var(--toilet-panel-top, calc(var(--space-s) + 3.75rem + var(--space-xs)));
-  left: calc(var(--toilet-panel-gap) + var(--safe-left, 0px));
-  right: auto;
-  bottom: auto;
-  z-index: 1000;
-  display: flex;
-  flex-direction: column;
-  width: min(400px, 40vw);
-  /* No --safe-bottom: from 768px the footer below the map already pads the safe area. */
-  max-height: calc(
-    100% -
-    var(--toilet-panel-top, calc(var(--space-s) + 3.75rem + var(--space-xs))) -
-    var(--toilet-panel-gap)
-  );
-  overflow: hidden;
-  background: var(--color-base-white);
-  border-radius: var(--radius-lg);
-  box-shadow: var(--shadow-3);
-}
+/* ── Title ────────────────────────────────────────────────── */
 
-.cardBody {
-  flex: 1 1 auto;
-  min-height: 0;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  border-top: 1px solid var(--color-light-grey);
-  scrollbar-color: var(--color-neutral-grey) transparent;
-}
-
-/* ── Summary ─────────────────────────────────────────────── */
-
-.summary {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2xs);
-  padding: var(--space-xs) var(--space-s) var(--space-s);
-}
-
-/* The handle above is the top padding; the sheet's body pads the bottom. Side padding keeps
- * clear of a landscape phone's notch and rounded corners. */
-.sheet .summary {
-  padding: 0 calc(var(--space-s) + var(--safe-right, 0px)) 0
-    calc(var(--space-s) + var(--safe-left, 0px));
-}
-
-/* Expanded, only a compact header (name, distance / open now, Details and X) stays in view
- * while everything else scrolls beneath it (the card's summary sits above its own scroller,
- * so it never moves). */
-.sheet[data-state="expanded"] .summary {
-  position: sticky;
-  top: 0;
-  z-index: 1;
-  padding-bottom: var(--space-2xs);
-  background: var(--color-base-white);
-  border-bottom: 1px solid var(--color-light-grey);
-}
-
-/* Something focused beneath the pinned header (Tab through the details) scrolls clear of it:
- * the sheet's scroller pads its top by the header's height, which the panel measures. */
-.sheet[data-state="expanded"] :global(.bottom-sheet__body) {
-  scroll-padding-top: var(--panel-summary-height, 0px);
-}
-
-.summaryHeader {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--space-2xs);
-}
-
-.headerControls {
-  flex-shrink: 0;
-  display: flex;
-  align-items: center;
-  gap: var(--space-2xs);
-}
-
-.titleBlock {
-  flex: 1;
+/* The name with the distance at the far end (legacy .toilet-details-panel__heading). */
+.heading {
+  display: inline-flex;
+  flex-grow: 1;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-s);
   min-width: 0;
 }
 
 .name {
-  margin: 0;
-  font-size: var(--text-1);
+  font-size: var(--text-3);
   font-weight: 700;
   line-height: 1.25;
-  color: var(--color-primary-navy);
   overflow-wrap: anywhere;
 }
 
 /*
  * The heading takes focus on every open so screen readers start at the name; it is not a
- * control, so it shows no focus ring (which mouse and touch users saw as a hard box).
+ * control, so it shows no focus ring.
  */
 .name:focus,
 .name:focus-visible {
   outline: none;
 }
 
-.meta {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-3xs) var(--space-2xs);
-  margin: var(--space-3xs) 0 0;
-  font-size: var(--panel-text-small);
-  line-height: var(--panel-leading-small);
-}
-
 .distance {
-  color: var(--panel-muted);
-  font-weight: 600;
-}
-
-/* Chips: the DS status tones (AA text on their tints) and the pill radius. */
-.statusChip {
-  display: inline-block;
-  padding: 0.125rem 0.5rem;
-  border-radius: var(--radius-pill);
-  font-weight: 700;
-  line-height: var(--panel-leading-small);
-  background: var(--color-light-grey);
-  color: var(--color-text-muted);
-}
-
-.statusChip[data-tone="open"] {
-  background: var(--color-success-bg);
-  color: var(--color-success-icon);
-}
-
-.statusChip[data-tone="closed"] {
-  background: var(--color-error-bg);
-  color: var(--color-text-error);
-}
-
-/* "Free", "Paid", "Paid: 20p": words, as one £ icon can't tell free from paid. */
-.paymentChip {
-  display: inline-block;
-  max-width: 14rem;
-  padding: 0.125rem 0.5rem;
-  border-radius: var(--radius-pill);
-  font-weight: 700;
-  line-height: var(--panel-leading-small);
-  font-size: var(--panel-text-small);
-  background: var(--color-info-bg);
-  color: var(--color-primary-navy);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.iconButton {
-  position: relative;
-  flex-shrink: 0;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: var(--tap-min, 36px);
-  height: var(--tap-min, 36px);
-  padding: 0;
-  border: 0;
-  border-radius: 50%;
-  background: var(--color-light-grey);
-  color: var(--color-primary-navy);
-  cursor: pointer;
-}
-
-@media (hover: hover) {
-  .iconButton:hover {
-    background: #e8e8ee;
-  }
-}
-
-.iconButton:focus-visible {
-  outline: 2px solid var(--color-primary-navy);
-  outline-offset: 2px;
-}
-
-/* ── The expanded sheet's compact header ────────────────────
- * Handle, the name (at most three lines) beside the Details (collapse) and Close buttons, and
- * below them, across the full width, one line of distance and open now: about 73px for a
- * one-line name. The buttons are drawn at 2.25rem with a --tap-min (44px on touch) hit area.
- */
-.compactHeader {
-  gap: var(--space-3xs);
-}
-
-/* Clear of the handle by the buttons' extra hit area, so the handle never takes their taps. */
-.sheet[data-state="expanded"] .compactHeader {
-  padding-top: var(--space-3xs);
-}
-
-.compactHeader .summaryHeader {
-  align-items: center;
-}
-
-/* Long names are rare: three lines keep nearly all of them whole; beyond that, an ellipsis. */
-.compactHeader .name {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 3;
-  line-clamp: 3;
-  overflow: hidden;
-  line-height: 1.2;
-  overflow-wrap: break-word;
-}
-
-/* One line, the full width of the sheet: the distance stays whole and the open-now chip is
- * cut short only if even that is too narrow. */
-.compactHeader .meta {
-  flex-wrap: nowrap;
-  margin: 0;
   white-space: nowrap;
 }
 
-.compactHeader .distance {
-  flex-shrink: 0;
+/* The DS Badge is a one-line pill; a removal summary can run to a few lines. */
+.removalBadge {
+  white-space: normal;
+  border-radius: var(--radius-md);
+  overflow-wrap: anywhere;
 }
 
-.compactHeader .statusChip {
-  min-width: 0;
-  padding-block: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
+.small {
+  font-size: var(--text--1);
 }
 
-.compactHeader .iconButton {
-  width: 2.25rem;
-  height: 2.25rem;
+/* ── Collapsed ────────────────────────────────────────────── */
+
+/* Name, badge and Close; on a narrow screen Close wraps to its own line above the name. */
+.collapsedTitle {
+  display: flex;
+  flex-wrap: wrap-reverse;
+  align-items: center;
+  gap: var(--space-s);
+  margin-block-end: var(--space-m);
 }
 
-.compactHeader .iconButton::before {
-  content: "";
-  position: absolute;
-  inset: calc((2.25rem - max(2.25rem, var(--tap-min, 44px))) / 2);
+.closeButton {
+  margin-inline-start: auto;
 }
 
-/* The rest of the summary, at the top of the expanded sheet's scrolling content. */
-.summaryExtras {
+.collapsedNotices {
   display: flex;
   flex-direction: column;
   gap: var(--space-2xs);
-  padding: var(--space-xs) calc(var(--space-s) + var(--safe-right, 0px)) var(--space-xs)
-    calc(var(--space-s) + var(--safe-left, 0px));
-  border-bottom: 1px solid var(--color-light-grey);
+  margin-block: calc(-1 * var(--space-s)) var(--space-s);
 }
 
-.summaryExtras:empty {
-  display: none;
-}
-
-.extrasRow {
-  align-items: center;
-}
-
-.keyFeatures {
+/* Directions (or restore) and Details: each up to 250px wide, wrapping. */
+.actions {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--space-3xs);
-  margin: 0;
+  gap: var(--space-s);
+}
+
+.actions :global(.button) {
+  width: min(100%, 250px);
+}
+
+/* ── Expanded ─────────────────────────────────────────────── */
+
+.expanded {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-s);
+}
+
+/* Top right. */
+.collapseButton {
+  align-self: flex-end;
+}
+
+/*
+ * The details: as many 250px columns as fit, scrolling inside at most 350px, less on a short
+ * map (100cqh is the map's height: LooMap's panel layer is a size container), so the
+ * selected marker keeps some room above the panel.
+ */
+.container {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(250px, 100%), 1fr));
+  gap: var(--space-m);
+  max-height: min(350px, max(6rem, 100cqh - 12rem));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-color: var(--color-primary-navy) var(--color-base-white);
+  scrollbar-gutter: stable;
+}
+
+/* Without container units, the original's fixed cap. */
+@supports not (height: 1cqh) {
+  .container {
+    max-height: 350px;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .container {
+    scroll-behavior: smooth;
+  }
+}
+
+.headingColumn :global(.stack) {
+  align-items: flex-start;
+}
+
+.column > p {
+  margin-block-start: var(--space-s);
+}
+
+.sectionHeading {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-s);
+  font-size: var(--text-1);
+  font-weight: 700;
+  line-height: 1.25;
+}
+
+.list {
+  margin-block-start: var(--space-s);
   padding: 0;
   list-style: none;
 }
 
-/* Labelled chips (icon + word), the same shape as the payment chip. */
-.keyFeature {
+.listItem {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-s);
+}
+
+/* Today's opening hours. */
+.today {
+  background-color: var(--color-frost-ice);
+}
+
+.featureLabel {
+  display: flex;
+  align-items: center;
+  gap: var(--space-s);
+}
+
+.featureValue {
+  display: inline-flex;
+  flex: none;
+}
+
+/* Unavailable and unknown in the brand pink, as on the original site (3.7:1 on white). */
+.featureValue[data-value="no"],
+.featureValue[data-value="unknown"] {
+  color: var(--color-accent-pink);
+}
+
+.notes {
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
+.hoursWarning {
+  font-size: var(--text--2);
+}
+
+/* Phones only: the columns stack there, so Opening Hours ends a long scroll. */
+.backToTop {
+  display: inline-flex;
+  justify-content: center;
+  width: 100%;
+  margin-block-start: var(--space-m);
+}
+
+@media (min-width: 768px) {
+  .backToTop {
+    display: none;
+  }
+}
+
+/* ── Verify ───────────────────────────────────────────────── */
+
+/* [Yes]  No? [Edit] */
+.verifyButtons {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-s);
+}
+
+.no {
   display: inline-flex;
   align-items: center;
-  gap: var(--space-3xs);
-  padding: 0.125rem 0.5rem;
-  border-radius: var(--radius-pill);
-  font-size: var(--panel-text-small);
-  font-weight: 600;
-  line-height: var(--panel-leading-small);
-  white-space: nowrap;
-  background: var(--color-info-bg);
-  color: var(--color-primary-navy);
+  gap: var(--space-s);
 }
 
-.summaryActions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2xs);
+.verifyStatus:empty {
+  display: none;
 }
 
-.detailsToggle {
-  font: inherit;
-}
-
-.chevron {
-  transition: transform 0.15s ease;
-}
-
-.detailsToggle[aria-expanded="true"] .chevron {
-  transform: rotate(180deg);
-}
-
-/* ── Notices (compact DS Notices in the summary) ──────────── */
+/* ── Notices (compact DS Notices) ─────────────────────────── */
 
 .notices {
   display: flex;
   flex-direction: column;
   gap: var(--space-3xs);
+  align-self: stretch;
 }
 
 .notices :global(.notice) {
-  font-size: var(--panel-text-small);
-  line-height: var(--panel-leading-small);
+  font-size: var(--text--1);
   overflow-wrap: anywhere;
 }
 
@@ -393,281 +276,12 @@
   cursor: pointer;
 }
 
-/* ── Details ─────────────────────────────────────────────── */
-
-/* Every section is --panel-section-gap from the next, and from the edge above the first. */
-.details {
-  display: flex;
-  flex-direction: column;
-  gap: var(--panel-section-gap);
-  padding: var(--panel-section-gap) var(--space-s);
-}
-
-/* As the sheet's summary: clear of the side safe areas, bottom padded by the sheet. */
-.sheet .details {
-  padding: var(--panel-section-gap) calc(var(--space-s) + var(--safe-right, 0px)) 0
-    calc(var(--space-s) + var(--safe-left, 0px));
-}
-
-.section {
-  min-width: 0;
-}
-
-/* One style for every section heading: a small, bold, tracked label in the secondary colour,
- * the same space below each. */
-.sectionHeading {
-  margin: 0 0 var(--panel-heading-gap);
-  font-size: var(--panel-text-heading);
-  font-weight: 700;
-  line-height: var(--panel-leading-small);
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--panel-muted);
-}
-
-/* Body text: one size and line height for everything a section says. */
-.notes,
-.hoursSummary,
-.hoursTable,
-.facility,
-.restoreText {
-  font-size: var(--panel-text-body);
-  line-height: var(--panel-leading-body);
-}
-
-/* Secondary lines: one smaller, muted size. */
-.muted,
-.smallNote,
-.unknownFacilities,
-.freshness {
-  font-size: var(--panel-text-small);
-  line-height: var(--panel-leading-small);
-  color: var(--panel-muted);
-}
-
-.sectionHeading:focus {
-  outline: none;
-}
-
-.sectionHeading:focus-visible {
-  outline: 2px solid var(--color-primary-navy);
-  outline-offset: 2px;
-}
-
-.muted {
-  margin: 0;
-}
-
-.hoursSummary {
-  margin: 0;
-}
-
-.hoursTable {
-  width: 100%;
-  border-collapse: collapse;
-}
-
-.hoursTable th,
-.hoursTable td {
-  padding: var(--space-3xs) var(--space-2xs);
-  font-weight: inherit;
-  vertical-align: top;
-}
-
-.hoursTable th {
-  text-align: left;
-}
-
-.hoursTable td {
-  text-align: right;
-  color: var(--color-text-muted);
-}
-
-/* Today: highlighted (and aria-current="date"), no extra pill. */
-.hoursTable tr.today {
-  background: var(--color-info-bg);
-  font-weight: 700;
-}
-
-.hoursTable tr.today td {
-  color: var(--color-primary-navy);
-}
-
-.hoursTable tr.today th {
-  border-radius: 4px 0 0 4px;
-}
-
-.hoursTable tr.today td {
-  border-radius: 0 4px 4px 0;
-}
-
-.smallNote {
-  margin: var(--space-2xs) 0 0;
-}
-
-/* Icon rows, two columns from about 340px: the answer is an icon (Yes / No for screen
- * readers), so labels fit on one line. */
-.facilities {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(9.5rem, 1fr));
-  align-items: start;
-  column-gap: var(--space-s);
-  margin: 0;
-}
-
-.facility {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-2xs);
-  min-height: 2rem;
-  padding: var(--space-3xs) 0;
-  border-bottom: 1px solid var(--color-light-grey);
-}
-
-.facilityWide {
-  grid-column: 1 / -1;
-}
-
-.facility dt {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-3xs);
-  min-width: 0;
-}
-
-.facilityLabel {
-  min-width: 0;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.facility dd {
-  margin: 0;
-  text-align: right;
-}
-
-.answer {
-  display: inline-flex;
-  align-items: center;
-  flex-shrink: 0;
-}
-
-.facility[data-answer="yes"] .answer {
-  color: var(--color-success-icon);
-}
-
-.facility[data-answer="no"] .answer {
-  color: var(--color-text-error);
-}
-
-.payment {
-  font-weight: 600;
-  overflow-wrap: anywhere;
-}
-
-.unknownFacilities {
-  margin: var(--space-2xs) 0 0;
-}
-
-.inlineLink {
-  color: var(--color-primary-navy);
-  font-weight: 600;
-}
-
-/* The author's line breaks are kept. */
-.notes {
-  margin: 0;
-  white-space: pre-line;
-  overflow-wrap: anywhere;
-}
-
-.freshness {
-  margin: 0 0 var(--space-2xs);
-}
-
-/* "Still here? [Yes]": a compact, secondary check, so Directions stays the one primary
- * action. */
-.verifyRow {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2xs);
-  font-size: var(--panel-text-small);
-  line-height: var(--panel-leading-small);
-}
-
-.verifyPrompt {
-  font-weight: 600;
-}
-
-.compactButton {
-  padding-inline: var(--space-xs);
-}
-
-.verifyStatus:empty {
-  display: none;
-}
-
-/* The verify result ("Thanks!", or what went wrong): a compact DS Notice on its own line. */
-.verifyStatus {
-  flex: 1 1 100%;
-  min-width: 0;
-}
-
-/* Suggest an edit · Report a problem: one row of text buttons (fits 360px). */
-.secondaryActions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  column-gap: var(--space-s);
-  margin-top: var(--space-2xs);
-}
-
-.textAction {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-3xs);
-  min-height: var(--tap-min, 36px);
-  font-size: var(--panel-text-small);
-  line-height: var(--panel-leading-small);
-  font-weight: 600;
-  color: var(--color-primary-navy);
-  text-decoration: underline;
-  text-underline-offset: 0.15em;
-  white-space: nowrap;
-}
-
-.textAction:focus-visible {
-  outline: 2px solid var(--color-primary-navy);
-  outline-offset: 2px;
-  border-radius: 2px;
-}
-
-@media (hover: hover) {
-  .textAction:hover {
-    text-decoration-thickness: 2px;
-  }
-}
-
-.detailActions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2xs);
-}
-
 /* ── Restore ─────────────────────────────────────────────── */
 
 .restoreAction {
   display: contents;
 }
 
-/*
- * The restore dialog (a DS ConfirmDialog, rendered outside the panel) takes the .panel class
- * too, for the panel's type scale.
- */
 .restoreField {
   margin-block-end: var(--space-m);
 }
@@ -675,76 +289,16 @@
 .restoreLabel {
   display: block;
   margin-bottom: var(--space-3xs);
-  font-size: var(--panel-text-small);
-  line-height: var(--panel-leading-small);
+  font-size: var(--text--1);
   font-weight: 700;
 }
 
-/* The body size: never below 16px, so iOS doesn't zoom on focus. */
+/* At least 16px, so iOS doesn't zoom on focus. */
 .restoreTextarea {
   width: 100%;
-  font-size: var(--panel-text-body);
+  font-size: max(1rem, var(--text-0));
 }
 
-/* ── Short screens ───────────────────────────────────────────
- * A phone in landscape is only 340–430px tall (and the panel is the card there, whatever its
- * width: layout.ts): the card below the search bar would leave its details a sliver to scroll,
- * and pin the summary even when a notice pushes Directions out of reach. There it scrolls as
- * one, so everything stays reachable, and the map stays visible to its right (the sheet would
- * cover the whole width). Nothing is pinned inside it: on a 340px-tall screen a pinned name
- * (up to three lines) would cover the actions under it.
- */
-@media (max-height: 560px) {
-  .panel.card {
-    overflow-y: auto;
-    overscroll-behavior: contain;
-    scrollbar-color: var(--color-neutral-grey) transparent;
-  }
-
-  .panel.card .cardBody {
-    flex: none;
-    min-height: auto;
-    overflow: visible;
-  }
-
-  /* A little wider than on a tall screen, so a long name takes fewer of the few lines. */
-  .panel.card {
-    width: min(400px, 45vw);
-  }
-
-  /* A notice that takes focus (a restore's result) scrolls into view with room above it, so
-     the name and Close above it stay in view where the card is tall enough for both. */
-  .panel.card .focusTarget {
-    scroll-margin-top: 6rem;
-  }
-
-  /* A short sheet (a small phone in landscape) is too low to pin the summary: let it scroll. */
-  .sheet[data-state="expanded"] .summary {
-    position: static;
-  }
-
-  .sheet[data-state="expanded"] :global(.bottom-sheet__body) {
-    scroll-padding-top: 0;
-  }
-}
-
-/* ── Touch: 44px targets ─────────────────────────────────── */
-
-@media (pointer: coarse) {
-  .iconButton {
-    width: var(--tap-min, 44px);
-    height: var(--tap-min, 44px);
-  }
-
-  .summaryActions :global(.button),
-  .detailActions :global(.button) {
-    min-height: var(--tap-min, 44px);
-    border-radius: 22px;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .chevron {
-    transition: none;
-  }
+.restoreText {
+  margin: 0;
 }

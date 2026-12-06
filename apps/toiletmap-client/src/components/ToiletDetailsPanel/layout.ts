@@ -2,10 +2,9 @@ import type { RefObject } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 
 /**
- * Where the panel is a floating card (else a bottom sheet): from 768px wide, and on a phone in
- * landscape narrower than that (an iPhone on its side is 667–750px wide but under 400px
- * tall), where a bottom sheet would leave only its header above the fold. The card scrolls as
- * a whole there and keeps the map visible beside it.
+ * The panel is the same full-width strip along the bottom of the map everywhere. The mode it
+ * reports only tells the map where its toasts go: "card" from 768px wide (and on a phone in
+ * landscape), where they fit below the search bar, else "sheet".
  */
 export const CARD_MEDIA_QUERY = "(min-width: 768px), (min-width: 600px) and (max-height: 500px)";
 
@@ -61,26 +60,21 @@ export interface Box {
 }
 
 /**
- * What the panel covers of its container. A bottom sheet covers a strip along the bottom
- * edge (everything below its top); a card on the left covers a strip along the left edge
- * (everything left of its right edge).
+ * What the panel covers of its container: a strip along the bottom edge (everything below its
+ * top), whatever the mode.
  */
 export function measureOccludes(
-  mode: PanelMode,
   panel: Box,
   container: { width: number; height: number },
 ): Occludes {
   const none = { top: 0, right: 0, bottom: 0, left: 0 };
   if (panel.width <= 0 || panel.height <= 0) return none;
-  if (mode === "sheet") {
-    return { ...none, bottom: clamp(container.height - panel.top, container.height) };
-  }
-  return { ...none, left: clamp(panel.left + panel.width, container.width) };
+  return { ...none, bottom: clamp(container.height - panel.top, container.height) };
 }
 
 /**
  * The panel's box relative to its offset parent (the map container). Layout offsets, not
- * client rects, so the sheet's slide-in animation or a drag in progress doesn't skew it.
+ * client rects, so a transform doesn't skew it.
  */
 function panelBox(panel: HTMLElement): Box {
   return {
@@ -124,7 +118,7 @@ export function useLayoutReporter(
       const layout: PanelLayout = {
         mode,
         state,
-        occludes: measureOccludes(mode, panelBox(panel), {
+        occludes: measureOccludes(panelBox(panel), {
           width: container?.clientWidth ?? 0,
           height: container?.clientHeight ?? 0,
         }),
@@ -145,34 +139,4 @@ export function useLayoutReporter(
       observer.disconnect();
     };
   }, [mode, state, !!onLayoutChange]);
-}
-
-/** The CSS property the expanded sheet's scroller pads its top by (`useSummaryHeight`). */
-export const SUMMARY_HEIGHT_VAR = "--panel-summary-height";
-
-/**
- * While `active` (the expanded sheet, whose summary is sticky), keeps `--panel-summary-height`
- * on the panel at the summary's height, so the sheet's scroller can pad its top by it
- * (scroll-padding-top) and an element focused beneath the summary scrolls clear of it.
- */
-export function useSummaryHeight(
-  panelRef: RefObject<HTMLElement>,
-  summaryRef: RefObject<HTMLElement>,
-  active: boolean,
-) {
-  useEffect(() => {
-    const panel = panelRef.current;
-    const summary = summaryRef.current;
-    if (!active || !panel || !summary) return;
-    const measure = () => {
-      panel.style.setProperty(SUMMARY_HEIGHT_VAR, `${summary.offsetHeight}px`);
-    };
-    measure();
-    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(measure);
-    observer?.observe(summary);
-    return () => {
-      observer?.disconnect();
-      panel.style.removeProperty(SUMMARY_HEIGHT_VAR);
-    };
-  }, [active]);
 }

@@ -13,9 +13,9 @@ export interface Insets {
 }
 
 /**
- * What the details panel reports through `onLayoutChange` (shared contract P1): whether it is
- * a bottom sheet or a floating card, peeking or expanded, and how much of the map container
- * it covers.
+ * What the details panel reports through `onLayoutChange` (shared contract P1): the viewport's
+ * mode (where toasts go), collapsed ("peek") or expanded, and how much of the map container
+ * it covers (a strip along the bottom).
  */
 export interface PanelLayout {
   mode: "sheet" | "card";
@@ -188,13 +188,27 @@ export function layoutChanged(prev: PanelLayout | null, next: PanelLayout | null
 }
 
 /**
- * Where the desktop details card should start (px from the top of the map container): just
- * below the floating search bar, as tall as it currently is (filters or suggestions open).
- * Undefined while the bar has no size (not laid out yet), so the card keeps its CSS default.
+ * The CSS property on the map root holding the height the open panel covers at the bottom
+ * of the map (LooMap.css lifts the bottom-right buttons and the attribution above it).
  */
-export function cardTopBelow(chrome: RectLike, container: RectLike, gap = 8): number | undefined {
-  if (chrome.bottom <= chrome.top) return undefined;
-  return Math.max(0, Math.round(chrome.bottom - container.top + gap));
+export const PANEL_COVER_VAR = "--toilet-panel-cover";
+
+/** The part of a rect above a strip `bottom` px tall along its bottom edge. */
+export function aboveBottomInset<T extends RectLike>(rect: T, bottom: number): RectLike {
+  return {
+    top: rect.top,
+    right: rect.right,
+    left: rect.left,
+    bottom: Math.max(rect.top, rect.bottom - clampPx(bottom)),
+  };
+}
+
+/**
+ * Insets measured against {@link aboveBottomInset}, back in the whole container's terms: a
+ * bottom inset grows by the strip below. Others are unchanged.
+ */
+export function shiftBottom(insets: Insets, bottom: number): Insets {
+  return insets.bottom > 0 ? { ...insets, bottom: insets.bottom + clampPx(bottom) } : insets;
 }
 
 /** Whether the viewer asked for reduced motion (false where matchMedia isn't available). */

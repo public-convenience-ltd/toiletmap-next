@@ -12,8 +12,10 @@ import ToiletDetailsPanel, {
   RESTORED_MESSAGE,
   removalSummary,
   type ToiletDetailsPanelProps,
+  UNNAMED_TOILET,
   VERIFIED_MESSAGE,
   VERIFY_LABEL,
+  VERIFY_QUESTION,
 } from "./index";
 
 const ID = "0123456789abcdef01234567";
@@ -68,8 +70,13 @@ const visibleText = (el: Element | null | undefined) => {
 const editLinks = () => screen.queryAllByRole("link", { name: /edit/i });
 const restoreButton = () =>
   screen.getByRole("button", { name: /^It's still here — (ask to restore|restore it)$/ });
-const VERIFY_PROMPT = "Still here?";
+const VERIFY_PROMPT = VERIFY_QUESTION;
+/** The collapsed panel's Details button, which expands it. */
 const detailsToggle = () => screen.getByRole("button", { name: "Details" });
+/** The expanded panel's Close button, which collapses it. */
+const collapseButton = () => screen.getByRole("button", { name: "Close", expanded: true });
+/** The collapsed panel's Close button, which closes it. */
+const closeButton = () => screen.getByRole("button", { name: "Close", expanded: undefined });
 
 /** Node's own (non-functional) localStorage shadows happy-dom's here, so use a memory one. */
 function memoryStorage(): Storage {
@@ -108,17 +115,14 @@ const jsonResponse = (status: number, body: unknown) =>
 
 let fetchMock: ReturnType<typeof vi.fn>;
 
-/**
- * Renders the panel as it opens: expanded, with its details (where the Phase 3 actions live)
- * showing.
- */
+/** Renders the panel as it opens: expanded. */
 const renderExpanded = (props: Partial<ToiletDetailsPanelProps> = {}) =>
   render(<ToiletDetailsPanel toilet={toilet} onClose={noop} {...props} />);
 
-/** Renders the panel, then collapses it to the summary with the Details toggle. */
+/** Renders the panel, then collapses it with the expanded panel's Close button. */
 const renderCollapsed = (props: Partial<ToiletDetailsPanelProps> = {}) => {
   const result = renderExpanded(props);
-  fireEvent.click(detailsToggle());
+  fireEvent.click(collapseButton());
   expect(detailsToggle()).toHaveAttribute("aria-expanded", "false");
   return result;
 };
@@ -139,104 +143,38 @@ afterEach(() => {
 });
 
 describe("ToiletDetailsPanel", () => {
-  describe("summary", () => {
-    it("opens expanded, the details below the summary, with no notices by default", () => {
-      render(<ToiletDetailsPanel toilet={toilet} onClose={noop} />);
-      expect(screen.getByRole("heading", { level: 2, name: "High Street toilets" })).toBeVisible();
-      expect(screen.getByRole("link", { name: /directions/i })).toBeInTheDocument();
-      expect(detailsToggle()).toHaveAttribute("aria-expanded", "true");
-      expect(screen.getByRole("region", { name: "High Street toilets" })).toHaveAttribute(
-        "data-state",
-        "expanded",
-      );
-      const details = document.getElementById(detailsToggle().getAttribute("aria-controls") ?? "");
-      expect(details).toContainElement(screen.getByText(VERIFY_PROMPT));
-      expect(details).toContainElement(screen.getByRole("heading", { name: /opening hours/i }));
-      expect(screen.queryByText(new RegExp(REMOVED_MESSAGE))).not.toBeInTheDocument();
-      expect(screen.queryByText(PENDING_MESSAGE)).not.toBeInTheDocument();
-      // No notices in the summary; the details' only live region (for verifying) is empty.
-      const statuses = screen.queryAllByRole("status");
-      expect(statuses.filter((el) => !details?.contains(el))).toHaveLength(0);
-      expect(statuses.map((el) => el.textContent)).toEqual([""]);
-    });
-
-    it("is a region named by its heading", () => {
-      render(<ToiletDetailsPanel toilet={toilet} onClose={noop} />);
+  describe("expanded (how it opens)", () => {
+    it("opens expanded: Close, then the heading column, features and opening hours", () => {
+      renderExpanded();
       const region = screen.getByRole("region", { name: "High Street toilets" });
       expect(region).toHaveClass("toilet-panel");
+      expect(region).toHaveAttribute("data-state", "expanded");
+      expect(screen.getByRole("heading", { level: 2, name: "High Street toilets" })).toBeVisible();
+      const close = collapseButton();
+      expect(visibleText(close)).toBe("Close");
+      expect(close).toHaveClass("button", "button--secondary");
+      const details = document.getElementById(close.getAttribute("aria-controls") ?? "");
+      expect(details).not.toBeNull();
+      expect(
+        within(details as HTMLElement)
+          .getAllByRole("heading")
+          .map((h) => h.textContent),
+      ).toEqual(["High Street toilets", "Features", "Opening Hours"]);
+      expect(details).toContainElement(screen.getByRole("link", { name: /directions/i }));
+      expect(details).toContainElement(screen.getByText(VERIFY_PROMPT));
+      // No Details button while expanded, and no notices by default.
+      expect(screen.queryByRole("button", { name: "Details" })).toBeNull();
+      expect(screen.queryByText(PENDING_MESSAGE)).not.toBeInTheDocument();
+      expect(screen.queryAllByRole("status").map((el) => el.textContent)).toEqual([""]);
     });
 
-    it("names an unnamed toilet", () => {
-      render(<ToiletDetailsPanel toilet={{ ...toilet, name: "  " }} onClose={noop} />);
-      expect(screen.getByRole("heading", { level: 2, name: "Toilet" })).toBeInTheDocument();
+    it("names an unnamed toilet as the original site did", () => {
+      renderExpanded({ toilet: { ...toilet, name: "  " } });
+      expect(screen.getByRole("heading", { level: 2, name: UNNAMED_TOILET })).toBeInTheDocument();
+      expect(UNNAMED_TOILET).toBe("Unnamed Toilet");
     });
 
-    it("shows the key features as labelled chips, all-gender with the toilet icon", () => {
-      render(
-        <ToiletDetailsPanel
-          toilet={{ ...toilet, babyChange: true, radar: true, allGender: true }}
-          onClose={noop}
-        />,
-      );
-      const list = screen.getByRole("list", { name: "Key features" });
-      const chips = within(list)
-        .getAllByRole("listitem")
-        .map((item) => [
-          item.textContent,
-          item.querySelector("use")?.getAttribute("href"),
-          // The word names it: the icon is decoration, not a second name.
-          item.querySelector("svg")?.getAttribute("aria-hidden"),
-        ]);
-      expect(chips).toEqual([
-        ["Accessible", "/sprites/solid.svg#wheelchair-move", "true"],
-        ["Baby changing", "/sprites/solid.svg#baby", "true"],
-        ["RADAR key", "/sprites/solid.svg#key", "true"],
-        // Not the women's icon (person-dress).
-        ["All-gender", "/sprites/solid.svg#toilet", "true"],
-      ]);
-    });
-
-    it.each([
-      [{ noPayment: true }, "Free"],
-      [{ noPayment: false, paymentDetails: null }, "Paid"],
-      [{ noPayment: false, paymentDetails: " 20p " }, "Paid: 20p"],
-    ] as const)("shows payment %j as a text chip, not an icon", (fields, text) => {
-      // The summary on its own (the details' payment row has its own icon).
-      renderCollapsed({ toilet: { ...toilet, ...fields } });
-      const chip = screen.getByTestId("payment");
-      expect(chip).toHaveTextContent(new RegExp(`^${text}$`));
-      expect(chip.parentElement).toBe(screen.getByTestId("open-now").parentElement);
-      // The same £ icon used to mean both free and paid.
-      expect(document.querySelector('use[href$="#sterling-sign"]')).toBeNull();
-    });
-
-    it("leaves the payment chip out when it isn't known, or the toilet is removed", () => {
-      const { unmount } = render(
-        <ToiletDetailsPanel toilet={{ ...toilet, noPayment: null }} onClose={noop} />,
-      );
-      expect(screen.queryByTestId("payment")).toBeNull();
-      unmount();
-      render(<ToiletDetailsPanel toilet={removedToilet} onClose={noop} />);
-      expect(screen.queryByTestId("payment")).toBeNull();
-    });
-
-    it("keeps the key features on the open-now line, so the summary stays short", () => {
-      render(<ToiletDetailsPanel toilet={toilet} onClose={noop} />);
-      const list = screen.getByRole("list", { name: "Key features" });
-      expect(list.parentElement).toBe(screen.getByTestId("open-now").parentElement);
-    });
-
-    it("leaves out unknown features (and the list when there are none)", () => {
-      render(
-        <ToiletDetailsPanel
-          toilet={{ ...toilet, accessible: false, noPayment: null }}
-          onClose={noop}
-        />,
-      );
-      expect(screen.queryByRole("list", { name: "Key features" })).not.toBeInTheDocument();
-    });
-
-    it("shows the distance when the viewer's location is known", () => {
+    it("shows the distance beside the name when the viewer's location is known", () => {
       const { rerender } = render(
         <ToiletDetailsPanel
           toilet={toilet}
@@ -244,48 +182,17 @@ describe("ToiletDetailsPanel", () => {
           userLocation={{ lat: 51.5, lng: -0.145 }}
         />,
       );
-      expect(screen.getByText("350 m away")).toBeInTheDocument();
+      const distance = screen.getByText("346m");
+      expect(distance.parentElement).toContainElement(screen.getByRole("heading", { level: 2 }));
       rerender(<ToiletDetailsPanel toilet={toilet} onClose={noop} userLocation={null} />);
-      expect(screen.queryByText(/away$/)).not.toBeInTheDocument();
+      expect(screen.queryByText("346m")).not.toBeInTheDocument();
     });
 
-    it.each([
-      ["Tuesday 10:30, open", "2026-11-17T10:30:00Z", weekdays, "Open now · closes 5pm", "open"],
-      ["Sunday, closed", "2026-11-22T12:00:00Z", weekdays, "Closed · opens 9am tomorrow", "closed"],
-      [
-        "Tuesday 08:00, opens later",
-        "2026-11-17T08:00:00Z",
-        weekdays,
-        "Closed · opens 9am",
-        "closed",
-      ],
-      [
-        "open 24 hours",
-        "2026-11-17T03:00:00Z",
-        Array.from({ length: 7 }, () => ["00:00", "00:00"]),
-        "Open 24 hours",
-        "open",
-      ],
-      [
-        "overnight, after midnight",
-        "2026-11-18T01:00:00Z",
-        Array.from({ length: 7 }, () => ["18:00", "02:00"]),
-        "Open now · closes 2am",
-        "open",
-      ],
-      ["hours unknown", "2026-11-17T10:30:00Z", null, "Hours not known", "unknown"],
-    ] as const)("status chip: %s", (_label, now, openingTimes, text, tone) => {
-      vi.useFakeTimers({ toFake: ["Date"] });
-      vi.setSystemTime(new Date(now));
-      render(
-        <ToiletDetailsPanel
-          toilet={{ ...toilet, openingTimes: openingTimes as LooDetail["openingTimes"] }}
-          onClose={noop}
-        />,
-      );
-      const chip = screen.getByTestId("open-now");
-      expect(chip).toHaveTextContent(text);
-      expect(chip).toHaveAttribute("data-tone", tone);
+    it("has no open-now or key-feature chips", () => {
+      renderExpanded({ toilet: { ...toilet, openingTimes: weekdays } });
+      expect(screen.queryByTestId("open-now")).toBeNull();
+      expect(screen.queryByTestId("payment")).toBeNull();
+      expect(screen.queryByRole("list", { name: "Key features" })).toBeNull();
     });
 
     describe("directions", () => {
@@ -294,18 +201,24 @@ describe("ToiletDetailsPanel", () => {
         vi.spyOn(navigator, "platform", "get").mockReturnValue(platform);
       };
 
-      it("opens Apple Maps on an iPhone, in a new tab", () => {
+      it("is a primary button opening Apple Maps on an iPhone, in a new tab", () => {
         stubPlatform("Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)", "iPhone");
-        render(<ToiletDetailsPanel toilet={toilet} onClose={noop} />);
+        renderExpanded();
         const link = screen.getByRole("link", { name: /directions/i });
         expect(link).toHaveAttribute("href", "https://maps.apple.com/?daddr=51.5,-0.14&dirflg=w");
         expect(link).toHaveAttribute("target", "_blank");
         expect(link).toHaveAttribute("rel", "noopener noreferrer");
+        expect(link).toHaveClass("button");
+        expect(link).not.toHaveClass("button--secondary");
+        expect(link.querySelector("use")).toHaveAttribute(
+          "href",
+          "/sprites/solid.svg#diamond-turn-right",
+        );
       });
 
       it("opens Google Maps on Android", () => {
         stubPlatform("Mozilla/5.0 (Linux; Android 15; Pixel 7)", "Linux armv81");
-        render(<ToiletDetailsPanel toilet={toilet} onClose={noop} />);
+        renderExpanded();
         expect(screen.getByRole("link", { name: /directions/i })).toHaveAttribute(
           "href",
           "https://www.google.com/maps/dir/?api=1&destination=51.5,-0.14&travelmode=walking",
@@ -313,33 +226,306 @@ describe("ToiletDetailsPanel", () => {
       });
 
       it("is left out for a toilet with no location", () => {
-        render(<ToiletDetailsPanel toilet={{ ...toilet, location: null }} onClose={noop} />);
+        renderExpanded({ toilet: { ...toilet, location: null } });
         expect(screen.queryByRole("link", { name: /directions/i })).not.toBeInTheDocument();
+      });
+    });
+
+    describe("Is this information correct?", () => {
+      it("asks with a primary Yes, then No? and a secondary Edit link", () => {
+        renderExpanded();
+        const yes = screen.getByRole("button", { name: VERIFY_LABEL });
+        expect(visibleText(yes)).toBe("Yes");
+        expect(yes).toHaveClass("button");
+        expect(yes).not.toHaveClass("button--secondary");
+        const edit = screen.getByRole("link", { name: "Edit" });
+        expect(edit).toHaveAttribute("href", `/loos/${ID}/edit`);
+        expect(edit).toHaveClass("button", "button--secondary");
+        expect(edit.querySelector("use")).toHaveAttribute(
+          "href",
+          "/sprites/solid.svg#pen-to-square",
+        );
+        expect(edit.parentElement).toHaveTextContent(/^No\?/);
+      });
+
+      it("disables Yes with a spinner while sending", async () => {
+        const user = userEvent.setup();
+        let answer: (response: Response) => void = noop;
+        fetchMock.mockReturnValue(new Promise<Response>((resolve) => (answer = resolve)));
+        renderExpanded();
+        await user.click(screen.getByRole("button", { name: VERIFY_LABEL }));
+        const yes = screen.getByRole("button", { name: VERIFY_LABEL });
+        expect(yes).toBeDisabled();
+        expect(yes.querySelector("use")).toHaveAttribute("href", "/sprites/solid.svg#spinner");
+        answer(jsonResponse(200, { id: ID, verifiedAt: "2026-11-17T09:30:00.000Z" }));
+        expect(await screen.findByText(VERIFIED_MESSAGE)).toBeInTheDocument();
+      });
+    });
+
+    describe("last verified or updated", () => {
+      it("falls back to the last update when never verified", () => {
+        renderExpanded();
+        expect(screen.getByText("Last updated: 01/11/2026, 10:00 AM")).toBeInTheDocument();
+      });
+
+      it("shows the verified date when it is more recent than the last update", () => {
+        renderExpanded({ toilet: { ...toilet, verifiedAt: "2026-11-05T10:00:00.000Z" } });
+        expect(screen.getByText("Last verified: 05/11/2026, 10:00 AM")).toBeInTheDocument();
+        expect(screen.queryByText(/^Last updated/)).toBeNull();
+      });
+
+      it("counts an update within a minute of the verification as verified", () => {
+        renderExpanded({
+          toilet: {
+            ...toilet,
+            verifiedAt: "2026-11-01T09:59:30.000Z",
+            updatedAt: "2026-11-01T10:00:00.000Z",
+          },
+        });
+        expect(screen.getByText("Last verified: 01/11/2026, 09:59 AM")).toBeInTheDocument();
+      });
+
+      it("shows a later edit instead of an older verification, in London time", () => {
+        renderExpanded({
+          toilet: {
+            ...toilet,
+            verifiedAt: "2025-10-05T10:00:00.000Z",
+            updatedAt: "2026-07-01T21:15:00.000Z",
+          },
+        });
+        expect(screen.getByText("Last updated: 01/07/2026, 10:15 PM")).toBeInTheDocument();
+        expect(screen.queryByText(/^Last verified/)).toBeNull();
+      });
+
+      it("is plain text, followed by a Report a problem link", () => {
+        renderExpanded();
+        const line = screen.getByText(/^Last updated:/);
+        expect(line.querySelector("a")).toBeNull();
+        expect(screen.getByRole("link", { name: "Report a problem" })).toHaveAttribute(
+          "href",
+          `/loos/${ID}/remove`,
+        );
+      });
+    });
+
+    describe("features", () => {
+      const rows = () =>
+        within(screen.getByRole("heading", { name: "Features" }).parentElement as HTMLElement)
+          .getAllByRole("listitem")
+          .map((item) => {
+            const [label, value] = Array.from(item.children);
+            return [
+              label.textContent,
+              label.querySelector("use")?.getAttribute("href")?.replace("/sprites/solid.svg#", ""),
+              within(value as HTMLElement)
+                .getByRole("img")
+                .getAttribute("aria-label"),
+              value.querySelector("use")?.getAttribute("href")?.replace("/sprites/solid.svg#", ""),
+            ];
+          });
+
+      it("lists the legacy rows: icon and label, then a named tick, cross or question mark", () => {
+        renderExpanded({
+          toilet: {
+            ...toilet,
+            radar: true,
+            allGender: false,
+            urinalOnly: false,
+            automatic: true,
+            noPayment: false,
+          },
+        });
+        expect(rows()).toEqual([
+          ["Women", "person-dress", "Available", "check"],
+          ["Men", "person", "Available", "check"],
+          ["Accessible", "wheelchair-move", "Available", "check"],
+          ["RADAR Key", "key", "Available", "check"],
+          ["Gender Neutral", "toilet", "Unavailable", "xmark"],
+          ["Children", "child", "Unknown", "question"],
+          ["Baby Changing", "baby", "Unavailable", "xmark"],
+          ["Urinal Only", "toilet", "Unavailable", "xmark"],
+          ["Automatic", "gear", "Available", "check"],
+          ["Free", "sterling-sign", "Unavailable", "xmark"],
+        ]);
+      });
+
+      it("shows RADAR Key only for an accessible toilet", () => {
+        renderExpanded({ toilet: { ...toilet, accessible: false, radar: true } });
+        expect(rows().map(([label]) => label)).not.toContain("RADAR Key");
+      });
+
+      it("marks unknown answers (null or missing) with a question mark", () => {
+        renderExpanded({ toilet: { ...toilet, women: null, urinalOnly: undefined } });
+        const byLabel = Object.fromEntries(rows().map(([label, , name]) => [label, name]));
+        expect(byLabel.Women).toBe("Unknown");
+        expect(byLabel["Urinal Only"]).toBe("Unknown");
+      });
+
+      it("colours the cross and question mark apart from the tick", () => {
+        renderExpanded();
+        const values = Array.from(document.querySelectorAll("[data-value]")).map((el) =>
+          el.getAttribute("data-value"),
+        );
+        expect(values).toEqual(expect.arrayContaining(["yes", "no", "unknown"]));
+      });
+    });
+
+    describe("fee and notes", () => {
+      it("shows the fee only for a toilet known to charge", () => {
+        const { unmount } = renderExpanded({
+          toilet: { ...toilet, noPayment: false, paymentDetails: "20p" },
+        });
+        expect(screen.getByRole("heading", { name: "Fee" }).nextElementSibling).toHaveTextContent(
+          "20p",
+        );
+        unmount();
+        renderExpanded({ toilet: { ...toilet, noPayment: false, paymentDetails: null } });
+        expect(screen.getByRole("heading", { name: "Fee" }).nextElementSibling).toHaveTextContent(
+          "Unknown",
+        );
+      });
+
+      it.each([true, null])("has no fee when noPayment is %s", (noPayment) => {
+        renderExpanded({ toilet: { ...toilet, noPayment } });
+        expect(screen.queryByRole("heading", { name: "Fee" })).toBeNull();
+      });
+
+      it("shows notes with their line breaks", () => {
+        renderExpanded({ toilet: { ...toilet, notes: "Round the back.\nAsk at the bar." } });
+        const notes = screen.getByRole("heading", { name: "Notes" }).nextElementSibling;
+        expect(notes?.textContent).toBe("Round the back.\nAsk at the bar.");
+        expect(notes).toHaveClass(/notes/);
+      });
+
+      it("leaves out empty notes", () => {
+        renderExpanded({ toilet: { ...toilet, notes: "   " } });
+        expect(screen.queryByRole("heading", { name: "Notes" })).toBeNull();
+      });
+    });
+
+    describe("opening hours", () => {
+      const hourRows = (_container?: Element) =>
+        Array.from(
+          (
+            screen.getByRole("heading", { name: "Opening Hours" }).parentElement as HTMLElement
+          ).querySelectorAll("li"),
+        ).map((li) => Array.from(li.children).map((c) => c.textContent));
+
+      it("lists Monday to Sunday with the legacy labels, today highlighted (London)", () => {
+        vi.useFakeTimers({ toFake: ["Date"] });
+        // Tuesday 17 Nov 2026, 10:30 in London (GMT).
+        vi.setSystemTime(new Date("2026-11-17T10:30:00Z"));
+        const { container } = renderExpanded({
+          toilet: {
+            ...toilet,
+            openingTimes: [
+              ["07:30", "20:30"],
+              ["00:00", "00:00"],
+              ["09:00", "17:00"],
+              ["09:00", "17:00"],
+              ["09:00", "17:00"],
+              ["10:00", "16:00"],
+              [],
+            ],
+          },
+        });
+        expect(hourRows(container)).toEqual([
+          ["Monday", "07:30 - 20:30"],
+          ["Tuesday", "24 Hours"],
+          ["Wednesday", "09:00 - 17:00"],
+          ["Thursday", "09:00 - 17:00"],
+          ["Friday", "09:00 - 17:00"],
+          ["Saturday", "10:00 - 16:00"],
+          ["Sunday", "Closed"],
+        ]);
+        const today = container.querySelectorAll('li[aria-current="date"]');
+        expect(today).toHaveLength(1);
+        expect(today[0].textContent).toContain("Tuesday");
+        expect(today[0]).toHaveClass(/today/);
+      });
+
+      it("uses the London day near midnight UTC in summer", () => {
+        vi.useFakeTimers({ toFake: ["Date"] });
+        // 23:30 UTC on Monday 6 July 2026 is 00:30 on Tuesday in London (BST).
+        vi.setSystemTime(new Date("2026-07-06T23:30:00Z"));
+        const { container } = renderExpanded({ toilet: { ...toilet, openingTimes: weekdays } });
+        expect(container.querySelector('li[aria-current="date"]')?.textContent).toContain(
+          "Tuesday",
+        );
+      });
+
+      it("says Unknown for every day when the hours aren't known", () => {
+        const { container } = renderExpanded();
+        expect(hourRows(container).map(([, label]) => label)).toEqual(Array(7).fill("Unknown"));
+      });
+
+      it("warns that hours vary, with a link to edit, then Back to top", () => {
+        renderExpanded({ toilet: { ...toilet, openingTimes: weekdays } });
+        const warning = screen.getByText(/^Hours may vary with national holidays/);
+        expect(warning).toHaveTextContent(
+          "Hours may vary with national holidays or seasonal changes. If you know these hours to be out of date please edit this toilet.",
+        );
+        expect(within(warning).getByRole("link", { name: "edit this toilet" })).toHaveAttribute(
+          "href",
+          `/loos/${ID}/edit`,
+        );
+        expect(screen.getByRole("link", { name: "Back to top" })).toBeInTheDocument();
+      });
+
+      it("Back to top returns to the heading without changing the address", async () => {
+        const user = userEvent.setup();
+        renderExpanded();
+        const back = screen.getByRole("link", { name: "Back to top" });
+        back.focus();
+        await user.click(back);
+        expect(screen.getByRole("heading", { level: 2 })).toHaveFocus();
+        expect(location.hash).toBe("");
       });
     });
   });
 
-  describe("expand, collapse and close", () => {
-    it("Details collapses the open panel to the summary, and expands it again", async () => {
+  describe("collapse, expand and close", () => {
+    it("the expanded panel's Close collapses it to the title and two buttons", async () => {
       const user = userEvent.setup();
-      render(<ToiletDetailsPanel toilet={toilet} onClose={noop} />);
-      expect(detailsToggle()).toHaveAttribute("aria-expanded", "true");
-      await user.click(detailsToggle());
-      expect(detailsToggle()).toHaveAttribute("aria-expanded", "false");
+      const onClose = vi.fn();
+      renderExpanded({ onClose });
+      await user.click(collapseButton());
+      expect(onClose).not.toHaveBeenCalled();
       expect(screen.getByRole("region", { name: "High Street toilets" })).toHaveAttribute(
         "data-state",
         "peek",
       );
-      // The details aren't rendered while collapsed.
+      expect(screen.getByRole("heading", { level: 2, name: "High Street toilets" })).toBeVisible();
       expect(screen.queryByText(VERIFY_PROMPT)).not.toBeInTheDocument();
-      expect(screen.queryByRole("heading", { name: /opening hours/i })).not.toBeInTheDocument();
+      expect(screen.queryByRole("heading", { name: "Opening Hours" })).not.toBeInTheDocument();
+      const directions = screen.getByRole("link", { name: /directions/i });
+      const details = detailsToggle();
+      expect(details).toHaveAttribute("aria-expanded", "false");
+      expect(details).toHaveClass("button", "button--secondary");
+      expect(details.querySelector("use")).toHaveAttribute("href", "/sprites/solid.svg#list");
+      expect(directions.parentElement).toBe(details.parentElement);
+      // Focus moves to Details, which replaced the button that had it.
+      expect(details).toHaveFocus();
+    });
+
+    it("the collapsed panel's Close closes it", async () => {
+      const user = userEvent.setup();
+      const onClose = vi.fn();
+      renderCollapsed({ onClose });
+      const close = closeButton();
+      expect(close).not.toHaveAttribute("aria-expanded");
+      expect(close).toHaveClass("button", "button--secondary");
+      expect(visibleText(close)).toBe("Close");
+      await user.click(close);
+      expect(onClose).toHaveBeenCalledTimes(1);
+    });
+
+    it("Details expands it again and focuses its Close button", async () => {
+      const user = userEvent.setup();
+      renderCollapsed();
       await user.click(detailsToggle());
-      expect(detailsToggle()).toHaveAttribute("aria-expanded", "true");
-      const detailsId = detailsToggle().getAttribute("aria-controls");
-      expect(detailsId).toBeTruthy();
-      expect(document.getElementById(detailsId ?? "")).toContainElement(
-        screen.getByText(VERIFY_PROMPT),
-      );
+      expect(collapseButton()).toHaveFocus();
+      expect(screen.getByText(VERIFY_PROMPT)).toBeInTheDocument();
     });
 
     it("opens each toilet expanded, also after the last one was collapsed", async () => {
@@ -349,30 +535,13 @@ describe("ToiletDetailsPanel", () => {
       const { rerender } = render(
         <ToiletDetailsPanel key={toilet.id} toilet={toilet} onClose={noop} />,
       );
-      await user.click(detailsToggle());
+      await user.click(collapseButton());
       expect(detailsToggle()).toHaveAttribute("aria-expanded", "false");
       rerender(<ToiletDetailsPanel key={other.id} toilet={other} onClose={noop} />);
       expect(screen.getByRole("heading", { level: 2, name: "Station toilets" })).toBeVisible();
-      expect(detailsToggle()).toHaveAttribute("aria-expanded", "true");
+      expect(collapseButton()).toBeInTheDocument();
       expect(screen.getByText(VERIFY_PROMPT)).toBeInTheDocument();
-      // And back again (Back/Forward): expanded again too.
-      rerender(<ToiletDetailsPanel key={toilet.id} toilet={toilet} onClose={noop} />);
-      expect(screen.getByRole("heading", { level: 2, name: "High Street toilets" })).toBeVisible();
-      expect(detailsToggle()).toHaveAttribute("aria-expanded", "true");
     });
-
-    it.each(["card", "sheet"] as const)(
-      "the X closes in one tap, even with the details open (%s)",
-      async (kind) => {
-        setViewport(kind);
-        const user = userEvent.setup();
-        const onClose = vi.fn();
-        renderExpanded({ onClose });
-        expect(screen.queryByRole("button", { name: "Close details" })).toBeNull();
-        await user.click(screen.getByRole("button", { name: "Close" }));
-        expect(onClose).toHaveBeenCalledTimes(1);
-      },
-    );
 
     it("Escape inside the panel collapses, then closes, and stays out of page handlers", () => {
       const onClose = vi.fn();
@@ -383,7 +552,7 @@ describe("ToiletDetailsPanel", () => {
       fireEvent.keyDown(heading, { key: "Escape" });
       expect(detailsToggle()).toHaveAttribute("aria-expanded", "false");
       expect(onClose).not.toHaveBeenCalled();
-      fireEvent.keyDown(heading, { key: "Escape" });
+      fireEvent.keyDown(screen.getByRole("heading", { level: 2 }), { key: "Escape" });
       expect(onClose).toHaveBeenCalledTimes(1);
       window.removeEventListener("keydown", onWindowKey);
       expect(onWindowKey).not.toHaveBeenCalled();
@@ -394,12 +563,12 @@ describe("ToiletDetailsPanel", () => {
       renderExpanded({ onClose });
       fireEvent.keyDown(document.body, { key: "Escape" });
       expect(onClose).not.toHaveBeenCalled();
-      expect(detailsToggle()).toHaveAttribute("aria-expanded", "true");
+      expect(collapseButton()).toBeInTheDocument();
     });
 
-    it("keeps focus on the Details toggle when collapsing from inside the details", () => {
+    it("moves focus to Details when collapsing from inside the details", () => {
       renderExpanded();
-      const edit = screen.getByRole("link", { name: /suggest an edit/i });
+      const edit = screen.getByRole("link", { name: "Edit" });
       edit.focus();
       fireEvent.keyDown(edit, { key: "Escape" });
       expect(detailsToggle()).toHaveFocus();
@@ -408,7 +577,7 @@ describe("ToiletDetailsPanel", () => {
 
   describe("focus", () => {
     it("moves focus to the heading on open", async () => {
-      render(<ToiletDetailsPanel toilet={toilet} onClose={noop} />);
+      renderExpanded();
       await waitFor(() => expect(screen.getByRole("heading", { level: 2 })).toHaveFocus());
     });
 
@@ -416,8 +585,8 @@ describe("ToiletDetailsPanel", () => {
       const user = userEvent.setup();
       const opener = document.createElement("button");
       document.body.appendChild(opener);
-      render(<ToiletDetailsPanel toilet={toilet} onClose={noop} returnFocusTo={opener} />);
-      await user.click(screen.getByRole("button", { name: "Close" }));
+      renderCollapsed({ returnFocusTo: opener });
+      await user.click(closeButton());
       expect(opener).toHaveFocus();
       opener.remove();
     });
@@ -426,7 +595,7 @@ describe("ToiletDetailsPanel", () => {
       const search = document.createElement("input");
       search.type = "search";
       document.body.appendChild(search);
-      const { unmount } = render(<ToiletDetailsPanel toilet={toilet} onClose={noop} />);
+      const { unmount } = renderExpanded();
       await waitFor(() => expect(screen.getByRole("heading", { level: 2 })).toHaveFocus());
       unmount();
       expect(search).toHaveFocus();
@@ -434,275 +603,45 @@ describe("ToiletDetailsPanel", () => {
     });
   });
 
-  describe("mobile bottom sheet", () => {
-    beforeEach(() => setViewport("sheet"));
-
-    it("renders as a non-modal sheet that opens expanded, its handle toggling the details", async () => {
-      const user = userEvent.setup();
-      const { container } = render(<ToiletDetailsPanel toilet={toilet} onClose={noop} />);
-      const region = screen.getByRole("region", { name: "High Street toilets" });
-      expect(region).toHaveClass("bottom-sheet", "toilet-panel");
-      expect(region).toHaveAttribute("data-state", "expanded");
-      expect(container.querySelector('[aria-modal="true"]')).toBeNull();
-      const handle = screen.getByRole("button", { name: "Toilet details" });
-      expect(handle).toHaveAttribute("aria-expanded", "true");
-      expect(detailsToggle()).toHaveAttribute("aria-expanded", "true");
-      expect(screen.getByText(VERIFY_PROMPT)).toBeInTheDocument();
-
-      await user.click(handle);
-      expect(region).toHaveAttribute("data-state", "peek");
-      expect(handle).toHaveAttribute("aria-expanded", "false");
-      expect(detailsToggle()).toHaveAttribute("aria-expanded", "false");
-      expect(screen.queryByText(VERIFY_PROMPT)).not.toBeInTheDocument();
-
-      await user.click(handle);
-      expect(region).toHaveAttribute("data-state", "expanded");
-      expect(handle).toHaveAttribute("aria-expanded", "true");
-      expect(screen.getByText(VERIFY_PROMPT)).toBeInTheDocument();
-    });
-
-    it("collapses when the handle is dragged down, and closes on a second drag", () => {
-      const onClose = vi.fn();
-      renderExpanded({ onClose });
-      const region = screen.getByRole("region", { name: "High Street toilets" });
-      const handle = screen.getByRole("button", { name: "Toilet details" });
-      const dragDown = () => {
-        fireEvent.pointerDown(handle, { button: 0, pointerId: 1, clientY: 100 });
-        fireEvent.pointerMove(handle, { pointerId: 1, clientY: 200 });
-        fireEvent.pointerUp(handle, { pointerId: 1, clientY: 200 });
-      };
-      dragDown();
-      expect(region).toHaveAttribute("data-state", "peek");
-      expect(onClose).not.toHaveBeenCalled();
-      dragDown();
-      expect(onClose).toHaveBeenCalledTimes(1);
-    });
-
-    it("pins only a compact header, a direct child of the scrolling body, while expanded", () => {
-      const { container } = renderExpanded({
-        toilet: { ...toilet, openingTimes: weekdays, noPayment: false, paymentDetails: "20p" },
-      });
-      const region = screen.getByRole("region", { name: "High Street toilets" });
-      expect(region).toHaveAttribute("data-state", "expanded");
-      const body = container.querySelector(".bottom-sheet__body") as HTMLElement;
-      const heading = screen.getByRole("heading", { level: 2 });
-      const children = Array.from(body.children);
-      const header = children.find((child) => child.contains(heading)) as HTMLElement;
-      expect(header).toBeDefined();
-      // The name, the open-now line, Details (to collapse) and Close stay pinned...
-      expect(header).toContainElement(screen.getByTestId("open-now"));
-      // The open-now line spans the header below the name and buttons, not squeezed beside them.
-      expect(screen.getByTestId("open-now").parentElement?.parentElement).toBe(header);
-      expect(header).toContainElement(detailsToggle());
-      expect(detailsToggle()).toHaveAttribute("aria-expanded", "true");
-      expect(header).toContainElement(screen.getByRole("button", { name: "Close" }));
-      // ...the key features, payment and Directions scroll, first, just below it...
-      const extras = header.nextElementSibling as HTMLElement;
-      const directions = screen.getByRole("link", { name: /directions/i });
-      for (const el of [
-        directions,
-        screen.getByTestId("payment"),
-        screen.getByRole("list", { name: "Key features" }),
-      ]) {
-        expect(header).not.toContainElement(el);
-        expect(extras).toContainElement(el);
-      }
-      // ...followed by the details.
-      expect(extras.nextElementSibling).toContainElement(screen.getByText(VERIFY_PROMPT));
-      expect(children.indexOf(extras)).toBe(children.indexOf(header) + 1);
-    });
-
-    it("keeps the whole summary together at peek", async () => {
-      const user = userEvent.setup();
-      renderExpanded();
-      await user.click(screen.getByRole("button", { name: "Toilet details" }));
-      const heading = screen.getByRole("heading", { level: 2 });
-      const summary = heading.closest(".bottom-sheet__body > *") as HTMLElement;
-      expect(summary).toContainElement(screen.getByRole("link", { name: /directions/i }));
-      expect(summary).toContainElement(screen.getByRole("list", { name: "Key features" }));
-      expect(summary).toContainElement(screen.getByTestId("payment"));
-      expect(summary).toContainElement(detailsToggle());
-      expect(visibleText(detailsToggle()).trim()).toBe("Details");
-    });
-
-    it("moves focus with the Details toggle between the pinned header and the summary", async () => {
-      const user = userEvent.setup();
-      renderExpanded();
-      const heading = screen.getByRole("heading", { level: 2 });
-      const sheet = () => screen.getByRole("region", { name: "High Street toilets" });
-      await user.click(detailsToggle());
-      expect(sheet()).toHaveAttribute("data-state", "peek");
-      // Collapsed, the toggle is the summary's text button: focus followed it there.
-      expect(detailsToggle()).toHaveFocus();
-      expect(detailsToggle()).toHaveAttribute("aria-expanded", "false");
-
-      await user.click(detailsToggle());
-      expect(sheet()).toHaveAttribute("data-state", "expanded");
-      expect(detailsToggle()).toHaveFocus();
-      expect(detailsToggle()).toHaveAttribute("aria-expanded", "true");
-      expect(detailsToggle()).toHaveAttribute("aria-controls");
-      expect(
-        document.getElementById(detailsToggle().getAttribute("aria-controls") ?? ""),
-      ).toContainElement(screen.getByText(VERIFY_PROMPT));
-
-      // Escape on the pinned toggle collapses, keeping focus on the toggle.
-      fireEvent.keyDown(detailsToggle(), { key: "Escape" });
-      expect(sheet()).toHaveAttribute("data-state", "peek");
-      await waitFor(() => expect(detailsToggle()).toHaveFocus());
-      // The heading is the same element throughout (it names the region).
-      expect(screen.getByRole("heading", { level: 2 })).toBe(heading);
-    });
-
-    it("pads the scroller by the pinned summary's height while expanded, following its size", async () => {
-      const observers: Array<{ callback: ResizeObserverCallback; targets: Element[] }> = [];
-      vi.stubGlobal(
-        "ResizeObserver",
-        class {
-          targets: Element[] = [];
-          constructor(callback: ResizeObserverCallback) {
-            observers.push({ callback, targets: this.targets });
-          }
-          observe(el: Element) {
-            this.targets.push(el);
-          }
-          unobserve() {
-            // Not used.
-          }
-          disconnect() {
-            this.targets.length = 0;
-          }
-        },
-      );
-      let summaryHeight = 132;
-      vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockImplementation(function (
-        this: HTMLElement,
-      ) {
-        return this.contains(screen.queryByRole("heading", { level: 2 })) &&
-          !this.classList.contains("bottom-sheet") &&
-          !this.classList.contains("bottom-sheet__body")
-          ? summaryHeight
-          : 0;
-      });
-      const user = userEvent.setup();
-      render(<ToiletDetailsPanel toilet={toilet} onClose={noop} />);
-      const region = screen.getByRole("region", { name: "High Street toilets" });
-      // It opens expanded: the summary is pinned from the start.
-      expect(region).toHaveAttribute("data-state", "expanded");
-      expect(region.style.getPropertyValue("--panel-summary-height")).toBe("132px");
-
-      // A notice or a wrapped name makes it taller: the padding follows.
-      summaryHeight = 180;
-      const summary = observers
-        .flatMap((o) => o.targets)
-        .find((t) => t.contains(region.querySelector("h2")));
-      expect(summary).toBeDefined();
-      for (const o of observers) o.callback([], {} as ResizeObserver);
-      expect(region.style.getPropertyValue("--panel-summary-height")).toBe("180px");
-
-      // At peek the summary isn't pinned: nothing to pad.
-      await user.click(detailsToggle());
-      expect(region).toHaveAttribute("data-state", "peek");
-      expect(region.style.getPropertyValue("--panel-summary-height")).toBe("");
-
-      await user.click(detailsToggle());
-      expect(region.style.getPropertyValue("--panel-summary-height")).toBe("180px");
-    });
-
-    it("Escape collapses expanded → peek → closes", () => {
-      const onClose = vi.fn();
-      renderExpanded({ onClose });
-      const heading = screen.getByRole("heading", { level: 2 });
-      fireEvent.keyDown(heading, { key: "Escape" });
-      expect(screen.getByRole("region")).toHaveAttribute("data-state", "peek");
-      expect(onClose).not.toHaveBeenCalled();
-      fireEvent.keyDown(heading, { key: "Escape" });
-      expect(onClose).toHaveBeenCalledTimes(1);
-    });
-  });
-
-  describe("Phase 3 behaviour", () => {
-    it("shows the removed state and hides directions and edit actions", () => {
+  describe("notices and removed toilets", () => {
+    it("shows the removed state in a badge and hides directions and edit actions", () => {
       renderExpanded({ removed: true });
-      const status = screen.getByText(new RegExp(REMOVED_MESSAGE)).closest('[role="status"]');
-      expect(status).not.toBeNull();
-      expect(status).toHaveClass("notice--warning");
+      const badge = screen.getByText(new RegExp(REMOVED_MESSAGE));
+      expect(badge).toHaveClass("badge", "badge--error");
+      expect(badge).toHaveAttribute("role", "status");
       expect(screen.queryByRole("link", { name: /directions/i })).not.toBeInTheDocument();
       expect(editLinks()).toHaveLength(0);
       expect(screen.queryByRole("link", { name: /report a problem/i })).not.toBeInTheDocument();
       expect(screen.queryByText(VERIFY_PROMPT)).not.toBeInTheDocument();
-      expect(screen.queryByTestId("open-now")).not.toBeInTheDocument();
+      expect(screen.queryByRole("heading", { name: "Features" })).toBeNull();
+      expect(screen.queryByRole("heading", { name: "Opening Hours" })).toBeNull();
       // Without the removed record there's nothing to restore from here.
       expect(screen.queryByRole("button", { name: /ask to restore/i })).not.toBeInTheDocument();
       // Still closable.
-      expect(screen.getByRole("button", { name: /close/i })).toBeInTheDocument();
+      expect(collapseButton()).toBeInTheDocument();
     });
 
-    it("shows the map's offline notice in the summary, without a second live region", () => {
-      render(<ToiletDetailsPanel toilet={toilet} onClose={noop} notice="You're offline" />);
+    it("shows the badge beside the name when collapsed, the restore button in place of Directions", () => {
+      renderCollapsed({ toilet: removedToilet });
+      const badge = screen.getByText(/^Removed from the map/);
+      expect(badge.parentElement).toContainElement(screen.getByRole("heading", { level: 2 }));
+      expect(restoreButton().closest("div")?.parentElement).toBe(detailsToggle().parentElement);
+    });
+
+    it("shows the map's offline notice above the name, without a second live region", () => {
+      renderExpanded({ notice: "You're offline" });
       const notice = screen.getByText("You're offline").closest(".notice");
       expect(notice).toHaveClass("notice--warning");
       // The map's own copy is the live region; this one is hidden from screen readers.
       expect(notice?.closest('[aria-hidden="true"]')).not.toBeNull();
       expect(notice?.closest('[role="status"], [role="alert"]')).toBeNull();
+      const position = notice?.compareDocumentPosition(screen.getByRole("heading", { level: 2 }));
+      expect((position ?? 0) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     });
 
-    it("links to suggest an edit and to report a problem", () => {
-      renderExpanded();
-      expect(screen.getByRole("link", { name: /suggest an edit/i })).toHaveAttribute(
-        "href",
-        `/loos/${ID}/edit`,
-      );
-      expect(screen.getByRole("link", { name: /report a problem/i })).toHaveAttribute(
-        "href",
-        `/loos/${ID}/remove`,
-      );
-    });
-
-    describe("last verified", () => {
-      it("falls back to the last update when never verified", () => {
-        renderExpanded();
-        expect(screen.getByText("Last updated: 1 November 2026")).toBeInTheDocument();
-      });
-
-      it("shows the verified date when it is more recent than the last update", () => {
-        renderExpanded({ toilet: { ...toilet, verifiedAt: "2026-11-05T10:00:00.000Z" } });
-        expect(screen.getByText("Last verified: 5 November 2026")).toBeInTheDocument();
-        expect(screen.queryByText(/^Last updated/)).toBeNull();
-      });
-
-      it("shows a later edit instead of an older verification", () => {
-        renderExpanded({ toilet: { ...toilet, verifiedAt: "2025-10-05T10:00:00.000Z" } });
-        expect(screen.getByText("Last updated: 1 November 2026")).toBeInTheDocument();
-        expect(screen.queryByText(/^Last verified/)).toBeNull();
-      });
-    });
-
-    it('asks "Still here?" with a compact secondary Yes, so Directions is the one primary action', () => {
-      const { container } = renderExpanded();
-      const yes = screen.getByRole("button", { name: VERIFY_LABEL });
-      expect(visibleText(yes)).toBe("Yes");
-      expect(yes).toHaveClass("button", "button--secondary");
-      expect(screen.getByText(VERIFY_PROMPT).parentElement).toBe(yes.parentElement);
-      const primary = Array.from(container.querySelectorAll(".button")).filter(
-        (el) => !el.classList.contains("button--secondary"),
-      );
-      expect(primary.map((el) => visibleText(el).trim())).toEqual(["Directions"]);
-    });
-
-    it("offers Suggest an edit and Report a problem as one row of text actions", () => {
-      renderExpanded();
-      const edit = screen.getByRole("link", { name: "Suggest an edit" });
-      const report = screen.getByRole("link", { name: "Report a problem" });
-      expect(edit.parentElement).toBe(report.parentElement);
-      expect(edit).not.toHaveClass("button");
-      expect(report).not.toHaveClass("button");
-    });
-
-    it("has no second, tiny edit link under the hours", () => {
-      renderExpanded({ toilet: { ...toilet, openingTimes: weekdays } });
-      expect(screen.getByText("Hours may vary on bank holidays.").querySelector("a")).toBeNull();
-      expect(screen.queryByRole("link", { name: "Edit this toilet" })).toBeNull();
-      expect(screen.getAllByRole("link", { name: /edit/i })).toHaveLength(1);
+    it("keeps the offline notice when collapsed", () => {
+      renderCollapsed({ notice: "You're offline" });
+      expect(screen.getByText("You're offline")).toBeInTheDocument();
     });
 
     describe("restore copy", () => {
@@ -736,7 +675,7 @@ describe("ToiletDetailsPanel", () => {
       });
     });
 
-    describe("Yes, it's still here", () => {
+    describe("Is this information correct? Yes", () => {
       it("verifies the toilet, says thanks and updates the date", async () => {
         const user = userEvent.setup();
         fetchMock.mockResolvedValue(
@@ -744,16 +683,14 @@ describe("ToiletDetailsPanel", () => {
         );
         renderExpanded();
 
-        await user.click(screen.getByRole("button", { name: "Yes, it's still here" }));
+        await user.click(screen.getByRole("button", { name: VERIFY_LABEL }));
 
         const thanks = await screen.findByText(VERIFIED_MESSAGE);
         expect(thanks.closest('[role="status"]')).not.toBeNull();
         // The shared success Notice, not bespoke green text.
         expect(thanks.closest(".notice")).toHaveClass("notice--success", "notice--compact");
-        expect(screen.getByText("Last verified: 17 November 2026")).toBeInTheDocument();
-        expect(
-          screen.queryByRole("button", { name: "Yes, it's still here" }),
-        ).not.toBeInTheDocument();
+        expect(screen.getByText("Last verified: 17/11/2026, 09:30 AM")).toBeInTheDocument();
+        expect(screen.queryByRole("button", { name: VERIFY_LABEL })).not.toBeInTheDocument();
         const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
         expect(url).toBe(`/api/loos/${ID}/verify`);
         expect(init.method).toBe("POST");
@@ -765,36 +702,36 @@ describe("ToiletDetailsPanel", () => {
           jsonResponse(200, { id: ID, verifiedAt: "2026-11-17T09:30:00.000Z" }),
         );
         renderExpanded();
-        await user.click(screen.getByRole("button", { name: "Yes, it's still here" }));
+        await user.click(screen.getByRole("button", { name: VERIFY_LABEL }));
         await screen.findByText(VERIFIED_MESSAGE);
+        await user.click(collapseButton());
         await user.click(detailsToggle());
-        await user.click(detailsToggle());
-        expect(screen.getByText("Last verified: 17 November 2026")).toBeInTheDocument();
+        expect(screen.getByText("Last verified: 17/11/2026, 09:30 AM")).toBeInTheDocument();
       });
 
       it("explains a rate limit and keeps the button", async () => {
         const user = userEvent.setup();
         fetchMock.mockResolvedValue(jsonResponse(429, { message: "Too many requests" }));
         renderExpanded();
-        await user.click(screen.getByRole("button", { name: "Yes, it's still here" }));
+        await user.click(screen.getByRole("button", { name: VERIFY_LABEL }));
         expect(await screen.findByText(/a lot in a short time/)).toBeInTheDocument();
-        expect(screen.getByRole("button", { name: "Yes, it's still here" })).toBeEnabled();
+        expect(screen.getByRole("button", { name: VERIFY_LABEL })).toBeEnabled();
       });
 
       it("says editing is paused when the server is read-only, and keeps the button", async () => {
         const user = userEvent.setup();
         fetchMock.mockResolvedValue(jsonResponse(503, { error: "read_only" }));
         renderExpanded();
-        await user.click(screen.getByRole("button", { name: "Yes, it's still here" }));
+        await user.click(screen.getByRole("button", { name: VERIFY_LABEL }));
         expect(await screen.findByText(/^Editing is paused\./)).toBeInTheDocument();
-        expect(screen.getByRole("button", { name: "Yes, it's still here" })).toBeEnabled();
+        expect(screen.getByRole("button", { name: VERIFY_LABEL })).toBeEnabled();
       });
 
       it("says when the toilet has been removed meanwhile", async () => {
         const user = userEvent.setup();
         fetchMock.mockResolvedValue(jsonResponse(409, { error: "removed" }));
         renderExpanded();
-        await user.click(screen.getByRole("button", { name: "Yes, it's still here" }));
+        await user.click(screen.getByRole("button", { name: VERIFY_LABEL }));
         expect(await screen.findByText(`${REMOVED_MESSAGE}.`)).toBeInTheDocument();
       });
     });
@@ -841,7 +778,7 @@ describe("ToiletDetailsPanel", () => {
         ).toBe("Removed from the map: Not open to the public — Staff only since the refit");
       });
 
-      it("shows an inactive toilet as removed in the summary, with a restore action", () => {
+      it("shows an inactive toilet as removed in a badge, with a restore action", () => {
         render(<ToiletDetailsPanel toilet={removedToilet} onClose={noop} />);
         const notice = screen.getByText(
           "Removed from the map: Permanently closed or demolished — Demolished in October",
@@ -849,9 +786,7 @@ describe("ToiletDetailsPanel", () => {
         expect(notice.closest('[role="status"]')).not.toBeNull();
         expect(screen.queryByRole("link", { name: /directions/i })).not.toBeInTheDocument();
         expect(editLinks()).toHaveLength(0);
-        expect(
-          screen.queryByRole("button", { name: "Yes, it's still here" }),
-        ).not.toBeInTheDocument();
+        expect(screen.queryByRole("button", { name: VERIFY_LABEL })).not.toBeInTheDocument();
         expect(
           screen.getByRole("button", { name: /it's still here — ask to restore/i }),
         ).toBeVisible();
@@ -941,7 +876,7 @@ describe("ToiletDetailsPanel", () => {
         });
         expect(screen.queryByText(/Removed from the map/)).not.toBeInTheDocument();
         expect(screen.getByRole("link", { name: /directions/i })).toBeInTheDocument();
-        expect(screen.getByRole("button", { name: "Yes, it's still here" })).toBeInTheDocument();
+        expect(screen.getByRole("button", { name: VERIFY_LABEL })).toBeInTheDocument();
       });
 
       it("says a moderator will review on 202 and remembers the suggestion", async () => {
@@ -1032,7 +967,7 @@ describe("ToiletDetailsPanel", () => {
           screen.queryByRole("heading", { name: "Is it still here?" }),
         ).not.toBeInTheDocument();
         // Open as always, just without the prompt.
-        expect(detailsToggle()).toHaveAttribute("aria-expanded", "true");
+        expect(collapseButton()).toHaveAttribute("aria-expanded", "true");
         expect(location.search).toBe("");
       });
     });
@@ -1068,171 +1003,6 @@ describe("ToiletDetailsPanel", () => {
         render(<ToiletDetailsPanel toilet={toilet} onClose={noop} />);
         expect(screen.queryByText(PENDING_MESSAGE)).not.toBeInTheDocument();
       });
-    });
-  });
-
-  describe("details", () => {
-    it("lists a varied week as Mon–Sun rows (no repeated summary), highlighting today (London)", () => {
-      vi.useFakeTimers({ toFake: ["Date"] });
-      // Tuesday 17 Nov 2026, 10:30 in London (GMT).
-      vi.setSystemTime(new Date("2026-11-17T10:30:00Z"));
-      const { container } = renderExpanded({ toilet: { ...toilet, openingTimes: weekdays } });
-      // The table says it; the week's summary sentence isn't repeated above it.
-      expect(screen.queryByText("Mon–Fri 9am–5pm · Sat 10am–4pm · Sun closed")).toBeNull();
-      const table = screen.getByRole("table");
-      const rows = within(table)
-        .getAllByRole("row")
-        .map((row) => {
-          const [th, td] = Array.from(row.children);
-          return `${th.querySelector('[aria-hidden="true"]')?.textContent} ${td.textContent}`;
-        });
-      expect(rows).toEqual([
-        "Mon 9am–5pm",
-        "Tue 9am–5pm",
-        "Wed 9am–5pm",
-        "Thu 9am–5pm",
-        "Fri 9am–5pm",
-        "Sat 10am–4pm",
-        "Sun Closed",
-      ]);
-      // Screen readers get the full day name, and which one is today.
-      expect(within(table).getByRole("rowheader", { name: "Tuesday (today)" })).toBeInTheDocument();
-      expect(within(table).getByRole("rowheader", { name: "Monday" })).toBeInTheDocument();
-      const today = container.querySelector('tr[aria-current="date"]');
-      expect(today?.textContent).toContain("Tuesday");
-      expect(container.querySelectorAll('tr[aria-current="date"]')).toHaveLength(1);
-      // No extra "Today" pill: the highlight and aria-current say it.
-      expect(screen.queryByText("Today")).toBeNull();
-    });
-
-    it("uses the London day near midnight UTC in summer", () => {
-      vi.useFakeTimers({ toFake: ["Date"] });
-      // 23:30 UTC on Monday 6 July 2026 is 00:30 on Tuesday in London (BST).
-      vi.setSystemTime(new Date("2026-07-06T23:30:00Z"));
-      const { container } = renderExpanded({ toilet: { ...toilet, openingTimes: weekdays } });
-      expect(container.querySelector('tr[aria-current="date"]')?.textContent).toContain("Tuesday");
-    });
-
-    it.each([
-      ["24 hours", Array.from({ length: 7 }, () => ["00:00", "00:00"]), "Open 24 hours, every day"],
-      ["the same hours", Array.from({ length: 7 }, () => ["09:00", "17:00"]), "Every day 9am–5pm"],
-      ["closed", Array.from({ length: 7 }, () => []), "Closed every day"],
-    ])("says a uniform week (%s) in one sentence, without the table", (_l, openingTimes, text) => {
-      renderExpanded({
-        toilet: { ...toilet, openingTimes: openingTimes as LooDetail["openingTimes"] },
-      });
-      const hours = screen.getByRole("heading", { name: /opening hours/i }).closest("section");
-      expect(within(hours as HTMLElement).getByText(text)).toBeInTheDocument();
-      expect(screen.queryByRole("table")).toBeNull();
-    });
-
-    it("says when the hours aren't known", () => {
-      renderExpanded();
-      expect(screen.getByText("Opening hours not known")).toBeInTheDocument();
-      expect(screen.queryByRole("table")).not.toBeInTheDocument();
-      expect(screen.queryByText("Hours may vary on bank holidays.")).toBeNull();
-      expect(screen.getByTestId("open-now")).toHaveTextContent("Hours not known");
-    });
-
-    const facilitiesSection = () => {
-      const section = screen.getByRole("heading", { name: "Facilities" }).closest("section");
-      if (!section) throw new Error("no facilities section");
-      return section as HTMLElement;
-    };
-
-    it("lists known facilities as icon rows, with Yes / No for screen readers only", () => {
-      const { unmount } = renderExpanded();
-      const section = facilitiesSection();
-      const rows = Array.from(section.querySelectorAll("dt")).map(
-        (dt) => `${visibleText(dt)}: ${visibleText(dt.nextElementSibling)}`,
-      );
-      expect(rows).toEqual([
-        "Accessible: Yes",
-        "Men: Yes",
-        "Women: Yes",
-        "Baby changing: No",
-        "Payment: Free",
-      ]);
-      // The answer is a check or a cross; its words are visually hidden.
-      const babyChange = Array.from(section.querySelectorAll("dt")).find((dt) =>
-        dt.textContent?.includes("Baby changing"),
-      )?.nextElementSibling as HTMLElement;
-      expect(babyChange.querySelector("use")?.getAttribute("href")).toBe(
-        "/sprites/solid.svg#xmark",
-      );
-      expect(within(babyChange).getByText("No").className).toMatch(/visuallyHidden/);
-      // All-gender is the toilet icon here too.
-      unmount();
-      renderExpanded({ toilet: { ...toilet, allGender: true } });
-      const allGender = within(facilitiesSection()).getByText("All-gender").closest("dt");
-      expect(allGender?.querySelector("use")?.getAttribute("href")).toBe(
-        "/sprites/solid.svg#toilet",
-      );
-    });
-
-    it("collapses the unknown facilities into one line, with a link to add them", () => {
-      renderExpanded({ toilet: { ...toilet, noPayment: null } });
-      const section = facilitiesSection();
-      expect(
-        within(section).getByText(
-          /^Not known: All-gender, Children, RADAR key, Automatic, Payment\./,
-        ),
-      ).toBeInTheDocument();
-      expect(within(section).queryByText(/Don't know/)).toBeNull();
-      expect(within(section).getByRole("link", { name: "Add what you know" })).toHaveAttribute(
-        "href",
-        `/loos/${ID}/edit`,
-      );
-    });
-
-    it("says so when no facilities are known, and hides them for a removed toilet", () => {
-      const unknown = {
-        accessible: null,
-        allGender: null,
-        men: null,
-        women: null,
-        children: null,
-        babyChange: null,
-        radar: null,
-        automatic: null,
-        noPayment: null,
-      };
-      const { unmount } = renderExpanded({ toilet: { ...toilet, ...unknown } });
-      expect(
-        within(facilitiesSection()).getByText(/^Facilities not known yet\./),
-      ).toBeInTheDocument();
-      expect(within(facilitiesSection()).queryByRole("term")).toBeNull();
-      unmount();
-      // A removed toilet shows neither its facilities nor its hours (nor a link to add them).
-      renderExpanded({ toilet: { ...removedToilet, ...unknown } });
-      expect(screen.queryByRole("heading", { name: "Facilities" })).toBeNull();
-      expect(screen.queryByRole("heading", { name: /opening hours/i })).toBeNull();
-      expect(screen.queryByRole("link", { name: /add them/i })).toBeNull();
-    });
-
-    it.each([
-      [{ noPayment: false, paymentDetails: "20p coin" }, "Paid: 20p coin"],
-      [{ noPayment: false, paymentDetails: null }, "Paid"],
-      [{ noPayment: true }, "Free"],
-    ] as const)("shows payment details %j", (fields, text) => {
-      renderExpanded({ toilet: { ...toilet, ...fields } });
-      const payment = within(facilitiesSection()).getByText("Payment").closest("div");
-      expect(payment?.querySelector("dd")).toHaveTextContent(text);
-    });
-
-    it("shows notes with their line breaks", () => {
-      renderExpanded({
-        toilet: { ...toilet, notes: "  Key from the café\nClosed on match days " },
-      });
-      const notes = screen.getByText(/Key from the café/);
-      expect(notes.tagName).toBe("P");
-      expect(notes.textContent).toBe("Key from the café\nClosed on match days");
-      expect(screen.getByRole("heading", { name: "Notes" })).toBeInTheDocument();
-    });
-
-    it("leaves out empty notes", () => {
-      renderExpanded({ toilet: { ...toilet, notes: "   " } });
-      expect(screen.queryByRole("heading", { name: "Notes" })).not.toBeInTheDocument();
     });
   });
 });
