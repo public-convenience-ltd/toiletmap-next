@@ -4,6 +4,7 @@ import ngeohash from "ngeohash";
 import { useEffect, useRef } from "preact/hooks";
 import { getLooById, type LooDetail, peekLooDetail } from "../../api/loos";
 import type { ActiveFilters } from "../../types/filters";
+import { clusterRadiusForZoom } from "./clustering";
 import { filterLoos } from "./filterLoos";
 import { makeIcon } from "./looIcon";
 import type { CompressedLoo } from "./useMapData";
@@ -111,10 +112,12 @@ export default function MapMarkers({
   useEffect(() => {
     if (!map) return;
 
-    // Initialize MarkerClusterGroup
+    // Clusters shrink as the map zooms in (see clustering.ts). At the closest zoom only pins
+    // that would sit on top of each other share a cluster, and tapping it spreads them out
+    // (spiderfyOnMaxZoom, on by default).
     const group = L.markerClusterGroup({
       showCoverageOnHover: false,
-      maxClusterRadius: 80, // More aggressive clustering
+      maxClusterRadius: clusterRadiusForZoom,
       animate: false,
       animateAddingMarkers: false,
       iconCreateFunction: (cluster) => {
