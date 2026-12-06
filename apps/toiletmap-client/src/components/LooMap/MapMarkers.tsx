@@ -120,18 +120,12 @@ export default function MapMarkers({
       maxClusterRadius: clusterRadiusForZoom,
       animate: false,
       animateAddingMarkers: false,
-      iconCreateFunction: (cluster) => {
-        const count = cluster.getChildCount();
-        let size = "small";
-        if (count > 100) size = "medium";
-        if (count > 1000) size = "large";
-
-        return L.divIcon({
-          html: `<div><span>${count}</span></div>`,
-          className: `marker-cluster marker-cluster-${size}`,
+      iconCreateFunction: (cluster) =>
+        L.divIcon({
+          html: `<div><span>${cluster.getChildCount()}</span></div>`,
+          className: "marker-cluster",
           iconSize: new L.Point(40, 40),
-        });
-      },
+        }),
     });
     markerClusterGroup.current = group;
     markersById.current = new Map();
