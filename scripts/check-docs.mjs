@@ -99,10 +99,20 @@ const PATH_EXTENSIONS =
 const isSkipped = (file) => SKIPPED_DOCS.some(([pattern]) => pattern.test(file));
 const docs = files.filter((file) => file.endsWith(".md") && !isSkipped(file));
 
+/** Heading text with HTML tags removed, repeated until none are left. */
+const stripTags = (text) => {
+  let previous;
+  let current = text;
+  do {
+    previous = current;
+    current = current.replace(/<[^>]+>/g, "");
+  } while (current !== previous);
+  return current;
+};
+
 /** GitHub's heading slug: lower case, punctuation dropped, each space a hyphen. */
 const slugify = (heading) =>
-  heading
-    .replace(/<[^>]+>/g, "")
+  stripTags(heading)
     .replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
     .toLowerCase()
     .replace(/[^\p{L}\p{N}\s_-]/gu, "")
