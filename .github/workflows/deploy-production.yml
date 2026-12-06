@@ -1,6 +1,8 @@
 # Production deploy on every push to main (and by hand from the Actions tab).
 #
-#   changes -> migrate -> deploy-server -> deploy-client -> smoke
+#   changes + migrate (in parallel) -> deploy-server -> deploy-client -> smoke
+#
+# smoke runs after either worker deploys.
 #
 # migrate is the only place production migrations run (it replaced
 # supabase-migrations-prod.yml). It runs on every push, so the database is always at
