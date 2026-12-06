@@ -212,14 +212,23 @@ test.describe("location picker guard rails", () => {
     await expect(picker.map).toHaveAttribute("tabindex", "-1");
 
     // With the map in the middle of the screen, Change location adds the search box above it: the
-    // page scrolls by as much, so the map doesn't jump away from the user's finger.
+    // page scrolls by as much, so the map doesn't jump down away from the user's finger.
     await picker.map.evaluate((el) => el.scrollIntoView({ block: "center" }));
     const before = await box(picker.map);
     await picker.changeLocation.click();
     await expect(page.getByRole("searchbox", { name: "Search for a place" })).toBeVisible();
     await expect(picker.map).toHaveAttribute("tabindex", "0");
+    await page.waitForTimeout(300);
     const after = await box(picker.map);
-    expect(Math.abs(after.y - before.y)).toBeLessThan(2);
+    // Never pushed down by the search box. On a short screen the page then scrolls up just
+    // enough to show Use this location above the sticky Save bar, and no further.
+    expect(after.y - before.y).toBeLessThan(2);
+    if (before.y - after.y >= 2) {
+      const bar = await box(page.locator("[data-action-bar]"));
+      const button = await box(picker.useLocation);
+      expect(button.y + button.height).toBeLessThanOrEqual(bar.y);
+      expect(bar.y - (button.y + button.height)).toBeLessThan(80);
+    }
   });
 
   test("a page scroll over the locked map still scrolls the page", async ({

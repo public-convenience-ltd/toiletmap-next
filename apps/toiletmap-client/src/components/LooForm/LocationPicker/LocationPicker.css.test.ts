@@ -22,10 +22,10 @@ describe("LocationPicker.module.css on the map", () => {
     expect(rule(".movePin")["min-height"]).toBe("44px");
   });
 
-  it("moves the chip to the bottom when asked, clear of the grey pin", () => {
+  it("moves the chip to the bottom when asked, clear of the grey pin and the attribution", () => {
     expect(rule('.chip[data-position="bottom"]')).toMatchObject({
       top: "auto",
-      bottom: "var(--space-xs)",
+      bottom: "calc(var(--space-xs) + 20px)",
     });
   });
 
@@ -38,9 +38,11 @@ describe("LocationPicker.module.css on the map", () => {
     expect(rule(".mapKey")).toMatchObject({
       position: "absolute",
       left: "var(--space-xs)",
-      bottom: "var(--space-xs)",
+      bottom: "calc(var(--space-xs) + 20px)",
     });
-    expect(rule('.mapKey[data-raised="true"]').bottom).toBe("calc(var(--space-xs) + 2.25rem)");
+    expect(rule('.mapKey[data-raised="true"]').bottom).toBe(
+      "calc(var(--space-xs) + 20px + 2.25rem)",
+    );
   });
 
   it("keeps the link buttons (Reset to original location) underlined on touch screens", () => {

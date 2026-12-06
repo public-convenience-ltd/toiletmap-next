@@ -277,11 +277,11 @@
 }
 
 /* The grey pin is above the centre (the pin moved south): the chip goes to the bottom, clear
-   of it. While moving there is no Change location button there; the attribution is
-   bottom-right. */
+   of it, and above the OpenStreetMap attribution (which runs under it on a phone-width map).
+   While moving there is no Change location button there. */
 .chip[data-position="bottom"] {
   top: auto;
-  bottom: var(--space-xs);
+  bottom: calc(var(--space-xs) + 20px);
 }
 
 /* A big move: the DS warning tone, as the warning under the map. */
@@ -290,11 +290,12 @@
   background: var(--color-warning-bg);
 }
 
-/* What the grey dots are (only while some are drawn): bottom-left, above the chip there. */
+/* What the grey dots are (only while some are drawn): bottom-left, above the attribution,
+   and above the chip when that is at the bottom too. */
 .mapKey {
   position: absolute;
   left: var(--space-xs);
-  bottom: var(--space-xs);
+  bottom: calc(var(--space-xs) + 20px);
   z-index: 1000;
   display: inline-flex;
   flex-wrap: wrap;
@@ -307,7 +308,7 @@
 }
 
 .mapKey[data-raised="true"] {
-  bottom: calc(var(--space-xs) + 2.25rem);
+  bottom: calc(var(--space-xs) + 20px + 2.25rem);
 }
 
 .mapKeyItem {
