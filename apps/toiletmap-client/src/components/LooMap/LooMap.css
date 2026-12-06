@@ -1,4 +1,4 @@
-/* Cluster styles */
+/* Cluster styles. Every cluster is 40px (the iconSize in MapMarkers.tsx), as legacy. */
 .marker-cluster {
   background-clip: padding-box;
   border-radius: 50%; /* Make it a circle */
@@ -23,23 +23,6 @@
 
 .marker-cluster span {
   line-height: 1;
-}
-
-/* Sizes - we can keep them same size or vary slightly, but user asked for specific styling */
-/* If we want to vary size, we can adjust width/height per class */
-.marker-cluster-small {
-  width: 30px;
-  height: 30px;
-}
-
-.marker-cluster-medium {
-  width: 40px;
-  height: 40px;
-}
-
-.marker-cluster-large {
-  width: 50px;
-  height: 50px;
 }
 
 /*

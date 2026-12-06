@@ -145,6 +145,14 @@ jobs:
         with:
           version: 2.122.1
 
+      # Linux runners use ports 32768-60999 for outgoing connections, so pulling the
+      # Supabase images can briefly hold 54322 and \`supabase start\` then fails with
+      # "failed to bind host port 0.0.0.0:54322/tcp: address already in use". Reserve
+      # the stack's fixed ports in that range (Supabase 54320-54329, mock Auth0 44555)
+      # so they are never handed out for outgoing connections.
+      - name: Reserve the local stack's ports
+        run: sudo sysctl -w net.ipv4.ip_local_reserved_ports=44555,54320-54329
+
       - name: Start Supabase
         run: supabase start --exclude gotrue,realtime,storage-api,imgproxy,kong,mailpit,postgrest,postgres-meta,studio,edge-runtime,logflare,vector,supavisor
 
@@ -240,6 +248,14 @@ jobs:
         uses: supabase/setup-cli@1dedf2c611547ede7232d26866dd3c56ab903bbb # v1.7.3
         with:
           version: 2.122.1
+
+      # Linux runners use ports 32768-60999 for outgoing connections, so pulling the
+      # Supabase images can briefly hold 54322 and \`supabase start\` then fails with
+      # "failed to bind host port 0.0.0.0:54322/tcp: address already in use". Reserve
+      # the stack's fixed ports in that range (Supabase 54320-54329, mock Auth0 44555)
+      # so they are never handed out for outgoing connections.
+      - name: Reserve the local stack's ports
+        run: sudo sysctl -w net.ipv4.ip_local_reserved_ports=44555,54320-54329
 
       - name: Start Supabase
         working-directory: apps/toiletmap-server
