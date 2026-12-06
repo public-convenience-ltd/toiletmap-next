@@ -213,15 +213,19 @@ export default function ExplorerSearch({
     [],
   );
 
+  // The latest query, for the debounced search (its timer outlives the render that set it).
+  const latest = useRef(query);
+  latest.current = query;
+
   const update = (change: Partial<ExplorerQuery>, history: "push" | "replace" = "push") =>
-    go({ ...query, ...change, page: change.page ?? 1 }, history);
+    go({ ...latest.current, ...change, page: change.page ?? 1 }, history);
 
   const onType = (value: string) => {
     setDraft(value);
     if (debounce.current) clearTimeout(debounce.current);
     debounce.current = setTimeout(() => {
       const q = value.trim().replace(/\s+/g, " ").slice(0, EXPLORER_TEXT_MAX_LENGTH);
-      if (q !== query.q) update({ q }, "replace");
+      if (q !== latest.current.q) update({ q }, "replace");
     }, SEARCH_DEBOUNCE_MS);
   };
 
@@ -259,6 +263,8 @@ export default function ExplorerSearch({
   const total = shown?.total ?? 0;
   const pages = Math.min(EXPLORER_MAX_PAGE, Math.max(1, Math.ceil(total / EXPLORER_PAGE_SIZE)));
   const page = query.page;
+  // Past the end (an old link), "Previous" goes to the last page.
+  const previous = Math.min(page - 1, pages);
   const busy = list.kind === "loading";
   const areaOptions =
     query.area && !areaNames.includes(query.area) ? [query.area, ...areaNames] : areaNames;
@@ -396,13 +402,6 @@ export default function ExplorerSearch({
             })}
           </ul>
         </fieldset>
-
-        {/* Without JavaScript the selects and chips need a button to apply them. */}
-        <noscript>
-          <Button htmlElement="button" type="submit" variant="secondary">
-            Apply filters
-          </Button>
-        </noscript>
       </form>
 
       <div class={styles.resultsHeader}>
@@ -508,10 +507,10 @@ export default function ExplorerSearch({
         <nav class={styles.pagination} aria-label="Pages">
           {page > 1 ? (
             <a
-              href={explorerHref({ ...query, page: page - 1 }, `#${TOILETS_ANCHOR}`)}
+              href={explorerHref({ ...query, page: previous }, `#${TOILETS_ANCHOR}`)}
               rel="prev"
               class="button button--secondary"
-              onClick={(event) => goToPage(event, page - 1)}
+              onClick={(event) => goToPage(event, previous)}
             >
               Previous
             </a>

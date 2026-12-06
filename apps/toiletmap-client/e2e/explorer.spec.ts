@@ -1,0 +1,136 @@
+import type { Page } from "@playwright/test";
+import { reportLooViaApi } from "./support/api";
+import { expect, test } from "./support/fixtures";
+
+/**
+ * The explorer page (/explorer, src/pages/explorer/index.astro): the overview, the toilet list
+ * (ExplorerSearch) and coverage by area (AreaCoverage), against the real server.
+ *
+ * The list uses GET /api/loos/search, a "heavy" read the server limits to 20 a minute per IP,
+ * so these tests load as few lists as they can.
+ */
+
+const list = (page: Page) => page.locator("[data-explorer-search]");
+const searchBox = (page: Page) => page.getByRole("searchbox", { name: "Search by name or notes" });
+const summary = (page: Page) => page.locator("[data-explorer-summary]");
+
+/** Opens a page of the explorer and waits for the list's island to hydrate. */
+async function openExplorer(page: Page, path = "/explorer") {
+  const response = await page.goto(path);
+  expect(response?.status()).toBe(200);
+  await expect(page.getByRole("heading", { level: 1, name: "Explore the data" })).toBeVisible();
+  await expect(page.locator("astro-island:has([data-explorer-search])")).not.toHaveAttribute(
+    "ssr",
+    "",
+  );
+}
+
+test.describe("explorer", () => {
+  test("shows the overview, finds a toilet and filters by feature, all in the URL", async ({
+    page,
+    loos,
+  }) => {
+    const loo = await loos.create({ accessible: true, radar: true, noPayment: true }, "explorer");
+    await openExplorer(page);
+
+    // The overview and the areas came with the page.
+    await expect(page.locator("[data-explorer-total]")).toHaveText(/^\d[\d,]*$/);
+    await expect(page.getByRole("heading", { name: "Coverage by area" })).toBeVisible();
+    await expect(page.getByRole("link", { name: "Get the dataset" })).toHaveAttribute(
+      "href",
+      "/dataset",
+    );
+
+    // Typing searches once the visitor pauses.
+    const searched = page.waitForResponse((r) => r.url().includes("/api/loos/search"));
+    await searchBox(page).fill(loo.name ?? "");
+    expect((await searched).status()).toBe(200);
+    await expect(summary(page)).toHaveText("1 toilet");
+    await expect(list(page).getByRole("link", { name: loo.name ?? "" })).toBeVisible();
+    expect(new URL(page.url()).searchParams.get("q")).toBe(loo.name);
+
+    // A feature it has keeps it; the address bar says so.
+    await page.getByRole("checkbox", { name: "RADAR key" }).check();
+    await expect(page).toHaveURL(/feature=radar/);
+    await expect(summary(page)).toHaveText("1 toilet");
+
+    // A reload shows the same list, from the URL alone.
+    await page.reload();
+    await expect(summary(page)).toHaveText("1 toilet");
+    await expect(page.getByRole("checkbox", { name: "RADAR key" })).toBeChecked();
+    await expect(searchBox(page)).toHaveValue(loo.name ?? "");
+
+    // Each toilet links to its own page.
+    await list(page)
+      .getByRole("link", { name: loo.name ?? "" })
+      .click();
+    await expect(page).toHaveURL(new RegExp(`/loos/${loo.id}$`));
+  });
+
+  test("lists removed toilets on request, without their removal notes", async ({
+    page,
+    loos,
+    apiToken,
+  }) => {
+    const loo = await loos.create({}, "explorer removed");
+    const note = `Private removal note ${Math.random().toString(36).slice(2, 8)}`;
+    await reportLooViaApi(apiToken, loo.id, { reason: "other", details: note });
+
+    const name = encodeURIComponent(loo.name ?? "");
+    const searched = page.waitForResponse((r) => r.url().includes("/api/loos/search"));
+    await openExplorer(page, `/explorer?q=${name}`);
+    // Removed toilets are left out by default (the page's own list).
+    await expect(summary(page)).toHaveText("No toilets match.");
+
+    await page.getByRole("combobox", { name: "Status" }).selectOption("removed");
+    const response = await searched;
+    const body = (await response.json()) as { data: Record<string, unknown>[] };
+    expect(body.data).toHaveLength(1);
+    expect(body.data[0]).not.toHaveProperty("removalReason");
+    expect(JSON.stringify(body)).not.toContain(note);
+
+    const row = list(page).getByRole("row", { name: new RegExp(loo.name ?? "") });
+    await expect(row).toContainText("Removed");
+    await expect(page.locator("body")).not.toContainText(note);
+  });
+
+  test("works without JavaScript", async ({ browser, loos }) => {
+    const loo = await loos.create({ babyChange: true }, "explorer no-js");
+    const context = await browser.newContext({ javaScriptEnabled: false });
+    const page = await context.newPage();
+    try {
+      await page.goto("/explorer");
+      await page.getByRole("searchbox", { name: "Search by name or notes" }).fill(loo.name ?? "");
+      await page.getByRole("checkbox", { name: "Baby change" }).check();
+      await page.getByRole("button", { name: "Search" }).click();
+      await expect(page).toHaveURL(/feature=baby-change/);
+      await expect(page.locator("[data-explorer-summary]")).toHaveText("1 toilet");
+      await expect(page.getByRole("link", { name: loo.name ?? "" })).toHaveAttribute(
+        "href",
+        `/loos/${loo.id}`,
+      );
+    } finally {
+      await context.close();
+    }
+  });
+
+  test("fits a 320px screen", async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 640 });
+    await openExplorer(page);
+    const overflow = await page.evaluate(
+      () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+    );
+    expect(overflow).toBe(0);
+    // The area table scrolls in its own box, which keyboards can reach.
+    const areas = page.getByRole("region", { name: /Coverage by area/ });
+    await expect(areas).toHaveAttribute("tabindex", "0");
+    await expect(page.getByRole("button", { name: "Search" })).toBeVisible();
+  });
+
+  test("old explorer links land on the new page", async ({ page }) => {
+    await page.goto("/explorer/search?text=station&areaName=Leeds");
+    await expect(page).toHaveURL(/\/explorer\?q=station&area=Leeds$/);
+    await expect(page.getByRole("heading", { level: 1, name: "Explore the data" })).toBeVisible();
+    await expect(searchBox(page)).toHaveValue("station");
+  });
+});
