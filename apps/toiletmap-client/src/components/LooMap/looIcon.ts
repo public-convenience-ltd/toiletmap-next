@@ -35,13 +35,31 @@ export function getIconString(variant: LooIconVariant = "default"): string {
   return `<svg viewBox="-1 -1 21 33" height="${height}" width="${width}" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false"${opacity}><path d="${PIN_PATH}" fill="${fill}" stroke="white"/>${centre}</svg>`;
 }
 
-export function makeIcon(variant: LooIconVariant = "default"): L.DivIcon {
+/**
+ * A div icon whose element carries an accessible name. Leaflet makes a keyboard marker's icon a
+ * focusable `role="button"`, but its content here (an aria-hidden SVG, or a bare count) gives the
+ * button no name of its own.
+ */
+export function labelledDivIcon(options: L.DivIconOptions, label: string): L.DivIcon {
+  const icon = L.divIcon(options);
+  const createIcon = icon.createIcon.bind(icon);
+  icon.createIcon = (oldIcon?: HTMLElement) => {
+    const element = createIcon(oldIcon);
+    element.setAttribute("aria-label", label);
+    return element;
+  };
+  return icon;
+}
+
+/** The pin. With a `label`, the marker's button is named for screen readers (the main map). */
+export function makeIcon(variant: LooIconVariant = "default", label?: string): L.DivIcon {
   const [width, height] = LOO_ICON_SIZE[variant];
-  return L.divIcon({
+  const options: L.DivIconOptions = {
     html: getIconString(variant),
     className: variant === "muted" ? "loo-marker loo-marker--muted" : "loo-marker",
     iconSize: [width, height],
     iconAnchor: [width / 2, height],
     popupAnchor: [0, -height],
-  });
+  };
+  return label ? labelledDivIcon(options, label) : L.divIcon(options);
 }

@@ -12,6 +12,7 @@ import ToiletDetailsPanel from "../ToiletDetailsPanel";
 import { usePanelMode } from "../ToiletDetailsPanel/layout";
 import "./LooMap.css";
 import { showDeveloperControls } from "../../utils/developerControls";
+import { MAP_MAX_ZOOM } from "./clustering";
 import { filterLoos } from "./filterLoos";
 import MapMarkers from "./MapMarkers";
 import {
@@ -199,6 +200,8 @@ export default function LooMap({
     const reducedMotion = prefersReducedMotion();
     const created = L.map(mapContainer.current, {
       zoomControl: false,
+      // Stated, not left to the tile layer's default: clustering stops at this zoom.
+      maxZoom: MAP_MAX_ZOOM,
       // Panning past the antimeridian jumps back to the main copy of the world, where the markers
       // (drawn at -180..180) are.
       worldCopyJump: true,

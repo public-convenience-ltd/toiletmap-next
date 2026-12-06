@@ -437,7 +437,9 @@ INSERT INTO public.toilets (
 -- Two rows inside the client's default map view (centre 51.505, -0.09, zoom 13)
 -- on every e2e viewport, including iPhone 13 (390x664). The Playwright map and
 -- freshness specs rely on a marker being visible there without creating data.
--- They sit about 120px apart at zoom 13, so they never merge into a cluster.
+-- They sit about 120px apart at zoom 13, more than the map's 100px cluster radius
+-- there (apps/toiletmap-client/src/components/LooMap/clustering.ts), so they
+-- stay two pins.
 -- Treat them as read-only: no test should edit or remove them.
 INSERT INTO public.toilets (
   id, created_at, updated_at, contributors, accessible, active, attended, automatic,

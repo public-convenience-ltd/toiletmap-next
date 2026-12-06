@@ -4,8 +4,9 @@ import ngeohash from "ngeohash";
 import { useEffect, useRef } from "preact/hooks";
 import { getLooById, type LooDetail, peekLooDetail } from "../../api/loos";
 import type { ActiveFilters } from "../../types/filters";
+import { clusterRadiusForZoom } from "./clustering";
 import { filterLoos } from "./filterLoos";
-import { makeIcon } from "./looIcon";
+import { labelledDivIcon, makeIcon } from "./looIcon";
 import type { CompressedLoo } from "./useMapData";
 
 interface MapMarkersProps {
@@ -64,7 +65,10 @@ export { filterLoos } from "./filterLoos";
 // Shared icon instances: ~14k markers don't need ~14k identical icon objects.
 let icons: { normal: L.DivIcon; highlighted: L.DivIcon } | null = null;
 const getIcon = (isHighlighted: boolean) => {
-  icons ??= { normal: makeIcon("default"), highlighted: makeIcon("highlighted") };
+  icons ??= {
+    normal: makeIcon("default", "Toilet"),
+    highlighted: makeIcon("highlighted", "Selected toilet"),
+  };
   return isHighlighted ? icons.highlighted : icons.normal;
 };
 
@@ -111,23 +115,24 @@ export default function MapMarkers({
   useEffect(() => {
     if (!map) return;
 
-    // Initialize MarkerClusterGroup
+    // Clusters shrink as the map zooms in (see clustering.ts). At the closest zoom only pins
+    // that would sit on top of each other share a cluster, and tapping it spreads them out
+    // (spiderfyOnMaxZoom, on by default).
     const group = L.markerClusterGroup({
       showCoverageOnHover: false,
-      maxClusterRadius: 80, // More aggressive clustering
+      maxClusterRadius: clusterRadiusForZoom,
       animate: false,
       animateAddingMarkers: false,
       iconCreateFunction: (cluster) => {
         const count = cluster.getChildCount();
-        let size = "small";
-        if (count > 100) size = "medium";
-        if (count > 1000) size = "large";
-
-        return L.divIcon({
-          html: `<div><span>${count}</span></div>`,
-          className: `marker-cluster marker-cluster-${size}`,
-          iconSize: new L.Point(40, 40),
-        });
+        return labelledDivIcon(
+          {
+            html: `<div><span>${count}</span></div>`,
+            className: "marker-cluster",
+            iconSize: new L.Point(40, 40),
+          },
+          `${count} toilets`,
+        );
       },
     });
     markerClusterGroup.current = group;
