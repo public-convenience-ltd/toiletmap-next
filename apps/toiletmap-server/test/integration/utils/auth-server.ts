@@ -1136,9 +1136,14 @@ export const startAuthServer = async (options: StartAuthServerOptions): Promise<
     res.end(JSON.stringify({ message: "Not Found" }));
   });
 
-  await new Promise<void>((resolve) => {
+  await new Promise<void>((resolve, reject) => {
     const port = options.port ?? 0; // Use provided port or random (0)
-    server.listen(port, "127.0.0.1", () => resolve());
+    // Rejects (e.g. EADDRINUSE) instead of crashing the process.
+    server.once("error", reject);
+    server.listen(port, "127.0.0.1", () => {
+      server.off("error", reject);
+      resolve();
+    });
   });
 
   const address = server.address() as AddressInfo;

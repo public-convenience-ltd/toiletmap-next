@@ -164,8 +164,9 @@ jobs:
       - name: Run shared auth package tests
         run: pnpm --filter @toiletmap/auth test
 
+      # Both server projects: unit (no database) and integration.
       - name: Run integration tests
-        run: pnpm test:e2e
+        run: pnpm test
 
       - name: Stop Supabase
         if: always()
@@ -371,16 +372,16 @@ jobs:
       - name: Install dependencies
         # Runs `flutter pub get --enforce-lockfile`: fails if pubspec.lock is
         # missing or out of date, so CI builds exactly the committed versions.
-        run: make setup-app
+        run: pnpm --filter toiletmap-app run setup
 
       - name: Run Flutter analyzer
-        run: make lint-app
+        run: pnpm --filter toiletmap-app lint
 
       - name: Run unit tests
-        run: make test-app
+        run: pnpm --filter toiletmap-app test
 
       - name: Build Android APK
-        run: make build-app
+        run: pnpm --filter toiletmap-app build
 
   cloudflare-build-check:
     name: Cloudflare Build Check

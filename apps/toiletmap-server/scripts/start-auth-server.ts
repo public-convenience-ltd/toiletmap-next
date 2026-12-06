@@ -17,9 +17,26 @@ const PORT = Number(process.env.AUTH_SERVER_PORT || 44555);
  * Usage:
  *   pnpm auth:server   # Standalone (pnpm dev already starts it automatically)
  *
+ * Only one runs at a time: the server's and the client's `dev` both start it, so
+ * when a mock auth server already answers on the port this one says so and exits 0,
+ * and both workers use the running one.
+ *
  * The server will run on http://127.0.0.1:44555/ (or AUTH_SERVER_PORT)
  * You can now use admin UI login at http://localhost:8787/admin
  */
+/** True when something on the port answers like the mock auth server (a JWKS). */
+async function isMockAuthRunning(): Promise<boolean> {
+  try {
+    const response = await fetch(`http://127.0.0.1:${PORT}/.well-known/jwks.json`, {
+      signal: AbortSignal.timeout(2000),
+    });
+    const body = (await response.json()) as { keys?: unknown };
+    return response.ok && Array.isArray(body.keys);
+  } catch {
+    return false;
+  }
+}
+
 async function main() {
   if (!Number.isInteger(PORT) || PORT < 1 || PORT > 65_535) {
     throw new Error(
@@ -30,10 +47,18 @@ async function main() {
 
   const audience = process.env.AUTH0_AUDIENCE || "https://toiletmap.org.uk";
 
-  const authServer = await startAuthServer({
-    audience,
-    port: PORT,
-  });
+  let authServer: Awaited<ReturnType<typeof startAuthServer>>;
+  try {
+    authServer = await startAuthServer({ audience, port: PORT });
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "EADDRINUSE" && (await isMockAuthRunning())) {
+      console.log(
+        `✅ A test auth server is already running on http://127.0.0.1:${PORT}/: using that one.`,
+      );
+      process.exit(0);
+    }
+    throw error;
+  }
 
   console.log("✅ Test auth server started!\n");
   console.log("📍 Issuer URL:", authServer.issuer);
