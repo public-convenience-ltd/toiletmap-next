@@ -55,9 +55,8 @@ src/
 │   │   ├── loos/              # Loo management UI
 │   │   │   ├── list.tsx       # Dataset explorer
 │   │   │   └── create.tsx     # Loo creation form
-│   │   └── users/             # User analytics + Auth0 tooling
-│   │       ├── index.tsx      # User statistics (contributor insights)
-│   │       └── admin.tsx      # Auth0 permission management
+│   │   └── users/             # User statistics (contributor insights)
+│   │       └── index.tsx      # User statistics (contributor insights)
 │   └── components/            # Reusable UI components
 ├── auth/                      # Authentication utilities
 │   ├── auth-context.ts        # Request auth resolver + enrichment
@@ -474,7 +473,7 @@ The dataset explorer (`src/admin/pages/loos/list.tsx`) provides:
   - Contributor search with autosuggest (backed by `UserInsightsService`). `"Anonymous"` is the placeholder that approved anonymous changes are credited to, not an account: the list shown before a search leaves it out, but a search finds it
   - Activity snapshot cards, area coverage, recent loos, and audit timeline
   - Quick links into `/admin/loos/:id` and `/api/loos/:id`
-- **Admin access is managed in the Auth0 dashboard**, not in the admin: grant or revoke `access:admin` there (User Management → Users → the user → Permissions, API `https://www.toiletmap.org.uk/api`), and block a user there to stop them editing. A revoke or block takes effect within 60s. The server's `Auth0ManagementClient` (`src/services/auth0/management.ts`) is read-only: it calls only `GET /api/v2/users/{id}` and `GET /api/v2/users/{id}/permissions`, so its M2M application needs only the `read:users` scope.
+- **Admin access is managed in the Auth0 dashboard**, not in the admin: grant or revoke `access:admin` there (User Management → Users → the user → Permissions, API `https://www.toiletmap.org.uk/api`; if the Permissions tab shows it as inherited from a role, remove that role on the Roles tab instead), and block a user there to stop them editing. A revoke or block takes effect within 60s. The server's `Auth0ManagementClient` (`src/services/auth0/management.ts`) is read-only: it calls only `GET /api/v2/users/{id}` and `GET /api/v2/users/{id}/permissions`, so its M2M application needs only the `read:users` scope.
 
 ### Loo Creation Form (`/admin/loos/create`)
 
