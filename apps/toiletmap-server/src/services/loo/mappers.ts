@@ -331,3 +331,18 @@ export const mapAuditRecordToReport = ({
     ...shared,
   };
 };
+
+/**
+ * A search result as `GET /loos/search` returns it: the loo without `removalReason`, the
+ * free text a remover typed. Search pages through the whole dataset and the website's
+ * /explorer lists it, so it leaves the notes out. Other public reads (`/:id`, `?ids=`,
+ * `/geohash` with `active=false|any`, `/proximity?includeInactive=true`) still return
+ * them: the toilet page shows a removed toilet's note. Whether to hide them there too is
+ * an open decision.
+ */
+export type SearchLooResponse = Omit<LooResponse, "removalReason">;
+
+export const toSearchLoo = ({
+  removalReason: _removalReason,
+  ...loo
+}: LooResponse): SearchLooResponse => loo;

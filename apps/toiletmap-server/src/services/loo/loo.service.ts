@@ -22,6 +22,7 @@ import {
   createSearchWhereBuilder,
   type ProximityOptions,
 } from "./sql";
+import { type DatasetStatistics, getDatasetStatistics } from "./statistics";
 import type {
   CompressedLoo,
   LooMetricsResponse,
@@ -315,8 +316,13 @@ export class LooService {
   }
 
   /**
-   * Computes aggregate insights for search filters to support admin dashboards.
+   * Public headline and per-area counts for the website's explorer page (see
+   * statistics.ts). Aggregates only.
    */
+  getStatistics(): Promise<DatasetStatistics> {
+    return getDatasetStatistics(this.prisma);
+  }
+
   /**
    * Computes aggregate insights for search filters to support admin dashboards.
    */

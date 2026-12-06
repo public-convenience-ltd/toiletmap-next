@@ -62,6 +62,7 @@ const LEGACY_PAGES = ["about", "contact", "privacy", "app", "app/privacy"];
 const ROUTES = [
   /^\/$/,
   /^\/feedback$/,
+  /^\/explorer$/,
   /^\/posts$/,
   /^\/posts\/rss\.xml$/,
   /^\/loos\/add$/,
@@ -175,7 +176,7 @@ describe("content collections", () => {
   it("leaves /dataset to its own page (Phase 6) and links to no legacy-only routes", () => {
     expect(pages.find((page) => page.id === "dataset")).toBeUndefined();
     for (const entry of [...posts, ...pages]) {
-      expect(entry.body, entry.file).not.toMatch(/\]\(\/(?:explorer|map|login|dataset)\b/);
+      expect(entry.body, entry.file).not.toMatch(/\]\(\/(?:explorer\/|map|login|dataset)\b/);
       // Links to our own toilets are relative, so they also work on previews.
       expect(entry.body, entry.file).not.toMatch(
         /\]\(https?:\/\/(?:www\.)?toiletmap\.org\.uk\/loos/,

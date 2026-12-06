@@ -64,6 +64,22 @@ Environment overrides: `E2E_DATABASE_URL` (default
 `postgresql://postgres:postgres@127.0.0.1:54322/postgres`), `E2E_CLIENT_URL`,
 `E2E_SERVER_URL`, `E2E_AUTH_URL`.
 
+**A second stack side by side** (for example from another checkout) needs its own ports and
+its own database. Playwright starts every piece on the given ports, and points the server
+and client at each other:
+
+```bash
+E2E_CLIENT_PORT=4401 E2E_SERVER_PORT=8801 E2E_AUTH_PORT=44601 E2E_INSPECTOR_PORT=9301 \
+  E2E_DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:<port>/<db> \
+  CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_TEST_HYPERDRIVE=postgresql://toiletmap_web:toiletmap_web@127.0.0.1:<port>/<db> \
+  pnpm exec playwright test
+```
+
+The server takes its ports and URLs as `wrangler dev` flags. The client reads a copy of
+`e2e/wrangler.e2e.jsonc` with the new URLs, `e2e/.wrangler.e2e.ports.jsonc`, which is
+gitignored. Two runs in the same checkout would still share `test-results/`,
+`playwright-report/` and `e2e/.logs/`, so use one run per checkout.
+
 ## Run in CI
 
 The job needs the same pieces. The equivalent steps are:

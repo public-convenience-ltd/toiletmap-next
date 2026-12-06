@@ -199,7 +199,8 @@ AUTH0_SCOPE=openid profile email offline_access roles access:admin
 | `/api/loos?ids=`             | GET      | Get loos by IDs (batch)                |
 | `/api/loos/proximity`        | GET      | Search by lat/lng/radius               |
 | `/api/loos/geohash/:geohash` | GET      | Search by geohash prefix               |
-| `/api/loos/search`           | GET      | Full-text search with filters          |
+| `/api/loos/search`           | GET      | Full-text search with filters (results leave out `removalReason`; `area` is one area by exact name; anonymous answers cached 60s) |
+| `/api/loos/statistics`       | GET      | Counts overall and per area, for the website's /explorer (no parameters; cached 10 min) |
 | `/api/loos/:id/reports`      | GET      | Get loo update history                 |
 | `/api/loos`                  | POST     | Create loo (auth required)             |
 | `/api/loos/:id`              | PUT      | Update loo (auth required)             |
@@ -213,7 +214,8 @@ First-party callers (the website through its proxy, the admin explorer and the F
 - **Geohash prefixes** (`/api/loos/geohash/:geohash`) must be 4-12 base32 characters; 1-3 characters used to work.
 - **`ids`** (`GET /api/loos?ids=`): at most 100 distinct ids, each exactly 24 characters.
 - **Search paging**: `limit` at most 200 and `(page - 1) * limit` at most 100,000.
-- **Heavy-read limit**: `/search`, `/metrics`, `/dump?rich=true`, 4-character geohash prefixes and `/proximity` with `radius` over 5000 m share 20 requests a minute per IP (edge-cache hits count), on top of the general read limit. Confirmed admins are exempt.
+- **Heavy-read limit**: `/search` with `limit` over 50 or starting past row 1000, `/metrics`, `/dump?rich=true`, 4-character geohash prefixes and `/proximity` with `radius` over 5000 m share 20 requests a minute per IP (edge-cache hits count), on top of the general read limit. Confirmed admins are exempt.
+- **`/search` results no longer include `removalReason`** (use `GET /api/loos/:id`).
 - **Proximity coordinates** are rounded to 5 decimal places (about 1 m) before the query, so `distance` can differ by up to a metre from the unrounded point.
 
 ### Breaking changes for REST API writers (S2 write safety)
