@@ -48,7 +48,12 @@ afterEach(async () => {
   await prisma.areas.deleteMany({ where: { id: { in: ids } } });
 });
 
+/** The edge-cache key of the statistics (src/middleware/cache.ts, normalisedCacheKey). */
+const STATISTICS_CACHE_KEY = "https://integration.test/__cache/loos/statistics";
+
+/** Fresh statistics: drops the cached copy first, as each test changes the data. */
 const getStatistics = async () => {
+  await (caches as unknown as { default: Cache }).default.delete(STATISTICS_CACHE_KEY);
   const response = await callApi("/api/loos/statistics");
   expect(response.status).toBe(200);
   return { response, body: await readJson<DatasetStatistics>(response) };
