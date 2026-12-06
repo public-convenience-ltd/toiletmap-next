@@ -23,8 +23,6 @@ export type IconName =
   | "check"
   | "person-dress"
   | "person"
-  | "person-half-dress"
-  | "id-badge"
   | "wheelchair-move"
   | "key"
   | "toilet"

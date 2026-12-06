@@ -37,37 +37,4 @@ describe("Button.css", () => {
       "min-width": "var(--tap-min)",
     });
   });
-
-  it("draws the tertiary variant as a link: no fill or outline, underlined, even on hover and focus", () => {
-    expect(declarationsFor(rules, ".button--tertiary")).toMatchObject({
-      "border-color": "transparent",
-      "background-color": "transparent",
-      "text-decoration": "underline",
-    });
-    expect(
-      declarationsFor(rules, ".button--tertiary:not(:disabled):hover", ["@media (hover: hover)"]),
-    ).toMatchObject({ "background-color": "transparent", color: "var(--color-blue)" });
-    expect(declarationsFor(rules, ".button--tertiary:not(:disabled):focus-visible")).toMatchObject({
-      "background-color": "transparent",
-      color: "var(--color-blue)",
-    });
-  });
-});
-
-describe("IconButton.css", () => {
-  const iconRules = parseCss(
-    readFileSync(join(import.meta.dirname, "../IconButton/IconButton.css"), "utf8"),
-  );
-
-  it("draws the subtle variant at 2.25rem with a hit area of at least --tap-min", () => {
-    expect(declarationsFor(iconRules, ".icon-button--subtle")).toMatchObject({
-      width: "2.25rem",
-      height: "2.25rem",
-      "border-radius": "50%",
-      position: "relative",
-    });
-    expect(declarationsFor(iconRules, ".icon-button--subtle::before").inset).toBe(
-      "calc((2.25rem - max(2.25rem, var(--tap-min))) / 2)",
-    );
-  });
 });

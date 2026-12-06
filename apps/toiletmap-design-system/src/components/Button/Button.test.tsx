@@ -43,18 +43,6 @@ describe("Button", () => {
     expect(container.querySelector("button")?.className).toBe("button button--destructive");
   });
 
-  it("marks the tertiary (link-style) variant", () => {
-    act(() =>
-      render(
-        <Button htmlElement="a" variant="tertiary" href="/report">
-          Report a problem
-        </Button>,
-        container,
-      ),
-    );
-    expect(container.querySelector("a")?.className).toBe("button button--tertiary");
-  });
-
   it("keeps its own classes when given extra ones", () => {
     act(() =>
       render(
@@ -95,11 +83,6 @@ describe("IconButton", () => {
     expect(button.className).toBe("icon-button icon-button--ghost extra");
     expect(button.getAttribute("aria-label")).toBe("Close");
     expect(button.getAttribute("type")).toBe("button");
-  });
-
-  it("has a subtle variant", () => {
-    act(() => render(<IconButton icon="xmark" aria-label="Close" variant="subtle" />, container));
-    expect(container.querySelector("button")?.className).toBe("icon-button icon-button--subtle");
   });
 
   it("forwards its ref to the <button>, so focus can be moved to it", () => {

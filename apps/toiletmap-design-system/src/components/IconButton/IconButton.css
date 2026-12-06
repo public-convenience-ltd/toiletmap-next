@@ -44,44 +44,11 @@
   color: var(--color-turquoise);
 }
 
-/*
- * Subtle: a light grey circle, drawn at 2.25rem whatever the pointer; a transparent ::before
- * stretches the hit area to --tap-min where that is larger (44px on touch screens).
- */
-.icon-button--subtle {
-  position: relative;
-  flex-shrink: 0;
-  width: 2.25rem;
-  height: 2.25rem;
-  padding: 0;
-  border-radius: 50%;
-  background: var(--color-light-grey);
-  color: var(--color-primary-navy);
-}
-
-.icon-button--subtle::before {
-  content: "";
-  position: absolute;
-  inset: calc((2.25rem - max(2.25rem, var(--tap-min))) / 2);
-}
-
-@media (hover: hover) {
-  .icon-button--subtle:hover:not(:disabled) {
-    background: #e8e8ee;
-  }
-}
-
 /* Big enough to hit with a finger (--tap-min is 44px on touch screens). */
 @media (pointer: coarse) {
   .icon-button {
     min-height: var(--tap-min);
     min-width: var(--tap-min);
-  }
-
-  /* The subtle circle keeps its drawn size: its ::before carries the tap size. */
-  .icon-button--subtle {
-    min-height: 0;
-    min-width: 0;
   }
 }
 

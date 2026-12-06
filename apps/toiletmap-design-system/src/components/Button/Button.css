@@ -56,32 +56,6 @@
   border-color: var(--color-destructive-hover);
 }
 
-/*
- * Tertiary: reads as a link (underlined navy text, no fill or outline) but keeps the button's
- * tap-sized hit area. The transparent border keeps it the same height as the other variants.
- */
-.button--tertiary {
-  padding-inline: var(--space-3xs);
-  border-color: transparent;
-  background-color: transparent;
-  font-weight: 600;
-  text-decoration: underline;
-  text-underline-offset: 0.15em;
-}
-
-.button--tertiary:not(:disabled):focus-visible {
-  color: var(--color-blue);
-  background-color: transparent;
-  border-color: transparent;
-  text-decoration-thickness: 2px;
-}
-
-.button--tertiary:disabled {
-  border-color: transparent;
-  background-color: transparent;
-  color: var(--color-text-muted);
-}
-
 /* Hover only where there is a real hover: on touch screens it sticks after a tap. */
 @media (hover: hover) {
   .button:not(:disabled):hover {
@@ -98,13 +72,6 @@
     color: var(--color-white);
     background-color: var(--color-destructive-hover);
     border-color: var(--color-destructive-hover);
-  }
-
-  .button--tertiary:not(:disabled):hover {
-    color: var(--color-blue);
-    background-color: transparent;
-    border-color: transparent;
-    text-decoration-thickness: 2px;
   }
 }
 

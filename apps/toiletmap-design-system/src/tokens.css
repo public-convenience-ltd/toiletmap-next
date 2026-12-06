@@ -136,17 +136,6 @@
   --text-4: clamp(2.07rem, calc(1.84rem + 1.17vw), 2.75rem);
   --text-5: clamp(2.49rem, calc(2.16rem + 1.64vw), 3.43rem);
 
-  /*
-   * Compact type, for dense panels (the toilet details card and sheet, at most ~400px wide):
-   * body text held at the 16px floor of --text-0 (its 18px desktop size reads as oversized
-   * in a narrow column, and 16px keeps iOS from zooming on a focused field), and a small
-   * size that never drops below 14px for secondary lines, labels and section headings.
-   */
-  --text-compact-body: min(1rem, var(--text-0));
-  --text-compact-small: max(0.875rem, var(--text--1));
-  --leading-body: 1.5;
-  --leading-compact: 1.4;
-
   /* Layout */
   --toilet-max-width: 1680px;
   --toilet-article-max-width: 75ch;
