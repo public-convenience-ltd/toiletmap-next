@@ -152,18 +152,12 @@ importers:
       '@toiletmap/opening-hours':
         specifier: workspace:*
         version: link:../../packages/opening-hours
-      '@types/leaflet':
-        specifier: ^1.9.22
-        version: 1.9.22
       graphql:
         specifier: 16.10.0
         version: 16.10.0
       hono:
         specifier: ^4.13.16
         version: 4.13.16
-      leaflet:
-        specifier: ^1.9.4
-        version: 1.9.4
       openapi3-ts:
         specifier: ^4.6.2
         version: 4.6.2

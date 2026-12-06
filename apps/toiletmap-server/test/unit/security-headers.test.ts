@@ -1,8 +1,10 @@
+import { Hono } from "hono";
 import { describe, expect, it, vi } from "vitest";
 import {
   DEVELOPMENT_CORS_ORIGINS,
   isOriginAllowed,
   parseAllowedOrigins,
+  securityHeaders,
 } from "../../src/middleware/security-headers";
 
 describe("isOriginAllowed", () => {
@@ -43,5 +45,40 @@ describe("parseAllowedOrigins", () => {
     expect(parseAllowedOrigins("", { isPublic: true })).toEqual([]);
     expect(parseAllowedOrigins(undefined, { isPublic: false })).toEqual(DEVELOPMENT_CORS_ORIGINS);
     expect(DEVELOPMENT_CORS_ORIGINS).not.toContain("*");
+  });
+});
+
+describe("default Content-Security-Policy", () => {
+  const policy = async () => {
+    const app = new Hono();
+    app.use("*", securityHeaders());
+    app.get("/", (c) => c.text("ok"));
+    const response = await app.request("/");
+    const header = response.headers.get("Content-Security-Policy") ?? "";
+    return new Map(
+      header.split(";").map((directive) => {
+        const [name, ...sources] = directive.trim().split(/\s+/);
+        return [name, sources] as const;
+      }),
+    );
+  };
+
+  it("no longer allows the Leaflet CDN (the admin has no map picker)", async () => {
+    const directives = await policy();
+    for (const sources of directives.values()) {
+      expect(sources).not.toContain("https://unpkg.com");
+    }
+    expect(directives.get("style-src")).toEqual([
+      "'self'",
+      "'unsafe-inline'",
+      "https://cdn.jsdelivr.net",
+      "https://fonts.googleapis.com",
+      "https://cdnjs.cloudflare.com",
+    ]);
+  });
+
+  it("keeps OpenStreetMap as a frame source for the toilet page's map", async () => {
+    const directives = await policy();
+    expect(directives.get("frame-src")).toEqual(["'self'", "https://www.openstreetmap.org"]);
   });
 });
