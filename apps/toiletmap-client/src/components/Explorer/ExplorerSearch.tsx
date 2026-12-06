@@ -405,12 +405,7 @@ export default function ExplorerSearch({
       </form>
 
       <div class={styles.resultsHeader}>
-        <h3
-          id={TOILETS_ANCHOR}
-          ref={headingRef}
-          tabIndex={-1}
-          class={`${styles.resultsHeading} ${styles.focusTarget}`}
-        >
+        <h3 id={TOILETS_ANCHOR} ref={headingRef} tabIndex={-1} class={styles.resultsHeading}>
           <span id={ids.summary} aria-live="polite" data-explorer-summary>
             {summary}
           </span>

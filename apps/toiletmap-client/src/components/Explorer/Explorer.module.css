@@ -25,7 +25,8 @@
   margin-top: 0;
 }
 
-.select {
+/* `select.select` outranks the design system's `.input` background. */
+select.select {
   appearance: none;
   padding-inline-end: calc(var(--space-xs) + 1.25rem);
   background-image:
@@ -37,16 +38,6 @@
   background-size: 0.35rem 0.35rem;
   background-repeat: no-repeat;
   text-overflow: ellipsis;
-}
-
-.focusTarget:focus {
-  outline: none;
-}
-
-.focusTarget:focus-visible {
-  outline: var(--focus-ring);
-  outline-offset: var(--focus-ring-offset);
-  border-radius: var(--radius-sm);
 }
 
 .noticeText {
@@ -217,15 +208,18 @@
   gap: var(--space-2xs);
 }
 
-/* A design-system Tag, as a label around a real checkbox (so the form works without JS). */
-.chip {
+/*
+ * A design-system Tag, as a label around a real checkbox (so the form works without JS).
+ * `label.chip` outranks `.tag`, whose grey would vanish on the grey filter panel.
+ */
+label.chip {
   position: relative;
   min-height: var(--tap-min);
   background: var(--color-base-white);
   border-color: rgba(10, 22, 94, 0.2);
 }
 
-.chip:global(.tag--active) {
+label.chip:global(.tag--active) {
   background: var(--color-accent-turquoise);
   border-color: var(--color-primary-navy);
 }
@@ -238,7 +232,7 @@
   cursor: pointer;
 }
 
-.chip:has(.chipInput:focus-visible) {
+label.chip:has(.chipInput:focus-visible) {
   outline: var(--focus-ring);
   outline-offset: var(--focus-ring-offset);
 }
@@ -251,7 +245,9 @@
   gap: var(--space-2xs) var(--space-s);
 }
 
+/* Focus moves here after a page change (for screen readers); no ring, it isn't a control. */
 .resultsHeading {
+  outline: none;
   margin: 0;
   font-size: var(--text-1);
   scroll-margin-top: var(--space-s);
@@ -425,7 +421,7 @@
   font-weight: 600;
 }
 
-.number {
+.table .number {
   text-align: end;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;

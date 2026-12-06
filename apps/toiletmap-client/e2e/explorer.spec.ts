@@ -89,7 +89,9 @@ test.describe("explorer", () => {
     expect(body.data[0]).not.toHaveProperty("removalReason");
     expect(JSON.stringify(body)).not.toContain(note);
 
-    const row = list(page).getByRole("row", { name: new RegExp(loo.name ?? "") });
+    const row = list(page)
+      .getByRole("row")
+      .filter({ hasText: loo.name ?? "" });
     await expect(row).toContainText("Removed");
     await expect(page.locator("body")).not.toContainText(note);
   });
@@ -122,7 +124,7 @@ test.describe("explorer", () => {
     );
     expect(overflow).toBe(0);
     // The area table scrolls in its own box, which keyboards can reach.
-    const areas = page.getByRole("region", { name: /Coverage by area/ });
+    const areas = page.getByRole("region", { name: "Coverage by area (scrolls sideways)" });
     await expect(areas).toHaveAttribute("tabindex", "0");
     await expect(page.getByRole("button", { name: "Search" })).toBeVisible();
   });
