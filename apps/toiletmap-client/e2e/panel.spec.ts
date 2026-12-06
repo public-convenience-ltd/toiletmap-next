@@ -4,6 +4,8 @@ import { expect, test } from "./support/fixtures";
 import { SAVED_BANNER_TEXT, toasts } from "./support/form";
 import { expectNoHorizontalOverflow } from "./support/layout";
 import {
+  closeButton,
+  collapseButton,
   collapseDetails,
   deepLinkSpot,
   detailsPanel,
@@ -17,13 +19,11 @@ import {
 } from "./support/map";
 
 /**
- * Phase 4: the details panel. A marker tap (or a /loos/:id deep link) opens it expanded: the
- * summary with the details below; "Details" (or the sheet's handle) collapses it to the
- * summary and expands it again. Below 768px it is a non-modal bottom sheet (expanded ≤ 70% of
- * the map and never within 10rem of its top, scrolling inside under a compact pinned header;
- * collapsed, the summary ≤ 30% of the screen); from 768px a card of at most 400px on the
- * left, below the search bar. Either way the selected marker is kept clear of the panel and
- * the floating map controls.
+ * The details panel, as on the original site: a white strip along the bottom of the map at
+ * every width. A marker tap (or a /loos/:id deep link) opens it expanded: a Close button that
+ * collapses it, then the details in columns that scroll inside at most 350px. Collapsed, it is
+ * the name, a Close button that closes it, and Directions and Details. The selected marker is
+ * kept clear of the panel and of the map's buttons, which sit above it.
  */
 
 type Box = { x: number; y: number; width: number; height: number };
@@ -40,36 +40,19 @@ const LONG_NOTES = Array.from(
   (_, i) => `Line ${i + 1}: the entrance is round the back, past the bike racks and the café.`,
 ).join("\n");
 
-/**
- * The expanded sheet's height cap (--bottom-sheet-max-height in ToiletDetailsPanel.module.css):
- * 70% of the map, leaving at least 10rem (160px) above it for the search bar and the marker.
- */
-const expandedSheetCap = (map: Box) => Math.min(map.height * 0.7, map.height - 160) + 1;
+/** The expanded details' height cap (.container in ToiletDetailsPanel.module.css). */
+const DETAILS_CAP = 350;
 
 /**
- * The expanded sheet's pinned header: the name beside Details and Close, then the status line.
- * Every fixture name here fits two lines on a phone (a third line would add about 23px).
+ * A phone on its side (at most 500px tall): the map is a short strip there, so the expanded
+ * panel covers most of it and the marker is only kept clear once it is collapsed.
  */
-const PINNED_HEADER_MAX = 96;
-
-/**
- * The panel is a bottom sheet below 768px, except on a phone in landscape (600px wide or more,
- * at most 500px tall), which gets the card (ToiletDetailsPanel CARD_MEDIA_QUERY).
- */
-const isSheet = (page: Page) => {
-  const { width, height } = page.viewportSize() ?? { width: 1280, height: 720 };
-  return width < 768 && !(width >= 600 && height <= 500);
-};
-/** A phone on its side: the card, on a screen ≤560px tall (it then scrolls as a whole). */
-const isShortCard = (page: Page) => {
-  const { height } = page.viewportSize() ?? { width: 1280, height: 720 };
-  return !isSheet(page) && height <= 560;
-};
+const isShort = (page: Page) => (page.viewportSize()?.height ?? 720) <= 500;
 
 const intersects = (a: Box, b: Box) =>
   a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
 
-/** The box of a locator once it has stopped moving (the sheet slides in, the card fades). */
+/** The box of a locator once it has stopped moving. */
 async function settledBox(locator: Locator): Promise<Box> {
   let last: Box | null = null;
   let box: Box | null = null;
@@ -158,7 +141,7 @@ async function expectSelectedMarkerClear(page: Page, when: string) {
  * Drags the map by (dx, dy) from `from`, waiting for Leaflet's inertia to die down first. A
  * drag that would take the pointer off the map (and possibly off the screen) is made as a few
  * shorter drags from the same point: on a phone a deep-linked marker sits above the expanded
- * sheet, high on the map, so dragging it down to the bottom edge is a long way.
+ * panel, high on the map, so dragging it down to the bottom edge is a long way.
  */
 async function dragMap(page: Page, from: { x: number; y: number }, dx: number, dy: number) {
   const map = (await page.locator("#map").boundingBox()) as Box;
@@ -202,21 +185,23 @@ async function markerWithTipAt(page: Page, tip: { x: number; y: number }): Promi
   return markers.nth(index);
 }
 
-/**
- * The scroll container holding the expanded details: the sheet's body, the card's body, or
- * on a short (landscape phone) screen the card itself, which then scrolls as a whole.
- */
-const panelScroller = (page: Page) =>
-  isShortCard(page)
-    ? detailsPanel(page)
-    : detailsPanel(page).locator(".bottom-sheet__body, [class*='cardBody']").first();
-
-/** The expanded details (what the "Details" toggle controls), without the summary above. */
+/** The expanded details (what the expanded panel's Close controls): the scrolling columns. */
 async function detailsRegion(page: Page): Promise<Locator> {
-  const id = await detailsToggle(page).getAttribute("aria-controls");
-  expect(id, "the expanded Details toggle names what it controls").toBeTruthy();
+  const id = await collapseButton(page).getAttribute("aria-controls");
+  expect(id, "the expanded panel's Close names what it controls").toBeTruthy();
   return page.locator(`[id="${id}"]`);
 }
+
+/** A column of the expanded details, by its heading. */
+const column = (details: Locator, heading: string) =>
+  details.getByRole("heading", { name: heading, exact: true }).locator("xpath=..");
+
+/** A feature row's answer ("Available", "Unavailable" or "Unknown"). */
+const featureAnswer = (details: Locator, label: string) =>
+  column(details, "Features")
+    .getByRole("listitem")
+    .filter({ has: details.page().getByText(label, { exact: true }) })
+    .getByRole("img");
 
 test.describe("details panel", () => {
   test("a marker tap opens the panel expanded, with the marker in view and the map still usable", async ({
@@ -230,21 +215,22 @@ test.describe("details panel", () => {
     await page.goto(`/loos/${loo.id}`);
     await waitForMap(page);
     await expect(detailsPanelHeading(page)).toHaveText(loo.name ?? "");
-    await expectSelectedMarkerClear(page, "deep link");
+    if (!isShort(page)) await expectSelectedMarkerClear(page, "deep link");
 
-    // Close it, then move the toilet to where the panel will open (the bottom of a phone,
-    // the left of a desktop), so the tap has to bring the marker back into view. Both icons
-    // are anchored at the pin's tip, so the plain marker's tip is where the selected one's was.
+    // Close it (Close collapses, then Close closes), then move the toilet to the bottom of the
+    // map, where the panel will open, so the tap has to bring the marker back into view. Both
+    // icons are anchored at the pin's tip, so the plain marker's tip is where the selected
+    // one's was. Collapsing can nudge the map, so measure the marker after it.
+    await collapseDetails(page);
+    await waitForMapToSettle(page.locator("#map"));
     const before = (await selectedMarker(page).boundingBox()) as Box;
     const tip = { x: before.x + before.width / 2, y: before.y + before.height };
-    await detailsPanel(page).getByRole("button", { name: "Close", exact: true }).click();
+    await closeButton(page).click();
     await expect(detailsPanel(page)).toHaveCount(0);
     await expect(page).toHaveURL(/\/$/);
     await markerWithTipAt(page, tip);
     const map = (await page.locator("#map").boundingBox()) as Box;
-    const target = isSheet(page)
-      ? { x: map.x + map.width / 2, y: map.y + map.height - 40 }
-      : { x: map.x + 140, y: map.y + map.height / 2 };
+    const target = { x: map.x + map.width / 3, y: map.y + map.height - 40 };
     const grab = { x: map.x + map.width / 2 + 70, y: map.y + map.height / 2 + 30 };
     await dragMap(page, grab, target.x - tip.x, target.y - tip.y);
     const moved = await markerWithTipAt(page, {
@@ -259,74 +245,70 @@ test.describe("details panel", () => {
     await expect(detailsPanelHeading(page)).toBeFocused();
     await expect(page.getByRole("region", { name: loo.name ?? "" })).toBeVisible();
 
-    // Expanded: the summary (open-now chip, key features, Directions, an expanded Details
-    // toggle) with the details below it. In the sheet the key features and Directions lead the
-    // scrolling content under the pinned header: still on screen as it opens.
-    await expect(detailsPanel(page).getByTestId("open-now")).toHaveText("Open 24 hours");
-    await expect(detailsPanel(page).getByRole("list", { name: "Key features" })).toBeVisible();
-    if (isSheet(page)) {
-      await expect(detailsPanel(page).getByRole("link", { name: "Directions" })).toBeInViewport();
-    }
+    // Expanded: Close (which collapses) and the details in the original's columns.
     await expectDetailsExpanded(page);
-    await expect(page.getByRole("button", { name: "Yes, it's still here" })).toHaveCount(1);
+    await expect(detailsPanel(page).getByRole("heading", { level: 3 })).toHaveText([
+      "Features",
+      "Opening Hours",
+    ]);
+    await expect(detailsPanel(page).getByRole("link", { name: "Directions" })).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: "Yes, this information is correct" }),
+    ).toHaveCount(1);
 
-    const viewport = page.viewportSize() ?? { width: 1280, height: 720 };
+    // A strip across the bottom of the map.
     const panel = await settledBox(detailsPanel(page));
-    if (isSheet(page)) {
-      expect(panel.height, "the expanded sheet is capped at 70% of the map").toBeLessThanOrEqual(
-        expandedSheetCap(map),
-      );
-      expect(Math.round(panel.y + panel.height)).toBe(Math.round(map.y + map.height));
-    }
+    expect(Math.round(panel.x)).toBe(Math.round(map.x));
+    expect(Math.round(panel.width)).toBe(Math.round(map.width));
+    expect(Math.round(panel.y + panel.height)).toBe(Math.round(map.y + map.height));
     // The marker is panned clear of the expanded panel from the start.
-    await expectSelectedMarkerClear(page, "after the tap");
+    if (!isShort(page)) await expectSelectedMarkerClear(page, "after the tap");
 
-    // The map stays usable around the panel: the free area is the map, and drags pan it.
+    // The map stays usable above the panel: the free area is the map, and drags pan it.
     const search = (await page.locator("search").boundingBox()) as Box;
     const free = { x: map.x + 30, y: (search.y + search.height + panel.y) / 2 };
-    if (!isSheet(page)) free.x = panel.x + panel.width + 40;
     const hit = await page.evaluate(
       ({ x, y }) => !!document.elementFromPoint(x, y)?.closest("#map"),
       free,
     );
-    expect(hit, "the map is uncovered beside the panel").toBe(true);
+    expect(hit, "the map is uncovered above the panel").toBe(true);
     const pane = page.locator("#map .leaflet-map-pane");
     const transform = await pane.evaluate((el) => (el as HTMLElement).style.transform);
-    await dragMap(page, free, 0, 40);
+    await dragMap(page, free, 0, isShort(page) ? 8 : 40);
     await expect
       .poll(() => pane.evaluate((el) => (el as HTMLElement).style.transform))
       .not.toBe(transform);
     await expect(detailsPanelHeading(page)).toHaveText(loo.name ?? "");
     await expectDetailsExpanded(page);
 
-    // Collapsing (the sheet's handle on a phone, Details on the card) leaves the summary alone.
-    if (isSheet(page)) {
-      const handle = detailsPanel(page).getByRole("button", { name: "Toilet details" });
-      await expect(handle).toHaveAttribute("aria-expanded", "true");
-      await tapOrClick(handle, testInfo);
-      await expect(handle).toHaveAttribute("aria-expanded", "false");
-      await expect(detailsToggle(page)).toHaveAttribute("aria-expanded", "false");
-    } else {
-      await collapseDetails(page);
-    }
-    await expect(page.getByRole("button", { name: "Yes, it's still here" })).toHaveCount(0);
-    const summary = await settledBox(detailsPanel(page));
-    if (isSheet(page)) {
-      expect(
-        summary.height,
-        "the summary sheet takes at most 30% of the screen",
-      ).toBeLessThanOrEqual(viewport.height * 0.3);
-      expect(Math.round(summary.y + summary.height)).toBe(Math.round(map.y + map.height));
+    // Close collapses it to the name, Directions and Details.
+    await collapseDetails(page);
+    await expect(detailsToggle(page)).toBeFocused();
+    await expect(
+      page.getByRole("button", { name: "Yes, this information is correct" }),
+    ).toHaveCount(0);
+    const viewport = page.viewportSize() ?? { width: 1280, height: 720 };
+    const collapsed = await settledBox(detailsPanel(page));
+    expect(Math.round(collapsed.y + collapsed.height)).toBe(Math.round(map.y + map.height));
+    if (!isShort(page)) {
+      // The original's collapsed panel took about 44% of a 390×667 screen, with a two-line
+      // name and the buttons stacked.
+      expect(collapsed.height, "collapsed, it takes at most 45% of the screen").toBeLessThanOrEqual(
+        viewport.height * 0.45,
+      );
     }
     await expectSelectedMarkerClear(page, "collapsed");
 
-    // And Details expands it again.
+    // And Details expands it again, focusing its Close.
     await expandDetails(page);
-    await expect(page.getByRole("button", { name: "Yes, it's still here" })).toHaveCount(1);
-    await expectSelectedMarkerClear(page, "expanded again");
+    await expect(collapseButton(page)).toBeFocused();
+    await expect(
+      page.getByRole("button", { name: "Yes, this information is correct" }),
+    ).toHaveCount(1);
+    if (!isShort(page)) await expectSelectedMarkerClear(page, "expanded again");
   });
 
-  test("the panel opens expanded within the cap and scrolls inside; Escape collapses, then closes; Close closes", async ({
+  test("the details scroll inside their cap; Escape collapses, then closes; Close collapses, then closes", async ({
     page,
     loos,
   }) => {
@@ -337,6 +319,7 @@ test.describe("details panel", () => {
         openingTimes: WEEKDAYS_AND_WEEKENDS,
         accessible: true,
         babyChange: false,
+        men: null,
         noPayment: false,
         paymentDetails: "20p",
       },
@@ -347,116 +330,50 @@ test.describe("details panel", () => {
     await expect(detailsPanelHeading(page)).toBeFocused();
     // A deep link opens expanded too, its marker clear of the expanded panel.
     await expectDetailsExpanded(page);
-    await expectSelectedMarkerClear(page, "deep link");
+    if (!isShort(page)) await expectSelectedMarkerClear(page, "deep link");
 
-    const map = (await page.locator("#map").boundingBox()) as Box;
-    const panel = await settledBox(detailsPanel(page));
-    if (isSheet(page)) {
-      expect(panel.height, "the expanded sheet is capped at 70% of the map").toBeLessThanOrEqual(
-        expandedSheetCap(map),
-      );
-    } else {
-      // The card stays inside the map, below the search bar.
-      expect(panel.y + panel.height).toBeLessThanOrEqual(map.y + map.height);
-    }
-
-    // The details scroll inside the panel, not the page.
-    const scroller = panelScroller(page);
-    const overflow = await scroller.evaluate((el) => ({
+    // The details scroll inside their capped columns, not the page.
+    const details = await detailsRegion(page);
+    const overflow = await details.evaluate((el) => ({
       overflowY: getComputedStyle(el).overflowY,
       scrollHeight: el.scrollHeight,
       clientHeight: el.clientHeight,
     }));
     expect(overflow.overflowY).toBe("auto");
-    expect(overflow.scrollHeight, "long notes overflow the capped panel").toBeGreaterThan(
+    expect(overflow.clientHeight).toBeLessThanOrEqual(DETAILS_CAP);
+    expect(overflow.scrollHeight, "long notes overflow the capped details").toBeGreaterThan(
       overflow.clientHeight,
     );
-    await scroller.evaluate((el) => {
+    await details.evaluate((el) => {
       el.scrollTop = 120;
     });
-    await expect.poll(() => scroller.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
+    await expect.poll(() => details.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
     expect(await page.evaluate(() => document.scrollingElement?.scrollTop ?? 0)).toBe(0);
+    // Close stays put above them.
+    await expect(collapseButton(page)).toBeInViewport();
+    await collapseButton(page).click({ trial: true });
 
-    // Scrolled, the header stays put: the name, Details and Close are still on screen, inside
-    // the panel, and nothing covers Close or Details (the sheet's compact header is sticky; the
-    // card's summary sits above its scroller). A short card scrolls as a whole, header
-    // included, by design.
-    if (!isShortCard(page)) {
-      const close = detailsPanel(page).getByRole("button", { name: "Close", exact: true });
-      const scrolledPanel = (await detailsPanel(page).boundingBox()) as Box;
-      for (const [what, locator] of [
-        ["name", detailsPanelHeading(page)],
-        ["Details", detailsToggle(page)],
-        ["Close", close],
-      ] as const) {
-        await expect(locator, `${what} stays in view while the details scroll`).toBeInViewport();
-        const box = (await locator.boundingBox()) as Box;
-        expect(box.y, `${what} stays inside the panel`).toBeGreaterThanOrEqual(scrolledPanel.y - 1);
-      }
-      await close.click({ trial: true });
-      await detailsToggle(page).click({ trial: true });
-    }
-
-    // The sheet pins only that compact header, so the details get most of the sheet: the open-now
-    // line stays with it, while Directions scrolls with the details (it is the first thing
-    // below the header).
-    if (isSheet(page)) {
-      const header = await detailsPanel(page).evaluate((panel) => {
-        const heading = panel.querySelector("h2");
-        const body = panel.querySelector(".bottom-sheet__body");
-        const pinned = [...(body?.children ?? [])].find((el) => el.contains(heading));
-        return pinned
-          ? {
-              position: getComputedStyle(pinned).position,
-              height: pinned.getBoundingClientRect().height,
-              hasDirections: !!pinned.querySelector('a[target="_blank"]'),
-            }
-          : null;
-      });
-      expect(header, "the expanded sheet has a pinned header").not.toBeNull();
-      expect(header?.position).toBe("sticky");
-      expect(header?.height, "the pinned header is compact").toBeLessThanOrEqual(PINNED_HEADER_MAX);
-      expect(header?.hasDirections, "Directions scrolls with the details").toBe(false);
-      await expect(detailsPanel(page).getByTestId("open-now")).toBeInViewport();
-      const scrollerBox = (await scroller.boundingBox()) as Box;
-      expect(
-        scrollerBox.height - (header?.height ?? 0),
-        "most of the sheet is left for the details",
-      ).toBeGreaterThan(scrollerBox.height / 2);
-    }
-
-    // The summary shows the price as text; the details have the facilities (one row each with
-    // a yes / no answer, payment as its own row), the unknown ones on one line, the notes and
-    // a week table with today's row marked.
-    await expect(detailsPanel(page).getByTestId("payment")).toHaveText("Paid: 20p");
-    const details = await detailsRegion(page);
-    const facility = (label: string) =>
-      details.locator("[data-answer]").filter({ has: page.getByText(label, { exact: true }) });
-    await expect(facility("Accessible")).toHaveAttribute("data-answer", "yes");
-    await expect(facility("Accessible")).toContainText("Yes");
-    await expect(facility("Baby changing")).toHaveAttribute("data-answer", "no");
-    await expect(facility("Baby changing")).toContainText("No");
-    await expect(details.getByText("Paid: 20p", { exact: true })).toBeAttached();
-    await expect(details.getByText(/^Not known: .*\bMen\b/)).toBeAttached();
+    // Features (answers named for screen readers), Fee, Notes and the week, today marked.
+    await expect(featureAnswer(details, "Accessible")).toHaveAccessibleName("Available");
+    await expect(featureAnswer(details, "Baby Changing")).toHaveAccessibleName("Unavailable");
+    await expect(featureAnswer(details, "Men")).toHaveAccessibleName("Unknown");
+    await expect(featureAnswer(details, "Free")).toHaveAccessibleName("Unavailable");
+    await expect(column(details, "Fee")).toContainText("20p");
     await expect(details.getByText(/Line 8: the entrance/)).toBeAttached();
-    await expect(details.getByRole("row")).toHaveCount(7);
+    const days = column(details, "Opening Hours").getByRole("listitem");
+    await expect(days).toHaveCount(7);
+    await expect(days.first()).toHaveText("Monday09:00 - 17:00");
+    await expect(days.last()).toHaveText("Sunday10:00 - 16:00");
     await expect(details.locator('[aria-current="date"]')).toHaveCount(1);
-    await expectSelectedMarkerClear(page, "expanded");
 
-    // Escape inside the panel collapses the details first...
-    await detailsToggle(page).focus();
+    // Escape inside the panel collapses it first...
+    await collapseButton(page).focus();
     await page.keyboard.press("Escape");
     await expect(detailsToggle(page)).toHaveAttribute("aria-expanded", "false");
     await expect(detailsPanelHeading(page)).toHaveText(loo.name ?? "");
     await expect(page).toHaveURL(new RegExp(`/loos/${loo.id}$`));
-    // ...and collapsing never sends focus elsewhere: it stays in the panel.
-    expect(
-      await page.evaluate(() => {
-        const active = document.activeElement;
-        return !active || active === document.body || !!active.closest(".toilet-panel");
-      }),
-      "focus is not moved out of the panel",
-    ).toBe(true);
+    // ...and focus stays in the panel, on Details.
+    await expect(detailsToggle(page)).toBeFocused();
 
     // Escape in the search box belongs to the search box, not the panel.
     await page.getByRole("searchbox", { name: "Search for a location" }).focus();
@@ -475,33 +392,35 @@ test.describe("details panel", () => {
       })
       .toBe(true);
 
-    // Close (the X) closes straight away, even with the details expanded (as it opens).
+    // The buttons do the same: Close collapses the expanded panel, Close then closes it.
     await page.goto(`/loos/${loo.id}`);
     await expect(detailsPanelHeading(page)).toHaveText(loo.name ?? "");
     await expectDetailsExpanded(page);
-    await detailsPanel(page).getByRole("button", { name: "Close", exact: true }).click();
+    await collapseButton(page).click();
+    await expect(detailsPanel(page)).toHaveAttribute("data-state", "peek");
+    await expect(page).toHaveURL(new RegExp(`/loos/${loo.id}$`));
+    await closeButton(page).click();
     await expect(detailsPanel(page)).toHaveCount(0);
     await expect(page).toHaveURL(/\/$/);
   });
 
-  test("a week with the same hours every day is one sentence, not a table", async ({
-    page,
-    loos,
-  }) => {
+  test("open all day reads 24 Hours on every day", async ({ page, loos }) => {
     const loo = await loos.create(
       { location: deepLinkSpot(), openingTimes: OPEN_ALL_DAY },
-      "panel uniform week",
+      "panel 24 hours",
     );
     await page.goto(`/loos/${loo.id}`);
     await expect(detailsPanelHeading(page)).toHaveText(loo.name ?? "");
     await expectDetailsExpanded(page);
-    const details = await detailsRegion(page);
-    await expect(details.getByText("Open 24 hours, every day", { exact: true })).toBeVisible();
-    await expect(details.getByRole("table")).toHaveCount(0);
-    await expect(details.locator('[aria-current="date"]')).toHaveCount(0);
+    const days = column(await detailsRegion(page), "Opening Hours").getByRole("listitem");
+    await expect(days).toHaveCount(7);
+    for (let i = 0; i < 7; i += 1) await expect(days.nth(i)).toContainText("24 Hours");
   });
 
-  test("the verify, edit and report actions are reachable in Details", async ({ page, loos }) => {
+  test("the verify, edit and report actions are reachable in the details", async ({
+    page,
+    loos,
+  }) => {
     const loo = await loos.create({ location: deepLinkSpot(), notes: LONG_NOTES }, "panel actions");
     await page.goto(`/loos/${loo.id}`);
     await expect(detailsPanelHeading(page)).toHaveText(loo.name ?? "");
@@ -509,19 +428,22 @@ test.describe("details panel", () => {
     await expectDetailsExpanded(page);
 
     const panel = detailsPanel(page);
+    await expect(panel.getByText("Is this information correct?")).toBeVisible();
     const actions = [
-      panel.getByRole("button", { name: "Yes, it's still here" }),
-      panel.getByRole("link", { name: "Suggest an edit" }),
+      panel.getByRole("button", { name: "Yes, this information is correct" }),
+      panel.getByRole("link", { name: "Edit", exact: true }),
       panel.getByRole("link", { name: "Report a problem" }),
+      panel.getByRole("link", { name: "edit this toilet" }),
     ];
     for (const action of actions) {
       await action.scrollIntoViewIfNeeded();
       await expect(action).toBeInViewport();
-      // Hit-tested: nothing (the map controls, the sheet's edge) covers it.
+      // Hit-tested: nothing (the map controls, the panel's edge) covers it.
       await action.click({ trial: true });
     }
     await expect(actions[1]).toHaveAttribute("href", `/loos/${loo.id}/edit`);
     await expect(actions[2]).toHaveAttribute("href", `/loos/${loo.id}/remove`);
+    await expect(actions[3]).toHaveAttribute("href", `/loos/${loo.id}/edit`);
   });
 
   test("Directions opens walking directions to the toilet in a new tab", async ({
@@ -556,40 +478,107 @@ test.describe("details panel", () => {
     }
   });
 
-  test("on desktop the panel is a card of at most 400px on the left, clear of the search bar", async ({
+  test("the panel spans the bottom of the map, with the map's buttons and attribution above it", async ({
     page,
     loos,
   }) => {
-    test.skip(isSheet(page), "phones get the bottom sheet");
-    const loo = await loos.create({ location: deepLinkSpot(), notes: LONG_NOTES }, "panel card");
+    test.skip(isShort(page), "a short landscape screen is covered below");
+    const loo = await loos.create({ location: deepLinkSpot(), notes: LONG_NOTES }, "panel strip");
     await page.goto(`/loos/${loo.id}`);
     await expect(detailsPanelHeading(page)).toHaveText(loo.name ?? "");
 
     const map = (await page.locator("#map").boundingBox()) as Box;
     const search = (await page.locator("search").boundingBox()) as Box;
-    // It opens expanded; then collapsed to the summary.
-    for (const state of ["details", "summary"] as const) {
-      if (state === "details") await expectDetailsExpanded(page);
+    // It opens expanded; then collapsed.
+    for (const state of ["expanded", "collapsed"] as const) {
+      if (state === "expanded") await expectDetailsExpanded(page);
       else await collapseDetails(page);
-      const card = await settledBox(detailsPanel(page));
-      expect(card.width, `${state}: at most 400px wide`).toBeLessThanOrEqual(400);
-      expect(card.x - map.x, `${state}: on the left`).toBeLessThanOrEqual(32);
-      expect(card.x + card.width).toBeLessThan(map.x + map.width / 2);
-      expect(intersects(card, search), `${state}: clear of the search bar`).toBe(false);
-      expect(card.y + card.height).toBeLessThanOrEqual(map.y + map.height);
+      const panel = await settledBox(detailsPanel(page));
+      expect(Math.round(panel.width), `${state}: the map's full width`).toBe(Math.round(map.width));
+      expect(Math.round(panel.y + panel.height), `${state}: along its bottom`).toBe(
+        Math.round(map.y + map.height),
+      );
+      expect(intersects(panel, search), `${state}: clear of the search bar`).toBe(false);
+      for (const control of [
+        page.getByRole("link", { name: "Add a toilet here" }),
+        page.getByRole("button", { name: "Zoom in" }),
+        page.locator(".leaflet-control-attribution"),
+      ]) {
+        if (!(await control.isVisible())) continue;
+        const box = (await control.boundingBox()) as Box;
+        expect(box.y + box.height, `${state}: above the panel`).toBeLessThanOrEqual(panel.y + 1);
+        await control.click({ trial: true });
+      }
       await expectSelectedMarkerClear(page, state);
     }
   });
+
+  test("search suggestions and the filters open over the expanded panel, not under it", async ({
+    page,
+    loos,
+  }, testInfo) => {
+    test.skip(testInfo.project.name !== "desktop-chromium", "the desktop layout");
+    await page.setViewportSize({ width: 1440, height: 900 });
+    // Never the real geocoder: eight places, so the list reaches its full height.
+    await page.route(/\/api\/geocode(\?|$)/, (route) =>
+      route.fulfill({
+        json: {
+          results: Array.from({ length: 8 }, (_, i) => ({
+            label: `Place ${i + 1}, Somewhere, England`,
+            lat: 51.5 + i / 100,
+            lng: -0.1,
+            kind: "place",
+          })),
+          attribution: "© OpenStreetMap contributors",
+        },
+      }),
+    );
+    const loo = await loos.create(
+      { location: deepLinkSpot(), accessible: true },
+      "panel under search",
+    );
+    await page.goto(`/loos/${loo.id}`);
+    await expect(detailsPanelHeading(page)).toHaveText(loo.name ?? "");
+    await expectDetailsExpanded(page);
+
+    /** Whether the middle of the element is what the pointer would hit there. */
+    const onTop = (locator: Locator) =>
+      locator.evaluate((el) => {
+        el.scrollIntoView({ block: "nearest" });
+        const r = el.getBoundingClientRect();
+        const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+        return !!hit && el.contains(hit);
+      });
+
+    const searchbox = page.getByRole("searchbox", { name: "Search for a location" });
+    await searchbox.fill("Somewhere");
+    await searchbox.press("Enter");
+    const suggestions = page
+      .getByRole("list", { name: "Location suggestions" })
+      .getByRole("button");
+    await expect(suggestions).toHaveCount(8);
+    expect(await onTop(suggestions.last()), "the last suggestion is above the panel").toBe(true);
+
+    await page.getByRole("button", { name: /^Filters/ }).click();
+    const accessible = page.getByRole("button", { name: "Accessible", exact: true });
+    await accessible.click();
+    const reset = page.getByRole("button", { name: "Reset filters" });
+    await expect(reset).toBeVisible();
+    await expectDetailsExpanded(page);
+    expect(await onTop(reset), "Reset filters is above the panel").toBe(true);
+    await reset.click();
+  });
+
   test("on a landscape phone a toilet with notices keeps Directions reachable and its marker clear", async ({
     page,
     loos,
   }) => {
-    test.skip(!isShortCard(page), "a short, wide (landscape phone) screen only");
+    test.skip(!isShort(page), "a short, wide (landscape phone) screen only");
     const loo = await loos.create(
       { location: deepLinkSpot(), notes: LONG_NOTES, openingTimes: WEEKDAYS_AND_WEEKENDS },
       "panel landscape notices",
     );
-    // A notice above Directions (a pending suggestion remembered in this browser), and the
+    // A notice below the name (a pending suggestion remembered in this browser), and the
     // "your changes are live" toast (?saved=1), which is outside the panel.
     await page.addInitScript(({ key, entry }) => localStorage.setItem(key, entry), {
       key: `toiletmap-pending:${loo.id}`,
@@ -602,21 +591,15 @@ test.describe("details panel", () => {
     await expect(toasts(page).getByText(SAVED_BANNER_TEXT)).toBeVisible();
     await expect(panel.getByText(SAVED_BANNER_TEXT)).toHaveCount(0);
     await expect(panel.getByText(/You suggested a change to this toilet/)).toBeAttached();
-    // The toast keeps clear of the card (to its right) and of the search bar (below it).
-    const toast = (await toasts(page).getByRole("listitem").boundingBox()) as Box;
-    const card = (await panel.boundingBox()) as Box;
-    expect(toast.x, "toast right of the card").toBeGreaterThanOrEqual(card.x + card.width);
 
-    // The card scrolls as a whole on a short screen, so the notices can't push Directions out
-    // of reach: scrolled to, it is on screen, inside the card, and nothing covers it.
-    expect(await panel.evaluate((el) => getComputedStyle(el).overflowY)).toBe("auto");
     const directions = panel.getByRole("link", { name: "Directions" });
-    // It opens expanded; then collapsed to the summary.
-    for (const state of ["details", "summary"] as const) {
-      if (state === "details") {
+    // It opens expanded; then collapsed.
+    for (const state of ["expanded", "collapsed"] as const) {
+      if (state === "expanded") {
         await expectDetailsExpanded(page);
         // The details below don't take its place: scroll to the bottom, then back up to it.
-        await panel.evaluate((el) => {
+        const details = await detailsRegion(page);
+        await details.evaluate((el) => {
           el.scrollTop = el.scrollHeight;
         });
       } else {
@@ -624,17 +607,17 @@ test.describe("details panel", () => {
       }
       await directions.scrollIntoViewIfNeeded();
       await expect(directions, `${state}: Directions is on screen`).toBeInViewport();
-      const card = (await panel.boundingBox()) as Box;
+      const box = (await panel.boundingBox()) as Box;
       const link = (await directions.boundingBox()) as Box;
-      expect(link.y, `${state}: Directions is inside the card (top)`).toBeGreaterThanOrEqual(
-        card.y - 1,
+      expect(link.y, `${state}: Directions is inside the panel (top)`).toBeGreaterThanOrEqual(
+        box.y - 1,
       );
       expect(
         link.y + link.height,
-        `${state}: Directions is inside the card (bottom)`,
-      ).toBeLessThanOrEqual(card.y + card.height + 1);
+        `${state}: Directions is inside the panel (bottom)`,
+      ).toBeLessThanOrEqual(box.y + box.height + 1);
       await directions.click({ trial: true });
-      await expectSelectedMarkerClear(page, `landscape ${state}`);
+      if (state === "collapsed") await expectSelectedMarkerClear(page, `landscape ${state}`);
       await expectNoHorizontalOverflow(page);
     }
   });

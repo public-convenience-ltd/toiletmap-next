@@ -70,15 +70,17 @@ test.describe("opening hours", () => {
     expect(body.openingTimes).toEqual(expected);
     await waitForSaved(page, loo.id);
     expect((await getLoo(loo.id)).openingTimes).toEqual(expected);
-    // The details panel reads the saved hours back: a week that isn't the same every day is
-    // shown as a Monday-to-Sunday table (in its details, which the panel opens with).
+    // The details panel reads the saved hours back as Monday-to-Sunday rows with the original
+    // site's labels (in its details, which the panel opens with).
     await expectDetailsExpanded(page);
-    const rows = detailsPanel(page).getByRole("table").getByRole("row");
+    const hoursColumn = detailsPanel(page)
+      .getByRole("heading", { name: "Opening Hours" })
+      .locator("xpath=..");
+    const rows = hoursColumn.getByRole("listitem");
     await expect(rows).toHaveCount(7);
     const days = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
     for (const [i, day] of days.entries()) {
-      await expect(rows.nth(i).getByRole("rowheader")).toContainText(day);
-      await expect(rows.nth(i).getByRole("cell")).toHaveText(i < 5 ? "8:30am–6pm" : "10am–4pm");
+      await expect(rows.nth(i)).toHaveText(`${day}${i < 5 ? "08:30 - 18:00" : "10:00 - 16:00"}`);
     }
   });
 
