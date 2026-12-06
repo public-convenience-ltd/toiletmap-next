@@ -1,379 +1,157 @@
-# Toilet Map API
+# toiletmap-server
 
-A REST API and admin interface for managing public toilet data across the UK. Deployed as a [Cloudflare Worker](https://workers.cloudflare.com/) with PostgreSQL + PostGIS for spatial queries, Auth0 for authentication, and server-side rendered admin dashboard.
+The Toilet Map API and admin, as one Cloudflare Worker: Hono, Prisma, and Postgres with
+PostGIS on Supabase, reached through Hyperdrive. How it fits with the rest:
+[docs/architecture.md](../../docs/architecture.md).
 
-[![TypeScript](https://img.shields.io/badge/TypeScript-5.x-blue)](https://www.typescriptlang.org/)
-[![Cloudflare Workers](https://img.shields.io/badge/Cloudflare-Workers-orange)](https://workers.cloudflare.com/)
-[![Prisma](https://img.shields.io/badge/Prisma-7.x-brightgreen)](https://www.prisma.io/)
-[![PostGIS](https://img.shields.io/badge/PostGIS-3.x-blue)](https://postgis.net/)
+## Run it
 
-## Features
+From the repository root: `pnpm bootstrap` once, then `pnpm dev` (server and client), or this
+package's `pnpm dev` for the server alone. The API and `/admin` are on http://localhost:8787
+and a mock Auth0 on http://127.0.0.1:44555. Full steps:
+[README](../../README.md#run-it-locally).
 
-- **🗺️ Geospatial API**: Proximity search, geohash indexing, and spatial queries powered by PostGIS
-- **⚡ Edge Deployment**: Global low-latency access via Cloudflare's 300+ data centers
-- **🔐 Secure Authentication**: Auth0 JWT validation with RS256 + OAuth2 session flow
-- **📝 Complete Audit Trail**: Full history tracking for all data mutations
-- **🎨 Admin Dashboard**: Server-side rendered interface for data management (Hono JSX)
-- **✅ Type-Safe**: End-to-end TypeScript with Prisma ORM and Zod validation
-- **🛡️ Rate Limiting**: Datacenter-level rate limiting via Cloudflare API
+## Scripts
 
-## Quick Start
+| Script | What it does |
+| --- | --- |
+| `pnpm dev` | Admin asset watcher, `wrangler dev --env development` and the mock Auth0 (reuses one already running) |
+| `pnpm dev:api` | The same without the mock Auth0 |
+| `pnpm build` | Admin assets, Prisma client and worker bundle |
+| `pnpm prisma:generate` | Both Prisma clients (Workers and Node) |
+| `pnpm supabase:start` / `supabase:stop` / `supabase:reset` | Local database |
+| `pnpm test` | All tests: the unit project, then integration (`scripts/test.sh`; [testing](../../docs/testing.md)) |
+| `pnpm test:unit [file]` | Unit tests (`test/unit/`); no database or Docker |
+| `pnpm test:integration [file]` | Integration and admin tests (`test/integration/`, `test/admin/`); need the local database |
+| `pnpm typecheck`, `pnpm typecheck:test` | Type checks for `src/`, and for tests and scripts |
+| `pnpm check` | Both type checks and a dry-run deploy |
+| `pnpm auth:server` | The mock Auth0 alone |
+| `pnpm token:issue` | A bearer token from the running mock Auth0 |
+| `pnpm docs:generate` | Regenerates `docs/openapi.json` from `src/docs/openapi.ts` |
+| `pnpm cf-typegen` | Regenerates `worker-configuration.d.ts` |
+| `pnpm run deploy` | `wrangler deploy --env production`. Normally CI does this ([deployment](../../docs/deployment.md)). |
 
-```bash
-# Install dependencies
-pnpm install
+## API
 
-# Generate Prisma clients
-pnpm prisma:generate
+The reference is Swagger UI at `/api/docs` on a running server, built from
+`src/docs/openapi.ts` (also saved as [docs/openapi.json](docs/openapi.json)).
 
-# Start local database (PostgreSQL + PostGIS in Docker)
-pnpm supabase:start
+| Group | Routes |
+| --- | --- |
+| Health | `GET /health/live`, `GET /health/ready` (503 `degraded` when the database fails), `GET /` |
+| Loos, read | `GET /api/loos/:id`, `?ids=`, `/dump`, `/updates`, `/geohash/:prefix`, `/proximity`, `/search`, `/metrics`, `/statistics`, `/:id/reports` |
+| Loos, write | `POST /api/loos`, `PUT /api/loos/:id`, `POST /api/loos/:id/report`, `/restore`, `/verify` |
+| Other | `GET /api/areas`, `POST /api/feedback`, `GET /api/geocode` |
+| Legacy | `GET`/`POST /api/graphql` (below) |
+| Admin | `/admin/*`, server-rendered; routes in `src/admin/index.tsx` |
 
-# Start dev stack (Worker + admin UI + local auth server)
-pnpm dev
-```
+Who may write, and when a write is queued: [docs/write-safety.md](../../docs/write-safety.md).
+Rate limits: [docs/operations/rate-limiting.md](docs/operations/rate-limiting.md).
 
-`pnpm dev` runs Vite (admin assets), Wrangler dev server, and the bundled auth server on http://127.0.0.1:44555. The API + admin UI are available at [http://localhost:8787](http://localhost:8787).
+### API input limits
 
-**Verify setup:**
+These apply to every caller. Constants are in `src/common/constants.ts`.
 
-```bash
-curl http://localhost:8787/
-# Response: {"status":"ok"}
+- Unknown query parameters on `GET /api/loos*` are a 400, so a cache-buster such as `?_=123`
+  is refused. An unknown body field on `POST /api/feedback` is a 400 too.
+- Loo ids are 24 hex characters everywhere (`LOO_ID_PATTERN`); upper case is lower-cased.
+- Geohash prefixes are `MIN_GEOHASH_PREFIX_LENGTH` to `MAX_GEOHASH_PREFIX_LENGTH` base32
+  characters.
+- `?ids=` takes at most `MAX_IDS_PER_REQUEST` distinct ids.
+- `/search`: `limit` at most `MAX_SEARCH_LIMIT`, and `(page - 1) * limit` at most
+  `MAX_SEARCH_OFFSET`. `area=` is one area by exact name (case-insensitive); `areaName=`
+  matches part of a name. Results leave out `removalReason` for every caller (the other loo
+  reads keep it). Anonymous answers are cached for `SEARCH_CACHE_SECONDS`.
+- `/statistics`: counts for the whole dataset and each area, for the website's `/explorer`.
+  No parameters; aggregates only; cached for `STATISTICS_CACHE_SECONDS`
+  (`src/routes/loos/index.ts`). Not a heavy read.
+- `/proximity`: `radius` at most `MAX_PROXIMITY_RADIUS`. Coordinates are rounded to
+  `PROXIMITY_COORDINATE_DECIMALS` places (about 1 m) first.
+- **Heavy reads** take a stricter per-IP limit on top of the read limit: `/search` with
+  `limit` over `HEAVY_SEARCH_LIMIT` or starting past row `HEAVY_SEARCH_OFFSET`, `/metrics`, `/dump?rich=true`, the shortest geohash prefixes and `/proximity` beyond
+  `HEAVY_PROXIMITY_RADIUS`. Wide legacy GraphQL queries share it. Confirmed admins skip it on
+  REST routes.
+- Loo write bodies are capped at `LOO_WRITE_BODY_MAX_BYTES` (`src/routes/loos/index.ts`).
 
-pnpm test:e2e  # Run integration tests
-```
+### Geocoding
 
-> **Note**: Auth0 credentials are **optional** for local development. The project uses a test auth server by default. See [Authentication Setup](#authentication-for-local-development) below.
+`GET /api/geocode` (`src/services/geocode/geocode.ts`) uses postcodes.io and OpenStreetMap's
+Nominatim. Nominatim's [usage policy](https://operations.osmfoundation.org/policies/nominatim/)
+sets these rules:
 
-📚 See [Quick Start Guide](docs/getting-started/quick-start.md) for detailed setup
-
-## Authentication for Local Development
-
-The project includes a **test auth server** that runs automatically during development and integration tests. You can build and test authenticated features **without setting up Auth0**.
-
-### Using Test Auth Server
-
-`pnpm dev` launches Wrangler, the Vite asset watcher, and the local auth server on `http://127.0.0.1:44555/`. Open a second terminal for commands like `pnpm token:issue`. If you only need the auth server (for example when running tests against a deployed worker), start it standalone with `pnpm auth:server`.
-
-**Option 1: Generate test tokens** (recommended for API testing)
-
-```bash
-# Terminal 1: start the dev stack (includes auth server)
-pnpm dev
-
-# Terminal 2: generate a token
-pnpm token:issue
-
-# Use the token in API requests
-curl -H "Authorization: Bearer $(pnpm token:issue)" http://localhost:8787/api/loos/search
-```
-
-> **Note**: `pnpm token:issue` requires the auth server to be running on port 44555.
-
-**Option 2: Admin UI Login** (OAuth2 flow supported!)
-
-```bash
-pnpm dev
-# Visit http://localhost:8787/admin and click Login (then hit "Continue as Test User")
-```
-
-The test auth server provides:
-
-- JWKS endpoint at `http://127.0.0.1:44555/`
-- Valid JWT tokens that work with the Auth0 middleware
-- Configurable user claims (name, email, permissions)
-- Interactive login portal so `/authorize` flows look like Auth0 (click the button to continue)
-
-#### Customising the demo user
-
-Open the local login dialog and tailor the issued tokens before signing in:
-
-- Toggle **`access:admin`** or add comma/newline-separated permissions (no permission is needed to edit loos: anyone signed in writes directly unless blocked in Auth0)
-- Override the subject, name, nickname, email, avatar, and contributor display name (`app_metadata.contributor_name`)
-- Edit the OAuth **scope** to test different combinations
-- Paste any JSON blob to merge custom claims into the ID token, access token, and `/userinfo` response (great for simulating Auth0 namespaces)
-
-Changes are reflected instantly in the preview card, and client-side JSON validation helps catch typos before submitting.
-
-Need to connect to real Auth0 or run the worker without the bundled auth? Use `pnpm dev:api` (Wrangler + Vite only) and either run `pnpm auth:server` separately or set real Auth0 credentials below.
-
-### Using Production Auth0 (Optional)
-
-To test against a real Auth0 tenant, override the default configuration in your `.env` file:
-
-```bash
-AUTH0_ISSUER_BASE_URL=https://your-tenant.auth0.com/
-AUTH0_AUDIENCE=https://www.toiletmap.org.uk/api
-AUTH0_CLIENT_ID=your_client_id
-AUTH0_CLIENT_SECRET=your_client_secret
-# Optional fallback; runtime derives redirect URI from the current request origin
-# AUTH0_REDIRECT_URI=http://localhost:8787/admin/callback
-AUTH0_SCOPE=openid profile email offline_access roles access:admin
-```
-
-📚 See [Authentication Documentation](docs/authentication/overview.md) for details.
-
-## Documentation
-
-### Getting Started
-
-- [📖 Quick Start](docs/getting-started/quick-start.md) - Get running in 5 minutes
-- [📖 Detailed Setup](docs/onboarding/environment.md) - Comprehensive onboarding
-- [🔧 Common Tasks](docs/onboarding/workflows.md) - Development workflows
-
-### Architecture
-
-- [🏗️ System Overview](docs/architecture/overview.md) - Architecture diagrams and design principles
-- [🔄 Request Flow](docs/architecture/request-flow.md) - Sequence diagrams for common flows
-- [🗄️ Database Schema](docs/onboarding/data-flow.md) - PostGIS spatial database
-- [🔐 Authentication](docs/authentication/overview.md) - Auth0 OAuth2/JWT implementation
-
-### Development
-
-- [✅ Testing Guide](docs/development/testing.md) - Writing and running tests
-- [⚡ Rate Limiting](docs/operations/rate-limiting.md) - Rate limiting strategy and configuration
-
-### Operations
-
-- [🚀 Deployment](docs/operations/deployment.md) - Production deployment guide
-- [📈 Monitoring](docs/operations/monitoring.md) - Logs, metrics, and alerts
-- [📦 Dataset export](docs/operations/dataset-export.md) - Daily JSON/CSV export to R2, the `/dataset` downloads, running it locally
-
-## Project Structure
-
-```
-.
-├── src/
-│   ├── app.ts                    # Hono application setup
-│   ├── routes/                   # HTTP route handlers
-│   │   ├── loos/                # Loo CRUD + search endpoints
-│   │   └── areas/               # Area (region) endpoints
-│   ├── services/                 # Business logic layer
-│   │   ├── loo/                 # LooService
-│   │   └── area/                # AreaService
-│   ├── middleware/               # HTTP middleware
-│   │   ├── cloudflare-rate-limit.ts
-│   │   └── rate-limit.ts
-│   ├── auth/                     # Authentication
-│   │   ├── middleware.ts        # Auth middleware
-│   │   ├── session.ts           # Session management
-│   │   └── userinfo.ts          # Auth0 userinfo
-│   ├── admin/                    # Server-side rendered admin UI
-│   │   ├── components/          # JSX components
-│   │   └── pages/               # Admin pages
-│   └── generated/prisma/         # Generated Prisma client
-├── test/
-│   ├── integration/              # E2E integration tests
-│   └── fixtures/                 # Test data factories
-├── supabase/
-│   └── migrations/               # Database migrations
-├── docs/                         # Documentation
-│   ├── getting-started/
-│   ├── architecture/
-│   └── development/
-└── wrangler.toml                 # Cloudflare Workers config
-```
-
-## Technology Stack
-
-| Layer              | Technology                         |
-| ------------------ | ---------------------------------- |
-| **Runtime**        | Cloudflare Workers (V8 isolates)   |
-| **Framework**      | Hono 4.x                           |
-| **Language**       | TypeScript 5.x (strict mode)       |
-| **Database**       | PostgreSQL 15+ with PostGIS 3.x    |
-| **ORM**            | Prisma 7.x with Cloudflare adapter |
-| **Validation**     | Zod + @hono/zod-validator          |
-| **Authentication** | Auth0 (RS256 JWT + OAuth2)         |
-| **Testing**        | Vitest with E2E integration tests  |
-| **Admin UI**       | Hono JSX (server-side rendering)   |
-
-## API Endpoints
-
-### Public API
-
-| Endpoint                     | Method   | Description                            |
-| ---------------------------- | -------- | -------------------------------------- |
-| `/api/loos/:id`              | GET      | Get loo by ID                          |
-| `/api/loos?ids=`             | GET      | Get loos by IDs (batch)                |
-| `/api/loos/proximity`        | GET      | Search by lat/lng/radius               |
-| `/api/loos/geohash/:geohash` | GET      | Search by geohash prefix               |
-| `/api/loos/search`           | GET      | Full-text search with filters (results leave out `removalReason`; `area` is one area by exact name; anonymous answers cached 60s) |
-| `/api/loos/statistics`       | GET      | Counts overall and per area, for the website's /explorer (no parameters; cached 10 min) |
-| `/api/loos/:id/reports`      | GET      | Get loo update history                 |
-| `/api/loos`                  | POST     | Create loo (auth required)             |
-| `/api/loos/:id`              | PUT      | Update loo (auth required)             |
-| `/api/graphql`               | GET/POST | Legacy GraphQL (deprecated, read-only) |
-
-### Breaking changes for REST API consumers (S1 hardening)
-
-First-party callers (the website through its proxy, the admin explorer and the Flutter app) are unaffected; third-party integrators should be told before launch:
-
-- **Unknown query parameters are a 400** on every `GET /api/loos*` route, so a cache-buster such as `?_=123` or `?v=2` is refused (send none: responses already carry `Cache-Control`). `POST /api/feedback` with an unknown body field is a 400 too.
-- **Geohash prefixes** (`/api/loos/geohash/:geohash`) must be 4-12 base32 characters; 1-3 characters used to work.
-- **`ids`** (`GET /api/loos?ids=`): at most 100 distinct ids, each exactly 24 characters.
-- **Search paging**: `limit` at most 200 and `(page - 1) * limit` at most 100,000.
-- **Heavy-read limit**: `/search` with `limit` over 50 or starting past row 1000, `/metrics`, `/dump?rich=true`, 4-character geohash prefixes and `/proximity` with `radius` over 5000 m share 20 requests a minute per IP (edge-cache hits count), on top of the general read limit. Confirmed admins are exempt.
-- **`/search` results no longer include `removalReason`** (use `GET /api/loos/:id`).
-- **Proximity coordinates** are rounded to 5 decimal places (about 1 m) before the query, so `distance` can differ by up to a metre from the unrounded point.
-
-### Breaking changes for REST API writers (S2 write safety)
-
-These apply to `POST /api/loos` and `PUT /api/loos/:id` for every caller except confirmed admins (`access:admin`), unless a line says otherwise:
-
-- **Ids** (everyone, reads too): every loo id (path, `?ids=`, `exclude`, body `id`, `areaId`, `duplicateOf`) must be 24 hex characters (upper case is lower-cased); anything else is a 400. For non-admins, a `POST` with an `id` is a 400 `id_not_allowed`, and a `PUT` to an unknown id is a 404 (it no longer creates the loo).
-- **Removal fields**: `active` or `removalReason` in the body is a 400 `admin_only_fields`; use `POST /api/loos/:id/report` and `/restore`. `location: null` is a 400 `location_required`.
-- **Location**: a location anywhere in the world is accepted (lat -90 to 90, lng -180 to 180, as before), but a new loo, or a changed location, at exactly 0,0 ("Null Island", what an unset or broken location produces) is a 400 `location_invalid`.
-- **Queued instead of applied** (202 `{queued: true, id, reason}`): a move of more than 50 m (`large_move`), an account's removals and moves past `ACCOUNT_DAILY_CAP` in 24 hours (`daily_cap`), and every write while the kill switch is in `queue` mode (`queue_mode`).
-- **Kill switch**: while `write_mode` is `read-only`, every write under `/api/loos` (admins included) is a 503 `read_only` with `Retry-After: 300`. See [docs/runbooks/kill-switch.md](../../docs/runbooks/kill-switch.md).
-
-### Admin UI
-
-| Endpoint             | Method   | Description     |
-| -------------------- | -------- | --------------- |
-| `/admin`             | GET      | Admin dashboard |
-| `/admin/loos`        | GET      | Loo management  |
-| `/admin/loos/create` | GET/POST | Create loo form |
-| `/admin/loos/:id`    | GET/POST | Edit loo form   |
-| `/admin/users`       | GET      | User management |
-| `/admin/dataset/regenerate` | POST | Run the dataset export now (guarded: not within 5 min of another run) |
-| `/admin/login`       | GET      | Login page      |
-
-See [API Documentation](docs/openapi.json) for OpenAPI spec.
+- `mode=suggest` (search as you type) only asks postcodes.io, never Nominatim. Nominatim
+  forbids autocomplete.
+- The client types ahead only for postcode-shaped input. Places are searched on Enter
+  (`apps/toiletmap-client/src/hooks/usePlaceSearch.ts`).
+- Nominatim results carry `attribution` (OpenStreetMap, ODbL). The UI must show it.
+- Every upstream call sends the fixed `GEOCODER_USER_AGENT`.
+- The query is never logged.
 
 ### Legacy GraphQL compatibility endpoint
 
-`/api/graphql` serves the old `www.toiletmap.org.uk/api` GraphQL API for existing clients: the Flutter app (`GET /api/?query=`), the GraphQL explorer and third parties. The client worker proxies exactly `/api` and `/api/` to it, forwarding no cookies and attaching no token. Code: `src/routes/legacy-graphql/`.
+`/api/graphql` serves the legacy `www.toiletmap.org.uk/api` GraphQL API for existing callers:
+the Flutter app (`GET /api/?query=`), the legacy explorer and third parties. The client worker
+proxies exactly `/api` and `/api/` to it, with no cookies and no token. Code:
+`src/routes/legacy-graphql/`.
 
-- **Frozen contract.** The schema is the legacy SDL minus the three mutations (and the types and `@auth` directive only they used). No new fields: new capabilities go to REST. Apart from the deliberate deviations listed below, output matches the legacy API byte for byte: field names and nullability, `OpeningTimes` (`null` or 7 days of `[]` / `["HH:MM","HH:MM"]`; the current API's `24:00` is sent as `00:00`), `DateTime` (graphql-iso-date rules), the compressed `loosByGeohash` / `fullLoosByGeohash` strings, status codes, and `"Unexpected error."` masking. Legacy quirks are kept on purpose (for example an unknown `loo` id is an error, `loosByProximity` includes removed loos, `contributors` is ignored). `graphql` is pinned to 16.10.0, the version the legacy API ran, so error messages and introspection match too.
-- **Read-only.** Any `mutation` or `subscription` fails validation with `This API is read-only; use the REST API.`
-- **Limits.** Depth 8, 250 fields after fragment expansion (`__typename` and introspection fields included), 15 aliases, a per-request cost budget (`statistics` 10, `loos` and `fullLoosByGeohash` 5, ...), 1,000 tokens, 10,000-character queries, 32 KiB bodies, `loos` pages of at most 100, at most 100 `looNamesByIds` ids (and a list is required), `maxDistance` at most 50,000 m, no empty geohash prefix, and at most one `loosByGeohash` / `fullLoosByGeohash` with a prefix shorter than 4 characters per request. The read-only and limit checks run before graphql-js's own validation rules and stop the request on failure, so a document over the limits never reaches the (quadratic) field-overlap check. Requests share the read rate limiter, introspection included; wide reads (`loos`, `statistics`, `fullLoosByGeohash`, a geohash prefix under 4 characters, `loosByProximity` beyond 5000 m) also take the stricter heavy-read limit (20/min per IP, 429 with a GraphQL error). Constants: `src/routes/legacy-graphql/limits.ts`.
-- **Headers.** `Deprecation: true` and `Link: <.../api/docs>; rel="deprecation"` on every response; `Sunset` only when `GRAPHQL_SUNSET` (an HTTP-date) is set. Successful `GET ?query=` responses are `public, max-age=60` (like REST proximity) and edge-cached for 60 s, keyed by the re-printed operation plus the variables it declares (not the raw URL, so extra parameters or reformatting cannot bust the cache); POSTs and errors are `no-store`. Every response carries `Vary: Accept`, because the content type follows `Accept`. CORS: `Access-Control-Allow-Origin: *` on GET/POST, preflights answered only for the legacy allow-list (`explorer.toiletmap.org.uk` and friends), never credentials.
-- **Usage logging.** One info log per request with the operation name, root fields, a hash of the query shape (literals stripped) and the `Origin`. No IP, user agent or variables are logged for this path. No route logs an IP, user agent or rate-limit key (see "No personal data in logs" in `docs/operations/monitoring.md`).
+- **Frozen.** The schema is the legacy SDL without its three mutations. No new fields: new
+  features go to REST. Apart from the deviations below, output matches the legacy API byte
+  for byte, legacy quirks included. `graphql` is pinned to the version legacy ran, so error
+  messages and introspection match too.
+- **Read-only.** Any `mutation` or `subscription` fails with
+  `This API is read-only; use the REST API.`
+- **Limits.** Depth, field count, aliases, a cost budget, tokens, query and body size, page
+  sizes and a `maxDistance` cap, all in `src/routes/legacy-graphql/limits.ts`. They run before
+  graphql-js validation. Requests take the read rate limit; wide reads also take the
+  heavy-read limit (429 with a GraphQL error).
+- **Headers.** `Deprecation: true` and a `Link` to `/api/docs` on every response; `Sunset`
+  only when `GRAPHQL_SUNSET` (an HTTP-date) is set. Successful `GET ?query=` responses are
+  `public, max-age=60` and edge-cached, keyed by the parsed operation and its variables.
+  POSTs and errors are `no-store`. `Vary: Accept` on every response. CORS:
+  `Access-Control-Allow-Origin: *`, preflights only for the legacy allow-list, never
+  credentials.
+- **Usage logging.** One info line per request ("Legacy GraphQL request") with the operation
+  name, root fields, a hash of the query shape and the `Origin`. No IP, user agent or
+  variables.
 - **Deliberate deviations from the legacy API** (tell third parties before cutover):
-  - Read-only: the three mutations are gone (see above).
-  - CORS: simple GET/POST responses send `Access-Control-Allow-Origin: *` without `Access-Control-Allow-Credentials`. Legacy reflected any `Origin` with credentials, so a browser caller using `credentials: "include"` on a simple request is now blocked. No cookies are used, so nothing is lost by sending none.
-  - Caching: `public, max-age=60` on successful GETs instead of `public, max-age=0, must-revalidate`.
-  - Hardenings that legacy did not have, each of which nulls the whole response (`data: null`, so sibling root fields too): `looNamesByIds` without `idList` (legacy returned every toilet) or with more than 100 ids; `loosByProximity` `maxDistance` above 50,000 m (legacy had no cap); an empty geohash prefix (legacy returned everything); more than one short-prefix geohash field; and the query limits above.
-  - Transport: multipart POST bodies get `415` (yoga accepted them for uploads, which this schema never used). `application/json`, `application/graphql+json`, `application/graphql` (raw query) and `application/x-www-form-urlencoded` POSTs are accepted as before. GraphiQL is gone: `GET` with `Accept: text/html` and no query gets the JSON `Must provide query string.` error. Use the REST docs at `/api/docs`.
-  - `openingTimes`: the current API's `24:00` closing time is sent as `00:00` (legacy failed the field for those rows; 4 rows in the 2025-11-04 export). `["00:00","24:00"]` therefore becomes `["00:00","00:00"]`, which legacy clients read as open 24 hours. A stored value that fails the current opening-times schema is `null` here (legacy returned `null` plus an error, and `fullLoosByGeohash` still encoded it); the 2025-11-04 export has no such rows.
-  - `loosByProximity` drops a loo whose area row has a null name and type (legacy's inner join kept it), and `statistics.areaToiletCount` has one entry per area id (legacy keyed by name, so duplicate names merged and a null name became `"null"`). Live data had no such areas at capture time.
-- **Not GraphQL: `POST /api/feedback`.** The Flutter app also posts feedback (form fields) to `www.toiletmap.org.uk/api/feedback` (`lib/model/user_agent_client.dart`). That is the REST feedback route (`src/routes/feedback/`), which the client worker proxies like the website's own form, not part of this endpoint.
-- **Sunset plan.** About 12 months after cutover (date not fixed yet). Announce it by setting `GRAPHQL_SUNSET`, contact the known consumers, review usage per operation from the logs at 6 months, remove unused operations, then delete `src/routes/legacy-graphql/` and the client's `/api` route at sunset.
-- **Golden fixtures and contract tests.** `test/fixtures/legacy-graphql/` holds responses captured read-only from the live legacy API (see its README). `test/integration/legacy-graphql.contract.spec.ts` seeds the fixture toilets and audit rows into the local test DB and replays every fixture; its header comment lists exactly which fields are normalised and why. `legacy-graphql.http.spec.ts` covers the Flutter request, limits, headers, CORS and mutation rejection. To recapture (only while the legacy API is still live, and only with the owner's go-ahead): `node test/fixtures/legacy-graphql/capture.mjs --dry-run`, then without `--dry-run` (read-only, at most 1 request per second).
+  - Read-only: the three mutations are gone.
+  - CORS: simple GET and POST responses send `Access-Control-Allow-Origin: *` without
+    `Access-Control-Allow-Credentials`. Legacy reflected any `Origin` with credentials, so a
+    browser caller using `credentials: "include"` is now blocked. No cookies are used.
+  - Caching: `public, max-age=60` on successful GETs instead of
+    `public, max-age=0, must-revalidate`.
+  - New limits that legacy lacked. Each nulls the whole response (`data: null`):
+    `looNamesByIds` without `idList` (legacy returned every toilet) or with more than 100 ids;
+    `loosByProximity` `maxDistance` above 50,000 m; an empty geohash prefix; more than one
+    short-prefix geohash field; and the query limits above.
+  - Transport: multipart POST bodies get 415. JSON, `application/graphql+json`,
+    `application/graphql` and form-encoded POSTs work as before. GraphiQL is gone: a
+    `GET` with `Accept: text/html` and no query gets the JSON `Must provide query string.`
+    error.
+  - `openingTimes`: the current API's `24:00` closing time is sent as `00:00` (legacy failed
+    the field for those rows), so `["00:00","24:00"]` becomes `["00:00","00:00"]`, which
+    legacy clients read as open 24 hours. A stored value that fails the current schema is
+    `null`.
+  - `loosByProximity` drops a loo whose area has a null name and type, and
+    `statistics.areaToiletCount` has one entry per area id (legacy keyed by name).
+- **Not GraphQL:** the Flutter app also posts feedback to `www.toiletmap.org.uk/api/feedback`.
+  That is the REST feedback route, which the client proxies.
+- **Sunset.** About 12 months after cutover (no date yet). Set `GRAPHQL_SUNSET`, contact the
+  known callers, review usage from the logs, then delete `src/routes/legacy-graphql/` and the
+  client's `/api` route.
+- **Contract tests.** `test/fixtures/legacy-graphql/` holds responses captured from the live
+  legacy API (see its README). `test/integration/legacy-graphql.contract.spec.ts` replays every
+  fixture; `legacy-graphql.http.spec.ts` covers the Flutter request, limits, headers, CORS and
+  mutation rejection. Recapture only while legacy is live, with the owner's agreement:
+  `node test/fixtures/legacy-graphql/capture.mjs --dry-run`, then without `--dry-run`.
 
-### Dataset export
+## Dataset export
 
-A production-only cron (`17 0 * * *`) publishes every active toilet as JSON and CSV, in the legacy export's exact format, to the `toiletmap-exports` R2 bucket (`EXPORTS` binding): `latest/`, a dated `archive/`, and `latest/manifest.json` (sizes, SHA-256, row count) written last. It refuses to publish an empty dataset or a drop of more than 20% in rows. Admins can run it from the dataset explorer. Preview and dev workers have no bucket or cron. Details, local runs (`wrangler dev --env production --test-scheduled`, then `curl /__scheduled`) and owner setup: [docs/operations/dataset-export.md](docs/operations/dataset-export.md).
+A production-only cron publishes every active toilet as JSON and CSV to R2, in the legacy
+export's format. See [docs/operations/dataset-export.md](docs/operations/dataset-export.md).
 
-## Rate Limiting
+## More
 
-The application implements datacenter-level rate limiting via Cloudflare's Rate Limiting API:
-
-| Tier      | Limit       | Scope       | Endpoints          |
-| --------- | ----------- | ----------- | ------------------ |
-| **Read**  | 100 req/min | Per IP      | Public API reads   |
-| **Write** | 20 req/min  | Per User/IP | Create/Update loos |
-| **Admin** | 60 req/min  | Per User/IP | Admin operations   |
-| **Auth**  | 5 req/min   | Per IP      | Login attempts     |
-
-📚 See [Rate Limiting Documentation](docs/operations/rate-limiting.md) for details.
-
-## Development Commands
-
-| Command                | Description                                            |
-| ---------------------- | ------------------------------------------------------ |
-| `pnpm dev`             | Full dev stack (Wrangler + Vite + local auth server)   |
-| `pnpm dev:api`         | Wrangler + Vite only (use when pointing at real Auth0) |
-| `pnpm test:e2e`        | Run integration tests                                  |
-| `pnpm typecheck`       | TypeScript type checking                               |
-| `pnpm supabase:start`  | Start local PostgreSQL + PostGIS                       |
-| `pnpm supabase:stop`   | Stop local database                                    |
-| `pnpm prisma:generate` | Regenerate Prisma clients                              |
-| `pnpm auth:server`     | Run just the local auth server (port 44555)            |
-| `pnpm deploy`          | Deploy to Cloudflare Workers                           |
-
-## Testing
-
-```bash
-# Run all integration tests
-pnpm test:e2e
-
-# Run specific test file
-pnpm vitest run test/integration/loos.read.spec.ts
-
-# Watch mode
-pnpm vitest watch
-```
-
-Tests use:
-
-- **Vitest** for test runner
-- **Local Supabase** for database (PostgreSQL + PostGIS in Docker)
-- **Fixtures** for test data creation
-- **Full integration** testing (HTTP → Database)
-
-📚 See [Testing Guide](docs/development/testing.md) for details.
-
-## Deployment
-
-### Production Deployment
-
-```bash
-# Deploy to Cloudflare Workers
-pnpm deploy
-```
-
-Deployment checklist:
-
-- [ ] Set `ENVIRONMENT=production` in Cloudflare Workers environment
-- [ ] Configure `ALLOWED_ORIGINS` for CORS (exact origins only; never with credentials, never on `/admin`)
-- [ ] Set up Auth0 production tenant
-- [ ] Configure Cloudflare Rate Limiting bindings
-- [ ] Configure `HYPERDRIVE` binding to point to production database (Supabase)
-- [ ] Verify custom domain and SSL
-- [ ] Create the dataset export bucket once, before the first production deploy of **either** worker (both bind it; the deploy fails without it): `pnpm exec wrangler r2 bucket create toiletmap-exports` (see [Dataset export](docs/operations/dataset-export.md))
-
-### Environment Variables
-
-Required in Cloudflare Workers dashboard. The worker now derives the Auth0 redirect URI from the incoming request origin (so preview deployments Just Work). Keep the legacy `AUTH0_REDIRECT_URI` configured as a fallback/allow-list entry in Auth0.
-
-```bash
-ENVIRONMENT=production
-ALLOWED_ORIGINS=https://www.toiletmap.org.uk,https://toiletmap.org.uk
-AUTH0_ISSUER_BASE_URL=https://your-tenant.auth0.com/
-AUTH0_AUDIENCE=https://www.toiletmap.org.uk/api
-AUTH0_CLIENT_ID=production_client_id
-AUTH0_CLIENT_SECRET=production_client_secret
-# Optional fallback; runtime detects the origin automatically
-# AUTH0_REDIRECT_URI=https://www.toiletmap.org.uk/admin/callback
-AUTH0_SCOPE=openid profile email offline_access roles access:admin
-AUTH0_PROFILE_KEY=name
-```
-
-📚 See [Deployment Guide](docs/onboarding/workflows.md) for detailed instructions.
-
-## Contributing
-
-We welcome contributions! Please see:
-
-- [Onboarding Guide](docs/onboarding/overview.md) - Comprehensive project overview
-- [Architecture Overview](docs/architecture/overview.md) - System architecture
-- [Testing Guide](docs/development/testing.md) - How to test changes
-
-## License
-
-MIT License
-
-## Acknowledgments
-
-- Built by [Public Convenience Ltd](https://github.com/public-convenience-ltd)
-- Powered by [Cloudflare Workers](https://workers.cloudflare.com/), [PostGIS](https://postgis.net/), and [Auth0](https://auth0.com/)
-- Data contributed by the community
-
-## Support
-
-- **Documentation**: [docs/](docs/)
-- **Issues**: [GitHub Issues](https://github.com/public-convenience-ltd/toiletmap-server/issues)
-- **API Docs**: [OpenAPI Spec](docs/openapi.json)
+- Logs and health checks: [docs/operations/monitoring.md](docs/operations/monitoring.md).
+- Deploys, secrets and rollback: [docs/deployment.md](../../docs/deployment.md).
+- Issues: https://github.com/public-convenience-ltd/toiletmap-next/issues

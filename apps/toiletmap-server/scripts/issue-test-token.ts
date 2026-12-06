@@ -1,12 +1,14 @@
 #!/usr/bin/env tsx
 import { parseArgs } from "node:util";
 
-const AUTH_SERVER_URL = "http://127.0.0.1:44555";
+/** Same default and override as scripts/start-auth-server.ts. */
+const AUTH_SERVER_URL = `http://127.0.0.1:${process.env.AUTH_SERVER_PORT || 44555}`;
 
 /**
  * Generates a test JWT token for local development.
  *
- * IMPORTANT: This requires the auth server to be running on port 44555.
+ * IMPORTANT: This requires the auth server to be running on port 44555
+ * (or AUTH_SERVER_PORT).
  * Start it with: pnpm dev (default) or pnpm auth:server
  *
  * Usage:
@@ -34,7 +36,7 @@ async function main() {
     console.log(`
 🎫 Test Token Generator
 
-IMPORTANT: The auth server must be running on port 44555.
+IMPORTANT: The auth server must be running on ${AUTH_SERVER_URL}.
 Start it with: pnpm dev (Wrangler + auth) or pnpm auth:server
 
 Usage:

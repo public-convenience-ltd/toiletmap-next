@@ -1,13 +1,12 @@
 # Runbook: revert one account's changes since a time
 
-For a vandal or a broken script that wrote through a signed-in account, before the admin UI
-has a "revert all" button. It undoes every toilet change the account made since a time `T`,
+For a vandal or a broken script that wrote through a signed-in account. It undoes every toilet change the account made since a time `T`,
 using the private `toilets.updated_by_sub` (the Auth0 sub behind each write) as recorded in
 the audit history (`audit.record_version`).
 
-SQL: [`sql/revert-by-account.sql`](sql/revert-by-account.sql). Rehearsed by
-`apps/toiletmap-server/test/integration/runbooks.spec.ts`; rehearse it on staging before
-the first production use.
+SQL: [`sql/revert-by-account.sql`](sql/revert-by-account.sql). The SQL is tested by
+`apps/toiletmap-server/test/integration/runbooks.spec.ts`; the `psql` command below is not.
+Rehearse it on staging before the first production use.
 
 ## What it does
 
@@ -33,9 +32,11 @@ sub either.
 1. **Contain.** Block the account in the Auth0 dashboard (Users, the user, Block). If the
    damage is still spreading or more accounts are involved, set `write_mode` to `queue` or
    `read-only` first ([kill-switch.md](kill-switch.md)).
-2. **Find the sub and `T`.** The sub is in `/admin/pending` (submitter) or in the Auth0
-   dashboard (`user_id`, such as `auth0|...` or `google-oauth2|...`). Pick `T` a little
-   before the first bad change; to see the account's changes, run in the SQL editor:
+2. **Find the sub and `T`.** The sub is the Auth0 `user_id` (Auth0 dashboard, Users), such
+   as `auth0|...` or `google-oauth2|...`. `/admin/pending` shows only the contributor name;
+   to get the sub from it, run
+   `SELECT DISTINCT submitter_sub FROM pending_change WHERE submitted_by = '<name>'`. Pick `T`
+   a little before the first bad change. To see the account's changes, run in the SQL editor:
 
    ```sql
    SELECT rv.ts, rv.op, rv.record ->> 'id' AS loo_id
