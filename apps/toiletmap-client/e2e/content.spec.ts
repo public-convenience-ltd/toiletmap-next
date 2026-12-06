@@ -74,9 +74,15 @@ test.describe("app page", () => {
       "app-id=6758782546",
     );
 
+    // The focus ring on the navy hero is turquoise, not the default navy.
+    const ring = await stores
+      .getByRole("link", { name: "Download on the App Store" })
+      .evaluate((el) => getComputedStyle(el).getPropertyValue("--focus-ring"));
+    expect(ring.toLowerCase()).toMatch(/#92f9db|rgb\(146, 249, 219\)/);
+
     // Every screenshot loads (they are lazy: scroll them in first).
     const shots = page.locator(".app-screens img");
-    await expect(shots).toHaveCount(4);
+    await expect(shots).toHaveCount(3);
     for (const shot of await shots.all()) {
       await shot.scrollIntoViewIfNeeded();
       await expect

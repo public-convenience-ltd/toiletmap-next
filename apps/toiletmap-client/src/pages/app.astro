@@ -70,8 +70,8 @@ const features: Array<{ icon: IconName; title: string; text: string }> = [
   },
   {
     icon: "magnifying-glass",
-    title: "Search anywhere",
-    text: "Look up toilets in another town or postcode before you travel.",
+    title: "Search a town or postcode",
+    text: "Find toilets anywhere in Great Britain before you travel.",
   },
   {
     icon: "list",
@@ -80,9 +80,11 @@ const features: Array<{ icon: IconName; title: string; text: string }> = [
   },
 ];
 
+/** The hero phone shows the map, so the screenshot row starts with the list. */
+const HERO_SCREENSHOT = "/images/app/map.jpg";
+
 const screenshots = [
-  { src: "/images/app/map.jpg", caption: "Toilets near you on a map" },
-  { src: "/images/app/list.jpg", caption: "Or in a list, nearest first" },
+  { src: "/images/app/list.jpg", caption: "Toilets near you in a list, nearest first" },
   { src: "/images/app/details.jpg", caption: "Facilities, hours and a walking route" },
   { src: "/images/app/filters.jpg", caption: "Filters for what you need" },
 ];
@@ -142,7 +144,7 @@ const jsonLd = {
           <div class="app-hero__phone">
             <img
               class="app-phone"
-              src={screenshots[0].src}
+              src={HERO_SCREENSHOT}
               alt="The app's map, with toilets near you marked on it."
               width="480"
               height="1040"
@@ -176,6 +178,8 @@ const jsonLd = {
       <section class="app-section app-section--tinted" aria-labelledby="app-screenshots">
         <div class="app-page__inner">
           <h2 id="app-screenshots">Screenshots</h2>
+          {/* A tab stop so a keyboard can scroll the row on phones. On wide screens it doesn't
+              scroll, but toggling tabindex needs a script, which the CSP would have to allow. */}
           <ul class="app-screens" tabindex="0" aria-label="Screenshots of the app">
             {
               screenshots.map((shot) => (
@@ -274,8 +278,10 @@ const jsonLd = {
     color: var(--color-white);
     padding-block: var(--space-l) 0;
     overflow: hidden;
-    /* The shared focus ring would vanish on navy. */
+    /* The shared navy focus ring would vanish on navy. --focus-ring is resolved on :root, so
+       set it here too, not only its colour. */
     --focus-ring-color: var(--color-accent-turquoise);
+    --focus-ring: 2px solid var(--focus-ring-color);
   }
 
   .app-hero__inner {
@@ -304,9 +310,15 @@ const jsonLd = {
     line-height: 1.05;
   }
 
+  /* The intro is CMS Markdown in Prose: point Prose's colours at ones that work on navy. */
   .app-hero__intro {
     max-inline-size: 36rem;
     font-size: var(--text-1);
+    --color-text: var(--color-white);
+    --color-text-muted: var(--color-frost-ice);
+    --color-link: var(--color-white);
+    --color-light-grey: rgb(255 255 255 / 0.12);
+    --color-neutral-grey: var(--color-frost-ice);
   }
 
   .app-hero__intro .prose {
@@ -465,7 +477,7 @@ const jsonLd = {
     color: var(--color-text-muted);
   }
 
-  /* Phones: a row that scrolls sideways. Wider screens: all four side by side. */
+  /* Phones: a row that scrolls sideways. Wider screens: all three side by side. */
   .app-screens {
     display: grid;
     grid-auto-flow: column;
@@ -491,7 +503,8 @@ const jsonLd = {
   @media (min-width: 960px) {
     .app-screens {
       grid-auto-flow: row;
-      grid-template-columns: repeat(4, minmax(0, 1fr));
+      grid-template-columns: repeat(3, minmax(0, 16rem));
+      justify-content: center;
       overflow-x: visible;
     }
   }

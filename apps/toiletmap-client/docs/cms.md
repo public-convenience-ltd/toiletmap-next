@@ -29,7 +29,9 @@ or in the browser at **`/cms`** (Sveltia CMS), which commits the same files thro
 - `/app` has its own route, `src/pages/app.astro`. `app.md` gives its title, heading,
   description and the intro under the heading, so those stay editable in the CMS. The store
   links (`src/utils/appStores.ts`), features and screenshots (`public/images/app/`) are in
-  code. It is the only page with a Smart App Banner (`apple-itunes-app`).
+  code. It is the only page with a Smart App Banner (`apple-itunes-app`). The intro sits on
+  the navy hero, so keep it to one or two plain paragraphs (links are fine; no headings,
+  lists, quotes or tables).
 - All of these pages are prerendered. The header works out whether the visitor is signed in
   from the browser (`SiteHeader`), so a prerendered page never has anyone's signed-in state
   baked into it.

@@ -100,8 +100,10 @@ fetches in `.astro` pages use `fetchApi(env, Astro.url, path)` from
   optional). `?loo=<id>` makes it about one toilet ("Report a problem → Something else"
   links there) and stores `/loos/<id>` as the message's `route`. Works without JavaScript:
   the form posts to the page itself, which redirects to `?sent=1` on success
-- `/about`, `/contact`, `/privacy`, `/app`, `/app/privacy` - text pages from
+- `/about`, `/contact`, `/privacy`, `/app/privacy` - text pages from
   `src/content/pages/*.md` (prerendered; `/app/privacy` is the app's store-listed policy)
+- `/app` - the app page (`src/pages/app.astro`, prerendered). Its title and intro come from
+  `src/content/pages/app.md`; the store links are in `src/utils/appStores.ts`
 - `/posts`, `/posts/<slug>` (the legacy slugs), `/posts/page/<n>` past 20 posts - the blog,
   from `src/content/posts/*.md` (prerendered). Uploads live at `/images/uploads/*`
 - `/cms/` - Sveltia CMS for the pages and posts (noindex), signing in with GitHub through

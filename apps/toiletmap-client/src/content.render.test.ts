@@ -117,11 +117,14 @@ describe.skipIf(!built)("built content pages (dist/client)", () => {
     for (const shot of ["map", "list", "details", "filters"]) {
       expect(main).toContain(`src="/images/app/${shot}.jpg"`);
     }
+    // The hero shows the map, so the screenshot row doesn't repeat it.
+    expect(main.match(/src="\/images\/app\/map\.jpg"/g)).toHaveLength(1);
     expect(out).toContain(`<meta name="apple-itunes-app" content="${APPLE_ITUNES_APP_META}">`);
     expect(out).toContain(`<meta property="og:image" content="${SITE}/images/app/og.jpg">`);
     expect(out).toContain('"@type":"MobileApplication"');
-    // Built by src/pages/app.astro, not the generic text page.
-    expect(existsSync(join(client, "app/index.html"))).toBe(false);
+    // Built by src/pages/app.astro, not the generic text page (ContentLayout).
+    expect(main).toContain('class="app-hero');
+    expect(main).not.toContain("content-page");
   });
 
   it("puts the App Store banner on /app only", () => {
