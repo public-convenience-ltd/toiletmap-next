@@ -2,7 +2,7 @@
 
 The public Toilet Map website: Astro with Preact islands, on a Cloudflare Worker. It serves
 the map, toilet pages, the add, edit and report forms, sign-in, content pages and the blog,
-`/dataset` and `/cms`. All API calls go through its same-origin `/api/*` proxy to
+`/dataset`, `/explorer` and `/cms`. All API calls go through its same-origin `/api/*` proxy to
 toiletmap-server. How it fits with the rest: [docs/architecture.md](../../docs/architecture.md).
 
 ## Run it
@@ -50,6 +50,7 @@ Auth0. `pnpm dev` starts `astro dev` on http://localhost:4321 and the mock Auth0
 | `/auth/login`, `/auth/callback`, `/auth/logout`, `/auth/error` | Sign-in ([docs/auth.md](../../docs/auth.md)) |
 | `/feedback` | Message to the team. Works without JavaScript. |
 | `/dataset`, `/dataset/latest/*`, `/dataset/archive/*` | Open data page and files from R2 ([dataset export](../toiletmap-server/docs/operations/dataset-export.md)) |
+| `/explorer` | The dataset in numbers: overview, a searchable toilet list (filters in the URL; works without JavaScript) and coverage by area. Data from `GET /api/loos/statistics` and `/api/loos/search`, cut to public fields in `src/api/explorer.ts`. Filtered views are disallowed in robots.txt. |
 | `/about`, `/contact`, `/privacy`, `/app`, `/app/privacy`, `/posts/*` | Prerendered content from `src/content/` |
 | `/cms/`, `/api/cms-oauth/*` | Sveltia CMS and its GitHub sign-in ([docs/cms.md](docs/cms.md)) |
 | `/api/*` | The API proxy ([docs/security.md](docs/security.md#api-proxy)) |
@@ -74,7 +75,7 @@ reads them server-side through `cloudflare:workers`; islands get no env.
 | `AUTH0_ISSUER_BASE_URL`, `AUTH0_AUDIENCE`, `AUTH0_SCOPE` | var | |
 | `AUTH0_CLIENT_ID`, `AUTH0_CLIENT_SECRET` | secret | |
 | `PLAUSIBLE_DOMAIN` | var | Optional; unset turns analytics off |
-| `GITHUB_OAUTH_CLIENT_ID`, `GITHUB_OAUTH_CLIENT_SECRET` | secret | Optional; unset makes `/api/cms-oauth/*` answer 503 |
+| `GITHUB_OAUTH_CLIENT_ID`, `GITHUB_OAUTH_CLIENT_SECRET` | secret | Set in production. Unset makes `/api/cms-oauth/*` answer 503 |
 | `SITE_URL`, `CLOUDFLARE_ENV` | build time | Canonical origin (default the live site); which Wrangler env to build |
 | `API` | service binding | The server. Production only. |
 | `EXPORTS` | R2 | Dataset files, read-only. Production only. |
@@ -109,5 +110,6 @@ The output should list `env.API`, `env.EXPORTS` and `env.CMS_OAUTH_RATE_LIMIT`.
 
 - **Sign-in goes to the real Auth0, or the map shows production data**: there is no
   `.dev.vars`. Copy it from `.dev.vars.example` and restart.
-- **"Port 44555 in use" on start**: the server's `pnpm dev` already runs the mock Auth0.
-  Harmless.
+- **"A test auth server is already running" on start**: the server's `pnpm dev` already
+  runs the mock Auth0, and the client uses that one. Harmless. Something else on port 44555
+  still fails the start.

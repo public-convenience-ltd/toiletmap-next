@@ -5,7 +5,7 @@ import { robotsTxt } from "./robots";
 const SITE = "https://www.toiletmap.org.uk";
 
 describe("robotsTxt", () => {
-  it("in production, keeps crawlers out of the CMS, auth, API, dev pages and forms", () => {
+  it("in production, keeps crawlers out of the CMS, auth, API, dev pages, forms and filtered explorer views", () => {
     const text = robotsTxt({ environment: "production", site: SITE });
     const lines = text.split("\n");
     expect(lines[0]).toBe("User-agent: *");
@@ -17,11 +17,14 @@ describe("robotsTxt", () => {
       "/loos/add",
       "/loos/*/edit",
       "/loos/*/remove",
+      "/explorer?",
     ]) {
       expect(lines, path).toContain(`Disallow: ${path}`);
     }
     // Toilet pages themselves stay crawlable.
     expect(lines).not.toContain("Disallow: /loos");
+    // The plain explorer page stays crawlable.
+    expect(lines).not.toContain("Disallow: /explorer");
     // The open dataset page and its downloads stay crawlable.
     expect(text).not.toMatch(/^Disallow: \/dataset/m);
     expect(lines).not.toContain("Disallow: /");

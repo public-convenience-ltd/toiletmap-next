@@ -1,5 +1,17 @@
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { defineConfig, devices } from "@playwright/test";
+import {
+  AUTH_PORT,
+  AUTH_URL,
+  CLIENT_PORT,
+  CLIENT_URL,
+  DEFAULT_AUTH_URL,
+  DEFAULT_SERVER_URL,
+  INSPECTOR_PORT,
+  SERVER_PORT,
+  SERVER_URL,
+} from "./e2e/support/ports";
 
 /**
  * End-to-end tests for the client (see e2e/README.md).
@@ -10,6 +22,8 @@ import { defineConfig, devices } from "@playwright/test";
  *   - toiletmap-server via wrangler dev on :8787 (`pnpm --filter toiletmap-server dev:server`,
  *     after building its admin UI into public/admin, which wrangler serves as assets),
  *   - this client via `astro dev` on :4321, configured by e2e/wrangler.e2e.jsonc.
+ *
+ * The ports can be changed to run a second stack beside the first (e2e/support/ports.ts).
  */
 
 const isCI = !!process.env.CI;
@@ -27,18 +41,49 @@ const LOG_WRAPPER = fileURLToPath(new URL("./e2e/support/log-web-server.ts", imp
 const logged = (name: string, command: string) =>
   `node ${JSON.stringify(LOG_WRAPPER)} ${JSON.stringify(`${LOG_DIR}/${name}.log`)} ${command}`;
 
-const CLIENT_URL = process.env.E2E_CLIENT_URL ?? "http://localhost:4321";
-const SERVER_URL = process.env.E2E_SERVER_URL ?? "http://localhost:8787";
-const AUTH_URL = process.env.E2E_AUTH_URL ?? "http://127.0.0.1:44555";
-
 /**
  * wrangler dev on its own (not `pnpm --filter toiletmap-server dev`, whose
  * `concurrently` outlives a crashed wrangler), so that when wrangler exits the
  * log wrapper sees it and restarts it. The admin UI build takes about a second.
  */
 const SERVER_COMMAND = `sh -c ${JSON.stringify(
-  "pnpm --filter toiletmap-server build:client && exec pnpm --filter toiletmap-server dev:server",
+  "pnpm --filter toiletmap-server build:client && exec pnpm --filter toiletmap-server dev:server " +
+    [
+      `--port ${SERVER_PORT}`,
+      `--inspector-port ${INSPECTOR_PORT}`,
+      // The server's own URLs and the browser origins it accepts, for non-default ports.
+      `--var AUTH0_ISSUER_BASE_URL:${AUTH_URL}/`,
+      `--var AUTH0_REDIRECT_URI:${SERVER_URL}/admin/callback`,
+      `--var ALLOWED_ORIGINS:${SERVER_URL},${CLIENT_URL}`,
+    ].join(" "),
 )}`;
+
+/**
+ * The client's wrangler config: e2e/wrangler.e2e.jsonc, or a copy pointing at the server and
+ * mock Auth0 on non-default ports (written next to it, so wrangler still finds no .dev.vars).
+ * Written only when its content changes: this config is evaluated in every worker process,
+ * and the Cloudflare Vite plugin restarts the dev server whenever the file is written.
+ */
+function clientWranglerConfig(): string {
+  const source = "e2e/wrangler.e2e.jsonc";
+  if (SERVER_URL === DEFAULT_SERVER_URL && AUTH_URL === DEFAULT_AUTH_URL) return source;
+  const path = "e2e/.wrangler.e2e.ports.jsonc";
+  const text = readFileSync(new URL(source, import.meta.url), "utf8");
+  const replaced = text
+    .replace(`"PUBLIC_API_URL": "${DEFAULT_SERVER_URL}"`, `"PUBLIC_API_URL": "${SERVER_URL}"`)
+    .replace(
+      `"AUTH0_ISSUER_BASE_URL": "${DEFAULT_AUTH_URL}/"`,
+      `"AUTH0_ISSUER_BASE_URL": "${AUTH_URL}/"`,
+    );
+  if (!replaced.includes(`"${SERVER_URL}"`) || !replaced.includes(`"${AUTH_URL}/"`)) {
+    throw new Error(`${source}: PUBLIC_API_URL or AUTH0_ISSUER_BASE_URL not found to re-point`);
+  }
+  const target = new URL(path, import.meta.url);
+  if (!existsSync(target) || readFileSync(target, "utf8") !== replaced) {
+    writeFileSync(target, replaced);
+  }
+  return path;
+}
 
 /** Specs that also run on the phone-sized projects. */
 const MOBILE_SPECS = [
@@ -121,6 +166,7 @@ export default defineConfig({
       // so it must not be restarted along with wrangler.
       name: "auth",
       command: logged("auth", "pnpm --filter toiletmap-server auth:server"),
+      env: { AUTH_SERVER_PORT: String(AUTH_PORT) },
       cwd: repoRoot,
       url: `${AUTH_URL}/.well-known/jwks.json`,
       reuseExistingServer: !isCI,
@@ -141,7 +187,7 @@ export default defineConfig({
     },
     {
       name: "client",
-      command: logged("client", "pnpm exec astro dev --port 4321"),
+      command: logged("client", `pnpm exec astro dev --port ${CLIENT_PORT}`),
       url: `${CLIENT_URL}/`,
       reuseExistingServer: !isCI,
       timeout: 180_000,
@@ -150,7 +196,7 @@ export default defineConfig({
       env: {
         WRANGLER_LOG_PATH: `${LOG_DIR}/wrangler`,
         // Use the e2e-only wrangler config instead of wrangler.jsonc + .dev.vars.
-        CLOUDFLARE_VITE_WRANGLER_CONFIG_PATH: "e2e/wrangler.e2e.jsonc",
+        CLOUDFLARE_VITE_WRANGLER_CONFIG_PATH: clientWranglerConfig(),
         // Astro 7 backgrounds `astro dev` when it detects an AI agent environment;
         // this marks the process as the dev server itself so it stays in the
         // foreground where Playwright can wait on and stop it.

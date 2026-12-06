@@ -24,10 +24,11 @@ Notes:
 - Limiters on one binding share its limit but use their own key prefix, so feedback never eats
   into an edit budget.
 - The `admin` limiter runs before sign-in is checked, so it is keyed by IP.
-- **Heavy reads**: `/search`, `/metrics`, `/dump?rich=true`, geohash prefixes of
+- **Heavy reads**: `/search` with `limit` over `HEAVY_SEARCH_LIMIT` or starting past row
+  `HEAVY_SEARCH_OFFSET`, `/metrics`, `/dump?rich=true`, geohash prefixes of
   `MIN_GEOHASH_PREFIX_LENGTH`, `/proximity` beyond `HEAVY_PROXIMITY_RADIUS`, and wide legacy
   GraphQL queries. Cache hits count too. Confirmed admins skip it on REST routes. The website
-  and the Flutter app never reach it.
+  (including `/explorer`, 25 rows a page) and the Flutter app never reach it.
 - **Geocoding** also has a per-isolate limit of 1 Nominatim request a second, with one queued.
   More answer 503 `geocoder_busy`.
 - `/health/*` and `GET /` are not limited.

@@ -1,0 +1,237 @@
+import { useMemo, useState } from "preact/hooks";
+import { Button, InputField } from "toiletmap-design-system";
+import {
+  DEFAULT_EXPLORER_QUERY,
+  type ExplorerArea,
+  type ExplorerCounts,
+  explorerHref,
+  formatCount,
+  formatShare,
+} from "../../api/explorer";
+import styles from "./Explorer.module.css";
+import { windowLabel } from "./ExplorerOverview";
+import { TOILETS_ANCHOR } from "./ExplorerSearch";
+
+/** Rows shown before "Show all areas". */
+export const AREAS_SHOWN = 20;
+
+type Column = {
+  key: SortKey;
+  label: string;
+  /** The value sorted on: a count, or a share of the area's toilets. */
+  value: (area: ExplorerArea) => number;
+  /** The cell's text. */
+  text: (area: ExplorerArea) => string;
+};
+
+type SortKey =
+  | "name"
+  | "active"
+  | "accessible"
+  | "noPayment"
+  | "babyChange"
+  | "verified"
+  | "removed";
+
+const share = (part: keyof ExplorerCounts) => ({
+  value: (area: ExplorerArea) => (area.active > 0 ? area[part] / area.active : -1),
+  text: (area: ExplorerArea) => formatShare(area[part], area.active),
+});
+
+const COLUMNS: Column[] = [
+  {
+    key: "active",
+    label: "Toilets",
+    value: (area) => area.active,
+    text: (area) => formatCount(area.active),
+  },
+  { key: "accessible", label: "Accessible", ...share("accessible") },
+  { key: "noPayment", label: "Free", ...share("noPayment") },
+  { key: "babyChange", label: "Baby change", ...share("babyChange") },
+  { key: "verified", label: "Checked", ...share("verifiedRecently") },
+  {
+    key: "removed",
+    label: "Removed",
+    value: (area) => area.removed,
+    text: (area) => formatCount(area.removed),
+  },
+];
+
+interface AreaCoverageProps {
+  areas: ExplorerArea[];
+  /** Toilets in no known area. */
+  unassigned: ExplorerCounts;
+  verifiedWindowDays: number;
+  /** Start with every area shown (the page's `?areas=all`, the no-JavaScript "Show all"). */
+  initialShowAll?: boolean;
+  /** This page with `?areas=all`: "Show all areas" without JavaScript. */
+  showAllHref: string;
+}
+
+/**
+ * Coverage by area: how many toilets each area has, and what share of them are accessible,
+ * free, have baby change and were checked recently. Sortable by any column and searchable
+ * by name; each area links to the list, filtered to it. The largest areas first, the rest
+ * behind "Show all areas".
+ */
+export default function AreaCoverage({
+  areas,
+  unassigned,
+  verifiedWindowDays,
+  initialShowAll = false,
+  showAllHref,
+}: AreaCoverageProps) {
+  const [filter, setFilter] = useState("");
+  const [sort, setSort] = useState<{ key: SortKey; descending: boolean }>({
+    key: "active",
+    descending: true,
+  });
+  const [showAll, setShowAll] = useState(initialShowAll);
+
+  const sorted = useMemo(() => {
+    const column = COLUMNS.find((entry) => entry.key === sort.key);
+    const byName = (a: ExplorerArea, b: ExplorerArea) => a.name.localeCompare(b.name, "en-GB");
+    const rows = [...areas];
+    if (!column) {
+      rows.sort((a, b) => (sort.descending ? byName(b, a) : byName(a, b)));
+    } else {
+      rows.sort((a, b) => {
+        const difference = sort.descending
+          ? column.value(b) - column.value(a)
+          : column.value(a) - column.value(b);
+        return difference || byName(a, b);
+      });
+    }
+    return rows;
+  }, [areas, sort]);
+
+  const needle = filter.trim().toLocaleLowerCase("en-GB");
+  const matching = needle
+    ? sorted.filter((area) => area.name.toLocaleLowerCase("en-GB").includes(needle))
+    : sorted;
+  // A search shows every match; otherwise the first rows, then "Show all areas".
+  const rows = needle || showAll ? matching : matching.slice(0, AREAS_SHOWN);
+
+  const sortBy = (key: SortKey) =>
+    setSort((current) =>
+      current.key === key
+        ? { key, descending: !current.descending }
+        : // Names read A to Z first; numbers biggest first.
+          { key, descending: key !== "name" },
+    );
+
+  const ariaSort = (key: SortKey) =>
+    sort.key === key ? (sort.descending ? "descending" : "ascending") : undefined;
+
+  const header = (key: SortKey, label: string) => (
+    <th scope="col" aria-sort={ariaSort(key)} class={key === "name" ? styles.nameCol : undefined}>
+      <button type="button" class={styles.sortButton} onClick={() => sortBy(key)}>
+        {label}
+        <span class={styles.sortMark} aria-hidden="true">
+          {sort.key === key ? (sort.descending ? "↓" : "↑") : "↕"}
+        </span>
+      </button>
+    </th>
+  );
+
+  return (
+    <div class={styles.coverage} data-explorer-areas>
+      <div class={styles.field}>
+        <label for="explorer-area-filter" class={styles.label}>
+          Find an area
+        </label>
+        <InputField
+          id="explorer-area-filter"
+          type="search"
+          value={filter}
+          autoComplete="off"
+          class={`${styles.input} ${styles.areaFilter}`}
+          onInput={(event) => setFilter(event.currentTarget.value)}
+        />
+      </div>
+
+      <p class={styles.muted} aria-live="polite" data-explorer-area-count>
+        {needle
+          ? matching.length === 1
+            ? "1 area matches."
+            : `${formatCount(matching.length)} areas match.`
+          : `Showing ${formatCount(rows.length)} of ${formatCount(areas.length)} areas.`}
+      </p>
+
+      {rows.length > 0 && (
+        <section
+          class={styles.tableWrap}
+          aria-label="Coverage by area (scrolls sideways)"
+          // biome-ignore lint/a11y/noNoninteractiveTabindex: a region that scrolls sideways must be reachable by keyboard.
+          tabIndex={0}
+        >
+          <table class={`${styles.table} ${styles.areaTable}`}>
+            <caption class="visually-hidden">
+              Toilets on the map in each area, and the share of them with each feature. Column
+              headers sort the table.
+            </caption>
+            <thead>
+              <tr>
+                {header("name", "Area")}
+                {COLUMNS.map((column) => header(column.key, column.label))}
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((area) => (
+                <tr key={area.name}>
+                  <th scope="row" class={styles.nameCol}>
+                    {area.active + area.removed > 0 ? (
+                      <a
+                        href={explorerHref(
+                          // An area with only removed toilets lists those.
+                          {
+                            ...DEFAULT_EXPLORER_QUERY,
+                            area: area.name,
+                            status: area.active > 0 ? "active" : "removed",
+                          },
+                          `#${TOILETS_ANCHOR}`,
+                        )}
+                        rel="nofollow"
+                      >
+                        {area.name}
+                      </a>
+                    ) : (
+                      area.name
+                    )}
+                  </th>
+                  {COLUMNS.map((column) => (
+                    <td key={column.key} class={styles.number}>
+                      {column.text(area)}
+                    </td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </section>
+      )}
+
+      {!needle && !showAll && matching.length > AREAS_SHOWN && (
+        <Button
+          htmlElement="a"
+          href={showAllHref}
+          class={styles.showAll}
+          variant="secondary"
+          onClick={(event: MouseEvent) => {
+            event.preventDefault();
+            setShowAll(true);
+          }}
+        >
+          Show all {formatCount(areas.length)} areas
+        </Button>
+      )}
+
+      <p class={styles.footnote}>
+        Shares are of each area's toilets on the map. "Checked" means someone confirmed the details
+        in {windowLabel(verifiedWindowDays)}.
+        {unassigned.active > 0 &&
+          ` ${formatCount(unassigned.active)} ${unassigned.active === 1 ? "toilet is" : "toilets are"} outside every area we know.`}
+      </p>
+    </div>
+  );
+}

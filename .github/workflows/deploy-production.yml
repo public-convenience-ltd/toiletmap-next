@@ -11,7 +11,7 @@
 # run (client- or docs-only pushes) and deploy-client when no client code changed. A manual
 # run deploys everything.
 #
-# Each deploy is the same as deploying by hand (`make deploy-server`, `make deploy-client`):
+# Each deploy is the same as deploying by hand (`pnpm run deploy` in apps/toiletmap-server or apps/toiletmap-client):
 # the build runs without credentials, then the package's own deploy command.
 # See docs/deployment.md for the order, rollback, secrets and switching to manual deploys.
 name: Deploy Production
@@ -187,7 +187,7 @@ jobs:
           done
           exit "$missing"
 
-      # `pnpm run deploy` is `wrangler deploy --env production`, as `make deploy-server`.
+      # `pnpm run deploy` is `wrangler deploy --env production`, as when deploying by hand.
       # Worker secrets (AUTH0_CLIENT_ID/SECRET, ...) live on the worker in Cloudflare
       # and are not touched here.
       - name: Deploy toiletmap-server
@@ -242,8 +242,7 @@ jobs:
       - name: Check built assets are all present
         run: node scripts/check-build-assets.mjs dist
 
-      # The second half of `pnpm run deploy` (`make deploy-client`); the build above is
-      # the first half.
+      # The second half of the client's `pnpm run deploy`; the build above is the first half.
       - name: Deploy toiletmap-client
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}

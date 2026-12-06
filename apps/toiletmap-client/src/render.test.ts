@@ -238,14 +238,14 @@ describe("Client Worker SSR HTML Render", () => {
       );
       expect(file.status).toBe(503);
 
-      // The legacy dataset explorer now lands on this real page.
+      // The legacy explorer's search lands on the new explorer page, keeping its words.
       const explorer = await worker.fetch(
-        new Request("http://localhost:4321/explorer/search?q=x"),
+        new Request("http://localhost:4321/explorer/search?text=x"),
         baseBindings,
         ctx,
       );
       expect(explorer.status).toBe(301);
-      expect(explorer.headers.get("location")).toBe("/dataset");
+      expect(explorer.headers.get("location")).toBe("/explorer?q=x");
     });
 
     it.skipIf(!distExists)("serves a file from the bucket with its headers", async () => {
@@ -294,6 +294,129 @@ describe("Client Worker SSR HTML Render", () => {
       } finally {
         Object.assign(workerEnv, { EXPORTS: undefined });
       }
+    });
+  });
+
+  describe("/explorer (needs dist/)", () => {
+    type Handler = { fetch: (req: Request, env: unknown, ctx: unknown) => Promise<Response> };
+    const ctx = { waitUntil: () => undefined };
+    const counts = {
+      active: 12_000,
+      removed: 3_000,
+      accessible: 6_000,
+      noPayment: 9_000,
+      babyChange: 3_000,
+      radar: 1_200,
+      allGender: 600,
+      verifiedRecently: 2_400,
+    };
+    const statistics = {
+      generatedAt: "2026-12-01T00:00:00.000Z",
+      verifiedWindowDays: 365,
+      totals: counts,
+      areas: [{ name: "Leeds", type: "Metropolitan District", ...counts }],
+      unassigned: { ...counts, active: 0 },
+    };
+    const search = {
+      data: [
+        {
+          id: "0123456789abcdef01234567",
+          name: "Market Street",
+          area: [{ name: "Leeds", type: "Metropolitan District" }],
+          active: true,
+          accessible: true,
+          noPayment: true,
+          updatedAt: "2026-11-30T10:00:00.000Z",
+          verifiedAt: null,
+          // Never shown, even if the API were to send them.
+          removalReason: "secret removal note",
+          contributors: ["Secret Contributor"],
+          notes: "secret note text",
+        },
+      ],
+      count: 1,
+      total: 1,
+      page: 1,
+      pageSize: 25,
+      hasMore: false,
+    };
+
+    const render = async (path: string, answer: (url: URL) => Response) => {
+      const upstream: Request[] = [];
+      const bindings = {
+        ASSETS: { fetch: async () => new Response("Not found", { status: 404 }) },
+        PUBLIC_API_URL: "https://toiletmap-server.gbtoiletmap.workers.dev",
+        API: {
+          fetch: (request: Request) => {
+            upstream.push(request);
+            return Promise.resolve(answer(new URL(request.url)));
+          },
+        },
+      };
+      Object.assign(workerEnv, bindings);
+      const worker = (
+        (await import(/* @vite-ignore */ pathToFileURL(entryPath).href)) as { default: Handler }
+      ).default;
+      const res = await worker.fetch(
+        new Request(`https://www.toiletmap.org.uk${path}`, {
+          headers: { "cf-connecting-ip": "203.0.113.7" },
+        }),
+        bindings,
+        ctx,
+      );
+      return { res, html: await res.text(), upstream };
+    };
+    const json = (body: unknown) =>
+      new Response(JSON.stringify(body), { headers: { "content-type": "application/json" } });
+
+    it.skipIf(!distExists)(
+      "renders the overview, the list and the areas from the API",
+      async () => {
+        const { res, html, upstream } = await render("/explorer", (url) =>
+          json(url.pathname === "/api/loos/statistics" ? statistics : search),
+        );
+        expect(res.status).toBe(200);
+        expect(html).toContain("<title>Explore the data – Toilet Map</title>");
+        expect(html).toContain(
+          '<link rel="canonical" href="https://www.toiletmap.org.uk/explorer"',
+        );
+        expect(html).not.toContain("noindex");
+        expect(html).toContain("12,000");
+        expect(html).toContain("toilets on the map");
+        expect(html).toContain('href="/loos/0123456789abcdef01234567"');
+        expect(html).toContain("Market Street");
+        expect(html).toContain("Coverage by area");
+        expect(html).toContain('href="/dataset"');
+        for (const secret of ["secret removal note", "Secret Contributor", "secret note text"]) {
+          expect(html).not.toContain(secret);
+        }
+        // Both calls carry the visitor's IP, for the API's rate limits.
+        expect(upstream.map((request) => new URL(request.url).pathname).sort()).toEqual([
+          "/api/loos/search",
+          "/api/loos/statistics",
+        ]);
+        for (const request of upstream) {
+          expect(request.headers.get("cf-connecting-ip")).toBe("203.0.113.7");
+        }
+      },
+    );
+
+    it.skipIf(!distExists)("keeps filtered views out of search results", async () => {
+      const { res, html, upstream } = await render("/explorer?q=market&feature=radar", (url) =>
+        json(url.pathname === "/api/loos/statistics" ? statistics : search),
+      );
+      expect(res.status).toBe(200);
+      expect(html).toContain("noindex");
+      const searchCall = upstream.find((request) => request.url.includes("/api/loos/search"));
+      expect(new URL(searchCall?.url ?? "").searchParams.get("search")).toBe("market");
+      expect(new URL(searchCall?.url ?? "").searchParams.get("radar")).toBe("true");
+    });
+
+    it.skipIf(!distExists)("still renders when the API is down", async () => {
+      const { res, html } = await render("/explorer", () => new Response("", { status: 503 }));
+      expect(res.status).toBe(200);
+      expect(html).toContain("The figures aren't available right now");
+      expect(html).toContain("Find toilets");
     });
   });
 

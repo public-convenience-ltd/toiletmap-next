@@ -55,7 +55,13 @@ const decode = (text: string) =>
     .replace(/&gt;/g, ">");
 
 /** Server-rendered routes a content page may link to (not files in dist/client). */
-const SERVER_ROUTES = [/^\/$/, /^\/feedback$/, /^\/loos\/add$/, /^\/loos\/[0-9a-f]{24}$/];
+const SERVER_ROUTES = [
+  /^\/$/,
+  /^\/feedback$/,
+  /^\/explorer$/,
+  /^\/loos\/add$/,
+  /^\/loos\/[0-9a-f]{24}$/,
+];
 
 function linkResolves(href: string): boolean {
   const path = decodeURIComponent(href.split(/[?#]/)[0]);

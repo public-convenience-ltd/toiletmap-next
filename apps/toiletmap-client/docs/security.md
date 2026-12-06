@@ -146,7 +146,8 @@ prerendered catch-all). The table is tested in `src/utils/legacyRedirects.test.t
 | `/loo/*` | `/loos/*`, query kept | `src/pages/loo/[...path].ts` |
 | `/map/:lng/:lat[/:zoom]` (longitude first) | `/?lat=:lat&lng=:lng&zoom=:zoom` (default 16, clamped to 0–19) | `src/pages/map/[...path].ts` |
 | `/map`, or unreadable coordinates | `/` | same |
-| `/explorer`, `/explorer/*` | `/dataset` | `src/pages/explorer/[...path].ts` |
+| `/explorer/search?text=…&areaName=…` | `/explorer?q=…&area=…` (`sort=OLDEST_FIRST` becomes `sort=updated-oldest`; other legacy parameters dropped) | `src/pages/explorer/[...path].ts` |
+| `/explorer/`, `/explorer/*` | `/explorer` | same |
 | `/explorer/loos/:id` | `/loos/:id` | same |
 | `/login` | `/auth/login`, keeping a same-origin `returnTo` | `src/pages/login.ts` |
 | `/api/auth/login`, `/logout`, `/callback` | `/auth/login`, `/auth/logout`, `/auth/callback` | `src/pages/api/auth/[...path].ts` |
@@ -155,8 +156,8 @@ prerendered catch-all). The table is tested in `src/utils/legacyRedirects.test.t
 
 `/login` and `/api/*` redirects are `no-store`; the others `public, max-age=3600`. Legacy URLs
 that still exist natively (`/loos/:id`, `/posts/*`, `/about`, `/app/privacy`, `/dataset`,
-`/api/feedback`, the GraphQL `/api`) need no redirect. Internal legacy routes such as
-`/api/auth/me` and legacy-only static files are 404s.
+`/explorer`, `/api/feedback`, the GraphQL `/api`) need no redirect. Internal legacy routes
+such as `/api/auth/me` and legacy-only static files are 404s.
 
 ## Sign-in: returnTo and error pages
 

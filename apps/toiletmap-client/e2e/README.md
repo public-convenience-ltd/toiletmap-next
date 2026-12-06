@@ -19,8 +19,9 @@ pnpm --filter toiletmap-server prisma:generate
 cd apps/toiletmap-client && pnpm exec playwright install chromium webkit
 ```
 
-Start the database (Docker must be running): `make db-start` from the repository root. Then,
-from `apps/toiletmap-client`:
+Start the database (Docker must be running): `pnpm bootstrap` from the repository root, or
+`pnpm --filter toiletmap-server supabase:start` once set up. Then run `pnpm test:e2e` from the
+root, or, from `apps/toiletmap-client`:
 
 ```bash
 pnpm exec playwright test                          # all projects
@@ -49,12 +50,30 @@ Overrides: `E2E_DATABASE_URL` (default
 `postgresql://postgres:postgres@127.0.0.1:54322/postgres`), `E2E_CLIENT_URL`,
 `E2E_SERVER_URL`, `E2E_AUTH_URL`.
 
+**A second stack side by side** (for example from another checkout) needs its own ports and
+database. `E2E_CLIENT_PORT`, `E2E_SERVER_PORT`, `E2E_AUTH_PORT` and `E2E_INSPECTOR_PORT`
+(`e2e/support/ports.ts`; defaults 4321, 8787, 44555, 9229) move each piece, and Playwright
+points the server and client at each other:
+
+```bash
+E2E_CLIENT_PORT=4401 E2E_SERVER_PORT=8801 E2E_AUTH_PORT=44601 E2E_INSPECTOR_PORT=9301 \
+  E2E_DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:<port>/<db> \
+  CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_TEST_HYPERDRIVE=postgresql://toiletmap_web:toiletmap_web@127.0.0.1:<port>/<db> \
+  pnpm exec playwright test
+```
+
+The mock Auth0 reads its port from `AUTH_SERVER_PORT`, and the server takes its ports and URLs
+as `wrangler dev` flags. The client reads a gitignored copy of `e2e/wrangler.e2e.jsonc` with
+the new URLs, `e2e/.wrangler.e2e.ports.jsonc`. Two runs in one checkout would still share
+`test-results/`, `playwright-report/` and `e2e/.logs/`, so use one run per checkout.
+
 ## In CI
 
-The `e2e` job in `.github/workflows/ci.yml` starts Supabase, installs browsers (cached) and
-runs `pnpm test:e2e` with `CI=true`. With `CI` set, Playwright never reuses servers, uses 2
-workers and 1 retry, records traces on retry, and stops the whole run at `globalTimeout`. The
-job uploads the report, traces and server logs even when the run fails.
+The `e2e` job in `.github/workflows/ci.yml` reserves the stack's fixed ports (Supabase
+54320-54329 and 44555, so outgoing connections never take them), starts Supabase, installs
+browsers (cached) and runs `pnpm test:e2e` with `CI=true`. With `CI` set, Playwright never
+reuses servers, uses 2 workers and 1 retry, records traces on retry, and stops the whole run at
+`globalTimeout`. The job uploads the report, traces and server logs even when the run fails.
 
 ## Logs and restarts
 

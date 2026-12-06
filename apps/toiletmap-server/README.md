@@ -36,7 +36,7 @@ The reference is Swagger UI at `/api/docs` on a running server, built from
 | Group | Routes |
 | --- | --- |
 | Health | `GET /health/live`, `GET /health/ready` (503 `degraded` when the database fails), `GET /` |
-| Loos, read | `GET /api/loos/:id`, `?ids=`, `/dump`, `/updates`, `/geohash/:prefix`, `/proximity`, `/search`, `/metrics`, `/:id/reports` |
+| Loos, read | `GET /api/loos/:id`, `?ids=`, `/dump`, `/updates`, `/geohash/:prefix`, `/proximity`, `/search`, `/metrics`, `/statistics`, `/:id/reports` |
 | Loos, write | `POST /api/loos`, `PUT /api/loos/:id`, `POST /api/loos/:id/report`, `/restore`, `/verify` |
 | Other | `GET /api/areas`, `POST /api/feedback`, `GET /api/geocode` |
 | Legacy | `GET`/`POST /api/graphql` (below) |
@@ -56,11 +56,16 @@ These apply to every caller. Constants are in `src/common/constants.ts`.
   characters.
 - `?ids=` takes at most `MAX_IDS_PER_REQUEST` distinct ids.
 - `/search`: `limit` at most `MAX_SEARCH_LIMIT`, and `(page - 1) * limit` at most
-  `MAX_SEARCH_OFFSET`.
+  `MAX_SEARCH_OFFSET`. `area=` is one area by exact name (case-insensitive); `areaName=`
+  matches part of a name. Results leave out `removalReason` for every caller (the other loo
+  reads keep it). Anonymous answers are cached for `SEARCH_CACHE_SECONDS`.
+- `/statistics`: counts for the whole dataset and each area, for the website's `/explorer`.
+  No parameters; aggregates only; cached for `STATISTICS_CACHE_SECONDS`
+  (`src/routes/loos/index.ts`). Not a heavy read.
 - `/proximity`: `radius` at most `MAX_PROXIMITY_RADIUS`. Coordinates are rounded to
   `PROXIMITY_COORDINATE_DECIMALS` places (about 1 m) first.
-- **Heavy reads** take a stricter per-IP limit on top of the read limit: `/search`,
-  `/metrics`, `/dump?rich=true`, the shortest geohash prefixes and `/proximity` beyond
+- **Heavy reads** take a stricter per-IP limit on top of the read limit: `/search` with
+  `limit` over `HEAVY_SEARCH_LIMIT` or starting past row `HEAVY_SEARCH_OFFSET`, `/metrics`, `/dump?rich=true`, the shortest geohash prefixes and `/proximity` beyond
   `HEAVY_PROXIMITY_RADIUS`. Wide legacy GraphQL queries share it. Confirmed admins skip it on
   REST routes.
 - Loo write bodies are capped at `LOO_WRITE_BODY_MAX_BYTES` (`src/routes/loos/index.ts`).

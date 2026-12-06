@@ -310,4 +310,74 @@ describe("MapMarkers", () => {
       expect(focusMarkerRef.current?.("zzz")).toBe(false);
     });
   });
+
+  describe("clustering by zoom", () => {
+    // Two toilets about 6m apart (16px at zoom 18, 8px at 17), two at exactly one spot and a
+    // third about a metre from them (3px at zoom 18).
+    const NEAR_1: CompressedLoo = ["n1", "gcpuvzq3nzg4k3gq86qr", 0];
+    const NEAR_2: CompressedLoo = ["n2", "gcpuvzq90zg4k3gq86qr", 0];
+    const SAME_1: CompressedLoo = ["s1", "gcpuvzw0000000000000", 0];
+    const SAME_2: CompressedLoo = ["s2", "gcpuvzw0000000000000", 0];
+    const STACKED: CompressedLoo = ["s3", "gcpuvzw00242n018n210", 0];
+    const rows = [NEAR_1, NEAR_2, SAME_1, SAME_2, STACKED];
+
+    let sizedContainer: HTMLDivElement;
+    beforeEach(() => {
+      // jsdom has no layout: give the map a real size so markers in view are drawn.
+      map.remove();
+      sizedContainer = document.createElement("div");
+      Object.defineProperty(sizedContainer, "clientWidth", { value: 800 });
+      Object.defineProperty(sizedContainer, "clientHeight", { value: 800 });
+      document.body.appendChild(sizedContainer);
+      map = L.map(sizedContainer, { maxZoom: 18 }).setView([51.5, -0.09], 18);
+    });
+    afterEach(() => sizedContainer.remove());
+
+    const marker = (id: string) => markerFor(id, rows) as L.Marker;
+    const shownAs = (id: string) => clusterGroup().getVisibleParent(marker(id));
+
+    it("shows toilets a few metres apart as their own pins at the closest zoom, even if they overlap", () => {
+      render(<MapMarkers {...props(rows)} />);
+      map.setView(ngeohashCentre(NEAR_1), 18, { animate: false });
+      expect(shownAs("n1")).toBe(marker("n1"));
+      expect(shownAs("n2")).toBe(marker("n2"));
+    });
+
+    it("folds overlapping pins together one zoom out", () => {
+      render(<MapMarkers {...props(rows)} />);
+      map.setView(ngeohashCentre(NEAR_1), 17, { animate: false });
+      const parent = shownAs("n1");
+      expect(parent).toBeInstanceOf(L.MarkerCluster);
+      expect(parent).toBe(shownAs("n2"));
+    });
+
+    it("keeps stacked toilets reachable at the closest zoom: tapping spreads them out", () => {
+      render(<MapMarkers {...props(rows)} />);
+      map.setView(ngeohashCentre(SAME_1), 18, { animate: false });
+      const cluster = shownAs("s1") as L.MarkerCluster;
+      expect(cluster).toBeInstanceOf(L.MarkerCluster);
+      expect(cluster.getChildCount()).toBe(3);
+      expect(shownAs("s3")).toBe(cluster);
+      cluster.fire("click", { latlng: cluster.getLatLng() }, true);
+      for (const id of ["s1", "s2", "s3"]) expect(shownAs(id)).toBe(marker(id));
+      // The pins spread out were drawn, so each can be tapped (and reached by keyboard).
+      expect(marker("s1").getElement()?.isConnected).toBe(true);
+      expect(marker("s1").getElement()?.getAttribute("aria-label")).toBe("Toilet");
+    });
+
+    it("spreads stacked toilets out from the keyboard too (Enter on the cluster)", () => {
+      render(<MapMarkers {...props(rows)} />);
+      map.setView(ngeohashCentre(SAME_1), 18, { animate: false });
+      const cluster = shownAs("s1") as L.MarkerCluster;
+      expect(cluster.getElement()?.tabIndex).toBe(0);
+      expect(cluster.getElement()?.getAttribute("aria-label")).toBe("3 toilets");
+      cluster.fire("keypress", { originalEvent: { keyCode: 13 } }, true);
+      for (const id of ["s1", "s2", "s3"]) expect(shownAs(id)).toBe(marker(id));
+    });
+  });
 });
+
+function ngeohashCentre(row: CompressedLoo): [number, number] {
+  const { latitude, longitude } = ngeohash.decode(row[1]);
+  return [latitude, longitude];
+}
