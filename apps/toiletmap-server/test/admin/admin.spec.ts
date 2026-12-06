@@ -7,10 +7,13 @@ import * as prismaModule from "../../src/prisma";
 import { Auth0ManagementClient } from "../../src/services/auth0/management";
 import { type ContributorStats, UserInsightsService } from "../../src/services/contributor";
 import { LooService } from "../../src/services/loo";
-import type { LooResponse, OpeningTimes, ReportResponse } from "../../src/services/loo/types";
+import type { LooResponse, ReportResponse } from "../../src/services/loo/types";
 import type { Env } from "../../src/types";
 import { getTestContext } from "../integration/setup";
 import { createTestHyperdrive } from "../integration/utils/env";
+
+/** The public site, where the admin's add and edit links go. */
+const SITE_ORIGIN = "https://site.example";
 
 const buildEnv = (): Env => ({
   TEST_HYPERDRIVE: createTestHyperdrive(),
@@ -30,6 +33,7 @@ const buildEnv = (): Env => ({
   RATE_LIMIT_ADMIN: { limit: vi.fn().mockResolvedValue({ success: true }) },
   RATE_LIMIT_AUTH: { limit: vi.fn().mockResolvedValue({ success: true }) },
   RATE_LIMIT_ANON_WRITE: { limit: vi.fn().mockResolvedValue({ success: true }) },
+  PUBLIC_SITE_URL: SITE_ORIGIN,
 });
 
 /**
@@ -115,21 +119,6 @@ const resolveUrl = (input: Parameters<typeof fetch>[0]) => {
 
 const escapeRegExp = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
-const extractJsonConfig = <T>(html: string, scriptId: string): T => {
-  const pattern = new RegExp(
-    `<script[^>]*id="${escapeRegExp(scriptId)}"[^>]*>([\\s\\S]*?)</script>`,
-  );
-  const match = pattern.exec(html);
-  if (!match) {
-    throw new Error(`Script with id "${scriptId}" not found`);
-  }
-  const payload = match[1].trim();
-  if (!payload) {
-    throw new Error(`Script with id "${scriptId}" is empty`);
-  }
-  return JSON.parse(payload) as T;
-};
-
 const mockApiResponses = () => {
   const searchResponse = {
     data: [
@@ -213,6 +202,83 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+/** The opening <a ...>...</a> of the first link to exactly `href`, or "" when there is none. */
+const linkTo = (html: string, href: string) => {
+  const escaped = href.replace(/&/g, "&amp;");
+  const match = new RegExp(`<a[^>]*href="${escapeRegExp(escaped)}"[^>]*>[\\s\\S]*?</a>`).exec(html);
+  return match?.[0] ?? "";
+};
+
+/** Mocks the services behind GET /admin/loos/:id for one toilet. */
+const mockLooDetail = (overrides: Partial<LooResponse> = {}) => {
+  const now = new Date().toISOString();
+  const mockLoo: LooResponse = {
+    id: "1e1a6eb93a725687459ff4cf",
+    name: "Central Park Loo",
+    area: [{ name: "Central Borough", type: "district" }],
+    createdAt: now,
+    updatedAt: now,
+    verifiedAt: null,
+    reports: [],
+    contributorsCount: 1,
+    geohash: "gcpvj0",
+    accessible: true,
+    active: true,
+    allGender: null,
+    attended: null,
+    automatic: null,
+    babyChange: null,
+    children: null,
+    men: null,
+    women: null,
+    urinalOnly: null,
+    notes: null,
+    noPayment: true,
+    paymentDetails: null,
+    removalReason: null,
+    removalCategory: null,
+    duplicateOf: null,
+    radar: null,
+    openingTimes: null,
+    location: { lat: 51.5, lng: -0.12 },
+    ...overrides,
+  };
+  const mockReports: ReportResponse[] = [
+    {
+      id: "rep_1",
+      contributor: "Testy",
+      createdAt: now,
+      verifiedAt: null,
+      diff: null,
+      geohash: null,
+      accessible: null,
+      active: null,
+      allGender: null,
+      attended: null,
+      automatic: null,
+      babyChange: null,
+      children: null,
+      men: null,
+      women: null,
+      urinalOnly: null,
+      notes: null,
+      noPayment: null,
+      paymentDetails: null,
+      removalReason: null,
+      removalCategory: null,
+      duplicateOf: null,
+      radar: null,
+      openingTimes: null,
+      location: null,
+    },
+  ];
+
+  vi.spyOn(prismaModule, "createPrismaClient").mockReturnValue(stubPrismaClient);
+  const getById = vi.spyOn(LooService.prototype, "getById").mockResolvedValue(mockLoo);
+  const getReports = vi.spyOn(LooService.prototype, "getReports").mockResolvedValue(mockReports);
+  return { mockLoo, getById, getReports };
+};
+
 describe("Admin Routes", () => {
   it("should redirect to Auth0 login page when accessing /admin/login", async () => {
     const previewOrigin = "https://preview-123-toiletmap-server.gbtoiletmap.workers.dev";
@@ -233,7 +299,7 @@ describe("Admin Routes", () => {
     expect(res.status).toBe(200);
     const text = await res.text();
     expect(text).toContain("Dataset Explorer");
-    expect(text).toContain("Add New Loo");
+    expect(text).toContain("Add a toilet");
   });
 
   it("should show an access denied page when the user is authenticated without admin role", async () => {
@@ -275,74 +341,13 @@ describe("Admin Routes", () => {
     expect(res.status).toBe(200);
     const text = await res.text();
     expect(text).toContain("Loos");
-    expect(text).toContain("Add New Loo");
+    expect(linkTo(text, `${SITE_ORIGIN}/loos/add`)).toContain("Add a toilet");
+    expect(text).toContain("Changes are made on the site. You may need to sign in there too.");
+    expect(text).not.toContain("/admin/loos/create");
   });
 
   it("should render loo detail page using shared API handlers", async () => {
-    const now = new Date().toISOString();
-    const mockLoo: LooResponse = {
-      id: "1e1a6eb93a725687459ff4cf",
-      name: "Central Park Loo",
-      area: [{ name: "Central Borough", type: "district" }],
-      createdAt: now,
-      updatedAt: now,
-      verifiedAt: null,
-      reports: [],
-      contributorsCount: 1,
-      geohash: "gcpvj0",
-      accessible: true,
-      active: true,
-      allGender: null,
-      attended: null,
-      automatic: null,
-      babyChange: null,
-      children: null,
-      men: null,
-      women: null,
-      urinalOnly: null,
-      notes: null,
-      noPayment: true,
-      paymentDetails: null,
-      removalReason: null,
-      removalCategory: null,
-      duplicateOf: null,
-      radar: null,
-      openingTimes: null,
-      location: { lat: 51.5, lng: -0.12 },
-    };
-    const mockReports: ReportResponse[] = [
-      {
-        id: "rep_1",
-        contributor: "Testy",
-        createdAt: now,
-        verifiedAt: null,
-        diff: null,
-        geohash: null,
-        accessible: null,
-        active: null,
-        allGender: null,
-        attended: null,
-        automatic: null,
-        babyChange: null,
-        children: null,
-        men: null,
-        women: null,
-        urinalOnly: null,
-        notes: null,
-        noPayment: null,
-        paymentDetails: null,
-        removalReason: null,
-        removalCategory: null,
-        duplicateOf: null,
-        radar: null,
-        openingTimes: null,
-        location: null,
-      },
-    ];
-
-    vi.spyOn(prismaModule, "createPrismaClient").mockReturnValue(stubPrismaClient);
-    const getById = vi.spyOn(LooService.prototype, "getById").mockResolvedValue(mockLoo);
-    const getReports = vi.spyOn(LooService.prototype, "getReports").mockResolvedValue(mockReports);
+    const { mockLoo, getById, getReports } = mockLooDetail();
 
     const res = await app.request(
       `/admin/loos/${mockLoo.id}`,
@@ -357,100 +362,108 @@ describe("Admin Routes", () => {
     expect(getReports).toHaveBeenCalled();
   });
 
-  it("should embed persisted values into the edit form config", async () => {
-    const now = new Date().toISOString();
-    const openingTimes: OpeningTimes = [
-      ["08:00", "18:00"],
-      ["08:00", "18:00"],
-      [] as [],
-      [] as [],
-      ["09:00", "17:00"],
-      ["10:00", "16:00"],
-      ["00:00", "00:00"],
-    ];
-    const mockLoo: LooResponse = {
-      id: "edit_loo_123",
-      name: "Edit Target",
-      area: [{ name: "Central Borough", type: "district" }],
-      createdAt: now,
-      updatedAt: now,
-      verifiedAt: null,
-      reports: [],
-      contributorsCount: 2,
-      geohash: "gcpvj0",
-      accessible: true,
-      active: true,
-      allGender: null,
-      attended: false,
-      automatic: null,
-      babyChange: null,
-      children: null,
-      men: true,
-      women: false,
-      urinalOnly: null,
-      notes: "Existing notes",
-      noPayment: true,
-      paymentDetails: "Card only",
-      removalReason: null,
-      removalCategory: null,
-      duplicateOf: null,
-      radar: false,
-      openingTimes,
-      location: { lat: 51.501, lng: -0.141 },
-    };
+  describe("changes happen on the public site", () => {
+    it("links an active toilet to the site's edit, open and remove pages, in a new tab", async () => {
+      const { mockLoo } = mockLooDetail({ active: true });
+      const res = await app.request(
+        `/admin/loos/${mockLoo.id}`,
+        { headers: authenticatedHeaders() },
+        env,
+      );
+      expect(res.status).toBe(200);
+      const text = await res.text();
+      const site = `${SITE_ORIGIN}/loos/${mockLoo.id}`;
 
-    vi.spyOn(prismaModule, "createPrismaClient").mockReturnValue(stubPrismaClient);
-    // The edit page must read the record fresh (uncached), not via getById.
-    const getMutationBase = vi
-      .spyOn(LooService.prototype, "getMutationBase")
-      .mockResolvedValue({ ...mockLoo, areaId: null });
-    const getById = vi.spyOn(LooService.prototype, "getById");
+      const edit = linkTo(text, `${site}/edit`);
+      expect(edit).toContain("Edit on the site");
+      expect(edit).toContain('target="_blank"');
+      expect(edit).toContain('rel="noopener"');
+      expect(linkTo(text, site)).toContain("Open on the site");
+      expect(linkTo(text, `${site}/remove`)).toContain("Remove");
+      expect(text).not.toContain("Restore on the site");
+      expect(text).toContain("Changes are made on the site. You may need to sign in there too.");
+      // The admin keeps no form of its own.
+      expect(text).not.toContain(`/admin/loos/${mockLoo.id}/edit`);
+    });
 
-    const res = await app.request(
-      `/admin/loos/${mockLoo.id}/edit`,
-      { headers: authenticatedHeaders() },
-      env,
-    );
-    expect(res.status).toBe(200);
-    expect(getMutationBase).toHaveBeenCalledWith(mockLoo.id);
-    expect(getById).not.toHaveBeenCalled();
+    it("offers a removed toilet's restore on the site instead of Remove", async () => {
+      const { mockLoo } = mockLooDetail({ active: false });
+      const res = await app.request(
+        `/admin/loos/${mockLoo.id}`,
+        { headers: authenticatedHeaders() },
+        env,
+      );
+      const text = await res.text();
+      const site = `${SITE_ORIGIN}/loos/${mockLoo.id}`;
 
-    const text = await res.text();
-    const config = extractJsonConfig<{
-      defaults: Record<string, unknown>;
-      api: { update: string };
-      looId: string;
-      baseUpdatedAt: string | null;
-    }>(text, "loo-edit-config");
+      expect(linkTo(text, `${site}?restore=1`)).toContain("Restore on the site");
+      expect(linkTo(text, `${site}/edit`)).toContain("Edit on the site");
+      expect(text).not.toContain(`${site}/remove`);
+    });
 
-    expect(config.looId).toBe(mockLoo.id);
-    // The concurrency token the save is checked against.
-    expect(config.baseUpdatedAt).toBe(mockLoo.updatedAt);
-    expect(config.api.update).toBe(`/api/loos/${mockLoo.id}`);
-    expect(config.defaults.openingTimes).toEqual(openingTimes);
-    expect(config.defaults.lat).toBe(mockLoo.location?.lat.toString());
-    expect(config.defaults.lng).toBe(mockLoo.location?.lng.toString());
-    expect(config.defaults.name).toBe(mockLoo.name);
-    expect(config.defaults.noPayment).toBe("true");
-    expect(config.defaults.women).toBe("false");
-  });
+    it("hides the site links when PUBLIC_SITE_URL is unset or invalid", async () => {
+      mockApiResponses();
+      for (const PUBLIC_SITE_URL of [undefined, "not a url"]) {
+        const siteless: Env = { ...env, PUBLIC_SITE_URL };
+        const sitelessApp = createApp(siteless);
+        const { mockLoo } = mockLooDetail();
 
-  it("should render a helpful state when trying to edit a missing loo", async () => {
-    vi.spyOn(prismaModule, "createPrismaClient").mockReturnValue(stubPrismaClient);
-    const getMutationBase = vi
-      .spyOn(LooService.prototype, "getMutationBase")
-      .mockResolvedValue(null);
+        const detail = await sitelessApp.request(
+          `/admin/loos/${mockLoo.id}`,
+          { headers: authenticatedHeaders(undefined, siteless) },
+          siteless,
+        );
+        expect(detail.status).toBe(200);
+        const detailHtml = await detail.text();
+        expect(detailHtml).toContain(mockLoo.name ?? "");
+        for (const label of [
+          "Edit on the site",
+          "Open on the site",
+          "Restore on the site",
+          "Changes are made on the site",
+        ]) {
+          expect(detailHtml).not.toContain(label);
+        }
+        expect(detailHtml).not.toContain(`/loos/${mockLoo.id}/remove`);
 
-    const res = await app.request(
-      "/admin/loos/missing/edit",
-      { headers: authenticatedHeaders() },
-      env,
-    );
-    expect(res.status).toBe(200);
-    expect(getMutationBase).toHaveBeenCalledWith("missing");
-    const text = await res.text();
-    expect(text).toContain("Loo not found");
-    expect(text).toContain("Back to dataset");
+        const list = await sitelessApp.request(
+          "/admin/loos",
+          { headers: authenticatedHeaders(undefined, siteless) },
+          siteless,
+        );
+        expect(list.status).toBe(200);
+        expect(await list.text()).not.toContain("Add a toilet");
+      }
+    });
+
+    it.each([
+      ["/admin/loos/create", "/loos/add"],
+      ["/admin/loos/1e1a6eb93a725687459ff4cf/edit", "/loos/1e1a6eb93a725687459ff4cf/edit"],
+    ])("redirects the old admin form %s to the site's %s", async (path, sitePath) => {
+      const res = await app.request(path, { headers: authenticatedHeaders() }, env);
+      expect(res.status).toBe(302);
+      expect(res.headers.get("Location")).toBe(`${SITE_ORIGIN}${sitePath}`);
+    });
+
+    it("redirects the old admin forms to the toilet list when PUBLIC_SITE_URL is unset", async () => {
+      const siteless: Env = { ...env, PUBLIC_SITE_URL: undefined };
+      const sitelessApp = createApp(siteless);
+      for (const path of ["/admin/loos/create", "/admin/loos/1e1a6eb93a725687459ff4cf/edit"]) {
+        const res = await sitelessApp.request(
+          path,
+          { headers: authenticatedHeaders(undefined, siteless) },
+          siteless,
+        );
+        expect(res.status).toBe(302);
+        expect(res.headers.get("Location")).toBe("/admin/loos");
+      }
+    });
+
+    it("still needs an admin session for the old form URLs", async () => {
+      const res = await app.request("/admin/loos/create", {}, env);
+      expect(res.status).toBe(302);
+      expect(res.headers.get("Location")).toContain("/admin/login");
+    });
   });
 
   it("should redirect to home when hitting /admin/logout", async () => {

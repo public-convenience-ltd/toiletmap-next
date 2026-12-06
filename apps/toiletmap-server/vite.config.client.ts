@@ -9,8 +9,6 @@ export default defineConfig({
     rollupOptions: {
       input: {
         'loos-list': path.resolve(import.meta.dirname, 'src/admin/pages/loos/client/index.client.tsx'),
-        'loos-create': path.resolve(import.meta.dirname, 'src/admin/pages/loos/create/client/index.client.tsx'),
-        'loos-edit': path.resolve(import.meta.dirname, 'src/admin/pages/loos/edit/client/index.client.tsx'),
         'styles': path.resolve(import.meta.dirname, 'src/admin/styles.ts')
       },
       output: {

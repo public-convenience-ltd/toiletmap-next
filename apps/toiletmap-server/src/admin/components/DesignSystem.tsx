@@ -4,9 +4,19 @@ export const Button = (props: {
   variant?: "primary" | "secondary";
   href?: string;
   onClick?: string;
+  /** Open the link in a new tab (links only). Screen readers hear "opens in a new tab". */
+  newTab?: boolean;
 }) => {
   const className = props.variant === "secondary" ? "button button--secondary" : "button";
   if (props.href) {
+    if (props.newTab) {
+      return (
+        <a href={props.href} class={className} target="_blank" rel="noopener">
+          {props.children}
+          <span class="visually-hidden"> (opens in a new tab)</span>
+        </a>
+      );
+    }
     return (
       <a href={props.href} class={className}>
         {props.children}

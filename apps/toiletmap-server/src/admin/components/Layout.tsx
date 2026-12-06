@@ -41,12 +41,6 @@ export const Layout = (props: { title: string; children: unknown }) => {
           crossorigin="anonymous"
           referrerpolicy="no-referrer"
         />
-        <link
-          rel="stylesheet"
-          href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
-          integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY="
-          crossorigin=""
-        />
 
         <link rel="stylesheet" href="/admin/styles.css" />
         <style>
@@ -136,8 +130,7 @@ export const Layout = (props: { title: string; children: unknown }) => {
           }
           
           /* Inputs */
-          .input,
-          .text-area {
+          .input {
             width: 100%;
             display: block;
             padding: var(--space-xs);
@@ -150,12 +143,10 @@ export const Layout = (props: { title: string; children: unknown }) => {
             transition: all 0.2s ease;
             background: var(--color-white);
           }
-          .input:hover,
-          .text-area:hover {
+          .input:hover {
             border-color: var(--color-aqua-accent);
           }
-          .input:focus,
-          .text-area:focus {
+          .input:focus {
             outline: none;
             border-color: var(--color-primary-navy);
             box-shadow: 0 0 0 3px rgba(10, 22, 94, 0.1);
@@ -163,27 +154,12 @@ export const Layout = (props: { title: string; children: unknown }) => {
           .input {
             margin-top: var(--space-3xs);
           }
-          .text-area {
-            resize: vertical;
-            min-height: 100px;
-          }
           
           /* Form labels */
           .form-label {
             font-weight: 600;
             color: var(--color-primary-navy);
             font-size: var(--text-0);
-          }
-          
-          /* Form errors */
-          .form-error {
-            display: block;
-            color: var(--color-accent-pink);
-            font-size: var(--text--1);
-            font-weight: 600;
-            margin-top: var(--space-2xs);
-            padding-left: var(--space-xs);
-            border-left: 3px solid var(--color-accent-pink);
           }
           
           /* Section headings */
@@ -194,49 +170,13 @@ export const Layout = (props: { title: string; children: unknown }) => {
             margin: 0 0 var(--space-m) 0;
           }
           
-          /* Tri-state toggle - slimline & elegant */
-          .tri-state-container {
-            display: inline-flex;
-            background: var(--color-light-grey);
-            border-radius: 20px;
-            padding: 3px;
-            gap: 2px;
-          }
-          .tri-state-option {
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            cursor: pointer;
-            transition: all 0.15s ease;
-            position: relative;
-          }
-          .tri-state-option:hover .tri-state-label {
-            color: var(--color-primary-navy);
-          }
-          .tri-state-option input[type="radio"] {
-            position: absolute;
-            opacity: 0;
-            pointer-events: none;
-            width: 0;
-            height: 0;
-          }
-          .tri-state-label {
-            padding: var(--space-2xs) var(--space-s);
-            border-radius: 17px;
-            transition: all 0.15s ease;
-            font-size: var(--text--1);
-            font-weight: 500;
-            color: var(--color-neutral-grey);
-            white-space: nowrap;
-          }
-          .tri-state-option input[type="radio"]:checked + .tri-state-label {
-            background: var(--color-turquoise);
-            color: var(--color-primary-navy);
-            font-weight: 700;
-            box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12);
-          }
-
           /* Data layout */
+          /* The note under a page header that links to the public site */
+          .site-links-note {
+            margin: calc(-1 * var(--space-s)) 0 var(--space-l);
+            color: var(--color-neutral-grey);
+            font-size: var(--text--1);
+          }
           .page-header {
             display: flex;
             justify-content: space-between;
@@ -460,53 +400,12 @@ export const Layout = (props: { title: string; children: unknown }) => {
             align-self: start;
           }
 
-          /* Create form layout */
-          .create-shell {
-            display: flex;
-            flex-direction: column;
-            gap: var(--space-m);
-            margin-bottom: var(--space-l);
-          }
-          .create-form {
-            display: flex;
-            flex-direction: column;
-            gap: var(--space-m);
-            padding-bottom: calc(var(--create-action-bar-height) + var(--space-l));
-          }
-          .create-layout {
-            display: grid;
-            grid-template-columns: minmax(0, 2fr) minmax(240px, 1fr);
-            gap: var(--space-m);
-            align-items: flex-start;
-          }
-          .create-main,
-          .create-side {
-            display: flex;
-            flex-direction: column;
-            gap: var(--space-m);
-          }
-          @media (max-width: 1024px) {
-            .create-layout {
-              grid-template-columns: 1fr;
-            }
-            .create-side {
-              flex-direction: row;
-              flex-wrap: wrap;
-            }
-            .create-side > * {
-              flex: 1;
-              min-width: min(300px, 100%);
-            }
-          }
           .form-card {
             border: 1px solid #e4e4e7;
             border-radius: 16px;
             background: var(--color-white);
             padding: var(--space-m);
             box-shadow: 0 12px 30px rgba(10, 22, 94, 0.04);
-          }
-          .form-card--compact {
-            padding: var(--space-s);
           }
           .section-header {
             display: flex;
@@ -530,144 +429,6 @@ export const Layout = (props: { title: string; children: unknown }) => {
             margin: var(--space-3xs) 0 0 0;
             color: var(--color-neutral-grey);
             font-size: var(--text--1);
-          }
-          .section-body {
-            display: flex;
-            flex-direction: column;
-            gap: var(--space-m);
-          }
-          .field-grid {
-            display: grid;
-            gap: var(--space-m);
-          }
-          .field-grid--two {
-            grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-          }
-          @media (max-width: 600px) {
-            .field-grid--two {
-              grid-template-columns: 1fr;
-            }
-          }
-          .form-field {
-            display: flex;
-            flex-direction: column;
-            gap: var(--space-2xs);
-          }
-          .field-hint {
-            margin: 0;
-            font-size: var(--text--1);
-            color: var(--color-neutral-grey);
-          }
-          .input--error {
-            border-color: var(--color-accent-pink);
-          }
-          .pill-grid {
-            display: grid;
-            grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
-            gap: var(--space-s);
-          }
-          .pill-grid--dense {
-            grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
-          }
-          .create-form .pill-grid {
-            grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr));
-          }
-          .create-form .pill-grid--dense {
-            grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr));
-          }
-          .tri-field {
-            display: flex;
-            flex-direction: column;
-            gap: var(--space-2xs);
-            border: 0;
-            margin: 0;
-            padding: 0;
-          }
-          .tri-field--compact .tri-state-container {
-            width: 100%;
-          }
-          .tri-state-container {
-            display: flex;
-            width: 100%;
-            border: 1px solid rgba(10, 22, 94, 0.12);
-            border-radius: 999px;
-            background: #f8fafc;
-            padding: 4px;
-            gap: 4px;
-            flex-wrap: wrap;
-            row-gap: 6px;
-          }
-          .tri-state-option {
-            flex: 1 1 0;
-            position: relative;
-            min-width: 0;
-          }
-          .tri-state-option input[type="radio"] {
-            position: absolute;
-            inset: 0;
-            opacity: 0;
-            pointer-events: none;
-          }
-          .tri-state-option input[type="radio"]:focus-visible + .tri-state-label {
-            box-shadow: 0 0 0 2px rgba(146, 249, 219, 0.9);
-          }
-          .tri-state-label {
-            display: inline-flex;
-            width: 100%;
-            justify-content: center;
-            align-items: center;
-            padding: var(--space-3xs) var(--space-s);
-            border-radius: 999px;
-            font-size: var(--text--1);
-            font-weight: 600;
-            color: var(--color-neutral-grey);
-            background: transparent;
-            transition: all 0.2s ease;
-            border: 1px solid transparent;
-            text-align: center;
-            white-space: normal;
-            line-height: 1.3;
-            word-break: break-word;
-          }
-          .tri-state-label:hover {
-            color: var(--color-primary-navy);
-          }
-          .tri-state-label--active {
-            background: var(--color-white);
-            color: var(--color-primary-navy);
-            border-color: rgba(10, 22, 94, 0.16);
-            box-shadow: 0 4px 12px rgba(10, 22, 94, 0.12);
-          }
-          .form-actions {
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-            gap: var(--space-m);
-            flex-wrap: wrap;
-          }
-          .form-actions--fixed {
-            position: fixed;
-            left: 0;
-            right: 0;
-            bottom: 0;
-            z-index: 100;
-            background: rgba(255, 255, 255, 0.96);
-            backdrop-filter: blur(6px);
-            border-top: 1px solid #dfe3eb;
-            box-shadow: 0 -12px 30px rgba(10, 22, 94, 0.12);
-            padding: var(--space-s) var(--toilet-gutter);
-            box-sizing: border-box;
-            min-height: var(--create-action-bar-height);
-          }
-          .form-actions__meta {
-            margin: 0;
-            color: var(--color-neutral-grey);
-            font-size: var(--text--1);
-          }
-          .form-actions__buttons {
-            display: flex;
-            gap: var(--space-s);
-            flex-wrap: wrap;
           }
           .notification {
             display: flex;
@@ -709,30 +470,6 @@ export const Layout = (props: { title: string; children: unknown }) => {
             margin-top: var(--space-s);
             flex-wrap: wrap;
           }
-          .create-tips {
-            margin: 0;
-            padding-left: var(--space-m);
-            color: var(--color-neutral-grey);
-            font-size: var(--text--1);
-            display: flex;
-            flex-direction: column;
-            gap: var(--space-2xs);
-          }
-          @media (max-width: 640px) {
-            .form-actions--fixed {
-              flex-direction: column;
-              align-items: flex-start;
-            }
-            .form-actions__buttons {
-              width: 100%;
-              justify-content: space-between;
-            }
-            .form-actions__buttons .button {
-              flex: 1;
-              text-align: center;
-            }
-          }
-
           @media (min-width: 768px) {
             .table-controls__row {
               grid-template-columns: 1fr auto;

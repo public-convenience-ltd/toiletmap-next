@@ -8,6 +8,7 @@ import { logger } from "../../../utils/logger";
 import { Badge, Button } from "../../components/DesignSystem";
 import { Layout } from "../../components/Layout";
 import { OpeningHours } from "../../components/OpeningHours";
+import { siteUrl } from "../../utils/site-url";
 
 type ApiResult<T> = {
   status: number;
@@ -131,9 +132,6 @@ const requestApiJson = async <T,>(
 
 export const looDetail = async (c: Context<{ Bindings: Env }>) => {
   const { id } = c.req.param();
-  const url = new URL(c.req.url);
-  const fromCreate = url.searchParams.get("source") === "create";
-  const fromEdit = url.searchParams.get("source") === "edit";
 
   let loo: LooResponse | null = null;
   let reports: ReportResponse[] = [];
@@ -200,6 +198,18 @@ export const looDetail = async (c: Context<{ Bindings: Env }>) => {
     ? `https://www.openstreetmap.org/export/embed.html?bbox=${loo.location.lng - 0.002}%2C${loo.location.lat - 0.002}%2C${loo.location.lng + 0.002}%2C${loo.location.lat + 0.002}&layer=mapnik&marker=${loo.location.lat}%2C${loo.location.lng}`
     : null;
 
+  // Toilets are changed on the public site, with the same flow as everyone
+  // else. Each link is null (and hidden) when PUBLIC_SITE_URL is not set.
+  const sitePath = `/loos/${encodeURIComponent(loo.id)}`;
+  const siteLinks = {
+    edit: siteUrl(c, `${sitePath}/edit`),
+    open: siteUrl(c, sitePath),
+    remove: loo.active ? siteUrl(c, `${sitePath}/remove`) : null,
+    // ?restore=1 opens the site's restore prompt straight away.
+    restore: loo.active ? null : siteUrl(c, `${sitePath}?restore=1`),
+  };
+  const hasSiteLinks = Boolean(siteLinks.edit || siteLinks.open);
+
   return c.html(
     <Layout title={`Loo ${loo.name || id}`}>
       <style>{`
@@ -252,32 +262,33 @@ export const looDetail = async (c: Context<{ Bindings: Env }>) => {
           <Button href="/admin/loos" variant="secondary">
             Back
           </Button>
-          <Button href={`/admin/loos/${loo.id}/edit`}>Edit</Button>
+          {siteLinks.open && (
+            <Button href={siteLinks.open} variant="secondary" newTab>
+              Open on the site
+            </Button>
+          )}
+          {siteLinks.remove && (
+            <Button href={siteLinks.remove} variant="secondary" newTab>
+              Remove
+            </Button>
+          )}
+          {siteLinks.restore && (
+            <Button href={siteLinks.restore} variant="secondary" newTab>
+              Restore on the site
+            </Button>
+          )}
+          {siteLinks.edit && (
+            <Button href={siteLinks.edit} newTab>
+              Edit on the site
+            </Button>
+          )}
         </div>
       </div>
 
-      {fromCreate && (
-        <output class="notification notification--success" style="margin-bottom: var(--space-l);">
-          <div class="notification__icon">
-            <i class="fa-solid fa-circle-check" aria-hidden="true" />
-          </div>
-          <div class="notification__content">
-            <p class="notification__title">New loo created</p>
-            <p class="notification__message">The record was saved successfully.</p>
-          </div>
-        </output>
-      )}
-
-      {fromEdit && (
-        <output class="notification notification--success" style="margin-bottom: var(--space-l);">
-          <div class="notification__icon">
-            <i class="fa-solid fa-circle-check" aria-hidden="true" />
-          </div>
-          <div class="notification__content">
-            <p class="notification__title">Loo updated successfully</p>
-            <p class="notification__message">Your changes have been saved.</p>
-          </div>
-        </output>
+      {hasSiteLinks && (
+        <p class="site-links-note" data-testid="site-links-note">
+          Changes are made on the site. You may need to sign in there too.
+        </p>
       )}
 
       <div class="loo-grid">
@@ -446,9 +457,6 @@ export const looDetail = async (c: Context<{ Bindings: Env }>) => {
             <div style="display: grid; gap: var(--space-s);">
               <Button href={`/api/loos/${loo.id}`} variant="secondary">
                 View API Response
-              </Button>
-              <Button href={`/loos/${loo.id}`} variant="secondary">
-                View Public Page
               </Button>
             </div>
           </div>

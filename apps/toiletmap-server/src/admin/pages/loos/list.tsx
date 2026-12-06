@@ -3,6 +3,7 @@ import { RECENT_WINDOW_DAYS } from "../../../common/constants";
 import type { Env } from "../../../types";
 import { Button } from "../../components/DesignSystem";
 import { Layout } from "../../components/Layout";
+import { siteUrl } from "../../utils/site-url";
 import { DatasetExportPanel, datasetExportStyles, loadDatasetExportStatus } from "../dataset";
 import {
   AREA_COLORS,
@@ -205,6 +206,8 @@ export const loosList = async (c: Context<{ Bindings: Env }>) => {
 
   const serializedConfig = serializeConfig(pageConfig);
   const exportStatus = await loadDatasetExportStatus(c.env);
+  // Toilets are added on the public site; hidden when PUBLIC_SITE_URL is unset.
+  const addUrl = siteUrl(c, "/loos/add");
 
   return c.html(
     <Layout title="Loos">
@@ -222,8 +225,17 @@ export const loosList = async (c: Context<{ Bindings: Env }>) => {
             Dataset Explorer
           </p>
         </div>
-        <Button href="/admin/loos/create">Add New Loo</Button>
+        {addUrl && (
+          <Button href={addUrl} newTab>
+            Add a toilet
+          </Button>
+        )}
       </div>
+      {addUrl && (
+        <p class="site-links-note" data-testid="site-links-note">
+          Changes are made on the site. You may need to sign in there too.
+        </p>
+      )}
 
       <DatasetExportPanel
         status={exportStatus}
