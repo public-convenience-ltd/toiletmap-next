@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/preact";
+import { render, screen, within } from "@testing-library/preact";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { DEFAULT_FILTERS } from "../../types/filters";
@@ -244,6 +244,40 @@ describe("MapControlsPanel", () => {
     await user.click(button);
     expect(button).toHaveAttribute("aria-expanded", "false");
     expect(button).not.toHaveAttribute("aria-controls");
+  });
+
+  it("offers a chip for every filter the map understands", async () => {
+    const user = userEvent.setup();
+    const props = setup();
+    await user.click(screen.getByRole("button", { name: "Filters" }));
+    const panel = screen.getByRole("list");
+    const labels = within(panel)
+      .getAllByRole("button")
+      .map((b) => b.textContent);
+    expect(labels).toEqual([
+      "Accessible",
+      "Baby Change",
+      "All Gender",
+      "Free",
+      "Radar Key",
+      "Automatic",
+    ]);
+    // One chip per key, so no bitmask filter is left without a way to switch it on.
+    expect(labels).toHaveLength(Object.keys(DEFAULT_FILTERS).length);
+
+    await user.click(within(panel).getByRole("button", { name: "Automatic" }));
+    expect(props.onFilterChange).toHaveBeenCalledWith("AUTOMATIC", true);
+  });
+
+  it("marks the Automatic chip active when that filter is on", async () => {
+    const user = userEvent.setup();
+    setup({ activeFilters: { ...DEFAULT_FILTERS, AUTOMATIC: true } });
+    const button = screen.getByRole("button", { name: "Filters (1 active)" });
+    await user.click(button);
+    expect(screen.getByRole("button", { name: "Automatic" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
   });
 
   it("counts active filters in the button's name", () => {
