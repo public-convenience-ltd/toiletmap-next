@@ -81,13 +81,12 @@ flowchart LR
 | `SETTINGS` (KV) | server | production, development | `write_mode` kill switch. Previews have none, so they are `open`. |
 | `EXPORTS` (R2) | both | production only | Dataset files. The server writes, the client reads. |
 | `ASSETS` | both | all | Static files. Server: the built admin islands in `public/admin/`. |
-| `RATE_LIMIT_*` | server | production, preview | See [rate limiting](../apps/toiletmap-server/docs/operations/rate-limiting.md). |
+| `RATE_LIMIT_*` | server | all | See [rate limiting](../apps/toiletmap-server/docs/operations/rate-limiting.md). |
 | `API` (service) | client | production only | The server. Elsewhere the client uses `PUBLIC_API_URL`. |
 | `CMS_OAUTH_RATE_LIMIT` | client | production, preview | Per-IP limit on CMS sign-in. |
 
-Development binds no rate limiters. A missing limiter fails open and logs
-"Rate limiter binding not found" once per isolate. Bindings and vars are set per environment
-in each `wrangler.jsonc`; the server sets none at the top level.
+Development binds the rate limiters with very high limits. Bindings and vars are set per
+environment in each `wrangler.jsonc`; the server sets none at the top level.
 
 ## Server request pipeline
 

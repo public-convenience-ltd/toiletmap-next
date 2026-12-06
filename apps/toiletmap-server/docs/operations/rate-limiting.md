@@ -60,6 +60,8 @@ Two effects of the split:
 
 ## Local development and tests
 
-`env.development` binds no limiters. A missing binding fails open and logs "Rate limiter
+`env.development` binds the same five limiters (ids 3000 to 3004), which `wrangler dev`
+simulates locally. Their limits are far above production's, so Playwright never hits them.
+Lower one for a while to see a 429. A missing binding fails open and logs "Rate limiter
 binding not found" once per isolate. Tests use allow-all limiters (`buildTestEnv`). Limiter
 keys are tested in `test/unit/rate-limit-keys.test.ts`.
