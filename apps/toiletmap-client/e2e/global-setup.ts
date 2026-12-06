@@ -1,6 +1,7 @@
 import { chromium, type FullConfig } from "@playwright/test";
 import { checkDatabase, e2eDatabaseUrl, sweepE2eRows } from "./support/db";
 import { AUTH_URL, CLIENT_URL, SERVER_URL } from "./support/env";
+import { CLIENT_PORT } from "./support/ports";
 
 const fail = (message: string): never => {
   throw new Error(`\n\n[e2e setup] ${message}\n`);
@@ -46,7 +47,7 @@ export default async function globalSetup(_config: FullConfig): Promise<void> {
     fail(
       `${CLIENT_URL}/auth/login redirects to "${location || `HTTP ${login.status}`}" instead of ` +
         `the mock auth server. A client dev server that is not using e2e/wrangler.e2e.jsonc ` +
-        "is probably already running on :4321 — stop it (`pnpm exec astro dev stop`) and let " +
+        `is probably already running on :${CLIENT_PORT} — stop it (\`pnpm exec astro dev stop\`) and let ` +
         "Playwright start its own.",
     );
   }
