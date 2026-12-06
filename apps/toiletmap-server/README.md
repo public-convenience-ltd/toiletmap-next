@@ -199,7 +199,8 @@ AUTH0_SCOPE=openid profile email offline_access roles access:admin
 | `/api/loos?ids=`             | GET      | Get loos by IDs (batch)                |
 | `/api/loos/proximity`        | GET      | Search by lat/lng/radius               |
 | `/api/loos/geohash/:geohash` | GET      | Search by geohash prefix               |
-| `/api/loos/search`           | GET      | Full-text search with filters          |
+| `/api/loos/search`           | GET      | Full-text search with filters (results leave out `removalReason`; `area` is one area by exact name) |
+| `/api/loos/statistics`       | GET      | Counts overall and per area, for the website's /explorer (no parameters; cached 10 min) |
 | `/api/loos/:id/reports`      | GET      | Get loo update history                 |
 | `/api/loos`                  | POST     | Create loo (auth required)             |
 | `/api/loos/:id`              | PUT      | Update loo (auth required)             |

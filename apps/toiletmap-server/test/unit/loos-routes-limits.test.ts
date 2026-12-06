@@ -52,6 +52,7 @@ const createFakeService = () => {
     getSyncCursor: record("getSyncCursor", "2026-01-01T00:00:00.000Z"),
     getUpdates: record("getUpdates", { upserted: [], deleted: [] }),
     getById: record("getById", null),
+    getStatistics: record("getStatistics", { totals: {}, areas: [] }),
   };
   return { service: service as unknown as LooService, calls };
 };
@@ -120,6 +121,7 @@ describe("strict query schemas", () => {
     "/api/loos/proximity?lat=51.5&lng=-0.12&_=123",
     "/api/loos/search?search=abc&foo=bar",
     "/api/loos/metrics?bar=1",
+    "/api/loos/statistics?x=1",
     `/api/loos/updates?since=${encodeURIComponent("2026-01-01T00:00:00.000Z")}&x=1`,
     `/api/loos?ids=${LOO_ID}&x=1`,
     `/api/loos/${LOO_ID}/reports?x=1`,
@@ -138,6 +140,8 @@ describe("strict query schemas", () => {
       "/api/loos/proximity?lat=51.5&lng=-0.12&radius=100",
       "/api/loos/search?search=x&page=2&limit=50&sort=name-asc&active=true&accessible=false&noPayment=true&verified=true",
       "/api/loos/metrics?search=x&sort=updated-desc&active=true&recentWindowDays=30",
+      "/api/loos/search?area=Leeds&active=true&babyChange=true&radar=true&sort=verified-desc&limit=25",
+      "/api/loos/statistics",
       `/api/loos?ids=${LOO_ID}&ids=${LOO_ID.replace("0", "f")}`,
     ]) {
       expect((await request(service, path)).status, path).toBe(200);
@@ -363,6 +367,7 @@ describe("heavy-read limiter", () => {
     "/api/loos/proximity?lat=51.5&lng=-0.12&radius=5000",
     "/api/loos/geohash/gcpvj",
     `/api/loos?ids=${LOO_ID}`,
+    "/api/loos/statistics",
   ])("leaves the light read %s alone", async (path) => {
     const { service } = createFakeService();
     const { limit, env } = denying();

@@ -568,6 +568,8 @@ const schemas: Record<string, SchemaObject | ReferenceObject> = {
     properties: {
       data: {
         type: "array",
+        description:
+          "Matching loos. Each is a `Loo` without `removalReason` (the free text given when a loo was removed).",
         items: schemaRef("Loo"),
       },
       count: { type: "number", example: 50 },
@@ -625,6 +627,68 @@ const schemas: Record<string, SchemaObject | ReferenceObject> = {
             count: { type: "number", example: 37 },
           },
         },
+      },
+    },
+  },
+  ToiletCounts: {
+    type: "object",
+    required: [
+      "active",
+      "removed",
+      "accessible",
+      "noPayment",
+      "babyChange",
+      "radar",
+      "allGender",
+      "verifiedRecently",
+    ],
+    properties: {
+      active: { type: "number", description: "On the map.", example: 11800 },
+      removed: { type: "number", description: "Removed from the map.", example: 3900 },
+      accessible: { type: "number", description: "Active and accessible.", example: 6200 },
+      noPayment: { type: "number", description: "Active and free to use.", example: 9100 },
+      babyChange: { type: "number", description: "Active with baby changing.", example: 5200 },
+      radar: { type: "number", description: "Active and needing a RADAR key.", example: 2900 },
+      allGender: {
+        type: "number",
+        description: "Active with gender-neutral toilets.",
+        example: 1400,
+      },
+      verifiedRecently: {
+        type: "number",
+        description: "Active and verified within `verifiedWindowDays`.",
+        example: 2100,
+      },
+    },
+  },
+  AreaStatistics: {
+    allOf: [
+      schemaRef("ToiletCounts"),
+      {
+        type: "object",
+        required: ["name", "type"],
+        properties: {
+          name: nullableString(),
+          type: nullableString(),
+        },
+      },
+    ],
+  },
+  StatisticsResponse: {
+    type: "object",
+    required: ["generatedAt", "verifiedWindowDays", "totals", "areas", "unassigned"],
+    properties: {
+      generatedAt: { type: "string", format: "date-time" },
+      verifiedWindowDays: { type: "number", example: 365 },
+      totals: schemaRef("ToiletCounts"),
+      areas: {
+        type: "array",
+        description: "Every area, including those with no toilets, ordered by name.",
+        items: schemaRef("AreaStatistics"),
+      },
+      unassigned: {
+        ...schemaRef("ToiletCounts"),
+        description: "Toilets in no known area.",
       },
     },
   },
@@ -834,6 +898,14 @@ const searchFilterParameters: ParameterObject[] = [
     in: "query" as const,
     required: false,
     description: "Matches administrative area name (case-insensitive).",
+    schema: { type: "string", maxLength: 200 } as SchemaObject,
+  },
+  {
+    name: "area",
+    in: "query" as const,
+    required: false,
+    description:
+      "One administrative area by its exact name (case-insensitive). `areaName` matches any part of a name.",
     schema: { type: "string", maxLength: 200 } as SchemaObject,
   },
   {
@@ -1683,6 +1755,24 @@ export const openApiDocument: OpenAPIObject = {
           },
           400: {
             description: "Invalid query parameters.",
+            content: jsonContent("ValidationErrorResponse"),
+          },
+        },
+      },
+    },
+    "/api/loos/statistics": {
+      get: {
+        tags: ["Loos"],
+        summary: "Dataset statistics, overall and per area",
+        description:
+          "Counts for the whole dataset and for every area: toilets on the map, removed, and active toilets with each feature. Aggregates only. Takes no parameters. Cached for 10 minutes.",
+        responses: {
+          200: {
+            description: "Dataset statistics.",
+            content: jsonContent("StatisticsResponse"),
+          },
+          400: {
+            description: "Any query parameter.",
             content: jsonContent("ValidationErrorResponse"),
           },
         },

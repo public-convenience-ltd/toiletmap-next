@@ -27,7 +27,7 @@ import type {
   LooMutationBase,
   StateChangeResult,
 } from "../../services/loo/loo.service";
-import { toCompressedLoo } from "../../services/loo/mappers";
+import { toCompressedLoo, toSearchLoo } from "../../services/loo/mappers";
 import type { WriteActor } from "../../services/loo/persistence";
 import type { LooResponse } from "../../services/loo/types";
 import {
@@ -67,6 +67,7 @@ import {
   reportsQuerySchema,
   restoreSchema,
   searchQuerySchema,
+  statisticsQuerySchema,
   updateMutationSchema,
   updatesQuerySchema,
 } from "./schemas";
@@ -458,7 +459,7 @@ loosRouter.get(
     const hasMore = offset + data.length < total;
 
     return c.json({
-      data,
+      data: data.map(toSearchLoo),
       count: data.length,
       total,
       page: params.page,
@@ -480,6 +481,28 @@ loosRouter.get(
       recentWindowDays,
     });
     return c.json(metrics);
+  },
+);
+
+/**
+ * Seconds `/loos/statistics` is cached, in browsers and the edge cache. The counts are a
+ * public overview, so ten minutes of staleness is fine.
+ */
+export const STATISTICS_CACHE_SECONDS = 600;
+
+/**
+ * GET /loos/statistics: headline and per-area counts for the website's explorer page.
+ * Aggregates only (no names, notes, contributors or removal reasons). Takes no parameters
+ * and is the same for every caller, so it is cached; one cheap aggregate per miss, so it
+ * is not a heavy read.
+ */
+loosRouter.get(
+  "/statistics",
+  validate("query", statisticsQuerySchema, "Invalid statistics query"),
+  cacheResponse(STATISTICS_CACHE_SECONDS, (c) => normalisedCacheKey(c, "loos/statistics", {})),
+  async (c) => {
+    const looService = c.get("looService");
+    return c.json(await looService.getStatistics());
   },
 );
 

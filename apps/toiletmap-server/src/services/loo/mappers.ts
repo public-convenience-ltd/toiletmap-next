@@ -331,3 +331,15 @@ export const mapAuditRecordToReport = ({
     ...shared,
   };
 };
+
+/**
+ * A search result as `GET /loos/search` returns it: the loo without `removalReason`, the
+ * free text a remover typed. Search pages through the whole dataset for anyone, so it must
+ * not double as a bulk download of those notes.
+ */
+export type SearchLooResponse = Omit<LooResponse, "removalReason">;
+
+export const toSearchLoo = ({
+  removalReason: _removalReason,
+  ...loo
+}: LooResponse): SearchLooResponse => loo;

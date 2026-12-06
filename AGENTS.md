@@ -216,6 +216,9 @@ AUTH0_SCOPE=openid profile email offline_access roles access:admin
 - **GET /api/loos/proximity** - Find nearby loos, nearest first (`lat`, `lng` required; optional `radius`, `includeInactive=true|false` (default false: active only) and `exclude=<id>`). Each item carries `active` and `distance` (metres).
 - **GET /api/loos/search** - Advanced search with filters, sorting, pagination (`limit` at most 200, `(page - 1) * limit` at most 100,000)
 - **GET /api/loos/metrics** - Aggregate metrics for filtered results
+- **GET /api/loos/statistics** - Counts for the whole dataset and every area (toilets on the map, removed, and active toilets with each feature or verified in the last year), for the website's `/explorer` page. No parameters; `public, max-age=600` and edge-cached; not a heavy read. Aggregates only.
+
+Search results (`/api/loos/search`) leave out `removalReason` for every caller: the list pages through the whole dataset, so it must not double as a bulk download of removers' notes. `area=` filters to one area by its exact name (case-insensitive); `areaName=` matches any part of a name.
 - **GET /api/loos/:id/reports** - Audit history (contributors redacted unless the caller holds `access:admin`, confirmed with Auth0 and not blocked)
 
 Public routes still accept optional authentication so admin tokens can unlock extra data (e.g., contributor names in reports).

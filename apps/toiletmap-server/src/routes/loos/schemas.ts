@@ -207,6 +207,8 @@ const searchQueryShape = z
   .object({
     search: z.preprocess(normalizeOptionalString, optionalTrimmedFilter(200)),
     areaName: z.preprocess(normalizeOptionalString, optionalTrimmedFilter(200)),
+    /** One area by its exact name (case-insensitive); `areaName` matches any part of a name. */
+    area: z.preprocess(normalizeOptionalString, optionalTrimmedFilter(200)),
     areaType: z.preprocess(normalizeOptionalString, optionalTrimmedFilter(100)),
     active: triStateFilterSchema,
     accessible: triStateFilterSchema,
@@ -238,6 +240,9 @@ export const searchQuerySchema = searchQueryShape.superRefine((value, ctx) => {
 export const metricsQuerySchema = searchQueryShape.extend({
   recentWindowDays: createNumberParam(1, 365, RECENT_WINDOW_DAYS),
 });
+
+/** GET /loos/statistics takes no parameters (so none can vary its cache key). */
+export const statisticsQuerySchema = z.object({}).strict();
 
 // Path parameter validation schemas
 export const looIdParamSchema = z
