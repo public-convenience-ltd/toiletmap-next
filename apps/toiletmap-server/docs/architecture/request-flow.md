@@ -325,7 +325,7 @@ How errors are handled and logged:
 sequenceDiagram
     participant Client
     participant Worker
-    participant Handler as handleRoute
+    participant Handler as Route handler
     participant Service
     participant DB
     participant Logger
@@ -337,10 +337,9 @@ sequenceDiagram
     alt Database error
         DB-->>Service: Error: Unique constraint violation
         Service-->>Handler: Throw error
-        Handler->>Logger: logError(error, context)
-        Logger->>Logger: Structured JSON log
-        Handler-->>Worker: 500 Internal Server Error
-        Worker-->>Client: {message: "Database error", requestId: "..."}
+        Handler-->>Worker: Error reaches app.onError
+        Worker->>Logger: logger.error("Unhandled error", ...)
+        Worker-->>Client: 500 {message: "Internal Server Error", error: "..."}
     else Success
         DB-->>Service: Created row
         Service-->>Handler: Return loo DTO

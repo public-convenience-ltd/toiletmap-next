@@ -18,15 +18,6 @@ export interface SanitizedHealthCheckError {
 }
 
 /**
- * Sanitized error response for API endpoints
- */
-export interface SanitizedApiError {
-  message: string;
-  error?: string;
-  stack?: string;
-}
-
-/**
  * Sanitizes an error for inclusion in a health check response.
  *
  * In public environments (production/preview):
@@ -57,42 +48,5 @@ export function sanitizeHealthCheckError(
     status: "error",
     message: isPublic ? `${checkName} check failed` : errorMessage,
     responseTime,
-  };
-}
-
-/**
- * Sanitizes an error for inclusion in a general API error response.
- *
- * In public environments (production/preview):
- * - Returns generic error message
- * - No stack traces
- * - No sensitive details
- *
- * In development:
- * - Includes error details and stack trace for debugging
- *
- * @param env - Environment bindings
- * @param error - The error that occurred
- * @param fallbackMessage - Generic message to show in public environments
- * @returns Sanitized error object safe for client response
- */
-export function sanitizeApiError(
-  env: Env,
-  error: unknown,
-  fallbackMessage: string = "An unexpected error occurred",
-): SanitizedApiError {
-  const isPublic = isPublicEnvironment(env);
-
-  if (isPublic) {
-    return {
-      message: fallbackMessage,
-    };
-  }
-
-  // Development: include full details
-  return {
-    message: fallbackMessage,
-    error: String(error),
-    stack: error instanceof Error ? error.stack : undefined,
   };
 }

@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createApp } from "../../src/app";
-import { __adminRoleTestUtils, ADMIN_ROLE_ID } from "../../src/middleware/require-admin-role";
+import { ADMIN_PERMISSION } from "../../src/common/permissions";
+import { __adminRoleTestUtils } from "../../src/middleware/require-admin-role";
 import type { ExportSourceRecord } from "../../src/services/export/format";
 import { LooService } from "../../src/services/loo";
 import type { Env } from "../../src/types";
@@ -10,7 +11,7 @@ import { FakeR2Bucket } from "../integration/utils/r2-fake";
 
 const ADMIN_SUB = "auth0|dataset-export-admin";
 
-const sessionHeaders = (env: Env, permissions: string[] = [ADMIN_ROLE_ID]) => {
+const sessionHeaders = (env: Env, permissions: string[] = [ADMIN_PERMISSION]) => {
   const { issueToken } = getTestContext();
   const claims = { sub: ADMIN_SUB, permissions };
   const accessToken = issueToken(claims);

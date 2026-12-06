@@ -52,7 +52,7 @@ import {
   looEtag,
   UPDATES_CACHE_CONTROL,
 } from "../../utils/http-cache";
-import { badRequest, handleRoute, notFound } from "../shared/route-helpers";
+import { badRequest, notFound } from "../shared/route-helpers";
 import type { MetricsQuery, SearchQuery } from "./schemas";
 import {
   createMutationSchema,
@@ -323,14 +323,16 @@ const stateChangeResponse = (c: AppContext, result: StateChangeResult) => {
  * so rows near the boundary can be delivered twice; apply idempotently.
  * Never cached, so mutations are visible immediately.
  */
-loosRouter.get("/updates", validate("query", updatesQuerySchema, "Invalid updates query"), (c) =>
-  handleRoute(c, "loos.updates", async () => {
+loosRouter.get(
+  "/updates",
+  validate("query", updatesQuerySchema, "Invalid updates query"),
+  async (c) => {
     const { since } = c.req.valid("query");
     const looService = c.get("looService");
     const cursor = await looService.getSyncCursor();
     const updates = await looService.getUpdates(new Date(since));
     return c.json({ ...updates, cursor }, 200, { "Cache-Control": UPDATES_CACHE_CONTROL });
-  }),
+  },
 );
 
 /** GET /loos/geohash/:geohash */
@@ -358,28 +360,27 @@ loosRouter.get(
     (c) =>
       normalisedCacheKey(c, "loos/geohash", { ...validated(c, "param"), ...validated(c, "query") }),
   ),
-  (c) =>
-    handleRoute(c, "loos.geohash", async () => {
-      const { geohash } = c.req.valid("param");
-      const { active, compressed, summary } = c.req.valid("query");
-      const looService = c.get("looService");
+  async (c) => {
+    const { geohash } = c.req.valid("param");
+    const { active, compressed, summary } = c.req.valid("query");
+    const looService = c.get("looService");
 
-      if (compressed) {
-        const loos = await looService.getWithinGeohashCompressed(geohash, active);
-        c.set("resultCount", loos.length);
-        return c.json({ data: loos, count: loos.length });
-      }
-
-      if (summary) {
-        const loos = await looService.getWithinGeohashSummary(geohash, active);
-        c.set("resultCount", loos.length);
-        return c.json({ data: loos, count: loos.length });
-      }
-
-      const loos = await looService.getWithinGeohash(geohash, active);
+    if (compressed) {
+      const loos = await looService.getWithinGeohashCompressed(geohash, active);
       c.set("resultCount", loos.length);
       return c.json({ data: loos, count: loos.length });
-    }),
+    }
+
+    if (summary) {
+      const loos = await looService.getWithinGeohashSummary(geohash, active);
+      c.set("resultCount", loos.length);
+      return c.json({ data: loos, count: loos.length });
+    }
+
+    const loos = await looService.getWithinGeohash(geohash, active);
+    c.set("resultCount", loos.length);
+    return c.json({ data: loos, count: loos.length });
+  },
 );
 
 /**
@@ -400,30 +401,29 @@ loosRouter.get(
   "/dump",
   validate("query", dumpQuerySchema, "Invalid dump query"),
   heavyReadLimit((c) => validated(c, "query").rich === true),
-  (c) =>
-    handleRoute(c, "loos.dump", async () => {
-      const { rich } = c.req.valid("query");
-      const looService = c.get("looService");
+  async (c) => {
+    const { rich } = c.req.valid("query");
+    const looService = c.get("looService");
 
-      // Read before the dump query: see LooService.getSyncCursor.
-      const version = await looService.getDatasetVersion();
-      const etag = dumpEtag(version, rich);
-      const headers = { "Cache-Control": DUMP_CACHE_CONTROL, ETag: etag };
+    // Read before the dump query: see LooService.getSyncCursor.
+    const version = await looService.getDatasetVersion();
+    const etag = dumpEtag(version, rich);
+    const headers = { "Cache-Control": DUMP_CACHE_CONTROL, ETag: etag };
 
-      if (etagMatches(c.req.header("If-None-Match"), etag)) {
-        return c.body(null, 304, headers);
-      }
+    if (etagMatches(c.req.header("If-None-Match"), etag)) {
+      return c.body(null, 304, headers);
+    }
 
-      const { origin } = new URL(c.req.url);
-      const key = `${origin}/api/loos/dump?rich=${rich}&v=${encodeURIComponent(etag)}`;
-      const cached = await edgeCache.match(c, key, DUMP_CACHE_CONTROL);
-      if (cached) return cached;
+    const { origin } = new URL(c.req.url);
+    const key = `${origin}/api/loos/dump?rich=${rich}&v=${encodeURIComponent(etag)}`;
+    const cached = await edgeCache.match(c, key, DUMP_CACHE_CONTROL);
+    if (cached) return cached;
 
-      const data = rich ? await looService.getAll() : await looService.getAllCompressed();
-      const response = c.json({ data, count: data.length, cursor: version.cursor }, 200, headers);
-      edgeCache.put(c, key, response, DUMP_EDGE_TTL_SECONDS);
-      return response;
-    }),
+    const data = rich ? await looService.getAll() : await looService.getAllCompressed();
+    const response = c.json({ data, count: data.length, cursor: version.cursor }, 200, headers);
+    edgeCache.put(c, key, response, DUMP_EDGE_TTL_SECONDS);
+    return response;
+  },
 );
 
 /** GET /loos/proximity */
@@ -433,16 +433,15 @@ loosRouter.get(
   heavyReadLimit((c) => Number(validated(c, "query").radius) > HEAVY_PROXIMITY_RADIUS),
   // Short TTL: the add/edit duplicate prompt should see reports and restores soon.
   cacheResponse(60, (c) => normalisedCacheKey(c, "loos/proximity", validated(c, "query"))),
-  (c) =>
-    handleRoute(c, "loos.proximity", async () => {
-      const { lat, lng, radius, includeInactive, exclude } = c.req.valid("query");
-      const looService = c.get("looService");
-      const loos = await looService.getByProximity(lat, lng, radius, {
-        includeInactive,
-        excludeId: exclude,
-      });
-      return c.json({ data: loos, count: loos.length });
-    }),
+  async (c) => {
+    const { lat, lng, radius, includeInactive, exclude } = c.req.valid("query");
+    const looService = c.get("looService");
+    const loos = await looService.getByProximity(lat, lng, radius, {
+      includeInactive,
+      excludeId: exclude,
+    });
+    return c.json({ data: loos, count: loos.length });
+  },
 );
 
 /** GET /loos/search */
@@ -450,24 +449,23 @@ loosRouter.get(
   "/search",
   validate("query", searchQuerySchema, "Invalid search query"),
   heavyReadLimit(() => true),
-  (c) =>
-    handleRoute(c, "loos.search", async () => {
-      const params = c.req.valid("query");
-      const looService = c.get("looService");
-      const { data, total } = await looService.search(params);
+  async (c) => {
+    const params = c.req.valid("query");
+    const looService = c.get("looService");
+    const { data, total } = await looService.search(params);
 
-      const offset = (params.page - 1) * params.limit;
-      const hasMore = offset + data.length < total;
+    const offset = (params.page - 1) * params.limit;
+    const hasMore = offset + data.length < total;
 
-      return c.json({
-        data,
-        count: data.length,
-        total,
-        page: params.page,
-        pageSize: params.limit,
-        hasMore,
-      });
-    }),
+    return c.json({
+      data,
+      count: data.length,
+      total,
+      page: params.page,
+      pageSize: params.limit,
+      hasMore,
+    });
+  },
 );
 
 /** GET /loos/metrics */
@@ -475,15 +473,14 @@ loosRouter.get(
   "/metrics",
   validate("query", metricsQuerySchema, "Invalid metrics query"),
   heavyReadLimit(() => true),
-  (c) =>
-    handleRoute(c, "loos.metrics", async () => {
-      const looService = c.get("looService");
-      const { recentWindowDays, ...params } = c.req.valid("query") as MetricsQuery;
-      const metrics = await looService.getSearchMetrics(params as SearchQuery, {
-        recentWindowDays,
-      });
-      return c.json(metrics);
-    }),
+  async (c) => {
+    const looService = c.get("looService");
+    const { recentWindowDays, ...params } = c.req.valid("query") as MetricsQuery;
+    const metrics = await looService.getSearchMetrics(params as SearchQuery, {
+      recentWindowDays,
+    });
+    return c.json(metrics);
+  },
 );
 
 /** GET /loos/:id/reports */
@@ -492,24 +489,25 @@ loosRouter.get(
   optionalAuth,
   validate("param", looIdParamSchema, "Invalid id path parameter"),
   validate("query", reportsQuerySchema, "Invalid reports query parameter"),
-  (c) =>
-    handleRoute(c, "loos.reports", async () => {
-      const { id } = c.req.valid("param");
-      const { hydrate } = c.req.valid("query");
-      const looService = c.get("looService");
-      const reports = await looService.getReports(id, {
-        hydrate,
-        // Auth0 must still grant access:admin (and not block the user): the
-        // token's claim alone would outlive a revocation by up to 24 h.
-        includeContributors: await isConfirmedAdmin(c, c.get("user")),
-      });
-      return c.json({ data: reports, count: reports.length });
-    }),
+  async (c) => {
+    const { id } = c.req.valid("param");
+    const { hydrate } = c.req.valid("query");
+    const looService = c.get("looService");
+    const reports = await looService.getReports(id, {
+      hydrate,
+      // Auth0 must still grant access:admin (and not block the user): the
+      // token's claim alone would outlive a revocation by up to 24 h.
+      includeContributors: await isConfirmedAdmin(c, c.get("user")),
+    });
+    return c.json({ data: reports, count: reports.length });
+  },
 );
 
 /** GET /loos/:id */
-loosRouter.get("/:id", validate("param", looIdParamSchema, "Invalid id path parameter"), (c) =>
-  handleRoute(c, "loos.detail", async () => {
+loosRouter.get(
+  "/:id",
+  validate("param", looIdParamSchema, "Invalid id path parameter"),
+  async (c) => {
     const { id } = c.req.valid("param");
 
     const looService = c.get("looService");
@@ -523,20 +521,18 @@ loosRouter.get("/:id", validate("param", looIdParamSchema, "Invalid id path para
       return c.body(null, 304, headers);
     }
     return c.json(dto, 200, headers);
-  }),
+  },
 );
 
 /** GET /loos?ids= */
-loosRouter.get("/", validate("query", idsQuerySchema, "Invalid ids query parameter"), (c) =>
-  handleRoute(c, "loos.byIds", async () => {
-    const { ids } = c.req.valid("query");
-    const looService = c.get("looService");
-    const loos = await looService.getByIds(ids);
-    return c.json({ data: loos, count: loos.length }, 200, {
-      "Cache-Control": LOO_IDS_CACHE_CONTROL,
-    });
-  }),
-);
+loosRouter.get("/", validate("query", idsQuerySchema, "Invalid ids query parameter"), async (c) => {
+  const { ids } = c.req.valid("query");
+  const looService = c.get("looService");
+  const loos = await looService.getByIds(ids);
+  return c.json({ data: loos, count: loos.length }, 200, {
+    "Cache-Control": LOO_IDS_CACHE_CONTROL,
+  });
+});
 
 /** POST /loos */
 loosRouter.post(
@@ -545,40 +541,39 @@ loosRouter.post(
   authenticatedWriteRateLimit,
   writeBodyLimit,
   validate("json", createMutationSchema, "Invalid create request body"),
-  (c) =>
-    handleRoute(c, "loos.create", async () => {
-      const user = c.get("user");
-      const { id: requestedId, ...rest } = c.req.valid("json");
+  async (c) => {
+    const user = c.get("user");
+    const { id: requestedId, ...rest } = c.req.valid("json");
 
-      // Only confirmed admins choose ids or set the admin-only fields; the
-      // write guards apply whether the create is written or queued.
-      const admin = await isConfirmedAdmin(c, user);
-      if (!admin) {
-        if (requestedId !== undefined) return refuseWrite(c, idNotAllowedRefusal());
-        const refused = checkNonAdminFields(rest) ?? checkNonAdminLocation(rest.location);
-        if (refused) return refuseWrite(c, refused);
-      }
+    // Only confirmed admins choose ids or set the admin-only fields; the
+    // write guards apply whether the create is written or queued.
+    const admin = await isConfirmedAdmin(c, user);
+    if (!admin) {
+      if (requestedId !== undefined) return refuseWrite(c, idNotAllowedRefusal());
+      const refused = checkNonAdminFields(rest) ?? checkNonAdminLocation(rest.location);
+      if (refused) return refuseWrite(c, refused);
+    }
 
-      const decision = await decideWrite(c, user, async () => admin);
-      if (!decision.direct) {
-        // Anonymous, blocked, block status unknown, or queue mode: queue for
-        // approval. Approval generates the id.
-        const limited = await queuedWriteRateLimitExceeded(c);
-        if (limited) return limited;
-        return queueForModeration(c, "create", rest, null, null, decision.reason);
-      }
+    const decision = await decideWrite(c, user, async () => admin);
+    if (!decision.direct) {
+      // Anonymous, blocked, block status unknown, or queue mode: queue for
+      // approval. Approval generates the id.
+      const limited = await queuedWriteRateLimitExceeded(c);
+      if (limited) return limited;
+      return queueForModeration(c, "create", rest, null, null, decision.reason);
+    }
 
-      // Signed in and not blocked: direct write
-      const id = requestedId ?? generateLooId();
+    // Signed in and not blocked: direct write
+    const id = requestedId ?? generateLooId();
 
-      const looService = c.get("looService");
-      const existing = await looService.getById(id);
-      if (existing) return c.json({ message: `Loo with id ${id} already exists` }, 409);
+    const looService = c.get("looService");
+    const existing = await looService.getById(id);
+    if (existing) return c.json({ message: `Loo with id ${id} already exists` }, 409);
 
-      const created = await looService.create(id, rest, writeActor(c, user));
-      if (!created) throw new Error(`Failed to reload loo ${id} after creation`);
-      return savedLooResponse(c, created, 201);
-    }),
+    const created = await looService.create(id, rest, writeActor(c, user));
+    if (!created) throw new Error(`Failed to reload loo ${id} after creation`);
+    return savedLooResponse(c, created, 201);
+  },
 );
 
 /**
@@ -602,109 +597,79 @@ loosRouter.put(
   writeBodyLimit,
   validate("param", looIdParamSchema, "Invalid id path parameter"),
   validate("json", updateMutationSchema, "Invalid upsert request body"),
-  (c) =>
-    handleRoute(c, "loos.upsert", async () => {
-      const user = c.get("user");
-      const { id } = c.req.valid("param");
-      const { baseUpdatedAt, ...mutation } = c.req.valid("json");
-      const looService = c.get("looService");
+  async (c) => {
+    const user = c.get("user");
+    const { id } = c.req.valid("param");
+    const { baseUpdatedAt, ...mutation } = c.req.valid("json");
+    const looService = c.get("looService");
 
-      const admin = await isConfirmedAdmin(c, user);
+    const admin = await isConfirmedAdmin(c, user);
+    if (!admin) {
+      const refused = checkNonAdminFields(mutation);
+      if (refused) return refuseWrite(c, refused);
+    }
+
+    const decision = await decideWrite(c, user, async () => admin);
+    if (!decision.direct) {
+      // Anonymous, blocked, block status unknown, or queue mode: queue the
+      // diff for approval. The queued-write limit is spent only on a change
+      // that is actually queued, so a refused one can be fixed and resent.
+      const existing = await looService.getMutationBase(id);
+      // Untrusted callers can only suggest edits to toilets that exist.
+      if (!existing) return notFound(c, "Loo not found");
+      if (isStaleBase(baseUpdatedAt, existing.updatedAt)) {
+        return conflictResponse(c, stripMutationBase(existing));
+      }
+
+      const changes = diffMutation(mutation, existing);
       if (!admin) {
-        const refused = checkNonAdminFields(mutation);
+        const refused = checkNonAdminLocation(changes.location);
         if (refused) return refuseWrite(c, refused);
       }
-
-      const decision = await decideWrite(c, user, async () => admin);
-      if (!decision.direct) {
-        // Anonymous, blocked, block status unknown, or queue mode: queue the
-        // diff for approval. The queued-write limit is spent only on a change
-        // that is actually queued, so a refused one can be fixed and resent.
-        const existing = await looService.getMutationBase(id);
-        // Untrusted callers can only suggest edits to toilets that exist.
-        if (!existing) return notFound(c, "Loo not found");
-        if (isStaleBase(baseUpdatedAt, existing.updatedAt)) {
-          return conflictResponse(c, stripMutationBase(existing));
-        }
-
-        const changes = diffMutation(mutation, existing);
-        if (!admin) {
-          const refused = checkNonAdminLocation(changes.location);
-          if (refused) return refuseWrite(c, refused);
-        }
-        if (isEmptyMutation(changes)) {
-          return c.json({ queued: false, unchanged: true }, 200);
-        }
-
-        const limited = await queuedWriteRateLimitExceeded(c);
-        if (limited) return limited;
-        return queueForModeration(
-          c,
-          "update",
-          changes,
-          id,
-          baseUpdatedAt ?? existing.updatedAt,
-          decision.reason,
-        );
+      if (isEmptyMutation(changes)) {
+        return c.json({ queued: false, unchanged: true }, 200);
       }
 
-      // Signed in and not blocked: direct write
-      const actor = writeActor(c, user);
+      const limited = await queuedWriteRateLimitExceeded(c);
+      if (limited) return limited;
+      return queueForModeration(
+        c,
+        "update",
+        changes,
+        id,
+        baseUpdatedAt ?? existing.updatedAt,
+        decision.reason,
+      );
+    }
 
-      for (let attempt = 1; attempt <= MAX_UPDATE_ATTEMPTS; attempt++) {
-        const existing = await looService.getMutationBase(id);
+    // Signed in and not blocked: direct write
+    const actor = writeActor(c, user);
 
-        if (!existing) {
-          // Only admins may create with PUT (upsert); for everyone else an
-          // unknown id is a 404, as for queued edits. The client only PUTs
-          // to toilets it loaded and creates with POST.
-          if (!admin) return notFound(c, "Loo not found");
-          const saved = await looService.upsert(id, mutation, actor);
-          if (!saved) throw new Error(`Failed to reload loo ${id} after upsert`);
-          return savedLooResponse(c, saved, 201);
-        }
+    for (let attempt = 1; attempt <= MAX_UPDATE_ATTEMPTS; attempt++) {
+      const existing = await looService.getMutationBase(id);
 
-        if (isStaleBase(baseUpdatedAt, existing.updatedAt)) {
-          return conflictResponse(c, stripMutationBase(existing));
-        }
+      if (!existing) {
+        // Only admins may create with PUT (upsert); for everyone else an
+        // unknown id is a 404, as for queued edits. The client only PUTs
+        // to toilets it loaded and creates with POST.
+        if (!admin) return notFound(c, "Loo not found");
+        const saved = await looService.upsert(id, mutation, actor);
+        if (!saved) throw new Error(`Failed to reload loo ${id} after upsert`);
+        return savedLooResponse(c, saved, 201);
+      }
 
-        const changes = clearRemovalOnReactivate(diffMutation(mutation, existing), existing);
+      if (isStaleBase(baseUpdatedAt, existing.updatedAt)) {
+        return conflictResponse(c, stripMutationBase(existing));
+      }
 
-        if (!admin) {
-          // Checked on the diff, so an unchanged location never blocks other edits.
-          const refused = checkNonAdminLocation(changes.location);
-          if (refused) return refuseWrite(c, refused);
-          if (isLargeMove(existing.location, changes.location)) {
-            // A big move goes to a moderator even from a trusted contributor.
-            const limited = await queuedWriteRateLimitExceeded(c);
-            if (limited) return limited;
-            return queueForModeration(
-              c,
-              "update",
-              changes,
-              id,
-              baseUpdatedAt ?? existing.updatedAt,
-              "large_move",
-            );
-          }
-        }
+      const changes = clearRemovalOnReactivate(diffMutation(mutation, existing), existing);
 
-        if (isEmptyMutation(changes)) {
-          return savedLooResponse(c, stripMutationBase(existing), 200);
-        }
-
-        // Guard the write with the version we diffed against so a concurrent
-        // edit between read and write is never silently overwritten. A move
-        // counts toward the daily cap, so it is written under the cap's lock.
-        const update = (tx?: Prisma.TransactionClient) =>
-          looService.updateExisting(id, changes, actor, {
-            expectedUpdatedAt: existing.updatedAt,
-            tx,
-          });
-        const capped = isMove(existing.location, changes.location)
-          ? await writeUnderDailyCap(c, user, admin, update)
-          : { overCap: false as const, result: await update() };
-        if (capped.overCap) {
+      if (!admin) {
+        // Checked on the diff, so an unchanged location never blocks other edits.
+        const refused = checkNonAdminLocation(changes.location);
+        if (refused) return refuseWrite(c, refused);
+        if (isLargeMove(existing.location, changes.location)) {
+          // A big move goes to a moderator even from a trusted contributor.
           const limited = await queuedWriteRateLimitExceeded(c);
           if (limited) return limited;
           return queueForModeration(
@@ -713,31 +678,60 @@ loosRouter.put(
             changes,
             id,
             baseUpdatedAt ?? existing.updatedAt,
-            "daily_cap",
+            "large_move",
           );
-        }
-        const result = capped.result;
-
-        if (result.status === "updated") {
-          if (!result.loo) throw new Error(`Failed to reload loo ${id} after update`);
-          // Only an admin can take a toilet off the map with PUT.
-          if (changes.active === false && existing.active !== false) scheduleRemovalAlert(c, id);
-          return savedLooResponse(c, result.loo, 200);
-        }
-
-        // The record changed (or vanished) under us. A client that sent a base
-        // version gets an explicit conflict; otherwise re-read and re-diff.
-        if (baseUpdatedAt !== undefined) {
-          const current = await looService.getMutationBase(id);
-          if (current) return conflictResponse(c, stripMutationBase(current));
         }
       }
 
-      return c.json(
-        { message: CONFLICT_MESSAGE, error: "conflict", current: await looService.getById(id) },
-        409,
-      );
-    }),
+      if (isEmptyMutation(changes)) {
+        return savedLooResponse(c, stripMutationBase(existing), 200);
+      }
+
+      // Guard the write with the version we diffed against so a concurrent
+      // edit between read and write is never silently overwritten. A move
+      // counts toward the daily cap, so it is written under the cap's lock.
+      const update = (tx?: Prisma.TransactionClient) =>
+        looService.updateExisting(id, changes, actor, {
+          expectedUpdatedAt: existing.updatedAt,
+          tx,
+        });
+      const capped = isMove(existing.location, changes.location)
+        ? await writeUnderDailyCap(c, user, admin, update)
+        : { overCap: false as const, result: await update() };
+      if (capped.overCap) {
+        const limited = await queuedWriteRateLimitExceeded(c);
+        if (limited) return limited;
+        return queueForModeration(
+          c,
+          "update",
+          changes,
+          id,
+          baseUpdatedAt ?? existing.updatedAt,
+          "daily_cap",
+        );
+      }
+      const result = capped.result;
+
+      if (result.status === "updated") {
+        if (!result.loo) throw new Error(`Failed to reload loo ${id} after update`);
+        // Only an admin can take a toilet off the map with PUT.
+        if (changes.active === false && existing.active !== false) scheduleRemovalAlert(c, id);
+        return savedLooResponse(c, result.loo, 200);
+      }
+
+      // The record changed (or vanished) under us. A client that sent a base
+      // version gets an explicit conflict; otherwise re-read and re-diff.
+      if (baseUpdatedAt !== undefined) {
+        const current = await looService.getMutationBase(id);
+        if (current) return conflictResponse(c, stripMutationBase(current));
+      }
+    }
+
+    return c.json(
+      { message: CONFLICT_MESSAGE, error: "conflict", current: await looService.getById(id) },
+      409,
+    );
+  },
 );
 
 /**
@@ -756,48 +750,47 @@ loosRouter.post(
   writeBodyLimit,
   validate("param", looIdParamSchema, "Invalid id path parameter"),
   validate("json", reportSchema, "Invalid report request body"),
-  (c) =>
-    handleRoute(c, "loos.report", async () => {
-      const user = c.get("user");
-      const { id } = c.req.valid("param");
-      const { baseUpdatedAt, ...input } = c.req.valid("json");
-      const looService = c.get("looService");
+  async (c) => {
+    const user = c.get("user");
+    const { id } = c.req.valid("param");
+    const { baseUpdatedAt, ...input } = c.req.valid("json");
+    const looService = c.get("looService");
 
-      const isAdmin = () => isConfirmedAdmin(c, user);
-      const decision = await decideWrite(c, user, isAdmin);
-      let reason = decision.direct ? undefined : decision.reason;
-      if (decision.direct) {
-        const actor = writeActor(c, user);
-        const capped = await writeUnderDailyCap(c, user, await isAdmin(), (tx) =>
-          looService.report(id, input, actor, { baseUpdatedAt, tx }),
-        );
-        if (!capped.overCap) {
-          if (capped.result.status === "updated") scheduleRemovalAlert(c, id);
-          return stateChangeResponse(c, capped.result);
-        }
-        reason = "daily_cap";
-      }
-
-      const checked = await looService.checkReport(id, input, { baseUpdatedAt });
-      if (checked.status !== "ok") return stateChangeResponse(c, checked);
-
-      const limited = await queuedWriteRateLimitExceeded(c);
-      if (limited) return limited;
-
-      const payload = {
-        reason: input.reason,
-        ...(input.details ? { details: input.details } : {}),
-        ...(input.duplicateOf ? { duplicateOf: input.duplicateOf } : {}),
-      };
-      return queueForModeration(
-        c,
-        "remove",
-        payload,
-        id,
-        baseUpdatedAt ?? checked.base.updatedAt,
-        reason,
+    const isAdmin = () => isConfirmedAdmin(c, user);
+    const decision = await decideWrite(c, user, isAdmin);
+    let reason = decision.direct ? undefined : decision.reason;
+    if (decision.direct) {
+      const actor = writeActor(c, user);
+      const capped = await writeUnderDailyCap(c, user, await isAdmin(), (tx) =>
+        looService.report(id, input, actor, { baseUpdatedAt, tx }),
       );
-    }),
+      if (!capped.overCap) {
+        if (capped.result.status === "updated") scheduleRemovalAlert(c, id);
+        return stateChangeResponse(c, capped.result);
+      }
+      reason = "daily_cap";
+    }
+
+    const checked = await looService.checkReport(id, input, { baseUpdatedAt });
+    if (checked.status !== "ok") return stateChangeResponse(c, checked);
+
+    const limited = await queuedWriteRateLimitExceeded(c);
+    if (limited) return limited;
+
+    const payload = {
+      reason: input.reason,
+      ...(input.details ? { details: input.details } : {}),
+      ...(input.duplicateOf ? { duplicateOf: input.duplicateOf } : {}),
+    };
+    return queueForModeration(
+      c,
+      "remove",
+      payload,
+      id,
+      baseUpdatedAt ?? checked.base.updatedAt,
+      reason,
+    );
+  },
 );
 
 /**
@@ -816,43 +809,42 @@ loosRouter.post(
   writeBodyLimit,
   validate("param", looIdParamSchema, "Invalid id path parameter"),
   validate("json", restoreSchema, "Invalid restore request body"),
-  (c) =>
-    handleRoute(c, "loos.restore", async () => {
-      const user = c.get("user");
-      const { id } = c.req.valid("param");
-      const { baseUpdatedAt, details } = c.req.valid("json");
-      const looService = c.get("looService");
+  async (c) => {
+    const user = c.get("user");
+    const { id } = c.req.valid("param");
+    const { baseUpdatedAt, details } = c.req.valid("json");
+    const looService = c.get("looService");
 
-      const decision = await decideWrite(c, user, () => isConfirmedAdmin(c, user));
-      if (decision.direct) {
-        const result = await looService.restore(id, writeActor(c, user), { baseUpdatedAt });
-        // `details` is a note for moderators; a direct restore has no
-        // moderator and no field to store it in, so it is not kept. Say so
-        // rather than drop it silently.
-        if (result.status === "updated" && details) {
-          return c.json(
-            { ...result.loo, compressed: toCompressedLoo(result.loo), detailsIgnored: true },
-            200,
-          );
-        }
-        return stateChangeResponse(c, result);
+    const decision = await decideWrite(c, user, () => isConfirmedAdmin(c, user));
+    if (decision.direct) {
+      const result = await looService.restore(id, writeActor(c, user), { baseUpdatedAt });
+      // `details` is a note for moderators; a direct restore has no
+      // moderator and no field to store it in, so it is not kept. Say so
+      // rather than drop it silently.
+      if (result.status === "updated" && details) {
+        return c.json(
+          { ...result.loo, compressed: toCompressedLoo(result.loo), detailsIgnored: true },
+          200,
+        );
       }
+      return stateChangeResponse(c, result);
+    }
 
-      const checked = await looService.checkRestore(id, { baseUpdatedAt });
-      if (checked.status !== "ok") return stateChangeResponse(c, checked);
+    const checked = await looService.checkRestore(id, { baseUpdatedAt });
+    if (checked.status !== "ok") return stateChangeResponse(c, checked);
 
-      const limited = await queuedWriteRateLimitExceeded(c);
-      if (limited) return limited;
+    const limited = await queuedWriteRateLimitExceeded(c);
+    if (limited) return limited;
 
-      return queueForModeration(
-        c,
-        "restore",
-        details ? { details } : {},
-        id,
-        baseUpdatedAt ?? checked.base.updatedAt,
-        decision.reason,
-      );
-    }),
+    return queueForModeration(
+      c,
+      "restore",
+      details ? { details } : {},
+      id,
+      baseUpdatedAt ?? checked.base.updatedAt,
+      decision.reason,
+    );
+  },
 );
 
 /**
@@ -870,26 +862,25 @@ loosRouter.post(
   authenticatedWriteRateLimit,
   writeBodyLimit,
   validate("param", looIdParamSchema, "Invalid id path parameter"),
-  (c) =>
-    handleRoute(c, "loos.verify", async () => {
-      const { id } = c.req.valid("param");
-      const user = c.get("user");
-      // In queue mode a non-admin still verifies, but under the queued-write limit.
-      if (!(await decideWrite(c, user, () => isConfirmedAdmin(c, user))).direct) {
-        const limited = await queuedWriteRateLimitExceeded(c);
-        if (limited) return limited;
-      }
+  async (c) => {
+    const { id } = c.req.valid("param");
+    const user = c.get("user");
+    // In queue mode a non-admin still verifies, but under the queued-write limit.
+    if (!(await decideWrite(c, user, () => isConfirmedAdmin(c, user))).direct) {
+      const limited = await queuedWriteRateLimitExceeded(c);
+      if (limited) return limited;
+    }
 
-      const result = await c.get("looService").verify(id, user?.sub ?? null);
-      if (result.status === "not_found") return notFound(c, "Loo not found");
-      if (result.status === "removed") {
-        return c.json(
-          { message: "This toilet has been removed from the map.", error: "removed" },
-          409,
-        );
-      }
-      return c.json({ id, verifiedAt: result.verifiedAt }, 200);
-    }),
+    const result = await c.get("looService").verify(id, user?.sub ?? null);
+    if (result.status === "not_found") return notFound(c, "Loo not found");
+    if (result.status === "removed") {
+      return c.json(
+        { message: "This toilet has been removed from the map.", error: "removed" },
+        409,
+      );
+    }
+    return c.json({ id, verifiedAt: result.verifiedAt }, 200);
+  },
 );
 
 export { loosRouter };

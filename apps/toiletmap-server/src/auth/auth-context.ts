@@ -1,9 +1,9 @@
+import { authenticateToken, JwksUnavailableError } from "@toiletmap/auth";
 import type { Context } from "hono";
 import type { AppVariables, AuthSource, Env, RequestUser } from "../types";
 import { logger } from "../utils/logger";
 import { clearSessionCookies, getSession, type SessionData } from "./session";
 import { fetchUserInfo as fetchAuth0UserInfo } from "./userinfo";
-import { authenticateToken, JwksUnavailableError } from "./verify";
 
 type AuthenticatedContext = Context<{ Bindings: Env; Variables: AppVariables }>;
 
