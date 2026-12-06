@@ -8,7 +8,7 @@ import { Button, IconButton, Notice, ToastRegion, toast } from "toiletmap-design
 import { getLooById, getLooDetail, type LooDetail, peekLooDetail } from "../../api/loos";
 import { type ActiveFilters, DEFAULT_FILTERS, type FilterKey } from "../../types/filters";
 import MapControlsPanel from "../MapControlsPanel";
-import ToiletDetailsPanel from "../ToiletDetailsPanel";
+import ToiletDetailsPanel, { type PanelControl } from "../ToiletDetailsPanel";
 import { usePanelMode } from "../ToiletDetailsPanel/layout";
 import "./LooMap.css";
 import { showDeveloperControls } from "../../utils/developerControls";
@@ -47,7 +47,9 @@ import { type CompressedLoo, useMapData } from "./useMapData";
 import { useUserLocation } from "./useUserLocation";
 import {
   aboveBottomInset,
+  CONTROLS_CROWDED_ATTR,
   centreOffset,
+  columnCrowded,
   controlsInsets,
   insetsForRect,
   layoutChanged,
@@ -96,6 +98,8 @@ const isPushedEntry = (state: unknown) =>
 const SELECTED_MIN_ZOOM = 15;
 /** The zoom "Find a toilet near me" shows the viewer's surroundings at. */
 const NEAR_ME_ZOOM = 16;
+/** Room kept between the bottom-right buttons and the search bar (--space-2xs). */
+const CROWDED_GAP = 8;
 
 /**
  * How to bring the selected toilet into view once the panel has rendered:
@@ -130,6 +134,15 @@ export default function LooMap({
   const [mapInstance, setMapInstance] = useState<L.Map | null>(null);
   /** What the open panel last reported covering (shared contract P1), until it closes. */
   const panelLayoutRef = useRef<PanelLayout | null>(null);
+  /** The open panel's controls: the map's Escape collapses it before closing it. */
+  const panelControlRef = useRef<PanelControl | null>(null);
+  /**
+   * The map has moved since the selected marker was last revealed (the user panned or zoomed,
+   * or a search moved it): a toast leaving then doesn't pull the map back to the marker.
+   */
+  const movedSinceRevealRef = useRef(false);
+  /** True while revealSelected itself moves the map. */
+  const revealingRef = useRef(false);
   /** A reveal waiting for the panel to render (see Reveal). */
   const pendingRevealRef = useRef<Reveal | null>(null);
   /** Filled by MapMarkers: focuses a toilet's marker (see focusMarkerRef there). */
@@ -216,6 +229,9 @@ export default function LooMap({
         '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
     }).addTo(created);
     // Remember the view for next time, and keep "Add a toilet here" pointing at the centre.
+    created.on("movestart", () => {
+      if (!revealingRef.current) movedSinceRevealRef.current = true;
+    });
     created.on("moveend", () => {
       const centre = created.getCenter();
       const view = { lat: centre.lat, lng: wrapLng(centre.lng), zoom: created.getZoom() };
@@ -514,24 +530,32 @@ export default function LooMap({
     // against the part of the map above the panel (the bottom-right buttons sit just above
     // it), then shifted back down by the panel's height.
     const occludes = panelOccludes(containerRect);
+    // The bottom-right buttons don't count while hidden for want of room (fitBottomControls).
+    const crowded = root.hasAttribute(CONTROLS_CROWDED_ATTR);
     const controls = shiftBottom(
       controlsInsets(
-        Array.from(root.querySelectorAll("[data-map-control], .map-toasts .toast"), (el) =>
-          el.getBoundingClientRect(),
-        ),
+        Array.from(root.querySelectorAll("[data-map-control], .map-toasts .toast"))
+          .filter((el) => !(crowded && el.closest(".map-chrome-bottom-right")))
+          .map((el) => el.getBoundingClientRect()),
         aboveBottomInset(containerRect, occludes.bottom),
       ),
       occludes.bottom,
     );
     const padding = panPadding(size, occludes, controls);
     const latlng: [number, number] = [location.lat, location.lng];
-    if (reveal === "centre") {
-      m.setView(latlng, Math.max(m.getZoom(), SELECTED_MIN_ZOOM), { animate: false });
-      const [dx, dy] = centreOffset(size, padding);
-      if (dx !== 0 || dy !== 0) m.panBy([dx, dy], { animate: false });
-    } else {
-      m.panInside(latlng, { ...padding, animate: !prefersReducedMotion() });
+    revealingRef.current = true;
+    try {
+      if (reveal === "centre") {
+        m.setView(latlng, Math.max(m.getZoom(), SELECTED_MIN_ZOOM), { animate: false });
+        const [dx, dy] = centreOffset(size, padding);
+        if (dx !== 0 || dy !== 0) m.panBy([dx, dy], { animate: false });
+      } else {
+        m.panInside(latlng, { ...padding, animate: !prefersReducedMotion() });
+      }
+    } finally {
+      revealingRef.current = false;
     }
+    movedSinceRevealRef.current = false;
   };
 
   /**
@@ -543,6 +567,32 @@ export default function LooMap({
     if (!root) return;
     if (px > 0) root.style.setProperty(PANEL_COVER_VAR, `${px}px`);
     else root.style.removeProperty(PANEL_COVER_VAR);
+    fitBottomControls();
+  };
+
+  /**
+   * Hides the bottom-right buttons (LooMap.css) while, lifted above the open panel, they would
+   * reach up into the search bar or past the top of the map. Measured, not by screen height:
+   * the room left depends on how tall the panel is. Hidden with `visibility`, so they keep
+   * their size and the next measurement still knows how much room they need.
+   */
+  const fitBottomControls = () => {
+    const root = rootRef.current;
+    const container = mapContainer.current;
+    if (!root || !container) return;
+    let crowded = false;
+    if (shownIdRef.current !== null && root.style.getPropertyValue(PANEL_COVER_VAR) !== "") {
+      const above = Array.from(
+        chromeTopRef.current?.querySelectorAll("search, .map-chrome-utilities") ?? [],
+        (el) => el.getBoundingClientRect(),
+      );
+      const containerRect = container.getBoundingClientRect();
+      crowded = Array.from(
+        root.querySelectorAll(".map-chrome-bottom-right .map-zoom-controls, .add-toilet-here"),
+        (el) => el.getBoundingClientRect(),
+      ).some((rect) => columnCrowded(rect, above, containerRect, CROWDED_GAP));
+    }
+    root.toggleAttribute(CONTROLS_CROWDED_ATTR, crowded);
   };
 
   /** Shared contract P1: the panel reports its size and position whenever they change. */
@@ -606,6 +656,8 @@ export default function LooMap({
       const unfocused = !target || target === document.body || target === document.documentElement;
       if (!unfocused && !rootRef.current?.contains(target)) return;
       if (target?.closest('[data-owns-escape], [role="dialog"], [aria-modal="true"]')) return;
+      // As inside the panel: an expanded panel collapses first, then closes.
+      if (panelControlRef.current?.collapse()) return;
       selectToilet(null);
     };
     window.addEventListener("keydown", onKey);
@@ -613,34 +665,41 @@ export default function LooMap({
   }, []);
 
   // Keep the toasts clear of the search bar as it grows (filters, suggestions) and of the
-  // controls as the window resizes.
+  // controls as the window resizes, and the bottom-right buttons clear of the bar.
   useEffect(() => {
     const chrome = chromeTopRef.current;
     const container = mapContainer.current;
     if (!chrome || !container) return;
+    const measure = () => {
+      measureToasts();
+      fitBottomControls();
+    };
     measureToasts();
-    window.addEventListener("resize", measureToasts);
+    window.addEventListener("resize", measure);
     if (typeof ResizeObserver === "undefined") {
-      return () => window.removeEventListener("resize", measureToasts);
+      return () => window.removeEventListener("resize", measure);
     }
-    const observer = new ResizeObserver(() => measureToasts());
+    const observer = new ResizeObserver(measure);
     observer.observe(chrome);
     observer.observe(container);
     return () => {
       observer.disconnect();
-      window.removeEventListener("resize", measureToasts);
+      window.removeEventListener("resize", measure);
     };
   }, []);
 
   // A toast leaving frees the room it took, which the last reveal may have kept the selected
-  // marker out of (on a short screen it can fill the space above the panel): reveal it again.
+  // marker out of (on a short screen it can fill the space above the panel): reveal it again,
+  // unless the map has moved since (the user panned away: leave it where they put it).
   useEffect(() => {
     const region = toastsRef.current;
     if (!region || typeof MutationObserver === "undefined") return;
     let count = region.querySelectorAll(".toast").length;
     const observer = new MutationObserver(() => {
       const next = region.querySelectorAll(".toast").length;
-      if (next < count && shownIdRef.current !== null) revealSelected("inside");
+      if (next < count && shownIdRef.current !== null && !movedSinceRevealRef.current) {
+        revealSelected("inside");
+      }
       count = next;
     });
     observer.observe(region, { childList: true, subtree: true });
@@ -813,6 +872,7 @@ export default function LooMap({
             removed={removedId === selectedToilet.id}
             canWriteDirectly={canWriteDirectly}
             onLayoutChange={handlePanelLayout}
+            controlRef={panelControlRef}
             notice={notice ?? undefined}
             returnFocusTo={mapContainer.current}
             userLocation={userLocation.location ?? undefined}

@@ -25,7 +25,7 @@ const fakeMap = vi.hoisted(() => {
     removeLayer: vi.fn(),
     remove: vi.fn(),
     getBounds: vi.fn(() => ({ contains: () => true })),
-    on: vi.fn(() => m),
+    on: vi.fn((_event: string, _handler: () => void) => m),
   };
   m.setView.mockReturnValue(m);
   return m;
@@ -95,12 +95,16 @@ const panel = vi.hoisted(() => ({
     userLocation?: { lat: number; lng: number } | null;
     onClose: () => void;
     toilet: { name: string };
+    controlRef?: { current: { collapse: () => boolean } | null };
   },
   firstLayout: null as null | PanelLayout,
+  /** What the stub's controlRef collapse answers (true: it was expanded and collapsed). */
+  collapse: (() => false) as () => boolean,
 }));
 vi.mock("../ToiletDetailsPanel", () => ({
   default: function PanelStub(props: NonNullable<typeof panel.props>) {
     panel.props = props;
+    if (props.controlRef) props.controlRef.current = { collapse: () => panel.collapse() };
     useEffect(() => {
       if (panel.firstLayout) props.onLayoutChange?.(panel.firstLayout);
     }, []);
@@ -154,6 +158,8 @@ const rectOf = (left: number, top: number, width: number, height: number) =>
 
 let sheetHeight = 300;
 const ZERO = rectOf(0, 0, 0, 0);
+/** "Add a toilet here" (zero: not measured). */
+let addRect = ZERO;
 function mockLayoutRects() {
   vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (
     this: HTMLElement,
@@ -171,6 +177,7 @@ function mockLayoutRects() {
     if (this.dataset.testid === "panel") return rectOf(0, 800 - sheetHeight, 412, sheetHeight);
     // A toast, below the search bar: y 84…128.
     if (this.classList.contains("toast")) return rectOf(12, 84, 388, 44);
+    if (this.classList.contains("add-toilet-here")) return addRect;
     return ZERO;
   });
 }
@@ -213,7 +220,9 @@ beforeEach(() => {
   focusMarker.mockClear();
   panel.props = null;
   panel.firstLayout = null;
+  panel.collapse = () => false;
   sheetHeight = 300;
+  addRect = ZERO;
   setReducedMotion(false);
   mockLayoutRects();
   window.history.replaceState(null, "", "/");
@@ -397,6 +406,62 @@ describe("LooMap keeps the selected marker in view", () => {
     });
   });
 
+  it("leaves the map where the user moved it when the toast goes", async () => {
+    panel.firstLayout = EXPANDED_SHEET;
+    const user = userEvent.setup();
+    window.history.replaceState(null, "", "/loos/aaa?saved=1");
+    render(<LooMap apiUrl="" initialToiletId="aaa" />);
+    await screen.findByRole("heading", { name: "Toilet aaa" });
+    await screen.findByText("Thanks — your changes are live.");
+    await waitFor(() => expect(fakeMap.panBy).toHaveBeenCalled());
+    await nextFrame();
+
+    // The user pans the map away from the marker.
+    const onMoveStart = fakeMap.on.mock.calls.find(([event]) => event === "movestart")?.[1] as
+      | (() => void)
+      | undefined;
+    expect(onMoveStart).toBeDefined();
+    act(() => onMoveStart?.());
+
+    await user.click(screen.getByRole("button", { name: "Dismiss message" }));
+    await nextFrame();
+    expect(fakeMap.panInside).not.toHaveBeenCalled();
+  });
+
+  it("hides the bottom-right buttons where, above the panel, they would reach the search bar", async () => {
+    const user = userEvent.setup();
+    render(<LooMap apiUrl="" />);
+    const root = document.querySelector(".loo-map-container") as HTMLElement;
+    // Lifted above a tall panel, "Add a toilet here" would sit over the search bar.
+    addRect = rectOf(250, 40, 150, 48);
+    await user.click(screen.getByRole("button", { name: "Marker aaa" }));
+    await screen.findByRole("heading", { name: "Toilet aaa" });
+    act(() => panel.props?.onLayoutChange?.(EXPANDED_SHEET));
+    expect(root).toHaveAttribute("data-controls-crowded");
+    // Hidden, it doesn't count as a control: the marker's padding is unchanged.
+    expect(fakeMap.panInside).toHaveBeenLastCalledWith([51.5, -0.1], {
+      paddingTopLeft: [SIDE, TOP],
+      paddingBottomRight: [SIDE, 576],
+      animate: true,
+    });
+
+    // Collapsed, there is room again.
+    addRect = rectOf(250, 500, 150, 48);
+    act(() =>
+      panel.props?.onLayoutChange?.({
+        mode: "sheet",
+        state: "peek",
+        occludes: { top: 0, right: 0, bottom: 200, left: 0 },
+      }),
+    );
+    expect(root).not.toHaveAttribute("data-controls-crowded");
+
+    // Closed: never hidden.
+    await user.click(screen.getByRole("button", { name: "Close" }));
+    await waitFor(() => expect(screen.queryByTestId("panel")).not.toBeInTheDocument());
+    expect(root).not.toHaveAttribute("data-controls-crowded");
+  });
+
   it("ignores the freshness notice while it is hidden in the panel (no phantom left inset)", async () => {
     mapState.current = { ...mapState.current, status: "offline" };
     const user = userEvent.setup();
@@ -515,6 +580,29 @@ describe("LooMap keeps the selected marker in view", () => {
         expect(screen.queryByRole("heading", { name: "Toilet aaa" })).not.toBeInTheDocument(),
       );
     }
+  });
+
+  it("Escape on the map collapses an expanded panel first, then closes it", async () => {
+    const user = userEvent.setup();
+    render(<LooMap apiUrl="" />);
+    await user.click(screen.getByRole("button", { name: "Marker aaa" }));
+    await screen.findByRole("heading", { name: "Toilet aaa" });
+    let expanded = true;
+    panel.collapse = () => {
+      const was = expanded;
+      expanded = false;
+      return was;
+    };
+    fireEvent.keyDown(document.body, { key: "Escape" });
+    await nextFrame();
+    expect(expanded).toBe(false);
+    expect(screen.getByRole("heading", { name: "Toilet aaa" })).toBeInTheDocument();
+    expect(window.location.pathname).toBe("/loos/aaa");
+
+    fireEvent.keyDown(document.body, { key: "Escape" });
+    await waitFor(() =>
+      expect(screen.queryByRole("heading", { name: "Toilet aaa" })).not.toBeInTheDocument(),
+    );
   });
 
   it("Escape with nothing focused closes the panel", async () => {

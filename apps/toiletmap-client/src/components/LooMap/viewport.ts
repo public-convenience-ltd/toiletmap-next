@@ -211,6 +211,36 @@ export function shiftBottom(insets: Insets, bottom: number): Insets {
   return insets.bottom > 0 ? { ...insets, bottom: insets.bottom + clampPx(bottom) } : insets;
 }
 
+/**
+ * The data attribute on the map root set while the open panel leaves the bottom-right buttons
+ * no room below the search bar (LooMap.css hides them then).
+ */
+export const CONTROLS_CROWDED_ATTR = "data-controls-crowded";
+
+/**
+ * Whether a column of buttons, lifted above the panel, would reach up into the controls at the
+ * top of the map (the search bar, the buttons beside it) or past the map's top edge, keeping
+ * `gap` px clear. Boxes with no size (hidden) don't count.
+ */
+export function columnCrowded(
+  column: RectLike,
+  above: readonly RectLike[],
+  container: RectLike,
+  gap: number,
+): boolean {
+  if (column.bottom - column.top <= 0 || column.right - column.left <= 0) return false;
+  if (column.top < container.top + gap) return true;
+  return above.some(
+    (rect) =>
+      rect.bottom - rect.top > 0 &&
+      rect.right - rect.left > 0 &&
+      rect.left < column.right &&
+      column.left < rect.right &&
+      column.top < rect.bottom + gap &&
+      rect.top < column.bottom,
+  );
+}
+
 /** Whether the viewer asked for reduced motion (false where matchMedia isn't available). */
 export function prefersReducedMotion(
   win: Pick<Window, "matchMedia"> | undefined = globalThis.window,

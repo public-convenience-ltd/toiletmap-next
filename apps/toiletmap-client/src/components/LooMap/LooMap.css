@@ -91,6 +91,16 @@
   justify-content: center;
 }
 
+/*
+ * The open details panel's layer (--z-sheet) sits above the chrome. While the search bar is
+ * in use (focused, or showing suggestions or the filters) it comes above the panel, so what
+ * grows down from it is never hidden behind the panel.
+ */
+.map-chrome-top:focus-within,
+.map-chrome-top:has(ul[aria-label="Location suggestions"], [aria-expanded="true"]) {
+  z-index: calc(var(--z-sheet, 1500) + 1);
+}
+
 .map-chrome-top > search {
   flex: 0 1 520px;
   min-width: 0;
@@ -136,11 +146,23 @@
 }
 
 /*
- * A short screen (a phone in landscape) has no room above an open panel for the buttons: they
- * would reach up over the search bar. They come back when the panel closes.
+ * Where there is no room for the buttons above an open panel, they are hidden until it closes
+ * (or collapses). The column's notices stay: they hold the map's live regions.
+ * - A short screen (a phone in landscape): they would reach up over the search bar.
+ * - A phone with the panel expanded: they would cover most of the strip of map left.
+ * - Wherever LooMap measures that they would reach the search bar or the top of the map
+ *   (data-controls-crowded): hidden but still laid out, so it can measure them again.
  */
 @media (max-height: 500px) {
-  .loo-map-container:has(.toilet-panel) .map-chrome-bottom-right {
+  .loo-map-container:has(.toilet-panel) .map-zoom-controls,
+  .loo-map-container:has(.toilet-panel) .add-toilet-here {
+    display: none;
+  }
+}
+
+@media (max-width: 767.98px) {
+  .loo-map-container:has(.toilet-panel[data-state="expanded"]) .map-zoom-controls,
+  .loo-map-container:has(.toilet-panel[data-state="expanded"]) .add-toilet-here {
     display: none;
   }
 }
@@ -164,6 +186,12 @@
     box-shadow: var(--shadow-2);
     overflow: hidden;
   }
+}
+
+/* Where LooMap finds no room for them above the open panel (see the short-screen rules). */
+.loo-map-container[data-controls-crowded] .map-zoom-controls,
+.loo-map-container[data-controls-crowded] .add-toilet-here {
+  visibility: hidden;
 }
 
 .map-zoom-btn {

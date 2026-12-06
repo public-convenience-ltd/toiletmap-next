@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   aboveBottomInset,
   centreOffset,
+  columnCrowded,
   controlsInsets,
   insetsForRect,
   layoutChanged,
@@ -256,6 +257,33 @@ describe("controls above the panel", () => {
       bottom: 0,
       left: 0,
     });
+  });
+});
+
+describe("columnCrowded", () => {
+  // A 360×560 phone: the map below a 56px header, the search bar 12…77px down it.
+  const map = rect(0, 56, 360, 492);
+  const search = rect(12, 56 + 12, 336, 65);
+
+  it("is crowded where the lifted column reaches into the search bar", () => {
+    // "Add a toilet here" lifted above a 385px panel: 48…96px down the map.
+    expect(columnCrowded(rect(200, 56 + 48, 148, 48), [search], map, 8)).toBe(true);
+  });
+
+  it("keeps a gap below the search bar", () => {
+    expect(columnCrowded(rect(200, 56 + 77 + 4, 148, 48), [search], map, 8)).toBe(true);
+    expect(columnCrowded(rect(200, 56 + 77 + 8, 148, 48), [search], map, 8)).toBe(false);
+  });
+
+  it("is crowded past the top of the map, wherever the bar is", () => {
+    expect(columnCrowded(rect(300, 50, 48, 48), [], map, 8)).toBe(true);
+  });
+
+  it("is not crowded beside the bar, or when either box has no size", () => {
+    const narrowBar = rect(12, 56 + 12, 200, 65);
+    expect(columnCrowded(rect(250, 56 + 20, 100, 48), [narrowBar], map, 8)).toBe(false);
+    expect(columnCrowded(rect(200, 56 + 48, 0, 0), [search], map, 8)).toBe(false);
+    expect(columnCrowded(rect(200, 56 + 48, 148, 48), [rect(12, 68, 0, 0)], map, 8)).toBe(false);
   });
 });
 
