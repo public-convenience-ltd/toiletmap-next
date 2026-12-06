@@ -54,10 +54,14 @@ describe("Sheet", () => {
     act(() => render(<Harness />, container));
     expect(dialog().getAttribute("aria-labelledby")).toBe("sheet-title");
     expect(dialog().hasAttribute("aria-modal")).toBe(false);
+    expect(dialog().getAttribute("aria-hidden")).toBe("true");
+    expect(dialog().inert).toBe(true);
     expect(dialog().className).toBe("sheet sheet--right");
 
     act(() => button("Open")?.click());
     expect(dialog().getAttribute("aria-modal")).toBe("true");
+    expect(dialog().hasAttribute("aria-hidden")).toBe(false);
+    expect(dialog().inert).toBe(false);
     expect(dialog().className).toBe("sheet sheet--right sheet--visible");
   });
 

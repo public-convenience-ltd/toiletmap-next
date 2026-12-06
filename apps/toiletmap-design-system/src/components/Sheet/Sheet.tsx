@@ -127,6 +127,9 @@ const Sheet = ({
         style={{ zIndex }}
         role="dialog"
         aria-modal={visible || undefined}
+        // Hidden: out of reach of Tab, clicks and screen readers (also while it slides out).
+        aria-hidden={visible ? undefined : "true"}
+        inert={!visible}
         aria-labelledby={labelledBy}
         aria-label={label}
         tabIndex={-1}
