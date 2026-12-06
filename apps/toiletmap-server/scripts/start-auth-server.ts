@@ -1,7 +1,11 @@
 #!/usr/bin/env tsx
 import { startAuthServer } from "../test/integration/utils/auth-server";
 
-/** 44555 unless AUTH_SERVER_PORT is set (the e2e suite sets it to run a second stack). */
+/**
+ * 44555 unless AUTH_SERVER_PORT is set. Only the second Playwright stack sets it:
+ * it moves this server alone, and the server worker (wrangler.jsonc) and the
+ * client (.dev.vars) still expect 44555, so leave it unset for `pnpm dev`.
+ */
 const PORT = Number(process.env.AUTH_SERVER_PORT || 44555);
 
 /**
