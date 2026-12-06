@@ -80,6 +80,7 @@ paths.
 - Seed or inspect `pending_change` with `getPrismaClient()` from `test/integration/setup.ts`.
 - `pnpm deploy` is a pnpm built-in. Use `pnpm run deploy`.
 - Root `pnpm check` runs Biome. The server's `pnpm check` runs typechecks and a dry-run deploy.
+  `pnpm check:all` runs both.
 - The client pins TypeScript 6 because `@astrojs/check` needs the TypeScript 6 language
   service (`astro check` does not support TypeScript 7). The rest of the repo uses
   TypeScript 7. `renovate.json` points here.
