@@ -73,9 +73,6 @@ export type VerifyBody = { id: string; verifiedAt: string };
 /** 202 from an anonymous create or update that was queued for moderation. */
 export type QueuedBody = { queued: true; id: string };
 
-/** 200 from an anonymous update that changed nothing. */
-export type UnchangedBody = { queued: false; unchanged: true };
-
 /** 409 from an update whose `baseUpdatedAt` no longer matches the record. */
 export type ConflictBody = {
   message: string;
