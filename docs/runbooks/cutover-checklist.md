@@ -82,7 +82,7 @@ Before any record is proxied:
 5. **Compare with the legacy export.** The legacy files' URLs are on
    https://www.toiletmap.org.uk/dataset (they change every day). The new ones are
    `https://toiletmap-client.gbtoiletmap.workers.dev/dataset/latest/toilets.{json,csv}`.
-   The script takes URLs or downloaded files:
+   The script takes URLs or downloaded files (a relative path is read from where you run pnpm):
 
    ```bash
    NEW=https://toiletmap-client.gbtoiletmap.workers.dev/dataset/latest
@@ -91,8 +91,9 @@ Before any record is proxied:
      --legacy-csv '<legacy CSV URL>' --new-csv "$NEW/toilets.csv"
    ```
 
-   Pass: exit 0. The script allows only CSV formula neutralising and rows edited between the
-   two runs (`updated_at` differs; up to 1%) ([dataset export](../../apps/toiletmap-server/docs/operations/dataset-export.md#file-format)).
+   Pass: exit 0. The script allows only CSV formula neutralising and rows changed between the
+   two runs (`updated_at` differs, or the new `verified_at` is later; up to 10 rows or 1%,
+   whichever is more) ([dataset export](../../apps/toiletmap-server/docs/operations/dataset-export.md#file-format)).
    Exit 1 with nothing but a few ids on one side also passes if those toilets were added or
    removed between the runs. A missing column, a format difference, any other value
    difference or a large id difference blocks cutover.

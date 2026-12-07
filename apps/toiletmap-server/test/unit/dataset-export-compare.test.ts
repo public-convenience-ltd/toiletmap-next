@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   compareExports,
@@ -56,7 +57,7 @@ describe("compareExports", () => {
     const result = compareExports("json", legacyJson, changed);
     expect(result.equivalent).toBe(false);
     expect(output(result)).toContain("FAIL values differ in name: 1 of 3 row(s)");
-    expect(output(result)).toContain(`${SECOND_ID}: legacy "\\"${NAME}\\"", new "\\"Renamed\\""`);
+    expect(output(result)).toContain(`${SECOND_ID}: legacy "${NAME}", new "Renamed"`);
   });
 
   it("reports a changed CSV cell", () => {
@@ -139,6 +140,24 @@ describe("compareExports", () => {
     expect(output(crlf)).toContain("FAIL format: trailing line break: legacy no, new yes");
   });
 
+  it("reads line breaks between records only, not inside quoted cells", () => {
+    // A note typed into a form often holds \r\n.
+    const notes = parseCsvRecords(legacyCsv)[0].cells.indexOf("notes");
+    const withCrlfNotes = editCsv((records) =>
+      records.map((row, i) =>
+        i === 1 ? row.map((cell, j) => (j === notes ? "a\r\nb" : cell)) : row,
+      ),
+    );
+    const same = compareExports("csv", withCrlfNotes, withCrlfNotes);
+    expect(output(same)).toContain("line breaks \\n;");
+    expect(same.equivalent).toBe(true);
+
+    // Only the breaks between records change: the one in the note is followed by `b`.
+    const crlf = compareExports("csv", withCrlfNotes, withCrlfNotes.replace(/\n(?=")/g, "\r\n"));
+    expect(crlf.equivalent).toBe(false);
+    expect(output(crlf)).toContain("FAIL format: line breaks: legacy \\n, new \\r\\n");
+  });
+
   it("reports duplicate ids", () => {
     const duplicated = editJson((toilets) => [...toilets, toilets[2]]);
     const result = compareExports("json", legacyJson, duplicated);
@@ -177,6 +196,25 @@ describe("compareExports", () => {
     expect(json.equivalent).toBe(false);
   });
 
+  it("does not excuse a neutralised longitude or latitude", () => {
+    const [header] = parseCsvRecords(legacyCsv);
+    const longitude = header.cells.indexOf("longitude");
+    const neutralised = editCsv((records) =>
+      records.map((row, i) =>
+        i === 1 ? row.map((cell, j) => (j === longitude ? `'-${cell}` : cell)) : row,
+      ),
+    );
+    const legacy = editCsv((records) =>
+      records.map((row, i) =>
+        i === 1 ? row.map((cell, j) => (j === longitude ? `-${cell}` : cell)) : row,
+      ),
+    );
+    const result = compareExports("csv", legacy, neutralised);
+    expect(result.equivalent).toBe(false);
+    expect(output(result)).toContain("FAIL values differ in longitude: 1 of 3 row(s)");
+    expect(output(result)).not.toContain("formula neutralising");
+  });
+
   it("allows a row edited between the runs, and lists it", () => {
     const edited = editJson((toilets) =>
       toilets.map((toilet) =>
@@ -201,8 +239,43 @@ describe("compareExports", () => {
     const shifted = many.map((toilet) => ({ ...toilet, updated_at: "2030-01-01T00:00:00.000Z" }));
     const result = compareExports("json", JSON.stringify(many), JSON.stringify(shifted));
     expect(result.equivalent).toBe(false);
-    expect(output(result)).toContain("FAIL rows edited between the two runs");
-    expect(output(result)).toContain("more than the 10 allowed");
+    expect(output(result)).toContain(
+      "FAIL rows changed between the two runs: 20, more than the 10 allowed",
+    );
+  });
+
+  it("allows a row verified between the runs, and still compares its other values", () => {
+    // Verifying sets only verified_at, on both sites.
+    const verify = (toilet: Toilet, at: string, extra: Toilet = {}) =>
+      toilet.id === SECOND_ID ? { ...toilet, verified_at: at, ...extra } : toilet;
+    const legacy = editJson((toilets) => toilets.map((t) => verify(t, "2026-12-01T10:00:00.000Z")));
+
+    const later = editJson((toilets) => toilets.map((t) => verify(t, "2026-12-07T00:10:00.000Z")));
+    const result = compareExports("json", legacy, later);
+    expect(result.equivalent).toBe(true);
+    expect(output(result)).toContain("note rows verified between the two runs");
+    expect(output(result)).toContain(`    ${SECOND_ID}`);
+
+    // First verification: legacy had none.
+    const first = compareExports("json", legacyJson, later);
+    expect(first.equivalent).toBe(true);
+
+    // An earlier verified_at on the new side is not a verification.
+    const earlier = editJson((toilets) =>
+      toilets.map((t) => verify(t, "2020-01-01T00:00:00.000Z")),
+    );
+    const backwards = compareExports("json", legacy, earlier);
+    expect(backwards.equivalent).toBe(false);
+    expect(output(backwards)).toContain(
+      `${SECOND_ID}: legacy "2026-12-01T10:00:00.000Z", new "2020-01-01T00:00:00.000Z"`,
+    );
+
+    const renamed = editJson((toilets) =>
+      toilets.map((t) => verify(t, "2026-12-07T00:10:00.000Z", { name: "Renamed" })),
+    );
+    const other = compareExports("json", legacy, renamed);
+    expect(other.equivalent).toBe(false);
+    expect(output(other)).toContain("FAIL values differ in name: 1 of 3 row(s)");
   });
 
   it("does not treat a differently written but equal updated_at as an edit", () => {
@@ -270,6 +343,15 @@ describe("main", () => {
       "only https URLs are allowed",
     );
     expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it("loadSource reads a relative path from where pnpm was run (INIT_CWD)", async () => {
+    vi.stubEnv("INIT_CWD", fileURLToPath(new URL("../fixtures/dataset-export/", import.meta.url)));
+    try {
+      await expect(loadSource("legacy-sample.json")).resolves.toBe(legacyJson);
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 
   it("loadSource reads an https URL through fetch (stubbed)", async () => {

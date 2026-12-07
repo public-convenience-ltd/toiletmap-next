@@ -1,6 +1,4 @@
 #!/usr/bin/env tsx
-import { readFile } from "node:fs/promises";
-import { fileURLToPath } from "node:url";
 /**
  * Compares the new dataset export (R2, served at /dataset/latest/) with the
  * legacy one (Vercel Blob, linked from the legacy /dataset page).
@@ -10,13 +8,16 @@ import { fileURLToPath } from "node:url";
  *     --legacy-csv <file or https URL> --new-csv <file or https URL>
  *
  * Give the JSON pair, the CSV pair, or both. A relative file path is read from
- * apps/toiletmap-server. For each pair it prints differences in format,
- * columns, row count, ids and values. It allows only the differences in
- * "Intended differences" below.
+ * the directory you ran pnpm in. For each pair it prints differences in
+ * format, columns, row count, ids and values. It allows only the differences
+ * in "Intended differences" below.
  *
  * Exit code: 0 when every pair matches, 1 when one differs, 2 for bad
  * arguments or an input it cannot read. It only reads: it writes no files.
  */
+import { readFile } from "node:fs/promises";
+import { resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { neutraliseFormula } from "../src/services/export/format";
 
@@ -30,25 +31,31 @@ export type ExportFormat = "json" | "csv";
 const INTENDED_CELL_DIFFERENCES: ReadonlyArray<{
   name: string;
   formats: readonly ExportFormat[];
-  allows: (legacy: string, next: string) => boolean;
+  allows: (column: string, legacy: string, next: string) => boolean;
 }> = [
   {
     // The new CSV puts `'` before text a spreadsheet would run as a formula
-    // (CSV injection). The JSON keeps the text as it is. See format.ts.
+    // (CSV injection). The JSON keeps the text as it is. `longitude` and
+    // `latitude` are numbers and are never neutralised. See format.ts.
     name: "CSV formula neutralising",
     formats: ["csv"],
-    allows: (legacy, next) => neutraliseFormula(legacy) === next,
+    allows: (column, legacy, next) =>
+      column !== "longitude" && column !== "latitude" && neutraliseFormula(legacy) === next,
   },
 ];
 
 /**
- * The two exports read the database at different times, so a toilet edited
- * in between differs. A row whose `updated_at` is a different instant counts
- * as edited, and its other values are not compared. More edited rows than
- * this (10, or 1% of the shared rows if more) is a failure: that points at a
- * bug, not at edits.
+ * The two exports read the database at different times, so a toilet changed
+ * in between differs. Two kinds of row count as changed between the runs:
+ * - edited: `updated_at` is a different instant. Its other values are not
+ *   compared.
+ * - verified: only `verified_at` differs, and the new one is later (or the
+ *   legacy one is empty). Verifying does not bump `updated_at` on either
+ *   site. Its other values are still compared.
+ * More changed rows than this (10, or 1% of the shared rows if more) is a
+ * failure: that points at a bug, not at edits.
  */
-const editedBetweenRunsLimit = (sharedRows: number) => Math.max(10, Math.ceil(sharedRows * 0.01));
+const changedBetweenRunsLimit = (sharedRows: number) => Math.max(10, Math.ceil(sharedRows * 0.01));
 
 /** Columns that must never be published. Their values are never printed. */
 const PRIVATE_COLUMNS = ["contributors", "removal_reason"];
@@ -74,8 +81,11 @@ const yesNo = (value: boolean) => (value ? "yes" : "no");
 const orderedById = (rows: Record<string, string>[]) =>
   rows.every((row, index) => index === 0 || rows[index - 1].id < row.id);
 
-/** One CSV record: its cells and whether each was quoted. */
-type CsvRecord = { cells: string[]; quoted: boolean[] };
+/**
+ * One CSV record: its cells, whether each was quoted, and the line break
+ * that ended it (none for a last record without one).
+ */
+type CsvRecord = { cells: string[]; quoted: boolean[]; end?: "\n" | "\r\n" };
 
 /**
  * RFC 4180 records. Quoted cells may hold commas, `""` and line breaks.
@@ -96,9 +106,9 @@ export const parseCsvRecords = (text: string): CsvRecord[] => {
     cell = "";
     cellQuoted = false;
   };
-  const endRecord = () => {
+  const endRecord = (end?: CsvRecord["end"]) => {
     endCell();
-    records.push({ cells, quoted });
+    records.push(end ? { cells, quoted, end } : { cells, quoted });
     cells = [];
     quoted = [];
     atRecordStart = true;
@@ -118,9 +128,9 @@ export const parseCsvRecords = (text: string): CsvRecord[] => {
       inQuotes = true;
       cellQuoted = true;
     } else if (char === ",") endCell();
-    else if (char === "\n") endRecord();
+    else if (char === "\n") endRecord("\n");
     else if (char === "\r" && text[i + 1] === "\n") {
-      endRecord();
+      endRecord("\r\n");
       i++;
     } else cell += char;
   }
@@ -132,19 +142,24 @@ export const parseCsvRecords = (text: string): CsvRecord[] => {
 const describeQuoting = (flags: boolean[]) =>
   flags.every(Boolean) ? "all" : flags.some(Boolean) ? "some" : "none";
 
+/** The line breaks between records (not those inside quoted cells). */
+const describeLineBreaks = (records: CsvRecord[]) => {
+  const ends = new Set(records.map((record) => record.end).filter(Boolean));
+  const shown = [...ends].map((end) => (end === "\n" ? "\\n" : "\\r\\n"));
+  return shown.length ? shown.join(" and ") : "none";
+};
+
 const parseCsvDataset = (raw: string): Dataset => {
   const text = raw.startsWith(BOM) ? raw.slice(BOM.length) : raw;
-  const format: Record<string, string> = {
-    "byte order mark": yesNo(raw.startsWith(BOM)),
-    "line breaks": /\r\n/.test(text) ? "\\r\\n" : "\\n",
-    "trailing line break": yesNo(text.endsWith("\n")),
-  };
+  const format: Record<string, string> = { "byte order mark": yesNo(raw.startsWith(BOM)) };
   let records: CsvRecord[];
   try {
     records = parseCsvRecords(text);
   } catch (error) {
     return { columns: [], rows: [], format, problems: [`not valid CSV: ${String(error)}`] };
   }
+  format["line breaks"] = describeLineBreaks(records);
+  format["trailing line break"] = yesNo(Boolean(records.at(-1)?.end));
   const [header, ...data] = records;
   if (!header) return { columns: [], rows: [], format, problems: ["the file is empty"] };
   const columns = header.cells;
@@ -203,9 +218,13 @@ const parseJsonDataset = (raw: string): Dataset => {
   return { columns, rows, format, problems };
 };
 
-/** `updated_at` as milliseconds, or null when missing or not a date. */
-const updatedAtMs = (row: Record<string, string>, format: ExportFormat): number | null => {
-  const cell = row.updated_at;
+/** A date column as milliseconds, or null when missing, empty or not a date. */
+const instantMs = (
+  row: Record<string, string>,
+  column: "updated_at" | "verified_at",
+  format: ExportFormat,
+): number | null => {
+  const cell = row[column];
   if (!cell) return null;
   const text = format === "json" ? (JSON.parse(cell) as unknown) : cell;
   if (typeof text !== "string" || !text) return null;
@@ -220,8 +239,9 @@ const updatedAtMs = (row: Record<string, string>, format: ExportFormat): number 
 const LIST_LIMIT = 20;
 const EXAMPLE_LIMIT = 3;
 
-const shorten = (text: string, max = 80) => {
-  const shown = JSON.stringify(text);
+/** A cell for printing. JSON cells are already JSON text; CSV cells are quoted here. */
+const shorten = (text: string, format: ExportFormat, max = 80) => {
+  const shown = format === "json" ? text : JSON.stringify(text);
   return shown.length > max ? `${shown.slice(0, max - 1)}…` : shown;
 };
 
@@ -306,7 +326,7 @@ export const compareExports = (
   else fail(rowsLine);
 
   const withUpdatedAt = (byId: Map<string, Record<string, string>>) => (id: string) => {
-    const ms = updatedAtMs(byId.get(id) ?? {}, exportFormat);
+    const ms = instantMs(byId.get(id) ?? {}, "updated_at", exportFormat);
     return ms === null ? id : `${id} (updated_at ${new Date(ms).toISOString()})`;
   };
   const onlyLegacyIds = [...legacyById.keys()].filter((id) => !newById.has(id));
@@ -323,6 +343,7 @@ export const compareExports = (
 
   // Values of shared ids.
   const edited: string[] = [];
+  const verified: string[] = [];
   const diffs = new Map<string, { count: number; examples: string[] }>();
   const intended = new Map<string, number>();
   const cellRules = INTENDED_CELL_DIFFERENCES.filter((rule) => rule.formats.includes(exportFormat));
@@ -331,18 +352,24 @@ export const compareExports = (
     const newRow = newById.get(id);
     if (!newRow) continue;
     sharedRows++;
-    const legacyMs = updatedAtMs(legacyRow, exportFormat);
-    const newMs = updatedAtMs(newRow, exportFormat);
+    const legacyMs = instantMs(legacyRow, "updated_at", exportFormat);
+    const newMs = instantMs(newRow, "updated_at", exportFormat);
     if (legacyMs !== null && newMs !== null && legacyMs !== newMs) {
       edited.push(id);
       continue;
     }
+    const legacyVerifiedMs = instantMs(legacyRow, "verified_at", exportFormat);
+    const newVerifiedMs = instantMs(newRow, "verified_at", exportFormat);
+    const verifiedLater =
+      newVerifiedMs !== null && (legacyVerifiedMs === null || newVerifiedMs > legacyVerifiedMs);
+    if (verifiedLater) verified.push(id);
     for (const column of sharedColumns) {
       if (PRIVATE_COLUMNS.includes(column)) continue;
+      if (verifiedLater && column === "verified_at") continue;
       const a = legacyRow[column];
       const b = newRow[column];
       if (a === b) continue;
-      const rule = cellRules.find((candidate) => candidate.allows(a, b));
+      const rule = cellRules.find((candidate) => candidate.allows(column, a, b));
       if (rule) {
         intended.set(rule.name, (intended.get(rule.name) ?? 0) + 1);
         continue;
@@ -350,7 +377,9 @@ export const compareExports = (
       const diff = diffs.get(column) ?? { count: 0, examples: [] };
       diff.count++;
       if (diff.examples.length < EXAMPLE_LIMIT) {
-        diff.examples.push(`    ${id}: legacy ${shorten(a)}, new ${shorten(b)}`);
+        diff.examples.push(
+          `    ${id}: legacy ${shorten(a, exportFormat)}, new ${shorten(b, exportFormat)}`,
+        );
       }
       diffs.set(column, diff);
     }
@@ -364,12 +393,21 @@ export const compareExports = (
   for (const [name, count] of intended)
     lines.push(`note intended difference, ${name}: ${count} cell(s)`);
   if (edited.length) {
-    const line = `rows edited between the two runs (updated_at differs; values not compared): ${edited.length}`;
-    const limit = editedBetweenRunsLimit(sharedRows);
-    if (edited.length > limit) {
-      fail(`${line}, more than the ${limit} allowed`);
-    } else lines.push(`note ${line}`);
+    lines.push(
+      `note rows edited between the two runs (updated_at differs; values not compared): ${edited.length}`,
+    );
     lines.push(...listIds(edited));
+  }
+  if (verified.length) {
+    lines.push(
+      `note rows verified between the two runs (new verified_at is later): ${verified.length}`,
+    );
+    lines.push(...listIds(verified));
+  }
+  const changed = edited.length + verified.length;
+  const limit = changedBetweenRunsLimit(sharedRows);
+  if (changed > limit) {
+    fail(`rows changed between the two runs: ${changed}, more than the ${limit} allowed`);
   }
 
   lines.push(equivalent ? "Equivalent." : "Different.");
@@ -395,7 +433,9 @@ export const loadSource = async (source: string): Promise<string> => {
     if (!response.ok) throw new Error(`${source}: HTTP ${response.status}`);
     return decode(await response.arrayBuffer());
   }
-  return decode(await readFile(source));
+  // pnpm runs the script in apps/toiletmap-server and sets INIT_CWD to where
+  // it was run, so a relative path means what the caller expects.
+  return decode(await readFile(resolve(process.env.INIT_CWD ?? process.cwd(), source)));
 };
 
 /** Runs the comparison. Returns the exit code. */
