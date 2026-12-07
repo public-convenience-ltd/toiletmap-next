@@ -48,10 +48,6 @@ The reference is Swagger UI at `/api/docs` on a running server, built from
 Who may write, and when a write is queued: [docs/write-safety.md](../../docs/write-safety.md).
 Rate limits: [docs/operations/rate-limiting.md](docs/operations/rate-limiting.md).
 
-Only confirmed admins get `removalReason` (from `/:id`, `?ids=` and write responses) and the
-contributors and values in `/:id/reports`. Everyone else gets each history entry's
-`changedFields`.
-
 ### API input limits
 
 These apply to every caller. Constants are in `src/common/constants.ts`.
