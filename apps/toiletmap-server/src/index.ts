@@ -1,5 +1,6 @@
 import { createApp } from "./app";
 import { handleScheduled } from "./services/export";
+import { runRetentionPurge } from "./services/retention";
 import type { Env } from "./types";
 
 export default {
@@ -9,14 +10,19 @@ export default {
   },
 
   /**
-   * Cron Triggers (production only, see wrangler.jsonc): publishes the daily
-   * dataset export to the EXPORTS R2 bucket. The run is both handed to
-   * `waitUntil` and awaited, so the invocation lasts until it finishes and a
-   * failure marks the cron run as failed.
+   * Cron Triggers (production only, see wrangler.jsonc). Two independent steps:
+   * the daily dataset export to the EXPORTS R2 bucket, and the retention purge
+   * (services/retention.ts). Each is handed to `waitUntil` and awaited, so the
+   * invocation lasts until both finish. Either failing marks the cron run as
+   * failed, but never stops the other.
    */
   async scheduled(controller: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
-    const run = handleScheduled(controller, env);
-    ctx.waitUntil(run);
-    await run;
+    const runs = [
+      handleScheduled(controller, env),
+      runRetentionPurge(env, new Date(controller.scheduledTime)),
+    ];
+    for (const run of runs) ctx.waitUntil(run);
+    const failed = (await Promise.allSettled(runs)).find((result) => result.status === "rejected");
+    if (failed) throw failed.reason;
   },
 } satisfies ExportedHandler<Env>;
