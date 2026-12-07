@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ERROR_MESSAGES, RATE_LIMITED_MESSAGE, VERIFICATION_MESSAGE } from "../../api/feedback";
 import FeedbackForm, {
+  contactTitles,
   FEEDBACK_INTRO_ATTRIBUTE,
   FEEDBACK_TITLES,
   type FeedbackFormProps,
@@ -156,7 +157,7 @@ describe("FeedbackForm — sending", () => {
     expect(screen.getByRole("link", { name: "Back to the map" })).toHaveAttribute("href", "/");
     expect(screen.getByRole("link", { name: "Send another message" })).toHaveAttribute(
       "href",
-      "/feedback",
+      "/contact#send-a-message",
     );
   });
 
@@ -207,18 +208,20 @@ describe("FeedbackForm — sending", () => {
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
-  it("offers another way to get in touch when a send fails, but not for a rate limit", async () => {
+  it("offers the email address when a send fails, but not for a rate limit", async () => {
     fetchMock.mockResolvedValueOnce(jsonResponse(500, { message: "Could not save" }));
     const user = setup();
     await user.type(message(), "Hello");
     await user.click(send());
-    const link = await screen.findByRole("link", { name: "contact us another way" });
-    expect(link).toHaveAttribute("href", "/contact");
+    // The contact page's "Email us" section, not the address itself (kept out of the script).
+    const link = await screen.findByRole("link", { name: "email us" });
+    expect(link).toHaveAttribute("href", "/contact#email-us");
+    expect(document.body.textContent).not.toContain("@");
 
     fetchMock.mockResolvedValueOnce(jsonResponse(429, {}));
     await user.click(send());
     await screen.findByText(RATE_LIMITED_MESSAGE);
-    expect(screen.queryByRole("link", { name: "contact us another way" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "email us" })).not.toBeInTheDocument();
   });
 
   it("says when the server's Turnstile check refused the message", async () => {
@@ -253,6 +256,59 @@ describe("FeedbackForm — sending", () => {
     // Preact runs effects after paint.
     await waitFor(() => expect(document.title).toBe(FEEDBACK_TITLES.sent));
     expect(intro.hidden).toBe(true);
+  });
+
+  it("on the contact page: its own titles, h3 notices, and nothing outside the form hidden", async () => {
+    const intro = document.createElement("p");
+    intro.textContent = "Email us if you need a reply";
+    document.body.appendChild(intro);
+    document.title = "Contact us – Toilet Map";
+
+    const user = setup({ titles: contactTitles("Contact us"), headingLevel: 3 });
+    // Without JavaScript it still posts to /feedback.
+    expect(send().closest("form")).toHaveAttribute("action", "/feedback");
+    await user.click(send());
+    expect(screen.getByRole("heading", { level: 3, name: "There's a problem" })).toBeVisible();
+    await waitFor(() => expect(document.title).toBe("Error: Contact us – Toilet Map"));
+
+    fetchMock.mockResolvedValueOnce(jsonResponse(500, { message: "Could not save" }));
+    await user.type(message(), "Hello");
+    await user.click(send());
+    expect(
+      await screen.findByRole("heading", { level: 3, name: "Your message wasn't sent" }),
+    ).toBeVisible();
+
+    await user.click(send());
+    await screen.findByText("Thank you, your message has been sent");
+    await waitFor(() => expect(document.title).toBe("Message sent: Contact us – Toilet Map"));
+    expect(intro.hidden).toBe(false);
+    intro.remove();
+    // A general message is still recorded as /feedback (the admin inbox reads the same).
+    expect(posted().at(-1)?.body.route).toBe("/feedback");
+    // "Send another message" goes back to the form on the contact page.
+    expect(screen.getByRole("link", { name: "Send another message" })).toHaveAttribute(
+      "href",
+      "/contact#send-a-message",
+    );
+  });
+
+  it("on the contact page, 'Send another message' shows an empty form again in place", async () => {
+    window.history.pushState({}, "", "/contact");
+    try {
+      fetchMock.mockResolvedValueOnce(jsonResponse(200, { ok: true }));
+      const user = setup({ titles: contactTitles("Contact us"), headingLevel: 3 });
+      await user.type(message(), "Hello");
+      await user.click(send());
+      await screen.findByText("Thank you, your message has been sent");
+
+      await user.click(screen.getByRole("link", { name: "Send another message" }));
+      await waitFor(() => expect(message()).toHaveFocus());
+      expect(message()).toHaveValue("");
+      expect(window.location.pathname).toBe("/contact");
+      await waitFor(() => expect(document.title).toBe("Contact us – Toilet Map"));
+    } finally {
+      window.history.pushState({}, "", "/");
+    }
   });
 
   it("says when the network is down", async () => {

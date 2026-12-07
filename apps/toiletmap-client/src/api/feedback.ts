@@ -10,13 +10,32 @@ import { getApiUrl } from "./config";
 export const FEEDBACK_TEXT_MAX_LENGTH = 5000;
 export const FEEDBACK_EMAIL_MAX_LENGTH = 255;
 
-/** The feedback page, and its query parameter for "this is about toilet X". */
+/**
+ * The form's handler, and its query parameter for "this is about toilet X". /feedback takes
+ * the form post without JavaScript and shows the per-toilet (`?loo=`) and sent (`?sent=1`)
+ * versions; any other visit is redirected to the contact page.
+ */
 export const FEEDBACK_PATH = "/feedback";
 export const FEEDBACK_LOO_PARAM = "loo";
 
-/** `/feedback?loo=<id>`: the feedback page, about one toilet. */
+/**
+ * The contact page (src/pages/contact.astro): the one page people see for general messages,
+ * with the form after the CMS text.
+ */
+export const CONTACT_PATH = "/contact";
+/** The form's heading on the contact page, so "Send another message" lands on the form. */
+export const CONTACT_FORM_ANCHOR = "send-a-message";
+/**
+ * The contact page's "Email us" heading (a CMS heading in src/content/pages/contact.md; its
+ * id comes from its text). A failed send links here, so the address isn't in the JavaScript.
+ */
+export const CONTACT_EMAIL_HREF = `${CONTACT_PATH}#email-us`;
+
+/** Where to write a message: `/feedback?loo=<id>` about one toilet, or the contact page's form. */
 export const feedbackHref = (looId?: string | null): string =>
-  looId ? `${FEEDBACK_PATH}?${FEEDBACK_LOO_PARAM}=${encodeURIComponent(looId)}` : FEEDBACK_PATH;
+  looId
+    ? `${FEEDBACK_PATH}?${FEEDBACK_LOO_PARAM}=${encodeURIComponent(looId)}`
+    : `${CONTACT_PATH}#${CONTACT_FORM_ANCHOR}`;
 
 /** What the form sends. `route` says where it came from: the toilet's page, or /feedback. */
 export interface FeedbackInput {
@@ -149,6 +168,9 @@ export async function sendFeedback(apiUrl: string, input: FeedbackInput): Promis
   return feedbackOutcome(response);
 }
 
-/** The `route` stored with a message: the toilet's page when it's about one. */
+/**
+ * The `route` stored with a message: the toilet's page when it's about one, otherwise
+ * /feedback (also for messages sent from the contact page, so admin reads the same as before).
+ */
 export const feedbackRoute = (looId?: string | null): string =>
   looId ? `/loos/${encodeURIComponent(looId)}` : FEEDBACK_PATH;

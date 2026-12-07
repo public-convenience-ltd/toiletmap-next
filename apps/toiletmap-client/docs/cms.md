@@ -7,7 +7,7 @@ or in the browser at **`/cms`** (Sveltia CMS), which commits the same files thro
 
 | What | Files | URL |
 | --- | --- | --- |
-| Text pages | `src/content/pages/<id>.md` | `/<id>`: `/about`, `/contact`, `/privacy`, `/app`, `/app/privacy` |
+| Text pages | `src/content/pages/<id>.md` | `/<id>`: `/about`, `/contact`, `/privacy`, `/app`, `/app/privacy`. `/app` and `/contact` add code around the text: store links, and the message form. Keep the contact page's "Email us" heading: other pages link to `/contact#email-us`. |
 | Blog posts | `src/content/posts/<slug>.md` | `/posts/<slug>` (the legacy site's slugs) |
 | Blog index | (generated) | `/posts`, then `/posts/page/2`, ... once there are more than 20 posts |
 | RSS | (generated) | `/posts/rss.xml` |

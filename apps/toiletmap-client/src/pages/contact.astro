@@ -1,0 +1,49 @@
+---
+/**
+ * /contact: the one page people see for getting in touch. The CMS text first
+ * (src/content/pages/contact.md: who we are, "Is a toilet's information wrong?", and "Email us",
+ * whose heading is the `#email-us` anchor a failed send links to), then the feedback form.
+ *
+ * Prerendered, so it still loads when the worker is failing (the 500 page links here). The form
+ * is the FeedbackForm island: with JavaScript it posts to /api/feedback and thanks you in place,
+ * leaving the text above alone; without it, it posts to /feedback, which validates, sends and
+ * answers with the form-only page (src/pages/feedback.astro). Messages from here are recorded
+ * with the route /feedback, as before.
+ *
+ * contact.md is in PAGES_WITH_OWN_ROUTE, so src/pages/[...slug].astro doesn't build it too.
+ */
+import { getEntry, render } from "astro:content";
+import { CONTACT_FORM_ANCHOR, CONTACT_PATH } from "../api/feedback";
+import FeedbackForm, { contactTitles } from "../components/Feedback/FeedbackForm";
+import ContentLayout from "../layouts/ContentLayout.astro";
+import { BROWSER_API_URL } from "../utils/api";
+
+export const prerender = true;
+
+const page = await getEntry("pages", "contact");
+if (!page) throw new Error("src/content/pages/contact.md is missing");
+const { Content } = await render(page);
+const titles = contactTitles(page.data.title);
+---
+
+<ContentLayout
+  title={titles.form}
+  description={page.data.description}
+  heading={page.data.heading ?? page.data.title}
+  canonical={CONTACT_PATH}
+  signInReturnTo={CONTACT_PATH}
+>
+  <Content />
+  <h2 id={CONTACT_FORM_ANCHOR}>Send us a message or feedback</h2>
+  <p>
+    A problem with the site or app, an idea, or anything else. Leave your email if you'd like a
+    reply.
+  </p>
+  <FeedbackForm
+    slot="after"
+    client:load
+    apiUrl={BROWSER_API_URL}
+    titles={titles}
+    headingLevel={3}
+  />
+</ContentLayout>

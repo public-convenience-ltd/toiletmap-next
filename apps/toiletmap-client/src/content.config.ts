@@ -5,8 +5,8 @@
  * - `posts`: the blog, at /posts/<id> (see postPath in src/utils/content.ts), also in
  *   /posts/rss.xml and the sitemap. Drafts are left out of all three.
  * - `pages`: standalone text pages (about, privacy, ...), at /<id> (see pagePath), and in
- *   the sitemap. Rendered by src/pages/[...slug].astro, except /app, which has its own
- *   route (PAGES_WITH_OWN_ROUTE in src/utils/content.ts).
+ *   the sitemap. Rendered by src/pages/[...slug].astro, except /app and /contact, which have
+ *   their own routes (PAGES_WITH_OWN_ROUTE in src/utils/content.ts).
  *
  * An entry's id is its path under the collection folder without the extension, so
  * src/content/pages/app/privacy.md is the page "app/privacy", at /app/privacy, and

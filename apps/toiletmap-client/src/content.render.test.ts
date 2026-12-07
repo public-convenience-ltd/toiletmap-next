@@ -61,13 +61,7 @@ const decode = (text: string) =>
     .replace(/&gt;/g, ">");
 
 /** Server-rendered routes a content page may link to (not files in dist/client). */
-const SERVER_ROUTES = [
-  /^\/$/,
-  /^\/feedback$/,
-  /^\/explorer$/,
-  /^\/loos\/add$/,
-  /^\/loos\/[0-9a-f]{24}$/,
-];
+const SERVER_ROUTES = [/^\/$/, /^\/explorer$/, /^\/loos\/add$/, /^\/loos\/[0-9a-f]{24}$/];
 
 function linkResolves(href: string): boolean {
   const path = decodeURIComponent(href.split(/[?#]/)[0]);
@@ -131,6 +125,22 @@ describe.skipIf(!built)("built content pages (dist/client)", () => {
     // Built by src/pages/app.astro, not the generic text page (ContentLayout).
     expect(main).toContain('class="app-hero');
     expect(main).not.toContain("content-page");
+  });
+
+  it("/contact has the CMS text, the #email-us anchor, then the message form", () => {
+    const out = html("/contact");
+    const main = out.match(/<main\b[\s\S]*<\/main>/)?.[0] ?? "";
+    // Other pages and a failed send link to /contact#email-us: a CMS heading's id.
+    expect(main).toMatch(/<h2 id="email-us">Email us<\/h2>/);
+    expect(main).toContain('href="mailto:gbtoiletmap@gmail.com"');
+    expect(decode(main)).toMatch(/<h2[^>]*>Is a toilet.s information wrong\?<\/h2>/);
+    // The form island, after the text. Without JavaScript it posts to /feedback.
+    expect(main).toMatch(/<astro-island[^>]*component-url="[^"]*FeedbackForm/);
+    expect(main).toContain('<form method="post" action="/feedback"');
+    expect(main.indexOf('id="email-us"')).toBeLessThan(main.indexOf("<astro-island"));
+    expect(main).toContain('<h2 id="send-a-message">');
+    // Built by src/pages/contact.astro only (contact is in PAGES_WITH_OWN_ROUTE).
+    expect(existsSync(join(client, "contact/index.html"))).toBe(false);
   });
 
   it("puts the App Store banner on /app only", () => {

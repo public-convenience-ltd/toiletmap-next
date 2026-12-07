@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+  CONTACT_EMAIL_HREF,
   ERROR_MESSAGES,
   FEEDBACK_TEXT_MAX_LENGTH,
   feedbackBody,
@@ -77,7 +78,12 @@ describe("feedbackBody / feedbackRoute / feedbackHref", () => {
     expect(feedbackRoute("abc123")).toBe("/loos/abc123");
     expect(feedbackRoute(null)).toBe("/feedback");
     expect(feedbackHref("abc123")).toBe("/feedback?loo=abc123");
-    expect(feedbackHref()).toBe("/feedback");
+  });
+
+  it("sends general messages to the contact page's form, but still records them as /feedback", () => {
+    expect(feedbackHref()).toBe("/contact#send-a-message");
+    expect(feedbackRoute()).toBe("/feedback");
+    expect(CONTACT_EMAIL_HREF).toBe("/contact#email-us");
   });
 });
 

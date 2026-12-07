@@ -112,7 +112,7 @@ collections:
             hint: Shown in search results.
           - { label: Body, name: body, widget: markdown }
       - name: contact
-        label: Contact (/contact)
+        label: Contact (/contact, the text above the message form; keep the "Email us" heading as it is, other pages link to it)
         file: apps/toiletmap-client/src/content/pages/contact.md
         fields: *pageFields
       - name: privacy

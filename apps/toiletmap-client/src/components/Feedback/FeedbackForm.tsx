@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Button, InputField, Notice, TextArea } from "toiletmap-design-system";
 import {
+  CONTACT_EMAIL_HREF,
+  CONTACT_PATH,
   FEEDBACK_EMAIL_MAX_LENGTH,
   FEEDBACK_FIELDS,
   FEEDBACK_LOO_PARAM,
@@ -38,11 +40,25 @@ export interface FeedbackFormInitial {
   sent?: boolean;
 }
 
+/** The page's title in each state (the browser tab), as the page sets them on the server. */
+export interface FeedbackTitles {
+  form: string;
+  failed: string;
+  sent: string;
+}
+
 export interface FeedbackFormProps {
   /** Base URL for the browser's API calls ("" = the same-origin /api proxy). */
   apiUrl: string;
   loo?: FeedbackLoo | null;
   initial?: FeedbackFormInitial;
+  /** Defaults to /feedback's titles (FEEDBACK_TITLES). */
+  titles?: FeedbackTitles;
+  /**
+   * The level of the notices' headings ("There's a problem", "Your message wasn't sent"):
+   * 2 on /feedback, where the form follows the h1; 3 on /contact, under the form's h2.
+   */
+  headingLevel?: 2 | 3;
 }
 
 export const FIELD_IDS: Record<FeedbackField, string> = {
@@ -59,16 +75,27 @@ const errorId = (field: FeedbackField) => `${FIELD_IDS[field]}-error`;
 
 export const SUBMIT_LABEL = "Send feedback";
 
-/** The page's titles, the same as src/pages/feedback.astro sets on the server. */
-export const FEEDBACK_TITLES = {
+/** /feedback's titles, the same as src/pages/feedback.astro sets on the server. */
+export const FEEDBACK_TITLES: FeedbackTitles = {
   form: pageTitle("Feedback"),
   failed: pageTitle("Error: Feedback"),
   sent: pageTitle("Feedback sent"),
-} as const;
+};
 
 /**
- * Marks the page's introduction (src/pages/feedback.astro), which is outside the island:
+ * The contact page's titles (src/pages/contact.astro), from its CMS title. Prerendered, so
+ * the page only ever has `form`; the island sets the others after a send in the browser.
+ */
+export const contactTitles = (name: string): FeedbackTitles => ({
+  form: pageTitle(name),
+  failed: pageTitle(`Error: ${name}`),
+  sent: pageTitle(`Message sent: ${name}`),
+});
+
+/**
+ * Marks /feedback's introduction (src/pages/feedback.astro), which is outside the island:
  * hidden once a message has been sent here, as the server leaves it out of the sent page.
+ * The contact page marks nothing: its text stays after a send.
  */
 export const FEEDBACK_INTRO_ATTRIBUTE = "data-feedback-intro";
 
@@ -80,13 +107,21 @@ export const FEEDBACK_INTRO_ATTRIBUTE = "data-feedback-intro";
  * Errors follow the add and edit forms: a summary at the top ("There's a problem") linking
  * to each field, which takes focus, plus the message by the field.
  */
-export default function FeedbackForm({ apiUrl, loo = null, initial = {} }: FeedbackFormProps) {
+export default function FeedbackForm({
+  apiUrl,
+  loo = null,
+  initial = {},
+  titles = FEEDBACK_TITLES,
+  headingLevel = 2,
+}: FeedbackFormProps) {
   const [text, setText] = useState(initial.text ?? "");
   const [email, setEmail] = useState(initial.email ?? "");
   const [errors, setErrors] = useState<FeedbackErrors>(initial.errors ?? {});
   const [submitError, setSubmitError] = useState<string | null>(initial.submitError ?? null);
   const [sent, setSent] = useState(initial.sent ?? false);
   const [submitting, setSubmitting] = useState(false);
+  // Set by "Send another message" on the contact page: focus the message box once it's back.
+  const [refocus, setRefocus] = useState(false);
   /**
    * Bumped by every submit that didn't go through, so the summary or error takes focus
    * again even when its text hasn't changed. Starts at 1 when the server sent errors back.
@@ -108,11 +143,7 @@ export default function FeedbackForm({ apiUrl, loo = null, initial = {} }: Feedb
   // Keep the title and the introduction in step with what the server would have rendered.
   useEffect(() => {
     if (!mounted.current) return;
-    document.title = sent
-      ? FEEDBACK_TITLES.sent
-      : failedState
-        ? FEEDBACK_TITLES.failed
-        : FEEDBACK_TITLES.form;
+    document.title = sent ? titles.sent : failedState ? titles.failed : titles.form;
     for (const intro of document.querySelectorAll<HTMLElement>(`[${FEEDBACK_INTRO_ATTRIBUTE}]`)) {
       intro.hidden = sent;
     }
@@ -129,6 +160,12 @@ export default function FeedbackForm({ apiUrl, loo = null, initial = {} }: Feedb
     if (sent && mounted.current) sentRef.current?.focus();
     mounted.current = true;
   }, [sent]);
+
+  useEffect(() => {
+    if (!refocus || sent) return;
+    setRefocus(false);
+    fieldRefs.text.current?.focus();
+  }, [refocus, sent]);
 
   const failed = (next: { errors?: FeedbackErrors; submitError?: string | null }) => {
     setErrors(next.errors ?? {});
@@ -164,6 +201,19 @@ export default function FeedbackForm({ apiUrl, loo = null, initial = {} }: Feedb
     }
   };
 
+  // On the contact page, "Send another message" links to the form on the same page, which the
+  // browser treats as a jump to an anchor: show an empty form again here instead.
+  const anotherMessage = (event: MouseEvent) => {
+    if (loo || window.location.pathname !== CONTACT_PATH) return;
+    event.preventDefault();
+    setText("");
+    setEmail("");
+    setErrors({});
+    setSubmitError(null);
+    setSent(false);
+    setRefocus(true);
+  };
+
   const looName = loo?.name?.trim() || "this toilet";
   const looHref = loo ? `/loos/${encodeURIComponent(loo.id)}` : null;
 
@@ -193,7 +243,12 @@ export default function FeedbackForm({ apiUrl, loo = null, initial = {} }: Feedb
               Back to the map
             </Button>
           )}
-          <Button htmlElement="a" variant="secondary" href={feedbackHref(loo?.id)}>
+          <Button
+            htmlElement="a"
+            variant="secondary"
+            href={feedbackHref(loo?.id)}
+            onClick={anotherMessage}
+          >
             Send another message
           </Button>
         </div>
@@ -231,7 +286,7 @@ export default function FeedbackForm({ apiUrl, loo = null, initial = {} }: Feedb
           // A page sent back by the server (no JavaScript) still lands on the summary.
           autoFocus={attempt === 1 && !!initial.errors && hasErrors(initial.errors)}
         >
-          <Notice tone="error" title="There's a problem" headingLevel={2} announce="off">
+          <Notice tone="error" title="There's a problem" headingLevel={headingLevel} announce="off">
             <ul class={styles.errorList}>
               {FEEDBACK_FIELDS.filter((field) => errors[field]).map((field) => (
                 <li key={field}>
@@ -258,11 +313,16 @@ export default function FeedbackForm({ apiUrl, loo = null, initial = {} }: Feedb
           class={`${styles.submitError} ${styles.focusTarget}`}
           autoFocus={attempt === 1 && !!initial.submitError}
         >
-          <Notice tone="error" title="Your message wasn't sent" headingLevel={2} announce="off">
+          <Notice
+            tone="error"
+            title="Your message wasn't sent"
+            headingLevel={headingLevel}
+            announce="off"
+          >
             <p class={styles.noticeText}>{submitError}</p>
             {submitError !== RATE_LIMITED_MESSAGE && (
               <p class={styles.noticeText}>
-                If it keeps happening, you can <a href="/contact">contact us another way</a>.
+                If it keeps happening, please <a href={CONTACT_EMAIL_HREF}>email us</a> instead.
               </p>
             )}
           </Notice>

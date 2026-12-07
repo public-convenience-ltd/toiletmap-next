@@ -1,8 +1,9 @@
 ---
 /**
  * Text pages from the `pages` collection (src/content/pages/*.md): /about, /privacy,
- * /contact and /app/privacy (the app's privacy policy, linked from its store listing, so its
- * URL must not change). /app has its own route (src/pages/app.astro; PAGES_WITH_OWN_ROUTE).
+ * and /app/privacy (the app's privacy policy, linked from its store listing, so its URL must
+ * not change). /app and /contact have their own routes (src/pages/app.astro and
+ * src/pages/contact.astro; PAGES_WITH_OWN_ROUTE).
  *
  * Prerendered: they only change with a deploy (the CMS commits to git). The header reads the
  * sign-in state in the browser, so no visitor's state is baked in. Any other path falls
