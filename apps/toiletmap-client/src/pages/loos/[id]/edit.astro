@@ -6,7 +6,7 @@ import BaseLayout from "../../../layouts/BaseLayout.astro";
 
 const { id } = Astro.params;
 
-import { BROWSER_API_URL } from "../../../server/proxy";
+import { BROWSER_API_URL } from "../../../utils/api";
 import { loadLoo, notFoundResponse } from "../../../utils/looPage";
 import { looDisplayName } from "../../../utils/looSeo";
 import { sessionCanWriteDirectly } from "../../../utils/permissions";

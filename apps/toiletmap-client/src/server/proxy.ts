@@ -39,12 +39,6 @@ export function getUpstreamApiUrl(env: Pick<ApiEnv, "PUBLIC_API_URL">, requestUr
   return env.PUBLIC_API_URL;
 }
 
-/**
- * Base URL handed to browser islands. Always "" so that every browser request
- * is relative (same-origin) and goes through the `/api/*` proxy.
- */
-export const BROWSER_API_URL = "";
-
 const joinUrl = (base: string, pathAndQuery: string): string => {
   const cleanBase = base.endsWith("/") ? base.slice(0, -1) : base;
   const path = pathAndQuery.startsWith("/") ? pathAndQuery : `/${pathAndQuery}`;
