@@ -3,7 +3,7 @@
  * (prerendered pages, /cms, /_astro/*, images) are served without running the worker, so
  * src/middleware.ts never sees them; the build writes these rules into dist/client/_headers
  * instead (src/integrations/securityHeaders.ts). Same values as the middleware's, from
- * src/utils/securityHeaders.ts.
+ * src/server/csp/securityHeaders.ts.
  *
  * How Cloudflare reads `_headers` (workers-shared): rules are keyed by path, so a second rule
  * for the same path REPLACES the first (hence one generated rule each for /*, /cms and
@@ -29,7 +29,7 @@ export const GENERATED_MARKER =
 export interface StaticHeadersOptions {
   /** A production build (CLOUDFLARE_ENV=production): adds HSTS. */
   production: boolean;
-  /** Hashes of the inline scripts the site ships (src/utils/inlineScripts.ts). */
+  /** Hashes of the inline scripts the site ships (src/server/csp/inlineScripts.ts). */
   scriptHashes: readonly string[];
 }
 
@@ -85,11 +85,11 @@ export function withStaticSecurityHeaders(existing: string, options: StaticHeade
     const path = line.trim();
     if (!/^\s/.test(line) && (GENERATED_PATHS as readonly string[]).includes(path)) {
       throw new Error(
-        `public/_headers has a rule for ${path}, which the generated security headers own (a second rule for a path replaces the first): add its headers in src/utils/staticSecurityHeaders.ts instead.`,
+        `public/_headers has a rule for ${path}, which the generated security headers own (a second rule for a path replaces the first): add its headers in src/server/csp/staticSecurityHeaders.ts instead.`,
       );
     }
   }
-  const header = `${GENERATED_MARKER}; values from src/utils/securityHeaders.ts)`;
+  const header = `${GENERATED_MARKER}; values from src/server/csp/securityHeaders.ts)`;
   const content = [
     header,
     staticCatchAllRule(options),

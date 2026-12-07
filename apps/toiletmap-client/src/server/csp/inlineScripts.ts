@@ -27,8 +27,8 @@ import onlyDirective from "astro/runtime/client/only.prebuilt.js";
 import visibleDirective from "astro/runtime/client/visible.prebuilt.js";
 import islandLoader from "astro/runtime/server/astro-island.prebuilt.js";
 import islandLoaderDev from "astro/runtime/server/astro-island.prebuilt-dev.js";
+import { SHARE_BUTTON_SCRIPT } from "../../utils/shareButtonScript";
 import { scriptHash } from "./securityHeaders";
-import { SHARE_BUTTON_SCRIPT } from "./shareButtonScript";
 
 /** The text of every inline script the site ships. */
 export function knownInlineScripts(): string[] {

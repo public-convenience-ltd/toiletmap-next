@@ -3,14 +3,14 @@ import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { parseFrontmatter } from "astro/markdown";
 import { describe, expect, it } from "vitest";
-import { pageSchema, postSchema } from "./utils/contentSchemas";
-import { DISALLOWED_PATHS, robotsTxt } from "./utils/robots";
 import {
   cmsContentSecurityPolicy,
   SVELTIA_CMS_VERSION,
   SVELTIA_MODULE_SOURCES,
-} from "./utils/securityHeaders";
-import { withStaticSecurityHeaders } from "./utils/staticSecurityHeaders";
+} from "./server/csp/securityHeaders";
+import { withStaticSecurityHeaders } from "./server/csp/staticSecurityHeaders";
+import { pageSchema, postSchema } from "./utils/contentSchemas";
+import { DISALLOWED_PATHS, robotsTxt } from "./utils/robots";
 
 /**
  * The CMS at /cms (public/cms/): Sveltia CMS's config matches the repository layout and the
@@ -194,7 +194,7 @@ describe("/cms and search engines", () => {
     ).toContain("Disallow: /cms");
   });
 
-  // public/_headers plus the rules the build generates (src/utils/staticSecurityHeaders.ts).
+  // public/_headers plus the rules the build generates (src/server/csp/staticSecurityHeaders.ts).
   const builtHeaders = () =>
     withStaticSecurityHeaders(read(join(clientRoot, "public/_headers")), {
       production: true,

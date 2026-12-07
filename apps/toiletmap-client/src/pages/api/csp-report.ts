@@ -1,15 +1,15 @@
 import type { APIRoute } from "astro";
-import { readBodyWithLimit } from "../../server/proxy";
 import {
   createCspLogBudget,
   formatCspViolation,
   MAX_CSP_REPORT_BYTES,
   parseCspReports,
-} from "../../utils/cspReport";
+} from "../../server/csp/cspReport";
+import { readBodyWithLimit } from "../../server/proxy";
 
 /**
  * `POST /api/csp-report`: where browsers send Content Security Policy violation reports
- * (`report-uri` / `report-to` in src/utils/securityHeaders.ts). Each one becomes a single
+ * (`report-uri` / `report-to` in src/server/csp/securityHeaders.ts). Each one becomes a single
  * line in the worker's logs (observability is on in wrangler.jsonc); nothing is stored.
  * Always 204, so a report can't tell the sender anything. A static route, so it outranks
  * the API proxy (src/pages/api/[...path].ts).

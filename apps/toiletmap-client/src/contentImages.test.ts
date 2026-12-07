@@ -3,7 +3,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 import { parseFrontmatter } from "astro/markdown";
 import { describe, expect, it } from "vitest";
-import { REMOTE_IMAGE_ORIGINS, siteContentSecurityPolicy } from "./utils/securityHeaders";
+import { REMOTE_IMAGE_ORIGINS, siteContentSecurityPolicy } from "./server/csp/securityHeaders";
 
 /**
  * The Markdown content (blog posts and pages, which CMS editors write) stays inside the site's
