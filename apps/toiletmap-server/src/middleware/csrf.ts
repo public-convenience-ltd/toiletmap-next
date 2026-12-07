@@ -31,12 +31,16 @@ export const isSameOriginRequest = (request: Request): boolean => {
   return fetchSite === "same-origin" || fetchSite === "none";
 };
 
+/** The admin's look (its stylesheet and header markup), with no nav. */
 const FORBIDDEN_PAGE = `<!doctype html>
 <html lang="en">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Request blocked</title></head>
-<body style="font-family: system-ui, sans-serif; max-width: 36rem; margin: 4rem auto; padding: 0 1rem; line-height: 1.5;">
-<h1>Request blocked</h1>
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Request blocked - Toilet Map Admin</title><link rel="stylesheet" href="/admin/styles.css"></head>
+<body>
+<header class="header admin-header"><div class="center center--gutter"><div class="header__stack admin-header__stack"><a href="/admin" class="admin-header__brand" aria-label="Toilet Map admin home"><div class="logo"><img src="/admin/logo.svg" alt="Toilet Map" width="154" height="36"></div><span class="tag">Admin</span></a></div></div></header>
+<main class="center center--gutter admin-main admin-main--narrow">
+<h1 class="admin-page-header__title">Request blocked</h1>
 <p>This change did not come from a Toilet Map admin page, so it was not made. Go back to the <a href="/admin">admin dashboard</a> and try again from there.</p>
+</main>
 </body>
 </html>`;
 

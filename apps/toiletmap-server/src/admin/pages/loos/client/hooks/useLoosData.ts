@@ -3,23 +3,19 @@
  */
 
 import { useEffect, useRef, useState } from "hono/jsx";
-import { buildMetricsParams, buildSearchParams } from "../utils/builders";
-import type { FilterMappings, MetricsResponse, ScriptState, SearchResponse } from "../utils/types";
+import { buildSearchParams } from "../utils/builders";
+import type { FilterMappings, ScriptState, SearchResponse } from "../utils/types";
 
 type UseLoosDataParams = {
   state: ScriptState;
   searchEndpoint: string;
-  metricsEndpoint: string;
   filterMappings: FilterMappings;
-  recentWindowDays: number;
 };
 
 type UseLoosDataReturn = {
   searchData: SearchResponse | null;
-  metricsData: MetricsResponse | null;
   loading: boolean;
   error: boolean;
-  metricsError: string | null;
   refetch: () => void;
 };
 
@@ -39,15 +35,11 @@ async function fetchJson<T>(
 export function useLoosData({
   state,
   searchEndpoint,
-  metricsEndpoint,
   filterMappings,
-  recentWindowDays,
 }: UseLoosDataParams): UseLoosDataReturn {
   const [searchData, setSearchData] = useState<SearchResponse | null>(null);
-  const [metricsData, setMetricsData] = useState<MetricsResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
-  const [metricsError, setMetricsError] = useState<string | null>(null);
   const [refetchTrigger, setRefetchTrigger] = useState(0);
   const abortControllerRef = useRef<AbortController | null>(null);
 
@@ -67,10 +59,8 @@ export function useLoosData({
 
       setLoading(true);
       setError(false);
-      setMetricsError(null);
 
       try {
-        // Load search data first
         const searchParams = buildSearchParams(state, filterMappings);
         const search = await fetchJson<SearchResponse>(
           searchEndpoint,
@@ -78,29 +68,8 @@ export function useLoosData({
           controller.signal,
         );
 
-        if (controller.signal.aborted) {
-          return;
-        }
-
-        setSearchData(search);
-
-        // Load metrics data
-        try {
-          const metricsParams = buildMetricsParams(state, filterMappings, recentWindowDays);
-          const metrics = await fetchJson<MetricsResponse>(
-            metricsEndpoint,
-            metricsParams,
-            controller.signal,
-          );
-
-          if (!controller.signal.aborted) {
-            setMetricsData(metrics);
-          }
-        } catch (metricsErr) {
-          if (!controller.signal.aborted) {
-            console.error("Failed to load metrics", metricsErr);
-            setMetricsError("Unable to load metrics right now. Please try refreshing.");
-          }
+        if (!controller.signal.aborted) {
+          setSearchData(search);
         }
       } catch (err) {
         if (!controller.signal.aborted) {
@@ -123,14 +92,12 @@ export function useLoosData({
         abortControllerRef.current.abort();
       }
     };
-  }, [state, searchEndpoint, metricsEndpoint, refetchTrigger]);
+  }, [state, searchEndpoint, refetchTrigger]);
 
   return {
     searchData,
-    metricsData,
     loading,
     error,
-    metricsError,
     refetch,
   };
 }

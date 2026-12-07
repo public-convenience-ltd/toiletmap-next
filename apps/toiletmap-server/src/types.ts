@@ -49,6 +49,13 @@ export interface Env {
   ALLOWED_ORIGINS?: string; // Comma-separated list of allowed CORS origins
 
   /**
+   * Origin of the public website, such as "https://www.toiletmap.org.uk". The
+   * admin links to its add, edit, remove and restore pages, which is where
+   * admins change toilets. Unset or invalid hides those links.
+   */
+  PUBLIC_SITE_URL?: string;
+
+  /**
    * Optional Slack incoming-webhook URL (a secret). When set, a counts-only
    * "N changes awaiting review" message is posted whenever a change is queued
    * for moderation. Unset (the default) disables alerts.
@@ -118,6 +125,7 @@ interface RateLimiter {
 
 import type { Context } from "hono";
 import type { FeedbackService } from "./services/feedback/feedback.service";
+import type { InsightsService } from "./services/insights/insights.service";
 import type { LooService } from "./services/loo";
 import type { PendingChangeService } from "./services/pending-change/pending-change.service";
 import type { WriteMode } from "./services/write-mode";
@@ -132,6 +140,7 @@ export type AppVariables = {
   looService: LooService;
   pendingChangeService: PendingChangeService;
   feedbackService: FeedbackService;
+  insightsService: InsightsService;
   resultCount?: number;
   /** Admin pages only: pending-change count for the nav badge. */
   pendingCount?: number;

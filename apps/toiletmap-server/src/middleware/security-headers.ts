@@ -23,8 +23,6 @@ interface SecurityHeadersConfig {
 const swaggerCdnHost = "https://cdn.jsdelivr.net";
 const googleFontsStylesHost = "https://fonts.googleapis.com";
 const googleFontsAssetsHost = "https://fonts.gstatic.com";
-const fontAwesomeCdnHost = "https://cdnjs.cloudflare.com";
-const leafletCdnHost = "https://unpkg.com";
 const openStreetMapHost = "https://www.openstreetmap.org";
 
 const defaultConfig: Required<SecurityHeadersConfig> = {
@@ -33,9 +31,9 @@ const defaultConfig: Required<SecurityHeadersConfig> = {
   contentSecurityPolicy: [
     "default-src 'self'",
     `script-src 'self' 'unsafe-inline' 'unsafe-eval' ${swaggerCdnHost}`,
-    `style-src 'self' 'unsafe-inline' ${swaggerCdnHost} ${googleFontsStylesHost} ${fontAwesomeCdnHost} ${leafletCdnHost}`,
+    `style-src 'self' 'unsafe-inline' ${swaggerCdnHost} ${googleFontsStylesHost}`,
     "img-src 'self' data: https:",
-    `font-src 'self' data: ${swaggerCdnHost} ${googleFontsAssetsHost} ${fontAwesomeCdnHost}`,
+    `font-src 'self' data: ${swaggerCdnHost} ${googleFontsAssetsHost}`,
     "connect-src 'self'",
     `frame-src 'self' ${openStreetMapHost}`,
   ].join("; "),

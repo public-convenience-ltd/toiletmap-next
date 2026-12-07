@@ -205,6 +205,43 @@ Management API (`src/auth/access.ts`). Local development without Management
 credentials trusts the token alone; see [admin access](auth.md#admin-access). The routes are
 in `src/admin/index.tsx`.
 
+The admin looks like the site. `src/admin/styles.ts` imports the design system's
+`stylesheet.css` and `src/admin/styles/admin.css` (the admin's page layout: design tokens,
+plus a few fixed sizes named once in its `:root`); Vite builds both into
+`public/admin/styles.css`. The design system's components are
+Preact, so `src/admin/components/ds.tsx` copies the markup of the ones the admin uses (Button,
+Badge, Tag, Notice, Icon, fields, Center, Stack) in Hono JSX, for pages and islands alike.
+`test/unit/admin-ds.test.ts` renders each copy, and reads every literal `class="..."` in the
+admin's source, and fails on a class the stylesheets do not define. Icons come from the site's
+sprite: the Vite build copies `apps/toiletmap-client/public/sprites/solid.svg` and the site's
+logo into `public/admin/`, and a change to either redeploys the server.
+Pages have no `<style>` blocks and use no icon font or CDN.
+
+The admin has no forms for toilets. Admins add, edit, remove and restore toilets on the public
+site, with the same flow as everyone else. The toilet page links to the site's
+`/loos/<id>/edit`, `/loos/<id>`, and `/loos/<id>/remove` or `/loos/<id>?restore=1`; the toilet
+list links to `/loos/add`. The links open in a new tab. `siteUrl()`
+(`src/admin/utils/site-url.ts`) builds them from the server var `PUBLIC_SITE_URL`, the site's
+origin: `http://localhost:4321` in development and the client's workers.dev URL in production
+until cutover (`wrangler.jsonc`). A preview server gets its own branch's client
+(`https://<branch>-toiletmap-client.gbtoiletmap.workers.dev`) from `deploy-preview.yml`, so it
+never links to the production site. When it is unset or not an http(s) URL, the links are
+hidden. The old `/admin/loos/create` and `/admin/loos/<id>/edit` URLs redirect to the site (to
+`/admin/loos` without the var). The two workers keep separate sessions, so an admin may need to
+sign in on the site too.
+
+`/admin` opens on the Overview (`src/admin/pages/insights/`): what needs doing (changes waiting,
+feedback in the last 30 days), map health (shares of active toilets), activity in the last 30
+days against the 30 before (from `toilets.created_at`, `audit.record_version` and
+`pending_change.reviewed_at`) and the 10 areas with the most toilets that may be out of date
+(neither verified nor updated in 2 years), each linking to
+`/admin/loos?status=active&area=…&sortBy=updated_at&sortOrder=asc` (least recently updated first).
+`InsightsService` (`src/services/insights/`) runs five aggregate queries in one transaction;
+the audit one is bounded by the BRIN index on `ts`. It reads no per-person data, and
+`test/integration/insights.spec.ts` checks none reaches the page. There is no per-contributor
+view: to find what one person did, use the SQL in the
+[erase](runbooks/erase-contributor.md) and [revert](runbooks/revert-by-account.md) runbooks.
+
 ## Errors
 
 - `validate()` (`src/common/validator.ts`) answers 400 `{message, issues}`, where `issues` is
