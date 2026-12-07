@@ -14,7 +14,7 @@
  */
 import { randomBytes } from "node:crypto";
 import { beforeEach, describe, expect, it } from "vitest";
-import { __adminRoleTestUtils } from "../../src/middleware/require-admin-role";
+import { __adminRoleTestUtils } from "../../src/auth/auth0-lookups";
 import { __writeModeTestUtils } from "../../src/services/write-mode";
 import type { Env } from "../../src/types";
 import { getPrismaClient, getTestContext } from "./setup";

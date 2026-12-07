@@ -4,7 +4,7 @@ import { type CookieReader, hasSignedInFlag } from "./session";
 /**
  * Whether an access token's holder can expect their changes to go live straight away: it is
  * a readable JWT whose `exp` is still in the future, so the API will see them as signed in.
- * Mirrors `canWriteDirectly` in the server's `src/middleware/require-admin-role.ts`, which
+ * Mirrors `canWriteDirectly` in the server's `src/auth/access.ts`, which
  * lets anyone signed in write directly unless they are blocked in Auth0. Like this check, the
  * server goes by the access token: a session it can only authenticate by its id_token is queued.
  *

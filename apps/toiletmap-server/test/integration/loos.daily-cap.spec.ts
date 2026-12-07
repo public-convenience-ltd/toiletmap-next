@@ -13,7 +13,7 @@
  */
 import { randomBytes } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { __adminRoleTestUtils } from "../../src/middleware/require-admin-role";
+import { __adminRoleTestUtils } from "../../src/auth/auth0-lookups";
 import { __moderationAlertTestUtils } from "../../src/services/moderation-alert";
 import { DEFAULT_ACCOUNT_DAILY_CAP } from "../../src/services/write-caps";
 import type { Env } from "../../src/types";

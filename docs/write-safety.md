@@ -2,7 +2,7 @@
 
 Who can change toilet data, what happens to their change, and the limits around it.
 
-Code: `canWriteDirectly` in `apps/toiletmap-server/src/middleware/require-admin-role.ts`,
+Code: `canWriteDirectly` in `apps/toiletmap-server/src/auth/access.ts`,
 `decideWrite` and the write routes in `src/routes/loos/index.ts`, and
 `src/routes/loos/write-guards.ts`. Paths below are under `apps/toiletmap-server/`.
 
@@ -26,10 +26,11 @@ unless Auth0 says they are blocked.
 - The `id_token` cookie is never a credential. It only supplies the profile name.
 - **Environment.** With `ENVIRONMENT=development` and no Management credentials, nobody counts
   as blocked. In any other environment, missing Management credentials make every block
-  status unknown, so every signed-in write is queued. Previews have no Management
-  credentials. The production deploy refuses to run without them.
+  status unknown, so every signed-in write is queued. Previews get them only when the
+  `PREVIEW_AUTH0_MANAGEMENT_*` GitHub secrets are set ([deployment](deployment.md#previews)).
+  The production deploy refuses to run without them.
 - **Caches.** A block lookup is reused for `MANAGEMENT_CACHE_TTL_MS`; a failed one for
-  `FAILED_LOOKUP_CACHE_TTL_MS`. Both are in `require-admin-role.ts`.
+  `FAILED_LOOKUP_CACHE_TTL_MS`. Both are in `src/auth/auth0-lookups.ts`.
 - **Admin-only** (a confirmed `access:admin`, see [auth](auth.md#admin-access)): choosing a
   new loo's `id`, creating a loo with `PUT`, and the fields `active` and `removalReason`.
 - A queued `PUT` can only change a toilet that exists: an unknown id is a 404.
@@ -126,7 +127,7 @@ Both are refused while `write_mode` is `read-only`.
   `toilets.contributors`.
 - A queued change keeps the submitter in `pending_change.submitted_by` and `submitter_sub`.
   Approval credits the submitter, not the moderator.
-- The contributor name comes from `extractContributor` (`src/utils/auth-utils.ts`): the
+- The contributor name comes from `extractContributor` (`src/auth/contributor.ts`): the
   `nickname` inside the claim named by `AUTH0_PROFILE_KEY`, else `nickname`, `name`, then
   `sub`. Anonymous changes have none.
 
