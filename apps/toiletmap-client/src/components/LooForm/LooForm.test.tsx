@@ -1587,6 +1587,86 @@ describe("LooForm action bar and the on-screen keyboard", () => {
   });
 });
 
+describe("LooForm: report a problem from the edit form", () => {
+  const reportLink = () => screen.getByRole("link", { name: "Report a problem" });
+
+  it("links an active toilet's edit form to its report page, below the last question", () => {
+    renderEdit();
+    const link = reportLink();
+    expect(link).toHaveAttribute("href", `/loos/${LOO_ID}/remove`);
+    expect(link.closest("p")).toHaveTextContent(
+      "Has it closed, or is it a duplicate? Report a problem",
+    );
+    // After the notes question, before the sticky Save bar.
+    const notes = notesInput();
+    const bar = document.querySelector("[data-action-bar]") as HTMLElement;
+    expect(notes.compareDocumentPosition(link) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(link.compareDocumentPosition(bar) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.queryByRole("link", { name: "Restore it" })).toBeNull();
+  });
+
+  it("offers Restore it instead for a toilet that is already removed", () => {
+    renderEdit(makeLoo({ active: false, removalReason: "Demolished" }));
+    const link = screen.getByRole("link", { name: "Restore it" });
+    expect(link).toHaveAttribute("href", `/loos/${LOO_ID}?restore=1`);
+    expect(link.closest("p")).toHaveTextContent("This toilet is marked as removed. Restore it");
+    expect(screen.queryByRole("link", { name: "Report a problem" })).toBeNull();
+  });
+
+  it("shows the same link to someone who isn't signed in", () => {
+    renderEdit(makeLoo(), false);
+    expect(reportLink()).toHaveAttribute("href", `/loos/${LOO_ID}/remove`);
+  });
+
+  it("is never on the add form", () => {
+    renderAdd();
+    expect(screen.queryByRole("link", { name: "Report a problem" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "Restore it" })).toBeNull();
+    expect(screen.queryByText(/Has it closed/)).toBeNull();
+  });
+
+  it("goes straight there while nothing has changed", async () => {
+    const user = userEvent.setup();
+    renderEdit();
+    await user.click(reportLink());
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(locationStub.href).toBe(`/loos/${LOO_ID}/remove`);
+  });
+
+  it("asks once about unsaved changes, like the form's other links", async () => {
+    const user = userEvent.setup();
+    renderEdit();
+    await changeName(user, "Renamed");
+
+    await user.click(reportLink());
+    const dialog = screen.getByRole("alertdialog", { name: "Discard your changes?" });
+    expect(locationStub.href).toBe(START_HREF);
+    await user.click(within(dialog).getByRole("button", { name: "Keep editing" }));
+    expect(nameInput()).toHaveValue("Renamed");
+    expect(sessionStorage.getItem(draftKey(LOO_ID))).not.toBeNull();
+    expect(locationStub.href).toBe(START_HREF);
+
+    await user.click(reportLink());
+    await user.click(screen.getByRole("button", { name: "Discard changes" }));
+    expect(locationStub.href).toBe(`/loos/${LOO_ID}/remove`);
+    // Leaving through the dialog doesn't also raise the browser's own prompt.
+    const unload = new Event("beforeunload", { cancelable: true });
+    window.dispatchEvent(unload);
+    expect(unload.defaultPrevented).toBe(false);
+  });
+
+  it("leaves a new-tab click to the browser", async () => {
+    const user = userEvent.setup();
+    renderEdit();
+    await changeName(user, "Renamed");
+    const click = new MouseEvent("click", { bubbles: true, cancelable: true, metaKey: true });
+    reportLink().dispatchEvent(click);
+    expect(click.defaultPrevented).toBe(false);
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(nameInput()).toHaveValue("Renamed");
+  });
+});
+
 describe("LooForm unsaved changes", () => {
   it("Cancel is a plain link back to the toilet while nothing has changed", async () => {
     const user = userEvent.setup();
@@ -1622,6 +1702,17 @@ describe("LooForm unsaved changes", () => {
     await user.click(screen.getByRole("button", { name: "Discard changes" }));
     expect(locationStub.href).toBe(`/loos/${LOO_ID}`);
     expect(sessionStorage.getItem(draftKey(LOO_ID))).toBeNull();
+  });
+
+  it("Cancel leaves a new-tab click to the browser, even with changes", async () => {
+    const user = userEvent.setup();
+    renderEdit();
+    await changeName(user, "Renamed");
+    const click = new MouseEvent("click", { bubbles: true, cancelable: true, metaKey: true });
+    screen.getByRole("link", { name: "Cancel" }).dispatchEvent(click);
+    expect(click.defaultPrevented).toBe(false);
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(nameInput()).toHaveValue("Renamed");
   });
 
   it("warns on beforeunload only while there are unsaved changes", async () => {
