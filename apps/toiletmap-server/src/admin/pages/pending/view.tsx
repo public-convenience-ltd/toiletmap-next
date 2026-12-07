@@ -17,16 +17,11 @@ import type {
   PendingOrder,
   PendingPage,
 } from "../../../services/pending-change/pending-change.service";
-import {
-  Button,
-  Notice,
-  type NoticeTone,
-  PageHeader,
-  Tag,
-  VisuallyHidden,
-} from "../../components/ds";
+import { Button, Notice, PageHeader, Tag, VisuallyHidden } from "../../components/ds";
 import { Layout } from "../../components/Layout";
+import { Pager } from "../../components/Pager";
 import { TimeAgo } from "../../components/TimeAgo";
+import { findNotice, type NoticeTable } from "../../utils/notices";
 import {
   type AreaContext,
   CHANGE_KIND_LABELS,
@@ -50,10 +45,7 @@ import {
  */
 export const REVIEWED_VERSION_FIELD = "reviewedUpdatedAt";
 
-/**
- * Fixed notice codes. The redirect carries only a code, never free text, so nothing
- * user-controlled is reflected into the page.
- */
+/** Fixed notice codes (see utils/notices.ts). */
 const NOTICES = {
   approved: { tone: "success", text: "Approved. The change is live." },
   "approved-noop": {
@@ -86,12 +78,9 @@ const NOTICES = {
     tone: "warning",
     text: "Editing is paused (write_mode is read-only), so nothing was approved or rejected. See docs/runbooks/kill-switch.md.",
   },
-} as const satisfies Record<string, { tone: NoticeTone; text: string }>;
+} as const satisfies NoticeTable;
 
 export type NoticeCode = keyof typeof NOTICES;
-
-const isNoticeCode = (code: string | undefined): code is NoticeCode =>
-  code !== undefined && Object.hasOwn(NOTICES, code);
 
 export type QueueItem = {
   row: PendingChangeRow;
@@ -416,41 +405,30 @@ const QueueNav = ({
   /** Each nav landmark needs its own name. */
   label: string;
 }) => (
-  <nav class="admin-pagination" aria-label={label}>
-    <p class="admin-muted">
-      {page.total} pending {page.total === 1 ? "change" : "changes"} · Page {page.page} of{" "}
-      {page.pageCount} ·{" "}
-      {order === "oldest" ? (
-        <>
-          <strong aria-current="true">Oldest first</strong> ·{" "}
-          <a href={pendingHref(1, "newest")}>Newest first</a>
-        </>
-      ) : (
-        <>
-          <a href={pendingHref(1, "oldest")}>Oldest first</a> ·{" "}
-          <strong aria-current="true">Newest first</strong>
-        </>
-      )}
-    </p>
-    {page.pageCount > 1 && (
-      <p class="admin-actions">
-        {page.page > 1 && (
-          <Button href={pendingHref(page.page - 1, order)} variant="secondary" rel="prev">
-            Previous
-          </Button>
-        )}
-        {page.page < page.pageCount && (
-          <Button href={pendingHref(page.page + 1, order)} variant="secondary" rel="next">
-            Next
-          </Button>
-        )}
-      </p>
+  <Pager
+    page={page.page}
+    pageCount={page.pageCount}
+    href={(number) => pendingHref(number, order)}
+    label={label}
+  >
+    {page.total} pending {page.total === 1 ? "change" : "changes"} · Page {page.page} of{" "}
+    {page.pageCount} ·{" "}
+    {order === "oldest" ? (
+      <>
+        <strong aria-current="true">Oldest first</strong> ·{" "}
+        <a href={pendingHref(1, "newest")}>Newest first</a>
+      </>
+    ) : (
+      <>
+        <a href={pendingHref(1, "oldest")}>Oldest first</a> ·{" "}
+        <strong aria-current="true">Newest first</strong>
+      </>
     )}
-  </nav>
+  </Pager>
 );
 
 export const PendingPageView = (props: PendingViewProps) => {
-  const notice = isNoticeCode(props.notice) ? NOTICES[props.notice] : null;
+  const notice = findNotice(NOTICES, props.notice);
   return Layout({
     title: "Pending changes",
     children: (

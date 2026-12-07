@@ -27,6 +27,7 @@ import type {
 import { getWriteMode } from "../../../services/write-mode";
 import type { AppContext } from "../../../types";
 import { logger } from "../../../utils/logger";
+import { withNotice } from "../../utils/notices";
 import { pageNumber } from "../../utils/params";
 import { siteUrl } from "../../utils/site-url";
 import { type NoticeCode, PendingPageView, pendingHref, REVIEWED_VERSION_FIELD } from "./view";
@@ -46,10 +47,7 @@ const redirectWithNotice = (
   c: AppContext,
   notice: NoticeCode,
   back: ReturnTo = { page: 1, order: "oldest" },
-) => {
-  const href = pendingHref(back.page, back.order);
-  return c.redirect(`${href}${href.includes("?") ? "&" : "?"}notice=${notice}`);
-};
+) => c.redirect(withNotice(pendingHref(back.page, back.order), notice));
 
 const formBody = async (c: AppContext): Promise<Record<string, unknown>> => {
   try {
