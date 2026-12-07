@@ -322,6 +322,20 @@ describe("per-IP rate limit (CMS_OAUTH_RATE_LIMIT)", () => {
     ]);
   });
 
+  it("counts an IPv6 visitor by their /64, so a routed /64 is one bucket", async () => {
+    const limit = limiter(true);
+    for (const ip of ["2001:db8:1:2::1", "2001:db8:1:2:aaaa:bbbb:cccc:dddd", "2001:db8:1:3::1"]) {
+      const url = new URL("/api/cms-oauth/status", ORIGIN);
+      const request = new Request(url, { headers: { "cf-connecting-ip": ip } });
+      await call(status, { request });
+    }
+    expect(limit.mock.calls.map(([options]) => options.key)).toEqual([
+      "cms-oauth:2001:db8:1:2::/64",
+      "cms-oauth:2001:db8:1:2::/64",
+      "cms-oauth:2001:db8:1:3::/64",
+    ]);
+  });
+
   it("answers the sign-in popup 429 with a message for the CMS, and starts nothing", async () => {
     limiter(false);
     const fetchMock = githubAnswers(Response.json({ access_token: "gho_token" }));
