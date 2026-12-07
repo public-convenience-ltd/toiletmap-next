@@ -155,6 +155,7 @@ describe.skipIf(!built)("built content pages (dist/client)", () => {
 
   it("keeps the legacy post URLs", () => {
     for (const slug of [
+      "did-you-know-the-toilet-map-has-an-app",
       "gender-neutral-toilets-on-the-toilet-map",
       "loos-in-the-news",
       "our-2024-toilet-roll-of-honour",
