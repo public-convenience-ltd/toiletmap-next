@@ -56,6 +56,7 @@ import {
   LOO_DETAIL_CACHE_CONTROL,
   LOO_IDS_CACHE_CONTROL,
   looEtag,
+  PERSONAL_CACHE_CONTROL,
   UPDATES_CACHE_CONTROL,
 } from "../../utils/http-cache";
 import { badRequest, notFound } from "../shared/route-helpers";
@@ -540,13 +541,13 @@ loosRouter.get(
     const { id } = c.req.valid("param");
     const { hydrate } = c.req.valid("query");
     const looService = c.get("looService");
-    const reports = await looService.getReports(id, {
-      hydrate,
-      // Auth0 must still grant access:admin (and not block the user): the
-      // token's claim alone would outlive a revocation by up to 24 h.
-      includeContributors: await isConfirmedAdmin(c, c.get("user")),
-    });
-    return c.json({ data: reports, count: reports.length });
+    // Auth0 must still grant access:admin (and not block the user): the
+    // token's claim alone would outlive a revocation by up to 24 h.
+    const includeContributors = await isConfirmedAdmin(c, c.get("user"));
+    const reports = await looService.getReports(id, { hydrate, includeContributors });
+    // Contributor names are personal: no cache may keep that copy.
+    const headers = includeContributors ? { "Cache-Control": PERSONAL_CACHE_CONTROL } : undefined;
+    return c.json({ data: reports, count: reports.length }, 200, headers);
   },
 );
 

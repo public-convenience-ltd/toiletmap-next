@@ -2,18 +2,13 @@ import { authenticateToken, JwksUnavailableError } from "@toiletmap/auth";
 import type { AppContext, AuthSource, RequestUser } from "../types";
 import { logger } from "../utils/logger";
 import { clearSessionCookies, getSession, type SessionData } from "./session";
-import { fetchUserInfo as fetchAuth0UserInfo } from "./userinfo";
+import { fetchUserInfo } from "./userinfo";
 
 export interface AuthResult {
   user: RequestUser;
   token: string;
   source: AuthSource;
   session?: SessionData | null;
-}
-
-export interface AuthOptions {
-  audience?: string;
-  fetchUserInfo?: boolean;
 }
 
 const getAuthorizationHeader = (c: AppContext) =>
@@ -31,44 +26,37 @@ const extractBearerToken = (headerValue: string | null) => {
 export const hasBearerToken = (c: AppContext): boolean =>
   extractBearerToken(getAuthorizationHeader(c)) !== null;
 
-type ProfileSource = Record<string, unknown> | null | undefined;
+/**
+ * The profile claims taken from a verified id_token or from Auth0's
+ * /userinfo. Only these: every other claim (`gty`, `permissions` and so on)
+ * comes from the verified access token alone.
+ */
+const PROFILE_CLAIMS = ["name", "nickname", "email"] as const;
 
-const mergeProfile = (user: RequestUser, profile?: ProfileSource): RequestUser => {
-  if (!profile) {
-    return user;
+/** The {@link PROFILE_CLAIMS} of `source` that are non-empty strings. */
+const pickProfile = (source: Record<string, unknown>): Record<string, string> => {
+  const profile: Record<string, string> = {};
+  for (const key of PROFILE_CLAIMS) {
+    const value = source[key];
+    if (typeof value === "string" && value) profile[key] = value;
   }
-
-  const sanitizedProfile = Object.fromEntries(
-    Object.entries(profile).filter(
-      ([, value]) =>
-        typeof value === "string" ||
-        typeof value === "number" ||
-        typeof value === "boolean" ||
-        value === null ||
-        value === undefined,
-    ),
-  );
-
-  return {
-    ...user,
-    ...sanitizedProfile,
-    sub: user.sub,
-    profile: {
-      ...(user.profile ?? {}),
-      ...sanitizedProfile,
-    },
-  };
+  return profile;
 };
 
-/** The profile claims taken from a verified id_token. */
-const ID_TOKEN_PROFILE_CLAIMS = ["name", "nickname", "email"] as const;
+const mergeProfile = (user: RequestUser, profile: Record<string, string>): RequestUser => ({
+  ...user,
+  ...profile,
+  sub: user.sub,
+  profile: {
+    ...(user.profile ?? {}),
+    ...profile,
+  },
+});
 
-const shouldFetchUserInfo = (options?: AuthOptions) => options?.fetchUserInfo !== false;
-
-const errorDetails = (error: unknown) =>
-  error instanceof Error
-    ? { errorName: error.name, errorMessage: error.message }
-    : { errorMessage: String(error) };
+/** The error's name only: a message about a token may quote the token. */
+const errorName = (error: unknown) => ({
+  errorName: error instanceof Error ? error.name : "UnknownError",
+});
 
 /**
  * The profile claims (name, nickname, email) of the session's id_token, once
@@ -87,17 +75,9 @@ const profileFromIdToken = async (
       logger.warn("Session id_token belongs to a different user; ignoring its profile");
       return null;
     }
-    const profile: Record<string, string> = {};
-    for (const key of ID_TOKEN_PROFILE_CLAIMS) {
-      const value = claims[key];
-      if (typeof value === "string" && value) profile[key] = value;
-    }
-    return profile;
+    return pickProfile(claims);
   } catch (error) {
-    logger.warn(
-      "Session id_token could not be verified; ignoring its profile",
-      errorDetails(error),
-    );
+    logger.warn("Session id_token could not be verified; ignoring its profile", errorName(error));
     return null;
   }
 };
@@ -108,7 +88,6 @@ const enrichUser = async (
   params: {
     accessToken?: string | null;
     idToken?: string;
-    options?: AuthOptions;
   },
 ): Promise<RequestUser> => {
   const idTokenProfile = await profileFromIdToken(c, params.idToken, user.sub);
@@ -116,29 +95,18 @@ const enrichUser = async (
     return mergeProfile(user, idTokenProfile);
   }
 
-  if (!shouldFetchUserInfo(params.options)) {
+  const userInfo = await fetchUserInfo(params.accessToken, c.env.AUTH0_ISSUER_BASE_URL);
+  if (!userInfo) {
     return user;
   }
 
-  const profile = await fetchAuth0UserInfo(params.accessToken, c.env.AUTH0_ISSUER_BASE_URL);
-  if (!profile) {
-    return user;
-  }
-
-  return mergeProfile(user, profile);
+  return mergeProfile(user, pickProfile(userInfo));
 };
 
-const authenticateBearer = async (
-  c: AppContext,
-  token: string,
-  options?: AuthOptions,
-): Promise<AuthResult> => {
-  const user = await authenticateToken(token, c.env, options?.audience ?? c.env.AUTH0_AUDIENCE);
+const authenticateBearer = async (c: AppContext, token: string): Promise<AuthResult> => {
+  const user = await authenticateToken(token, c.env, c.env.AUTH0_AUDIENCE);
   return {
-    user: await enrichUser(c, user, {
-      accessToken: token,
-      options,
-    }),
+    user: await enrichUser(c, user, { accessToken: token }),
     token,
     source: "authorization-header",
   };
@@ -153,18 +121,13 @@ const authenticateBearer = async (
 const authenticateWithSession = async (
   c: AppContext,
   session: SessionData,
-  options?: AuthOptions,
 ): Promise<AuthResult | null> => {
   let user: RequestUser;
   try {
-    user = await authenticateToken(
-      session.accessToken,
-      c.env,
-      options?.audience ?? c.env.AUTH0_AUDIENCE,
-    );
+    user = await authenticateToken(session.accessToken, c.env, c.env.AUTH0_AUDIENCE);
   } catch (error) {
     if (error instanceof JwksUnavailableError) throw error;
-    logger.warn("Session access token verification failed, clearing session", errorDetails(error));
+    logger.warn("Session access token verification failed, clearing session", errorName(error));
     clearSessionCookies(c);
     return null;
   }
@@ -173,7 +136,6 @@ const authenticateWithSession = async (
     user: await enrichUser(c, user, {
       accessToken: session.accessToken,
       idToken: session.idToken,
-      options,
     }),
     token: session.accessToken,
     source: "session-access-token",
@@ -181,13 +143,10 @@ const authenticateWithSession = async (
   };
 };
 
-export const authenticateRequest = (
-  c: AppContext,
-  options?: AuthOptions,
-): Promise<AuthResult | null> => {
+export const authenticateRequest = (c: AppContext): Promise<AuthResult | null> => {
   const headerToken = extractBearerToken(getAuthorizationHeader(c));
   if (headerToken) {
-    return authenticateBearer(c, headerToken, options);
+    return authenticateBearer(c, headerToken);
   }
 
   const session = getSession(c);
@@ -195,5 +154,5 @@ export const authenticateRequest = (
     return Promise.resolve(null);
   }
 
-  return authenticateWithSession(c, session, options);
+  return authenticateWithSession(c, session);
 };

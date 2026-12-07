@@ -28,7 +28,8 @@ import { loosRouter } from "./routes/loos";
 import { getDatabaseReadiness } from "./services/health/readiness";
 import type { AppVariables, Env } from "./types";
 import { isPublicEnvironment } from "./utils/environment";
-import { createLogger } from "./utils/logger";
+import { PERSONAL_CACHE_CONTROL } from "./utils/http-cache";
+import { createLogger, errorForLog } from "./utils/logger";
 
 /** The Swagger UI page: the one response with a permissive Content-Security-Policy. */
 const API_DOCS_PATH = "/api/docs";
@@ -144,6 +145,8 @@ export const createApp = (env: Env) => {
       });
     }
 
+    // It names the caller: no browser or shared cache may keep it.
+    c.header("Cache-Control", PERSONAL_CACHE_CONTROL);
     return c.json({
       status: dbHealthy ? "ok" : "degraded",
       service: "toiletmap-server",
@@ -200,11 +203,7 @@ export const createApp = (env: Env) => {
     logger.error("Unhandled error", {
       method: c.req.method,
       path: c.req.path,
-      error: {
-        name: err.name,
-        message: err.message,
-        stack: err.stack,
-      },
+      error: errorForLog(err),
       signedIn: Boolean(c.get("user")),
     });
 

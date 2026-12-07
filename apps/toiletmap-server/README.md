@@ -111,8 +111,8 @@ proxies exactly `/api` and `/api/` to it, with no cookies and no token. Code:
   `Access-Control-Allow-Origin: *`, preflights only for the legacy allow-list, never
   credentials.
 - **Usage logging.** One info line per request ("Legacy GraphQL request") with the operation
-  name, root fields, a hash of the query shape and the `Origin`. No IP, user agent or
-  variables.
+  name, root fields, a hash of the query shape and the `Origin`, labelled as the usage counter
+  stores them (below). No IP, user agent, variables or other free text.
 - **Usage counter.** In production each request also writes one data point to the Workers
   Analytics Engine dataset `toiletmap_legacy_graphql` (binding `LEGACY_GRAPHQL_USAGE`,
   `usage-counter.ts`). `index1` is the operation name, or the sorted root fields when it has

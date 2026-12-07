@@ -75,6 +75,25 @@ export const rootFieldNames = (
 };
 
 /**
+ * The name the document gives the operation that runs; "" when it is
+ * anonymous or none is selected. Never a caller's `operationName` the
+ * document does not define: that is free text.
+ */
+export const definedOperationName = (
+  document: DocumentNode,
+  operationName: string | undefined,
+): string => getOperationAST(document, operationName)?.name?.value ?? "";
+
+/**
+ * Root field names of the operation that runs, in query order, with `?` for a
+ * field the schema lacks (the document failed validation: it is free text).
+ */
+export const knownRootFieldNames = (
+  document: DocumentNode,
+  operationName: string | undefined,
+): string[] => rootFieldNames(document, operationName).map(knownFieldName);
+
+/**
  * Scheme and host of an `Origin` header; "none" when absent. An IP address
  * host becomes "ip", so a page served from a home IP does not store it.
  */
@@ -98,12 +117,8 @@ export const originLabel = (origin: string | null | undefined): string => {
  */
 export const legacyGraphqlDataPoint = (usage: LegacyGraphqlUsage): AnalyticsEngineDataPoint => {
   const { document, operationName } = usage;
-  // Only a name the document defines: a caller's unknown operationName is free text.
-  const name = document ? (getOperationAST(document, operationName)?.name?.value ?? "") : "";
-  // Fields the schema lacks are free text (validation failed): count them as "?".
-  const fields = document
-    ? [...new Set(rootFieldNames(document, operationName).map(knownFieldName))].sort()
-    : [];
+  const name = document ? definedOperationName(document, operationName) : "";
+  const fields = document ? [...new Set(knownRootFieldNames(document, operationName))].sort() : [];
   const operation = truncate(name, MAX_NAME_LENGTH);
   const rootFields = truncate(fields.join(","), MAX_FIELDS_LENGTH);
   return {

@@ -118,6 +118,8 @@ describe("Loo read endpoints", () => {
       });
       expect(summary.data[0].contributor).toBeNull();
       expect(summary.data[0]).not.toHaveProperty("notes");
+      // Without contributor names, caching is as before (no Cache-Control).
+      expect(summaryResponse.headers.get("Cache-Control")).toBeNull();
 
       const hydratedResponse = await callApi(`/api/loos/${loo.id}/reports?hydrate=true`, {
         headers: authHeaders(),
@@ -139,6 +141,8 @@ describe("Loo read endpoints", () => {
       const summary = await readJson<ListBody<ReportSummaryResponse>>(summaryResponse);
       const latestSummary = summary.data[summary.data.length - 1];
       expect(latestSummary.contributor).toBe("reports-test");
+      // Contributor names: no cache may keep this copy.
+      expect(summaryResponse.headers.get("Cache-Control")).toBe("no-store");
 
       const hydratedResponse = await callApi(`/api/loos/${loo.id}/reports?hydrate=true`, {
         headers: adminHeaders(),
