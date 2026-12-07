@@ -8,6 +8,7 @@ import {
   REMOTE_IMAGE_ORIGINS,
   SITE_CSP_ENFORCED,
 } from "../src/server/csp/securityHeaders";
+import { AUTH_URL, SERVER_URL } from "./support/env";
 import { expect, authedTest as test } from "./support/fixtures";
 import { looForm, openEditForm } from "./support/form";
 import { detailsPanelHeading, waitForMap } from "./support/map";
@@ -210,6 +211,102 @@ test.describe("Content Security Policy", () => {
     await expect(
       page.getByRole("heading", { level: 1, name: "CMS sign-in isn't configured yet" }),
     ).toBeVisible();
+    await expectNoViolations(page);
+  });
+});
+
+/**
+ * The server worker's own policy (apps/toiletmap-server/src/middleware/security-headers.ts),
+ * which is enforced: strict on the admin, looser on the Swagger UI page only. The admin runs
+ * on the server's origin, signed in with the access token as its session cookie.
+ */
+test.describe("Content Security Policy on the server worker", () => {
+  test.beforeEach(async ({ page, context, apiToken }) => {
+    await collectViolations(page);
+    // Only the admin's own session: not the site's cookies, which share the host.
+    await context.clearCookies();
+    await context.addCookies([
+      { name: "access_token", value: apiToken, url: SERVER_URL, httpOnly: true },
+    ]);
+    // The toilet page's map embed: never loaded from tests. The browser checks frame-src
+    // before the request is made.
+    await context.route("https://www.openstreetmap.org/**", (route) =>
+      route.fulfill({ contentType: "text/html", body: "<!doctype html><title>map</title>" }),
+    );
+  });
+
+  function expectStrictPolicy(response: Response | null): void {
+    expect(response?.status(), `status of ${response?.url()}`).toBe(200);
+    const policy = response?.headers()[CSP_HEADER.toLowerCase()] ?? "";
+    expect(policy).toContain("script-src 'self';");
+    expect(policy).toContain("frame-ancestors 'none'");
+    expect(policy).not.toContain("unsafe");
+  }
+
+  test("the admin's pages, under the strict policy", async ({ page, loos }) => {
+    const loo = await loos.create({}, "csp-admin");
+
+    expectStrictPolicy(await page.goto(`${SERVER_URL}/admin`));
+    await expect(page.getByRole("heading", { level: 2, name: "Map health" })).toBeVisible();
+    // The bars are drawn (an SVG attribute, not an inline style).
+    const bar = page.locator(".admin-meter__track").first();
+    await expect(bar).toBeVisible();
+    expect((await bar.boundingBox())?.width).toBeGreaterThan(100);
+    await expectNoViolations(page);
+
+    // The explorer's island reads its JSON config and renders the table.
+    expectStrictPolicy(
+      await page.goto(`${SERVER_URL}/admin/loos?search=${encodeURIComponent(loo.name ?? "")}`),
+    );
+    await expect(
+      page.locator("#loos-app-root").getByRole("link", { name: loo.name ?? "" }),
+    ).toBeVisible();
+    await expectNoViolations(page);
+
+    expectStrictPolicy(await page.goto(`${SERVER_URL}/admin/loos/${loo.id}`));
+    await expect(page.locator("iframe.admin-map")).toBeVisible();
+    await expectNoViolations(page);
+
+    for (const path of ["/admin/pending", "/admin/feedback"]) {
+      expectStrictPolicy(await page.goto(`${SERVER_URL}${path}`));
+      await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+      await expectNoViolations(page);
+    }
+  });
+
+  test("an admin form sent after the session ran out still reaches sign-in", async ({
+    page,
+    context,
+    loos,
+  }) => {
+    // Browsers apply form-action to the redirects after a form post:
+    // /admin/pending/:id/reject -> /admin/login -> the sign-in origin.
+    const loo = await loos.create({}, "csp-admin-form");
+    const queued = await fetch(`${SERVER_URL}/api/loos/${loo.id}/report`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ reason: "not_public" }),
+    });
+    expect(queued.status).toBe(202);
+    const { id } = (await queued.json()) as { id: string };
+    loos.trackPendingChange(id);
+
+    await page.goto(`${SERVER_URL}/admin/pending?order=newest`);
+    const card = page.locator(`#change-${id}`);
+    await expect(card).toBeVisible();
+    await context.clearCookies();
+    await card.getByRole("button", { name: /^Reject/ }).click();
+    await page.waitForURL((url) => url.origin === new URL(AUTH_URL).origin);
+    await expectNoViolations(page);
+  });
+
+  test("the API docs (Swagger UI), under their own policy", async ({ page }) => {
+    const response = await page.goto(`${SERVER_URL}/api/docs`);
+    expect(response?.status()).toBe(200);
+    const policy = response?.headers()[CSP_HEADER.toLowerCase()] ?? "";
+    expect(policy).toContain("'unsafe-inline'");
+    expect(policy).toContain("https://cdn.jsdelivr.net");
+    await expect(page.locator("#swagger-ui .info .title")).toContainText("Toilet Map");
     await expectNoViolations(page);
   });
 });

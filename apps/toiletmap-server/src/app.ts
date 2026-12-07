@@ -7,7 +7,12 @@ import { swaggerUiPage } from "./docs/swagger-ui";
 import { rateLimiters } from "./middleware/cloudflare-rate-limit";
 import { requireSameOriginForCookieAuth } from "./middleware/csrf";
 import { requestLogger } from "./middleware/request-logger";
-import { parseAllowedOrigins, securityHeaders } from "./middleware/security-headers";
+import {
+  API_DOCS_CONTENT_SECURITY_POLICY,
+  parseAllowedOrigins,
+  securityHeaders,
+  strictContentSecurityPolicy,
+} from "./middleware/security-headers";
 import { services } from "./middleware/services";
 import { areasRouter } from "./routes/areas";
 import { feedbackRouter } from "./routes/feedback";
@@ -24,6 +29,19 @@ import { getDatabaseReadiness } from "./services/health/readiness";
 import type { AppVariables, Env } from "./types";
 import { isPublicEnvironment } from "./utils/environment";
 import { createLogger } from "./utils/logger";
+
+/** The Swagger UI page: the one response with a permissive Content-Security-Policy. */
+const API_DOCS_PATH = "/api/docs";
+
+/** The origin of a URL, or undefined when it is missing or not a URL. */
+const originOf = (url: string | undefined): string | undefined => {
+  try {
+    const origin = url ? new URL(url).origin : "null";
+    return origin === "null" ? undefined : origin;
+  } catch {
+    return undefined;
+  }
+};
 
 export const createApp = (env: Env) => {
   const app = new Hono<{ Variables: AppVariables; Bindings: Env }>();
@@ -62,23 +80,33 @@ export const createApp = (env: Env) => {
 
   // Apply security headers globally. The site CORS policy is left off the
   // legacy GraphQL path (it has its own) and off the admin, which is
-  // same-origin only and sends no CORS headers at all.
+  // same-origin only and sends no CORS headers at all. Only the Swagger UI
+  // page gets the permissive Content-Security-Policy it needs; everything
+  // else, the admin especially, gets the strict one.
+  const contentSecurityPolicy = strictContentSecurityPolicy({
+    signInOrigin: originOf(env.AUTH0_ISSUER_BASE_URL),
+  });
   const siteSecurityHeaders = securityHeaders({
     corsOrigins: allowedOrigins,
-    corsCredentials: false,
+    contentSecurityPolicy,
     enableHSTS: isPublic,
   });
   const noCorsSecurityHeaders = securityHeaders({
-    corsOrigins: [],
-    corsCredentials: false,
+    contentSecurityPolicy,
+    enableHSTS: isPublic,
+  });
+  const apiDocsSecurityHeaders = securityHeaders({
+    corsOrigins: allowedOrigins,
+    contentSecurityPolicy: API_DOCS_CONTENT_SECURITY_POLICY,
     enableHSTS: isPublic,
   });
   const isAdminPath = (path: string) => path === "/admin" || path.startsWith("/admin/");
-  app.use("*", (c, next) =>
-    isLegacyGraphqlPath(c.req.path) || isAdminPath(c.req.path)
+  app.use("*", (c, next) => {
+    if (c.req.path === API_DOCS_PATH) return apiDocsSecurityHeaders(c, next);
+    return isLegacyGraphqlPath(c.req.path) || isAdminPath(c.req.path)
       ? noCorsSecurityHeaders(c, next)
-      : siteSecurityHeaders(c, next),
-  );
+      : siteSecurityHeaders(c, next);
+  });
 
   // CSRF: cookie-authenticated changes under /admin and /api must come from
   // this origin (bearer-token and anonymous requests are not affected).
@@ -139,7 +167,7 @@ export const createApp = (env: Env) => {
 
   // Documentation - Public
   app.get("/api/docs/openapi.json", (c) => c.json(openApiDocument));
-  app.get("/api/docs", swaggerUiPage("/api/docs/openapi.json"));
+  app.get(API_DOCS_PATH, swaggerUiPage("/api/docs/openapi.json"));
 
   // Apply rate limiting to API routes
   app.use("/api/*", rateLimiters.read);

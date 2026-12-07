@@ -30,6 +30,18 @@ There are two delivery paths, because static assets never run the worker:
 `astro dev` sends every page through the middleware and ignores `_headers`, so `/cms` has no
 headers in dev.
 
+### The server worker
+
+The API and `/admin` set their own headers
+(`apps/toiletmap-server/src/middleware/security-headers.ts`): the same HSTS (production and
+previews, no `preload`), `X-Frame-Options: DENY`, `nosniff` and an enforced CSP. The policy is
+strict: `script-src 'self'`, no inline script or styles, `object-src 'none'`,
+`frame-ancestors 'none'`, and forms only to itself and the Auth0 sign-in. It allows just what
+the admin loads: its own `/admin/*` files, Google Fonts and an OpenStreetMap embed. Only the
+Swagger UI page (`/api/docs`) gets a looser policy, for its inline script and jsDelivr files.
+So an admin page must not use an inline `<script>`, `style=""` or `on...=""` attribute:
+`apps/toiletmap-server/test/admin/content-security-policy.spec.ts` checks.
+
 ## CSP in one page
 
 | File | Role |
