@@ -148,7 +148,7 @@ const writeBodyLimit = bodyLimit({
  * applied when `isHeavy` says this request is one. Registered after the
  * route's validators so `isHeavy` can read the validated parameters, and
  * before the edge cache. Confirmed admins are exempt (the admin dataset
- * explorer pages through /search and /metrics); only a token that claims
+ * explorer pages through /search); only a token that claims
  * `access:admin` costs an Auth0 Management lookup, cached per user for 60s.
  */
 const heavyReadLimit =
@@ -374,17 +374,12 @@ loosRouter.get(
   ),
   async (c) => {
     const { geohash } = c.req.valid("param");
-    const { active, compressed, summary } = c.req.valid("query");
+    // `summary` is accepted (and kept in the cache key) but returns the full loos.
+    const { active, compressed } = c.req.valid("query");
     const looService = c.get("looService");
 
     if (compressed) {
       const loos = await looService.getWithinGeohashCompressed(geohash, active);
-      c.set("resultCount", loos.length);
-      return c.json({ data: loos, count: loos.length });
-    }
-
-    if (summary) {
-      const loos = await looService.getWithinGeohashSummary(geohash, active);
       c.set("resultCount", loos.length);
       return c.json({ data: loos, count: loos.length });
     }
