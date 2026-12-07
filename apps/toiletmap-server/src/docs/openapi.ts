@@ -5,9 +5,33 @@ import type {
   ReferenceObject,
   SchemaObject,
 } from "openapi3-ts/oas31";
-import { MAX_SEARCH_OFFSET, MAX_SEARCH_PAGE, RECENT_WINDOW_DAYS } from "../common/constants";
+import {
+  DEFAULT_PROXIMITY_RADIUS,
+  HEAVY_PROXIMITY_RADIUS,
+  HEAVY_SEARCH_LIMIT,
+  HEAVY_SEARCH_OFFSET,
+  MAX_DIRECT_MOVE_METRES,
+  MAX_GEOHASH_PREFIX_LENGTH,
+  MAX_IDS_PER_REQUEST,
+  MAX_PROXIMITY_RADIUS,
+  MAX_SEARCH_LIMIT,
+  MAX_SEARCH_OFFSET,
+  MAX_SEARCH_PAGE,
+  MIN_GEOHASH_PREFIX_LENGTH,
+  MIN_SEARCH_LIMIT,
+  RECENT_WINDOW_DAYS,
+  SEARCH_CACHE_SECONDS,
+} from "../common/constants";
+import { LEGACY_GRAPHQL_LIMITS } from "../routes/legacy-graphql/limits";
+import {
+  FEEDBACK_EMAIL_MAX_LENGTH,
+  FEEDBACK_ROUTE_MAX_LENGTH,
+  FEEDBACK_TEXT_MAX_LENGTH,
+} from "../services/feedback/feedback.service";
+import { TURNSTILE_TOKEN_MAX_LENGTH } from "../services/feedback/turnstile";
 import { LOO_ID_LENGTH, SYNC_CURSOR_MAX_AGE_DAYS } from "../services/loo";
 import { REMOVAL_CATEGORIES } from "../services/loo/types";
+import { DAILY_CAP_WINDOW_HOURS, DEFAULT_ACCOUNT_DAILY_CAP } from "../services/write-caps";
 import { openApiInfo, openApiServers, openApiTags } from "./config";
 
 const schemaRef = (name: string): ReferenceObject => ({
@@ -20,8 +44,7 @@ const jsonContent = (schemaName: string): Record<string, MediaTypeObject> => ({
   },
 });
 
-const legacyGraphqlDescription =
-  "Compatibility endpoint for clients of the old www.toiletmap.org.uk/api GraphQL API (the Flutter app, the GraphQL explorer, third parties); the site proxies `/api` and `/api/` here. The schema is frozen and read-only: any mutation is rejected with `This API is read-only; use the REST API.` Responses carry `Deprecation: true`, a `Link` to these docs and, once a date is set, `Sunset`. Use the REST endpoints for anything new. Limits: depth 8, 250 fields, 15 aliases, a cost budget per request, `loos` pages of at most 100, `looNamesByIds` of at most 100 ids, `maxDistance` up to 50,000 m, 32 KiB request bodies.";
+const legacyGraphqlDescription = `Compatibility endpoint for clients of the old www.toiletmap.org.uk/api GraphQL API (the Flutter app, the GraphQL explorer, third parties); the site proxies \`/api\` and \`/api/\` here. The schema is frozen and read-only: any mutation is rejected with \`This API is read-only; use the REST API.\` Responses carry \`Deprecation: true\`, a \`Link\` to these docs and, once a date is set, \`Sunset\`. Use the REST endpoints for anything new. Limits: depth ${LEGACY_GRAPHQL_LIMITS.maxDepth}, ${LEGACY_GRAPHQL_LIMITS.maxFields} fields, ${LEGACY_GRAPHQL_LIMITS.maxAliases} aliases, a cost budget per request, \`loos\` pages of at most ${LEGACY_GRAPHQL_LIMITS.maxPageSize}, \`looNamesByIds\` of at most ${LEGACY_GRAPHQL_LIMITS.maxIds} ids, \`maxDistance\` up to ${LEGACY_GRAPHQL_LIMITS.maxDistance.toLocaleString("en-GB")} m, ${LEGACY_GRAPHQL_LIMITS.maxBodyBytes / 1024} KiB request bodies.`;
 
 const legacyGraphqlResponses = {
   200: {
@@ -82,7 +105,7 @@ const jsonValueSchema: SchemaObject = {
   ],
 };
 
-const idSchemaInline: SchemaObject = {
+const idSchema: SchemaObject = {
   type: "string",
   minLength: LOO_ID_LENGTH,
   maxLength: LOO_ID_LENGTH,
@@ -104,8 +127,9 @@ const schemas: Record<string, SchemaObject | ReferenceObject> = {
     anyOf: [
       {
         type: "array",
-        description: "A day with opening hours: [open, close] in HH:mm format",
-        items: { type: "string", pattern: "^([0-1][0-9]|2[0-3]):[0-5][0-9]$" },
+        description:
+          "A day with opening hours: [open, close] in HH:mm format, 00:00 to 24:00. An equal pair, or 00:00 to 24:00, means open 24 hours; a close before the open runs overnight.",
+        items: { type: "string", pattern: "^(([0-1][0-9]|2[0-3]):[0-5][0-9]|24:00)$" },
         minItems: 2,
         maxItems: 2,
         example: ["09:00", "17:00"],
@@ -168,34 +192,88 @@ const schemas: Record<string, SchemaObject | ReferenceObject> = {
       text: {
         type: "string",
         minLength: 1,
-        maxLength: 5000,
+        maxLength: FEEDBACK_TEXT_MAX_LENGTH,
         description: "The message (trimmed).",
       },
       email: {
         type: ["string", "null"],
-        maxLength: 255,
+        maxLength: FEEDBACK_EMAIL_MAX_LENGTH,
         description: "Optional reply address. Empty means none. Never logged or sent to Slack.",
       },
       route: {
         type: ["string", "null"],
-        maxLength: 255,
+        maxLength: FEEDBACK_ROUTE_MAX_LENGTH,
         description:
           "Page path or app version the message was sent from. Longer values are truncated.",
       },
       turnstileToken: {
         type: "string",
-        maxLength: 2048,
+        maxLength: TURNSTILE_TOKEN_MAX_LENGTH,
         description: "Cloudflare Turnstile token; required only when the server enables Turnstile.",
       },
     },
   },
-  HealthResponse: {
+  LivenessResponse: {
     type: "object",
     required: ["status", "service", "timestamp"],
     properties: {
       status: { type: "string", enum: ["ok"] },
       service: { type: "string", example: "toiletmap-server" },
       timestamp: { type: "string", format: "date-time", example: "2025-01-21T12:00:00.000Z" },
+    },
+  },
+  HealthResponse: {
+    type: "object",
+    required: ["status", "service", "timestamp", "user", "message"],
+    properties: {
+      status: {
+        type: "string",
+        enum: ["ok", "degraded"],
+        description: "`degraded` when the database check fails.",
+      },
+      service: { type: "string", example: "toiletmap-server" },
+      timestamp: { type: "string", format: "date-time", example: "2025-01-21T12:00:00.000Z" },
+      user: {
+        description:
+          "The signed-in caller's own profile, or null. `isAdmin` reflects the token's claim only.",
+        anyOf: [
+          {
+            type: "object",
+            required: ["sub", "isAdmin"],
+            properties: {
+              sub: { type: "string" },
+              name: { type: "string" },
+              nickname: { type: "string" },
+              email: { type: "string" },
+              isAdmin: { type: "boolean" },
+            },
+          },
+          { type: "null" },
+        ],
+      },
+      message: { type: "string", example: "Not logged in. Visit /admin/login to authenticate." },
+    },
+  },
+  ReadinessResponse: {
+    type: "object",
+    required: ["status", "service", "timestamp", "checks"],
+    properties: {
+      status: { type: "string", enum: ["ok", "degraded"] },
+      service: { type: "string", example: "toiletmap-server" },
+      timestamp: { type: "string", format: "date-time", example: "2025-01-21T12:00:00.000Z" },
+      checks: {
+        type: "array",
+        items: {
+          type: "object",
+          required: ["name", "status"],
+          properties: {
+            name: { type: "string", example: "database" },
+            status: { type: "string", enum: ["ok", "error"] },
+            message: { type: "string" },
+            responseTime: { type: "number", description: "Milliseconds." },
+          },
+        },
+      },
     },
   },
   JsonValue: jsonValueSchema,
@@ -222,8 +300,7 @@ const schemas: Record<string, SchemaObject | ReferenceObject> = {
       id: { type: "string", example: "9234" },
       contributor: {
         anyOf: [{ type: "string", example: "jane.doe" }, { type: "null" }],
-        description:
-          "Contributor identifier. Null unless the caller provides an Auth0 admin token.",
+        description: "Contributor identifier. Null unless the caller is a confirmed admin.",
       },
       createdAt: { type: "string", format: "date-time" },
       diff: {
@@ -270,8 +347,7 @@ const schemas: Record<string, SchemaObject | ReferenceObject> = {
           'Opening times for each day of the week. Array has 7 elements: Monday (0) through Sunday (6). Each element is either ["HH:mm", "HH:mm"] for open days, or [] for closed days. If all opening times are unknown, the entire field is null.',
       },
       location: {
-        description:
-          "Optional location update. Null clears an existing location (admins only; anyone else gets 400 `location_required`). A non-admin move of more than 50 m is queued (202, `reason: large_move`).",
+        description: `Optional location update. Null clears an existing location (admins only; anyone else gets 400 \`location_required\`). A non-admin move of more than ${MAX_DIRECT_MOVE_METRES} m is queued (202, \`reason: large_move\`).`,
         anyOf: [schemaRef("Coordinates"), { type: "null" }],
       },
     },
@@ -343,7 +419,7 @@ const schemas: Record<string, SchemaObject | ReferenceObject> = {
           "Free text, stored as `removalReason`. Required for `other`; otherwise a default sentence for the reason is stored.",
       },
       duplicateOf: {
-        ...idSchemaInline,
+        ...idSchema,
         description:
           "Required for `duplicate` (and only allowed there): an active loo other than this one.",
       },
@@ -401,8 +477,7 @@ const schemas: Record<string, SchemaObject | ReferenceObject> = {
       reason: {
         type: "string",
         enum: ["large_move", "daily_cap", "queue_mode"],
-        description:
-          "Why a write from a caller who could otherwise write directly was queued: `large_move` when a non-admin moves a loo more than 50 m; `daily_cap` when the account has already made its daily allowance of removals and moves (default 100 in any 24 hours; admins exempt); `queue_mode` while the write kill switch queues every non-admin write.",
+        description: `Why a write from a caller who could otherwise write directly was queued: \`large_move\` when a non-admin moves a loo more than ${MAX_DIRECT_MOVE_METRES} m; \`daily_cap\` when the account has already made its daily allowance of removals and moves (default ${DEFAULT_ACCOUNT_DAILY_CAP} in any ${DAILY_CAP_WINDOW_HOURS} hours; admins exempt); \`queue_mode\` while the write kill switch queues every non-admin write.`,
       },
     },
   },
@@ -498,8 +573,7 @@ const schemas: Record<string, SchemaObject | ReferenceObject> = {
       id: { type: "string", example: "9234" },
       contributor: {
         anyOf: [{ type: "string", example: "jane.doe" }, { type: "null" }],
-        description:
-          "Contributor identifier. Null unless the caller provides an Auth0 admin token.",
+        description: "Contributor identifier. Null unless the caller is a confirmed admin.",
       },
       createdAt: { type: "string", format: "date-time" },
       verifiedAt: nullableDateTime,
@@ -710,7 +784,7 @@ const schemas: Record<string, SchemaObject | ReferenceObject> = {
       data: {
         type: "array",
         description:
-          "Summary report entries. Pass hydrate=true to receive full Report objects. Contributor fields are null unless the caller includes an Auth0 admin token.",
+          "Summary report entries. Pass hydrate=true to receive full Report objects. Contributor fields are null unless the caller is a confirmed admin.",
         items: schemaRef("ReportSummary"),
       },
       count: { type: "number", example: 2 },
@@ -727,7 +801,7 @@ const schemas: Record<string, SchemaObject | ReferenceObject> = {
     },
     minItems: 3,
     maxItems: 3,
-    example: ["9234", "gcpvj", 3],
+    example: ["0123456789abcdef01234567", "gcpvj", 3],
   },
   CompressedLooListResponse: {
     type: "object",
@@ -810,18 +884,11 @@ const schemas: Record<string, SchemaObject | ReferenceObject> = {
         items: { type: "string" },
         description:
           "IDs of loos that left the map (deactivated or without a location) after `since`.",
-        example: ["9234", "1234"],
+        example: ["0123456789abcdef01234567", "89abcdef0123456701234567"],
       },
       cursor: syncCursorSchema,
     },
   },
-};
-
-const idSchema: SchemaObject = {
-  type: "string",
-  minLength: LOO_ID_LENGTH,
-  maxLength: LOO_ID_LENGTH,
-  pattern: "^[a-f0-9]{24}$",
 };
 
 const idPathParameter: ParameterObject = {
@@ -832,8 +899,25 @@ const idPathParameter: ParameterObject = {
   schema: idSchema,
 };
 
+/**
+ * A write's 401. Anonymous writes are queued (202), and a session cookie that fails to verify
+ * counts as anonymous, so only a bearer token that fails to verify gets this.
+ */
 const authErrorResponse = {
-  description: "Authentication required (Bearer token or session cookie).",
+  description:
+    "A bearer token was sent and failed to verify (expired, wrong audience). Send none to have the change queued instead.",
+  content: jsonContent("ErrorResponse"),
+};
+
+/** The read limit covers every `/api` route; writes and heavy reads add their own limits. */
+const rateLimited = {
+  description: "Rate limited (`error: rate_limit_exceeded`).",
+  content: jsonContent("ErrorResponse"),
+};
+
+/** A loo write body over `LOO_WRITE_BODY_MAX_BYTES` (src/routes/loos/index.ts). */
+const payloadTooLarge = {
+  description: "Request body too large (`error: payload_too_large`).",
   content: jsonContent("ErrorResponse"),
 };
 
@@ -873,8 +957,8 @@ const sortFilterSchema = {
 
 const limitParamSchema = {
   type: "integer",
-  minimum: 1,
-  maximum: 200,
+  minimum: MIN_SEARCH_LIMIT,
+  maximum: MAX_SEARCH_LIMIT,
   default: 50,
 } satisfies SchemaObject;
 
@@ -989,7 +1073,7 @@ const searchFilterParameters: ParameterObject[] = [
     name: "limit",
     in: "query" as const,
     required: false,
-    description: "Maximum results per page (1–200, default 50).",
+    description: `Maximum results per page (${MIN_SEARCH_LIMIT}–${MAX_SEARCH_LIMIT}, default 50).`,
     schema: limitParamSchema,
   },
   {
@@ -1020,7 +1104,7 @@ export const openApiDocument: OpenAPIObject = {
         in: "cookie",
         name: "access_token",
         description:
-          "Session cookie issued via `/admin/login`. Contains a JWT tied to the user session and falls back to `id_token` when `access_token` is absent.",
+          "Session cookie issued via `/admin/login`: the Auth0 access-token JWT, the session's only credential. The `id_token` cookie only supplies profile claims (name, email). A request other than GET, HEAD or OPTIONS that carries the session cookie must be same-origin, or it gets 403 `csrf`.",
       },
     },
     schemas,
@@ -1030,10 +1114,41 @@ export const openApiDocument: OpenAPIObject = {
       get: {
         tags: ["Meta"],
         summary: "Service health check",
+        security: [{ bearerAuth: [] }, { cookieAuth: [] }, {}],
         responses: {
           200: {
-            description: "Service is running.",
+            description: "Service is running, with the caller's sign-in state.",
             content: jsonContent("HealthResponse"),
+          },
+        },
+      },
+    },
+    "/health/live": {
+      get: {
+        tags: ["Meta"],
+        summary: "Liveness check",
+        description: "Answers whenever the worker runs; touches no dependency.",
+        responses: {
+          200: { description: "Running.", content: jsonContent("LivenessResponse") },
+        },
+      },
+    },
+    "/health/ready": {
+      get: {
+        tags: ["Meta"],
+        summary: "Readiness check",
+        description:
+          "Checks the database. The result is reused for a few seconds, so polling does not query on every request.",
+        responses: {
+          200: {
+            description: "Ready.",
+            headers: { "Cache-Control": cacheControlHeader("no-store") },
+            content: jsonContent("ReadinessResponse"),
+          },
+          503: {
+            description: "A dependency failed (`status: degraded`).",
+            headers: { "Cache-Control": cacheControlHeader("no-store") },
+            content: jsonContent("ReadinessResponse"),
           },
         },
       },
@@ -1093,7 +1208,7 @@ export const openApiDocument: OpenAPIObject = {
         tags: ["Geocoding"],
         summary: "Search for a place or postcode in Great Britain",
         description:
-          "Public and unauthenticated; rate limited with the other reads, and explicit searches also per IP (20 a minute). Anything shaped like a UK postcode or outcode is looked up on postcodes.io first; everything else (and unknown postcodes) is searched on OpenStreetMap's Nominatim, limited to Great Britain. `mode=suggest` is for search-as-you-type: it only looks postcodes and outcodes up and never asks Nominatim, whose usage policy forbids autocomplete. Results are cached for 24 hours, keyed on the mode and the normalised query. Nominatim results carry OpenStreetMap's attribution, which must be shown with them.",
+          "Public and unauthenticated; rate limited with the other reads, and explicit searches also by a stricter per-IP limit. Anything shaped like a UK postcode or outcode is looked up on postcodes.io first; everything else (and unknown postcodes) is searched on OpenStreetMap's Nominatim, limited to Great Britain. `mode=suggest` is for search-as-you-type: it only looks postcodes and outcodes up and never asks Nominatim, whose usage policy forbids autocomplete. Results are cached for 24 hours, keyed on the mode and the normalised query. Nominatim results carry OpenStreetMap's attribution, which must be shown with them.",
         parameters: [
           {
             name: "q",
@@ -1183,6 +1298,7 @@ export const openApiDocument: OpenAPIObject = {
             description: "Areas available for association with loos.",
             content: jsonContent("AreaListResponse"),
           },
+          429: rateLimited,
         },
       },
     },
@@ -1197,7 +1313,7 @@ export const openApiDocument: OpenAPIObject = {
             name: "query",
             in: "query" as const,
             required: true,
-            description: "GraphQL query document (at most 10,000 characters).",
+            description: `GraphQL query document (at most ${LEGACY_GRAPHQL_LIMITS.maxQueryLength.toLocaleString("en-GB")} characters).`,
             schema: { type: "string" },
           },
           {
@@ -1249,8 +1365,7 @@ export const openApiDocument: OpenAPIObject = {
             name: "ids",
             in: "query",
             required: true,
-            description:
-              "Comma separated IDs (?ids=a,b) or repeat the parameter (?ids=a&ids=b). Duplicates are ignored; at most 100 distinct ids, each 24 characters.",
+            description: `Comma separated IDs (?ids=a,b) or repeat the parameter (?ids=a&ids=b). Duplicates are ignored; at most ${MAX_IDS_PER_REQUEST} distinct ids, each ${LOO_ID_LENGTH} characters.`,
             schema: {
               oneOf: [
                 {
@@ -1284,6 +1399,7 @@ export const openApiDocument: OpenAPIObject = {
             description: "Missing or invalid query parameters.",
             content: jsonContent("ValidationErrorResponse"),
           },
+          429: rateLimited,
         },
       },
       post: {
@@ -1317,6 +1433,8 @@ export const openApiDocument: OpenAPIObject = {
             description: "A loo with the supplied ID already exists.",
             content: jsonContent("ErrorResponse"),
           },
+          413: payloadTooLarge,
+          429: rateLimited,
         },
       },
     },
@@ -1345,6 +1463,7 @@ export const openApiDocument: OpenAPIObject = {
             description: `\`since\` is not a timestamp, is more than ${SYNC_CURSOR_MAX_AGE_DAYS} days old or is in the future.`,
             content: jsonContent("ValidationErrorResponse"),
           },
+          429: rateLimited,
         },
       },
     },
@@ -1377,13 +1496,13 @@ export const openApiDocument: OpenAPIObject = {
             description: "Loo not found.",
             content: jsonContent("ErrorResponse"),
           },
+          429: rateLimited,
         },
       },
       put: {
         tags: ["Loos"],
         summary: "Update a loo (admins: or create it)",
-        description:
-          "Signed-in callers write directly unless they are blocked in Auth0. Only admins may create a loo with PUT (an unknown id is a 404 for everyone else), send `active`, `removalReason` or `location: null` (400 `admin_only_fields` / `location_required`; use `/report` and `/restore`), or move a loo to exactly 0,0 (400 `location_invalid`); anywhere else in the world is accepted. A non-admin move of more than 50 m is queued even for a trusted caller (202, `reason: large_move`). Anonymous and blocked callers (and anyone whose block status cannot be confirmed) can only suggest changes to existing loos: the changed fields are queued for moderation (202). Only fields that differ from the stored record are applied or queued. Reactivating a removed loo also clears its `removalCategory` and `duplicateOf`.",
+        description: `Signed-in callers write directly unless they are blocked in Auth0. Only admins may create a loo with PUT (an unknown id is a 404 for everyone else), send \`active\`, \`removalReason\` or \`location: null\` (400 \`admin_only_fields\` / \`location_required\`; use \`/report\` and \`/restore\`), or move a loo to exactly 0,0 (400 \`location_invalid\`); anywhere else in the world is accepted. A non-admin move of more than ${MAX_DIRECT_MOVE_METRES} m is queued even for a trusted caller (202, \`reason: large_move\`). Anonymous and blocked callers (and anyone whose block status cannot be confirmed) can only suggest changes to existing loos: the changed fields are queued for moderation (202). Only fields that differ from the stored record are applied or queued. Reactivating a removed loo also clears its \`removalCategory\` and \`duplicateOf\`.`,
         parameters: [idPathParameter],
         security: [{ bearerAuth: [] }, { cookieAuth: [] }, {}],
         requestBody: {
@@ -1409,8 +1528,7 @@ export const openApiDocument: OpenAPIObject = {
             content: jsonContent("SavedLooResponse"),
           },
           202: {
-            description:
-              "Change queued for moderation (anonymous, blocked in Auth0, block status could not be confirmed, a non-admin move of more than 50 m, a move past the account's daily cap, or queue mode); see `reason`.",
+            description: `Change queued for moderation (anonymous, blocked in Auth0, block status could not be confirmed, a non-admin move of more than ${MAX_DIRECT_MOVE_METRES} m, a move past the account's daily cap, or queue mode); see \`reason\`.`,
             content: jsonContent("QueuedChangeResponse"),
           },
           400: {
@@ -1427,10 +1545,8 @@ export const openApiDocument: OpenAPIObject = {
             description: "The loo changed since `baseUpdatedAt`.",
             content: jsonContent("ConflictResponse"),
           },
-          429: {
-            description: "Too many writes.",
-            content: jsonContent("ErrorResponse"),
-          },
+          413: payloadTooLarge,
+          429: rateLimited,
         },
       },
     },
@@ -1438,8 +1554,7 @@ export const openApiDocument: OpenAPIObject = {
       post: {
         tags: ["Loos"],
         summary: "Report a problem (remove a loo from the map)",
-        description:
-          "Signed-in callers who are not blocked in Auth0 remove the loo immediately: `active=false`, `removalCategory=reason`, `removalReason=details` (or a default sentence) and, for duplicates, `duplicateOf`. Everyone else queues a `remove` change for moderation, limited to one queued change a minute per caller. A non-admin account that has already made its daily allowance of removals and moves (default 100 in any 24 hours) is queued too (202, `reason: daily_cap`), and while the write kill switch is in queue mode every non-admin report is (`reason: queue_mode`).",
+        description: `Signed-in callers who are not blocked in Auth0 remove the loo immediately: \`active=false\`, \`removalCategory=reason\`, \`removalReason=details\` (or a default sentence) and, for duplicates, \`duplicateOf\`. Everyone else queues a \`remove\` change for moderation, limited to one queued change a minute per caller. A non-admin account that has already made its daily allowance of removals and moves (default ${DEFAULT_ACCOUNT_DAILY_CAP} in any ${DAILY_CAP_WINDOW_HOURS} hours) is queued too (202, \`reason: daily_cap\`), and while the write kill switch is in queue mode every non-admin report is (\`reason: queue_mode\`).`,
         parameters: [idPathParameter],
         security: [{ bearerAuth: [] }, { cookieAuth: [] }, {}],
         requestBody: { required: true, content: jsonContent("ReportLooRequest") },
@@ -1470,7 +1585,9 @@ export const openApiDocument: OpenAPIObject = {
               },
             },
           },
-          429: { description: "Too many writes.", content: jsonContent("ErrorResponse") },
+          401: authErrorResponse,
+          413: payloadTooLarge,
+          429: rateLimited,
         },
       },
     },
@@ -1507,7 +1624,9 @@ export const openApiDocument: OpenAPIObject = {
               },
             },
           },
-          429: { description: "Too many writes.", content: jsonContent("ErrorResponse") },
+          401: authErrorResponse,
+          413: payloadTooLarge,
+          429: rateLimited,
         },
       },
     },
@@ -1522,12 +1641,18 @@ export const openApiDocument: OpenAPIObject = {
         responses: {
           503: readOnlyErrorResponse,
           200: { description: "Verified.", content: jsonContent("VerifyResponse") },
+          400: {
+            description: "Invalid loo identifier.",
+            content: jsonContent("ValidationErrorResponse"),
+          },
+          401: authErrorResponse,
           404: { description: "Loo not found.", content: jsonContent("ErrorResponse") },
           409: {
             description: "`removed`: the loo is not on the map.",
             content: jsonContent("ErrorResponse"),
           },
-          429: { description: "Too many writes.", content: jsonContent("ErrorResponse") },
+          413: payloadTooLarge,
+          429: rateLimited,
         },
       },
     },
@@ -1536,7 +1661,7 @@ export const openApiDocument: OpenAPIObject = {
         tags: ["Loos"],
         summary: "List reports for a loo",
         description:
-          "Contributor identifiers are redacted unless the caller includes an Auth0 admin bearer token.",
+          "Contributor identifiers are redacted unless the caller is a confirmed admin (by bearer token or session cookie).",
         parameters: [
           idPathParameter,
           {
@@ -1559,9 +1684,10 @@ export const openApiDocument: OpenAPIObject = {
           },
           401: {
             description:
-              "Invalid authentication (Bearer token or session cookie). This endpoint is otherwise public.",
+              "A bearer token was sent and failed to verify. This endpoint is otherwise public.",
             content: jsonContent("ErrorResponse"),
           },
+          429: rateLimited,
         },
       },
     },
@@ -1603,6 +1729,11 @@ export const openApiDocument: OpenAPIObject = {
             description:
               "Not modified: the dataset has not changed since the `If-None-Match` ETag. Keep the cached body and its cursor.",
           },
+          400: {
+            description: "Invalid query parameters.",
+            content: jsonContent("ValidationErrorResponse"),
+          },
+          429: rateLimited,
         },
       },
     },
@@ -1615,13 +1746,12 @@ export const openApiDocument: OpenAPIObject = {
             name: "geohash",
             in: "path",
             required: true,
-            description:
-              "Geohash prefix to match: 4-12 geohash (base32) characters, case-insensitive. Prefixes of exactly 4 characters take the stricter heavy-read rate limit.",
+            description: `Geohash prefix to match: ${MIN_GEOHASH_PREFIX_LENGTH}-${MAX_GEOHASH_PREFIX_LENGTH} geohash (base32) characters. Upper case is accepted and lowercased before the (case-sensitive) prefix match. Prefixes of exactly ${MIN_GEOHASH_PREFIX_LENGTH} characters take the stricter heavy-read rate limit.`,
             schema: {
               type: "string",
-              minLength: 4,
-              maxLength: 12,
-              pattern: "^[0-9bcdefghjkmnpqrstuvwxyzBCDEFGHJKMNPQRSTUVWXYZ]{4,12}$",
+              minLength: MIN_GEOHASH_PREFIX_LENGTH,
+              maxLength: MAX_GEOHASH_PREFIX_LENGTH,
+              pattern: `^[0-9bcdefghjkmnpqrstuvwxyzBCDEFGHJKMNPQRSTUVWXYZ]{${MIN_GEOHASH_PREFIX_LENGTH},${MAX_GEOHASH_PREFIX_LENGTH}}$`,
               example: "gcpvj",
             },
           },
@@ -1670,6 +1800,11 @@ export const openApiDocument: OpenAPIObject = {
               },
             },
           },
+          400: {
+            description: "Invalid geohash or query parameters.",
+            content: jsonContent("ValidationErrorResponse"),
+          },
+          429: rateLimited,
         },
       },
     },
@@ -1706,12 +1841,12 @@ export const openApiDocument: OpenAPIObject = {
             name: "radius",
             in: "query",
             required: false,
-            description: "Search radius in meters (default 1000).",
+            description: `Search radius in meters (default ${DEFAULT_PROXIMITY_RADIUS}). A radius over ${HEAVY_PROXIMITY_RADIUS} takes the stricter heavy-read rate limit.`,
             schema: {
               type: "integer",
               minimum: 1,
-              maximum: 50000,
-              default: 1000,
+              maximum: MAX_PROXIMITY_RADIUS,
+              default: DEFAULT_PROXIMITY_RADIUS,
             },
           },
           {
@@ -1727,7 +1862,7 @@ export const openApiDocument: OpenAPIObject = {
             in: "query",
             required: false,
             description: "A loo id to leave out (e.g. the loo being edited).",
-            schema: idSchemaInline,
+            schema: idSchema,
           },
         ],
         responses: {
@@ -1739,6 +1874,7 @@ export const openApiDocument: OpenAPIObject = {
             description: "Invalid query parameters.",
             content: jsonContent("ValidationErrorResponse"),
           },
+          429: rateLimited,
         },
       },
     },
@@ -1746,8 +1882,7 @@ export const openApiDocument: OpenAPIObject = {
       get: {
         tags: ["Loos"],
         summary: "Search loos with filters",
-        description:
-          "Results leave out `removalReason`. A page of more than 50 rows, or one starting past row 1000, takes the stricter heavy-read rate limit (admins exempt). Anonymous answers are cached for 60 seconds.",
+        description: `Results leave out \`removalReason\`. A page of more than ${HEAVY_SEARCH_LIMIT} rows, or one starting past row ${HEAVY_SEARCH_OFFSET}, takes the stricter heavy-read rate limit (admins exempt). Anonymous answers are cached for ${SEARCH_CACHE_SECONDS} seconds.`,
         parameters: searchFilterParameters,
         responses: {
           200: {
@@ -1758,6 +1893,7 @@ export const openApiDocument: OpenAPIObject = {
             description: "Invalid query parameters.",
             content: jsonContent("ValidationErrorResponse"),
           },
+          429: rateLimited,
         },
       },
     },
@@ -1776,6 +1912,7 @@ export const openApiDocument: OpenAPIObject = {
             description: "Any query parameter.",
             content: jsonContent("ValidationErrorResponse"),
           },
+          429: rateLimited,
         },
       },
     },
@@ -1810,6 +1947,7 @@ export const openApiDocument: OpenAPIObject = {
             description: "Invalid query parameters.",
             content: jsonContent("ValidationErrorResponse"),
           },
+          429: rateLimited,
         },
       },
     },
