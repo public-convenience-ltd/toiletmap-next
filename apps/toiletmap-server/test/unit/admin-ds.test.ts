@@ -1,0 +1,168 @@
+import { readdirSync, readFileSync, statSync } from "node:fs";
+import path from "node:path";
+import { describe, expect, it } from "vitest";
+import { parseCss } from "../../../toiletmap-design-system/src/components/Button/css.testutil";
+import {
+  Badge,
+  Button,
+  Center,
+  ICON_NAMES,
+  Icon,
+  InputField,
+  Logo,
+  Notice,
+  PageHeader,
+  Select,
+  Stack,
+  StatTile,
+  Tag,
+  TextArea,
+  VisuallyHidden,
+} from "../../src/admin/components/ds";
+import { Layout } from "../../src/admin/components/Layout";
+
+// The admin copies the design system's markup in Hono JSX (src/admin/components/ds.tsx).
+// These tests fail when a copy emits a class the stylesheets do not define, e.g. after a
+// class is renamed in the design system, so the admin cannot quietly lose its look.
+
+const root = path.resolve(import.meta.dirname, "../..");
+const designSystem = path.resolve(root, "../toiletmap-design-system/src");
+const adminCssPath = path.join(root, "src/admin/styles/admin.css");
+const spritePath = path.resolve(root, "../toiletmap-client/public/sprites/solid.svg");
+
+/** A stylesheet and everything it @imports, in order. */
+const readWithImports = (file: string): string =>
+  readFileSync(file, "utf8").replace(/@import\s+"([^"]+)";/g, (_match, href: string) =>
+    readWithImports(path.resolve(path.dirname(file), href)),
+  );
+
+/** Every class name used in a selector of the stylesheet. */
+const classesIn = (css: string) => {
+  const classes = new Set<string>();
+  for (const rule of parseCss(css)) {
+    for (const selector of rule.selectors) {
+      for (const match of selector.matchAll(/\.(-?[_a-zA-Z][\w-]*)/g)) classes.add(match[1]);
+    }
+  }
+  return classes;
+};
+
+const designSystemCss = readWithImports(path.join(designSystem, "stylesheet.css"));
+const adminCss = readFileSync(adminCssPath, "utf8");
+const designSystemClasses = classesIn(designSystemCss);
+const allClasses = new Set([...designSystemClasses, ...classesIn(adminCss)]);
+
+const render = async (node: unknown) => String(await (node as { toString(): unknown }).toString());
+
+const classesOf = (html: string) =>
+  [...html.matchAll(/\sclass="([^"]*)"/g)]
+    .flatMap((match) => match[1].split(/\s+/))
+    .filter(Boolean);
+
+/** Each design-system copy, in every variant the admin uses. */
+const designSystemCopies: [string, unknown][] = [
+  ["Button primary", Button({ children: "Save" })],
+  ["Button secondary link", Button({ href: "/x", variant: "secondary", children: "Open" })],
+  ["Button new tab", Button({ href: "/x", newTab: true, children: "Open" })],
+  ["Button destructive", Button({ type: "submit", variant: "destructive", children: "Delete" })],
+  ...(["neutral", "info", "success", "warning", "error"] as const).map(
+    (tone): [string, unknown] => [`Badge ${tone}`, Badge({ tone, icon: "check", children: "Yes" })],
+  ),
+  ["Tag", Tag({ children: "Admin" })],
+  ["Tag button", Tag({ as: "button", active: true, children: "On" })],
+  ...(["info", "success", "warning", "error"] as const).map((tone): [string, unknown] => [
+    `Notice ${tone}`,
+    Notice({
+      tone,
+      title: "Title",
+      compact: true,
+      actions: Button({ children: "Act" }),
+      children: "Body",
+    }),
+  ]),
+  ["Icon", Icon({ icon: "spinner", size: "medium", spin: true })],
+  ["Icon labelled", Icon({ icon: "check", size: "large", label: "Done" })],
+  ["InputField", InputField({ name: "q" })],
+  ["Select", Select({ name: "s", children: "" })],
+  ["TextArea", TextArea({ name: "t" })],
+  ["Center", Center({ gutter: true, text: true, article: true, children: "x" })],
+  ...(["3xs", "2xs", "xs", "s", "m", "l", "xl", "2xl", "3xl"] as const).map(
+    (space): [string, unknown] => [`Stack ${space}`, Stack({ space, children: "x" })],
+  ),
+  ["Stack row", Stack({ direction: "row", children: "x" })],
+  ["VisuallyHidden", VisuallyHidden({ children: "x" })],
+  ["Logo", Logo({})],
+];
+
+describe("admin design-system components", () => {
+  it.each(designSystemCopies)(
+    "%s emits only classes the design system defines",
+    async (_name, node) => {
+      const classes = classesOf(await render(node));
+      expect(classes.length).toBeGreaterThan(0);
+      expect(classes.filter((name) => !designSystemClasses.has(name))).toEqual([]);
+    },
+  );
+
+  it.each([
+    [
+      "PageHeader",
+      PageHeader({
+        eyebrow: "E",
+        title: "T",
+        description: "D",
+        actions: Button({ children: "A" }),
+      }),
+    ],
+    ["StatTile", StatTile({ label: "L", value: 1, meta: "M" })],
+    ["Layout", Layout({ title: "T", children: "x" })],
+    ["Layout without nav", Layout({ title: "T", nav: "none", children: "x" })],
+  ])("%s emits only classes from the design system or admin.css", async (_name, node) => {
+    const classes = classesOf(await render(node));
+    expect(classes.length).toBeGreaterThan(0);
+    expect(classes.filter((name) => !allClasses.has(name))).toEqual([]);
+  });
+
+  it("names only icons that are in the site's sprite", () => {
+    const sprite = readFileSync(spritePath, "utf8");
+    for (const icon of ICON_NAMES) expect(sprite).toContain(`id="${icon}"`);
+  });
+
+  it("points icons at the sprite copied into /admin", async () => {
+    const html = await render(Icon({ icon: "check" }));
+    expect(html).toContain('href="/admin/sprites/solid.svg#check"');
+    expect(html).toContain('aria-hidden="true"');
+  });
+});
+
+describe("admin styles", () => {
+  it("builds on the design system's whole stylesheet", () => {
+    expect(readFileSync(path.join(root, "src/admin/styles.ts"), "utf8")).toContain(
+      'import "toiletmap-design-system/stylesheet.css"',
+    );
+  });
+
+  it("admin.css uses design tokens: no hex colours or pixel font sizes", () => {
+    const css = adminCss.replace(/\/\*[\s\S]*?\*\//g, "");
+    expect(css).not.toMatch(/#[0-9a-fA-F]{3,8}\b/);
+    expect(css).not.toMatch(/font-size:\s*[\d.]+px/);
+    expect(css).not.toMatch(/rgba?\(/);
+  });
+
+  it("no admin page has an inline <style> block or Font Awesome", () => {
+    const files: string[] = [];
+    const walk = (dir: string) => {
+      for (const entry of readdirSync(dir)) {
+        const full = path.join(dir, entry);
+        if (statSync(full).isDirectory()) walk(full);
+        else if (/\.tsx?$/.test(entry)) files.push(full);
+      }
+    };
+    walk(path.join(root, "src/admin"));
+    for (const file of files) {
+      const source = readFileSync(file, "utf8");
+      expect(source, file).not.toMatch(/<style[\s>]/);
+      expect(source, file).not.toMatch(/fa-solid|font-awesome/);
+    }
+  });
+});
