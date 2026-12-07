@@ -86,8 +86,8 @@ const unconfirmedAdvice = ({ reason, isPreview }: AccessUnconfirmedProps) => {
   }
   return (
     <p style="margin-top: var(--space-s);">
-      This deployment does not have the Auth0 Management API secrets it needs to check. Ask the
-      project owner to set <code>AUTH0_MANAGEMENT_CLIENT_ID</code> and{" "}
+      This deployment's Auth0 Management API secrets, which it needs to check, are missing or could
+      not be used. Ask the project owner to set <code>AUTH0_MANAGEMENT_CLIENT_ID</code> and{" "}
       <code>AUTH0_MANAGEMENT_CLIENT_SECRET</code>.
     </p>
   );
@@ -143,8 +143,10 @@ export const renderAdminDenied = (
   reason: AdminDenialReason,
 ) => {
   if (reason === "not_admin") return renderAccessDenied(c);
-  // A GET can be retried where it was; a refused form post goes back to the dashboard.
-  const retryHref = c.req.method === "GET" ? new URL(c.req.url).pathname : "/admin";
+  // A GET can be retried where it was, filters and all; a refused form post
+  // goes back to the dashboard.
+  const url = new URL(c.req.url);
+  const retryHref = c.req.method === "GET" ? `${url.pathname}${url.search}` : "/admin";
   return c.html(
     <AccessUnconfirmedPage
       user={c.get("user")}

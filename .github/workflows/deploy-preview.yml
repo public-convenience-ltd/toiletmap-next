@@ -77,7 +77,11 @@ jobs:
             printf '%s' "$AUTH0_MANAGEMENT_CLIENT_ID" | pnpm exec wrangler secret put AUTH0_MANAGEMENT_CLIENT_ID --env="" --name "${BRANCH}-toiletmap-server"
             printf '%s' "$AUTH0_MANAGEMENT_CLIENT_SECRET" | pnpm exec wrangler secret put AUTH0_MANAGEMENT_CLIENT_SECRET --env="" --name "${BRANCH}-toiletmap-server"
           else
-            echo "::warning::PREVIEW_AUTH0_MANAGEMENT_CLIENT_ID or PREVIEW_AUTH0_MANAGEMENT_CLIENT_SECRET is not set. On this preview, /admin will not open and every signed-in change will be queued for moderation. See docs/deployment.md."
+            # Remove any set by an earlier deploy, so taking the GitHub secrets away cuts this
+            # preview off too. A secret that was never set makes delete fail, hence `|| true`.
+            pnpm exec wrangler secret delete AUTH0_MANAGEMENT_CLIENT_ID --env="" --name "${BRANCH}-toiletmap-server" || true
+            pnpm exec wrangler secret delete AUTH0_MANAGEMENT_CLIENT_SECRET --env="" --name "${BRANCH}-toiletmap-server" || true
+            echo "::warning::PREVIEW_AUTH0_MANAGEMENT_CLIENT_ID or PREVIEW_AUTH0_MANAGEMENT_CLIENT_SECRET is not set, so this preview has no Auth0 Management secrets. Without them /admin will not open and signed-in changes are queued for moderation. See docs/deployment.md."
           fi
 
   deploy-client:

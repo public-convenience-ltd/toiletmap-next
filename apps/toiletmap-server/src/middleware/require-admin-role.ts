@@ -308,7 +308,8 @@ export const isConfirmedAdmin = async (
  * - `not_admin`: the token or Auth0 says the user is not an admin, or Auth0
  *   reports them as blocked. The session is cleared.
  * - `not_configured`: Auth0 could not be asked, because this deployment has no
- *   Management API credentials (a preview without its secrets, say).
+ *   Management API credentials (a preview without its secrets, say), or the
+ *   Management client could not be set up from them.
  * - `unreachable`: Auth0 did not answer, and the last good answer is older
  *   than the grace period.
  * In the last two cases the user may well be an admin, so the session is kept.
@@ -352,9 +353,11 @@ export const requireAdminRole = (options?: AdminRoleOptions) =>
       if (confirmedDenied) {
         clearSessionCookies(c);
       }
+      // A client that could not be set up counts as not configured: that is a
+      // settings problem, not Auth0 being down.
       const reason: AdminDenialReason = confirmedDenied
         ? "not_admin"
-        : hasAuth0ManagementConfig(c.env)
+        : getManagementClient(c.env)
           ? "unreachable"
           : "not_configured";
       if (options?.unauthorizedResponse) {

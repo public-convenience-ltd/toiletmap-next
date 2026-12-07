@@ -92,8 +92,13 @@ describe("deploy-preview.yml", () => {
     expect(workflow).not.toMatch(/--var\s+"?AUTH0_MANAGEMENT/);
     expect(server).toMatch(/\| pnpm exec wrangler secret put AUTH0_MANAGEMENT_CLIENT_ID /);
     expect(server).toMatch(/\| pnpm exec wrangler secret put AUTH0_MANAGEMENT_CLIENT_SECRET /);
-    // Without them the deploy still succeeds, with a warning.
+    // Without them the deploy still succeeds, with a warning, and removes any
+    // that an earlier deploy set.
     expect(server).toMatch(/::warning::PREVIEW_AUTH0_MANAGEMENT_CLIENT_ID/);
+    expect(server).toMatch(/wrangler secret delete AUTH0_MANAGEMENT_CLIENT_ID --env="" --name /);
+    expect(server).toMatch(
+      /wrangler secret delete AUTH0_MANAGEMENT_CLIENT_SECRET --env="" --name /,
+    );
     // The client worker never needs them.
     expect(jobBlock(workflow, "deploy-client")).not.toContain("AUTH0_MANAGEMENT");
   });

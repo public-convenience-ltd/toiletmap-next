@@ -805,7 +805,8 @@ describe("Admin Routes", () => {
           envWithoutMgmt,
         );
         const text = await expectDeniedKeepingSession(res);
-        expect(text).toContain('href="/admin/loos"');
+        // Try again keeps the query, so filters and the page survive.
+        expect(text).toContain('href="/admin/loos?page=2"');
         if (ENVIRONMENT === "preview") {
           expect(text).toContain("This is a preview deployment");
           expect(text).toContain("<code>PREVIEW_AUTH0_MANAGEMENT_CLIENT_SECRET</code>");
@@ -841,6 +842,16 @@ describe("Admin Routes", () => {
       expect(text).toContain("Auth0 did not answer");
       expect(text).toContain("try again in a few minutes");
       expect(text).not.toContain("PREVIEW_AUTH0_MANAGEMENT");
+    });
+
+    it("treats a Management client that cannot be set up as a settings problem, not an outage", async () => {
+      vi.mocked(Auth0ManagementClient.fromEnv).mockImplementation(() => {
+        throw new Error("Invalid URL");
+      });
+      const res = await app.request("/admin", { headers: authenticatedHeaders() }, env);
+      const text = await expectDeniedKeepingSession(res);
+      expect(text).toContain("missing or could not be used");
+      expect(text).not.toContain("Auth0 did not answer");
     });
 
     it("still says Admin access required to a user whose token has no admin permission", async () => {
