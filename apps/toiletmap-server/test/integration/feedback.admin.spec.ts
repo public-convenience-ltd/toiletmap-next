@@ -1,8 +1,9 @@
 /**
- * The admin feedback inbox: auth on list, confirm and delete; newest-first
- * pagination; escaping of submitted text; the two-step delete; and that the
- * worker's database role (toiletmap_web) may delete feedback
- * (migration 20261118001500_feedback_admin_delete.sql).
+ * The admin feedback inbox: auth on list and delete; newest-first pagination;
+ * escaping of submitted text and routes; deleting from the list (a disclosure
+ * with a form that must send confirm=delete); the old confirmation URL
+ * redirecting to the list; and that the worker's database role (toiletmap_web)
+ * may delete feedback (migration 20261118001500_feedback_admin_delete.sql).
  */
 import { randomBytes } from "node:crypto";
 import { describe, expect, it } from "vitest";
@@ -66,7 +67,7 @@ const exists = async (id: number) =>
   (await getPrismaClient().feedback.findUnique({ where: { id } })) !== null;
 
 describe("admin feedback: access control", () => {
-  it("redirects signed-out visitors to login on list, confirm and delete", async () => {
+  it("redirects signed-out visitors to login on list, the old confirm URL and delete", async () => {
     const row = await seed(tag());
     for (const [path, init] of [
       ["/admin/feedback", undefined],
@@ -107,13 +108,20 @@ describe("admin feedback: list", () => {
   it("shows feedback newest first with the email, escaped, and is linked from the nav", async () => {
     const older = tag();
     const newer = tag();
-    await seed(`${older} <b>older</b>`, { createdAt: new Date(FUTURE - 60_000) });
+    await seed(`${older} <b>older</b>`, {
+      createdAt: new Date(FUTURE - 60_000),
+      route: "javascript:alert(document.cookie)",
+    });
     await seed(`${newer} <script>alert("x")</script>\nsecond line`, {
       email: "reply@example.org",
-      route: "/loos/<id>",
+      route: '/loos/<script>alert("r")</script>',
     });
 
-    const response = await callApi("/admin/feedback", { headers: adminHeaders() });
+    const response = await callApi(
+      "/admin/feedback",
+      { headers: adminHeaders() },
+      { env: { PUBLIC_SITE_URL: "http://localhost:4321" } },
+    );
     expect(response.status).toBe(200);
     const html = await response.text();
 
@@ -122,9 +130,17 @@ describe("admin feedback: list", () => {
     expect(html.indexOf(newer)).toBeLessThan(html.indexOf(older));
     expect(html).toContain("&lt;script&gt;alert(&quot;x&quot;)&lt;/script&gt;");
     expect(html).not.toContain('<script>alert("x")</script>');
+    expect(html).not.toContain('<script>alert("r")</script>');
     expect(html).toContain("&lt;b&gt;older&lt;/b&gt;");
-    expect(html).toContain("/loos/&lt;id&gt;");
+    // A site path links to the site, escaped; anything else stays plain text.
+    expect(html).toContain(
+      'href="http://localhost:4321/loos/&lt;script&gt;alert(&quot;r&quot;)&lt;/script&gt;"',
+    );
+    expect(html).toContain("<code>javascript:alert(document.cookie)</code>");
+    expect(html).not.toContain('href="javascript:');
     expect(html).toContain("reply@example.org");
+    expect(html).toContain('href="mailto:reply@example.org"');
+    expect(html).toContain("Reply by email");
   });
 
   it("paginates 25 to a page", async () => {
@@ -156,16 +172,34 @@ describe("admin feedback: list", () => {
 });
 
 describe("admin feedback: delete", () => {
-  it("asks for confirmation before deleting", async () => {
+  it("offers deletion in the list, behind a disclosure, with a form that sends confirm=delete", async () => {
     const text = tag();
-    const row = await seed(text, { email: "reply@example.org" });
+    // Newer than every other row this file seeds, so it is on page 1.
+    const row = await seed(text, {
+      email: "reply@example.org",
+      createdAt: new Date(FUTURE + 24 * 3_600_000),
+    });
 
-    const confirm = await callApi(`/admin/feedback/${row.id}/delete`, { headers: adminHeaders() });
-    expect(confirm.status).toBe(200);
-    const html = await confirm.text();
-    expect(html).toContain(text);
-    expect(html).toContain(`action="/admin/feedback/${row.id}/delete"`);
-    expect(html).toContain('name="confirm" value="delete"');
+    const list = await callApi("/admin/feedback", { headers: adminHeaders() });
+    const html = await list.text();
+    const card = new RegExp(`<li class="admin-card" id="feedback-${row.id}">[\\s\\S]*?</li>`).exec(
+      html,
+    )?.[0];
+    expect(card).toBeDefined();
+    expect(card).toContain(text);
+    expect(card).toContain('<summary class="button button--secondary">Delete…</summary>');
+    expect(card).toContain(
+      `<form method="post" action="/admin/feedback/${row.id}/delete"><input type="hidden" name="confirm" value="delete"/>`,
+    );
+    expect(card).toContain("Delete for good");
+    expect(await exists(row.id)).toBe(true);
+  });
+
+  it("redirects the old confirmation URL to the message in the list", async () => {
+    const row = await seed(tag());
+    const response = await callApi(`/admin/feedback/${row.id}/delete`, { headers: adminHeaders() });
+    expect(response.status).toBe(302);
+    expect(response.headers.get("location")).toBe(`/admin/feedback#feedback-${row.id}`);
     expect(await exists(row.id)).toBe(true);
   });
 
@@ -202,13 +236,19 @@ describe("admin feedback: delete", () => {
     expect(again.headers.get("location")).toBe("/admin/feedback?notice=not-found");
 
     const notice = await callApi("/admin/feedback?notice=deleted", { headers: adminHeaders() });
-    expect(await notice.text()).toContain("Feedback deleted.");
+    expect(await notice.text()).toContain("Deleted.");
   });
 
   it("treats malformed ids as not found", async () => {
     for (const id of ["abc", "0", "-1", "1.5", "99999999999"]) {
-      const confirm = await callApi(`/admin/feedback/${id}/delete`, { headers: adminHeaders() });
-      expect(confirm.headers.get("location"), id).toBe("/admin/feedback?notice=not-found");
+      const oldLink = await callApi(`/admin/feedback/${id}/delete`, { headers: adminHeaders() });
+      expect(oldLink.headers.get("location"), id).toBe("/admin/feedback");
+      const init = confirmForm("delete");
+      const del = await callApi(`/admin/feedback/${id}/delete`, {
+        ...init,
+        headers: { ...init.headers, ...adminHeaders() },
+      });
+      expect(del.headers.get("location"), id).toBe("/admin/feedback?notice=not-found");
     }
   });
 

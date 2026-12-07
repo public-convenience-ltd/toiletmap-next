@@ -8,7 +8,7 @@ import type { AppVariables, Env } from "../types";
 import { callback, login, logout } from "./auth";
 import { datasetRegenerate } from "./pages/dataset";
 import { renderAccessDenied } from "./pages/errors/access-denied";
-import { feedbackDelete, feedbackDeleteConfirm, feedbackList } from "./pages/feedback";
+import { feedbackDelete, feedbackDeleteRedirect, feedbackList } from "./pages/feedback";
 import { looDetail, looEdit, loosCreate, loosList } from "./pages/loos";
 import { pendingApprove, pendingList, pendingReadOnly, pendingReject } from "./pages/pending";
 import { userStatistics } from "./pages/users";
@@ -61,7 +61,8 @@ admin.post("/pending/:id/approve", pendingWriteGate, pendingApprove);
 admin.post("/pending/:id/reject", pendingWriteGate, pendingReject);
 admin.post("/dataset/regenerate", datasetRegenerate);
 admin.get("/feedback", feedbackList);
-admin.get("/feedback/:id/delete", feedbackDeleteConfirm);
+// The old confirmation page: deleting now happens from the list.
+admin.get("/feedback/:id/delete", feedbackDeleteRedirect);
 admin.post("/feedback/:id/delete", feedbackDelete);
 
 admin.get("/users", userStatistics);
