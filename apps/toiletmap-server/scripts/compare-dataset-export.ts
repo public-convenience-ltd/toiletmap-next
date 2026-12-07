@@ -15,6 +15,7 @@
  * Exit code: 0 when every pair matches, 1 when one differs, 2 for bad
  * arguments or an input it cannot read. It only reads: it writes no files.
  */
+import { realpathSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -47,8 +48,9 @@ const INTENDED_CELL_DIFFERENCES: ReadonlyArray<{
 /**
  * The two exports read the database at different times, so a toilet changed
  * in between differs. Two kinds of row count as changed between the runs:
- * - edited: `updated_at` is a different instant. Its other values are not
- *   compared.
+ * - edited: the new `updated_at` is later. Its other values are not
+ *   compared. An edit can only move it forward, so an earlier one is a
+ *   value difference. Run the comparison after the new export (00:17 UTC).
  * - verified: only `verified_at` differs, and the new one is later (or the
  *   legacy one is empty). Verifying does not bump `updated_at` on either
  *   site. Its other values are still compared.
@@ -354,7 +356,7 @@ export const compareExports = (
     sharedRows++;
     const legacyMs = instantMs(legacyRow, "updated_at", exportFormat);
     const newMs = instantMs(newRow, "updated_at", exportFormat);
-    if (legacyMs !== null && newMs !== null && legacyMs !== newMs) {
+    if (legacyMs !== null && newMs !== null && newMs > legacyMs) {
       edited.push(id);
       continue;
     }
@@ -394,7 +396,7 @@ export const compareExports = (
     lines.push(`note intended difference, ${name}: ${count} cell(s)`);
   if (edited.length) {
     lines.push(
-      `note rows edited between the two runs (updated_at differs; values not compared): ${edited.length}`,
+      `note rows edited between the two runs (new updated_at is later; values not compared): ${edited.length}`,
     );
     lines.push(...listIds(edited));
   }
@@ -501,7 +503,8 @@ export const main = async (
   return allEquivalent ? 0 : 1;
 };
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
+// Compare real paths: argv[1] may go through a symlink, import.meta.url does not.
+if (process.argv[1] && fileURLToPath(import.meta.url) === realpathSync(process.argv[1])) {
   main(process.argv.slice(2)).then(
     (code) => {
       process.exitCode = code;

@@ -79,24 +79,27 @@ Before any record is proxied:
    pnpm exec wrangler r2 object get toiletmap-exports/latest/manifest.json --remote --pipe
    ```
 
-5. **Compare with the legacy export.** The legacy files' URLs are on
-   https://www.toiletmap.org.uk/dataset (they change every day). The new ones are
+5. **Compare with the legacy export.** Run it after 00:17 UTC, so the new files are the
+   later ones. The legacy files' URLs are on https://www.toiletmap.org.uk/dataset (they
+   change every day). The new ones are
    `https://toiletmap-client.gbtoiletmap.workers.dev/dataset/latest/toilets.{json,csv}`.
    The script takes URLs or downloaded files (a relative path is read from where you run pnpm):
 
    ```bash
+   # Lists the two legacy URLs to paste below.
+   curl -s https://www.toiletmap.org.uk/dataset | grep -oE 'https://[^"]*blob[^"]*\.(json|csv)[^"]*' | sort -u
    NEW=https://toiletmap-client.gbtoiletmap.workers.dev/dataset/latest
    pnpm --filter toiletmap-server dataset:compare \
      --legacy-json '<legacy JSON URL>' --new-json "$NEW/toilets.json" \
      --legacy-csv '<legacy CSV URL>' --new-csv "$NEW/toilets.csv"
    ```
 
-   Pass: exit 0. The script allows only CSV formula neutralising and rows changed between the
-   two runs (`updated_at` differs, or the new `verified_at` is later; up to 10 rows or 1%,
-   whichever is more) ([dataset export](../../apps/toiletmap-server/docs/operations/dataset-export.md#file-format)).
-   Exit 1 with nothing but a few ids on one side also passes if those toilets were added or
-   removed between the runs. A missing column, a format difference, any other value
-   difference or a large id difference blocks cutover.
+   Pass: exit 0, and each section ends with `Equivalent.` The script allows only the
+   intended differences listed at its top (CSV formula neutralising, a few rows changed
+   between the runs) and prints them as `note` lines ([format notes](../../apps/toiletmap-server/docs/operations/dataset-export.md#file-format)).
+   Exit 1 where the only FAIL lines are `rows` and `ids only in ...`, for a few ids, also
+   passes if those toilets were added or removed after 00:00 UTC (the listed `updated_at`
+   shows when). Any other FAIL line blocks cutover.
 
 6. **Legacy read-only.** The legacy site writes to the same tables as `toiletmap_web`. A
    SELECT-only role would see no rows (every RLS policy is `TO toiletmap_web`), so the legacy

@@ -230,6 +230,21 @@ describe("compareExports", () => {
     expect(output(result)).toContain("ok   values: the same in 2 shared row(s)");
   });
 
+  it("fails when the new updated_at is earlier, since an edit only moves it forward", () => {
+    const earlier = editJson((toilets) =>
+      toilets.map((toilet) =>
+        toilet.id === SECOND_ID
+          ? { ...toilet, name: "Renamed", updated_at: "2010-01-01T00:00:00.000Z" }
+          : toilet,
+      ),
+    );
+    const result = compareExports("json", legacyJson, earlier);
+    expect(result.equivalent).toBe(false);
+    expect(output(result)).toContain("FAIL values differ in updated_at: 1 of 3 row(s)");
+    expect(output(result)).toContain("FAIL values differ in name: 1 of 3 row(s)");
+    expect(output(result)).not.toContain("note rows edited between the two runs");
+  });
+
   it("fails when too many rows look edited", () => {
     const base = JSON.parse(legacyJson) as Toilet[];
     const many = Array.from({ length: 20 }, (_, i) => ({
