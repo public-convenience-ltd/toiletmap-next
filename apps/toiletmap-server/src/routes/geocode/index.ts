@@ -15,7 +15,6 @@
  * mode and the normalised query.
  */
 
-import type { Context } from "hono";
 import { Hono } from "hono";
 import { z } from "zod";
 import { edgeCache } from "../../middleware/cache";
@@ -30,7 +29,7 @@ import {
   GeocodeUpstreamError,
   normaliseQuery,
 } from "../../services/geocode/geocode";
-import type { AppVariables, Env } from "../../types";
+import type { AppContext, AppVariables, Env } from "../../types";
 import { logger } from "../../utils/logger";
 
 export const GEOCODE_CACHE_TTL_SECONDS = 24 * 60 * 60;
@@ -61,9 +60,7 @@ const querySchema = z.object({
 
 const noStore = { "Cache-Control": "no-store" };
 
-type GeocodeContext = Context<{ Variables: AppVariables; Bindings: Env }>;
-
-const modeOf = (c: GeocodeContext): GeocodeMode =>
+const modeOf = (c: AppContext): GeocodeMode =>
   c.req.query("mode") === "suggest" ? "suggest" : "search";
 
 /**
@@ -72,7 +69,7 @@ const modeOf = (c: GeocodeContext): GeocodeMode =>
  * (tests, some local setups) or errors: each isolate still spaces its own
  * requests a second apart.
  */
-const nominatimBudget = (c: GeocodeContext) => async (): Promise<boolean> => {
+const nominatimBudget = (c: AppContext) => async (): Promise<boolean> => {
   const limiter = c.env?.RATE_LIMIT_ADMIN;
   if (!limiter) return true;
   try {

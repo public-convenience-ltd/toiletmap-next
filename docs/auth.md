@@ -1,7 +1,9 @@
 # Authentication
 
 Auth0 issues every token. Both workers verify them with `packages/auth` (`@toiletmap/auth`).
-Server paths below are under `apps/toiletmap-server/`.
+Server paths below are under `apps/toiletmap-server/`. The rules for direct writes and
+admin access are in `src/auth/access.ts`, under a "Who can do what" table; the Auth0 lookups
+and their caches are in `src/auth/auth0-lookups.ts`.
 
 ## Tokens
 
@@ -53,10 +55,15 @@ requests are not affected.
 ## Admin access
 
 Every `/admin` page needs `access:admin` in the token **and** confirmed now by the Auth0
-Management API (`requireAdminRole` in `src/middleware/require-admin-role.ts`). The user must
-also not be blocked. Answers are cached per user for 60 s, and during an Auth0 outage the last
-good answer is used for `PERMISSION_GRACE_MS`. Otherwise the page is a 403. When Auth0
-confirms the user is not an admin, or is blocked, the session is cleared.
+Management API (`checkAdminAccess`, applied by `requireAdminRole`). The user must also not be
+blocked. Answers are cached per user for 60 s, and during an Auth0 outage the last good answer
+is used for `PERMISSION_GRACE_MS`. Otherwise the page is a 403. When Auth0
+confirms the user is not an admin, or is blocked, the page says "Admin access required" and
+the session is cleared. When Auth0 could not be asked (no Management credentials) or did not
+answer, the page says admin access could not be checked and what to do, and the session is
+kept. Without a custom page the JSON message is "Forbidden: Admin access could not be
+confirmed". Previews get their Management credentials from GitHub secrets
+([deployment](deployment.md#previews)).
 
 Two exceptions trust the token's claim alone. One is local development
 (`ENVIRONMENT=development` without Management credentials). The other is a machine-to-machine
@@ -106,7 +113,7 @@ values in `apps/toiletmap-client/wrangler.jsonc`. Secrets are set with `wrangler
 | `AUTH0_SCOPE` | both | Does not include `access:admin`. |
 | `AUTH0_PROFILE_KEY` | server | Top-level claim whose `nickname` is the contributor name. Production: `https://toiletmap.org.uk/profile`. |
 | `AUTH0_PERMISSIONS_KEY` | server | Set in `wrangler.jsonc` but not read by the code. |
-| `AUTH0_MANAGEMENT_CLIENT_ID`, `AUTH0_MANAGEMENT_CLIENT_SECRET` | server | Secrets. The Management API app for block-status and permission lookups (`read:users` only, see [admin access](#admin-access)). Required outside development; see [write safety](write-safety.md#who-writes-directly). |
+| `AUTH0_MANAGEMENT_CLIENT_ID`, `AUTH0_MANAGEMENT_CLIENT_SECRET` | server | Secrets. The Management API app for block-status and permission lookups (`read:users` only, see [admin access](#admin-access)). Required outside development; see [write safety](write-safety.md#who-writes-directly). Previews get them from the `PREVIEW_AUTH0_MANAGEMENT_*` GitHub secrets ([deployment](deployment.md#previews)). |
 | `AUTH0_MANAGEMENT_AUDIENCE` | server | Optional. Defaults to `<issuer>api/v2/`. |
 | `AUTH0_REDIRECT_URI` | server | Fallback only. |
 

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, type Mock, vi } from "vitest";
+import { __adminRoleTestUtils } from "../../../src/auth/auth0-lookups";
 import { ADMIN_PERMISSION } from "../../../src/common/permissions";
-import { __adminRoleTestUtils } from "../../../src/middleware/require-admin-role";
 import { Auth0ManagementClient } from "../../../src/services/auth0/management";
 import { testProcessEnv } from "./env";
 

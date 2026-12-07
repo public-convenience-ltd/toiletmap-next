@@ -9,8 +9,8 @@
 import { randomBytes } from "node:crypto";
 import pg from "pg";
 import { describe, expect, it } from "vitest";
+import { __adminRoleTestUtils } from "../../src/auth/auth0-lookups";
 import worker from "../../src/index";
-import { __adminRoleTestUtils } from "../../src/middleware/require-admin-role";
 import { looEtag } from "../../src/utils/http-cache";
 import { getPrismaClient, getTestContext } from "./setup";
 import { cleanupManager } from "./utils/cleanup";

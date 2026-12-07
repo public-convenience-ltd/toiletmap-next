@@ -1,10 +1,7 @@
 import { Hono } from "hono";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import {
-  __adminRoleTestUtils,
-  canWriteDirectly,
-  isConfirmedAdmin,
-} from "../../src/middleware/require-admin-role";
+import { canWriteDirectly, isConfirmedAdmin } from "../../src/auth/access";
+import { __adminRoleTestUtils } from "../../src/auth/auth0-lookups";
 import { reportSchema, restoreSchema } from "../../src/routes/loos/schemas";
 import { Auth0ManagementClient } from "../../src/services/auth0/management";
 import { clearRemovalOnReactivate } from "../../src/services/loo/diff";

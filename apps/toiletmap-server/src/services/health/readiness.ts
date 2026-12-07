@@ -3,7 +3,7 @@
  * so neither runs a query on every request: both are public and unthrottled,
  * and the deploy smoke test and uptime checks poll them.
  */
-import { createPrismaClient } from "../../prisma";
+import { createPrismaClient, getDatabaseUrl } from "../../prisma";
 import type { Env } from "../../types";
 
 /** How long one successful database check answers for. */
@@ -31,9 +31,6 @@ const selectOne: Probe = async (connectionString) => {
 const settled = new Map<string, DatabaseReadiness>();
 const inFlight = new Map<string, Promise<DatabaseReadiness>>();
 
-const connectionStringOf = (env: Env): string | undefined =>
-  env.HYPERDRIVE?.connectionString ?? env.TEST_HYPERDRIVE?.connectionString;
-
 /**
  * The database check result, reusing one from the last
  * {@link READINESS_CACHE_MS} (a failure: {@link READINESS_FAILURE_CACHE_MS}) and sharing a check already in flight, so a burst
@@ -43,7 +40,7 @@ export const getDatabaseReadiness = async (
   env: Env,
   { now = Date.now, probe = selectOne }: { now?: () => number; probe?: Probe } = {},
 ): Promise<DatabaseReadiness> => {
-  const connectionString = connectionStringOf(env);
+  const connectionString = getDatabaseUrl(env);
   if (!connectionString) {
     return {
       ok: false,

@@ -88,6 +88,7 @@ GitHub (Settings, Secrets and variables, Actions):
 | `SUPABASE_PRODUCTION_DB_PASSWORD` | The production `migrate` job |
 | `SUPABASE_STAGE_DB_PASSWORD` | Staging migrations |
 | `AUTH0_CLIENT_ID`, `AUTH0_CLIENT_SECRET` | Preview workers (set with `wrangler secret put`) |
+| `PREVIEW_AUTH0_MANAGEMENT_CLIENT_ID`, `PREVIEW_AUTH0_MANAGEMENT_CLIENT_SECRET` | Server previews only, as their `AUTH0_MANAGEMENT_*` secrets ([previews](#previews)) |
 
 They are repository secrets. The production jobs declare `environment: production`, so the
 production ones can move into that environment without editing the workflow (previews still
@@ -159,10 +160,32 @@ deploys both workers.
 `dependabot/**`. It sets their Auth0 client secrets with `wrangler secret put` and comments
 the URLs on the pull request. A newer push cancels an older run for the same branch.
 
+The server preview also gets `AUTH0_MANAGEMENT_CLIENT_ID` and `AUTH0_MANAGEMENT_CLIENT_SECRET`,
+from the `PREVIEW_AUTH0_MANAGEMENT_*` GitHub secrets. They belong to a separate Auth0
+machine-to-machine app for previews, authorised on the Management API with `read:users`
+only. Never use production's. With them, admins can open `/admin` and signed-in edits go
+live, as in production. Without them the deploy warns and removes any that an earlier
+deploy set: `/admin` says admin access could not be checked, and every signed-in change is
+queued.
+
+A branch gets these secrets only once it contains this step of `deploy-preview.yml`. A push,
+or a re-run, uses the workflow file from that branch's own commit. So merge `main` into an
+older branch, then push, before you expect `/admin` to open on its preview.
+
+Previews share production's Auth0 tenant, so `read:users` lets any code deployed as a
+preview read the production Auth0 user directory (emails, names, last login). Previews
+deploy on push to this repository only (a fork's pushes run in the fork, without these
+secrets), so only people and apps that can push branches to this repository can deploy one.
+Dependency-update branches are skipped.
+
+To cut off every existing preview, rotate the preview app's client secret in Auth0, or
+delete the app. Previews then get no new Management tokens. A token already issued works
+until it expires (the Management API token lifetime, 24 hours by default). Deleting the
+GitHub secrets only affects each preview when it next deploys.
+
 What a preview lacks:
 
-- No Auth0 Management credentials, so `/admin` denies everyone and signed-in writes are
-  queued.
+- Admin tools that change Auth0: `read:users` cannot grant or remove `access:admin`.
 - No `SETTINGS` KV (always `open`), no R2 bucket and no cron.
 - No service binding: the preview client calls its server over `PUBLIC_API_URL`.
 - Its own Hyperdrive, which points at the staging database, not production

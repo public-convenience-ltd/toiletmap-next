@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createApp } from "../../src/app";
+import { __adminRoleTestUtils } from "../../src/auth/auth0-lookups";
 import { ADMIN_PERMISSION } from "../../src/common/permissions";
-import { __adminRoleTestUtils } from "../../src/middleware/require-admin-role";
 import type { ExportSourceRecord } from "../../src/services/export/format";
 import { LooService } from "../../src/services/loo";
 import type { Env } from "../../src/types";
