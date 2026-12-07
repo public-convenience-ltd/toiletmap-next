@@ -2,11 +2,11 @@ import { JwksUnavailableError } from "@toiletmap/auth";
 import { createMiddleware } from "hono/factory";
 import type { AppContext, AppEnv } from "../types";
 import { logger } from "../utils/logger";
-import { type AuthOptions, type AuthResult, authenticateRequest } from "./auth-context";
+import { type AuthResult, authenticateRequest } from "./auth-context";
 
 type UnauthorizedHandler = (c: AppContext) => Response | Promise<Response>;
 
-interface AuthMiddlewareOptions extends AuthOptions {
+interface AuthMiddlewareOptions {
   unauthorizedResponse?: UnauthorizedHandler;
 }
 
@@ -22,7 +22,7 @@ const createAuthMiddleware = (mode: "optional" | "required", options?: AuthMiddl
     let result: AuthResult | null;
 
     try {
-      result = await authenticateRequest(c, options);
+      result = await authenticateRequest(c);
     } catch (error) {
       // Auth0's signing keys could not be fetched, so the credential can be
       // neither accepted nor refused. Optional-auth routes carry on as
@@ -35,18 +35,12 @@ const createAuthMiddleware = (mode: "optional" | "required", options?: AuthMiddl
         });
         return next();
       }
-      if (error instanceof Error) {
-        logger.logError(error, {
-          path: c.req.path,
-          method: c.req.method,
-        });
-      } else {
-        logger.error("Authentication failed", {
-          path: c.req.path,
-          method: c.req.method,
-          errorMessage: String(error),
-        });
-      }
+      // The error name only: a message about a token may quote the token.
+      logger.error("Authentication failed", {
+        path: c.req.path,
+        method: c.req.method,
+        errorName: error instanceof Error ? error.name : "UnknownError",
+      });
       return handleUnauthorized(c, options);
     }
 

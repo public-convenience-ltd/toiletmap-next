@@ -36,8 +36,8 @@ plausible.io and ad blockers' third-party lists don't apply. The code is in
   `<script defer data-domain="…" data-api="/api/event" src="/js/p.js"></script>`.
   With `PLAUSIBLE_DOMAIN` unset it renders nothing at all.
 - **`GET /js/p.js`** ([src/pages/js/p.js.ts](../src/pages/js/p.js.ts)) serves Plausible's
-  standard `https://plausible.io/js/script.js` (pageviews only), cached for 6 hours in the
-  Workers edge cache and the browser.
+  standard `https://plausible.io/js/script.js` (pageviews only), cached for
+  `PLAUSIBLE_SCRIPT_MAX_AGE` (6 hours) in the Workers edge cache and the browser.
 - **`POST /api/event`** ([src/pages/api/event.ts](../src/pages/api/event.ts)) forwards the
   event to `https://plausible.io/api/event` with only `Content-Type`, the visitor's
   `User-Agent` and `X-Forwarded-For` set to the visitor's IP (from `cf-connecting-ip`; the

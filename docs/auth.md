@@ -46,8 +46,7 @@ requests are not affected.
 `src/admin/auth.ts`, rate-limited by `RATE_LIMIT_AUTH`:
 
 1. `GET /admin/login` redirects to Auth0's `/authorize` with `state` and `nonce` cookies.
-   The redirect URI is `<request origin>/admin/callback`; `AUTH0_REDIRECT_URI` is only a
-   fallback.
+   The redirect URI is `<request origin>/admin/callback`.
 2. `GET /admin/callback` checks `state` and the nonce cookie (400 when wrong or missing).
    It exchanges the code and verifies the id_token, its nonce and the access token (401).
    Both tokens must name the same `sub` (401). Only then does it set the cookies.
@@ -57,7 +56,8 @@ requests are not affected.
 
 Every `/admin` page needs `access:admin` in the token **and** confirmed now by the Auth0
 Management API (`checkAdminAccess`, applied by `requireAdminRole`). The user must also not be
-blocked. Answers are cached per user for 60 s, and during an Auth0 outage the last good answer
+blocked. Answers are cached per user for `MANAGEMENT_CACHE_TTL_MS` (60 s,
+`src/auth/auth0-lookups.ts`), and during an Auth0 outage the last good answer
 is used for `PERMISSION_GRACE_MS`. Otherwise the page is a 403. When Auth0
 confirms the user is not an admin, or is blocked, the page says "Admin access required" and
 the session is cleared. When Auth0 could not be asked (no Management credentials) or did not
@@ -85,7 +85,8 @@ dashboard, and the server only reads them:
 - **Stop someone editing**: block the user. Their writes are then queued for moderation, and
   a blocked admin loses `/admin`.
 
-A revoke or block takes effect within 60 s, when the cached answer expires. A grant takes
+A revoke or block takes effect within `MANAGEMENT_CACHE_TTL_MS` (60 s), when the cached answer
+expires. A grant takes
 effect when the user next signs in, because `access:admin` must also be in their token.
 
 The Management API client (`Auth0ManagementClient`, `src/services/auth0/management.ts`) is
@@ -116,7 +117,7 @@ values in `apps/toiletmap-client/wrangler.jsonc`. Secrets are set with `wrangler
 | `AUTH0_PERMISSIONS_KEY` | server | Set in `wrangler.jsonc` but not read by the code. |
 | `AUTH0_MANAGEMENT_CLIENT_ID`, `AUTH0_MANAGEMENT_CLIENT_SECRET` | server | Secrets. The Management API app for block-status and permission lookups (`read:users` only, see [admin access](#admin-access)). Required outside development; see [write safety](write-safety.md#who-writes-directly). Previews get them from the `PREVIEW_AUTH0_MANAGEMENT_*` GitHub secrets ([deployment](deployment.md#previews)). |
 | `AUTH0_MANAGEMENT_AUDIENCE` | server | Optional. Defaults to `<issuer>api/v2/`. |
-| `AUTH0_REDIRECT_URI` | server | Fallback only. |
+| `AUTH0_REDIRECT_URI` | server | Not used for sign-in. Its origin is the admin link in Slack messages (`adminOriginFromEnv`). |
 
 ## Local development
 

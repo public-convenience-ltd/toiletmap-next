@@ -230,6 +230,7 @@ export const RawLooRowSchema = z.object({
   duplicate_of: nullableString.optional(),
   area_name: nullableString.optional(),
   area_type: nullableString.optional(),
+  contributors_count: z.coerce.number().int().nonnegative().optional().default(0),
 });
 
 export type RawLooRow = z.infer<typeof RawLooRowSchema>;

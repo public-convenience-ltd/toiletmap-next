@@ -7,10 +7,12 @@
  */
 import { Hono, type MiddlewareHandler } from "hono";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { createApp } from "../../src/app";
 import { checkRateLimit, rateLimiters } from "../../src/middleware/cloudflare-rate-limit";
 import { requestLogger } from "../../src/middleware/request-logger";
+import { Prisma } from "../../src/prisma";
 import type { AppVariables, Env, RequestUser } from "../../src/types";
-import { createLogger, PERSONAL_DATA_KEYS } from "../../src/utils/logger";
+import { createLogger, errorForLog, PERSONAL_DATA_KEYS } from "../../src/utils/logger";
 
 const IP = "203.0.113.77";
 const USER_AGENT = "Dart/3.5 (dart:io) secret-agent";
@@ -118,6 +120,57 @@ describe("request logger", () => {
     const output = lines.join("\n");
     expect(output).toContain('"status":500');
     expect(output).toContain('"signedIn":true');
+    for (const value of PERSONAL) expect(output).not.toContain(value);
+  });
+});
+
+describe("unhandled errors", () => {
+  const prismaErrors = () => [
+    new Prisma.PrismaClientKnownRequestError(
+      `Unique constraint failed: ip ${IP}, contributor ${HANDLE}`,
+      { code: "P2002", clientVersion: "test" },
+    ),
+    new Prisma.PrismaClientValidationError(`Argument \`sub\`: "${SUB}" is invalid`, {
+      clientVersion: "test",
+    }),
+  ];
+
+  it("logs a database error by name and code, never its message", () => {
+    expect(errorForLog(prismaErrors()[0])).toEqual({
+      name: "PrismaClientKnownRequestError",
+      code: "P2002",
+    });
+    expect(errorForLog(prismaErrors()[1])).toEqual({ name: "PrismaClientValidationError" });
+    // Other errors keep their message and stack.
+    expect(errorForLog(new TypeError("boom"))).toMatchObject({
+      name: "TypeError",
+      message: "boom",
+    });
+  });
+
+  it("the app's error handler logs no query arguments", async () => {
+    const env = {
+      ENVIRONMENT: "production",
+      ALLOWED_ORIGINS: "",
+      AUTH0_ISSUER_BASE_URL: "https://tenant.example/",
+      // Never connected to: the route below throws before any query.
+      TEST_HYPERDRIVE: { connectionString: "postgres://test@localhost:1/none" },
+    } as unknown as Env;
+    const app = createApp(env);
+    const errors = prismaErrors();
+    app.get("/__test/:index", (c) => {
+      throw errors[Number(c.req.param("index"))];
+    });
+
+    const lines = await captureLogs(async () => {
+      for (const index of [0, 1]) {
+        expect((await app.request(`/__test/${index}`, {}, env)).status).toBe(500);
+      }
+    });
+    const output = lines.join("\n");
+    expect(output).toContain("Unhandled error");
+    expect(output).toContain("P2002");
+    expect(output).toContain("PrismaClientValidationError");
     for (const value of PERSONAL) expect(output).not.toContain(value);
   });
 });

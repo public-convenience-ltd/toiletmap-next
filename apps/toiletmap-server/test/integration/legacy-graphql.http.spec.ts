@@ -768,6 +768,26 @@ describe("legacy GraphQL: rate limiting, auth and logging", () => {
       expect(logged).not.toContain(secret);
     }
   });
+
+  it("logs no free text: an undefined operation name, unknown fields or a raw Origin", async () => {
+    const info = vi.spyOn(logger, "info");
+    await post(
+      { query: "{ __typename }", operationName: "someone@example.com" },
+      { origin: "http://192.168.1.20:8080" },
+    );
+    await post({ query: "{ someone_at_example_com }" }, { origin: "https://user:pw@evil.example" });
+
+    const entries = info.mock.calls
+      .filter(([message]) => message === "Legacy GraphQL request")
+      .map(([, context]) => context as Record<string, unknown>);
+    expect(entries).toHaveLength(2);
+    expect(entries[0]).toMatchObject({ operationName: null, origin: "http://ip" });
+    expect(entries[1]).toMatchObject({ rootFields: ["?"], origin: "https://evil.example" });
+    const logged = JSON.stringify(entries);
+    for (const secret of ["someone", "192.168", "user:pw"]) {
+      expect(logged).not.toContain(secret);
+    }
+  });
 });
 
 describe("legacy GraphQL: usage counter (Analytics Engine)", () => {

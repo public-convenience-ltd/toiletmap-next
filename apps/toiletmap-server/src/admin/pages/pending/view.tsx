@@ -4,6 +4,7 @@
  * change, and Approve / Reject. Never shows the submitter's IP or Auth0 sub.
  */
 import type { Child } from "hono/jsx";
+import { UNNAMED_CONTRIBUTOR_LABEL } from "../../../services/loo/mappers";
 import type { LooResponse } from "../../../services/loo/types";
 import type {
   PendingChangeRow,
@@ -296,7 +297,7 @@ const toiletName = ({ row, current }: QueueItem) => {
 const submitterName = (row: PendingChangeRow) => {
   if (!row.submitted_by) return "Anonymous";
   if (row.submitter_sub && row.submitted_by === row.submitter_sub) {
-    return "Signed-in user (no name)";
+    return UNNAMED_CONTRIBUTOR_LABEL;
   }
   return row.submitted_by;
 };
