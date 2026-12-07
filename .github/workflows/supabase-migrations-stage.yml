@@ -24,13 +24,12 @@ jobs:
       - uses: supabase/setup-cli@1dedf2c611547ede7232d26866dd3c56ab903bbb # v1.7.3
         with:
           version: 2.122.1
-      # Secrets only in the step that uses them.
+      # Secrets only in the step that uses them. `db push --db-url` needs the database
+      # password alone: no Supabase account token and no `supabase link`.
       - name: Push pending migrations
         env:
-          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
           SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_STAGE_DB_PASSWORD }}
           STAGE_PROJECT_ID: lykcwaobnqoeincpwtws
         run: |
-          supabase link --project-ref "$STAGE_PROJECT_ID"
           ENCODED_PW=$(python3 -c "import urllib.parse,os; print(urllib.parse.quote(os.environ['SUPABASE_DB_PASSWORD'],safe=''))")
           supabase db push --db-url "postgresql://postgres.${STAGE_PROJECT_ID}:${ENCODED_PW}@aws-0-eu-west-2.pooler.supabase.com:5432/postgres?sslmode=require"

@@ -85,7 +85,7 @@ GitHub (Settings, Secrets and variables, Actions):
 | Secret | Used by |
 | --- | --- |
 | `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID` | Deploys, the secrets check, previews and their teardown |
-| `SUPABASE_ACCESS_TOKEN`, `SUPABASE_PRODUCTION_DB_PASSWORD` | The production `migrate` job |
+| `SUPABASE_PRODUCTION_DB_PASSWORD` | The production `migrate` job |
 | `SUPABASE_STAGE_DB_PASSWORD` | Staging migrations |
 | `AUTH0_CLIENT_ID`, `AUTH0_CLIENT_SECRET` | Preview workers (set with `wrangler secret put`) |
 | `PREVIEW_AUTH0_MANAGEMENT_CLIENT_ID`, `PREVIEW_AUTH0_MANAGEMENT_CLIENT_SECRET` | Server previews only, as their `AUTH0_MANAGEMENT_*` secrets ([previews](#previews)) |
@@ -194,7 +194,8 @@ What a preview lacks:
   ([rate limiting](../apps/toiletmap-server/docs/operations/rate-limiting.md#namespaces)).
 
 `teardown-preview.yml` deletes both preview workers when a pull request closes or its branch
-is deleted. Reopening a closed pull request does not redeploy: push a commit.
+is deleted, with the default branch's locked `wrangler`. Reopening a closed pull request does
+not redeploy: push a commit.
 
 ## Checking the workflows
 

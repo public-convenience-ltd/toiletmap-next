@@ -172,10 +172,23 @@ describe("teardown-preview.yml", () => {
   it("reports a delete only when wrangler says it deleted the worker", () => {
     expect(workflow).toMatch(/&& printf '%s\\n' "\$out" \| grep -q 'Successfully deleted'; then/);
   });
+
+  it("runs the default branch's locked wrangler, never one fetched at run time", () => {
+    expect(workflow).not.toMatch(/\bnpx\b/);
+    expect(workflow).toMatch(/ref: \$\{\{ github\.event\.repository\.default_branch \}\}/);
+    expect(workflow).toContain("pnpm install --frozen-lockfile --ignore-scripts");
+    expect(workflow).toContain('pnpm exec wrangler delete --name "$worker"');
+  });
 });
 
 describe("all workflows", () => {
   const files = readdirSync(workflowsDir).filter((file) => /\.ya?ml$/.test(file));
+
+  it.each(files)("%s uses no Supabase account token (db push --db-url needs none)", (file) => {
+    const workflow = readWorkflow(file);
+    expect(workflow).not.toContain("secrets.SUPABASE_ACCESS_TOKEN");
+    expect(workflow).not.toMatch(/^\s*supabase link\b/m);
+  });
 
   it.each(files)("%s pins every action to a full commit SHA with a version comment", (file) => {
     const uses = readWorkflow(file).match(/^\s*(?:- )?uses: .+$/gm) ?? [];

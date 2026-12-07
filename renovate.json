@@ -120,7 +120,7 @@
       "platformAutomerge": false
     },
     {
-      "description": "Keep the Cloudflare toolchain on one version across workspaces (wrangler, miniflare, workerd, vite plugin, adapter).",
+      "description": "Keep the Cloudflare toolchain on one version across workspaces (wrangler, miniflare, workerd, vite plugin, adapter). It runs with the deploy token, so a person merges it, even for a patch.",
       "matchPackageNames": [
         "wrangler",
         "miniflare",
@@ -128,7 +128,15 @@
         "@cloudflare/**",
         "@astrojs/cloudflare"
       ],
-      "groupName": "Cloudflare toolchain"
+      "groupName": "Cloudflare toolchain",
+      "automerge": false
+    },
+    {
+      "description": "The Supabase CLI runs an install script in the deploy jobs. Like the Cloudflare toolchain above, it never merges itself.",
+      "matchPackageNames": [
+        "supabase"
+      ],
+      "automerge": false
     },
     {
       "description": "Astro packages move together.",
