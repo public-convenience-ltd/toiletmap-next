@@ -1,6 +1,8 @@
 import { z } from "zod";
 import {
   DEFAULT_PROXIMITY_RADIUS,
+  GEOHASH_CHARACTER_CLASS,
+  LOO_ID_LENGTH,
   LOO_ID_PATTERN,
   MAX_GEOHASH_PREFIX_LENGTH,
   MAX_IDS_PER_REQUEST,
@@ -22,11 +24,7 @@ import {
   optionalTrimmedFilter,
   triStateFilterSchema,
 } from "../../common/schemas";
-import {
-  LOO_ID_LENGTH,
-  SYNC_CURSOR_FUTURE_ALLOWANCE_SECONDS,
-  SYNC_CURSOR_MAX_AGE_DAYS,
-} from "../../services/loo";
+import { SYNC_CURSOR_FUTURE_ALLOWANCE_SECONDS, SYNC_CURSOR_MAX_AGE_DAYS } from "../../services/loo";
 import { LooSearchSortOptions, REMOVAL_CATEGORIES } from "../../services/loo/types";
 
 const LOO_ID_MESSAGE = `must be a ${LOO_ID_LENGTH} character hexadecimal id`;
@@ -38,6 +36,15 @@ const LOO_ID_MESSAGE = `must be a ${LOO_ID_LENGTH} character hexadecimal id`;
  * it reaches a query.
  */
 export const looIdSchema = z.string().trim().toLowerCase().regex(LOO_ID_PATTERN, LOO_ID_MESSAGE);
+
+/** An optional `true`/`false` query flag (case and surrounding spaces ignored); absent is false. */
+const queryFlag = () =>
+  z
+    .preprocess(
+      (value) => (typeof value === "string" ? value.trim().toLowerCase() : value),
+      z.enum(["true", "false"]).optional(),
+    )
+    .transform((value) => value === "true");
 
 const COORDINATE_SCALE = 10 ** PROXIMITY_COORDINATE_DECIMALS;
 
@@ -64,12 +71,7 @@ export const proximitySchema = z
       .max(MAX_PROXIMITY_RADIUS, `radius must be <= ${MAX_PROXIMITY_RADIUS} meters`)
       .default(DEFAULT_PROXIMITY_RADIUS),
     /** `true` also returns removed (inactive) loos, e.g. to offer "Is it back? Restore it". */
-    includeInactive: z
-      .preprocess(
-        (value) => (typeof value === "string" ? value.trim().toLowerCase() : value),
-        z.enum(["true", "false"]).optional(),
-      )
-      .transform((value) => value === "true"),
+    includeInactive: queryFlag(),
     /** A loo id to leave out of the results (the loo being edited). */
     exclude: looIdSchema.optional(),
   })
@@ -93,6 +95,19 @@ const mutationCoordinatesSchema = z
       .max(180, "lng must be within -180 and 180"),
   })
   .strict();
+
+/** The `updatedAt` a client loaded before editing (see updateMutationSchema). */
+const optionalBaseUpdatedAt = z.iso
+  .datetime({ offset: true, message: "baseUpdatedAt must be an ISO-8601 datetime" })
+  .optional();
+
+/** Free-text details on a report or restore; empty reads as absent. */
+const optionalDetails = z
+  .string()
+  .trim()
+  .max(2000, "details must be at most 2000 characters")
+  .optional()
+  .transform((value) => (value ? value : undefined));
 
 /**
  * Fields every caller may send in POST/PUT bodies. Non-admins may not send
@@ -138,14 +153,8 @@ export const createMutationSchema = baseMutationSchema.extend({
  * It is a concurrency token only and is stripped before reaching the service.
  */
 export const updateMutationSchema = baseMutationSchema.extend({
-  baseUpdatedAt: z.iso
-    .datetime({ offset: true, message: "baseUpdatedAt must be an ISO-8601 datetime" })
-    .optional(),
+  baseUpdatedAt: optionalBaseUpdatedAt,
 });
-
-const optionalBaseUpdatedAt = z.iso
-  .datetime({ offset: true, message: "baseUpdatedAt must be an ISO-8601 datetime" })
-  .optional();
 
 /**
  * POST /loos/:id/report. `details` is required for `other`, `duplicateOf` for
@@ -156,12 +165,7 @@ export const reportSchema = z
     reason: z.enum(REMOVAL_CATEGORIES, {
       message: `reason must be one of: ${REMOVAL_CATEGORIES.join(", ")}`,
     }),
-    details: z
-      .string()
-      .trim()
-      .max(2000, "details must be at most 2000 characters")
-      .optional()
-      .transform((value) => (value ? value : undefined)),
+    details: optionalDetails,
     duplicateOf: looIdSchema.optional(),
     baseUpdatedAt: optionalBaseUpdatedAt,
   })
@@ -193,12 +197,7 @@ export const reportSchema = z
 /** POST /loos/:id/restore */
 export const restoreSchema = z
   .object({
-    details: z
-      .string()
-      .trim()
-      .max(2000, "details must be at most 2000 characters")
-      .optional()
-      .transform((value) => (value ? value : undefined)),
+    details: optionalDetails,
     baseUpdatedAt: optionalBaseUpdatedAt,
   })
   .strict();
@@ -256,12 +255,12 @@ export const looIdParamSchema = z
   .strict();
 
 /**
- * Geohash alphabet (base32 without a, i, l and o). Restricting the prefix to
- * it also means it can never contain a LIKE wildcard (`%`, `_`) or escape
- * character (`\\`), so the `startsWith` prefix match is always literal.
+ * Geohash alphabet only ({@link GEOHASH_CHARACTER_CLASS}), so the prefix can
+ * never contain a LIKE wildcard or escape character and the `startsWith`
+ * prefix match is always literal.
  */
 const GEOHASH_PREFIX_PATTERN = new RegExp(
-  `^[0-9bcdefghjkmnpqrstuvwxyz]{${MIN_GEOHASH_PREFIX_LENGTH},${MAX_GEOHASH_PREFIX_LENGTH}}$`,
+  `^${GEOHASH_CHARACTER_CLASS}{${MIN_GEOHASH_PREFIX_LENGTH},${MAX_GEOHASH_PREFIX_LENGTH}}$`,
 );
 
 export const geohashParamSchema = z
@@ -293,40 +292,20 @@ export const geohashQuerySchema = z
         z.enum(["true", "false", "any"]).default("true"),
       )
       .transform((value) => (value === "any" ? null : value === "true")),
-    compressed: z
-      .preprocess((value) => {
-        if (typeof value !== "string") return value;
-        return value.trim().toLowerCase();
-      }, z.enum(["true", "false"]).optional())
-      .transform((value) => value === "true"),
-    summary: z
-      .preprocess((value) => {
-        if (typeof value !== "string") return value;
-        return value.trim().toLowerCase();
-      }, z.enum(["true", "false"]).optional())
-      .transform((value) => value === "true"),
+    compressed: queryFlag(),
+    summary: queryFlag(),
   })
   .strict();
 
 export const dumpQuerySchema = z
   .object({
-    rich: z
-      .preprocess((value) => {
-        if (typeof value !== "string") return value;
-        return value.trim().toLowerCase();
-      }, z.enum(["true", "false"]).optional())
-      .transform((value) => value === "true"),
+    rich: queryFlag(),
   })
   .strict();
 
 export const reportsQuerySchema = z
   .object({
-    hydrate: z
-      .preprocess((value) => {
-        if (typeof value !== "string") return value;
-        return value.trim().toLowerCase();
-      }, z.enum(["true", "false"]).optional())
-      .transform((value) => value === "true"),
+    hydrate: queryFlag(),
   })
   .strict();
 

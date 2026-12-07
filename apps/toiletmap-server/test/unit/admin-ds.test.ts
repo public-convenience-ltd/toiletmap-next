@@ -16,7 +16,6 @@ import {
   Stack,
   StatTile,
   Tag,
-  TextArea,
   VisuallyHidden,
 } from "../../src/admin/components/ds";
 import { Layout } from "../../src/admin/components/Layout";
@@ -92,7 +91,6 @@ const designSystemCopies: [string, unknown][] = [
   ["Icon labelled", Icon({ icon: "check", size: "large", label: "Done" })],
   ["InputField", InputField({ name: "q" })],
   ["Select", Select({ name: "s", children: "" })],
-  ["TextArea", TextArea({ name: "t" })],
   ["Center", Center({ gutter: true, text: true, article: true, children: "x" })],
   ...(["3xs", "2xs", "xs", "s", "m", "l", "xl", "2xl", "3xl"] as const).map(
     (space): [string, unknown] => [`Stack ${space}`, Stack({ space, children: "x" })],

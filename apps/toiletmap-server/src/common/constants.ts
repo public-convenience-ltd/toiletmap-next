@@ -61,6 +61,12 @@ export const MIN_GEOHASH_PREFIX_LENGTH = 4;
 export const MAX_GEOHASH_PREFIX_LENGTH = 12;
 
 /**
+ * The geohash alphabet as a regex character class: lowercase base32 without a,
+ * i, l and o. It holds no LIKE wildcard (`%`, `_`) or escape character (`\`).
+ */
+export const GEOHASH_CHARACTER_CLASS = "[0-9bcdefghjkmnpqrstuvwxyz]";
+
+/**
  * Proximity searches wider than this (metres) count as heavy reads and take
  * the stricter per-IP limit. The website asks for 100-150 m and the Flutter
  * app's radius setting tops out at 5000 m.

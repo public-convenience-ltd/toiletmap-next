@@ -17,26 +17,20 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { __adminRoleTestUtils } from "../../src/auth/auth0-lookups";
 import { __writeModeTestUtils } from "../../src/services/write-mode";
 import type { Env } from "../../src/types";
-import { getPrismaClient, getTestContext } from "./setup";
+import { getPrismaClient } from "./setup";
 import { cleanupManager } from "./utils/cleanup";
-import { createFixtureFactory } from "./utils/fixtures";
+import { createFixtureFactory, uniqueLocation } from "./utils/fixtures";
 import { FakeKvNamespace, settingsWithWriteMode } from "./utils/kv-fake";
 import type { QueuedBody, SavedLooBody } from "./utils/response-types";
-import { sessionHeaders } from "./utils/session";
+import { bearer, sessionHeaders } from "./utils/session";
 import { callApi, jsonRequest, readJson } from "./utils/test-client";
 
 const fixtures = createFixtureFactory();
 
 type Headers = Record<string, string>;
 
-const bearer = (claims?: Parameters<ReturnType<typeof getTestContext>["issueToken"]>[0]) => ({
-  Authorization: `Bearer ${getTestContext().issueToken(claims)}`,
-});
 const contributor = () => bearer({ sub: "auth0|write-mode-contributor" });
 const admin = () => bearer({ sub: "auth0|write-mode-admin", permissions: ["access:admin"] });
-
-/** Somewhere in the Highlands, away from other tests' loos. */
-const uniqueLocation = () => ({ lat: 56.5 + Math.random() * 1.5, lng: -5 + Math.random() * 1.5 });
 
 const withMode = (mode: string): { env: Partial<Env> } => ({
   env: { SETTINGS: settingsWithWriteMode(mode) },

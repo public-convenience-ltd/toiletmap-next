@@ -26,7 +26,7 @@
  * so it isn't relied on.
  */
 
-type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;
+import type { FetchLike } from "../../types";
 
 export type GeocodeKind = "postcode" | "place";
 

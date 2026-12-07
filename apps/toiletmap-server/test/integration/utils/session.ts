@@ -10,6 +10,18 @@ export interface SessionCookieOptions {
   profile?: { name?: string; nickname?: string; email?: string };
 }
 
+/** The claims to put in a test token (see auth-server.ts's `issueToken`). */
+export type TokenClaims = Parameters<ReturnType<typeof getTestContext>["issueToken"]>[0];
+
+/**
+ * An `Authorization: Bearer` header with a mock Auth0 access token. The
+ * default token is a signed-in user with no permissions; pass
+ * `{ permissions: ["access:admin"] }` for an admin.
+ */
+export const bearer = (claims?: TokenClaims) => ({
+  Authorization: `Bearer ${getTestContext().issueToken(claims)}`,
+});
+
 /**
  * The cookies the admin sign-in sets (src/admin/auth.ts): an access token for
  * the API audience and an id_token for the client id, nothing else.

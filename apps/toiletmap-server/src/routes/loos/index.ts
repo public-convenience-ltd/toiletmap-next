@@ -4,7 +4,6 @@ import { bodyLimit } from "hono/body-limit";
 import { every } from "hono/combine";
 import { canWriteDirectly, isConfirmedAdmin } from "../../auth/access";
 import { extractContributor } from "../../auth/contributor";
-import { optionalAuth } from "../../auth/middleware";
 import {
   HEAVY_PROXIMITY_RADIUS,
   HEAVY_SEARCH_LIMIT,
@@ -29,10 +28,10 @@ import {
   isEmptyMutation,
   isStaleBase,
 } from "../../services/loo/diff";
-import type {
-  DailyCapResult,
-  LooMutationBase,
-  StateChangeResult,
+import {
+  type DailyCapResult,
+  type StateChangeResult,
+  stripAreaId,
 } from "../../services/loo/loo.service";
 import { toCompressedLoo, toSearchLoo } from "../../services/loo/mappers";
 import type { WriteActor } from "../../services/loo/persistence";
@@ -87,6 +86,9 @@ import {
   type WriteRefusal,
 } from "./write-guards";
 
+// Mounted under app.ts's `/api/*` optionalAuth (the admin's in-process copy in
+// src/admin/pages/loos/detail.tsx under requireAuth), so `c.get("user")` is
+// already set for a signed-in caller.
 const loosRouter = new Hono<{ Variables: AppVariables; Bindings: Env }>();
 
 // The write kill switch (services/write-mode.ts): read-only refuses every
@@ -149,7 +151,7 @@ const writeBodyLimit = bodyLimit({
  * applied when `isHeavy` says this request is one. Registered after the
  * route's validators so `isHeavy` can read the validated parameters, and
  * before the edge cache. Confirmed admins are exempt (the admin dataset
- * explorer pages through /search and /metrics); only a token that claims
+ * explorer pages through /search); only a token that claims
  * `access:admin` costs an Auth0 Management lookup, cached per user for 60s.
  */
 const heavyReadLimit =
@@ -186,8 +188,6 @@ const validated = (c: Context, target: "query" | "param"): Record<string, CacheK
   (c.req.valid as (target: "query" | "param") => Record<string, CacheKeyValue>)(target);
 
 const CONFLICT_MESSAGE = "This toilet was changed by someone else while you were editing.";
-
-const stripMutationBase = ({ areaId: _areaId, ...loo }: LooMutationBase): LooResponse => loo;
 
 const conflictResponse = (c: AppContext, current: LooResponse) =>
   c.json({ message: CONFLICT_MESSAGE, error: "conflict", current }, 409);
@@ -375,17 +375,12 @@ loosRouter.get(
   ),
   async (c) => {
     const { geohash } = c.req.valid("param");
-    const { active, compressed, summary } = c.req.valid("query");
+    // `summary` is accepted (and kept in the cache key) but returns the full loos.
+    const { active, compressed } = c.req.valid("query");
     const looService = c.get("looService");
 
     if (compressed) {
       const loos = await looService.getWithinGeohashCompressed(geohash, active);
-      c.set("resultCount", loos.length);
-      return c.json({ data: loos, count: loos.length });
-    }
-
-    if (summary) {
-      const loos = await looService.getWithinGeohashSummary(geohash, active);
       c.set("resultCount", loos.length);
       return c.json({ data: loos, count: loos.length });
     }
@@ -534,7 +529,6 @@ loosRouter.get(
 /** GET /loos/:id/reports */
 loosRouter.get(
   "/:id/reports",
-  optionalAuth,
   validate("param", looIdParamSchema, "Invalid id path parameter"),
   validate("query", reportsQuerySchema, "Invalid reports query parameter"),
   async (c) => {
@@ -585,7 +579,6 @@ loosRouter.get("/", validate("query", idsQuerySchema, "Invalid ids query paramet
 /** POST /loos */
 loosRouter.post(
   "/",
-  optionalAuth,
   authenticatedWriteRateLimit,
   writeBodyLimit,
   validate("json", createMutationSchema, "Invalid create request body"),
@@ -640,7 +633,6 @@ loosRouter.post(
  */
 loosRouter.put(
   "/:id",
-  optionalAuth,
   authenticatedWriteRateLimit,
   writeBodyLimit,
   validate("param", looIdParamSchema, "Invalid id path parameter"),
@@ -666,7 +658,7 @@ loosRouter.put(
       // Untrusted callers can only suggest edits to toilets that exist.
       if (!existing) return notFound(c, "Loo not found");
       if (isStaleBase(baseUpdatedAt, existing.updatedAt)) {
-        return conflictResponse(c, stripMutationBase(existing));
+        return conflictResponse(c, stripAreaId(existing));
       }
 
       const changes = diffMutation(mutation, existing);
@@ -707,7 +699,7 @@ loosRouter.put(
       }
 
       if (isStaleBase(baseUpdatedAt, existing.updatedAt)) {
-        return conflictResponse(c, stripMutationBase(existing));
+        return conflictResponse(c, stripAreaId(existing));
       }
 
       const changes = clearRemovalOnReactivate(diffMutation(mutation, existing), existing);
@@ -732,7 +724,7 @@ loosRouter.put(
       }
 
       if (isEmptyMutation(changes)) {
-        return savedLooResponse(c, stripMutationBase(existing), 200);
+        return savedLooResponse(c, stripAreaId(existing), 200);
       }
 
       // Guard the write with the version we diffed against so a concurrent
@@ -771,7 +763,7 @@ loosRouter.put(
       // version gets an explicit conflict; otherwise re-read and re-diff.
       if (baseUpdatedAt !== undefined) {
         const current = await looService.getMutationBase(id);
-        if (current) return conflictResponse(c, stripMutationBase(current));
+        if (current) return conflictResponse(c, stripAreaId(current));
       }
     }
 
@@ -793,7 +785,6 @@ loosRouter.put(
  */
 loosRouter.post(
   "/:id/report",
-  optionalAuth,
   authenticatedWriteRateLimit,
   writeBodyLimit,
   validate("param", looIdParamSchema, "Invalid id path parameter"),
@@ -852,7 +843,6 @@ loosRouter.post(
  */
 loosRouter.post(
   "/:id/restore",
-  optionalAuth,
   authenticatedWriteRateLimit,
   writeBodyLimit,
   validate("param", looIdParamSchema, "Invalid id path parameter"),
@@ -906,7 +896,6 @@ loosRouter.post(
  */
 loosRouter.post(
   "/:id/verify",
-  optionalAuth,
   authenticatedWriteRateLimit,
   writeBodyLimit,
   validate("param", looIdParamSchema, "Invalid id path parameter"),

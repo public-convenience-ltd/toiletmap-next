@@ -36,7 +36,7 @@ export default defineConfig({
         'styles': path.resolve(import.meta.dirname, 'src/admin/styles.ts')
       },
       output: {
-        // Use fixed names for easier development, can add hashing later for production
+        // Fixed entry names: the admin pages link /admin/loos-list.js and /admin/styles.css.
         entryFileNames: '[name].js',
         chunkFileNames: '[name]-[hash].js',
         assetFileNames: '[name].[ext]'
@@ -51,11 +51,6 @@ export default defineConfig({
   esbuild: {
     // CLIENT-SIDE JSX - this is critical!
     jsxImportSource: 'hono/jsx/dom'
-  },
-  resolve: {
-    alias: {
-      '@client': path.resolve(import.meta.dirname, 'src/admin/pages/loos/client')
-    }
   },
   // Optimize dependencies
   optimizeDeps: {

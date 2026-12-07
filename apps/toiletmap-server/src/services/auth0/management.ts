@@ -2,8 +2,8 @@
  * A read-only client for the Auth0 Management API. The server makes two calls,
  * both through `request()` with a cached client-credentials token:
  *
- * - `GET /api/v2/users/{id}`: the user's profile, or only its `blocked` field
- *   (`isUserBlocked`, used by `canWriteDirectly` and the admin gate).
+ * - `GET /api/v2/users/{id}`: only the user's `blocked` field (`isUserBlocked`,
+ *   used by `canWriteDirectly` and the admin gate).
  * - `GET /api/v2/users/{id}/permissions`: the user's current permissions (the
  *   live `access:admin` check in `src/auth/access.ts`).
  *
@@ -28,28 +28,10 @@ type TokenCacheEntry = {
 
 const tokenCache = new Map<string, TokenCacheEntry>();
 
-export type Auth0ManagementUser = {
-  user_id: string;
-  email?: string;
-  name?: string;
-  nickname?: string;
-  given_name?: string;
-  family_name?: string;
-  picture?: string;
-  last_login?: string;
-  created_at?: string;
-  updated_at?: string;
-  logins_count?: number;
+/** The one field of an Auth0 user this server reads. */
+type Auth0ManagementUser = {
   /** Set by Auth0's "Block user"; absent when the user has never been blocked. */
   blocked?: boolean;
-  app_metadata?: Record<string, unknown>;
-  user_metadata?: Record<string, unknown>;
-  identities?: Array<{
-    provider?: string;
-    user_id?: string;
-    connection?: string;
-    isSocial?: boolean;
-  }>;
 };
 
 export type Auth0PermissionRecord = {
@@ -198,21 +180,6 @@ export class Auth0ManagementClient {
     return payload.access_token;
   }
 
-  async getUser(userId: string): Promise<Auth0ManagementUser | null> {
-    if (!userId) {
-      return null;
-    }
-    try {
-      const response = await this.request(`users/${encodeURIComponent(userId)}`, { method: "GET" });
-      return (await response.json()) as Auth0ManagementUser;
-    } catch (error) {
-      if (error instanceof Auth0ManagementError && error.status === 404) {
-        return null;
-      }
-      throw error;
-    }
-  }
-
   /**
    * Whether the user is blocked in Auth0 (the dashboard's "Block user").
    * Fetches only the `blocked` field. Throws when the lookup fails, including
@@ -226,7 +193,7 @@ export class Auth0ManagementClient {
     const response = await this.request(`users/${encodeURIComponent(userId)}?${params}`, {
       method: "GET",
     });
-    const user = (await response.json()) as Pick<Auth0ManagementUser, "blocked">;
+    const user = (await response.json()) as Auth0ManagementUser;
     return user?.blocked === true;
   }
 

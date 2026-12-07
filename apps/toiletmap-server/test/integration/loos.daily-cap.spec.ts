@@ -17,11 +17,11 @@ import { __adminRoleTestUtils } from "../../src/auth/auth0-lookups";
 import { __moderationAlertTestUtils } from "../../src/services/moderation-alert";
 import { DEFAULT_ACCOUNT_DAILY_CAP } from "../../src/services/write-caps";
 import type { Env } from "../../src/types";
-import { getPrismaClient, getTestContext } from "./setup";
+import { getPrismaClient } from "./setup";
 import { cleanupManager } from "./utils/cleanup";
-import { createFixtureFactory } from "./utils/fixtures";
+import { createFixtureFactory, uniqueLocation } from "./utils/fixtures";
 import type { QueuedBody } from "./utils/response-types";
-import { sessionHeaders } from "./utils/session";
+import { bearer, sessionHeaders } from "./utils/session";
 import {
   callApi,
   createCapturingExecutionContext,
@@ -32,12 +32,8 @@ import {
 const fixtures = createFixtureFactory();
 
 const freshSub = () => `auth0|daily-cap-${randomBytes(6).toString("hex")}`;
-const bearerFor = (sub: string, permissions: string[] = []) => ({
-  Authorization: `Bearer ${getTestContext().issueToken({ sub, permissions })}`,
-});
+const bearerFor = (sub: string, permissions: string[] = []) => bearer({ sub, permissions });
 
-/** Somewhere in the Highlands, away from other tests' loos. */
-const uniqueLocation = () => ({ lat: 56.5 + Math.random() * 1.5, lng: -5 + Math.random() * 1.5 });
 /** `metres` due north (one degree of latitude is about 111.2 km). */
 const north = (from: { lat: number; lng: number }, metres: number) => ({
   lat: from.lat + metres / 111_195,
