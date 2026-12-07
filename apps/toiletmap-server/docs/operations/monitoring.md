@@ -50,7 +50,5 @@ The client worker logs CSP reports as `[csp] ...` lines
 
 ## Incidents
 
-Runbooks are in `docs/runbooks/` at the repository root: the
-[kill switch](../../../../docs/runbooks/kill-switch.md),
-[revert one account](../../../../docs/runbooks/revert-by-account.md) and
-[erase a contributor](../../../../docs/runbooks/erase-contributor.md).
+Start with the [incident runbook](../../../../docs/runbooks/incident.md). It links the
+others in `docs/runbooks/`.

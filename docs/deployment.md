@@ -103,8 +103,8 @@ and `GITHUB_OAUTH_CLIENT_SECRET` (set in production; they turn on CMS sign-in,
 `wrangler.jsonc`; a deploy replaces any var set in the dashboard, so change vars in the file.
 
 The production database password (role `toiletmap_web`) lives in the Hyperdrive config in
-Cloudflare, not in a secret. Rotate it there
-([database connection](architecture.md#database-connection)).
+Cloudflare, not in a secret. To rotate any of these, see the
+[credential rotation runbook](runbooks/credential-rotation.md).
 
 Both workers' production config binds the R2 bucket `toiletmap-exports`. Cloudflare rejects a
 deploy whose bucket does not exist, so the owner creates it once
@@ -136,7 +136,7 @@ worker is next deployed, so also revert the bad commit on `main`; the revert red
 the normal pipeline.
 
 **Database:** rolling back code does not undo migrations. Fix forward with a new migration.
-For data loss, use Supabase backups or point-in-time recovery.
+For data loss, see the [restore runbook](runbooks/restore.md).
 
 ## Switching to manual deploys
 
