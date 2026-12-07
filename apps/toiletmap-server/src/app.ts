@@ -28,6 +28,7 @@ import { loosRouter } from "./routes/loos";
 import { getDatabaseReadiness } from "./services/health/readiness";
 import type { AppVariables, Env } from "./types";
 import { isPublicEnvironment } from "./utils/environment";
+import { PERSONAL_CACHE_CONTROL } from "./utils/http-cache";
 import { createLogger } from "./utils/logger";
 
 /** The Swagger UI page: the one response with a permissive Content-Security-Policy. */
@@ -144,6 +145,8 @@ export const createApp = (env: Env) => {
       });
     }
 
+    // It names the caller: no browser or shared cache may keep it.
+    c.header("Cache-Control", PERSONAL_CACHE_CONTROL);
     return c.json({
       status: dbHealthy ? "ok" : "degraded",
       service: "toiletmap-server",

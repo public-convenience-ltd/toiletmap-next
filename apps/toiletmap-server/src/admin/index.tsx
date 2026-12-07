@@ -5,6 +5,7 @@ import { rateLimiters } from "../middleware/cloudflare-rate-limit";
 import { requireAdminRole } from "../middleware/require-admin-role";
 import { writeModeGate } from "../middleware/write-mode";
 import type { AppVariables, Env } from "../types";
+import { PERSONAL_CACHE_CONTROL } from "../utils/http-cache";
 import { callback, login, logout } from "./auth";
 import { datasetRegenerate } from "./pages/dataset";
 import { renderAdminDenied } from "./pages/errors/access-denied";
@@ -14,6 +15,15 @@ import { looDetail, looEdit, loosCreate, loosList } from "./pages/loos";
 import { pendingApprove, pendingList, pendingReadOnly, pendingReject } from "./pages/pending";
 
 const admin = new Hono<{ Bindings: Env; Variables: AppVariables }>();
+
+// Every admin response is personal (the signed-in admin, pending changes,
+// feedback), so no browser or shared cache keeps one. Static files under
+// /admin are served by Workers Assets before the worker runs, so this never
+// touches them.
+admin.use("*", async (c, next) => {
+  await next();
+  c.header("Cache-Control", PERSONAL_CACHE_CONTROL);
+});
 
 // Lets the shared Layout read per-request values (the pending badge) without
 // threading them through every page.
