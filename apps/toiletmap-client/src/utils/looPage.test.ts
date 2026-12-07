@@ -1,8 +1,10 @@
 // @vitest-environment node
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { blankLoo } from "../api/loos.testutil";
 import { isPlausibleLooId, loadLoo, notFoundResponse } from "./looPage";
 
 const ID = "0123456789abcdef01234567";
+const LOO = { ...blankLoo(ID), name: "Victoria Park", active: true };
 const PAGE_URL = new URL(`https://www.toiletmap.org.uk/loos/${ID}`);
 
 /** An env whose service binding answers with `respond` and records each request. */
@@ -29,9 +31,9 @@ afterEach(() => {
 
 describe("loadLoo", () => {
   it("fetches GET /api/loos/:id upstream, forwarding the visitor's IP", async () => {
-    const { env, requests } = envWith(() => json(200, { id: ID, name: "Victoria Park" }));
+    const { env, requests } = envWith(() => json(200, LOO));
     const result = await loadLoo({ env, url: PAGE_URL, id: ID, clientIp: "203.0.113.7" });
-    expect(result).toEqual({ kind: "found", loo: { id: ID, name: "Victoria Park" } });
+    expect(result).toEqual({ kind: "found", loo: LOO });
     expect(requests).toHaveLength(1);
     expect(requests[0].method).toBe("GET");
     expect(new URL(requests[0].url).pathname).toBe(`/api/loos/${ID}`);
@@ -39,6 +41,36 @@ describe("loadLoo", () => {
     expect(requests[0].headers.get("x-forwarded-for")).toBe("203.0.113.7");
     // Never the browser's cookies.
     expect(requests[0].headers.get("cookie")).toBeNull();
+  });
+
+  it("ignores fields it does not know", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const { env } = envWith(() => json(200, { ...LOO, somethingNew: { a: 1 } }));
+    expect(await loadLoo({ env, url: PAGE_URL, id: ID })).toEqual({ kind: "found", loo: LOO });
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it("accepts any body with a string id, reading missing or malformed fields as unknown", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const { env } = envWith(() =>
+      json(200, { id: ID, name: "Victoria Park", active: true, openingTimes: "secret value" }),
+    );
+    expect(await loadLoo({ env, url: PAGE_URL, id: ID, purpose: "the details page" })).toEqual({
+      kind: "found",
+      loo: LOO,
+    });
+    // The fields are named, their values never logged.
+    const message = String(warn.mock.calls[0]?.[0]);
+    expect(message).toContain("the details page");
+    expect(message).toContain("openingTimes (invalid_type)");
+    expect(message).toContain("area (invalid_type)");
+    expect(message).not.toContain("secret value");
+
+    const { env: idOnly } = envWith(() => json(200, { id: ID }));
+    expect(await loadLoo({ env: idOnly, url: PAGE_URL, id: ID })).toEqual({
+      kind: "found",
+      loo: blankLoo(ID),
+    });
   });
 
   it("is not-found for an unknown id (404) or one the API rejects (400)", async () => {
@@ -76,6 +108,8 @@ describe("loadLoo", () => {
 
     const garbage = envWith(() => json(200, ["not", "a", "loo"]));
     expect((await loadLoo({ env: garbage.env, url: PAGE_URL, id: ID })).kind).toBe("unavailable");
+    const noId = envWith(() => json(200, { ...LOO, id: 7 }));
+    expect((await loadLoo({ env: noId.env, url: PAGE_URL, id: ID })).kind).toBe("unavailable");
   });
 
   it("gives up after timeoutMs, as unavailable, when the API hangs", async () => {
@@ -108,10 +142,10 @@ describe("loadLoo", () => {
   });
 
   it("leaves a quick answer alone when there is a timeout", async () => {
-    const { env } = envWith(() => json(200, { id: ID, name: "Victoria Park" }));
+    const { env } = envWith(() => json(200, LOO));
     expect(await loadLoo({ env, url: PAGE_URL, id: ID, timeoutMs: 1000 })).toEqual({
       kind: "found",
-      loo: { id: ID, name: "Victoria Park" },
+      loo: LOO,
     });
   });
 });

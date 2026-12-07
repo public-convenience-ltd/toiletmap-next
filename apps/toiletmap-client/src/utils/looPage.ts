@@ -3,8 +3,10 @@
  * straight upstream (service binding or PUBLIC_API_URL, see fetchApi), not through the
  * browser's /api proxy, to the same `GET /api/loos/:id` the details panel uses.
  *
- * Nothing in this module may be imported by browser islands.
+ * Nothing in this module may be imported by browser islands: it parses with Zod.
  */
+import { LooResponseSchema } from "@toiletmap/api-contract";
+import type { z } from "zod";
 import type { LooDetail } from "../api/loos";
 import { type ApiEnv, fetchApi } from "../server/proxy";
 
@@ -39,6 +41,60 @@ export interface LoadLooOptions {
    * unavailable. Unset: wait as long as the platform allows.
    */
   timeoutMs?: number;
+}
+
+const fields = LooResponseSchema.shape;
+
+/**
+ * How a page reads the toilet: the contract's schema, except that a field that is missing
+ * or malformed (from an older or a newer server) reads as unknown instead of costing the
+ * page. Only `id` is required. Unknown fields are dropped.
+ */
+const PageLooSchema = LooResponseSchema.extend({
+  name: fields.name.catch(null),
+  area: fields.area.catch([]),
+  createdAt: fields.createdAt.catch(null),
+  updatedAt: fields.updatedAt.catch(null),
+  verifiedAt: fields.verifiedAt.catch(null),
+  reports: fields.reports.catch([]),
+  contributorsCount: fields.contributorsCount.catch(0),
+  geohash: fields.geohash.catch(null),
+  accessible: fields.accessible.catch(null),
+  active: fields.active.catch(null),
+  allGender: fields.allGender.catch(null),
+  attended: fields.attended.catch(null),
+  automatic: fields.automatic.catch(null),
+  babyChange: fields.babyChange.catch(null),
+  children: fields.children.catch(null),
+  men: fields.men.catch(null),
+  women: fields.women.catch(null),
+  urinalOnly: fields.urinalOnly.catch(null),
+  notes: fields.notes.catch(null),
+  noPayment: fields.noPayment.catch(null),
+  paymentDetails: fields.paymentDetails.catch(null),
+  removalReason: fields.removalReason.catch(null),
+  removalCategory: fields.removalCategory.catch(null),
+  duplicateOf: fields.duplicateOf.catch(null),
+  radar: fields.radar.catch(null),
+  openingTimes: fields.openingTimes.catch(null),
+  location: fields.location.catch(null),
+} satisfies Record<Exclude<keyof typeof fields, "id">, z.ZodType>);
+
+/**
+ * Reads a `GET /api/loos/:id` body, or null when it has no string `id`. Fields the
+ * contract does not match are logged by name and read as unknown.
+ */
+function readLoo(body: unknown, id: string, purpose: string): LooDetail | null {
+  const exact = LooResponseSchema.safeParse(body);
+  if (exact.success) return exact.data;
+  const page = PageLooSchema.safeParse(body);
+  if (!page.success) return null;
+  // Field names and issue codes only, never values.
+  const offContract = [
+    ...new Set(exact.error.issues.map((i) => `${String(i.path[0])} (${i.code})`)),
+  ];
+  console.warn(`Loo ${id} for ${purpose}: read as unknown: ${offContract.join(", ")}`);
+  return page.data;
 }
 
 /** How long the /loos/:id map page waits for the toilet before rendering without it. */
@@ -94,8 +150,8 @@ export async function loadLoo({
       console.error(`Failed to load loo ${id} for ${purpose}: HTTP ${res.status}`);
       return { kind: "unavailable", status: res.status };
     }
-    const loo = (await untilAborted(res.json(), signal)) as LooDetail;
-    if (!loo || typeof loo !== "object" || typeof loo.id !== "string") {
+    const loo = readLoo(await untilAborted(res.json(), signal), id, purpose);
+    if (!loo) {
       console.error(`Failed to load loo ${id} for ${purpose}: unexpected body`);
       return { kind: "unavailable", status: res.status };
     }

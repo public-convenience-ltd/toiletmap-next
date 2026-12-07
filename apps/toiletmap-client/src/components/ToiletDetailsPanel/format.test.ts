@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { LooDetail } from "../../api/loos";
+import { blankLoo } from "../../api/loos.testutil";
 import {
   directionsUrl,
   distanceText,
@@ -157,7 +158,7 @@ describe("lastChecked and freshnessLine (the legacy rule)", () => {
 
 describe("getFeatures", () => {
   const base = {
-    id: "x",
+    ...blankLoo("x"),
     name: null,
     location: null,
     accessible: true,
@@ -197,8 +198,9 @@ describe("getFeatures", () => {
   });
 
   it("treats a missing answer as unknown", () => {
+    // Off the contract (the API always sends the field), as an older server might answer.
     const { urinalOnly: _omitted, ...older } = base;
-    const urinal = getFeatures(older).find((f) => f.label === "Urinal Only");
+    const urinal = getFeatures(older as LooDetail).find((f) => f.label === "Urinal Only");
     expect(urinal?.value).toBeNull();
   });
 });

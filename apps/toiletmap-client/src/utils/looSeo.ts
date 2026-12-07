@@ -17,12 +17,10 @@ export function looDisplayName(loo: Pick<LooDetail, "name">): string {
 }
 
 /** The first area the API put the toilet in (e.g. a borough), if any. */
-export function looAreaName(loo: LooDetail): string | null {
-  const area = loo.area;
-  if (!Array.isArray(area)) return null;
-  for (const entry of area) {
-    const name = (entry as { name?: unknown } | null)?.name;
-    if (typeof name === "string" && name.trim()) return name.trim();
+export function looAreaName(loo: Pick<LooDetail, "area">): string | null {
+  for (const { name } of loo.area) {
+    const trimmed = name?.trim();
+    if (trimmed) return trimmed;
   }
   return null;
 }

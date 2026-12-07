@@ -300,6 +300,14 @@ prerendered. The map, forms and panels are Preact islands (`client:load`, `clien
 Islands get no env: the worker reads env server-side through `cloudflare:workers`. See the
 [client README](../apps/toiletmap-client/README.md).
 
+The REST response shapes (a toilet, the dataset manifest) and the limits both sides enforce
+are in `packages/api-contract`. Its schemas drop fields they do not know, because the two
+workers deploy separately; the server's integration tests check it sends exactly the
+contract. The site's worker parses with them (`src/utils/looPage.ts`,
+`src/server/dataset.ts`). Browser code takes only their types and the Zod-free
+`@toiletmap/api-contract/limits`, so no Zod ships to the browser
+(`src/apiContract.test.ts` checks).
+
 ## Where code lives
 
 Server (`apps/toiletmap-server`):
