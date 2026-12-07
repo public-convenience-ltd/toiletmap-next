@@ -15,13 +15,7 @@ import { LoosListApp } from "./LoosListApp.client";
  */
 const hideServerRenderedLoaders = () => {
   // Hide all server-rendered loading indicators by adding 'hidden' attribute
-  const loaders = [
-    "[data-loos-metrics]",
-    "[data-loos-table-loading]",
-    "[data-loos-features-loading]",
-    "[data-loos-areas-loading]",
-    "[data-loos-pagination]",
-  ];
+  const loaders = ["[data-loos-table-loading]"];
 
   loaders.forEach((selector) => {
     const elements = document.querySelectorAll(selector);

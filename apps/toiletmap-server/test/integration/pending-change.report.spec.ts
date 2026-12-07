@@ -365,7 +365,9 @@ describe("pending queue pagination and count", () => {
     const count = await new PendingChangeService(getPrismaClient()).countPending();
     const response = await callApi("/admin/loos", { headers: adminHeaders() });
     const html = await response.text();
-    expect(html).toContain('class="nav-badge"');
+    expect(html).toMatch(
+      /<span class="badge badge--warning" aria-hidden="true" data-nav-count="">/,
+    );
     expect(html).toContain(`${count} ${count === 1 ? "change" : "changes"} awaiting review`);
   });
 });

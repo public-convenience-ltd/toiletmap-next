@@ -312,6 +312,59 @@ describe("Admin Routes", () => {
     const text = await res.text();
     expect(text).toContain("Admin access required");
     expect(text).toContain("Switch account");
+    // The admin's own "/" is the API health check, so "Return to Toilet Map" goes to the site.
+    expect(linkTo(text, `${SITE_ORIGIN}/`)).toContain("Return to Toilet Map");
+    expect(text).not.toContain('href="/"');
+  });
+
+  describe("a failed sign-in (the OAuth callback)", () => {
+    it("shows an admin page with the reason, a way to sign in again and no admin links", async () => {
+      const res = await app.request("/admin/callback?code=abc", {}, env);
+      expect(res.status).toBe(400);
+      expect(res.headers.get("content-type")).toContain("text/html");
+      const text = await res.text();
+      expect(text).toContain("Sign-in failed");
+      expect(text).toContain("Invalid authentication state");
+      expect(linkTo(text, "/admin/login")).toContain("Sign in again");
+      expect(linkTo(text, `${SITE_ORIGIN}/`)).toContain("Return to Toilet Map");
+      expect(text).not.toContain('href="/admin/pending"');
+      expect(text).not.toContain('href="/admin/logout"');
+      expect(text).not.toContain('href="/"');
+    });
+
+    it("keeps the callback's status codes and fixed reasons", async () => {
+      const state = "state-123";
+      const missingNonce = await app.request(
+        `/admin/callback?code=abc&state=${state}`,
+        { headers: { Cookie: `auth_state=${state}` } },
+        env,
+      );
+      expect(missingNonce.status).toBe(400);
+      expect(await missingNonce.text()).toContain("Invalid authentication nonce");
+
+      const missingCode = await app.request(
+        `/admin/callback?state=${state}`,
+        { headers: { Cookie: `auth_state=${state}; auth_nonce=nonce-123` } },
+        env,
+      );
+      expect(missingCode.status).toBe(400);
+      expect(await missingCode.text()).toContain("Missing authorization code");
+    });
+
+    it("does not echo anything from the request", async () => {
+      const res = await app.request("/admin/callback?state=<script>x</script>&code=1", {}, env);
+      expect(res.status).toBe(400);
+      expect(await res.text()).not.toContain("<script>x</script>");
+    });
+
+    it("hides the site link when PUBLIC_SITE_URL is unset", async () => {
+      const siteless: Env = { ...env, PUBLIC_SITE_URL: undefined };
+      const res = await createApp(siteless).request("/admin/callback", {}, siteless);
+      expect(res.status).toBe(400);
+      const text = await res.text();
+      expect(text).toContain("Sign in again");
+      expect(text).not.toContain("Return to Toilet Map");
+    });
   });
 
   it("should clear the session if Auth0 revokes the admin permission mid-session", async () => {
@@ -340,7 +393,7 @@ describe("Admin Routes", () => {
     const res = await app.request("/admin/loos", { headers: authenticatedHeaders() }, env);
     expect(res.status).toBe(200);
     const text = await res.text();
-    expect(text).toContain("Loos");
+    expect(text).toContain("<title>Toilets - Toilet Map Admin</title>");
     expect(linkTo(text, `${SITE_ORIGIN}/loos/add`)).toContain("Add a toilet");
     expect(text).toContain("Changes are made on the site. You may need to sign in there too.");
     expect(text).not.toContain("/admin/loos/create");

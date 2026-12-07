@@ -43,9 +43,9 @@ describe("admin <OpeningHours>", () => {
     const html = await renderHtml(weekdayHours, new Date("2026-07-05T23:30:00Z"));
     const monday = html.slice(html.indexOf("<li"), html.indexOf("</li>"));
     expect(monday).toContain("Monday");
-    expect(monday).toContain("font-weight:600");
+    expect(monday).toContain('class="admin-hours__today"');
     const sunday = html.slice(html.lastIndexOf("<li"));
     expect(sunday).toContain("Sunday");
-    expect(sunday).not.toContain("font-weight:600");
+    expect(sunday).not.toContain("admin-hours__today");
   });
 });

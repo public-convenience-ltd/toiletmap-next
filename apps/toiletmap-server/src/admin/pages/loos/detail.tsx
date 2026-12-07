@@ -5,9 +5,19 @@ import { loosRouter } from "../../../routes/loos";
 import type { LooResponse, ReportResponse } from "../../../services/loo/types";
 import type { AppVariables, Env } from "../../../types";
 import { logger } from "../../../utils/logger";
-import { Badge, Button } from "../../components/DesignSystem";
+import {
+  Badge,
+  Button,
+  Icon,
+  type IconName,
+  Notice,
+  PageHeader,
+  Stack,
+  VisuallyHidden,
+} from "../../components/ds";
 import { Layout } from "../../components/Layout";
 import { OpeningHours } from "../../components/OpeningHours";
+import { formatDiffLabel, formatDiffValue } from "../../utils/diff-format";
 import { siteUrl } from "../../utils/site-url";
 
 type ApiResult<T> = {
@@ -37,47 +47,50 @@ const formatDate = (dateString: string | null | undefined) => {
   }).format(new Date(dateString));
 };
 
-const Section = (props: { title: string; children: unknown; className?: string }) => (
-  <section class={`form-card ${props.className || ""}`} style="margin-bottom: var(--space-l);">
-    <h2 class="section-eyebrow" style="margin-bottom: var(--space-m);">
-      {props.title}
-    </h2>
+const Section = (props: { title: string; children: unknown; flush?: boolean }) => (
+  <section class="admin-card">
+    <h2 class="admin-card__title">{props.title}</h2>
     {props.children}
   </section>
 );
 
-const Property = (props: { label: string; value: unknown; fullWidth?: boolean }) => (
-  <div style={props.fullWidth ? "grid-column: 1 / -1;" : ""}>
-    <dt class="form-label" style="font-size: var(--text-0); margin-bottom: var(--space-3xs);">
-      {props.label}
-    </dt>
-    <dd style="margin: 0; font-size: var(--text-1); color: var(--color-neutral-dark-grey); word-break: break-word;">
-      {props.value}
-    </dd>
+const Property = (props: { label: string; value: unknown }) => (
+  <div>
+    <dt>{props.label}</dt>
+    <dd>{props.value}</dd>
   </div>
 );
 
-const BooleanBadge = (props: { value: boolean | null; label?: string }) => {
-  if (props.value === true) {
-    return (
-      <Badge variant="yes" icon="fa-check">
-        {props.label || "Yes"}
-      </Badge>
-    );
-  }
-  if (props.value === false) {
-    return (
-      <Badge variant="no" icon="fa-xmark">
-        {props.label || "No"}
-      </Badge>
-    );
-  }
-  return (
-    <Badge variant="unknown" icon="fa-question">
-      {props.label || "Unknown"}
+const yesNo = (value: boolean | null) =>
+  value === true ? (
+    <Badge tone="success" icon="check">
+      Yes
     </Badge>
+  ) : value === false ? (
+    <Badge icon="xmark">No</Badge>
+  ) : (
+    <Badge icon="question">Unknown</Badge>
   );
-};
+
+/**
+ * One facility: its icon and name, then Yes, No or Unknown. Facilities with no fitting icon
+ * in the sprite get an empty space of the same size, so the names line up.
+ */
+const Facility = (props: { icon?: IconName; label: string; value: boolean | null }) => (
+  <li>
+    <span class="admin-facilities__name">
+      {props.icon ? (
+        <Icon icon={props.icon} size="medium" />
+      ) : (
+        <span class="icon" aria-hidden="true">
+          <span class="medium" />
+        </span>
+      )}
+      {props.label}
+    </span>
+    {yesNo(props.value)}
+  </li>
+);
 
 const requestApiJson = async <T,>(
   c: Context<{ Bindings: Env }>,
@@ -143,10 +156,10 @@ export const looDetail = async (c: Context<{ Bindings: Env }>) => {
     if (!loo) {
       return c.html(
         <Layout title="Loo not found">
-          <div class="page-header">
-            <h1>Loo not found</h1>
-            <Button href="/admin/loos">Back to dataset</Button>
-          </div>
+          <PageHeader
+            title="Loo not found"
+            actions={<Button href="/admin/loos">Back to dataset</Button>}
+          />
         </Layout>,
       );
     }
@@ -168,28 +181,17 @@ export const looDetail = async (c: Context<{ Bindings: Env }>) => {
     const message = error instanceof Error ? error.message : "Unknown error";
     return c.html(
       <Layout title="Error loading loo">
-        <div class="page-header">
-          <div>
-            <p class="form-label" style="margin: 0;">
-              Loo details
-            </p>
-            <h1 style="margin: var(--space-3xs) 0;">Unable to load loo</h1>
-          </div>
-          <Button href="/admin/loos">Back to dataset</Button>
-        </div>
-        <output class="notification notification--error">
-          <div class="notification__icon">
-            <i class="fa-solid fa-circle-exclamation" aria-hidden="true" />
-          </div>
-          <div class="notification__content">
-            <p class="notification__title">Something went wrong</p>
-            <p class="notification__message">
-              We could not retrieve the loo details. Please try again or return to the dataset.
-              <br />
-              <small style="color: var(--color-neutral-grey);">{message}</small>
-            </p>
-          </div>
-        </output>
+        <Stack space="m">
+          <PageHeader
+            eyebrow="Loo details"
+            title="Unable to load loo"
+            actions={<Button href="/admin/loos">Back to dataset</Button>}
+          />
+          <Notice tone="error" title="Something went wrong" announce="off">
+            <p>We could not retrieve the loo details. Please try again or return to the dataset.</p>
+            <p class="admin-muted admin-small">{message}</p>
+          </Notice>
+        </Stack>
       </Layout>,
     );
   }
@@ -215,261 +217,206 @@ export const looDetail = async (c: Context<{ Bindings: Env }>) => {
 
   return c.html(
     <Layout title={`Loo ${loo.name || id}`}>
-      <style>{`
-                .loo-grid {
-                    display: grid;
-                    gap: var(--space-xl);
-                    grid-template-columns: 1fr;
-                }
-                @media (min-width: 1024px) {
-                    .loo-grid {
-                        grid-template-columns: 2fr 1fr;
-                    }
-                }
-                .property-grid {
-                    display: grid;
-                    grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
-                    gap: var(--space-m);
-                }
-                .timeline-item {
-                    position: relative;
-                    padding-left: var(--space-l);
-                    padding-bottom: var(--space-l);
-                    border-left: 2px solid var(--color-neutral-light-grey);
-                }
-                .timeline-item:last-child {
-                    border-left-color: transparent;
-                }
-                .timeline-marker {
-                    position: absolute;
-                    left: -6px;
-                    top: 0;
-                    width: 10px;
-                    height: 10px;
-                    border-radius: 50%;
-                    background-color: var(--color-primary);
-                    border: 2px solid white;
-                }
-            `}</style>
-      <div class="page-header">
-        <div>
-          <p class="form-label" style="margin: 0;">
-            Loo details
-          </p>
-          <h1 style="margin: var(--space-3xs) 0;">{loo.name || "Unnamed Loo"}</h1>
-          <p style="max-width: 60ch; color: var(--color-neutral-grey);">
-            ID: <code style="user-select: all;">{loo.id}</code>
-          </p>
-        </div>
-        <div style="display: flex; gap: var(--space-s); flex-wrap: wrap; justify-content: flex-start;">
-          <Button href="/admin/loos" variant="secondary">
-            Back
-          </Button>
-          {siteLinks.open && (
-            <Button href={siteLinks.open} variant="secondary" newTab>
-              Open on the site
-            </Button>
+      <Stack space="m">
+        <PageHeader
+          eyebrow="Loo details"
+          title={loo.name || "Unnamed Loo"}
+          description={
+            <>
+              ID: <code>{loo.id}</code>
+            </>
+          }
+          actions={
+            <>
+              <Button href="/admin/loos" variant="secondary">
+                Back
+              </Button>
+              {siteLinks.open && (
+                <Button href={siteLinks.open} variant="secondary" newTab>
+                  Open on the site
+                </Button>
+              )}
+              {siteLinks.remove && (
+                <Button href={siteLinks.remove} variant="secondary" newTab>
+                  Remove on the site
+                </Button>
+              )}
+              {siteLinks.restore && (
+                <Button href={siteLinks.restore} variant="secondary" newTab>
+                  Restore on the site
+                </Button>
+              )}
+              {siteLinks.edit && (
+                <Button href={siteLinks.edit} newTab>
+                  Edit on the site
+                </Button>
+              )}
+            </>
+          }
+        />
+
+        <div class="admin-actions">
+          {loo.active === true ? (
+            <Badge tone="success" icon="check">
+              Active
+            </Badge>
+          ) : loo.active === false ? (
+            <Badge tone="error" icon="xmark">
+              Inactive
+            </Badge>
+          ) : (
+            <Badge icon="question">Active status unknown</Badge>
           )}
-          {siteLinks.remove && (
-            <Button href={siteLinks.remove} variant="secondary" newTab>
-              Remove on the site
-            </Button>
-          )}
-          {siteLinks.restore && (
-            <Button href={siteLinks.restore} variant="secondary" newTab>
-              Restore on the site
-            </Button>
-          )}
-          {siteLinks.edit && (
-            <Button href={siteLinks.edit} newTab>
-              Edit on the site
-            </Button>
+          {loo.verifiedAt ? (
+            <Badge tone="success" icon="check">
+              Verified
+            </Badge>
+          ) : (
+            <Badge>Unverified</Badge>
           )}
         </div>
-      </div>
 
-      {hasSiteLinks && (
-        <p class="site-links-note" data-testid="site-links-note">
-          Changes are made on the site. You may need to sign in there too.
-        </p>
-      )}
-      {hasSiteLinks && activeUnset && (
-        <p class="site-links-note" data-testid="active-unset-note">
-          This toilet has no active status, so the site cannot remove or restore it.
-        </p>
-      )}
+        {hasSiteLinks && (
+          <p class="admin-muted" data-testid="site-links-note">
+            Changes are made on the site. You may need to sign in there too.
+          </p>
+        )}
+        {hasSiteLinks && activeUnset && (
+          <p class="admin-muted" data-testid="active-unset-note">
+            This toilet has no active status, so the site cannot remove or restore it.
+          </p>
+        )}
 
-      <div class="loo-grid">
-        <div>
-          <Section title="Status & Access">
-            <dl class="property-grid">
-              <Property
-                label="Active"
-                value={
-                  <BooleanBadge value={loo.active} label={loo.active ? "Active" : "Inactive"} />
-                }
-              />
-              <Property
-                label="Verified"
-                value={
-                  loo.verifiedAt ? (
-                    <Badge variant="yes" icon="fa-check">
-                      Verified
-                    </Badge>
-                  ) : (
-                    <Badge variant="neutral">Unverified</Badge>
-                  )
-                }
-              />
-              <Property label="Accessible" value={<BooleanBadge value={loo.accessible} />} />
-              <Property label="Radar Key" value={<BooleanBadge value={loo.radar} />} />
-              <Property
-                label="Fee"
-                value={loo.noPayment ? "Free" : loo.paymentDetails || "Unknown"}
-              />
-            </dl>
-          </Section>
+        <div class="admin-columns">
+          <Stack space="m">
+            <Section title="Facilities">
+              <ul class="admin-facilities">
+                <Facility icon="wheelchair-move" label="Accessible" value={loo.accessible} />
+                <Facility icon="key" label="RADAR key" value={loo.radar} />
+                <Facility icon="sterling-sign" label="Free to use" value={loo.noPayment} />
+                <Facility icon="baby" label="Baby change" value={loo.babyChange} />
+                <Facility icon="person-dress" label="Women" value={loo.women} />
+                <Facility icon="person" label="Men" value={loo.men} />
+                <Facility icon="toilet" label="All gender" value={loo.allGender} />
+                <Facility icon="child" label="Children" value={loo.children} />
+                <Facility label="Urinal only" value={loo.urinalOnly} />
+                <Facility icon="gear" label="Automatic" value={loo.automatic} />
+                <Facility label="Attended" value={loo.attended} />
+              </ul>
+              <dl class="admin-dl">
+                <Property
+                  label="Fee"
+                  value={loo.noPayment ? "Free" : loo.paymentDetails || "Unknown"}
+                />
+              </dl>
+            </Section>
 
-          <Section title="Facilities">
-            <dl class="property-grid">
-              <Property label="Men" value={<BooleanBadge value={loo.men} />} />
-              <Property label="Women" value={<BooleanBadge value={loo.women} />} />
-              <Property label="All Gender" value={<BooleanBadge value={loo.allGender} />} />
-              <Property label="Children" value={<BooleanBadge value={loo.children} />} />
-              <Property label="Baby Change" value={<BooleanBadge value={loo.babyChange} />} />
-              <Property label="Urinal Only" value={<BooleanBadge value={loo.urinalOnly} />} />
-              <Property label="Automatic" value={<BooleanBadge value={loo.automatic} />} />
-              <Property label="Attended" value={<BooleanBadge value={loo.attended} />} />
-            </dl>
-          </Section>
+            <Section title="Notes">
+              <dl class="admin-dl admin-dl--single">
+                <Property
+                  label="Public notes"
+                  value={
+                    loo.notes ? (
+                      <span class="admin-pre">{loo.notes}</span>
+                    ) : (
+                      <span class="admin-muted">No notes</span>
+                    )
+                  }
+                />
+                <Property
+                  label="Removal reason (admin only)"
+                  value={loo.removalReason || <span class="admin-muted">N/A</span>}
+                />
+              </dl>
+            </Section>
 
-          <Section title="Notes">
-            <dl>
-              <Property
-                label="Public Notes"
-                value={loo.notes || <span style="color: var(--color-neutral-grey);">No notes</span>}
-                fullWidth
-              />
-              <br />
-              <Property
-                label="Removal Reason"
-                value={
-                  loo.removalReason || <span style="color: var(--color-neutral-grey);">N/A</span>
-                }
-                fullWidth
-              />
-            </dl>
-          </Section>
-
-          <Section title="History">
-            <div class="timeline" style="margin-top: var(--space-m);">
-              {reports.map((report) => (
-                <div class="timeline-item" key={report.id}>
-                  <div class="timeline-marker" />
-                  <div style="display: flex; justify-content: space-between; margin-bottom: var(--space-2xs);">
-                    <span style="font-weight: 600;">
-                      {report.contributor ? (
-                        <a
-                          href={`/admin/users/statistics?handle=${encodeURIComponent(report.contributor)}`}
-                          style="text-decoration: none; color: inherit;"
-                        >
-                          {report.contributor}
-                        </a>
-                      ) : (
-                        "Hidden (admin only)"
-                      )}
-                    </span>
-                    <span style="color: var(--color-neutral-grey); font-size: var(--text-0);">
-                      {formatDate(report.createdAt)}
-                    </span>
-                  </div>
-                  <div style="font-size: var(--text-0);">
-                    {report.diff ? (
-                      <ul style="list-style: none; padding: 0; margin: 0;">
-                        {Object.entries(report.diff).map(([key, value]) => {
-                          const diffEntry = value as { previous: unknown; current: unknown };
-                          return (
-                            <li style="margin-bottom: var(--space-3xs);">
-                              <span style="font-weight: 500; color: var(--color-neutral-dark-grey);">
-                                {key}:
+            <Section title="History">
+              {reports.length === 0 ? (
+                <p class="admin-muted">No history recorded.</p>
+              ) : (
+                <ol class="admin-history">
+                  {reports.map((report) => (
+                    <li key={report.id}>
+                      <div class="admin-history__head">
+                        <strong>
+                          {report.contributor ? (
+                            <a
+                              href={`/admin/users/statistics?handle=${encodeURIComponent(report.contributor)}`}
+                            >
+                              {report.contributor}
+                            </a>
+                          ) : (
+                            "Hidden (admin only)"
+                          )}
+                        </strong>
+                        <span class="admin-muted admin-small">{formatDate(report.createdAt)}</span>
+                      </div>
+                      {report.diff ? (
+                        <ul class="admin-history__changes">
+                          {Object.entries(report.diff).map(([key, value]) => (
+                            <li key={key}>
+                              <span class="admin-muted">{formatDiffLabel(key)}:</span>{" "}
+                              <span class="admin-diff__before">
+                                <VisuallyHidden>Was: </VisuallyHidden>
+                                {formatDiffValue(value.previous)}
                               </span>{" "}
-                              <span style="color: var(--color-accent-pink); text-decoration: line-through;">
-                                {String(diffEntry.previous ?? "null")}
-                              </span>{" "}
-                              &rarr;{" "}
-                              <span style="color: var(--color-accent-green);">
-                                {String(diffEntry.current ?? "null")}
+                              <span aria-hidden="true">&rarr;</span>{" "}
+                              <span class="admin-diff__after">
+                                <VisuallyHidden>Now: </VisuallyHidden>
+                                {formatDiffValue(value.current)}
                               </span>
                             </li>
-                          );
-                        })}
-                      </ul>
-                    ) : (
-                      <span style="color: var(--color-neutral-grey);">
-                        No changes recorded (Creation or legacy report)
-                      </span>
-                    )}
-                  </div>
-                </div>
-              ))}
-            </div>
-          </Section>
-        </div>
+                          ))}
+                        </ul>
+                      ) : (
+                        <p class="admin-muted admin-small">
+                          No changes recorded (Creation or legacy report)
+                        </p>
+                      )}
+                    </li>
+                  ))}
+                </ol>
+              )}
+            </Section>
+          </Stack>
 
-        <div>
-          {mapUrl && (
-            <div
-              class="form-card"
-              style="margin-bottom: var(--space-l); padding: 0; overflow: hidden;"
-            >
-              <iframe
-                width="100%"
-                height="300"
-                frameborder="0"
-                scrolling="no"
-                marginheight="0"
-                marginwidth="0"
-                src={mapUrl}
-                style="border: 0; display: block;"
-                title="Toilet location map"
-              />
-            </div>
-          )}
+          <Stack space="m">
+            {mapUrl && (
+              <div class="admin-card admin-card--flush">
+                <iframe class="admin-map" src={mapUrl} title="Toilet location map" />
+              </div>
+            )}
 
-          <Section title="Location">
-            <dl style="display: grid; gap: var(--space-s);">
-              <Property label="Latitude" value={loo.location?.lat ?? "Unknown"} />
-              <Property label="Longitude" value={loo.location?.lng ?? "Unknown"} />
-              <Property label="Geohash" value={loo.geohash ?? "Unknown"} />
-              <Property label="Area" value={loo.area?.map((a) => a.name).join(", ") || "Unknown"} />
-            </dl>
-          </Section>
+            <Section title="Location">
+              <dl class="admin-dl">
+                <Property label="Latitude" value={loo.location?.lat ?? "Unknown"} />
+                <Property label="Longitude" value={loo.location?.lng ?? "Unknown"} />
+                <Property label="Geohash" value={loo.geohash ?? "Unknown"} />
+                <Property
+                  label="Area"
+                  value={loo.area?.map((a) => a.name).join(", ") || "Unknown"}
+                />
+              </dl>
+            </Section>
 
-          <Section title="Opening Hours">
-            <OpeningHours openingTimes={loo.openingTimes} />
-          </Section>
+            <Section title="Opening hours">
+              <OpeningHours openingTimes={loo.openingTimes} />
+            </Section>
 
-          <Section title="Metadata">
-            <dl style="display: grid; gap: var(--space-s);">
-              <Property label="Created" value={formatDate(loo.createdAt)} />
-              <Property label="Last Updated" value={formatDate(loo.updatedAt)} />
-              <Property label="Verified" value={formatDate(loo.verifiedAt)} />
-              <Property label="Contributors" value={loo.contributorsCount} />
-            </dl>
-          </Section>
-
-          <div class="form-card">
-            <h3 class="section-eyebrow" style="margin-bottom: var(--space-m);">
-              Actions
-            </h3>
-            <div style="display: grid; gap: var(--space-s);">
+            <Section title="Metadata">
+              <dl class="admin-dl">
+                <Property label="Created" value={formatDate(loo.createdAt)} />
+                <Property label="Last updated" value={formatDate(loo.updatedAt)} />
+                <Property label="Verified" value={formatDate(loo.verifiedAt)} />
+                <Property label="Contributors" value={loo.contributorsCount} />
+              </dl>
               <Button href={`/api/loos/${loo.id}`} variant="secondary">
                 View API Response
               </Button>
-            </div>
-          </div>
+            </Section>
+          </Stack>
         </div>
-      </div>
+      </Stack>
     </Layout>,
   );
 };
