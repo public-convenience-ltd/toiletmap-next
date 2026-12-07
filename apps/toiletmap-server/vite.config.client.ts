@@ -32,7 +32,6 @@ export default defineConfig({
     rollupOptions: {
       input: {
         'loos-list': path.resolve(import.meta.dirname, 'src/admin/pages/loos/client/index.client.tsx'),
-        'search-autosubmit': path.resolve(import.meta.dirname, 'src/admin/scripts/search-autosubmit.ts'),
         // The design system's stylesheet plus src/admin/styles/admin.css, as styles.css.
         'styles': path.resolve(import.meta.dirname, 'src/admin/styles.ts')
       },

@@ -1,4 +1,4 @@
-import { Hono } from "hono";
+import { type Context, Hono } from "hono";
 import { contextStorage } from "hono/context-storage";
 import { requireAdminAuth } from "../auth/middleware";
 import { rateLimiters } from "../middleware/cloudflare-rate-limit";
@@ -9,9 +9,9 @@ import { callback, login, logout } from "./auth";
 import { datasetRegenerate } from "./pages/dataset";
 import { renderAccessDenied } from "./pages/errors/access-denied";
 import { feedbackDelete, feedbackDeleteRedirect, feedbackList } from "./pages/feedback";
+import { insightsOverview } from "./pages/insights";
 import { looDetail, looEdit, loosCreate, loosList } from "./pages/loos";
 import { pendingApprove, pendingList, pendingReadOnly, pendingReject } from "./pages/pending";
-import { userStatistics } from "./pages/users";
 
 const admin = new Hono<{ Bindings: Env; Variables: AppVariables }>();
 
@@ -46,7 +46,8 @@ admin.use("*", async (c, next) => {
 });
 
 // Protected routes
-admin.get("/", loosList);
+admin.get("/", insightsOverview);
+admin.get("/insights", insightsOverview);
 admin.get("/loos", loosList);
 admin.get("/loos/create", loosCreate);
 admin.get("/loos/:id/edit", looEdit);
@@ -65,7 +66,9 @@ admin.get("/feedback", feedbackList);
 admin.get("/feedback/:id/delete", feedbackDeleteRedirect);
 admin.post("/feedback/:id/delete", feedbackDelete);
 
-admin.get("/users", userStatistics);
-admin.get("/users/statistics", userStatistics);
+// The old user statistics page: the Overview replaces it (aggregates only, no per-person data).
+const toOverview = (c: Context) => c.redirect("/admin", 301);
+admin.get("/users", toOverview);
+admin.get("/users/statistics", toOverview);
 
 export { admin };
