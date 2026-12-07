@@ -45,8 +45,8 @@ database (Auth0, Slack, email).
 ## Steps
 
 1. **Find the handle and sub.** The handle is the contributor name shown in a toilet's
-   history in `/admin/loos/<id>`. To list the toilets that carry it:
-   `SELECT id, name FROM public.toilets WHERE 'Their Name' = ANY(contributors)`. The sub is the
+   history in `/admin/loos/<id>`. The admin has no per-contributor page, so list the toilets
+   that carry it in SQL: `SELECT id, name FROM public.toilets WHERE 'Their Name' = ANY(contributors)`. The sub is the
    Auth0 `user_id` (Auth0 dashboard, Users). If there is no Auth0 account (a legacy-only
    contributor), pass `-v sub=''`.
 2. **Pick a pseudonym**, unique and meaningless, for example:

@@ -5,7 +5,6 @@ import { ADMIN_PERMISSION } from "../../src/common/permissions";
 import { __adminRoleTestUtils } from "../../src/middleware/require-admin-role";
 import * as prismaModule from "../../src/prisma";
 import { Auth0ManagementClient } from "../../src/services/auth0/management";
-import { type ContributorStats, UserInsightsService } from "../../src/services/contributor";
 import { LooService } from "../../src/services/loo";
 import type { LooResponse, ReportResponse } from "../../src/services/loo/types";
 import type { Env } from "../../src/types";
@@ -146,21 +145,6 @@ const mockApiResponses = () => {
     hasMore: false,
   };
 
-  const metricsResponse = {
-    recentWindowDays: 30,
-    totals: {
-      filtered: 1,
-      active: 1,
-      verified: 1,
-      accessible: 1,
-      babyChange: 0,
-      radar: 0,
-      freeAccess: 1,
-      recent: 1,
-    },
-    areas: [{ areaId: "area_1", name: "Test Borough", count: 1 }],
-  };
-
   // Store original fetch to pass through JWKS requests
   const originalFetch = globalThis.fetch;
 
@@ -174,9 +158,6 @@ const mockApiResponses = () => {
 
     if (url.includes("/api/loos/search")) {
       return Promise.resolve(jsonResponse(searchResponse));
-    }
-    if (url.includes("/api/loos/metrics")) {
-      return Promise.resolve(jsonResponse(metricsResponse));
     }
     return Promise.resolve(jsonResponse({ message: "Not found" }, 404));
   });
@@ -294,12 +275,61 @@ describe("Admin Routes", () => {
     );
   });
 
-  it("should render dataset explorer at /admin when session cookies are present", async () => {
-    const res = await app.request("/admin", { headers: authenticatedHeaders() }, env);
-    expect(res.status).toBe(200);
-    const text = await res.text();
-    expect(text).toContain("Dataset Explorer");
-    expect(text).toContain("Add a toilet");
+  describe("the Overview", () => {
+    /** The admin header's nav links, in order. */
+    const navLinks = (html: string) => {
+      const nav = /<nav aria-label="Admin">([\s\S]*?)<\/nav>/.exec(html)?.[1] ?? "";
+      return [
+        ...nav.matchAll(
+          /<a[^>]*href="([^"]+)"[^>]*>[\s\S]*?<span class="admin-header__label">([^<]+)<\/span>/g,
+        ),
+      ].map((match) => [match[2], match[1]]);
+    };
+
+    it("renders at /admin with To do, Map health, Activity and Areas needing attention", async () => {
+      const res = await app.request("/admin", { headers: authenticatedHeaders() }, env);
+      expect(res.status).toBe(200);
+      const text = await res.text();
+      expect(text).toContain("<title>Overview - Toilet Map Admin</title>");
+      for (const heading of ["To do", "Map health", "Activity", "Areas needing attention"]) {
+        expect(text).toMatch(new RegExp(`<h2[^>]*>${heading}</h2>`));
+      }
+      expect(text).toContain("Waiting for review");
+      expect(text).toContain("May be out of date");
+      // The explorer lives at /admin/loos only.
+      expect(text).not.toContain("loos-app-root");
+      expect(text).not.toContain("loos-list.js");
+    });
+
+    it("is also at /admin/insights", async () => {
+      const res = await app.request("/admin/insights", { headers: authenticatedHeaders() }, env);
+      expect(res.status).toBe(200);
+      expect(await res.text()).toContain("<title>Overview - Toilet Map Admin</title>");
+    });
+
+    it("has the nav Overview, Toilets, Pending, Feedback, with Overview current", async () => {
+      const res = await app.request("/admin", { headers: authenticatedHeaders() }, env);
+      const text = await res.text();
+      expect(navLinks(text)).toEqual([
+        ["Overview", "/admin"],
+        ["Toilets", "/admin/loos"],
+        ["Pending", "/admin/pending"],
+        ["Feedback", "/admin/feedback"],
+        ["Sign out", "/admin/logout"],
+      ]);
+      expect(text).toMatch(/<a class="header__link" href="\/admin" aria-current="page">/);
+      expect(text).not.toContain("/admin/users");
+    });
+
+    it("says so, with a 503, when the numbers cannot be loaded", async () => {
+      vi.spyOn(prismaModule, "createPrismaClient").mockReturnValue(stubPrismaClient);
+      vi.spyOn(console, "error").mockImplementation(() => undefined);
+      const res = await app.request("/admin", { headers: authenticatedHeaders() }, env);
+      expect(res.status).toBe(503);
+      const text = await res.text();
+      expect(text).toContain("The numbers could not be loaded");
+      expect(text).not.toContain("Map health");
+    });
   });
 
   it("should show an access denied page when the user is authenticated without admin role", async () => {
@@ -399,6 +429,35 @@ describe("Admin Routes", () => {
     expect(text).not.toContain("/admin/loos/create");
   });
 
+  /** The explorer island's config, from the page's JSON script. */
+  const explorerConfig = (html: string) =>
+    JSON.parse(
+      /<script type="application\/json" id="loos-page-config">([\s\S]*?)<\/script>/.exec(
+        html,
+      )?.[1] ?? "null",
+    );
+
+  it("has no metrics panel in the explorer: the Overview replaces it", async () => {
+    const res = await app.request("/admin/loos", { headers: authenticatedHeaders() }, env);
+    const text = await res.text();
+    const config = explorerConfig(text);
+    expect(config.api).toEqual({ search: "/api/loos/search" });
+    expect(config).not.toHaveProperty("recentWindowDays");
+    expect(text).not.toContain("/api/loos/metrics");
+    expect(text).not.toContain("Insights");
+  });
+
+  it("passes an area from the URL to the explorer (the Overview's area links)", async () => {
+    const res = await app.request(
+      "/admin/loos?status=active&area=St%20Albans%20%26%20District",
+      { headers: authenticatedHeaders() },
+      env,
+    );
+    const config = explorerConfig(await res.text());
+    expect(config.query.area).toBe("St Albans & District");
+    expect(config.query.filters.status).toBe("active");
+  });
+
   it("should render loo detail page using shared API handlers", async () => {
     const { mockLoo, getById, getReports } = mockLooDetail();
 
@@ -413,6 +472,9 @@ describe("Admin Routes", () => {
     expect(text).toContain(mockLoo.name ?? "");
     expect(getById).toHaveBeenCalledWith(mockLoo.id);
     expect(getReports).toHaveBeenCalled();
+    // A contributor on the history is plain text: there is no per-person page.
+    expect(text).toMatch(/<strong>Testy<\/strong>/);
+    expect(text).not.toContain("/admin/users");
   });
 
   describe("changes happen on the public site", () => {
@@ -545,83 +607,14 @@ describe("Admin Routes", () => {
     expect(location).toBe("/");
   });
 
-  it("should render user statistics at /admin/users/statistics when session cookies are present", async () => {
-    const now = new Date().toISOString();
-    const stats: ContributorStats = {
-      summary: {
-        handle: "Testy",
-        totalLoos: 2,
-        activeLoos: 1,
-        verifiedLoos: 1,
-        recentLoos: 1,
-        totalEvents: 3,
-        firstSeenAt: now,
-        lastSeenAt: now,
-      },
-      areas: [{ areaId: "area_1", name: "Test Borough", count: 2 }],
-      loos: [
-        {
-          id: "loo_123",
-          name: "Test Loo",
-          updatedAt: now,
-          verifiedAt: null,
-          areaName: "Test Borough",
-          areaType: "district",
-        },
-      ],
-      recentReports: [
-        {
-          id: "report_1",
-          contributor: "Testy",
-          createdAt: now,
-          verifiedAt: null,
-          diff: {
-            notes: { previous: "old", current: "new" },
-          },
-          geohash: null,
-          accessible: null,
-          active: null,
-          allGender: null,
-          attended: null,
-          automatic: null,
-          babyChange: null,
-          children: null,
-          men: null,
-          women: null,
-          urinalOnly: null,
-          notes: null,
-          noPayment: null,
-          paymentDetails: null,
-          removalReason: null,
-          removalCategory: null,
-          duplicateOf: null,
-          radar: null,
-          openingTimes: null,
-          location: null,
-          looId: "loo_123",
-          looName: "Test Loo",
-          occurredAt: now,
-        },
-      ],
-    };
-
-    vi.spyOn(prismaModule, "createPrismaClient").mockReturnValue(stubPrismaClient);
-    vi.spyOn(UserInsightsService.prototype, "getPopularContributors").mockResolvedValue([
-      { handle: "Testy", contributions: 3 },
-    ]);
-    vi.spyOn(UserInsightsService.prototype, "getContributorStats").mockResolvedValue(stats);
-
-    const res = await app.request(
-      "/admin/users/statistics",
-      { headers: authenticatedHeaders() },
-      env,
-    );
-    expect(res.status).toBe(200);
-    const text = await res.text();
-    expect(text).toContain("User statistics");
-    expect(text).toContain("Testy");
-    expect(UserInsightsService.prototype.getContributorStats).toHaveBeenCalled();
-  });
+  it.each(["/admin/users", "/admin/users/statistics", "/admin/users/statistics?handle=Testy"])(
+    "sends the old user statistics page %s to the Overview (301)",
+    async (path) => {
+      const res = await app.request(path, { headers: authenticatedHeaders() }, env);
+      expect(res.status).toBe(301);
+      expect(res.headers.get("Location")).toBe("/admin");
+    },
+  );
 
   it.each([
     ["GET", "/admin/users/admin"],

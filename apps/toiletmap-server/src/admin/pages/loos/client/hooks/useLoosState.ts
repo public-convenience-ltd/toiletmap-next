@@ -32,8 +32,12 @@ export function useLoosState(initialState: ScriptState) {
     });
   };
 
+  const clearArea = () => {
+    setState({ ...state, area: "", page: 1 });
+  };
+
   const resetFilters = () => {
-    setState({ ...state, filters: {}, page: 1 });
+    setState({ ...state, filters: {}, area: "", page: 1 });
   };
 
   return {
@@ -44,6 +48,7 @@ export function useLoosState(initialState: ScriptState) {
     updatePageSize,
     updateSort,
     updateFilter,
+    clearArea,
     resetFilters,
   };
 }

@@ -9,6 +9,7 @@ type LoosSearchControlsProps = {
   state: ScriptState;
   onSearchChange: (search: string) => void;
   onFilterChange: (key: string, value: string) => void;
+  onClearArea: () => void;
   onRefresh: () => void;
   loading: boolean;
   onResetFilters: () => void;
@@ -18,6 +19,7 @@ export function LoosSearchControls({
   state,
   onSearchChange,
   onFilterChange,
+  onClearArea,
   onRefresh,
   loading,
   onResetFilters,
@@ -118,14 +120,27 @@ export function LoosSearchControls({
         ))}
       </fieldset>
 
-      {appliedFilters.length > 0 && (
+      {(appliedFilters.length > 0 || state.area) && (
         <ul class="admin-chips" aria-label="Active filters">
+          {state.area && (
+            <li>
+              <Tag
+                as="button"
+                active
+                aria-label={`Remove filter Area: ${state.area}`}
+                onClick={onClearArea}
+              >
+                Area: {state.area}
+                <Icon icon="xmark" />
+              </Tag>
+            </li>
+          )}
           {appliedFilters.map((filter) => (
             <li>
               <Tag
                 as="button"
                 active
-                aria-label={`Remove filter ${filter.label}`}
+                aria-label={`Remove filter ${filter.label}: ${filter.valueLabel}`}
                 onClick={() => onFilterChange(filter.key, "all")}
               >
                 {filter.label}: {filter.valueLabel}
