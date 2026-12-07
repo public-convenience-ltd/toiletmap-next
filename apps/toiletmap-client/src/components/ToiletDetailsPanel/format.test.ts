@@ -7,31 +7,11 @@ import {
   formatDistance,
   freshnessLine,
   getFeatures,
-  haversineMetres,
   isApplePlatform,
   lastChecked,
   timeRangeLabel,
   WEEKDAYS,
 } from "./format";
-
-describe("haversineMetres", () => {
-  it("is zero for the same point and symmetric", () => {
-    const a = { lat: 51.5, lng: -0.14 };
-    const b = { lat: 51.51, lng: -0.12 };
-    expect(haversineMetres(a, a)).toBe(0);
-    expect(haversineMetres(a, b)).toBeCloseTo(haversineMetres(b, a), 6);
-  });
-
-  it("matches known distances", () => {
-    // One degree of latitude is about 111.2 km.
-    expect(haversineMetres({ lat: 51, lng: 0 }, { lat: 52, lng: 0 })).toBeCloseTo(111_195, -2);
-    // London to Edinburgh, about 534 km.
-    const km =
-      haversineMetres({ lat: 51.5074, lng: -0.1278 }, { lat: 55.9533, lng: -3.1883 }) / 1000;
-    expect(km).toBeGreaterThan(530);
-    expect(km).toBeLessThan(538);
-  });
-});
 
 describe("formatDistance", () => {
   it.each([

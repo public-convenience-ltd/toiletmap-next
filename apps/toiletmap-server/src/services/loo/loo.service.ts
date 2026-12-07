@@ -16,6 +16,7 @@ import {
 import { mapMutationToPrismaData } from "./mutation";
 import { insertLoo, setWriteActorSub, updateLoo, type WriteActor } from "./persistence";
 import {
+  buildAuditHistoryQuery,
   buildProximityQuery,
   buildSearchQueries,
   buildSelectByIdsQuery,
@@ -93,9 +94,26 @@ const exportSourceSelect = {
 /** One row of {@link LooService.getAllForExport}. */
 export type ExportSourceRow = Prisma.toiletsGetPayload<{ select: typeof exportSourceSelect }>;
 
+/** An `audit.record_version` row as `$queryRaw` returns it: int8 as bigint, jsonb parsed. */
+type AuditRow = Parameters<typeof mapAuditRecordToReport>[0];
+
 /** How far the sync cursor trails the database clock. See {@link LooService.getSyncCursor}. */
 const SYNC_CURSOR_OVERLAP_SECONDS = 120;
 const SYNC_CURSOR_OVERLAP = Prisma.raw(`interval '${SYNC_CURSOR_OVERLAP_SECONDS} seconds'`);
+
+/**
+ * Oldest `since` cursor `/api/loos/updates` accepts, in days. Past that the
+ * caller is told to fetch `/api/loos/dump` again (ETagged and cacheable): a
+ * delta that old is most of the table, computed fresh for every request.
+ */
+export const SYNC_CURSOR_MAX_AGE_DAYS = 30;
+
+/**
+ * How far ahead of this server's clock a `since` cursor may be, in seconds.
+ * Issued cursors trail the database clock by {@link SYNC_CURSOR_OVERLAP_SECONDS},
+ * so this only allows for the worker's and the database's clocks disagreeing.
+ */
+export const SYNC_CURSOR_FUTURE_ALLOWANCE_SECONDS = 300;
 
 /**
  * Fingerprint of the toilets table (see {@link LooService.getDatasetVersion})
@@ -207,9 +225,6 @@ export type UpdateExistingResult =
  * data mapping to `mappers.ts` to keep the core logic clean.
  */
 export class LooService {
-  private looCache = new Map<string, LooResponse>();
-  private readonly MAX_CACHE_SIZE = 100;
-
   constructor(private readonly prisma: PrismaClientInstance) {}
 
   // ===========================================================================
@@ -221,31 +236,12 @@ export class LooService {
    * Returns null if the loo does not exist.
    */
   async getById(id: string): Promise<LooResponse | null> {
-    const cached = this.looCache.get(id);
-    if (cached) {
-      return cached;
-    }
-
     const row = await this.prisma.toilets.findUnique({
       where: { id },
       include: { areas: areaSelection },
     });
 
-    if (!row) return null;
-
-    const loo = mapLoo(row);
-
-    // Simple LRU: delete if exists (to refresh order), then set
-    if (this.looCache.has(id)) {
-      this.looCache.delete(id);
-    } else if (this.looCache.size >= this.MAX_CACHE_SIZE) {
-      // Delete oldest (first) item
-      const firstKey = this.looCache.keys().next().value;
-      if (firstKey) this.looCache.delete(firstKey);
-    }
-
-    this.looCache.set(id, loo);
-    return loo;
+    return row ? mapLoo(row) : null;
   }
 
   /**
@@ -278,9 +274,9 @@ export class LooService {
   }
 
   /**
-   * Reads a loo fresh from the database (bypassing the per-request cache) for
-   * use as the comparison base of a mutation. Includes the raw `areaId`, which
-   * the public response omits. Pass a transaction client to read within it.
+   * Reads a loo for use as the comparison base of a mutation. Includes the raw
+   * `areaId`, which the public response omits. Pass a transaction client to
+   * read within it.
    */
   async getMutationBase(id: string, db: DbClient = this.prisma): Promise<LooMutationBase | null> {
     const row = await db.toilets.findUnique({
@@ -712,11 +708,9 @@ export class LooService {
     options: { hydrate?: boolean; includeContributors?: boolean } = {},
   ): Promise<ReportResponse[] | ReportSummaryResponse[]> {
     const { hydrate = false, includeContributors = false } = options;
-    const reportRecords = await this.prisma.record_version.findMany({
-      where: { record: { path: ["id"], equals: id } },
-      select: { record: true, old_record: true, id: true },
-      orderBy: { ts: "asc" },
-    });
+    const reportRecords = await this.prisma.$queryRaw<AuditRow[]>(
+      buildAuditHistoryQuery(id, { oldRecord: true }),
+    );
 
     // Legacy system location rows are not user-contributed: the legacy app
     // records each location change as a separate row (see
@@ -758,11 +752,9 @@ export class LooService {
    * the system location rows that {@link getReports} leaves out.
    */
   async getAuditSnapshots(id: string): Promise<Array<{ id: string; record: unknown }>> {
-    const rows = await this.prisma.record_version.findMany({
-      where: { record: { path: ["id"], equals: id } },
-      select: { id: true, record: true },
-      orderBy: [{ ts: "asc" }, { id: "asc" }],
-    });
+    const rows = await this.prisma.$queryRaw<Pick<AuditRow, "id" | "record">[]>(
+      buildAuditHistoryQuery(id),
+    );
     return rows.map((row) => ({ id: row.id.toString(), record: row.record }));
   }
 
@@ -941,7 +933,6 @@ export class LooService {
       mutation,
       actor,
     });
-    this.looCache.delete(id);
   }
 
   /**
@@ -977,7 +968,6 @@ export class LooService {
         actor,
         expectedUpdatedAt: expected,
       });
-      this.looCache.delete(id);
 
       if (updatedCount > 0) return { status: "updated", loo: null };
 
@@ -1032,9 +1022,6 @@ export class LooService {
         mutation,
         actor,
       });
-
-      // Invalidate cache
-      this.looCache.delete(id);
 
       // 2. If no rows were updated, it means the loo doesn't exist.
       //    So we insert a new record instead.
@@ -1261,7 +1248,6 @@ export class LooService {
         RETURNING verified_at
       `);
     });
-    this.looCache.delete(id);
     const [row] = rows;
     if (row) return { status: "verified", verifiedAt: new Date(row.verified_at).toISOString() };
 

@@ -204,5 +204,6 @@ feedback". Auth0's `error_description` is shown only when the state matched.
 
 ## Tests
 
-`src/utils/*.test.ts` for the files above, `src/contentImages.test.ts`, `src/cms.test.ts`,
-`e2e/csp.spec.ts`, `e2e/redirects.spec.ts`, `e2e/sign-in.spec.ts` and `e2e/proxy.spec.ts`.
+`src/server/**/*.test.ts` and `src/utils/*.test.ts` for the files above,
+`src/contentImages.test.ts`, `src/cms.test.ts`, `e2e/csp.spec.ts`, `e2e/redirects.spec.ts`,
+`e2e/sign-in.spec.ts` and `e2e/proxy.spec.ts`.

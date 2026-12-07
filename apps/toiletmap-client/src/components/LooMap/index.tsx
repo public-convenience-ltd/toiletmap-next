@@ -447,7 +447,7 @@ export default function LooMap({
     if (!selectionNeedsRefresh(selected.id, prevData, data, change)) return;
     const id = selected.id;
     const gone = isGoneFromMap(id, data, change);
-    getLooDetail(apiUrl, id, { revalidate: true }).then((result) => {
+    getLooDetail(apiUrl, id).then((result) => {
       if (!mountedRef.current || selectedRef.current?.id !== id) return;
       const outcome = interpretRefetch(result, gone);
       if (outcome.kind === "update") {

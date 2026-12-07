@@ -24,14 +24,6 @@ export type ReportReason =
   | "duplicate"
   | "other";
 
-export const REPORT_REASONS: readonly ReportReason[] = [
-  "permanently_closed",
-  "does_not_exist",
-  "not_public",
-  "duplicate",
-  "other",
-];
-
 /** Short labels for a removal category, as shown on a removed toilet. */
 export const REMOVAL_CATEGORY_LABELS: Record<ReportReason, string> = {
   permanently_closed: "Permanently closed or demolished",
@@ -359,14 +351,6 @@ export function readPendingChange(looId: string, now: Date = new Date()): Pendin
     pendingId: typeof record.pendingId === "string" && record.pendingId ? record.pendingId : null,
     at: record.at as string,
   };
-}
-
-export function clearPendingChange(looId: string): void {
-  try {
-    storage()?.removeItem(`${PENDING_KEY_PREFIX}${looId}`);
-  } catch {
-    // ignore
-  }
 }
 
 // ---------------------------------------------------------------------------

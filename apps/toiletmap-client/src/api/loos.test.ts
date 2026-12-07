@@ -4,71 +4,11 @@ import {
   evictLooDetail,
   getLooById,
   getLooDetail,
-  getLoosByIds,
   LOO_DETAIL_CACHE_SIZE,
   type LooDetail,
   peekLooDetail,
   primeLooDetail,
 } from "./loos";
-
-describe("getLoosByIds", () => {
-  const apiUrl = "https://api.example.com";
-  const mockLoos = [
-    { id: "1", name: "Loo 1" },
-    { id: "2", name: "Loo 2" },
-  ];
-
-  beforeEach(() => {
-    vi.clearAllMocks();
-    global.fetch = vi.fn();
-  });
-
-  afterEach(() => {
-    vi.restoreAllMocks();
-  });
-
-  it("should return empty array if no ids provided", async () => {
-    const result = await getLoosByIds(apiUrl, []);
-    expect(result).toEqual([]);
-    expect(fetch).not.toHaveBeenCalled();
-  });
-
-  it("should fetch loos from API", async () => {
-    (global.fetch as Mock).mockResolvedValue({
-      ok: true,
-      json: async () => ({ data: mockLoos }),
-    });
-
-    const result = await getLoosByIds(apiUrl, ["1", "2"]);
-    expect(result).toEqual(mockLoos);
-    expect(fetch).toHaveBeenCalledWith(expect.stringContaining("/api/loos?ids=1&ids=2"));
-  });
-
-  it("should chunk requests at 50 ids", async () => {
-    const ids = Array.from({ length: 60 }, (_, i) => `${i}`);
-    (global.fetch as Mock).mockResolvedValue({
-      ok: true,
-      json: async () => ({ data: [] }),
-    });
-
-    await getLoosByIds(apiUrl, ids);
-    expect(fetch).toHaveBeenCalledTimes(2);
-  });
-
-  it("should handle API errors gracefully", async () => {
-    (global.fetch as Mock).mockResolvedValue({
-      ok: false,
-      statusText: "Server Error",
-    });
-
-    const consoleSpy = vi.spyOn(console, "error").mockImplementation(() => {
-      // noop
-    });
-    const result = await getLoosByIds(apiUrl, ["1"]);
-    expect(result).toEqual([]);
-    expect(consoleSpy).toHaveBeenCalled();
-  });
-});
 
 describe("getLooById (in-memory SWR cache)", () => {
   const apiUrl = "";
@@ -119,12 +59,6 @@ describe("getLooById (in-memory SWR cache)", () => {
     expect(ifNoneMatch(2)).toBe('W/"loo-a-2"');
   });
 
-  it("returns the cached copy without a request when revalidate is false", async () => {
-    primeLooDetail(loo("a"));
-    expect(await getLooById(apiUrl, "a", { revalidate: false })).toEqual(loo("a"));
-    expect(fetchMock).not.toHaveBeenCalled();
-  });
-
   it("falls back to the cached copy on server or network errors", async () => {
     primeLooDetail(loo("a"), 'W/"loo-a-1"');
     fetchMock.mockResolvedValueOnce(new Response("boom", { status: 500 }));
@@ -151,10 +85,6 @@ describe("getLooById (in-memory SWR cache)", () => {
     expect(await getLooDetail(apiUrl, "a")).toEqual({ loo: loo("a"), fresh: false });
     fetchMock.mockResolvedValueOnce(new Response("boom", { status: 503 }));
     expect(await getLooDetail(apiUrl, "a")).toEqual({ loo: loo("a"), fresh: false });
-    expect(await getLooDetail(apiUrl, "a", { revalidate: false })).toEqual({
-      loo: loo("a"),
-      fresh: false,
-    });
   });
 
   it("getLooDetail flags server answers (200, 304, 404) as fresh", async () => {
@@ -178,8 +108,9 @@ describe("getLooById (in-memory SWR cache)", () => {
 
   it("evicts the least recently used entry beyond the size limit", async () => {
     for (let i = 0; i < LOO_DETAIL_CACHE_SIZE; i++) primeLooDetail(loo(`id${i}`));
-    // Touch id0 so id1 becomes the least recently used.
-    await getLooById(apiUrl, "id0", { revalidate: false });
+    // Touch id0 (a 304 keeps the cached copy) so id1 becomes the least recently used.
+    fetchMock.mockResolvedValueOnce(new Response(null, { status: 304 }));
+    await getLooById(apiUrl, "id0");
     primeLooDetail(loo("extra"));
     expect(peekLooDetail("id0")).not.toBeNull();
     expect(peekLooDetail("id1")).toBeNull();

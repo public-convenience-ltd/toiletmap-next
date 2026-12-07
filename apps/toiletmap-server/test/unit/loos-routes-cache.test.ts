@@ -23,6 +23,9 @@ import {
 
 const LOO_ID = "0123456789abcdef01234567";
 
+/** A `since` the server could have issued: two minutes behind the clock. */
+const RECENT_CURSOR = new Date(Date.now() - 120_000).toISOString();
+
 const sampleLoo = (id = LOO_ID): LooResponse =>
   ({
     id,
@@ -124,10 +127,7 @@ describe("loo routes send their Cache-Control policy", () => {
   it.each([
     ["/api/loos/dump", DUMP_CACHE_CONTROL],
     ["/api/loos/dump?rich=true", DUMP_CACHE_CONTROL],
-    [
-      `/api/loos/updates?since=${encodeURIComponent("2026-01-01T00:00:00.000Z")}`,
-      UPDATES_CACHE_CONTROL,
-    ],
+    [`/api/loos/updates?since=${encodeURIComponent(RECENT_CURSOR)}`, UPDATES_CACHE_CONTROL],
     [`/api/loos/${LOO_ID}`, LOO_DETAIL_CACHE_CONTROL],
     [`/api/loos?ids=${LOO_ID}`, LOO_IDS_CACHE_CONTROL],
   ])("GET %s", async (path, expected) => {
@@ -169,7 +169,7 @@ describe("sync cursor is read before the data query", () => {
     const { service, atOf } = createFakeService();
     const response = await get(
       service,
-      `/api/loos/updates?since=${encodeURIComponent("2026-01-01T00:00:00.000Z")}`,
+      `/api/loos/updates?since=${encodeURIComponent(RECENT_CURSOR)}`,
     );
     expect(response.status).toBe(200);
     const body = (await response.json()) as { cursor: string };

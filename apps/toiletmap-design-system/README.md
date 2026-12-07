@@ -21,8 +21,7 @@ import { Button, Notice, OpeningHoursInput } from "toiletmap-design-system";
   `a`), `IconButton`, `Tag` (a toggle).
 - **Messages**: `Notice` (info, success, warning, error), `Toast` and `ToastRegion`,
   `ConfirmDialog`, `Badge`.
-- **Panels**: `BottomSheet` (a non-modal region with peek and expanded states), `Sheet` (a
-  modal panel from the bottom, left or right), `Drawer`.
+- **Panels**: `Sheet` (a modal panel from the bottom, left or right), `Drawer`.
 - **Forms**: `InputField`, `TextArea`, `TriStateToggle` (yes, no or unknown, as a radio
   group), `OpeningHoursInput` (seven days; `null` means unknown).
 - **Page**: `Header` (with its menu), `Footer`, `Logo`, `Prose`.

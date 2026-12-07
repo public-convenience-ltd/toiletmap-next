@@ -18,7 +18,6 @@ export {
   isOpen24Every,
   isOpenNow,
   isOvernight,
-  isTwentyFourHours,
   isValidTime,
   normaliseOpeningTimes,
   type OpeningTimes,

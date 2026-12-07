@@ -2,8 +2,6 @@ import type { ComponentChildren } from "preact";
 import { useState } from "preact/hooks";
 import {
   Badge,
-  BottomSheet,
-  type BottomSheetState,
   Button,
   Center,
   ConfirmDialog,
@@ -147,8 +145,6 @@ export default function KitchenSink({ logoSrc }: { logoSrc: string }) {
   const [hours, setHours] = useState<OpeningTimes | null>(createDefaultOpeningTimes());
   const [sheet, setSheet] = useState<"bottom" | "left" | "right" | null>(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
-  const [sheetState, setSheetState] = useState<BottomSheetState>("peek");
-  const [sheetGone, setSheetGone] = useState(false);
 
   const closeDialog = (result: string) => {
     setDialog(null);
@@ -640,39 +636,6 @@ export default function KitchenSink({ logoSrc }: { logoSrc: string }) {
               >
                 {drawerOpen ? "Close" : "Open"} drawer
               </Button>
-            </div>
-          </Example>
-          <Example label="BottomSheet (non-modal, peek and expanded)">
-            <div class={styles.mapStage}>
-              {sheetGone ? (
-                <Button
-                  htmlElement="button"
-                  type="button"
-                  variant="secondary"
-                  onClick={() => {
-                    setSheetGone(false);
-                    setSheetState("peek");
-                  }}
-                >
-                  Show the bottom sheet
-                </Button>
-              ) : (
-                <BottomSheet
-                  state={sheetState}
-                  onStateChange={setSheetState}
-                  onDismiss={() => setSheetGone(true)}
-                  aria-labelledby="ks-sheet-title"
-                  handleLabel="Toilet details"
-                >
-                  <h3 id="ks-sheet-title" class={styles.sheetTitle}>
-                    High Street toilets
-                  </h3>
-                  <p>State: {sheetState}. Drag or tap the handle; Escape collapses then closes.</p>
-                  {sheetState === "expanded" && (
-                    <p>Expanded content scrolls inside the sheet when it is taller than the cap.</p>
-                  )}
-                </BottomSheet>
-              )}
             </div>
           </Example>
           <Sheet

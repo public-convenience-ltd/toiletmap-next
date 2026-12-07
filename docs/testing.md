@@ -66,8 +66,8 @@ pnpm --filter @toiletmap/auth test
 pnpm --filter @toiletmap/opening-hours test
 ```
 
-The client's SSR render test (`src/render.test.ts`) needs a build first:
-`pnpm --filter toiletmap-client build`.
+The client's SSR render tests (`src/render.test.ts` and `src/*.render.test.ts`) need a build
+first: `pnpm --filter toiletmap-client build`. Without one they are skipped, not failed.
 
 Browser tests (Playwright) run against the full local stack:
 [apps/toiletmap-client/e2e/README.md](../apps/toiletmap-client/e2e/README.md).

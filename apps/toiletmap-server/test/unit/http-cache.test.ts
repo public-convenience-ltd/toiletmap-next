@@ -1,6 +1,11 @@
 import { Hono } from "hono";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { cacheResponse, edgeCache, normalisedCacheKey } from "../../src/middleware/cache";
+import {
+  cacheResponse,
+  EDGE_CACHE_HEADER,
+  edgeCache,
+  normalisedCacheKey,
+} from "../../src/middleware/cache";
 import { securityHeaders } from "../../src/middleware/security-headers";
 import { toCompressedLoo } from "../../src/services/loo/mappers";
 import { dumpEtag, etagMatches, fnv1a32, looEtag } from "../../src/utils/http-cache";
@@ -185,6 +190,41 @@ describe("edge cache middleware", () => {
 
     const noOrigin = await get(app, "/cached", {});
     expect(noOrigin.headers.get("Access-Control-Allow-Origin")).toBeNull();
+  });
+
+  it("marks a cacheResponse answer as a miss, then a hit, and never stores the marker", async () => {
+    const { app, calls } = buildApp();
+
+    const first = await get(app, "/cached", {});
+    expect(first.headers.get(EDGE_CACHE_HEADER)).toBe("miss");
+    await Promise.all(pending);
+    expect(store.get("https://api.test/__cache/cached")?.headers.get(EDGE_CACHE_HEADER)).toBeNull();
+
+    const second = await get(app, "/cached", {});
+    expect(calls()).toBe(1);
+    expect(second.headers.get(EDGE_CACHE_HEADER)).toBe("hit");
+    expect(await second.text()).toBe(await first.text());
+  });
+
+  it("says miss every time when the cache stores nothing (workers.dev)", async () => {
+    // What `caches.default` does on workers.dev: put succeeds, match finds nothing.
+    Object.defineProperty(globalThis, "caches", {
+      configurable: true,
+      writable: true,
+      value: { default: { match: () => Promise.resolve(undefined), put: () => Promise.resolve() } },
+    });
+    const { app, calls } = buildApp();
+    for (const _ of [1, 2]) {
+      expect((await get(app, "/cached", {})).headers.get(EDGE_CACHE_HEADER)).toBe("miss");
+    }
+    expect(calls()).toBe(2);
+  });
+
+  it("leaves routes that use edgeCache directly unmarked", async () => {
+    const { app } = buildApp();
+    expect((await get(app, "/keyed", {})).headers.get(EDGE_CACHE_HEADER)).toBeNull();
+    await Promise.all(pending);
+    expect((await get(app, "/keyed", {})).headers.get(EDGE_CACHE_HEADER)).toBeNull();
   });
 
   it("keyed lookups ignore the caller's If-None-Match and keep the ETag", async () => {

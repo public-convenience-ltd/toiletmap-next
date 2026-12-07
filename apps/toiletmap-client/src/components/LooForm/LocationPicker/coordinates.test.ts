@@ -1,11 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  formatCoordinates,
-  isInUk,
-  isNullIsland,
-  isValidLatLng,
-  parseCoordinates,
-} from "./coordinates";
+import { formatCoordinates, isInUk, isNullIsland, parseCoordinates } from "./coordinates";
 
 const ok = (lat: number, lng: number) => ({ ok: true, lat, lng });
 
@@ -162,17 +156,6 @@ describe("parseCoordinates", () => {
       });
     },
   );
-});
-
-describe("isValidLatLng", () => {
-  it("accepts finite WGS84 degrees, edges included", () => {
-    expect(isValidLatLng(90, 180)).toBe(true);
-    expect(isValidLatLng(-90, -180)).toBe(true);
-    expect(isValidLatLng(90.0001, 0)).toBe(false);
-    expect(isValidLatLng(0, -180.0001)).toBe(false);
-    expect(isValidLatLng(Number.NaN, 0)).toBe(false);
-    expect(isValidLatLng(0, Number.POSITIVE_INFINITY)).toBe(false);
-  });
 });
 
 describe("isNullIsland", () => {

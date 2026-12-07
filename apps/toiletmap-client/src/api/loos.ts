@@ -80,41 +80,25 @@ export function clearLooDetailCache(): void {
   detailCache.clear();
 }
 
-export interface GetLooByIdOptions {
-  /**
-   * When true (default) a cached entry is revalidated with the server using
-   * `If-None-Match`; a 304 keeps (and returns) the cached object. When false a
-   * cached entry is returned without any request.
-   */
-  revalidate?: boolean;
-}
-
 export interface LooDetailResult {
   /** The loo, the cached copy when the request failed, or null (404, or failed with nothing cached). */
   loo: LooDetail | null;
   /**
    * True when the server answered for this request (200, 304, or 404, which is
    * definitive: the loo is gone). False when the request failed (network error,
-   * 5xx, bad body) or was skipped (`revalidate: false`), so `loo` may be out of date.
+   * 5xx, bad body), so `loo` may be out of date.
    */
   fresh: boolean;
 }
 
 /**
  * Fetches a loo's details through the in-memory cache and says whether the
- * server confirmed the result. Returns the cached object itself when the
- * server answers 304 (so callers can compare identity to detect "no change").
+ * server confirmed the result. A cached entry is revalidated with
+ * `If-None-Match`; when the server answers 304 the cached object itself is
+ * returned (so callers can compare identity to detect "no change").
  */
-export async function getLooDetail(
-  apiUrl: string,
-  id: string,
-  { revalidate = true }: GetLooByIdOptions = {},
-): Promise<LooDetailResult> {
+export async function getLooDetail(apiUrl: string, id: string): Promise<LooDetailResult> {
   const cached = detailCache.get(id);
-  if (cached && !revalidate) {
-    touch(id, cached);
-    return { loo: cached.loo, fresh: false };
-  }
 
   const headers: Record<string, string> = {};
   if (cached?.etag) headers["If-None-Match"] = cached.etag;
@@ -150,37 +134,6 @@ export async function getLooDetail(
  * is cached and the request failed. Use getLooDetail where a stale copy must
  * not be mistaken for the server's answer.
  */
-export async function getLooById(
-  apiUrl: string,
-  id: string,
-  options: GetLooByIdOptions = {},
-): Promise<LooDetail | null> {
-  return (await getLooDetail(apiUrl, id, options)).loo;
-}
-
-export async function getLoosByIds(apiUrl: string, ids: string[]): Promise<LooDetail[]> {
-  if (!ids.length) return [];
-
-  const results: LooDetail[] = [];
-  const chunkSize = 50;
-
-  for (let i = 0; i < ids.length; i += chunkSize) {
-    const chunk = ids.slice(i, i + chunkSize);
-    const params = new URLSearchParams();
-    for (const id of chunk) params.append("ids", id);
-
-    try {
-      const response = await fetch(getApiUrl(apiUrl, `/api/loos?${params.toString()}`));
-      if (response.ok) {
-        const json = (await response.json()) as { data: LooDetail[] };
-        results.push(...json.data);
-      } else {
-        console.error(`Failed to batch fetch loos: ${response.statusText}`);
-      }
-    } catch (error) {
-      console.error("Error batch fetching loos:", error);
-    }
-  }
-
-  return results;
+export async function getLooById(apiUrl: string, id: string): Promise<LooDetail | null> {
+  return (await getLooDetail(apiUrl, id)).loo;
 }

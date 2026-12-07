@@ -3,9 +3,11 @@ import { haversineDistanceMetres } from "../../services/loo/diff";
 import type { Coordinates, LooMutationAttributes } from "../../services/loo/types";
 
 /**
- * Write guards for callers who are not confirmed admins (audit M2, L3, B18,
- * B19). They apply to every non-admin POST/PUT, whether it would be written
- * directly or queued for moderation; admins (`isConfirmedAdmin`) skip them.
+ * Write guards for callers who are not confirmed admins. They keep removals,
+ * restores and long moves on the paths that record a reason or can be
+ * moderated. They apply to every non-admin POST/PUT, whether it would be
+ * written directly or queued for moderation; admins (`isConfirmedAdmin`) skip
+ * them.
  *
  * - `active` and `removalReason` are refused: removing a toilet from the map
  *   and putting it back go through POST /loos/:id/report and /restore, which

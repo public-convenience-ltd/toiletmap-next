@@ -4,10 +4,11 @@
  * Provides JSON-formatted logs compatible with Cloudflare Workers logging
  * and log aggregation services.
  *
- * Logs never say who a caller is (L15): no IP address, user agent, search
- * term, email, Auth0 sub or contributor name. Call sites log non-identifying
- * fields instead (request id, route, status, `signedIn`). As a backstop, the
- * logger drops the top-level context fields in {@link PERSONAL_DATA_KEYS}.
+ * Logs never say who a caller is, so they hold no personal data: no IP
+ * address, user agent, search term, email, Auth0 sub or contributor name.
+ * Call sites log non-identifying fields instead (request id, route, status,
+ * `signedIn`). As a backstop, the logger drops the top-level context fields
+ * in {@link PERSONAL_DATA_KEYS}.
  */
 
 type LogLevel = "debug" | "info" | "warn" | "error";
@@ -156,13 +157,6 @@ class Logger {
   }
 
   /**
-   * Log a debug message
-   */
-  debug(message: string, context?: LogContext): void {
-    this.log("debug", message, context);
-  }
-
-  /**
    * Log an info message
    */
   info(message: string, context?: LogContext): void {
@@ -195,20 +189,6 @@ class Logger {
         stack: error.stack,
       },
     });
-  }
-
-  /**
-   * Create a child logger with additional context
-   */
-  child(additionalContext: LogContext): Logger {
-    const childLogger = new Logger(this.config);
-    const originalLog = childLogger.log.bind(childLogger);
-
-    childLogger.log = (level: LogLevel, message: string, context?: LogContext) => {
-      originalLog(level, message, { ...additionalContext, ...context });
-    };
-
-    return childLogger;
   }
 }
 

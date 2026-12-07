@@ -40,11 +40,6 @@ interface UsePlaceSearchOptions {
   fitResultBounds?: boolean;
   /** The closest `fitResultBounds` will zoom in. Defaults to 18. */
   maxZoom?: number;
-  /**
-   * @deprecated Kept for backward compatibility. Prefer panning via `mapRef`;
-   * search results must not be written into a toilet's location.
-   */
-  onSelect?: (lat: number, lng: number) => void;
 }
 
 export const GEOCODE_PATH = "/api/geocode";
@@ -123,7 +118,6 @@ const wait = (ms: number, signal: AbortSignal) =>
 export function usePlaceSearch(options: UsePlaceSearchOptions = {}) {
   const {
     mapRef,
-    onSelect,
     selectZoom = DEFAULT_SELECT_ZOOM,
     fitResultBounds = false,
     maxZoom = DEFAULT_MAX_ZOOM,
@@ -147,8 +141,6 @@ export function usePlaceSearch(options: UsePlaceSearchOptions = {}) {
   const abortRef = useRef<AbortController | null>(null);
   // Monotonic request id: only the latest request may update state.
   const requestIdRef = useRef(0);
-  const onSelectRef = useRef(onSelect);
-  onSelectRef.current = onSelect;
 
   const cancelPending = () => {
     if (debounceRef.current) {
@@ -273,7 +265,6 @@ export function usePlaceSearch(options: UsePlaceSearchOptions = {}) {
     } else {
       map?.setView([lat, lng], selectZoom, { animate: false });
     }
-    onSelectRef.current?.(lat, lng);
   };
 
   return {

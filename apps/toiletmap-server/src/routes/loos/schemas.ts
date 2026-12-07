@@ -22,7 +22,11 @@ import {
   optionalTrimmedFilter,
   triStateFilterSchema,
 } from "../../common/schemas";
-import { LOO_ID_LENGTH } from "../../services/loo";
+import {
+  LOO_ID_LENGTH,
+  SYNC_CURSOR_FUTURE_ALLOWANCE_SECONDS,
+  SYNC_CURSOR_MAX_AGE_DAYS,
+} from "../../services/loo";
 import { LooSearchSortOptions, REMOVAL_CATEGORIES } from "../../services/loo/types";
 
 const LOO_ID_MESSAGE = `must be a ${LOO_ID_LENGTH} character hexadecimal id`;
@@ -354,8 +358,26 @@ export const idsQuerySchema = z
 export type SearchQuery = z.infer<typeof searchQuerySchema>;
 export type MetricsQuery = z.infer<typeof metricsQuerySchema>;
 
+const SYNC_CURSOR_MAX_AGE_MS = SYNC_CURSOR_MAX_AGE_DAYS * 24 * 60 * 60 * 1000;
+const SYNC_CURSOR_FUTURE_ALLOWANCE_MS = SYNC_CURSOR_FUTURE_ALLOWANCE_SECONDS * 1000;
+const REFETCH_DUMP = "Fetch /api/loos/dump again and use its cursor";
+
+/**
+ * `since` must be a cursor the server could have issued recently: no older
+ * than {@link SYNC_CURSOR_MAX_AGE_DAYS} and not ahead of the clock. Anything
+ * else is a 400 before a query runs, and the client starts over from the dump.
+ * A value that is not a date fails only the datetime check (NaN compares false).
+ */
 export const updatesQuerySchema = z
   .object({
-    since: z.string().datetime({ message: "Invalid ISO date string for 'since' parameter" }),
+    since: z
+      .string()
+      .datetime({ message: "Invalid ISO date string for 'since' parameter" })
+      .refine((since) => !(Date.now() - Date.parse(since) > SYNC_CURSOR_MAX_AGE_MS), {
+        message: `'since' is more than ${SYNC_CURSOR_MAX_AGE_DAYS} days old. ${REFETCH_DUMP}`,
+      })
+      .refine((since) => !(Date.parse(since) - Date.now() > SYNC_CURSOR_FUTURE_ALLOWANCE_MS), {
+        message: `'since' is in the future. ${REFETCH_DUMP}`,
+      }),
   })
   .strict();
