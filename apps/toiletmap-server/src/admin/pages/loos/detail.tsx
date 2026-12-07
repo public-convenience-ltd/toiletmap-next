@@ -19,6 +19,7 @@ import { Layout } from "../../components/Layout";
 import { OpeningHours } from "../../components/OpeningHours";
 import { formatDiffLabel, formatDiffValue } from "../../utils/diff-format";
 import { siteUrl } from "../../utils/site-url";
+import { formatDateTime } from "../../utils/time";
 
 type ApiResult<T> = {
   status: number;
@@ -36,16 +37,8 @@ looApiApp.use("*", injectServices);
 looApiApp.use("/api/*", apiRequireAuth);
 looApiApp.route("/api/loos", loosRouter);
 
-const formatDate = (dateString: string | null | undefined) => {
-  if (!dateString) return "Unknown";
-  return new Intl.DateTimeFormat("en-GB", {
-    day: "numeric",
-    month: "short",
-    year: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-  }).format(new Date(dateString));
-};
+const formatDate = (dateString: string | null | undefined) =>
+  dateString ? formatDateTime(new Date(dateString)) : "Unknown";
 
 const Section = (props: { title: string; children: unknown; flush?: boolean }) => (
   <section class="admin-card">
