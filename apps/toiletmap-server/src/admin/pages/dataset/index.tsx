@@ -10,6 +10,7 @@ import { getEnvironmentName } from "../../../utils/environment";
 import { createLogger } from "../../../utils/logger";
 import { runInBackground } from "../../../utils/run-in-background";
 import { Button, Notice } from "../../components/ds";
+import { formatDateTime } from "../../utils/time";
 
 /** Where the panel lives (the dataset explorer), and where the button returns to. */
 const PANEL_PATH = "/admin/loos";
@@ -70,13 +71,6 @@ export const loadDatasetExportStatus = async (env: Env): Promise<DatasetExportSt
   }
 };
 
-const formatGeneratedAt = (iso: string) =>
-  new Intl.DateTimeFormat("en-GB", {
-    dateStyle: "medium",
-    timeStyle: "short",
-    timeZone: "Europe/London",
-  }).format(new Date(iso));
-
 const formatMegabytes = (bytes: number) => `${(bytes / 1e6).toFixed(2)} MB`;
 
 /** The "Public dataset" panel on the dataset explorer. */
@@ -100,7 +94,7 @@ export const DatasetExportPanel = ({
             {!status.configured
               ? "Export storage is not configured in this environment (production only)."
               : manifest
-                ? `Last published ${formatGeneratedAt(manifest.generatedAt)}: ${manifest.rowCount.toLocaleString("en-GB")} toilets, ${manifest.files
+                ? `Last published ${formatDateTime(new Date(manifest.generatedAt))}: ${manifest.rowCount.toLocaleString("en-GB")} toilets, ${manifest.files
                     .map((file) => `${file.format.toUpperCase()} ${formatMegabytes(file.size)}`)
                     .join(", ")}.`
                 : status.error
