@@ -1451,6 +1451,14 @@ describe("LooForm save notice", () => {
     await changeName(user, "Renamed");
     expect(screen.getAllByText(LIVE_STRAIGHT_AWAY)).toHaveLength(1);
   });
+
+  it("says nothing once a big move is kept: the line under the map says a moderator checks it", async () => {
+    const user = userEvent.setup();
+    renderEdit(makeLoo(), true, { canWriteDirectly: true });
+    await user.click(screen.getByRole("button", { name: "Stub: move pin far" }));
+    expect(screen.queryByText(LIVE_STRAIGHT_AWAY)).toBeNull();
+    expect(screen.queryByText(MODERATOR_WILL_CHECK)).toBeNull();
+  });
 });
 
 describe("LooForm sticky action bar", () => {

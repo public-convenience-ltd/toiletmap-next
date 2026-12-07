@@ -38,6 +38,7 @@ import LocationPicker, {
   type PickerIssue,
   type PickerResolution,
 } from "./LocationPicker";
+import { BIG_MOVE_ACTION, JUMP_ACTION } from "./LocationPicker/line";
 import { describeMove } from "./LocationPicker/move";
 import styles from "./LooForm.module.css";
 import {
@@ -94,9 +95,9 @@ export const MESSAGES = {
   locationRequired: "Show where the toilet is on the map.",
   locationInvalid: "The location isn't valid. Move the pin again.",
   /** A move of more than 50 m is never kept without "Use this location". */
-  locationBigMove: "Choose “Use this location” to keep the move, or “Cancel move”.",
+  locationBigMove: BIG_MOVE_ACTION,
   /** Editing: a search, "Use my location" or typed coordinates moved the pin. */
-  locationJump: "Check the pin is on the entrance, then choose “Use this location”.",
+  locationJump: JUMP_ACTION,
   locationZoom: "Zoom in to place the pin.",
   /** The picker's "Is it the same toilet?" question is still open. */
   locationDuplicate: (name: string) => `Tell us if this is the same toilet as ${name}.`,
@@ -847,19 +848,6 @@ export default function LooForm({
           ? "No changes to save"
           : `Save ${changeCount} change${changeCount === 1 ? "" : "s"}`;
 
-  // Says what a save will do: signed-in users' changes go live straight away (the server may
-  // still queue one, e.g. from a user blocked in Auth0, and the queued screen then says so).
-  const saveNotice =
-    mode === "add"
-      ? trusted
-        ? ADDED_STRAIGHT_AWAY
-        : ADD_MODERATOR_WILL_CHECK
-      : trusted
-        ? LIVE_STRAIGHT_AWAY
-        : MODERATOR_WILL_CHECK;
-  // Why Save is disabled, for screen readers (the label already says "No changes to save").
-  const saveHint =
-    mode === "edit" && changeCount === 0 && !submitting && !leaving ? NO_CHANGES_HINT : null;
   // A move over 50 m is checked by a moderator even when the rest goes live (the server queues
   // it): the review sheet says so instead of "Your change will go live straight away".
   const savedLocation = base.initialForm.location;
@@ -868,6 +856,22 @@ export default function LooForm({
     !!savedLocation &&
     !!form.location &&
     describeMove(savedLocation, form.location).big;
+  // Says what a save will do: signed-in users' changes go live straight away (the server may
+  // still queue one, e.g. from a user blocked in Auth0, and the queued screen then says so).
+  // After a kept big move it says nothing: the line under the map says a moderator checks it.
+  const saveNotice =
+    mode === "add"
+      ? trusted
+        ? ADDED_STRAIGHT_AWAY
+        : ADD_MODERATOR_WILL_CHECK
+      : trusted
+        ? bigMoveToReview
+          ? null
+          : LIVE_STRAIGHT_AWAY
+        : MODERATOR_WILL_CHECK;
+  // Why Save is disabled, for screen readers (the label already says "No changes to save").
+  const saveHint =
+    mode === "edit" && changeCount === 0 && !submitting && !leaving ? NO_CHANGES_HINT : null;
 
   return (
     <form ref={formRef} class={styles.page} onSubmit={handleSubmit} noValidate>
@@ -876,27 +880,29 @@ export default function LooForm({
         Answer what you know. Anything you're not sure about can stay as “Don't know”.
       </p>
 
-      <div class={styles.saveNotice}>
-        <Notice tone="info" size="compact" announce="off">
-          <p>
-            {saveNotice}
-            {!isAuthenticated && (
-              <>
-                {" "}
-                <a
-                  href={loginHref(currentPath(fallbackPath))}
-                  onClick={() => {
-                    // Changes so far are kept as a draft and restored after signing in.
-                    allowUnloadRef.current = true;
-                  }}
-                >
-                  Sign in
-                </a>
-              </>
-            )}
-          </p>
-        </Notice>
-      </div>
+      {saveNotice && (
+        <div class={styles.saveNotice}>
+          <Notice tone="info" size="compact" announce="off">
+            <p>
+              {saveNotice}
+              {!isAuthenticated && (
+                <>
+                  {" "}
+                  <a
+                    href={loginHref(currentPath(fallbackPath))}
+                    onClick={() => {
+                      // Changes so far are kept as a draft and restored after signing in.
+                      allowUnloadRef.current = true;
+                    }}
+                  >
+                    Sign in
+                  </a>
+                </>
+              )}
+            </p>
+          </Notice>
+        </div>
+      )}
 
       {pendingSuggestion && (
         <div class={styles.restored}>

@@ -371,7 +371,9 @@ test.describe("location picker", () => {
       "Your location is only accurate to about 800 m. Move the map until the pin is on the entrance.",
     );
     await expect(
-      page.getByText(/only accurate to about/).and(page.locator(":not([role=status])")),
+      page
+        .getByText(/only accurate to about/)
+        .and(page.locator(":not([role=status], [role=status] *)")),
     ).toHaveCount(1);
 
     await form.save.click();
@@ -423,7 +425,7 @@ test.describe("location picker", () => {
     );
     // Shown once (the picker's polite live region, role=status, also reads it out once).
     await expect(
-      page.getByText(/^Moved \d+ m/).and(page.locator(":not([role=status])")),
+      page.getByText(/^Moved \d+ m/).and(page.locator(":not([role=status], [role=status] *)")),
     ).toHaveCount(1);
     await expect(page.getByRole("link", { name: "Add as a new toilet instead" })).toHaveAttribute(
       "href",

@@ -4,15 +4,25 @@ import { formatDistance, type MoveSummary } from "./move";
  * The one line under the picker's map. Everything the picker says about where the pin is goes
  * here, once: the instruction, how far it has moved, what happens to a big move, a rough
  * "Use my location" fix and geolocation errors. It is also the map's description and, when
- * Save is blocked by a big move or a jump, the inline error.
+ * Save is blocked by a big move or a jump, the inline error (then it says what to do).
  */
 
 /** What to do, while the pin is not yet where the user wants it. */
 export const INSTRUCTION = "Move the map until the pin is on the toilet's entrance.";
+/** Adding: what to do after a search, "Use my location" or typed coordinates placed the pin. */
+const CHECK_PLACED = "Check it's on the entrance.";
 /** Adding: a search, "Use my location" or typed coordinates placed the pin. */
-export const JUMP_ADD = "Pin placed. Check it's on the entrance.";
+export const JUMP_ADD = `Pin placed. ${CHECK_PLACED}`;
+/** Adding: the announcement for a jump that placed the pin at `where` (a place, coordinates…). */
+export const jumpAddAnnouncement = (where: string) => `Pin placed at ${where}. ${CHECK_PLACED}`;
 /** Editing: added after the distance when a jump moved the pin. */
 export const CHECK_ENTRANCE = "Check the pin is on the entrance.";
+/**
+ * What to do when Save is blocked by a big move, or by a jump while editing. The error summary
+ * says the same words, and the line under the map adds them to the distance (the inline error).
+ */
+export const BIG_MOVE_ACTION = "Choose “Use this location” to keep the move, or “Cancel move”.";
+export const JUMP_ACTION = "Check the pin is on the entrance, then choose “Use this location”.";
 /** The primary button's label (and announcement) while the map is too far out to place the pin. */
 export const ZOOM_IN_LABEL = "Zoom in to place the pin";
 
@@ -25,8 +35,8 @@ export const GEO_FAILED = "We couldn't get your location. Move the map instead."
 export type JumpKind = "search" | "gps" | "coords";
 
 /**
- * - plain: navy text, no box;
- * - warning: a compact amber Notice (a big move, a rough fix);
+ * - plain: navy text, no box (a big move too: the box would add nothing to the words);
+ * - warning: a compact amber Notice (a rough "Use my location" fix);
  * - error: a compact error Notice (a geolocation error, or Save blocked by this line).
  */
 export type LineTone = "plain" | "warning" | "error";
@@ -59,6 +69,11 @@ export interface LineState {
   canWriteDirectly: boolean;
   /** Save was blocked by what this line says (a big move or a jump): it is the inline error. */
   blocked: boolean;
+  /**
+   * The duplicate question is open (moving): its answers replace "Use this location", so the
+   * line gives no instruction of its own.
+   */
+  promptOpen: boolean;
 }
 
 /**
@@ -97,28 +112,34 @@ export function lineFor(state: LineState): Line | null {
       return { text: approximateAddText(state.approximate), tone: "warning" };
     }
     if (!state.placedBy) return { text: INSTRUCTION, tone: "plain" };
-    // Placed by panning: the instruction going away is the cue.
-    if (state.placedBy === "pan") return null;
+    // Placed by panning: the instruction going away is the cue. With the duplicate question
+    // open, the question is the only thing to answer.
+    if (state.placedBy === "pan" || state.promptOpen) return null;
     return { text: JUMP_ADD, tone: "plain" };
   }
 
   if (!move || move.unmoved) return { text: INSTRUCTION, tone: "plain" };
-  let line: Line;
+  if (state.blocked) {
+    // The inline error: the distance and what to do, in the error summary's words.
+    const action = move.big ? BIG_MOVE_ACTION : JUMP_ACTION;
+    return { text: `${move.label}. ${action}`, tone: "error" };
+  }
   if (move.big) {
     const big = bigMoveText(move, state.canWriteDirectly);
-    line = {
-      text: state.approximate !== null ? `${big} ${accuracy(state.approximate)}.` : big,
-      tone: "warning",
-    };
-  } else if (state.approximate !== null) {
-    line = {
-      text: `${move.label}. ${accuracy(state.approximate)}, so check the pin.`,
-      tone: "warning",
-    };
-  } else if (state.jump) {
-    line = { text: `${move.label}. ${CHECK_ENTRANCE}`, tone: "plain" };
-  } else {
-    line = { text: `${move.label}.`, tone: "plain" };
+    return state.approximate !== null
+      ? { text: `${big} ${accuracy(state.approximate)}.`, tone: "warning" }
+      : { text: big, tone: "plain" };
   }
-  return state.blocked ? { ...line, tone: "error" } : line;
+  if (state.approximate !== null) {
+    return {
+      text: state.promptOpen
+        ? `${move.label}. ${accuracy(state.approximate)}.`
+        : `${move.label}. ${accuracy(state.approximate)}, so check the pin.`,
+      tone: "warning",
+    };
+  }
+  if (state.jump && !state.promptOpen) {
+    return { text: `${move.label}. ${CHECK_ENTRANCE}`, tone: "plain" };
+  }
+  return { text: `${move.label}.`, tone: "plain" };
 }

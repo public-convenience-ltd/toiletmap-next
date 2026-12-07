@@ -137,21 +137,22 @@ test.describe("location picker guard rails", () => {
 
     // One message: no chip, no second notice, no question.
     await expect(
-      page.getByText(/^Moved 1\d\d m/).and(page.locator(":not([role=status])")),
+      page.getByText(/^Moved 1\d\d m/).and(page.locator(":not([role=status], [role=status] *)")),
     ).toHaveCount(1);
     await expect(page.getByText(/saved spot|same toilet/)).toHaveCount(0);
     // Nothing kept yet: Reset would do what Cancel move does.
     await expect(form.picker.reset).toHaveCount(0);
 
     // A big move is never kept by itself: Save says how to answer it in the summary, and the
-    // line turns into the inline error (the same words; no second field error).
+    // line turns into the inline error: the distance and the summary's words (no second field
+    // error).
     await form.save.click();
     const summaryLink = page.getByRole("link", {
       name: "Choose “Use this location” to keep the move, or “Cancel move”.",
     });
     await expect(summaryLink).toBeVisible();
     await expect(page.locator("#error-location")).toHaveText(
-      /^Moved 1\d\d m north, so a moderator will check it before it goes live\.$/,
+      /^Moved 1\d\d m north\. Choose “Use this location” to keep the move, or “Cancel move”\.$/,
     );
     await expect(page.locator("#error-location")).toHaveCount(1);
     await expect(form.review).toBeHidden();
@@ -367,6 +368,9 @@ test.describe("location picker on a 390 x 844 phone", () => {
         { x: button.x + button.width / 2, y: button.y + button.height / 2 },
       );
       expect(onTop).toBe("Use this location");
+      // Use this location and Cancel move share one row (stacked, the panel is a row taller).
+      const cancel = await box(picker.cancel);
+      expect(Math.abs(cancel.y - button.y)).toBeLessThan(2);
     });
   }
 });

@@ -25,6 +25,7 @@ import {
   GEO_FAILED,
   GEO_UNAVAILABLE,
   type JumpKind,
+  jumpAddAnnouncement,
   type Line,
   type LineState,
   lineFor,
@@ -57,7 +58,10 @@ const FOCUS_ZOOM = 18;
 const NEARBY_DEBOUNCE_MS = 400;
 /** A device fix less accurate than this (metres) never places the pin by itself. */
 const APPROXIMATE_FIX_METERS = 50;
-/** After "Zoom in", the same button ignores presses for this long, so a double tap can't confirm. */
+/**
+ * After "Zoom in to place the pin", the same button (now "Use this location") ignores presses for
+ * this long, so a double tap can't confirm.
+ */
 export const ZOOM_IN_GUARD_MS = 500;
 /** How long the "Choose Change location to move the pin" message stays on the map. */
 const LOCKED_MESSAGE_MS = 4000;
@@ -354,7 +358,8 @@ function assessCandidate(args: {
  * Where the toilet is. The pin is the centre of the map: move the map until it is on the toilet
  * and carry on with the form. The move is kept (and the map locked, so scrolling the page can't
  * move it) when the user goes on to another question or saves, unless it needs an answer first:
- * a big move, a search jump while editing, a possible duplicate, or a map zoomed out too far.
+ * a big move, a jump while editing (a search always; "Use my location" or typed coordinates
+ * unless saving), a possible duplicate, or a map zoomed out too far.
  * Editing opens locked; "Change location" (or, with a mouse, dragging the map) unlocks it. A tap on the
  * map never moves anything.
  */
@@ -442,7 +447,12 @@ export default function LocationPicker({
   const [settled, setSettled] = useState<{ centre: LatLng; zoom: number } | null>(null);
   /** The map is moving (between movestart and moveend): the line is dimmed until it stops. */
   const [inMotion, setInMotion] = useState(false);
-  const [announcement, setAnnouncement] = useState("");
+  /**
+   * The polite status message. `n` counts messages: each one is a new node in the live region,
+   * so the same words said twice (two "Move cancelled."s) are read out twice.
+   */
+  const [announcement, setAnnouncementState] = useState({ text: "", n: 0 });
+  const announce = (text: string) => setAnnouncementState((last) => ({ text, n: last.n + 1 }));
 
   /** A new toilet's pin has been placed (by panning, or a search / location / coordinates). */
   const [placedBy, setPlacedByState] = useState<Placement | null>(null);
@@ -484,7 +494,7 @@ export default function LocationPicker({
   const lastZoomRef = useRef<number | null>(null);
   /** The user has panned since the map opened (add flow: a pan at zoom < 17 still counts). */
   const movedByUserRef = useRef(false);
-  /** "Zoom in" was just pressed: the same button ignores presses until then. */
+  /** "Zoom in to place the pin" was just pressed: the same button ignores presses until then. */
   const guardUntilRef = useRef(0);
   /** Toilets the user said are not this one ("No, this is a different toilet"). */
   const dismissedRef = useRef(new Set<string>());
@@ -515,6 +525,13 @@ export default function LocationPicker({
    * and whether it placed a new toilet's pin.
    */
   const jumpLineRef = useRef<{ line: Line | null; placed: boolean } | null>(null);
+  /**
+   * The start of the last jump's message ("Pin placed at …."), until the user pans: a duplicate
+   * question the jump leads to is read out with it, as one message.
+   */
+  const jumpPrefixRef = useRef<string | null>(null);
+  /** The search result the box shows: cleared when something else moves the map. */
+  const searchLabelRef = useRef<string | null>(null);
   const nearbyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const nearbyAbortRef = useRef<AbortController | null>(null);
 
@@ -559,6 +576,11 @@ export default function LocationPicker({
   /** For the map's movestart handler, registered once: close the results when the map moves. */
   const dismissSearchRef = useRef(search.dismiss);
   dismissSearchRef.current = search.dismiss;
+  /** The search box's text and its setter, for the map's handlers (registered once). */
+  const searchQueryRef = useRef(search.query);
+  searchQueryRef.current = search.query;
+  const searchInputRef = useRef(search.handleSearchInput);
+  searchInputRef.current = search.handleSearchInput;
   const searchOpen = search.suggestions.length > 0;
 
   const original = hasValidLocation(originalLocation) ? originalLocation : null;
@@ -576,7 +598,7 @@ export default function LocationPicker({
     return hasValidLocation(value) ? value : null;
   };
 
-  /** "Use this location" (or "Zoom in"), when it is on screen. */
+  /** "Use this location" (or "Zoom in to place the pin"), when it is on screen. */
   const confirmButton = () =>
     rootRef.current?.querySelector<HTMLElement>('[data-focus="confirm"]') ?? null;
 
@@ -684,10 +706,17 @@ export default function LocationPicker({
     return !saved || distanceMeters(saved, target) > NOT_MOVED_METERS;
   };
 
-  /** Ask the duplicate question. It is read out, unless focus is about to move into it. */
+  /**
+   * Ask the duplicate question. It is read out, unless focus is about to move into it. After a
+   * jump, it is read out with where the map went, as one message.
+   */
   const showPrompt = (match: NearbyMatch, target: LatLng, explicit: boolean) => {
     setPrompt({ match, target, explicit });
-    if (pendingFocusRef.current !== "prompt") setAnnouncement(questionText(match));
+    const prefix = jumpPrefixRef.current;
+    jumpPrefixRef.current = null;
+    if (pendingFocusRef.current !== "prompt") {
+      announce(prefix ? `${prefix} ${questionText(match)}` : questionText(match));
+    }
   };
 
   /** Look up the toilets around the map centre (and check for a duplicate) once it settles. */
@@ -729,6 +758,14 @@ export default function LocationPicker({
 
   // ── Map setup ────────────────────────────────────────────────
 
+  /** Something other than the search moved the map: the box no longer names where it is. */
+  const clearSearchLabel = () => {
+    const label = searchLabelRef.current;
+    searchLabelRef.current = null;
+    // Only the result's own name: words the user typed and hasn't searched for yet stay.
+    if (label !== null && searchQueryRef.current === label) searchInputRef.current("");
+  };
+
   /** What the line would say with the map stopped at `centre` (from the refs, not yet rendered). */
   const lineAt = (centre: LatLng): Line | null => {
     const saved = originalNow();
@@ -743,6 +780,7 @@ export default function LocationPicker({
       geoError: geoNow.kind === "error" ? geoNow.message : null,
       canWriteDirectly: latest.current.canWriteDirectly,
       blocked: false,
+      promptOpen: false,
     });
   };
 
@@ -765,15 +803,19 @@ export default function LocationPicker({
       if (approximateRef.current !== null) setApproximate(null);
       if (geoRef.current.kind === "error") setGeo({ kind: "idle" });
       if (jumpRef.current) setJump(null);
+      jumpPrefixRef.current = null;
+      clearSearchLabel();
     } else if (
       source === "search" ||
       source === "gps" ||
       source === "gpsApprox" ||
       source === "coords"
     ) {
-      // Any jump replaces an earlier rough fix and a geolocation error.
+      // Any jump replaces an earlier rough fix, a geolocation error and (unless it is the
+      // search) the place the search box names.
       if (source !== "gpsApprox" && approximateRef.current !== null) setApproximate(null);
       if (geoRef.current.kind === "error") setGeo({ kind: "idle" });
+      if (source !== "search") clearSearchLabel();
       if (isAdd) {
         if (source === "gpsApprox") {
           // Too rough to place a new toilet's pin: it is somewhere near, not placed (even a pin
@@ -809,11 +851,14 @@ export default function LocationPicker({
         setPlacedBy("pan");
         message = "Pin placed.";
       } else if (source === "user" && panned) {
-        setPlacedBy("pan"); // adjusted by hand after a search
+        // Adjusted by hand after a search, "Use my location" or coordinates: the line's
+        // "Check it's on the entrance." goes away, so say why.
+        if (placedByRef.current !== "pan") message = "Pin placed.";
+        setPlacedBy("pan");
       }
     }
     if (zoomedOut && source === "user") message = `${ZOOM_IN_LABEL}.`;
-    if (message) setAnnouncement(message);
+    if (message) announce(message);
   };
 
   useLayoutEffect(() => {
@@ -1139,7 +1184,7 @@ export default function LocationPicker({
 
   const showLockedMessage = () => {
     setLockedMessage(true);
-    setAnnouncement(LOCKED_MESSAGE);
+    announce(LOCKED_MESSAGE);
     if (lockedTimerRef.current) clearTimeout(lockedTimerRef.current);
     lockedTimerRef.current = setTimeout(() => {
       lockedTimerRef.current = null;
@@ -1166,13 +1211,19 @@ export default function LocationPicker({
     const saved = originalNow();
     const current = currentLocation();
     wasBigRef.current = !!saved && !!current && describeMove(saved, current).big;
+    // Adding: the next pan places the pin again (and says so), as it did the first time.
+    if (!saved) setPlacedBy(null);
+    if (geoRef.current.kind === "error") setGeo({ kind: "idle" });
+    jumpPrefixRef.current = null;
     // Nothing is announced: focus moves to the map, whose name and description (the line) say
-    // what to do.
+    // what to do. The last message is cleared, so it isn't left saying something stale.
+    announce("");
     setPhaseNow("moving");
   };
 
   const finishMoving = ({ focus = true }: { focus?: boolean } = {}) => {
     setPrompt(null);
+    jumpPrefixRef.current = null;
     setChecking(false);
     setJump(null);
     setApproximate(null);
@@ -1182,7 +1233,7 @@ export default function LocationPicker({
 
   const cancelMoving = () => {
     // Nothing was sent to the form while moving: the pin is still where it was.
-    setAnnouncement("Move cancelled.");
+    announce("Move cancelled.");
     finishMoving();
   };
 
@@ -1211,7 +1262,7 @@ export default function LocationPicker({
     committedRef.current = result;
     // Kept automatically (carrying on with the form, or Save): kept silently; the review sheet
     // lists the move.
-    if (source !== "auto") setAnnouncement("Location set.");
+    if (source !== "auto") announce("Location set.");
     finishMoving({ focus });
     return result;
   };
@@ -1369,6 +1420,8 @@ export default function LocationPicker({
         if (!g.unlocked) {
           g.unlocked = true;
           startMoving("map", { anchor: true });
+          // Its pans fire no movestart: dim the line until the drag's moveend (finishDrag).
+          setInMotion(true);
         }
         const map = mapRef.current;
         // Each step fires a moveend: the drag settles once, when it ends (see finishDrag).
@@ -1418,7 +1471,7 @@ export default function LocationPicker({
   const confirm = async () => {
     const map = mapRef.current;
     if (!map || checking) return;
-    if (Date.now() < guardUntilRef.current) return; // just pressed as "Zoom in"
+    if (Date.now() < guardUntilRef.current) return; // just pressed as "Zoom in to place the pin"
     if (map.getZoom() < MIN_CONFIRM_ZOOM) return;
     const target = toLatLng(map.getCenter());
     // Not moved at all: there is nothing new to check against.
@@ -1453,7 +1506,7 @@ export default function LocationPicker({
     setCheckedAt(open.target);
     setPrompt(null);
     pendingFocusRef.current = "confirm";
-    setAnnouncement("Noted: it's a different toilet.");
+    announce("Noted: it's a different toilet.");
   };
 
   /** Put the pin back where it was saved, straight away, from either phase. */
@@ -1474,7 +1527,7 @@ export default function LocationPicker({
         animate: false,
       }),
     );
-    setAnnouncement("The pin is back at the original location.");
+    announce("The pin is back at the original location.");
     if (phaseRef.current === "moving") {
       finishMoving(); // focus goes to Change location
     } else {
@@ -1499,16 +1552,19 @@ export default function LocationPicker({
     const jumped = jumpLineRef.current;
     jumpLineRef.current = null;
     if (jumped?.placed) {
-      setAnnouncement(`Pin placed at ${where}. Check it's on the entrance.`);
+      jumpPrefixRef.current = `Pin placed at ${where}.`;
+      announce(jumpAddAnnouncement(where));
       return;
     }
+    jumpPrefixRef.current = `Map moved to ${where}.`;
     const line = jumped?.line;
-    setAnnouncement(line ? `Map moved to ${where}. ${line.text}` : `Map moved to ${where}.`);
+    announce(line ? `Map moved to ${where}. ${line.text}` : `Map moved to ${where}.`);
   };
 
   const selectSuggestion = (s: (typeof search.suggestions)[number]) => {
     jumpLineRef.current = null;
     moveMap("search", () => search.handleSuggestionSelect(s));
+    searchLabelRef.current = s.label;
     // Focus stays in the search box (a result button just went away), and the map comes into
     // view.
     pendingFocusRef.current = "search";
@@ -1546,7 +1602,15 @@ export default function LocationPicker({
           );
           announceJump("your location");
         },
-        (error) => setGeo({ kind: "error", message: geolocationErrorMessage(error) }),
+        (error) => {
+          // The map was locked while it looked (Cancel move, Use this location): nothing to
+          // say, and no old error left for the next Change location.
+          if (phaseRef.current !== "moving") {
+            setGeo({ kind: "idle" });
+            return;
+          }
+          setGeo({ kind: "error", message: geolocationErrorMessage(error) });
+        },
         { enableHighAccuracy: true, timeout: 10_000, maximumAge: 30_000 },
       );
     } catch {
@@ -1673,6 +1737,7 @@ export default function LocationPicker({
     geoError: geo.kind === "error" ? geo.message : null,
     canWriteDirectly,
     blocked: blocked && (liveIssue === "bigMove" || liveIssue === "jump"),
+    promptOpen: prompt !== null,
   };
   const line = lineFor(lineState);
   const nearbyCount = nearbyShown.active + nearbyShown.removed;
@@ -1788,7 +1853,14 @@ export default function LocationPicker({
         {line.tone === "plain" ? (
           <p class={styles.lineText}>{text}</p>
         ) : (
-          <Notice tone={line.tone} size="compact" announce={line.alert ? "assertive" : "off"}>
+          <Notice
+            // A new node for an alert: an existing one that only gains role=alert isn't
+            // reliably read out.
+            key={line.alert ? "alert" : line.tone}
+            tone={line.tone}
+            size="compact"
+            announce={line.alert ? "assertive" : "off"}
+          >
             {text}
           </Notice>
         )}
@@ -2005,7 +2077,7 @@ export default function LocationPicker({
       </div>
 
       <div class={styles.srOnly} role="status" aria-live="polite">
-        {announcement}
+        {announcement.text && <span key={announcement.n}>{announcement.text}</span>}
       </div>
 
       {(line || (moving && prompt) || actions || (!moving && showReset)) && (
