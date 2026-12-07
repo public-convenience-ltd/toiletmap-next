@@ -5,8 +5,9 @@
  */
 
 import { useEffect, useState } from "hono/jsx";
-import { LoosMetrics } from "./components/LoosMetrics.client";
+import { Stack } from "../../../components/ds";
 import { LoosPagination } from "./components/LoosPagination.client";
+import { LoosSearchControls } from "./components/LoosSearchControls.client";
 import { LoosTable } from "./components/LoosTable.client";
 import { useLoosData } from "./hooks/useLoosData";
 import { useLoosState } from "./hooks/useLoosState";
@@ -19,11 +20,8 @@ const isObject = (value: unknown): value is Record<string, unknown> => {
 export function LoosListApp() {
   const [config, setConfig] = useState<{
     filterMappings: FilterMappings;
-    areaColors: string[];
-    recentWindowDays: number;
     currentPath: string;
     searchEndpoint: string;
-    metricsEndpoint: string;
     initialState: ScriptState;
   } | null>(null);
 
@@ -68,17 +66,12 @@ export function LoosListApp() {
       sortOrder: queryConfig.sortOrder === "asc" ? "asc" : "desc",
       hasCustomSort: Boolean(queryConfig.hasCustomSort),
       filters: normalizedFilters,
+      area: typeof queryConfig.area === "string" ? queryConfig.area : "",
     };
 
     const filterMappings: FilterMappings = isObject(parsedConfig.filterMappings)
       ? (parsedConfig.filterMappings as FilterMappings)
       : {};
-    const areaColors = Array.isArray(parsedConfig.areaColors)
-      ? (parsedConfig.areaColors as unknown[]).filter(
-          (color): color is string => typeof color === "string",
-        )
-      : [];
-    const recentWindowDays = Number(parsedConfig.recentWindowDays) || 14;
     const currentPath =
       typeof parsedConfig.currentPath === "string"
         ? parsedConfig.currentPath
@@ -88,33 +81,25 @@ export function LoosListApp() {
       : {};
     const searchEndpoint =
       typeof apiConfig.search === "string" ? apiConfig.search : "/api/loos/search";
-    const metricsEndpoint =
-      typeof apiConfig.metrics === "string" ? apiConfig.metrics : "/api/loos/metrics";
 
     setConfig({
       filterMappings,
-      areaColors,
-      recentWindowDays,
       currentPath,
       searchEndpoint,
-      metricsEndpoint,
       initialState,
     });
   }, []);
 
   // Don't render until config is loaded
   if (!config) {
-    return <div>Loading configuration...</div>;
+    return null;
   }
 
   return (
     <LoosListAppContent
       filterMappings={config.filterMappings}
-      areaColors={config.areaColors}
-      recentWindowDays={config.recentWindowDays}
       currentPath={config.currentPath}
       searchEndpoint={config.searchEndpoint}
-      metricsEndpoint={config.metricsEndpoint}
       initialState={config.initialState}
     />
   );
@@ -122,25 +107,15 @@ export function LoosListApp() {
 
 type LoosListAppContentProps = {
   filterMappings: FilterMappings;
-  areaColors: string[];
-  recentWindowDays: number;
   currentPath: string;
   searchEndpoint: string;
-  metricsEndpoint: string;
   initialState: ScriptState;
 };
 
-import { LoosSearchControls } from "./components/LoosSearchControls.client";
-
-// ... (imports remain the same, but need to ensure LoosSearchControls is imported)
-
 function LoosListAppContent({
   filterMappings,
-  areaColors,
-  recentWindowDays,
   currentPath,
   searchEndpoint,
-  metricsEndpoint,
   initialState,
 }: LoosListAppContentProps) {
   const {
@@ -148,45 +123,35 @@ function LoosListAppContent({
     updateSearch,
     updatePage: _updatePage,
     updateFilter,
+    clearArea,
     resetFilters,
   } = useLoosState(initialState);
 
-  const { searchData, metricsData, loading, error, metricsError, refetch } = useLoosData({
+  const { searchData, loading, error, refetch } = useLoosData({
     state,
     searchEndpoint,
-    metricsEndpoint,
     filterMappings,
-    recentWindowDays,
   });
 
   return (
-    <div>
-      <LoosMetrics
-        metrics={metricsData}
-        totalCount={searchData?.total || 0}
-        searchQuery={state.search}
-        recentWindowDays={recentWindowDays}
-        areaColors={areaColors}
-        loading={loading}
-        error={metricsError || undefined}
-      />
-
+    <Stack space="m">
       <LoosSearchControls
         state={state}
         onSearchChange={updateSearch}
         onFilterChange={updateFilter}
+        onClearArea={clearArea}
         onRefresh={refetch}
         loading={loading}
         onResetFilters={resetFilters}
       />
 
-      <section class="table-section">
+      <section aria-label="Results">
         <LoosTable searchData={searchData} loading={loading} error={error} onRetry={refetch} />
 
         {searchData && (
           <LoosPagination searchData={searchData} state={state} currentPath={currentPath} />
         )}
       </section>
-    </div>
+    </Stack>
   );
 }

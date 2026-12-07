@@ -55,6 +55,8 @@ the cutover is complete.
     real domain, so the smoke check uses it.
 11. Remove `https://toiletmap-client.gbtoiletmap.workers.dev` from the server's
     `ALLOWED_ORIGINS` in `env.production`. (Wildcards were never allowed: they are ignored.)
+    In the same place, set `PUBLIC_SITE_URL` to `https://www.toiletmap.org.uk`, so the admin's
+    add and edit links go to the real domain.
 12. Once Flutter testing no longer needs them, set `workers_dev: false` in `env.production` of
     both `wrangler.jsonc` files.
 13. Remove the legacy export cron (`0 0 * * *` → `/api/cron/daily_export` in the legacy

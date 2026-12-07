@@ -1,6 +1,7 @@
 import { createMiddleware } from "hono/factory";
 import { createPrismaClient, getDatabaseUrl } from "../prisma";
 import { FeedbackService } from "../services/feedback/feedback.service";
+import { InsightsService } from "../services/insights/insights.service";
 import { LooService } from "../services/loo";
 import { PendingChangeService } from "../services/pending-change/pending-change.service";
 import type { AppEnv } from "../types";
@@ -25,5 +26,6 @@ export const services = createMiddleware<AppEnv>(async (c, next) => {
   c.set("looService", new LooService(prisma));
   c.set("pendingChangeService", new PendingChangeService(prisma));
   c.set("feedbackService", new FeedbackService(prisma));
+  c.set("insightsService", new InsightsService(prisma));
   await next();
 });

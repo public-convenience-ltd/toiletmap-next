@@ -8,8 +8,6 @@
  *   and approval stores the submitter's sub, never the moderator's;
  * - approval credits the submitter's contributor name, or "Anonymous" for an
  *   anonymous change, never the moderator's name;
- * - the admin contributor list shown before a search leaves out the
- *   "Anonymous" placeholder, but a search still finds it;
  * - a legacy-app write (toiletmap_web, no `toiletmap.actor_sub` setting)
  *   stores NULL, even after a new-app write, and still works;
  * - the sub never appears in a public response, GraphQL or the export.
@@ -17,7 +15,6 @@
 import { randomBytes } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createPrismaClient, type PrismaClientInstance } from "../../src/prisma";
-import { UserInsightsService } from "../../src/services/contributor";
 import { buildJson, toExportToilet } from "../../src/services/export/format";
 import { LooService } from "../../src/services/loo";
 import { getPrismaClient, getTestContext } from "./setup";
@@ -408,24 +405,5 @@ describe("the sub is never published", () => {
     );
     expect(exported).toContain(id);
     expect(exported).not.toContain(sub);
-  });
-});
-
-describe("the Anonymous placeholder in the admin contributor statistics", () => {
-  it("is left out of the popular list, but a search finds it", async () => {
-    const handle = `popular-${randomBytes(4).toString("hex")}`;
-    const loo = await fixtures.loos.create({ contributor: handle });
-    // Anonymous outnumbers the real contributor on this loo.
-    for (let i = 0; i < 3; i += 1) {
-      await fixtures.loos.upsert(loo.id, { notes: `Anon ${i}` }, "Anonymous");
-    }
-
-    const insights = new UserInsightsService(getPrismaClient());
-    const popular = (await insights.getPopularContributors(100_000)).map((row) => row.handle);
-    expect(popular).toContain(handle);
-    expect(popular).not.toContain("Anonymous");
-
-    const found = (await insights.searchContributors("Anonymous")).map((row) => row.handle);
-    expect(found).toContain("Anonymous");
   });
 });

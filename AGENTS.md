@@ -93,6 +93,19 @@ paths.
 - The edge cache (`caches.default`) stores nothing on `workers.dev`.
 - Geohash prefix queries are case-sensitive.
 - Admin pages live in `apps/toiletmap-server/src/admin/`; the route list is `index.tsx`.
+  The admin has no toilet forms: admins add and edit toilets on the site, through links built
+  from the server var `PUBLIC_SITE_URL` (see [architecture](docs/architecture.md#admin)).
+  It uses the design system's stylesheet and the Hono JSX copies of its components in
+  `src/admin/components/ds.tsx`; page layout goes in `src/admin/styles/admin.css` (tokens, and fixed sizes only as named `:root` properties),
+  never in a `<style>` block.
+- `/admin` is the Overview (`src/admin/pages/insights/`, `src/services/insights/`): to do, map
+  health, 30-day activity and areas needing attention, as aggregates only. Never add per-person
+  data to it (names, emails, IPs, subs, removal reasons, pending payloads). The toilet list is
+  `/admin/loos`; the old `/admin/users` statistics URLs redirect to `/admin`.
+- `/admin/pending` (oldest first) and `/admin/feedback` are lists of cards. Never render a
+  submitter's IP, Auth0 sub or `reviewed_by` there. Feedback is deleted from the list (a
+  `<details>` form posting `confirm=delete` to `POST /admin/feedback/:id/delete`); the old
+  `GET /admin/feedback/:id/delete` page only redirects to the list.
 - Developer-only things in the client (the map's "Developer tools" button, its Shift+D
   shortcut and `/dev/*` pages) all go through `src/utils/developerControls.ts`: dev builds and
   `development`/`preview`/`local` only. Production never renders or loads them.

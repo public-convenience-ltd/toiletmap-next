@@ -117,8 +117,12 @@ Reads, feedback and other admin actions are never affected. How to change it:
 
 ## Moderation
 
-Queued changes are reviewed at `/admin/pending`: approve applies the change, reject closes it.
-Both are refused while `write_mode` is `read-only`.
+Queued changes are reviewed at `/admin/pending`, oldest first: approve applies the change,
+reject closes it. Each card shows only what would change, and warns when the toilet changed
+after the change was sent. Approval is bound to the version the moderator saw
+(`reviewedUpdatedAt`): if the toilet changes in between, nothing is applied. The page shows the
+submitter's contributor name or "Anonymous", never their IP or Auth0 sub. Approve and reject are
+refused while `write_mode` is `read-only`.
 
 ## Attribution
 

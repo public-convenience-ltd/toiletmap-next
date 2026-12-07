@@ -43,7 +43,7 @@ The reference is Swagger UI at `/api/docs` on a running server, built from
 | Loos, write | `POST /api/loos`, `PUT /api/loos/:id`, `POST /api/loos/:id/report`, `/restore`, `/verify` |
 | Other | `GET /api/areas`, `POST /api/feedback`, `GET /api/geocode` |
 | Legacy | `GET`/`POST /api/graphql` (below) |
-| Admin | `/admin/*`, server-rendered; routes in `src/admin/index.tsx` |
+| Admin | `/admin/*`, server-rendered; routes in `src/admin/index.tsx`. `/admin` is the Overview (aggregates only), `/admin/loos` the toilet list. No toilet forms: admins add and edit toilets on the site, linked through `PUBLIC_SITE_URL` ([architecture](../../docs/architecture.md#admin)) |
 
 Who may write, and when a write is queued: [docs/write-safety.md](../../docs/write-safety.md).
 Rate limits: [docs/operations/rate-limiting.md](docs/operations/rate-limiting.md).
