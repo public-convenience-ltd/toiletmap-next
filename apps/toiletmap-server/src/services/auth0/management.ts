@@ -5,7 +5,7 @@
  * - `GET /api/v2/users/{id}`: the user's profile, or only its `blocked` field
  *   (`isUserBlocked`, used by `canWriteDirectly` and the admin gate).
  * - `GET /api/v2/users/{id}/permissions`: the user's current permissions (the
- *   live `access:admin` check in `require-admin-role.ts`).
+ *   live `access:admin` check in `src/auth/access.ts`).
  *
  * So the machine-to-machine application behind `AUTH0_MANAGEMENT_CLIENT_ID`
  * needs only the `read:users` scope. Admin access (`access:admin`) is granted

@@ -2,6 +2,8 @@ import type { Context, MiddlewareHandler } from "hono";
 import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { every } from "hono/combine";
+import { canWriteDirectly, isConfirmedAdmin } from "../../auth/access";
+import { extractContributor } from "../../auth/contributor";
 import { optionalAuth } from "../../auth/middleware";
 import {
   HEAVY_PROXIMITY_RADIUS,
@@ -18,7 +20,6 @@ import {
   normalisedCacheKey,
 } from "../../middleware/cache";
 import { rateLimiters } from "../../middleware/cloudflare-rate-limit";
-import { canWriteDirectly, isConfirmedAdmin } from "../../middleware/require-admin-role";
 import { writeModeGate } from "../../middleware/write-mode";
 import type { Prisma } from "../../prisma";
 import { generateLooId } from "../../services/loo";
@@ -46,8 +47,7 @@ import type {
   PendingPayload,
 } from "../../services/pending-change/pending-change.service";
 import { parseAccountDailyCap, runUnderDailyCap } from "../../services/write-caps";
-import type { AppVariables, Env, RequestUser } from "../../types";
-import { extractContributor } from "../../utils/auth-utils";
+import type { AppContext, AppVariables, Env, RequestUser } from "../../types";
 import {
   DUMP_CACHE_CONTROL,
   DUMP_EDGE_TTL_SECONDS,
@@ -99,9 +99,7 @@ loosRouter.use("*", writeModeGate());
  * unknown) by user, so a blocked account cannot fill the queue faster than
  * an anonymous caller can. Anonymous verifies share it too.
  */
-const queuedWriteRateLimitExceeded = async (
-  c: Context<{ Variables: AppVariables; Bindings: Env }>,
-): Promise<Response | null> => {
+const queuedWriteRateLimitExceeded = async (c: AppContext): Promise<Response | null> => {
   const user = c.get("user");
   const key = user
     ? `anon-write:user:${user.sub}`
@@ -119,8 +117,6 @@ const queuedWriteRateLimitExceeded = async (
   }
   return null;
 };
-
-type AppContext = Context<{ Variables: AppVariables; Bindings: Env }>;
 
 const signedInWriteLimiters = every(rateLimiters.write, rateLimiters.writeIp);
 

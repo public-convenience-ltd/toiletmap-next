@@ -130,7 +130,7 @@ It only works on a custom domain: on `workers.dev` it stores nothing.
 
 In-isolate caches: JWKS for 10 minutes with a stale fallback (`packages/auth/src/verify.ts`),
 `/userinfo` answers (`src/auth/userinfo.ts`), Management API answers
-(`src/middleware/require-admin-role.ts`), `write_mode` (`src/services/write-mode.ts`) and the
+(`src/auth/auth0-lookups.ts`), `write_mode` (`src/services/write-mode.ts`) and the
 readiness check (`src/services/health/readiness.ts`).
 
 ## Data model
@@ -205,7 +205,7 @@ Migrations are SQL files in `supabase/migrations/`. Never use `prisma migrate`.
 `/admin` is server-rendered with `hono/jsx`. Interactive parts are `hono/jsx/dom` islands
 (`*.client.tsx`), bundled by `vite.config.client.ts` into `public/admin/` and served from
 `ASSETS`. Every page needs a session with `access:admin`, confirmed live through the Auth0
-Management API (`src/middleware/require-admin-role.ts`). Local development without Management
+Management API (`src/auth/access.ts`). Local development without Management
 credentials trusts the token alone; see [admin access](auth.md#admin-access). The routes are
 in `src/admin/index.tsx`.
 
@@ -234,8 +234,8 @@ Server (`apps/toiletmap-server`):
 | `src/app.ts`, `src/index.ts` | App setup; Worker `fetch` and `scheduled` |
 | `src/routes/` | Route handlers and Zod schemas, one folder per area |
 | `src/services/` | Business logic and SQL: loos, pending changes, export, geocoding, and more |
-| `src/middleware/` | Rate limits, CSRF, headers, cache, kill switch, admin checks |
-| `src/auth/` | Request auth, session cookies, userinfo |
+| `src/middleware/` | Rate limits, CSRF, headers, cache, kill switch, the admin gate |
+| `src/auth/` | Request auth, session cookies, userinfo, and who can do what (`access.ts`) |
 | `src/admin/` | Admin pages and islands |
 | `src/common/`, `src/utils/` | Constants, schemas, validator, logger, helpers |
 | `src/docs/` | OpenAPI document and Swagger UI |

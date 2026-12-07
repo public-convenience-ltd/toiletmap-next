@@ -1,5 +1,5 @@
 import type { Context, MiddlewareHandler } from "hono";
-import type { AppVariables, Env } from "../types";
+import type { AppContext, AppVariables, Env } from "../types";
 import { logger } from "../utils/logger";
 
 /**
@@ -12,7 +12,7 @@ interface CloudflareRateLimitConfig {
     | "RATE_LIMIT_ADMIN"
     | "RATE_LIMIT_AUTH"
     | "RATE_LIMIT_ANON_WRITE";
-  keyGenerator: (c: Context<{ Bindings: Env; Variables: AppVariables }>) => string;
+  keyGenerator: (c: AppContext) => string;
   message?: string;
   name?: string;
 }
@@ -125,7 +125,7 @@ export const getClientIp = (c: Context): string => c.req.header("cf-connecting-i
 /**
  * Get user ID from context, or fall back to IP
  */
-const getUserIdOrIp = (c: Context<{ Bindings: Env; Variables: AppVariables }>): string => {
+const getUserIdOrIp = (c: AppContext): string => {
   const user = c.get("user");
   if (user?.sub) {
     return `user:${user.sub}`;

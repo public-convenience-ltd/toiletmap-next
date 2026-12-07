@@ -1,14 +1,11 @@
 import { createMiddleware } from "hono/factory";
-import { createPrismaClient } from "../prisma";
+import { createPrismaClient, getDatabaseUrl } from "../prisma";
 import { FeedbackService } from "../services/feedback/feedback.service";
 import { LooService } from "../services/loo";
 import { PendingChangeService } from "../services/pending-change/pending-change.service";
-import type { AppVariables, Env } from "../types";
+import type { AppEnv } from "../types";
 
-export const services = createMiddleware<{
-  Bindings: Env;
-  Variables: AppVariables;
-}>(async (c, next) => {
+export const services = createMiddleware<AppEnv>(async (c, next) => {
   // Debug logging for Hyperdrive binding
   if (!c.env.HYPERDRIVE && !c.env.TEST_HYPERDRIVE) {
     console.warn("⚠️ HYPERDRIVE / TEST_HYPERDRIVE binding is missing from environment!");
@@ -16,8 +13,7 @@ export const services = createMiddleware<{
   }
 
   // Fallback to TEST_HYPERDRIVE if HYPERDRIVE is missing (e.g. in local dev if binding fails)
-  const connectionString =
-    c.env.HYPERDRIVE?.connectionString ?? c.env.TEST_HYPERDRIVE?.connectionString;
+  const connectionString = getDatabaseUrl(c.env);
 
   if (!connectionString) {
     throw new Error(

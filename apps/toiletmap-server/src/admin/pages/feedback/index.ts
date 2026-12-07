@@ -7,13 +7,10 @@
  * only: the whole admin area is behind `requireAdminAuth` +
  * `requireAdminRole`, and nothing else (logs, Slack) ever sees it.
  */
-import type { Context } from "hono";
 import { html } from "hono/html";
 import { type FeedbackRow, parseFeedbackId } from "../../../services/feedback/feedback.service";
-import type { AppVariables, Env } from "../../../types";
+import type { AppContext } from "../../../types";
 import { Layout } from "../../components/Layout";
-
-type AdminContext = Context<{ Bindings: Env; Variables: AppVariables }>;
 
 /** Form field and value the delete POST must carry. */
 const FEEDBACK_DELETE_CONFIRM_FIELD = "confirm";
@@ -46,7 +43,7 @@ const NOTICES = {
 
 type NoticeCode = keyof typeof NOTICES;
 
-const redirectWithNotice = (c: AdminContext, notice: NoticeCode) =>
+const redirectWithNotice = (c: AppContext, notice: NoticeCode) =>
   c.redirect(`/admin/feedback?notice=${notice}`);
 
 const NoticeBanner = (code: string | undefined) => {
@@ -108,7 +105,7 @@ const styles = html`<style>
   .button--danger:hover { background-color: var(--color-primary-navy); border-color: var(--color-primary-navy); color: var(--color-white, #fff); }
 </style>`;
 
-export const feedbackList = async (c: AdminContext) => {
+export const feedbackList = async (c: AppContext) => {
   const result = await c.get("feedbackService").list({ page: parsePage(c.req.query("page")) });
 
   return c.html(
@@ -148,7 +145,7 @@ export const feedbackList = async (c: AdminContext) => {
 };
 
 /** Confirmation step: shows the message and a POST form that carries the confirm field. */
-export const feedbackDeleteConfirm = async (c: AdminContext) => {
+export const feedbackDeleteConfirm = async (c: AppContext) => {
   const id = parseFeedbackId(c.req.param("id"));
   const row = id === null ? null : await c.get("feedbackService").getById(id);
   if (!row) return redirectWithNotice(c, "not-found");
@@ -179,7 +176,7 @@ export const feedbackDeleteConfirm = async (c: AdminContext) => {
   );
 };
 
-export const feedbackDelete = async (c: AdminContext) => {
+export const feedbackDelete = async (c: AppContext) => {
   const id = parseFeedbackId(c.req.param("id"));
   if (id === null) return redirectWithNotice(c, "not-found");
 
