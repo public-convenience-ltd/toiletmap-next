@@ -1,5 +1,6 @@
 import type { AppContext } from "../types";
 import { logger } from "../utils/logger";
+import { runInBackground } from "../utils/run-in-background";
 
 type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;
 
@@ -124,11 +125,7 @@ export const scheduleModerationAlert = (
     }
   })();
 
-  try {
-    c.executionCtx.waitUntil(task);
-  } catch {
-    // No ExecutionContext (e.g. some unit-test harnesses): let it run unattended.
-  }
+  runInBackground(c, task);
 };
 
 /** The admin page of a toilet, on the server's own origin (where /admin lives). */
@@ -163,17 +160,15 @@ const lastCapAlertAt = new Map<string, number>();
 const MAX_CAP_ALERT_ENTRIES = 1000;
 
 /** Runs `task` after the response (`waitUntil`) and logs, never throws. */
-const runInBackground = (c: AppContext, label: string, task: () => Promise<void>): void => {
-  const promise = task().catch((error: unknown) => {
-    logger.warn(label, {
-      errorMessage: error instanceof Error ? error.message : String(error),
-    });
-  });
-  try {
-    c.executionCtx.waitUntil(promise);
-  } catch {
-    // No ExecutionContext (e.g. some unit-test harnesses): let it run unattended.
-  }
+const runLoggedInBackground = (c: AppContext, label: string, task: () => Promise<void>): void => {
+  runInBackground(
+    c,
+    task().catch((error: unknown) => {
+      logger.warn(label, {
+        errorMessage: error instanceof Error ? error.message : String(error),
+      });
+    }),
+  );
 };
 
 /**
@@ -194,7 +189,7 @@ export const scheduleRemovalAlert = (
   if (!webhookUrl) return;
   const link = adminLooLink(c, looId);
 
-  runInBackground(c, "Removal alert skipped", async () => {
+  runLoggedInBackground(c, "Removal alert skipped", async () => {
     const count = await c.get("looService").countRecentRemovals(REMOVAL_ALERT_WINDOW_HOURS);
     const at = now();
     if (!shouldSendModerationAlert(count, lastRemovalAlertAt, at)) return;
@@ -230,7 +225,7 @@ export const scheduleDailyCapAlert = (
   lastCapAlertAt.set(sub, at);
   const link = adminLooLink(c, looId);
 
-  runInBackground(c, "Daily cap alert skipped", async () => {
+  runLoggedInBackground(c, "Daily cap alert skipped", async () => {
     const sent = await sendSlackText({ webhookUrl, text: dailyCapAlertText(cap, link), fetchImpl });
     if (!sent && lastCapAlertAt.get(sub) === at) lastCapAlertAt.delete(sub);
   });
