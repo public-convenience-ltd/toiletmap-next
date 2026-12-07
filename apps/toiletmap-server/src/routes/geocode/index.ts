@@ -11,7 +11,7 @@
  * `nominatim`). `mode=suggest` (typing) never reaches Nominatim.
  *
  * 200 `{ results: [{ label, lat, lng, bbox?, kind }], attribution }`, cached
- * for a day in browsers and (on a custom domain) at the edge, keyed on the
+ * for a day in browsers and at the edge, keyed on the
  * mode and the normalised query.
  */
 

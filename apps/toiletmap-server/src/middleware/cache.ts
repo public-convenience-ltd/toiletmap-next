@@ -64,8 +64,8 @@ const fromCachedResponse = (
  * key (for example one that embeds a dataset version, so a write simply moves
  * readers to a new key instead of needing a purge in every colo).
  *
- * The Cache API is colo-local and a no-op on `workers.dev`, so treat it purely
- * as an optimisation: correctness must never depend on a hit or a miss.
+ * The Cache API is colo-local and best effort, so treat it purely as an
+ * optimisation: correctness must never depend on a hit or a miss.
  */
 export const edgeCache = {
   /**
