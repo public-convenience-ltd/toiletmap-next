@@ -66,13 +66,13 @@ describe("pending format: values", () => {
     expect(value).toEqual({
       kind: "week",
       days: [
-        { day: "Monday", hours: "9am–5pm" },
-        { day: "Tuesday", hours: "Open 24 hours" },
-        { day: "Wednesday", hours: "Closed" },
-        { day: "Thursday", hours: "10pm–6am" },
-        { day: "Friday", hours: "9am–5pm" },
-        { day: "Saturday", hours: "9am–5pm" },
-        { day: "Sunday", hours: "Closed" },
+        { day: "Mon", hours: "9am–5pm" },
+        { day: "Tue", hours: "Open 24 hours" },
+        { day: "Wed", hours: "Closed" },
+        { day: "Thu", hours: "10pm–6am" },
+        { day: "Fri", hours: "9am–5pm" },
+        { day: "Sat", hours: "9am–5pm" },
+        { day: "Sun", hours: "Closed" },
       ],
     });
     expect(formatValue("openingTimes", null)).toEqual({ kind: "text", text: "Not known" });

@@ -120,7 +120,7 @@ describe("review queue view", () => {
     expect(html).toContain("3 hours ago");
     expect(html).toContain(`href="https://site.example/loos/${loo.id}"`);
     expect(html).toContain(`href="/admin/loos/${"b".repeat(24)}">The other loo</a>`);
-    expect(html).toContain("Monday");
+    expect(html).toContain("<span>Mon</span>");
     expect(html).not.toContain("198.51.100.23");
     expect(html).not.toContain("never-shown");
   });

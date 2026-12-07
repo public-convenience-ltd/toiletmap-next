@@ -259,7 +259,7 @@ const RestoreBody = ({ row, current }: QueueItem) => {
             label: "Details",
             value: details ? <span class="admin-pre">{details}</span> : "None given",
           },
-          ...(current ? [{ label: "Now", value: statusText(current) }] : []),
+          ...(current ? [{ label: "Status", value: statusText(current) }] : []),
         ]}
       />
       {!current && <Problem>{MISSING_TOILET}</Problem>}

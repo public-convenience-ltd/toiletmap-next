@@ -60,6 +60,9 @@
   --admin-chevron-left: 1.15rem;
   --admin-chevron-right: 0.8rem;
 
+  /* The day's name in a week of opening hours ("Mon"). */
+  --admin-day-col: 2.5em;
+
   /* Dots: an area's colour, and a change on the history timeline. */
   --admin-dot: 0.6em;
   --admin-timeline-dot: 0.7em;
@@ -311,6 +314,7 @@
 /* "Now" and "Proposed" side by side, one row per changed field. */
 .admin-compare {
   width: 100%;
+  max-inline-size: var(--toilet-article-max-width);
   border-collapse: collapse;
   table-layout: fixed;
 }
@@ -321,6 +325,11 @@
   text-align: start;
   vertical-align: top;
   overflow-wrap: anywhere;
+}
+
+/* The field's name: a narrower first column. */
+.admin-compare :where(thead) td {
+  inline-size: 30%;
 }
 
 .admin-compare :where(thead) th {
@@ -363,6 +372,15 @@
     grid-column: 1 / -1;
     padding-block-end: 0;
   }
+
+  .admin-compare td {
+    padding-inline-end: var(--space-2xs);
+  }
+
+  /* Cards in the queue and inbox keep more of the width for their content. */
+  .admin-list > .admin-card {
+    padding-inline: var(--space-s);
+  }
 }
 
 /* Opening hours, one line per day. */
@@ -374,10 +392,9 @@
 }
 
 .admin-week li {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  gap: 0 var(--space-2xs);
+  display: grid;
+  grid-template-columns: var(--admin-day-col) minmax(0, 1fr);
+  gap: 0 var(--space-3xs);
 }
 
 /* The proposed column is bold; its days are not, except the ones that change. */

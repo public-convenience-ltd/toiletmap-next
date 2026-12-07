@@ -4,7 +4,7 @@
  * the change was sent. No rendering here: see view.tsx. Unit tests:
  * test/unit/admin-pending-format.test.ts.
  */
-import { DAYS, formatRange, sameDay } from "@toiletmap/opening-hours";
+import { formatRange, SHORT_DAYS, sameDay } from "@toiletmap/opening-hours";
 import { z } from "zod";
 import { diffMutation, isStaleBase } from "../../../services/loo/diff";
 import {
@@ -97,7 +97,7 @@ export const formatValue = (key: FieldKey, value: unknown): DisplayValue => {
     return {
       kind: "week",
       days: value.map((day, index) => ({
-        day: DAYS[index] ?? `Day ${index + 1}`,
+        day: SHORT_DAYS[index] ?? `Day ${index + 1}`,
         hours: formatRange(day.map(String)),
       })),
     };
