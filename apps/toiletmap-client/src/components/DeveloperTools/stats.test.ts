@@ -51,6 +51,19 @@ describe("isDeveloperToolsShortcut", () => {
     }
   });
 
+  it("follows the letter, not where the key is", () => {
+    const on = (init: KeyboardEventInit) =>
+      isDeveloperToolsShortcut(keyOn(document.body, { shiftKey: true, ...init }));
+    // Dvorak: the physical D key types E, and D is on the physical H key.
+    expect(on({ key: "E", code: "KeyD" })).toBe(false);
+    expect(on({ key: "D", code: "KeyH" })).toBe(true);
+    // Caps Lock on: Shift gives a small d.
+    expect(on({ key: "d", code: "KeyD" })).toBe(true);
+    // A layout with no Latin letters (Russian): the physical D key still counts.
+    expect(on({ key: "В", code: "KeyD" })).toBe(true);
+    expect(on({ key: "Е", code: "KeyT" })).toBe(false);
+  });
+
   it("is a capital D in a text field, not the shortcut", () => {
     const fields = [
       Object.assign(document.createElement("input"), { type: "text" }),

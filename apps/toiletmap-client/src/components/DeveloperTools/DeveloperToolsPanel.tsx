@@ -1,12 +1,11 @@
 import { del, keys } from "idb-keyval";
 import type L from "leaflet";
 import type { ComponentChildren } from "preact";
-import { useEffect, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, ConfirmDialog, IconButton, Sheet } from "toiletmap-design-system";
 import { clearMapCache, subscribe } from "../../api/mapCache";
 import type { DeveloperInfo } from "../../utils/developerControls";
 import { mapViewHref } from "../LooMap/mapView";
-import styles from "./DeveloperTools.module.css";
 import {
   type CacheStats,
   DEVELOPER_TOOLS_SHORTCUT,
@@ -17,6 +16,7 @@ import {
   readCacheStats,
   readMapStats,
 } from "./stats";
+import styles from "./styles";
 
 /** What the map has loaded, from useMapData (all optional but the count). */
 export interface MapDataSummary {
@@ -34,6 +34,8 @@ export interface MapDataSummary {
 interface DeveloperToolsPanelProps {
   id: string;
   open: boolean;
+  /** A modal dialog over the map (phones), or beside it with the map still usable (wider). */
+  modal: boolean;
   onClose: () => void;
   map: L.Map | null;
   mapData: MapDataSummary;
@@ -95,12 +97,14 @@ async function clearAllCache(): Promise<void> {
 }
 
 /**
- * The developer tools: a modal sheet from the right (full width on a phone) with four
- * sections: Environment, Data and cache, Map (updating as the map moves) and Links.
+ * The developer tools: a sheet from the right with four sections: Environment, Data and cache,
+ * Map (updating as the map moves) and Links. On a phone it is a modal dialog that fills the
+ * width; from 768px it sits beside the map, which stays usable, so the Map section follows it.
  */
 export default function DeveloperToolsPanel({
   id,
   open,
+  modal,
   onClose,
   map,
   mapData,
@@ -116,6 +120,12 @@ export default function DeveloperToolsPanel({
   const [dataMessage, setDataMessage] = useState("");
   const [mapMessage, setMapMessage] = useState("");
   const [now, setNow] = useState(() => Date.now());
+  const bodyRef = useRef<HTMLDivElement>(null);
+
+  // Each open starts at the top, not where the last one was scrolled to.
+  useLayoutEffect(() => {
+    if (open && bodyRef.current) bodyRef.current.scrollTop = 0;
+  }, [open]);
 
   const loadCache = () => {
     readCacheStats().then(
@@ -164,7 +174,8 @@ export default function DeveloperToolsPanel({
     setMapMessage("");
   }, [open]);
 
-  const env = developer?.environment || environment || "Not set";
+  // The page's own data wins when it is there, even when it says ENVIRONMENT is unset.
+  const env = developer ? developer.environment || "Not set" : environment || "Not set";
   const serverUrl = developer?.serverUrl?.replace(/\/+$/, "") ?? "";
   const dataset = cache?.dataset ?? null;
 
@@ -189,6 +200,7 @@ export default function DeveloperToolsPanel({
       class={styles.panel}
       side="right"
       visible={open}
+      modal={modal}
       onClose={onClose}
       zIndex={PANEL_Z_INDEX}
       aria-labelledby={HEADING_ID}
@@ -200,11 +212,11 @@ export default function DeveloperToolsPanel({
         <IconButton icon="xmark" aria-label="Close developer tools" onClick={onClose} />
       </div>
 
-      <div class={styles.body}>
+      <div class={styles.body} ref={bodyRef}>
         <Section title="Environment">
           <Rows
             rows={[
-              ["Environment", env],
+              ["Deployment", env],
               [
                 "Build",
                 `${import.meta.env.DEV ? "Dev server" : "Built"}${BUILD_COMMIT ? `, commit ${BUILD_COMMIT}` : ""}`,
@@ -356,7 +368,13 @@ export default function DeveloperToolsPanel({
         busyLabel="Clearing…"
         onCancel={() => setConfirmClear(false)}
         onConfirm={async () => {
-          await clearAllCache();
+          try {
+            await clearAllCache();
+          } catch {
+            setConfirmClear(false);
+            setDataMessage("Couldn't clear the cache.");
+            return;
+          }
           window.location.reload();
         }}
       >

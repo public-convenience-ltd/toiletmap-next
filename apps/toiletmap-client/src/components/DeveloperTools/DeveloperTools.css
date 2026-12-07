@@ -1,17 +1,22 @@
+/*
+ * The developer tools' styles. Not a CSS module: styles.ts adds this file to the page as a string
+ * when the tools' chunk loads, so pages that never load the tools (production) carry none of it.
+ */
+
 /* The map's "Developer tools" button and its label, shown on hover and keyboard focus. */
 
-.trigger {
+.developer-tools__trigger {
   position: relative;
   display: inline-flex;
 }
 
-.button {
+.developer-tools__button {
   min-width: var(--tap-min, 36px);
   min-height: var(--tap-min, 36px);
   box-shadow: var(--shadow-2);
 }
 
-.tooltip {
+.developer-tools__tooltip {
   position: absolute;
   top: calc(100% + var(--space-3xs, 4px));
   right: 0;
@@ -32,8 +37,7 @@
     visibility 0s 0.15s;
 }
 
-.trigger:hover .tooltip,
-.trigger:has(:focus-visible) .tooltip {
+.developer-tools__trigger:has(:focus-visible) .developer-tools__tooltip {
   opacity: 1;
   visibility: visible;
   transition:
@@ -41,16 +45,27 @@
     visibility 0s 0s;
 }
 
+/* Not on touch screens, where :hover sticks after a tap (and there is no Shift+D to show). */
+@media (hover: hover) {
+  .developer-tools__trigger:hover .developer-tools__tooltip {
+    opacity: 1;
+    visibility: visible;
+    transition:
+      opacity 0.15s ease,
+      visibility 0s 0s;
+  }
+}
+
 /* ── The panel (a design-system Sheet) ─────────────────────── */
 
 /* Wider than the Sheet's 320px on large screens; the whole width on a phone. */
-.panel[role="dialog"] {
+.developer-tools__panel[role="dialog"] {
   width: min(100%, 26rem);
   font-family: var(--font-family);
   color: var(--color-text);
 }
 
-.header {
+.developer-tools__header {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -60,13 +75,13 @@
   flex-shrink: 0;
 }
 
-.title {
+.developer-tools__title {
   margin: 0;
   font-size: var(--text-1);
   color: var(--color-primary-navy);
 }
 
-.body {
+.developer-tools__body {
   flex: 1;
   overflow-y: auto;
   overscroll-behavior: contain;
@@ -76,7 +91,7 @@
   gap: var(--space-m);
 }
 
-.section {
+.developer-tools__section {
   display: flex;
   flex-direction: column;
   gap: var(--space-xs);
@@ -84,47 +99,47 @@
   border-bottom: 1px solid var(--color-light-grey);
 }
 
-.sectionTitle {
+.developer-tools__section-title {
   margin: 0;
   font-size: var(--text-0);
   color: var(--color-primary-navy);
 }
 
-.rows {
+.developer-tools__rows {
   margin: 0;
   display: grid;
   gap: var(--space-3xs, 4px);
   font-size: var(--text--1);
 }
 
-.row {
+.developer-tools__row {
   display: grid;
   grid-template-columns: minmax(7.5rem, auto) 1fr;
   gap: var(--space-xs);
 }
 
-.row dt {
+.developer-tools__row dt {
   color: var(--color-text-muted);
 }
 
-.row dd {
+.developer-tools__row dd {
   margin: 0;
   min-width: 0;
   overflow-wrap: anywhere;
   font-variant-numeric: tabular-nums;
 }
 
-.actions {
+.developer-tools__actions {
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-2xs);
 }
 
-.actions > * {
+.developer-tools__actions > * {
   min-height: var(--tap-min, 36px);
 }
 
-.links {
+.developer-tools__links {
   margin: 0;
   padding: 0;
   list-style: none;
@@ -132,25 +147,25 @@
   gap: var(--space-2xs);
 }
 
-.links a {
+.developer-tools__links a {
   display: inline-block;
   min-height: var(--tap-min, 36px);
   line-height: var(--tap-min, 36px);
 }
 
-.note,
-.message {
+.developer-tools__note,
+.developer-tools__message {
   margin: 0;
   font-size: var(--text--1);
   color: var(--color-text-muted);
 }
 
 /* Live regions stay in the page (one added with its text isn't announced); no room when empty. */
-.section .message:empty {
+.developer-tools__section .developer-tools__message:empty {
   margin-top: calc(-1 * var(--space-xs));
 }
 
-.note kbd {
+.developer-tools__note kbd {
   padding: 0 var(--space-3xs, 4px);
   border: 1px solid var(--color-light-grey);
   border-radius: var(--radius-sm, 4px);
@@ -159,9 +174,9 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .tooltip,
-  .trigger:hover .tooltip,
-  .trigger:has(:focus-visible) .tooltip {
+  .developer-tools__tooltip,
+  .developer-tools__trigger:hover .developer-tools__tooltip,
+  .developer-tools__trigger:has(:focus-visible) .developer-tools__tooltip {
     transition: none;
   }
 }

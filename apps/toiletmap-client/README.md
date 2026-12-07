@@ -87,7 +87,9 @@ reads them server-side through `cloudflare:workers`; islands get no env.
 
 In `astro dev` and on `development`, `preview` and `local` deployments the map has a
 "Developer tools" button (a wrench, top right) that opens a panel. **Shift+D** opens and
-closes it too, unless you are typing in a field. It shows:
+closes it too, unless you are typing in a field. From 768px wide the panel sits beside the map
+and the map stays usable, so you can pan and zoom with it open. On a phone it covers the map.
+It shows:
 
 - **Environment**: `ENVIRONMENT`, the build and commit, the server, whether you are signed in,
   and whether your edits would go live. Never tokens or personal data.
@@ -98,8 +100,10 @@ closes it too, unless you are typing in a field. It shows:
 - **Links**: `/dev/components`, the server's `/api/docs` and `/admin`.
 
 One rule decides all of this, `src/utils/developerControls.ts`. In production (and with an
-unknown `ENVIRONMENT`) there is no button, no shortcut, the panel's code is never fetched and
-`/dev/*` is a 404 (`src/developerTools.render.test.ts`). The code is in
+unknown `ENVIRONMENT`) there is no button, no shortcut, the panel's code is never fetched,
+the page carries none of its CSS, and `/dev/*` is a 404 (`src/developerTools.render.test.ts`).
+The CSS is added to the page by the panel's own chunk (`styles.ts`), because Astro would put a
+CSS module into every map page. The code is in
 `src/components/DeveloperTools/`.
 
 ## Caching in the browser

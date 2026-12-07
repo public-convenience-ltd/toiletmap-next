@@ -3,9 +3,9 @@ import { createPortal } from "preact/compat";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { IconButton } from "toiletmap-design-system";
 import type { DeveloperInfo } from "../../utils/developerControls";
-import styles from "./DeveloperTools.module.css";
 import DeveloperToolsPanel, { type MapDataSummary } from "./DeveloperToolsPanel";
 import { DEVELOPER_TOOLS_SHORTCUT, isDeveloperToolsShortcut } from "./stats";
+import styles from "./styles";
 
 export interface DeveloperToolsProps {
   /** The map, once Leaflet has created it. */
@@ -21,6 +21,34 @@ export interface DeveloperToolsProps {
 }
 
 /**
+ * Wide enough for the panel to sit beside the map (non-modal, so the map stays usable and the
+ * Map section follows it). Narrower, the panel covers the map and is a modal dialog.
+ */
+export const DEVELOPER_TOOLS_SIDE_BY_SIDE_QUERY = "(min-width: 768px)";
+
+const matchesQuery = (query: string) => {
+  try {
+    return typeof window !== "undefined" && !!window.matchMedia?.(query).matches;
+  } catch {
+    return false;
+  }
+};
+
+/** Whether a media query matches; follows it as the window resizes. */
+function useMediaQuery(query: string): boolean {
+  const [match, setMatch] = useState(() => matchesQuery(query));
+  useEffect(() => {
+    if (typeof window === "undefined" || !window.matchMedia) return;
+    const list = window.matchMedia(query);
+    const onChange = () => setMatch(list.matches);
+    onChange();
+    list.addEventListener?.("change", onChange);
+    return () => list.removeEventListener?.("change", onChange);
+  }, [query]);
+  return match;
+}
+
+/**
  * The one way into the developer tools: a wrench button beside the map's search bar, and
  * Shift+D anywhere on the page outside a text field. LooMap loads this module only where
  * showDeveloperControls allows (never in production), so neither exists there.
@@ -30,13 +58,26 @@ export default function DeveloperTools(props: DeveloperToolsProps) {
   const openRef = useRef(open);
   openRef.current = open;
   const buttonRef = useRef<HTMLButtonElement>(null);
-  /** Opened with the button: closing gives it focus back, even where a click doesn't focus it. */
-  const fromButtonRef = useRef(false);
+  /**
+   * Where focus goes back to on close: the button when it opened the panel (Safari doesn't
+   * focus a button on click), else whatever had focus when Shift+D opened it.
+   */
+  const returnFocusRef = useRef<HTMLElement | null>(null);
+  const sideBySide = useMediaQuery(DEVELOPER_TOOLS_SIDE_BY_SIDE_QUERY);
   const panelId = "developer-tools";
 
   const close = () => {
-    // Safari doesn't focus a button on click, so the Sheet alone would leave focus on the page.
-    if (fromButtonRef.current) buttonRef.current?.focus();
+    const active = document.activeElement;
+    const panel = document.getElementById(panelId);
+    // Only when focus is in the panel or nowhere: beside the map, it may be on the map now.
+    const focusIsOurs = !active || active === document.body || !!panel?.contains(active);
+    if (focusIsOurs) {
+      const target = returnFocusRef.current;
+      // Opened by Shift+D with nothing focused (just after the page loads): the Sheet would
+      // leave focus on <body>, and the next Tab would leave the page. The button is nearby.
+      const usable = target && target !== document.body && target.isConnected;
+      (usable ? target : buttonRef.current)?.focus();
+    }
     setOpen(false);
   };
   const closeRef = useRef(close);
@@ -54,7 +95,8 @@ export default function DeveloperTools(props: DeveloperToolsProps) {
       if (openRef.current) {
         closeRef.current();
       } else {
-        fromButtonRef.current = false;
+        returnFocusRef.current =
+          document.activeElement instanceof HTMLElement ? document.activeElement : null;
         setOpen(true);
       }
     };
@@ -78,7 +120,7 @@ export default function DeveloperTools(props: DeveloperToolsProps) {
           aria-controls={panelId}
           ref={buttonRef}
           onClick={() => {
-            fromButtonRef.current = true;
+            returnFocusRef.current = buttonRef.current;
             setOpen(true);
           }}
         />
@@ -89,7 +131,13 @@ export default function DeveloperTools(props: DeveloperToolsProps) {
       {/* Always in the page (hidden while closed, so it can slide in and out); in the body, so
           it sits above the details panel rather than inside the map's controls. */}
       {createPortal(
-        <DeveloperToolsPanel {...props} id={panelId} open={open} onClose={close} />,
+        <DeveloperToolsPanel
+          {...props}
+          id={panelId}
+          open={open}
+          modal={!sideBySide}
+          onClose={close}
+        />,
         document.body,
       )}
     </>

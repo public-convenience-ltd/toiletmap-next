@@ -2,9 +2,35 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import userEvent from "@testing-library/user-event";
 import { clear, get, set } from "idb-keyval";
 import type L from "leaflet";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MAP_CACHE_KEY } from "../../api/constants";
-import DeveloperTools, { type DeveloperToolsProps } from "./index";
+import DeveloperTools, {
+  DEVELOPER_TOOLS_SIDE_BY_SIDE_QUERY,
+  type DeveloperToolsProps,
+} from "./index";
+
+/** Makes clearMapCache fail, as it does when IndexedDB is blocked. */
+const cacheFailure = vi.hoisted(() => ({ clear: false }));
+vi.mock("../../api/mapCache", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../api/mapCache")>();
+  return {
+    ...actual,
+    clearMapCache: () =>
+      cacheFailure.clear
+        ? Promise.reject(new Error("IndexedDB is blocked"))
+        : actual.clearMapCache(),
+  };
+});
+
+/** A window this wide or not, as far as matchMedia goes. */
+function stubWideScreen(wide: boolean) {
+  vi.stubGlobal("matchMedia", (query: string) => ({
+    matches: wide && query === DEVELOPER_TOOLS_SIDE_BY_SIDE_QUERY,
+    media: query,
+    addEventListener: () => undefined,
+    removeEventListener: () => undefined,
+  }));
+}
 
 /** Just enough of a Leaflet map: a view that can move, and its events. */
 function fakeMap() {
@@ -68,7 +94,11 @@ const openPanel = async () => {
   return panel();
 };
 
+// A phone unless a test says otherwise (happy-dom's window is 1024px wide).
+beforeEach(() => stubWideScreen(false));
+
 afterEach(async () => {
+  cacheFailure.clear = false;
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
   await clear();
@@ -122,6 +152,33 @@ describe("DeveloperTools panel", () => {
     expect(document.activeElement).toBe(button());
   });
 
+  it("gives focus to the button when Shift+D opened it with nothing focused", async () => {
+    setup();
+    (document.activeElement as HTMLElement | null)?.blur();
+    expect(document.activeElement).toBe(document.body);
+    fireEvent.keyDown(document.body, { key: "D", shiftKey: true });
+    const dialog = await screen.findByRole("dialog", { name: "Developer tools" });
+    fireEvent.keyDown(document.activeElement ?? dialog, { key: "Escape" });
+    await waitFor(() => expect(dialog).not.toHaveAttribute("aria-modal"));
+    // Not left on <body>, where the next Tab would leave the page.
+    expect(document.activeElement).toBe(button());
+  });
+
+  it("gives focus back to what had it when Shift+D opened it", async () => {
+    setup();
+    const other = document.body.appendChild(document.createElement("button"));
+    try {
+      other.focus();
+      fireEvent.keyDown(other, { key: "D", shiftKey: true });
+      const dialog = await screen.findByRole("dialog", { name: "Developer tools" });
+      fireEvent.keyDown(document.activeElement ?? dialog, { key: "Escape" });
+      await waitFor(() => expect(dialog).not.toHaveAttribute("aria-modal"));
+      expect(document.activeElement).toBe(other);
+    } finally {
+      other.remove();
+    }
+  });
+
   it("closes with its close button", async () => {
     setup();
     const dialog = await openPanel();
@@ -151,7 +208,7 @@ describe("DeveloperTools panel", () => {
     setup({ canWriteDirectly: false });
     const dialog = await openPanel();
     const environment = within(dialog).getByRole("region", { name: "Environment" });
-    expect(environment).toHaveTextContent("Environmentpreview");
+    expect(environment).toHaveTextContent("Deploymentpreview");
     expect(environment).toHaveTextContent("Serverhttps://branch-toiletmap-server.example.dev");
     expect(environment).toHaveTextContent("Signed inYes");
     expect(environment).toHaveTextContent("Edits go liveNo, queued for review");
@@ -163,10 +220,21 @@ describe("DeveloperTools panel", () => {
     setup({ developer: undefined, environment: "development" });
     const dialog = await openPanel();
     const environment = within(dialog).getByRole("region", { name: "Environment" });
-    expect(environment).toHaveTextContent("Environmentdevelopment");
+    expect(environment).toHaveTextContent("Deploymentdevelopment");
     expect(environment).toHaveTextContent("Signed inUnknown");
     // No server URL, so no links to its docs or admin.
     expect(within(dialog).queryByRole("link", { name: "Admin" })).toBeNull();
+  });
+
+  it("says when the page's data has no ENVIRONMENT, rather than the map's default", async () => {
+    setup({
+      developer: { environment: "", serverUrl: "", signedIn: false },
+      environment: "production",
+    });
+    const dialog = await openPanel();
+    expect(within(dialog).getByRole("region", { name: "Environment" })).toHaveTextContent(
+      "DeploymentNot set",
+    );
   });
 
   it("shows what is cached, and re-syncs on request", async () => {
@@ -215,6 +283,21 @@ describe("DeveloperTools panel", () => {
     await waitFor(() => expect(reload).toHaveBeenCalledTimes(1));
     expect(await get(MAP_CACHE_KEY)).toBeUndefined();
     expect(confirmSpy).not.toHaveBeenCalled();
+  });
+
+  it("says so when clearing the cache fails, and doesn't reload", async () => {
+    cacheFailure.clear = true;
+    const reload = vi.spyOn(window.location, "reload").mockImplementation(() => undefined);
+    setup();
+    const dialog = await openPanel();
+    const user = userEvent.setup();
+    await user.click(within(dialog).getByRole("button", { name: "Clear cache and reload" }));
+    const ask = await screen.findByRole("alertdialog");
+    await user.click(within(ask).getByRole("button", { name: "Clear cache and reload" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    const data = within(dialog).getByRole("region", { name: "Data and cache" });
+    expect(within(data).getByRole("status")).toHaveTextContent("Couldn't clear the cache.");
+    expect(reload).not.toHaveBeenCalled();
   });
 
   it("follows the map while open, and stops listening when closed", async () => {
@@ -267,5 +350,53 @@ describe("DeveloperTools panel", () => {
     for (const link of within(links).getAllByRole("link")) {
       expect(link).toHaveAttribute("target", "_blank");
     }
+  });
+});
+
+describe("DeveloperTools beside the map (768px and wider)", () => {
+  it("is a non-modal dialog with no backdrop, so the map stays usable", async () => {
+    stubWideScreen(true);
+    const { map } = setup();
+    fireEvent.click(button());
+    const dialog = await screen.findByRole("dialog", { name: "Developer tools" });
+    await waitFor(() => expect(dialog).toHaveClass("sheet--visible"));
+    expect(dialog).not.toHaveAttribute("aria-modal");
+    expect(document.querySelector(".sheet__overlay")).toBeNull();
+    expect(dialog.contains(document.activeElement)).toBe(true);
+
+    // The map moves while the panel is open; the Map section follows.
+    const section = within(dialog).getByRole("region", { name: "Map" });
+    act(() => map.moveTo(15, 52.2, 0.12));
+    await waitFor(() => expect(section).toHaveTextContent("Zoom15"));
+
+    // Escape inside closes it, and focus goes back to the button.
+    fireEvent.keyDown(document.activeElement ?? dialog, { key: "Escape" });
+    await waitFor(() => expect(dialog).not.toHaveClass("sheet--visible"));
+    expect(document.activeElement).toBe(button());
+  });
+
+  it("leaves focus on the map when Shift+D closes it from there", async () => {
+    stubWideScreen(true);
+    setup();
+    const mapEl = document.body.appendChild(document.createElement("div"));
+    mapEl.tabIndex = 0;
+    try {
+      fireEvent.click(button());
+      const dialog = await screen.findByRole("dialog", { name: "Developer tools" });
+      await waitFor(() => expect(dialog).toHaveClass("sheet--visible"));
+      mapEl.focus();
+      fireEvent.keyDown(mapEl, { key: "D", shiftKey: true });
+      await waitFor(() => expect(dialog).not.toHaveClass("sheet--visible"));
+      expect(document.activeElement).toBe(mapEl);
+    } finally {
+      mapEl.remove();
+    }
+  });
+
+  it("is a modal dialog on a phone", async () => {
+    stubWideScreen(false);
+    setup();
+    const dialog = await openPanel();
+    expect(dialog).toHaveAttribute("aria-modal", "true");
   });
 });

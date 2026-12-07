@@ -13,6 +13,9 @@ import { waitForMap } from "./support/map";
 const toolsButton = (page: Page) => page.getByRole("button", { name: "Developer tools" });
 const toolsPanel = (page: Page) => page.getByRole("dialog", { name: "Developer tools" });
 
+/** From 768px the panel sits beside the map (non-modal); narrower, it is a modal dialog. */
+const isWide = (page: Page) => (page.viewportSize()?.width ?? 0) >= 768;
+
 async function openMap(page: Page) {
   await page.goto("/");
   await waitForMap(page);
@@ -29,7 +32,11 @@ test.describe("developer tools", () => {
     await toolsButton(page).click();
     const panel = toolsPanel(page);
     await expect(panel).toBeVisible();
-    await expect(panel).toHaveAttribute("aria-modal", "true");
+    if (isWide(page)) {
+      await expect(panel).not.toHaveAttribute("aria-modal");
+    } else {
+      await expect(panel).toHaveAttribute("aria-modal", "true");
+    }
     await expect(panel.getByRole("heading", { level: 2 })).toHaveText("Developer tools");
     await expect(page.locator("#developer-tools")).toContainText("Developer tools");
     expect(await panel.evaluate((el) => el.contains(document.activeElement))).toBe(true);
@@ -37,7 +44,7 @@ test.describe("developer tools", () => {
       await expect(panel.getByRole("heading", { name, level: 3 })).toBeVisible();
     }
     await expect(panel.getByRole("region", { name: "Environment" })).toContainText(
-      "Environmentdevelopment",
+      "Deploymentdevelopment",
     );
     await expect(panel.getByRole("region", { name: "Map" })).toContainText("Cluster radius");
 
@@ -62,6 +69,39 @@ test.describe("developer tools", () => {
     await expect(toolsPanel(page)).toContainText("Shift+D");
     await page.keyboard.press("Shift+D");
     await expect(toolsPanel(page)).toBeHidden();
+  });
+
+  test("Shift+D with nothing focused: closing gives focus to the button", async ({ page }) => {
+    await openMap(page);
+    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+    await page.keyboard.press("Shift+D");
+    const panel = toolsPanel(page);
+    await expect(panel).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(panel).toBeHidden();
+    // Not left on <body>, from where the next Tab would leave the page.
+    await expect(toolsButton(page)).toBeFocused();
+  });
+
+  test("beside the map on a wide screen, which can still be moved", async ({ page }) => {
+    test.skip(!isWide(page), "On a phone the panel covers the map.");
+    await openMap(page);
+    await toolsButton(page).click();
+    const panel = toolsPanel(page);
+    await expect(panel).toBeVisible();
+    const mapSection = panel.getByRole("region", { name: "Map" });
+    const before = await mapSection.textContent();
+    // Drag the map to the left of the panel; the Map section follows.
+    const map = await page.locator(".leaflet-container").boundingBox();
+    if (!map) throw new Error("no map");
+    const x = map.x + 150;
+    const y = map.y + map.height / 2;
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x + 120, y + 80, { steps: 8 });
+    await page.mouse.up();
+    await expect.poll(() => mapSection.textContent()).not.toBe(before);
+    await expect(panel).toBeVisible();
   });
 
   test("clearing the cache asks first, in a dialog", async ({ page }) => {
@@ -112,5 +152,11 @@ test.describe("developer tools", () => {
     await expect(panel.getByRole("link", { name: "Design system components" })).toBeInViewport();
     await panel.getByRole("button", { name: "Close developer tools" }).click();
     await expect(panel).toBeHidden();
+
+    // Opened again, it starts at the top, not where it was scrolled to.
+    await toolsButton(page).click();
+    await expect(panel).toBeVisible();
+    expect(await panel.locator(".developer-tools__body").evaluate((el) => el.scrollTop)).toBe(0);
+    await expect(panel.getByRole("heading", { name: "Environment", level: 3 })).toBeInViewport();
   });
 });

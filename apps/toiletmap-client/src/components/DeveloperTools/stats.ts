@@ -28,7 +28,10 @@ export function isDeveloperToolsShortcut(event: KeyboardEvent): boolean {
   if (!event.shiftKey || event.ctrlKey || event.metaKey || event.altKey || event.repeat) {
     return false;
   }
-  if (event.key !== "D" && event.key !== "d" && event.code !== "KeyD") return false;
+  // The key that types D, wherever it is (Dvorak, AZERTY). The physical D key only counts on
+  // a layout where it types no Latin letter (Cyrillic, Greek), or Shift+E would open it on Dvorak.
+  const isLatinLetter = /^[a-z]$/i.test(event.key);
+  if (isLatinLetter ? event.key.toLowerCase() !== "d" : event.code !== "KeyD") return false;
   return !isTextEntry(event.target);
 }
 
