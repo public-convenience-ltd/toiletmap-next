@@ -82,8 +82,8 @@ report-uri /api/csp-report; report-to csp
 ```
 
 - No `'unsafe-inline'` or `'unsafe-eval'` for scripts. Hashes are never taken from a
-  response, so an injected `<script>` stays blocked once the policy is enforced. Hashes were
-  chosen over nonces because prerendered pages cannot carry a per-request nonce.
+  response, so an injected `<script>` is blocked. Hashes were chosen over nonces because
+  prerendered pages cannot carry a per-request nonce.
 - Styles need `'unsafe-inline'`: Leaflet, Preact and Astro set inline styles.
 - Every connection is same-origin: the API proxy, Plausible's `/api/event` and the CMS
   status check. Auth0 sign-in and dataset downloads are navigations, which CSP does not
@@ -101,22 +101,33 @@ It allows:
 
 Details and upgrades: [cms.md](cms.md).
 
-### Report-only
+### Reports and enforcement
 
-Both policies ship as `Content-Security-Policy-Report-Only`. Browsers report violations to
-`/api/csp-report`, and each becomes one `[csp] ...` line in the worker logs, with no query
-strings. Bodies over `MAX_CSP_REPORT_BYTES` are dropped, and a per-isolate budget
-(`createCspLogBudget`) skips duplicates and caps the lines per minute.
+<a id="report-only"></a>
+
+The site policy is enforced (`Content-Security-Policy`, `SITE_CSP_ENFORCED`). The CMS policy
+still ships as `Content-Security-Policy-Report-Only` (`CMS_CSP_ENFORCED`). The enforced
+production policy also gets `upgrade-insecure-requests`, so serve a local production build over
+HTTPS (`wrangler dev --local-protocol https`): WebKit upgrades `http://localhost` too.
+
+Browsers report violations of both policies to `/api/csp-report`, and each becomes one
+`[csp] ...` line in the worker logs, with no query strings. Bodies over `MAX_CSP_REPORT_BYTES`
+are dropped, and a per-isolate budget (`createCspLogBudget`) skips duplicates and caps the lines
+per minute.
 
 `e2e/csp.spec.ts` loads the main pages in Chromium against `astro dev` and fails on any
-violation (report-only violations fire the same event). Not yet checked: the production
-build, Safari and Firefox, Sveltia signed in, and scripts the Cloudflare zone may inject on
-the real domain.
+violation (report-only violations fire the same event). Not yet checked: Firefox, Sveltia
+signed in, and scripts the Cloudflare zone may inject on the real domain.
 
-**Turning on enforcement**: wait until the `[csp]` logs show no unexplained reports after the
-DNS cutover. Then set `SITE_CSP_ENFORCED = true`, run the client tests and `csp.spec.ts`, and
-deploy. Set `CMS_CSP_ENFORCED` after a clean signed-in CMS session. The enforced production policy
-also gets `upgrade-insecure-requests`.
+**After the DNS cutover**: watch the `[csp]` lines in Workers Logs (toiletmap-client). With
+the policy enforced, each one is something a visitor's browser blocked. Cloudflare zone
+features that inject scripts would be blocked: Rocket Loader, Email Address Obfuscation, the
+JavaScript challenge and Bot Fight Mode, and Web Analytics auto-injection. Keep them off for the
+zone, or add what they need to the policy. To roll back, set `SITE_CSP_ENFORCED` to `false` and
+deploy: the worker and the build's `_headers` both go back to report-only.
+
+**Enforcing the CMS policy**: after a clean signed-in CMS session, set `CMS_CSP_ENFORCED`, run
+the client tests and `csp.spec.ts`, and deploy.
 
 ## API proxy
 
