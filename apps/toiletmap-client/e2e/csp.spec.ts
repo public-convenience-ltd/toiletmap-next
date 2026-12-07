@@ -170,10 +170,27 @@ test.describe("Content Security Policy", () => {
     }
   });
 
-  test("/feedback", async ({ page }) => {
-    const response = await page.goto("/feedback");
+  test("/contact, with the message form's island (prerendered)", async ({ page }) => {
+    const response = await page.goto("/contact");
+    expectSitePolicy(response);
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("Contact us");
+    // Hydrated: the island's inline loader ran (its hash is in the policy).
+    await expect(page.locator("astro-island:has(form[action='/feedback'])")).not.toHaveAttribute(
+      "ssr",
+      "",
+    );
+    await expectNoViolations(page);
+  });
+
+  test("/feedback about one toilet (worker-rendered)", async ({ page, loos }) => {
+    const loo = await loos.create({}, "csp feedback");
+    const response = await page.goto(`/feedback?loo=${loo.id}`);
     expectSitePolicy(response);
     await expect(page.getByRole("heading", { level: 1 })).toHaveText("Send us feedback");
+    await expect(page.locator("astro-island:has(form[action='/feedback'])")).not.toHaveAttribute(
+      "ssr",
+      "",
+    );
     await expectNoViolations(page);
   });
 

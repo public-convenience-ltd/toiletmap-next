@@ -4,10 +4,11 @@ import { CLIENT_URL } from "./support/env";
 import { expect, test } from "./support/fixtures";
 
 /**
- * The feedback page (/feedback, src/pages/feedback.astro + components/Feedback): a message
- * goes through the client's /api proxy to the server's POST /api/feedback and is stored in
- * public.feedback. "Report a problem → Something else" links to it about one toilet. The
- * form also works with JavaScript off (a plain form post to /feedback).
+ * The message form (components/Feedback) on the contact page (/contact, src/pages/contact.astro)
+ * and on /feedback (src/pages/feedback.astro): a message goes through the client's /api proxy to
+ * the server's POST /api/feedback and is stored in public.feedback. "Report a problem → Something
+ * else" opens /feedback about one toilet. Without JavaScript the form posts to /feedback, which
+ * also shows the sent page; any other visit to /feedback is redirected to /contact.
  */
 
 /** A unique marker per message, so a spec only ever finds (and deletes) its own rows. */
@@ -36,29 +37,40 @@ const form = (page: Page) => ({
   summary: page.getByRole("heading", { name: "There's a problem" }),
 });
 
-/** Opens /feedback (optionally ?loo=) and waits for the island to hydrate. */
-async function openFeedback(page: Page, query = "") {
-  const response = await page.goto(`/feedback${query}`);
+/** Waits for the form's island to hydrate (astro-island drops `ssr` once it has mounted). */
+const hydrated = (page: Page) =>
+  expect(page.locator("astro-island:has(form[action='/feedback'])")).not.toHaveAttribute("ssr", "");
+
+/** Opens the contact page and waits for the form to hydrate. */
+async function openContact(page: Page) {
+  const response = await page.goto("/contact");
   expect(response?.status()).toBe(200);
-  await expect(page.getByRole("heading", { level: 1, name: "Send us feedback" })).toBeVisible();
-  // Hydrated: astro-island drops its ssr attribute once the component has mounted.
-  await expect(page.locator("astro-island:has(form[action='/feedback'])")).not.toHaveAttribute(
-    "ssr",
-    "",
-  );
+  await expect(page.getByRole("heading", { level: 1, name: "Contact us" })).toBeVisible();
+  await hydrated(page);
   return form(page);
 }
 
 test.describe("feedback", () => {
-  test("sends a message through the /api proxy and stores it, with the email", async ({ page }) => {
-    const text = marker("feedback page");
+  test("sends a message from the contact page through the /api proxy, with the email", async ({
+    page,
+  }) => {
+    const text = marker("contact page");
     created.push(text);
-    const f = await openFeedback(page);
+    const f = await openContact(page);
 
+    // The CMS text comes first: fixing a toilet, then the email address, then the form.
+    const emailUs = page.getByRole("heading", { level: 2, name: "Email us" });
+    await expect(emailUs).toHaveAttribute("id", "email-us");
+    await expect(
+      // Typographic apostrophe from the Markdown.
+      page.getByRole("heading", { level: 2, name: /^Is a toilet.s information wrong\?$/ }),
+    ).toBeVisible();
+    await expect(page.getByRole("link", { name: "gbtoiletmap@gmail.com" })).toHaveAttribute(
+      "href",
+      "mailto:gbtoiletmap@gmail.com",
+    );
     // How the email is used is said up front.
     await expect(page.getByText(/never shared or posted to our team chat/)).toBeVisible();
-    const intro = page.getByText(/Tell us about a problem with the site or the map/);
-    await expect(intro).toBeVisible();
 
     await f.message.fill(`${text}: please add more toilets near the beach`);
     await f.email.fill("e2e-feedback@example.com");
@@ -71,20 +83,32 @@ test.describe("feedback", () => {
     expect(new URL(request.url()).origin).toBe(new URL(CLIENT_URL).origin);
     await expect(f.thanks).toBeVisible();
     await expect(page.getByRole("link", { name: "Back to the map" })).toBeVisible();
-    // As the no-JavaScript sent page: its own title, and no introduction above the notice.
-    await expect(page).toHaveTitle(/^Feedback sent/);
-    await expect(intro).toBeHidden();
+    await expect(page).toHaveTitle(/^Message sent: Contact us/);
+    // The rest of the page stays: someone may still want the email address.
+    await expect(emailUs).toBeVisible();
+    await expect(page.getByRole("link", { name: "Send another message" })).toHaveAttribute(
+      "href",
+      "/contact#send-a-message",
+    );
 
     const [row] = await stored(text);
+    // Recorded as before the pages were combined, so the admin inbox reads the same.
     expect(row).toMatchObject({
       feedback_text: `${text}: please add more toilets near the beach`,
       email: "e2e-feedback@example.com",
       route: "/feedback",
     });
+
+    // "Send another message" shows an empty form again, on the same page.
+    await page.getByRole("link", { name: "Send another message" }).click();
+    await expect(f.message).toBeFocused();
+    await expect(f.message).toHaveValue("");
+    await expect(page).toHaveURL(/\/contact$/);
+    await expect(page).toHaveTitle(/^Contact us/);
   });
 
   test("checks the message before sending and links the error summary to it", async ({ page }) => {
-    const f = await openFeedback(page);
+    const f = await openContact(page);
     let posted = false;
     page.on("request", (r) => {
       if (new URL(r.url()).pathname === "/api/feedback") posted = true;
@@ -118,10 +142,9 @@ test.describe("feedback", () => {
       "href",
       `/loos/${loo.id}`,
     );
-    await expect(page.locator("astro-island:has(form[action='/feedback'])")).not.toHaveAttribute(
-      "ssr",
-      "",
-    );
+    await hydrated(page);
+    // The intro names the details panel's buttons as they are.
+    await expect(page.getByText(/choose Edit, or Report a problem if it has closed/)).toBeVisible();
 
     const text = marker("about a toilet");
     created.push(text);
@@ -137,23 +160,34 @@ test.describe("feedback", () => {
     expect(row).toMatchObject({ route: `/loos/${loo.id}`, email: null });
   });
 
-  test("is linked from the footer", async ({ page }) => {
-    await openFeedback(page);
+  test("one 'Contact us' link in the header and the footer; /feedback redirects", async ({
+    page,
+  }) => {
+    await openContact(page);
     await expect(
-      page.locator("footer").getByRole("link", { name: "Feedback", exact: true }),
-    ).toHaveAttribute("href", "/feedback");
+      page.locator("footer").getByRole("link", { name: "Contact us", exact: true }),
+    ).toHaveAttribute("href", "/contact");
+    await expect(page.locator("footer").getByRole("link", { name: "Feedback" })).toHaveCount(0);
+    await expect(page.locator("header").locator("a[href='/feedback']")).toHaveCount(0);
+
+    // Old links and bookmarks: a plain visit to /feedback lands on the contact page.
+    const response = await page.goto("/feedback");
+    expect(response?.request().redirectedFrom()?.url()).toMatch(/\/feedback$/);
+    await expect(page).toHaveURL(/\/contact$/);
+    await expect(page.getByRole("heading", { level: 1, name: "Contact us" })).toBeVisible();
   });
 });
 
 test.describe("feedback without JavaScript", () => {
-  test("the plain form post validates, sends, and shows the thank-you page", async ({
+  test("the contact page's form posts to /feedback, which validates, sends and thanks", async ({
     browser,
   }) => {
     const context = await browser.newContext({ baseURL: CLIENT_URL, javaScriptEnabled: false });
     try {
       const page = await context.newPage();
-      await page.goto("/feedback");
+      await page.goto("/contact");
       const f = form(page);
+      await expect(page.locator("form[action='/feedback']")).toHaveCount(1);
 
       // Empty: the server answers with the form again, the errors and an "Error:" title.
       await f.send.click();

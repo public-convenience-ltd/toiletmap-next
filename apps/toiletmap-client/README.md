@@ -49,10 +49,11 @@ package's `pnpm dev` starts only `astro dev` on http://localhost:4321 and the mo
 | `/`, `/loos/:id` | The map, with a toilet selected. Unknown ids are a 404; removed toilets are `noindex`. |
 | `/loos/add`, `/loos/:id/edit`, `/loos/:id/remove` | Add, edit and report forms |
 | `/auth/login`, `/auth/callback`, `/auth/logout`, `/auth/error` | Sign-in ([docs/auth.md](../../docs/auth.md)) |
-| `/feedback` | Message to the team. Works without JavaScript. |
+| `/contact` | Contact us (`src/pages/contact.astro`, prerendered): the CMS text from `src/content/pages/contact.md`, including the "Email us" heading (`#email-us`), then the message form |
+| `/feedback` | The message form's handler: the post without JavaScript, `?sent=1` and `?loo=<id>` (a message about one toilet). Any other visit is a 301 to `/contact`. Messages are still recorded with the route `/feedback`. |
 | `/dataset`, `/dataset/latest/*`, `/dataset/archive/*` | Open data page and files from R2 ([dataset export](../toiletmap-server/docs/operations/dataset-export.md)) |
 | `/explorer` | The dataset in numbers: overview, a searchable toilet list (filters in the URL; works without JavaScript) and coverage by area. Data from `GET /api/loos/statistics` and `/api/loos/search`, cut to public fields in `src/api/explorer.ts`. Filtered views are disallowed in robots.txt. |
-| `/about`, `/contact`, `/privacy`, `/app/privacy`, `/posts/*` | Prerendered content from `src/content/` |
+| `/about`, `/privacy`, `/app/privacy`, `/posts/*` | Prerendered content from `src/content/` |
 | `/app` | The app page (`src/pages/app.astro`, prerendered). Title and intro from `src/content/pages/app.md`; store links in `src/utils/appStores.ts` |
 | `/cms/`, `/api/cms-oauth/*` | Sveltia CMS and its GitHub sign-in ([docs/cms.md](docs/cms.md)) |
 | `/api/*` | The API proxy ([docs/security.md](docs/security.md#api-proxy)) |
