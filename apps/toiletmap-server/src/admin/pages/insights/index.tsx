@@ -84,7 +84,7 @@ const Meter = ({ label, part, whole }: { label: string; part: number; whole: num
 
 const ToDo = ({ todo, now }: { todo: InsightsOverview["todo"]; now: Date }) => (
   <Section id="overview-todo" title="To do">
-    <ul class="admin-stats">
+    <ul class="admin-stats admin-stats--compact">
       <li data-overview="waiting">
         <StatTile
           label="Waiting for review"
@@ -120,7 +120,7 @@ const MapHealth = ({ health }: { health: InsightsOverview["health"] }) => {
       title="Map health"
       description="Shares are of the toilets on the map. Removed toilets are not counted."
     >
-      <ul class="admin-stats">
+      <ul class="admin-stats admin-stats--compact">
         <li data-overview="active">
           <StatTile label="On the map" value={formatCount(health.active)} />
         </li>
@@ -182,7 +182,7 @@ const Activity = ({ activity }: { activity: InsightsOverview["activity"] }) => (
             <th scope="col" class="admin-number">
               {ACTIVITY_WINDOW_DAYS} days before
             </th>
-            <th scope="col" class="admin-number">
+            <th scope="col" class="admin-number admin-overview__change">
               Change
             </th>
           </tr>
@@ -199,7 +199,9 @@ const Activity = ({ activity }: { activity: InsightsOverview["activity"] }) => (
                 <td class="admin-number" data-window="previous">
                   {formatCount(count.previous)}
                 </td>
-                <td class="admin-number admin-muted">{formatChange(count)}</td>
+                <td class="admin-number admin-muted admin-overview__change">
+                  {formatChange(count)}
+                </td>
               </tr>
             );
           })}
@@ -228,7 +230,7 @@ const Areas = ({ areas }: { areas: InsightsOverview["areas"] }) => (
                 On the map
               </th>
               <th scope="col" class="admin-number">
-                May be out of date
+                Out of date
               </th>
               <th scope="col" class="admin-overview__share">
                 Share

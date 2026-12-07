@@ -43,6 +43,7 @@
 
   /* Smallest widths before a grid or row wraps. */
   --admin-tile-min: 11rem;
+  --admin-tile-min-compact: 9rem;
   --admin-field-min: 12rem;
   --admin-filter-min: 10rem;
   --admin-facility-min: 13rem;
@@ -812,7 +813,34 @@ select.input {
 
 .admin-overview__share {
   inline-size: 30%;
-  min-inline-size: var(--admin-filter-min);
+}
+
+/* Two tiles a row on a phone. */
+.admin-stats--compact {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--admin-tile-min-compact)), 1fr));
+}
+
+/*
+ * On a phone the tables keep their numbers: the change column (the two figures say it) and
+ * the share bars (the percentage says it) go.
+ */
+@media (max-width: 599px) {
+  .admin-overview__change,
+  .admin-overview__share .admin-meter__track {
+    display: none;
+  }
+
+  .admin-overview__share {
+    inline-size: auto;
+  }
+
+  .admin-table.admin-overview__table > thead > tr > th {
+    white-space: normal;
+  }
+
+  .admin-table.admin-overview__table > tbody > tr > th {
+    min-inline-size: var(--admin-filter-min);
+  }
 }
 
 /* Labelled bars, as on the site's explorer: name and figure, then the bar. */
