@@ -13,11 +13,11 @@ import {
 } from "../../api/reports";
 import { EDITING_PAUSED_MESSAGE, EDITING_PAUSED_TITLE } from "../../api/writeMode";
 import { loginHref } from "../../utils/returnTo";
+import type { LatLng } from "../LooForm/geometry";
 import {
   directionsUrl,
   distanceText,
   freshnessLine,
-  type LatLng,
   REMOVED_MESSAGE,
   removalSummary,
 } from "./format";
@@ -32,7 +32,6 @@ import {
 import { Features, FeeAndNotes, OpeningHours } from "./ToiletDetails";
 import styles from "./ToiletDetailsPanel.module.css";
 
-export type { LatLng } from "./format";
 export { freshnessLine, REMOVED_MESSAGE, removalSummary } from "./format";
 export type { Occludes, PanelLayout, PanelMode, PanelState } from "./layout";
 
