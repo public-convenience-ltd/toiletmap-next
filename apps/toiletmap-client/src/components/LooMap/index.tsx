@@ -654,7 +654,7 @@ export default function LooMap({
   // means Escape works as soon as the panel is on screen. Only Escape on the map itself (or
   // with nothing focused) counts: Escape in the page header's menu closes that menu, and
   // Escape inside the search bar or a dialog belongs to them (closing suggestions, the
-  // settings sheet), not the panel.
+  // developer tools), not the panel.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Escape" || e.defaultPrevented || shownIdRef.current === null) return;

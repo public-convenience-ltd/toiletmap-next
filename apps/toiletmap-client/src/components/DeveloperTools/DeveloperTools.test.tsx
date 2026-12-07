@@ -113,6 +113,15 @@ describe("DeveloperTools panel", () => {
     expect(document.activeElement).toBe(button());
   });
 
+  it("gives focus back to the button even when the click didn't focus it (Safari)", async () => {
+    setup();
+    (document.activeElement as HTMLElement | null)?.blur();
+    const dialog = await openPanel();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Close developer tools" }));
+    await waitFor(() => expect(dialog).not.toHaveAttribute("aria-modal"));
+    expect(document.activeElement).toBe(button());
+  });
+
   it("closes with its close button", async () => {
     setup();
     const dialog = await openPanel();

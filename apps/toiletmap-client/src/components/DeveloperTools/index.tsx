@@ -1,6 +1,6 @@
 import type L from "leaflet";
 import { createPortal } from "preact/compat";
-import { useEffect, useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import { IconButton } from "toiletmap-design-system";
 import type { DeveloperInfo } from "../../utils/developerControls";
 import styles from "./DeveloperTools.module.css";
@@ -27,7 +27,20 @@ export interface DeveloperToolsProps {
  */
 export default function DeveloperTools(props: DeveloperToolsProps) {
   const [open, setOpen] = useState(false);
+  const openRef = useRef(open);
+  openRef.current = open;
+  const buttonRef = useRef<HTMLButtonElement>(null);
+  /** Opened with the button: closing gives it focus back, even where a click doesn't focus it. */
+  const fromButtonRef = useRef(false);
   const panelId = "developer-tools";
+
+  const close = () => {
+    // Safari doesn't focus a button on click, so the Sheet alone would leave focus on the page.
+    if (fromButtonRef.current) buttonRef.current?.focus();
+    setOpen(false);
+  };
+  const closeRef = useRef(close);
+  closeRef.current = close;
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -38,7 +51,12 @@ export default function DeveloperTools(props: DeveloperToolsProps) {
       );
       if (otherModal) return;
       event.preventDefault();
-      setOpen((was) => !was);
+      if (openRef.current) {
+        closeRef.current();
+      } else {
+        fromButtonRef.current = false;
+        setOpen(true);
+      }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -58,7 +76,11 @@ export default function DeveloperTools(props: DeveloperToolsProps) {
           aria-haspopup="dialog"
           aria-expanded={open}
           aria-controls={panelId}
-          onClick={() => setOpen(true)}
+          ref={buttonRef}
+          onClick={() => {
+            fromButtonRef.current = true;
+            setOpen(true);
+          }}
         />
         <span class={styles.tooltip} aria-hidden="true">
           {label}
@@ -67,7 +89,7 @@ export default function DeveloperTools(props: DeveloperToolsProps) {
       {/* Always in the page (hidden while closed, so it can slide in and out); in the body, so
           it sits above the details panel rather than inside the map's controls. */}
       {createPortal(
-        <DeveloperToolsPanel {...props} id={panelId} open={open} onClose={() => setOpen(false)} />,
+        <DeveloperToolsPanel {...props} id={panelId} open={open} onClose={close} />,
         document.body,
       )}
     </>
