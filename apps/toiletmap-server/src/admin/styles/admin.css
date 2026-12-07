@@ -874,9 +874,11 @@ select.input {
   white-space: nowrap;
 }
 
+/* An <svg> holding one <rect>, whose width attribute is the share (no inline styles). */
 .admin-meter__track {
   grid-column: 1 / -1;
   display: block;
+  inline-size: 100%;
   height: var(--space-2xs);
   border-radius: var(--radius-pill);
   background: var(--admin-rule);
@@ -884,10 +886,9 @@ select.input {
 }
 
 .admin-meter__fill {
-  display: block;
   height: 100%;
-  border-radius: var(--radius-pill);
-  background: var(--color-primary-navy);
+  rx: calc(var(--space-2xs) / 2);
+  fill: var(--color-primary-navy);
 }
 
 /* In a table cell: the figure, then a short bar on the same line. */

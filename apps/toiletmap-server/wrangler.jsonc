@@ -240,7 +240,13 @@
       ]
     }
   },
+  // Workers Logs keeps what the logger writes. Invocation logs are off: Cloudflare would
+  // record each request's full URL, and query strings hold search terms and coordinates.
   "observability": {
-    "enabled": true
+    "enabled": true,
+    "logs": {
+      "enabled": true,
+      "invocation_logs": false
+    }
   }
 }

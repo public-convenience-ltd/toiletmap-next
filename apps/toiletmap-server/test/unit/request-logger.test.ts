@@ -5,9 +5,9 @@
  * logger itself drops those fields if a call site adds one, and the rate
  * limiter never logs its (IP- or sub-based) key.
  */
-import { Hono } from "hono";
+import { Hono, type MiddlewareHandler } from "hono";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { rateLimiters } from "../../src/middleware/cloudflare-rate-limit";
+import { checkRateLimit, rateLimiters } from "../../src/middleware/cloudflare-rate-limit";
 import { requestLogger } from "../../src/middleware/request-logger";
 import type { AppVariables, Env, RequestUser } from "../../src/types";
 import { createLogger, PERSONAL_DATA_KEYS } from "../../src/utils/logger";
@@ -154,10 +154,18 @@ describe("rate limiter logs", () => {
   it("never logs the limiter key (IP or account)", async () => {
     const lines = await captureLogs(async () => {
       const deny = { limit: vi.fn().mockResolvedValue({ success: false }) };
+      const queuedWrite: MiddlewareHandler<{ Bindings: Env; Variables: AppVariables }> = async (
+        c,
+      ) =>
+        (await checkRateLimit(c, {
+          binding: "RATE_LIMIT_ANON_WRITE",
+          key: `anon-write:user:${SUB}`,
+          name: "anon-write",
+        })) ?? c.text("ok");
       for (const [limiter, binding] of [
         [rateLimiters.read, "RATE_LIMIT_READ"],
         [rateLimiters.write, "RATE_LIMIT_WRITE"],
-        [rateLimiters.anonWrite, "RATE_LIMIT_ANON_WRITE"],
+        [queuedWrite, "RATE_LIMIT_ANON_WRITE"],
       ] as const) {
         const app = new Hono<{ Bindings: Env; Variables: AppVariables }>();
         app.use("*", async (c, next) => {
