@@ -1,5 +1,5 @@
 import type { Context } from "hono";
-import { createPrismaClient } from "../../../prisma";
+import { createPrismaClient, getDatabaseUrl } from "../../../prisma";
 import { LooService } from "../../../services/loo";
 import type { Env } from "../../../types";
 import { Button } from "../../components/DesignSystem";
@@ -16,8 +16,7 @@ const booleanToTriState = (value: boolean | null): TriStateValue => {
 export const looEdit = async (c: Context<{ Bindings: Env }>) => {
   const { id } = c.req.param();
 
-  const connectionString =
-    c.env.HYPERDRIVE?.connectionString ?? c.env.TEST_HYPERDRIVE?.connectionString;
+  const connectionString = getDatabaseUrl(c.env);
   if (!connectionString) {
     throw new Error("No database connection string available");
   }
