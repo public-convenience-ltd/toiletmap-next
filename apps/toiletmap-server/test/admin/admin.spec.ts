@@ -413,6 +413,64 @@ describe("Admin Routes", () => {
       expect(await missingCode.text()).toContain("Missing authorization code");
     });
 
+    /** The callback with matching state and nonce cookies, Auth0's token endpoint answering `body`. */
+    const exchangeAnswering = async (body: unknown) => {
+      const originalFetch = globalThis.fetch;
+      vi.spyOn(globalThis, "fetch").mockImplementation((input, init) =>
+        resolveUrl(input).endsWith("/oauth/token")
+          ? Promise.resolve(jsonResponse(body))
+          : originalFetch(input, init),
+      );
+      const lines: string[] = [];
+      for (const method of ["log", "info", "warn", "error"] as const) {
+        vi.spyOn(console, method).mockImplementation((...args: unknown[]) => {
+          lines.push(args.map(String).join(" "));
+        });
+      }
+      const res = await app.request(
+        "/admin/callback?code=abc&state=state-123",
+        { headers: { Cookie: "auth_state=state-123; auth_nonce=nonce-123" } },
+        env,
+      );
+      return { res, logs: lines.join("\n") };
+    };
+
+    it("signs in with the tokens from Auth0's token response", async () => {
+      const { issueToken } = getTestContext();
+      const sub = "auth0|callback-user";
+      const { res } = await exchangeAnswering({
+        access_token: issueToken({ sub }),
+        id_token: issueToken({ sub, aud: env.AUTH0_CLIENT_ID, nonce: "nonce-123" }),
+        token_type: "Bearer",
+        expires_in: 86400,
+      });
+      expect(res.status).toBe(302);
+      expect(res.headers.get("location")).toBe("/admin");
+      expect(res.headers.get("set-cookie")).toContain("access_token=");
+    });
+
+    it.each([
+      ["no id_token", { access_token: "access.token.value" }, "id_token"],
+      ["no access_token", { id_token: "id.token.value" }, "access_token"],
+      [
+        "a token that is not a string",
+        { access_token: 7, id_token: "id.token.value" },
+        "access_token",
+      ],
+    ])(
+      "refuses a token response with %s, logging the field but no token",
+      async (_label, body, field) => {
+        const { res, logs } = await exchangeAnswering(body);
+        expect(res.status).toBe(401);
+        const text = await res.text();
+        expect(text).toContain("Authentication failed");
+        expect(res.headers.get("set-cookie") ?? "").not.toMatch(/(?:access|id)_token=/);
+        expect(logs).toContain("Auth0 token response is malformed");
+        expect(logs).toContain(field);
+        expect(logs).not.toContain("token.value");
+      },
+    );
+
     it("does not echo anything from the request", async () => {
       const res = await app.request("/admin/callback?state=<script>x</script>&code=1", {}, env);
       expect(res.status).toBe(400);
@@ -488,6 +546,26 @@ describe("Admin Routes", () => {
     const config = explorerConfig(await res.text());
     expect(config.query.area).toBe("St Albans & District");
     expect(config.query.filters.status).toBe("active");
+  });
+
+  it("opens the explorer with its defaults when every parameter is junk", async () => {
+    const res = await app.request(
+      "/admin/loos?page=-3&pageSize=7&sortBy=%3Cscript%3E&sortOrder=sideways" +
+        "&status=gone&access=x&payment=%00&verification=maybe",
+      { headers: authenticatedHeaders() },
+      env,
+    );
+    expect(res.status).toBe(200);
+    expect(explorerConfig(await res.text()).query).toEqual({
+      search: "",
+      page: 1,
+      pageSize: 25,
+      sortBy: "updated_at",
+      sortOrder: "desc",
+      hasCustomSort: false,
+      filters: { status: "all", access: "all", payment: "all", verification: "all" },
+      area: "",
+    });
   });
 
   it("should render loo detail page using shared API handlers", async () => {

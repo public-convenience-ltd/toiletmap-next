@@ -1,4 +1,5 @@
 import { authenticateToken } from "@toiletmap/auth";
+import { auth0TokenResponseSchema } from "@toiletmap/auth/token-response";
 import type { Context } from "hono";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import { clearSessionCookies, setSessionCookies } from "../auth/session";
@@ -134,10 +135,15 @@ export const callback = async (c: Context<{ Bindings: Env }>) => {
       return renderSignInError(c, "Authentication failed", 401);
     }
 
-    const tokenData = (await tokenResponse.json()) as {
-      access_token: string;
-      id_token: string;
-    };
+    const tokenResponseBody = auth0TokenResponseSchema.safeParse(await tokenResponse.json());
+    if (!tokenResponseBody.success) {
+      // Which fields were at fault, never their values: the body holds tokens.
+      logger.error("Auth0 token response is malformed", {
+        issuePaths: tokenResponseBody.error.issues.map((issue) => issue.path.join(".")),
+      });
+      return renderSignInError(c, "Authentication failed", 401);
+    }
+    const tokenData = tokenResponseBody.data;
 
     let idTokenUser: Awaited<ReturnType<typeof authenticateToken>>;
     try {
@@ -147,8 +153,7 @@ export const callback = async (c: Context<{ Bindings: Env }>) => {
       return renderSignInError(c, "Authentication failed", 401);
     }
 
-    const nonceClaim = (idTokenUser as Record<string, unknown>).nonce;
-    const tokenNonce = typeof nonceClaim === "string" ? nonceClaim : null;
+    const tokenNonce = typeof idTokenUser.nonce === "string" ? idTokenUser.nonce : null;
 
     if (!tokenNonce || !constantTimeEquals(tokenNonce, storedNonce)) {
       logger.warn("Invalid nonce in id_token", {
