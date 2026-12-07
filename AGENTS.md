@@ -84,9 +84,12 @@ paths.
 - The client pins TypeScript 6 because `@astrojs/check` needs the TypeScript 6 language
   service (`astro check` does not support TypeScript 7). The rest of the repo uses
   TypeScript 7. `renovate.json` points here.
-- The client pins `astro` to 7.4.7: later versions drop files `src/utils/inlineScripts.ts`
+- The client pins `astro` to 7.4.7: later versions drop files `src/server/csp/inlineScripts.ts`
   imports (see [client security](apps/toiletmap-client/docs/security.md#csp-in-one-page)).
 - Server specs are flat: `test/integration/<area>.spec.ts`.
 - The edge cache (`caches.default`) stores nothing on `workers.dev`.
 - Geohash prefix queries are case-sensitive.
 - Admin pages live in `apps/toiletmap-server/src/admin/`; the route list is `index.tsx`.
+- Developer-only things in the client (the map's "Developer tools" button, its Shift+D
+  shortcut and `/dev/*` pages) all go through `src/utils/developerControls.ts`: dev builds and
+  `development`/`preview`/`local` only. Production never renders or loads them.

@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { developerPageResponse, showDeveloperControls } from "./developerControls";
+import { developerInfo, developerPageResponse, showDeveloperControls } from "./developerControls";
 
 describe("showDeveloperControls", () => {
   it("shows them in dev builds whatever the environment", () => {
@@ -37,6 +37,46 @@ describe("developerPageResponse", () => {
       expect(await response?.text()).toBe("");
     }
   });
+});
+
+describe("developerInfo", () => {
+  const base = { serverUrl: "http://localhost:8787", signedIn: true };
+
+  it("is null in production and unknown environments, so the page carries none of it", () => {
+    for (const environment of ["production", undefined, null, "staging"]) {
+      expect(developerInfo({ ...base, environment, isDevBuild: false })).toBeNull();
+    }
+  });
+
+  it("is the environment, the server and whether someone is signed in elsewhere", () => {
+    expect(developerInfo({ ...base, environment: " preview ", isDevBuild: false })).toEqual({
+      environment: "preview",
+      serverUrl: "http://localhost:8787",
+      signedIn: true,
+    });
+    expect(developerInfo({ ...base, environment: undefined, isDevBuild: true })).toEqual({
+      environment: "",
+      serverUrl: "http://localhost:8787",
+      signedIn: true,
+    });
+  });
+});
+
+describe("map pages", () => {
+  const pages = {
+    "/": readFileSync(new URL("../pages/index.astro", import.meta.url), "utf8"),
+    "/loos/[id]": readFileSync(new URL("../pages/loos/[id].astro", import.meta.url), "utf8"),
+  };
+
+  it.each(Object.entries(pages))(
+    "%s gives the map its developer data through the gate",
+    (_, source) => {
+      expect(source).toMatch(
+        /developerInfo\(\{\s*environment: env\.ENVIRONMENT,\s*isDevBuild: import\.meta\.env\.DEV,/,
+      );
+      expect(source).toMatch(/<LooMap[^>]*developer=\{developer \?\? undefined\}/s);
+    },
+  );
 });
 
 describe("developer-only pages", () => {

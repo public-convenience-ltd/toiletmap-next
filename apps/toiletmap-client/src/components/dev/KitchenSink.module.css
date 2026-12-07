@@ -130,19 +130,6 @@
   font-size: var(--text--1);
 }
 
-.fieldset {
-  margin: 0;
-  padding: 0;
-  border: 0;
-}
-
-.inline {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-2xs);
-  margin-inline-end: var(--space-s);
-}
-
 .mapStage {
   position: relative;
   isolation: isolate;

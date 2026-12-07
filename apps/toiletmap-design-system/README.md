@@ -18,12 +18,12 @@ import { Button, Notice, OpeningHoursInput } from "toiletmap-design-system";
 - **Actions**: `Button` (`primary`, `secondary`, `destructive`; renders a `button` or an
   `a`), `IconButton`, `Tag` (a toggle).
 - **Messages**: `Notice` (info, success, warning, error), `Toast` and `ToastRegion`,
-  `ConfirmDialog`, `Badge`. `Banner` is deprecated: use `Notice`.
+  `ConfirmDialog`, `Badge`.
 - **Panels**: `BottomSheet` (a non-modal region with peek and expanded states), `Sheet` (a
-  modal panel from the bottom, left or right), `Drawer`, `MapOverlay`.
-- **Forms**: `InputField`, `TextArea`, `RadioInput`, `Switch`, `TriStateToggle` (yes, no or
-  unknown, as a radio group), `OpeningHoursInput` (seven days; `null` means unknown).
-- **Page**: `Header` (with its menu), `Footer`, `SiteLayout`, `Logo`, `Prose`.
+  modal panel from the bottom, left or right), `Drawer`.
+- **Forms**: `InputField`, `TextArea`, `TriStateToggle` (yes, no or unknown, as a radio
+  group), `OpeningHoursInput` (seven days; `null` means unknown).
+- **Page**: `Header` (with its menu), `Footer`, `Logo`, `Prose`.
 - **Layout and utilities**: `Stack`, `Center`, `VisuallyHidden`, `Icon`.
 
 Props and behaviour are documented in each component's JSDoc. Opening-hours rules come from

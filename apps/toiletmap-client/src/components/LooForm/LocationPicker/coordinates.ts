@@ -40,10 +40,12 @@ export interface ParseCoordinatesOptions {
 
 export const COORDINATES_EXAMPLE = "51.5034, -0.1276";
 
-const EMPTY_ERROR = `Enter a latitude and longitude, for example ${COORDINATES_EXAMPLE}.`;
-const FORMAT_ERROR = `Enter the latitude, then the longitude, separated by a comma, for example ${COORDINATES_EXAMPLE}.`;
-const SWAPPED_ERROR = `Those look the wrong way round. Enter the latitude first, for example ${COORDINATES_EXAMPLE}.`;
-const UK_SWAPPED_ERROR = `Those look the wrong way round. Enter the latitude first, for example ${COORDINATES_EXAMPLE}, or choose Show on map again to use them as typed.`;
+// The example is in the hint above the box, which stays on screen: not repeated here.
+const EMPTY_ERROR = "Enter a latitude and longitude.";
+const FORMAT_ERROR = "Enter the latitude, then the longitude, separated by a comma.";
+const SWAPPED_ERROR = "Those look the wrong way round. Enter the latitude first.";
+const UK_SWAPPED_ERROR =
+  "Those look the wrong way round. Enter the latitude first, or choose Show on map again to use them as typed.";
 const OUT_OF_RANGE_ERROR =
   "Those coordinates aren't valid. Latitude goes from -90 to 90 and longitude from -180 to 180.";
 const NULL_ISLAND_ERROR =

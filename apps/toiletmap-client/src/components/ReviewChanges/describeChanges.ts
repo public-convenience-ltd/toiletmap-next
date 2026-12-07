@@ -1,6 +1,12 @@
 import { summariseOpeningTimes } from "@toiletmap/opening-hours";
 import type { OpeningTimes } from "toiletmap-design-system";
-import { distanceMeters, type LatLng } from "../LooForm/geometry";
+import type { LatLng } from "../LooForm/geometry";
+import {
+  bearingDegrees,
+  type CompassPoint,
+  compassPoint,
+  describeMove as describeLocationMove,
+} from "../LooForm/LocationPicker/move";
 import {
   type LooFormMode,
   type LooFormState,
@@ -53,42 +59,17 @@ const describeText = (value: string | null | undefined): string => {
   return trimmed.length ? trimmed : NOTHING;
 };
 
-const COMPASS = [
-  "north",
-  "north-east",
-  "east",
-  "south-east",
-  "south",
-  "south-west",
-  "west",
-  "north-west",
-] as const;
-
-const toRadians = (degrees: number) => (degrees * Math.PI) / 180;
-
 /** Initial great-circle bearing from `a` to `b`, as one of eight compass directions. */
-export function compassDirection(a: LatLng, b: LatLng): (typeof COMPASS)[number] {
-  const phi1 = toRadians(a.lat);
-  const phi2 = toRadians(b.lat);
-  const dLng = toRadians(b.lng - a.lng);
-  const y = Math.sin(dLng) * Math.cos(phi2);
-  const x = Math.cos(phi1) * Math.sin(phi2) - Math.sin(phi1) * Math.cos(phi2) * Math.cos(dLng);
-  const degrees = ((Math.atan2(y, x) * 180) / Math.PI + 360) % 360;
-  return COMPASS[Math.round(degrees / 45) % 8];
-}
+export const compassDirection = (a: LatLng, b: LatLng): CompassPoint =>
+  compassPoint(bearingDegrees(a, b));
 
-export function formatDistance(meters: number): string {
-  if (meters < 1) return "less than 1 m";
-  if (meters < 1000) return `${Math.round(meters)} m`;
-  return `${(meters / 1000).toFixed(1)} km`;
-}
-
-/** "Moved 23 m north-east" (or "Placed on the map" when there was no location before). */
+/**
+ * "Moved 23 m north-east": the same words (and distance format) as the line under the
+ * picker's map. "Placed on the map" when there was no location before.
+ */
 export function describeMove(from: LatLng | null, to: LatLng): string {
   if (!from) return "Placed on the map";
-  const meters = distanceMeters(from, to);
-  if (meters < 1) return "Moved less than 1 m";
-  return `Moved ${formatDistance(meters)} ${compassDirection(from, to)}`;
+  return describeLocationMove(from, to).label;
 }
 
 export const describeOpeningTimes = (value: OpeningTimes | null | undefined): string =>
@@ -127,7 +108,8 @@ const toValue = (field: LooPayloadKey, payload: LooPayload): string => {
  * exactly what will be sent.
  *
  * - edit: one "old → new" line per changed key.
- * - add: one line per answered question (unanswered "Don't know" ones are left out).
+ * - add: one line per answered question (unanswered "Don't know" ones are left out), and no
+ *   line for the location.
  */
 export function describeChanges({
   mode,
@@ -144,15 +126,9 @@ export function describeChanges({
     const label = REVIEW_LABELS[field];
 
     if (field === "location") {
-      if (!payload.location) continue;
-      items.push({
-        field,
-        label,
-        to:
-          mode === "add"
-            ? "Placed on the map"
-            : describeMove(initialForm.location, payload.location),
-      });
+      // Adding, the pin is where the toilet is: there is nothing to say about it here.
+      if (!payload.location || mode === "add") continue;
+      items.push({ field, label, to: describeMove(initialForm.location, payload.location) });
       continue;
     }
 

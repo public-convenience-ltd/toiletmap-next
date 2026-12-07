@@ -1,6 +1,6 @@
 import type { APIRoute } from "astro";
-import { sitemapResponse } from "../utils/sitemap";
-import { handleSitemap } from "../utils/sitemapRoute";
+import { sitemapResponse } from "../server/sitemap";
+import { handleSitemap } from "../server/sitemapRoute";
 
 /** One chunk of a sitemap too big for one file: /sitemap-1.xml, /sitemap-2.xml, ... */
 export const prerender = false;
