@@ -1,5 +1,5 @@
 import { Hono } from "hono";
-import { createPrismaClient } from "../../prisma";
+import { createPrismaClient, getDatabaseUrl } from "../../prisma";
 import { listAreas } from "../../services/area.service";
 import type { AppVariables, Env } from "../../types";
 
@@ -9,8 +9,7 @@ export const areasRouter = new Hono<{
 }>();
 
 areasRouter.get("/", async (c) => {
-  const connectionString =
-    c.env.HYPERDRIVE?.connectionString ?? c.env.TEST_HYPERDRIVE?.connectionString;
+  const connectionString = getDatabaseUrl(c.env);
   if (!connectionString) {
     throw new Error("No database connection string available");
   }

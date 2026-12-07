@@ -1,7 +1,7 @@
 import type { Context } from "hono";
 import { extractContributor } from "../../../auth/contributor";
 import { RECENT_WINDOW_DAYS } from "../../../common/constants";
-import { createPrismaClient } from "../../../prisma";
+import { createPrismaClient, getDatabaseUrl } from "../../../prisma";
 import {
   type ContributorReport,
   type ContributorStats,
@@ -126,8 +126,7 @@ export const userStatistics = async (c: AdminContext) => {
   const selectedHandleParam = (c.req.query("handle") ?? "").trim();
   const selectedHandle = selectedHandleParam || defaultHandle;
   const searchTerm = (c.req.query("search") ?? "").trim();
-  const connectionString =
-    c.env.HYPERDRIVE?.connectionString ?? c.env.TEST_HYPERDRIVE?.connectionString;
+  const connectionString = getDatabaseUrl(c.env);
   if (!connectionString) {
     throw new Error("No database connection string available");
   }
