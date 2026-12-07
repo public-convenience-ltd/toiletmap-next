@@ -79,6 +79,31 @@ describe("deploy-preview.yml", () => {
     expect(client).toMatch(/\| pnpm exec wrangler secret put AUTH0_CLIENT_ID /);
   });
 
+  it("gives the server preview the preview-only Auth0 Management credentials as secrets", () => {
+    const server = jobBlock(workflow, "deploy-server");
+    expect(server).toMatch(
+      /AUTH0_MANAGEMENT_CLIENT_ID: \$\{\{ secrets\.PREVIEW_AUTH0_MANAGEMENT_CLIENT_ID \}\}/,
+    );
+    expect(server).toMatch(
+      /AUTH0_MANAGEMENT_CLIENT_SECRET: \$\{\{ secrets\.PREVIEW_AUTH0_MANAGEMENT_CLIENT_SECRET \}\}/,
+    );
+    // Never production's Management app.
+    expect(workflow).not.toMatch(/secrets\.AUTH0_MANAGEMENT_CLIENT_(ID|SECRET)\b/);
+    expect(workflow).not.toMatch(/--var\s+"?AUTH0_MANAGEMENT/);
+    expect(server).toMatch(/\| pnpm exec wrangler secret put AUTH0_MANAGEMENT_CLIENT_ID /);
+    expect(server).toMatch(/\| pnpm exec wrangler secret put AUTH0_MANAGEMENT_CLIENT_SECRET /);
+    // Without them the deploy still succeeds, with a warning.
+    expect(server).toMatch(/::warning::PREVIEW_AUTH0_MANAGEMENT_CLIENT_ID/);
+    // The client worker never needs them.
+    expect(jobBlock(workflow, "deploy-client")).not.toContain("AUTH0_MANAGEMENT");
+  });
+
+  it("runs on push only, so forks never get the preview secrets", () => {
+    const triggers = workflow.slice(workflow.indexOf("\non:"), workflow.indexOf("\npermissions:"));
+    expect(triggers).toMatch(/^ {2}push:/m);
+    expect(triggers).not.toMatch(/pull_request/);
+  });
+
   it("keeps secrets out of job-level env", () => {
     for (const job of ["deploy-server", "deploy-client"]) {
       const block = jobBlock(workflow, job);
