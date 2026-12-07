@@ -12,8 +12,8 @@ export const DATASET_EXPORT_CRON = "17 0 * * *";
  * Runs the dataset export from the worker's `scheduled()` handler, with its
  * own database client (there is no request to hang the services on).
  *
- * Every cron currently runs the export; when another scheduled job arrives,
- * dispatch on `controller.cron` here.
+ * Every cron runs the export. The retention purge runs beside it, as its own
+ * step (src/index.ts).
  *
  * Throws when the export failed or refused to publish, so the run shows as
  * an error in the Cron Events log. Skips (no bucket, already published

@@ -170,7 +170,8 @@ describe("toiletmap_web privileges", () => {
       ["public.pending_change", "SELECT", true],
       ["public.pending_change", "INSERT", true],
       ["public.pending_change", "UPDATE", true],
-      ["public.pending_change", "DELETE", false],
+      // Rejected rows only (retention purge; see retention.spec.ts).
+      ["public.pending_change", "DELETE", true],
       ["audit.record_version", "SELECT", true],
       ["audit.record_version", "DELETE", false],
       ["audit.record_version", "TRUNCATE", false],
