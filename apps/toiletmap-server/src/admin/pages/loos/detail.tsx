@@ -204,11 +204,14 @@ export const looDetail = async (c: Context<{ Bindings: Env }>) => {
   const siteLinks = {
     edit: siteUrl(c, `${sitePath}/edit`),
     open: siteUrl(c, sitePath),
-    remove: loo.active ? siteUrl(c, `${sitePath}/remove`) : null,
+    // The site's rules: it removes only `active === true` and restores only
+    // `active === false`. A stored NULL is neither, so it gets no link.
+    remove: loo.active === true ? siteUrl(c, `${sitePath}/remove`) : null,
     // ?restore=1 opens the site's restore prompt straight away.
-    restore: loo.active ? null : siteUrl(c, `${sitePath}?restore=1`),
+    restore: loo.active === false ? siteUrl(c, `${sitePath}?restore=1`) : null,
   };
   const hasSiteLinks = Boolean(siteLinks.edit || siteLinks.open);
+  const activeUnset = loo.active !== true && loo.active !== false;
 
   return c.html(
     <Layout title={`Loo ${loo.name || id}`}>
@@ -269,7 +272,7 @@ export const looDetail = async (c: Context<{ Bindings: Env }>) => {
           )}
           {siteLinks.remove && (
             <Button href={siteLinks.remove} variant="secondary" newTab>
-              Remove
+              Remove on the site
             </Button>
           )}
           {siteLinks.restore && (
@@ -288,6 +291,11 @@ export const looDetail = async (c: Context<{ Bindings: Env }>) => {
       {hasSiteLinks && (
         <p class="site-links-note" data-testid="site-links-note">
           Changes are made on the site. You may need to sign in there too.
+        </p>
+      )}
+      {hasSiteLinks && activeUnset && (
+        <p class="site-links-note" data-testid="active-unset-note">
+          This toilet has no active status, so the site cannot remove or restore it.
         </p>
       )}
 

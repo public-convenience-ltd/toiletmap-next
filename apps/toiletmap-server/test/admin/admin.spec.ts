@@ -379,8 +379,9 @@ describe("Admin Routes", () => {
       expect(edit).toContain('target="_blank"');
       expect(edit).toContain('rel="noopener"');
       expect(linkTo(text, site)).toContain("Open on the site");
-      expect(linkTo(text, `${site}/remove`)).toContain("Remove");
+      expect(linkTo(text, `${site}/remove`)).toContain("Remove on the site");
       expect(text).not.toContain("Restore on the site");
+      expect(text).not.toContain("no active status");
       expect(text).toContain("Changes are made on the site. You may need to sign in there too.");
       // The admin keeps no form of its own.
       expect(text).not.toContain(`/admin/loos/${mockLoo.id}/edit`);
@@ -399,6 +400,24 @@ describe("Admin Routes", () => {
       expect(linkTo(text, `${site}?restore=1`)).toContain("Restore on the site");
       expect(linkTo(text, `${site}/edit`)).toContain("Edit on the site");
       expect(text).not.toContain(`${site}/remove`);
+    });
+
+    it("offers neither remove nor restore when active is NULL, and says why", async () => {
+      const { mockLoo } = mockLooDetail({ active: null });
+      const res = await app.request(
+        `/admin/loos/${mockLoo.id}`,
+        { headers: authenticatedHeaders() },
+        env,
+      );
+      const text = await res.text();
+      const site = `${SITE_ORIGIN}/loos/${mockLoo.id}`;
+
+      expect(linkTo(text, `${site}/edit`)).toContain("Edit on the site");
+      expect(text).not.toContain(`${site}/remove`);
+      expect(text).not.toContain(`${site}?restore=1`);
+      expect(text).toContain(
+        "This toilet has no active status, so the site cannot remove or restore it.",
+      );
     });
 
     it("hides the site links when PUBLIC_SITE_URL is unset or invalid", async () => {
