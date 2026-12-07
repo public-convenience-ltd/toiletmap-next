@@ -51,6 +51,15 @@ describe("Auth0ManagementClient.isUserBlocked", () => {
     ).rejects.toBeInstanceOf(Auth0ManagementError);
     await expect(clientAnswering({}).client.isUserBlocked("")).rejects.toThrow();
   });
+
+  it.each([
+    ["blocked as a string", { blocked: "true" }],
+    ["blocked as a number", { blocked: 1 }],
+    ["null", null],
+    ["a list", [{ blocked: true }]],
+  ])("is false for a body with %s", async (_label, body) => {
+    expect(await clientAnswering(body).client.isUserBlocked("auth0|a")).toBe(false);
+  });
 });
 
 describe("Auth0ManagementClient.getUserPermissions", () => {
@@ -71,6 +80,30 @@ describe("Auth0ManagementClient.getUserPermissions", () => {
     expect(await client.getUserPermissions("")).toEqual([]);
     expect(fetchImpl).not.toHaveBeenCalled();
     expect(await client.getUserPermissions("auth0|abc")).toEqual([]);
+  });
+
+  it("passes every field of each permission on as it came", async () => {
+    const permissions = [
+      {
+        permission_name: "access:admin",
+        resource_server_identifier: "https://api.example",
+        sources: [{ source_name: "Admins", source_type: "ROLE" }],
+      },
+    ];
+    expect(await clientAnswering(permissions).client.getUserPermissions("auth0|a")).toEqual(
+      permissions,
+    );
+  });
+
+  it.each([
+    ["a null entry", [null]],
+    ["an entry without a name", [{ resource_server_identifier: "https://api.example" }]],
+    ["a name that is not a string", [{ permission_name: 7 }]],
+  ])("throws, as for a failed lookup, for a list with %s", async (_label, body) => {
+    const fine = { permission_name: "access:admin" };
+    await expect(
+      clientAnswering([fine, ...body]).client.getUserPermissions("auth0|a"),
+    ).rejects.toThrow(new Auth0ManagementError("Auth0 permissions response has a malformed entry"));
   });
 });
 
@@ -131,5 +164,51 @@ describe("Auth0ManagementClient token", () => {
       fetchImpl,
     });
     await expect(client.getUserPermissions("auth0|a")).rejects.toBeInstanceOf(Auth0ManagementError);
+  });
+
+  /** A client whose token endpoint answers `tokenBody`; the API answers not blocked. */
+  const clientWithToken = (tokenBody: unknown) => {
+    const fetchImpl = vi.fn((input: RequestInfo | URL) =>
+      Promise.resolve(Response.json(isTokenRequest(input) ? tokenBody : { blocked: false })),
+    );
+    const client = new Auth0ManagementClient({
+      issuerBaseUrl: `https://auth-${crypto.randomUUID()}.example`,
+      clientId: "management-client",
+      clientSecret: "secret",
+      fetchImpl,
+    });
+    const tokenRequests = () =>
+      fetchImpl.mock.calls.filter(([input]) => isTokenRequest(input)).length;
+    return { client, tokenRequests };
+  };
+
+  it.each([
+    ["no access_token", { expires_in: 3600 }],
+    ["an empty access_token", { access_token: "", expires_in: 3600 }],
+    ["an access_token that is not a string", { access_token: 42, expires_in: 3600 }],
+    ["null", null],
+  ])("throws when the token response has %s", async (_label, body) => {
+    await expect(clientWithToken(body).client.isUserBlocked("auth0|a")).rejects.toThrow(
+      new Auth0ManagementError("Auth0 management token response missing access_token"),
+    );
+  });
+
+  it.each([
+    ["no expires_in", { access_token: "token" }],
+    ["an expires_in that is not a number", { access_token: "token", expires_in: "3600" }],
+  ])("keeps a token with %s for 30 seconds", async (_label, body) => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      const { client, tokenRequests } = clientWithToken(body);
+      await client.isUserBlocked("auth0|a");
+      vi.setSystemTime(Date.now() + 20_000);
+      await client.isUserBlocked("auth0|a");
+      expect(tokenRequests()).toBe(1);
+      vi.setSystemTime(Date.now() + 10_000);
+      await client.isUserBlocked("auth0|a");
+      expect(tokenRequests()).toBe(2);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

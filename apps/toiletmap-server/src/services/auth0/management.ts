@@ -11,6 +11,7 @@
  * needs only the `read:users` scope. Admin access (`access:admin`) is granted
  * and revoked in the Auth0 dashboard, never from this server.
  */
+import { z } from "zod";
 import type { Env } from "../../types";
 
 type Auth0ManagementClientConfig = {
@@ -28,20 +29,22 @@ type TokenCacheEntry = {
 
 const tokenCache = new Map<string, TokenCacheEntry>();
 
-/** The one field of an Auth0 user this server reads. */
-type Auth0ManagementUser = {
-  /** Set by Auth0's "Block user"; absent when the user has never been blocked. */
-  blocked?: boolean;
-};
+/** A client-credentials token; without a numeric `expires_in`, it is kept for a minute. */
+const managementTokenSchema = z.object({
+  access_token: z.string().min(1),
+  expires_in: z.number().catch(60),
+});
 
-export type Auth0PermissionRecord = {
-  id?: string;
-  permission_name: string;
-  description?: string;
-  resource_server_name?: string;
-  resource_server_identifier: string;
-  sources?: Array<{ source_name: string }>;
-};
+/**
+ * A user blocked with Auth0's "Block user". `blocked` is absent for a user who never was,
+ * and false for one who has been unblocked.
+ */
+const blockedUserSchema = z.object({ blocked: z.literal(true) });
+
+/** One of a user's permissions. Only its name is read; the rest is passed on as it came. */
+const permissionRecordSchema = z.looseObject({ permission_name: z.string() });
+
+export type Auth0PermissionRecord = z.infer<typeof permissionRecordSchema>;
 
 export class Auth0ManagementError extends Error {
   constructor(
@@ -168,14 +171,13 @@ export class Auth0ManagementClient {
       );
     }
 
-    const payload: { access_token?: string; expires_in?: number } = await response.json();
-    if (!payload.access_token) {
+    const payload = managementTokenSchema.safeParse(await response.json()).data;
+    if (!payload) {
       throw new Auth0ManagementError("Auth0 management token response missing access_token");
     }
-    const expiresIn = typeof payload.expires_in === "number" ? payload.expires_in : 60;
     tokenCache.set(this.cacheKey, {
       token: payload.access_token,
-      expiresAt: Date.now() + Math.max(expiresIn - 30, 30) * 1000,
+      expiresAt: Date.now() + Math.max(payload.expires_in - 30, 30) * 1000,
     });
     return payload.access_token;
   }
@@ -193,8 +195,7 @@ export class Auth0ManagementClient {
     const response = await this.request(`users/${encodeURIComponent(userId)}?${params}`, {
       method: "GET",
     });
-    const user = (await response.json()) as Auth0ManagementUser;
-    return user?.blocked === true;
+    return blockedUserSchema.safeParse(await response.json()).success;
   }
 
   async getUserPermissions(userId: string): Promise<Auth0PermissionRecord[]> {
@@ -204,8 +205,14 @@ export class Auth0ManagementClient {
     const response = await this.request(`users/${encodeURIComponent(userId)}/permissions`, {
       method: "GET",
     });
-    const results = (await response.json()) as Auth0PermissionRecord[];
-    return Array.isArray(results) ? results : [];
+    const body: unknown = await response.json();
+    if (!Array.isArray(body)) return [];
+    // A list with an unreadable entry is a failed lookup, not "no permissions".
+    const permissions = z.array(permissionRecordSchema).safeParse(body);
+    if (!permissions.success) {
+      throw new Auth0ManagementError("Auth0 permissions response has a malformed entry");
+    }
+    return permissions.data;
   }
 }
 
