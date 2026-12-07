@@ -1,7 +1,7 @@
 /**
  * The blog post's Share button script (src/pages/posts/[...slug].astro renders it inline with
  * `set:html`), kept here so the Content Security Policy can allow exactly this text by its
- * hash (src/utils/inlineScripts.ts).
+ * hash (src/server/csp/inlineScripts.ts).
  *
  * The native share sheet, where the browser has one (most phones). Without it, or without
  * JavaScript, the button stays hidden and the Bluesky link is still there. Inline (not a

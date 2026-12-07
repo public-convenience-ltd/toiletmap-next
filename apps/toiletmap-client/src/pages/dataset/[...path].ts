@@ -1,6 +1,6 @@
 import { env } from "cloudflare:workers";
 import type { APIRoute } from "astro";
-import { serveDatasetFile } from "../../utils/dataset";
+import { serveDatasetFile } from "../../server/dataset";
 
 /**
  * Dataset downloads, `/dataset/latest/*` and `/dataset/archive/*`, from the

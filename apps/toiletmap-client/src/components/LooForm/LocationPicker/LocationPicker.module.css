@@ -34,22 +34,57 @@
 
 /* ── Toolbar (search + locate) ─────────────────────────────── */
 
+/* One compact row above the map: the search box with "Use my location" beside it. */
 .toolbar {
   display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  gap: var(--space-xs);
+  flex-direction: column;
+  gap: var(--space-3xs, 4px);
+}
+
+.searchRow {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2xs);
 }
 
 .search {
   position: relative;
-  flex: 1 1 16rem;
+  flex: 1 1 auto;
+  min-width: 0;
 }
 
-/* "Use my location" lines up with the search field beside it: the same height (46px). */
-.toolbar > :global(.button) {
-  min-height: 2.875rem;
+/* "Use my location": a round button the height of the search field beside it (46px). */
+.locate {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  width: 2.875rem;
+  height: 2.875rem;
+  padding: 0;
+  border: 2px solid var(--color-primary-navy);
   border-radius: var(--radius-pill);
+  background: var(--color-base-white);
+  color: var(--color-primary-navy);
+  cursor: pointer;
+}
+
+/* Finding you: aria-disabled (not disabled), so focus stays on it. */
+.locate[aria-disabled="true"] {
+  cursor: progress;
+  opacity: 0.6;
+}
+
+@media (hover: hover) {
+  .locate:not([aria-disabled="true"]):hover {
+    background: var(--color-light-grey);
+  }
+}
+
+.locate:focus-visible {
+  outline: 3px solid var(--color-accent-turquoise);
+  outline-offset: 2px;
 }
 
 /* "Searching…" / "No places found": empty (and zero height) the rest of the time. */
@@ -135,8 +170,8 @@
 /* ── Map ──────────────────────────────────────────────────── */
 
 /*
- * Its own stacking context: the overlays' z-indexes (Locked badge, chip, Move pin, all 1000+)
- * stay inside the map, so the form's sticky Save bar (z-index 20) scrolls over them.
+ * Its own stacking context: the overlays' z-indexes (key, Change location, all 1000+) stay
+ * inside the map, so the form's sticky Save bar (z-index 20) scrolls over them.
  */
 .mapWrap {
   position: relative;
@@ -209,12 +244,11 @@
 }
 
 /*
- * Everything that floats on the picker's map (the move chip, the Locked badge, the "locked"
- * message) shares one overlay style: white, navy text, --shadow-2, a pill (the message, which
- * can run to two lines, is rounded instead). Only the big-move chip changes, to the warning tone.
+ * Everything that floats on the picker's map (the key to the grey dots, the "Choose Change
+ * location" message) shares one overlay style: white, navy text, --shadow-2. The key is a
+ * pill; the message, which can run to two lines, is rounded instead.
  */
-.chip,
-.badge,
+.mapKey,
 .lockedMessage {
   border: 1px solid var(--color-light-grey);
   background: var(--color-base-white);
@@ -225,47 +259,45 @@
   pointer-events: none;
 }
 
-.chip,
-.badge {
-  border-radius: var(--radius-pill);
-}
-
-.chip {
+/* What the grey dots are (only while some are drawn): bottom-left, above the attribution. */
+.mapKey {
   position: absolute;
-  top: var(--space-xs);
   left: var(--space-xs);
+  bottom: calc(var(--space-xs) + 20px);
   z-index: 1000;
-  max-width: calc(100% - 2 * var(--space-xs) - 40px);
-  padding: var(--space-3xs, 4px) var(--space-xs);
-  /* The grey pin can still show through if the chip ends up over it on a narrow map. */
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px var(--space-xs);
+  max-width: calc(100% - 2 * var(--space-xs) - 8rem);
+  padding: 2px var(--space-xs);
+  border-radius: var(--radius-pill);
+  font-weight: 400;
   opacity: 0.92;
 }
 
-/* The grey pin is above the centre (the pin moved south): the chip goes to the bottom, clear
-   of it. While moving there is no Move pin button there; the attribution is bottom-right. */
-.chip[data-position="bottom"] {
-  top: auto;
-  bottom: var(--space-xs);
-}
-
-/* A big move: the DS warning tone, as the warning under the map. */
-.chipWarning {
-  border-color: var(--color-warning-border);
-  background: var(--color-warning-bg);
-}
-
-/* ── On the locked map: badge, Move pin, the "locked" message ── */
-
-.badge {
-  position: absolute;
-  top: var(--space-xs);
-  left: var(--space-xs);
-  z-index: 1000;
+.mapKeyItem {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  padding: var(--space-3xs, 4px) var(--space-xs);
+  white-space: nowrap;
 }
+
+/* The same dots as on the map (see drawNearby): filled grey, or a grey ring once removed. */
+.mapKeyDot {
+  box-sizing: border-box;
+  width: 12px;
+  height: 12px;
+  border: 2px solid #5e6382;
+  border-radius: 50%;
+  background: rgba(94, 99, 130, 0.8);
+}
+
+.mapKeyDotRemoved {
+  background: transparent;
+}
+
+/* ── On the locked map: Change location, the "locked" message ── */
 
 /* Above the OpenStreetMap attribution, which runs under it on a phone-width map. */
 .mapActions {
@@ -294,12 +326,6 @@
   text-align: center;
 }
 
-/* ── One-time intro ───────────────────────────────────────── */
-
-.intro {
-  margin: 0;
-}
-
 /* ── Panel under the map ──────────────────────────────────── */
 
 .panel {
@@ -313,12 +339,36 @@
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-xs);
+  /* Scrolled into view clear of the form's sticky Save bar (LooForm.module.css sets it). */
+  scroll-margin-bottom: var(--form-action-bar-height, 0px);
 }
 
-/* What the pin is doing (placed, locked, moved 23 m, zoom in…): a compact DS Notice, whose
-   tone (success, warning, info) the picker sets; this wrapper carries its id and state. */
-.strip {
+/*
+ * The one line under the map (see LocationPicker/line.ts). Plain: navy text, no box. A warning
+ * or an error is a compact DS Notice inside it. This wrapper carries its id (the map's
+ * description) and its state.
+ */
+.line {
   margin: 0;
+  transition: opacity 0.15s ease;
+}
+
+.lineText {
+  margin: 0;
+  font-size: var(--text-0);
+  line-height: 1.4;
+  color: var(--color-primary-navy);
+}
+
+/* The map is moving: the line keeps its last text, dimmed, until the map stops. */
+.line[data-busy="true"] {
+  opacity: 0.55;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .line {
+    transition: none;
+  }
 }
 
 /* The duplicate question: a DS Notice in a group named by it, focused when it appears. */
@@ -337,6 +387,13 @@
 .prompt:focus-visible {
   outline: 3px solid var(--color-primary-navy);
   outline-offset: 2px;
+}
+
+/* "Add as a new toilet instead": a link that sits with the buttons. */
+.link {
+  font-size: var(--text--1);
+  font-weight: 600;
+  color: var(--color-primary-navy);
 }
 
 .linkButton {
@@ -422,7 +479,6 @@
 
 @media (pointer: coarse) {
   .actions :global(.button),
-  .toolbar :global(.button),
   .coordsRow :global(.button),
   .prompt :global(.button) {
     min-height: 44px;
@@ -432,7 +488,8 @@
    * 44px tall, still looking like what they are: a block (not flex) box keeps the link's
    * underline, and the summary stays a list item, so it keeps its disclosure triangle.
    */
-  .linkButton {
+  .linkButton,
+  .link {
     display: inline-block;
     min-height: 44px;
     line-height: 44px;
@@ -446,12 +503,27 @@
     line-height: 44px;
   }
 
-  /* Leaflet's +/- (for looking around the locked map) get the same 44px target as Move pin. */
+  /* Leaflet's +/- (for looking around the locked map) get the same 44px target as Change
+     location. */
   .map :global(.leaflet-control-zoom a) {
     width: 44px;
     height: 44px;
     line-height: 44px;
     font-size: 22px;
+  }
+}
+
+/*
+ * A phone: "Use this location" and "Cancel move" share one row. Stacked, every moving state is
+ * a row taller, and Reset ends up against the sticky Save bar.
+ */
+@media (max-width: 30rem) {
+  .actions {
+    gap: var(--space-2xs);
+  }
+
+  .actions :global(.button) {
+    padding-inline: var(--space-2xs);
   }
 }
 

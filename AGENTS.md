@@ -84,7 +84,7 @@ paths.
 - The client pins TypeScript 6 because `@astrojs/check` needs the TypeScript 6 language
   service (`astro check` does not support TypeScript 7). The rest of the repo uses
   TypeScript 7. `renovate.json` points here.
-- The client pins `astro` to 7.4.7: later versions drop files `src/utils/inlineScripts.ts`
+- The client pins `astro` to 7.4.7: later versions drop files `src/server/csp/inlineScripts.ts`
   imports (see [client security](apps/toiletmap-client/docs/security.md#csp-in-one-page)).
 - Server specs are flat: `test/integration/<area>.spec.ts`.
 - The edge cache (`caches.default`) stores nothing on `workers.dev`.
@@ -103,3 +103,6 @@ paths.
   submitter's IP, Auth0 sub or `reviewed_by` there. Feedback is deleted from the list (a
   `<details>` form posting `confirm=delete` to `POST /admin/feedback/:id/delete`); the old
   `GET /admin/feedback/:id/delete` page only redirects to the list.
+- Developer-only things in the client (the map's "Developer tools" button, its Shift+D
+  shortcut and `/dev/*` pages) all go through `src/utils/developerControls.ts`: dev builds and
+  `development`/`preview`/`local` only. Production never renders or loads them.

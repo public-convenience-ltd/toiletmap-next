@@ -94,6 +94,8 @@ const MOBILE_SPECS = [
   "picker.spec.ts",
   "report.spec.ts",
   "panel.spec.ts",
+  // The developer tools panel, opened by touch on a phone.
+  "devtools.spec.ts",
   // Content pages, the blog and the CMS: text pages must scroll on phones.
   "content.spec.ts",
   // Key-state screenshots (test-results/screenshots), on phones too.

@@ -1,7 +1,6 @@
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import Banner from "../Banner/Banner";
 import Notice, { type NoticeTone } from "./Notice";
 
 let container: HTMLElement;
@@ -197,34 +196,6 @@ describe("Notice", () => {
       ),
     );
     expect(notice().className).toBe("notice notice--info notice--compact extra");
-  });
-});
-
-describe("Banner (deprecated wrapper)", () => {
-  it("keeps its classes, its h2 title and its roles", () => {
-    act(() =>
-      render(
-        <Banner variant="warning" title="Changed by someone else">
-          Body
-        </Banner>,
-        container,
-      ),
-    );
-    const el = notice();
-    expect(el.classList.contains("banner")).toBe(true);
-    expect(el.classList.contains("banner--warning")).toBe(true);
-    expect(el.classList.contains("notice--warning")).toBe(true);
-    expect(el.getAttribute("role")).toBe("alert");
-    expect(el.querySelector("h2")?.textContent).toBe("Changed by someone else");
-  });
-
-  it("gives info and success no live role, as before", () => {
-    act(() => render(<Banner variant="success">Saved</Banner>, container));
-    expect(notice().hasAttribute("role")).toBe(false);
-    act(() => render(<Banner>Note</Banner>, container));
-    expect(notice().hasAttribute("role")).toBe(false);
-    act(() => render(<Banner variant="error">Failed</Banner>, container));
-    expect(notice().getAttribute("role")).toBe("alert");
   });
 
   it("shows an optional uppercase label above the title", () => {

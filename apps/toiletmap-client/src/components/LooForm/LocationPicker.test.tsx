@@ -5,18 +5,16 @@ import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from "vite
 import { MAP_VIEW_STORAGE_KEY } from "../LooMap/mapView";
 import type { LatLng } from "./geometry";
 import LocationPicker, {
-  BIG_MOVE_HINT,
-  BIG_MOVE_WARNING,
-  INTRO_MESSAGE,
-  INTRO_STORAGE_KEY,
+  LOCKED_MAP_LABEL,
   LOCKED_MESSAGE,
   type LocationPickerHandle,
   type LocationPickerProps,
   MIN_CONFIRM_ZOOM,
+  MOVING_MAP_LABEL,
   type PickerResolution,
   ZOOM_IN_GUARD_MS,
-  ZOOM_IN_MESSAGE,
 } from "./LocationPicker";
+import { GEO_BLOCKED, INSTRUCTION, JUMP_ADD, ZOOM_IN_LABEL } from "./LocationPicker/line";
 import { describeMove } from "./LocationPicker/move";
 
 /**
@@ -393,8 +391,16 @@ const moveOn = async () => {
   });
 };
 
-/** The line under the map saying what the pin is doing. */
-const strip = () => document.querySelector("[id$='-strip']") as HTMLElement;
+/** The one line under the map (null when there is none). */
+const line = () => document.getElementById("location-line");
+/** The line's text, or "" when there is no line. */
+const lineText = () => line()?.textContent ?? "";
+/** The signed-in sentence for a move over 50 m. */
+const big = (label: string) => `${label}, so a moderator will check it before it goes live.`;
+
+/** What the picker's own polite live region says now. */
+const announced = () =>
+  document.querySelector<HTMLElement>('[class*="srOnly"][role="status"]')?.textContent ?? "";
 
 /** Everything the picker's live regions say. */
 const statusText = () =>
@@ -479,7 +485,7 @@ describe("LocationPicker: never moves by accident", () => {
         originalLocation={ORIGINAL}
       />,
     );
-    if (startMoving) await user.click(button("Move pin"));
+    if (startMoving) await user.click(button("Change location"));
 
     const registered = [...theMap().handlers.keys()];
     expect(registered.length).toBeGreaterThan(0); // sanity: the view listeners exist
@@ -506,7 +512,7 @@ describe("LocationPicker: never moves by accident", () => {
           onChange={onChange}
         />,
       );
-      if (startMoving) await user.click(button("Move pin"));
+      if (startMoving) await user.click(button("Change location"));
       const map = theMap();
       for (const marker of fake.markers) marker.setLatLng.mockClear();
 
@@ -552,7 +558,7 @@ describe("LocationPicker: never moves by accident", () => {
         onKept={onKept}
       />,
     );
-    await user.click(button("Move pin"));
+    await user.click(button("Change location"));
 
     pan(offset(ORIGINAL, 20, 0));
     pan(offset(ORIGINAL, 0, 30));
@@ -578,9 +584,8 @@ describe("LocationPicker: never moves by accident", () => {
     pan({ lat: 51.5001, lng: -0.12 });
     pan({ lat: 51.5002, lng: -0.1201 });
     expect(onChange).not.toHaveBeenCalled();
-    expect(strip()).toHaveTextContent(
-      "Pin placed. Keep moving the map to adjust it, or carry on with the form.",
-    );
+    // Placed by panning: the instruction goes away, and that is the cue (no line at all).
+    expect(line()).toBeNull();
 
     await moveOn();
     expect(onChange).toHaveBeenCalledTimes(1);
@@ -630,12 +635,12 @@ describe("LocationPicker: edit mode", () => {
     expect(pins[0].options.interactive).toBe(false);
     expect(ghostMarkers()).toHaveLength(0);
 
-    expect(button("Move pin")).toBeInTheDocument();
+    expect(button("Change location")).toBeInTheDocument();
     expect(queryButton("Use this location")).toBeNull();
     expect(queryButton("Reset to original location")).toBeNull();
   });
 
-  it("shows the lock on the map: a Locked badge and the Move pin button", () => {
+  it("says it once: no intro banner, no Locked pill, one line and Change location", () => {
     render(
       <LocationPicker
         mode="edit"
@@ -646,11 +651,20 @@ describe("LocationPicker: edit mode", () => {
       />,
     );
     const mapWrap = fake.containers[0].parentElement as HTMLElement;
-    expect(within(mapWrap).getByText("Locked")).toBeInTheDocument();
-    expect(within(mapWrap).getByRole("button", { name: "Move pin" })).toBeInTheDocument();
-    expect(strip()).toHaveTextContent(
-      "This is where the toilet is. It's locked so it can't be moved by accident.",
-    );
+    expect(within(mapWrap).queryByText("Locked")).toBeNull();
+    expect(within(mapWrap).getByRole("button", { name: "Change location" })).toBeInTheDocument();
+    expect(fake.containers[0]).toHaveAttribute("aria-label", LOCKED_MAP_LABEL);
+    expect(LOCKED_MAP_LABEL).toBe("Map of where the toilet is. Choose Change location to move it.");
+    // Nothing under the map: the pin and Change location say it all.
+    expect(line()).toBeNull();
+    expect(screen.queryByText(/This is where the toilet is/)).toBeNull();
+    expect(fake.containers[0]).not.toHaveAttribute("aria-describedby");
+    expect(button("Change location")).not.toHaveAttribute("aria-describedby");
+    // Nothing announced on opening.
+    expect(announced()).toBe("");
+    // No one-time intro banner, and nothing else in the picker says it's locked.
+    expect(screen.queryByText(/choose Change location first/i)).toBeNull();
+    expect(screen.queryByText(/locked/i)).toBeNull();
   });
 
   it("no longer overrides Leaflet's default (unpkg) marker icon", async () => {
@@ -662,7 +676,7 @@ describe("LocationPicker: edit mode", () => {
     for (const marker of fake.markers) expect(marker.options.icon).toBeDefined();
   });
 
-  it("'Move pin' unlocks the map, shows the ghost and centre pin, and focuses the map", async () => {
+  it("'Change location' unlocks the map, shows the ghost and centre pin, and focuses the map", async () => {
     const user = userEvent.setup();
     render(
       <LocationPicker
@@ -674,7 +688,7 @@ describe("LocationPicker: edit mode", () => {
       />,
     );
 
-    await user.click(button("Move pin"));
+    await user.click(button("Change location"));
     const map = theMap();
 
     expect(map.dragging.enabled()).toBe(true);
@@ -689,10 +703,18 @@ describe("LocationPicker: edit mode", () => {
     expect(ghosts[0].getLatLng()).toEqual({ lat: ORIGINAL.lat, lng: ORIGINAL.lng });
     expect(document.activeElement).toBe(fake.containers[0]);
     expect(button("Use this location")).toBeEnabled();
-    expect(button("Cancel")).toBeInTheDocument();
+    expect(button("Cancel move")).toBeInTheDocument();
+    // The map's name and description (the line) say what to do; nothing else is announced.
+    expect(fake.containers[0]).toHaveAttribute("aria-label", MOVING_MAP_LABEL);
+    expect(fake.containers[0]).toHaveAttribute("aria-describedby", "location-line");
+    expect(lineText()).toBe(INSTRUCTION);
+    expect(INSTRUCTION).toBe("Move the map until the pin is on the toilet's entrance.");
+    expect(announced()).toBe("");
+    // Nothing kept yet away from the saved spot: Reset would only repeat Cancel move.
+    expect(queryButton("Reset to original location")).toBeNull();
   });
 
-  it("shows a live 'Moved 23 m north-east' chip as the map pans", async () => {
+  it("says 'Moved 23 m north-east.' under the map once it stops, and nothing on the map", async () => {
     const user = userEvent.setup();
     render(
       <LocationPicker
@@ -703,22 +725,30 @@ describe("LocationPicker: edit mode", () => {
         onChange={vi.fn()}
       />,
     );
-    await user.click(button("Move pin"));
+    await user.click(button("Change location"));
 
     const to = offset(ORIGINAL, 16.3, 16.3);
     expect(describeMove(ORIGINAL, to).label).toBe("Moved 23 m north-east");
     pan(to);
-    expect(screen.getByText("Moved 23 m north-east")).toBeInTheDocument();
+    expect(lineText()).toBe("Moved 23 m north-east.");
+    // No chip on the map: the line is the only place the distance is.
+    const mapWrap = fake.containers[0].parentElement as HTMLElement;
+    expect(within(mapWrap).queryByText(/Moved/)).toBeNull();
+    expect(
+      screen.getAllByText(/Moved 23 m/).filter((el) => !el.closest("[role=status]")),
+    ).toHaveLength(1);
+    // Still no Reset: nothing was kept away from the saved spot.
+    expect(queryButton("Reset to original location")).toBeNull();
 
     pan(offset(ORIGINAL, -40, 0));
-    expect(screen.getByText("Moved 40 m south")).toBeInTheDocument();
+    expect(lineText()).toBe("Moved 40 m south.");
   });
 
   it("'Use this location' sends the centre (6 dp) and locks the pin there", async () => {
     const user = userEvent.setup();
     const onChange = vi.fn();
     render(<Harness initial={ORIGINAL} originalLocation={ORIGINAL} onChange={onChange} />);
-    await user.click(button("Move pin"));
+    await user.click(button("Change location"));
     const to = { lat: 51.50140123456, lng: -0.14109876543 };
     pan(to);
 
@@ -726,12 +756,13 @@ describe("LocationPicker: edit mode", () => {
 
     await waitFor(() => expect(onChange).toHaveBeenCalledTimes(1));
     expect(onChange).toHaveBeenCalledWith(51.501401, -0.141099);
-    expect(await screen.findByRole("button", { name: "Move pin" })).toHaveFocus();
+    expect(await screen.findByRole("button", { name: "Change location" })).toHaveFocus();
     expect(theMap().dragging.enabled()).toBe(false);
     expect(fake.zoomControls[0].onMap).toBe(true);
-    expect(strip()).toHaveTextContent(
-      /^Moved \d+ m north-east from the saved location\. Locked again\.$/,
-    );
+    expect(lineText()).toMatch(/^Moved \d+ m north-east\.$/);
+    expect(announced()).toBe("Location set.");
+    // The line describes the map and Change location.
+    expect(button("Change location")).toHaveAttribute("aria-describedby", "location-line");
     const pins = pinMarkers();
     expect(pins).toHaveLength(1);
     expect(pins[0].getLatLng()).toEqual({ lat: 51.501401, lng: -0.141099 });
@@ -744,71 +775,78 @@ describe("LocationPicker: edit mode", () => {
     const user = userEvent.setup();
     const onChange = vi.fn();
     render(<Harness initial={ORIGINAL} originalLocation={ORIGINAL} onChange={onChange} />);
-    await user.click(button("Move pin"));
+    await user.click(button("Change location"));
     pan(offset(ORIGINAL, 100, 100));
 
-    await user.click(button("Cancel"));
+    await user.click(button("Cancel move"));
 
     expect(onChange).not.toHaveBeenCalled();
     expect(theMap().setView).toHaveBeenLastCalledWith([ORIGINAL.lat, ORIGINAL.lng], 17, {
       animate: false,
     });
     expect(theMap().dragging.enabled()).toBe(false);
-    expect(button("Move pin")).toHaveFocus();
+    expect(button("Change location")).toHaveFocus();
     expect(ghostMarkers()).toHaveLength(0);
+    expect(announced()).toBe("Move cancelled.");
+    expect(line()).toBeNull();
   });
 
   it("reset while moving puts the pin back and ends the move, with no change sent", async () => {
     const user = userEvent.setup();
     const onChange = vi.fn();
     render(<Harness initial={ORIGINAL} originalLocation={ORIGINAL} onChange={onChange} />);
-    await user.click(button("Move pin"));
+    await user.click(button("Change location"));
     pan(offset(ORIGINAL, 30, 0), 18);
+    await user.click(button("Use this location"));
+    await screen.findByRole("button", { name: "Change location" });
+    onChange.mockClear();
+    await user.click(button("Change location"));
+    pan(offset(ORIGINAL, 40, 0));
 
     await user.click(button("Reset to original location"));
     expect(theMap().setView).toHaveBeenCalledWith([ORIGINAL.lat, ORIGINAL.lng], 18, {
       animate: false,
     });
-    // No second "Use this location" needed: back in the locked preview, focus on Move pin.
+    // No second "Use this location" needed: back in the locked preview, focus on Change location.
     expect(queryButton("Use this location")).toBeNull();
-    expect(button("Move pin")).toHaveFocus();
+    expect(button("Change location")).toHaveFocus();
     expect(theMap().dragging.enabled()).toBe(false);
-    expect(screen.getByRole("status")).toHaveTextContent(
-      "The pin is back at the original location.",
-    );
+    expect(announced()).toBe("The pin is back at the original location.");
     expect(queryButton("Reset to original location")).toBeNull();
-    expect(onChange).not.toHaveBeenCalled();
+    expect(line()).toBeNull();
+    expect(onChange).toHaveBeenCalledTimes(1);
+    expect(onChange).toHaveBeenLastCalledWith(ORIGINAL.lat, ORIGINAL.lng);
   });
 
   it("returning to the original after a confirmed move sends the exact original back", async () => {
     const user = userEvent.setup();
     const onChange = vi.fn();
     render(<Harness initial={ORIGINAL} originalLocation={ORIGINAL} onChange={onChange} />);
-    await user.click(button("Move pin"));
+    await user.click(button("Change location"));
     pan(offset(ORIGINAL, 30, 0));
     await user.click(button("Use this location"));
-    await screen.findByRole("button", { name: "Move pin" });
+    await screen.findByRole("button", { name: "Change location" });
 
     // Locked: reset straight away, keeping focus in the picker (the Reset button goes away).
     await user.click(button("Reset to original location"));
     expect(onChange).toHaveBeenLastCalledWith(ORIGINAL.lat, ORIGINAL.lng);
     expect(queryButton("Reset to original location")).toBeNull();
-    expect(button("Move pin")).toHaveFocus();
+    expect(button("Change location")).toHaveFocus();
 
     // Moving: reset sends the original straight away too.
-    await user.click(button("Move pin"));
+    await user.click(button("Change location"));
     pan(offset(ORIGINAL, 0, 25));
     await user.click(button("Use this location"));
-    await screen.findByRole("button", { name: "Move pin" });
-    await user.click(button("Move pin"));
+    await screen.findByRole("button", { name: "Change location" });
+    await user.click(button("Change location"));
     onChange.mockClear();
     await user.click(button("Reset to original location"));
     expect(onChange).toHaveBeenCalledTimes(1);
     expect(onChange).toHaveBeenLastCalledWith(ORIGINAL.lat, ORIGINAL.lng);
-    expect(button("Move pin")).toHaveFocus();
+    expect(button("Change location")).toHaveFocus();
   });
 
-  it("warns about a move over 50 m and offers to add a new toilet instead", async () => {
+  it("says a move over 50 m in one sentence and offers to add a new toilet instead", async () => {
     const user = userEvent.setup();
     render(
       <LocationPicker
@@ -817,16 +855,27 @@ describe("LocationPicker: edit mode", () => {
         location={ORIGINAL}
         originalLocation={ORIGINAL}
         onChange={vi.fn()}
+        canWriteDirectly
       />,
     );
-    await user.click(button("Move pin"));
+    await user.click(button("Change location"));
 
     pan(offset(ORIGINAL, 45, 0));
-    expect(screen.queryByText(BIG_MOVE_WARNING)).toBeNull();
+    expect(lineText()).toBe("Moved 45 m north.");
+    expect(screen.queryByRole("link", { name: "Add as a new toilet instead" })).toBeNull();
 
     const far = offset(ORIGINAL, 60, 0);
     pan(far, 17);
-    expect(screen.getByText(BIG_MOVE_WARNING)).toBeInTheDocument();
+    // One sentence: the distance and what happens to it, plain (a box would add nothing).
+    expect(lineText()).toBe("Moved 60 m north, so a moderator will check it before it goes live.");
+    expect(line()).toHaveAttribute("data-tone", "plain");
+    // Not an alert, and no question or notice.
+    expect(line()?.querySelector("[role]")).toBeNull();
+    expect(screen.queryByText(/same toilet|saved spot/)).toBeNull();
+    expect(document.querySelectorAll(".notice")).toHaveLength(0);
+    // The distance is said once on screen.
+    const shown = screen.getAllByText(/Moved 60 m/).filter((el) => !el.closest("[role=status]"));
+    expect(shown).toHaveLength(1);
     const link = screen.getByRole("link", { name: "Add as a new toilet instead" });
     const href = new URL(link.getAttribute("href") ?? "", "https://example.test");
     expect(href.pathname).toBe("/loos/add");
@@ -849,7 +898,7 @@ describe("LocationPicker: edit mode", () => {
     );
     expect(theMap().dragging.enabled()).toBe(true);
     expect(ghostMarkers()).toHaveLength(0);
-    expect(queryButton("Cancel")).toBeNull();
+    expect(queryButton("Cancel move")).toBeNull();
   });
 
   it("tells the form when a move is in progress", async () => {
@@ -864,9 +913,9 @@ describe("LocationPicker: edit mode", () => {
       />,
     );
     expect(onMovingChange).toHaveBeenLastCalledWith(false);
-    await user.click(button("Move pin"));
+    await user.click(button("Change location"));
     expect(onMovingChange).toHaveBeenLastCalledWith(true);
-    await user.click(button("Cancel"));
+    await user.click(button("Cancel move"));
     expect(onMovingChange).toHaveBeenLastCalledWith(false);
   });
 });
@@ -891,22 +940,25 @@ describe("LocationPicker: add mode", () => {
 
     // Never a disabled button: the same button zooms in, with one tap.
     expect(queryButton("Use this location")).toBeNull();
-    const zoomIn = button("Zoom in");
+    const zoomIn = button(ZOOM_IN_LABEL);
     expect(zoomIn).toBeEnabled();
-    expect(strip()).toHaveTextContent(ZOOM_IN_MESSAGE);
+    expect(ZOOM_IN_LABEL).toBe("Zoom in to place the pin");
+    // The button is the message: the line still says only what to do.
+    expect(lineText()).toBe(INSTRUCTION);
+    expect(screen.getAllByText(/Zoom in/)).toHaveLength(1);
     expect(document.querySelector("[data-hollow='true']")).not.toBeNull();
 
     await user.click(zoomIn);
     expect(map.setZoom).toHaveBeenCalledWith(MIN_CONFIRM_ZOOM);
     expect(button("Use this location")).toBeEnabled();
     expect(button("Use this location")).toHaveFocus();
-    expect(screen.queryByText(ZOOM_IN_MESSAGE, { exact: false })).toBeNull();
+    expect(queryButton(ZOOM_IN_LABEL)).toBeNull();
     expect(document.querySelector("[data-hollow='true']")).toBeNull();
 
     now.mockReturnValue(1_000_000 + ZOOM_IN_GUARD_MS + 1);
     await user.click(button("Use this location"));
     await waitFor(() => expect(onChange).toHaveBeenCalledWith(53.48, -2.24));
-    expect(await screen.findByRole("button", { name: "Move pin" })).toHaveFocus();
+    expect(await screen.findByRole("button", { name: "Change location" })).toHaveFocus();
     expect(pinMarkers()).toHaveLength(1);
   });
 
@@ -922,7 +974,7 @@ describe("LocationPicker: add mode", () => {
         initialView={{ lat: 53.48, lng: -2.24, zoom: 14 }}
       />,
     );
-    await user.click(button("Zoom in"));
+    await user.click(button(ZOOM_IN_LABEL));
     now.mockReturnValue(5_000 + ZOOM_IN_GUARD_MS - 1);
     await user.click(button("Use this location"));
     await new Promise((resolve) => setTimeout(resolve, 0));
@@ -947,7 +999,9 @@ describe("LocationPicker: add mode", () => {
     expect(button("Use this location")).toBeEnabled();
     pan({ lat: 51.5, lng: -0.12 }, 16);
     expect(queryButton("Use this location")).toBeNull();
-    expect(button("Zoom in")).toBeEnabled();
+    expect(button(ZOOM_IN_LABEL)).toBeEnabled();
+    // Said once, as the map goes below zoom 17.
+    expect(announced()).toBe("Zoom in to place the pin.");
   });
 
   it.each([
@@ -1066,7 +1120,7 @@ describe("LocationPicker: nearby toilets", () => {
       />,
     );
     expect(proximityCalls()).toHaveLength(0); // not while locked
-    await user.click(button("Move pin"));
+    await user.click(button("Change location"));
 
     await waitFor(() => expect(proximityCalls()).toHaveLength(1));
     const url = new URL(proximityCalls()[0]);
@@ -1084,18 +1138,27 @@ describe("LocationPicker: nearby toilets", () => {
     const user = userEvent.setup();
     proximityRows = [near(80), near(100, { id: "gone", active: false })];
     render(<Harness initial={SPOT} originalLocation={SPOT} onChange={vi.fn()} />);
-    await user.click(button("Move pin"));
+    await user.click(button("Change location"));
 
     await waitFor(() => expect(nearbyDots()).toHaveLength(2));
     const [active, removed] = nearbyDots();
     expect(active.options.fillOpacity).toBeGreaterThan(0);
     expect(removed.options.fillOpacity).toBe(0);
     expect(active.options.interactive).toBe(false);
+    // A small key on the map says what they are (hidden from screen readers: the duplicate
+    // question covers a toilet right by the pin). No sentence about them under the map.
+    const mapWrap = fake.containers[0].parentElement as HTMLElement;
+    const key = within(mapWrap).getByText("Other toilets").parentElement as HTMLElement;
+    expect(key).toHaveAttribute("aria-hidden", "true");
+    expect(key).toHaveTextContent("Removed");
+    expect(screen.queryByText(/Grey dots/)).toBeNull();
+    expect(lineText()).toBe(INSTRUCTION);
 
-    await user.click(button("Cancel"));
+    await user.click(button("Cancel move"));
     expect(nearbyDots()).toHaveLength(0);
+    expect(within(mapWrap).queryByText("Other toilets")).toBeNull();
 
-    await user.click(button("Move pin"));
+    await user.click(button("Change location"));
     await waitFor(() => expect(nearbyDots()).toHaveLength(2));
     const calls = proximityCalls().length;
     pan(offset(SPOT, 500, 0), 14);
@@ -1126,7 +1189,7 @@ describe("LocationPicker: nearby toilets", () => {
 
     await user.click(button("No, this is a different toilet"));
     expect(onChange).toHaveBeenCalledWith(51.5, -0.12);
-    expect(await screen.findByRole("button", { name: "Move pin" })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Change location" })).toBeInTheDocument();
   });
 
   it("offers to restore a removed toilet recorded close by", async () => {
@@ -1180,7 +1243,7 @@ describe("LocationPicker: nearby toilets", () => {
     proximityRows = [near(35), near(0, { id: "self" })];
     const onChange = vi.fn();
     render(<Harness initial={SPOT} originalLocation={SPOT} excludeId="self" onChange={onChange} />);
-    await user.click(button("Move pin"));
+    await user.click(button("Change location"));
     pan(offset(SPOT, 2, 0), 18);
     await user.click(button("Use this location"));
     await waitFor(() => expect(onChange).toHaveBeenCalledTimes(1));
@@ -1195,14 +1258,14 @@ describe("LocationPicker: nearby toilets", () => {
       proximityRows = [neighbour()];
       const onChange = vi.fn();
       render(<Harness initial={SPOT} originalLocation={SPOT} onChange={onChange} />);
-      await user.click(button("Move pin"));
+      await user.click(button("Change location"));
       act(() => {
         theMap().setZoom(18);
       });
       await waitFor(() => expect(nearbyDots()).toHaveLength(1));
 
       await user.click(button("Use this location"));
-      expect(await screen.findByRole("button", { name: "Move pin" })).toBeInTheDocument();
+      expect(await screen.findByRole("button", { name: "Change location" })).toBeInTheDocument();
       expect(screen.queryByText(/There's already a toilet/)).toBeNull();
       expect(onChange).not.toHaveBeenCalled();
     });
@@ -1212,7 +1275,7 @@ describe("LocationPicker: nearby toilets", () => {
       proximityRows = [neighbour()];
       const onChange = vi.fn();
       render(<Harness initial={SPOT} originalLocation={SPOT} onChange={onChange} />);
-      await user.click(button("Move pin"));
+      await user.click(button("Change location"));
       pan(offset(SPOT, -3, 0), 18);
       await user.click(button("Use this location"));
       await waitFor(() => expect(onChange).toHaveBeenCalledTimes(1));
@@ -1224,7 +1287,7 @@ describe("LocationPicker: nearby toilets", () => {
       proximityRows = [neighbour()];
       const onChange = vi.fn();
       render(<Harness initial={SPOT} originalLocation={SPOT} onChange={onChange} />);
-      await user.click(button("Move pin"));
+      await user.click(button("Change location"));
       pan(offset(SPOT, 9, 0), 18);
       await user.click(button("Use this location"));
       expect(
@@ -1233,12 +1296,50 @@ describe("LocationPicker: nearby toilets", () => {
       expect(onChange).not.toHaveBeenCalled();
     });
 
+    it("keeps Cancel move while the question is open, and the line gives the distance", async () => {
+      const user = userEvent.setup();
+      proximityRows = [neighbour()];
+      const onChange = vi.fn();
+      render(<Harness initial={SPOT} originalLocation={SPOT} onChange={onChange} />);
+      await user.click(button("Change location"));
+      pan(offset(SPOT, 9, 0), 18);
+      await screen.findByRole("group", { name: /There's already a toilet/ }, { timeout: 2000 });
+      // The question's answers replace only Use this location; Cancel move stays.
+      expect(queryButton("Use this location")).toBeNull();
+      expect(button("Cancel move")).toBeInTheDocument();
+      // The line still gives the distance; the question is the only thing asked.
+      expect(lineText()).toBe("Moved 9 m north.");
+      // Read out with the question's own words.
+      expect(announced()).toBe(
+        "There's already a toilet 1 m away: Women's toilets. Is it the same one?",
+      );
+
+      await user.click(button("Cancel move"));
+      expect(await screen.findByRole("button", { name: "Change location" })).toBeInTheDocument();
+      expect(screen.queryByText(/There's already a toilet/)).toBeNull();
+      expect(onChange).not.toHaveBeenCalled();
+    });
+
+    it("asks only one 'same toilet?' question when a move over 50 m lands by another toilet", async () => {
+      const user = userEvent.setup();
+      proximityRows = [near(80, { id: "far-neighbour" })];
+      render(<Harness initial={SPOT} originalLocation={SPOT} onChange={vi.fn()} />);
+      await user.click(button("Change location"));
+      pan(offset(SPOT, 79, 0), 18);
+      await screen.findByRole("group", { name: /There's already a toilet/ }, { timeout: 2000 });
+      // The line gives the distance (no question of its own): the question is asked once.
+      expect(lineText()).toBe("Moved 79 m north.");
+      expect(
+        screen.getAllByText(/Is it the same/).filter((el) => !el.closest("[role=status]")),
+      ).toHaveLength(1);
+    });
+
     it("never offers to restore a removed toilet", async () => {
       const user = userEvent.setup();
       proximityRows = [near(10, { id: "gone", active: false })];
       const onChange = vi.fn();
       render(<Harness initial={SPOT} originalLocation={SPOT} onChange={onChange} />);
-      await user.click(button("Move pin"));
+      await user.click(button("Change location"));
       pan(offset(SPOT, 9, 0), 18);
       await user.click(button("Use this location"));
       await waitFor(() => expect(onChange).toHaveBeenCalledTimes(1));
@@ -1261,6 +1362,8 @@ describe("LocationPicker: nearby toilets", () => {
     const onChange = renderAdd();
     await user.click(button("Use this location"));
     await screen.findByText(/There's already a toilet/);
+    // The line doesn't name the button the question has hidden.
+    expect(lineText()).not.toMatch(/Pin placed|Use this location/);
     pan(offset(SPOT, 200, 0));
     expect(screen.queryByText(/There's already a toilet/)).toBeNull();
     expect(button("Use this location")).toBeInTheDocument();
@@ -1282,7 +1385,8 @@ describe("LocationPicker: enter coordinates", () => {
     await user.click(button("Show on map"));
 
     expect(theMap().setView).toHaveBeenLastCalledWith([51.5034, -0.1276], 18, { animate: false });
-    expect(button("Use this location")).toHaveFocus();
+    // Focus stays on Show on map.
+    expect(button("Show on map")).toHaveFocus();
     expect(onChange).not.toHaveBeenCalled();
 
     await user.click(button("Use this location"));
@@ -1454,9 +1558,10 @@ describe("LocationPicker: use my location", () => {
 
     expect(theMap().setView).toHaveBeenLastCalledWith([52.95, -1.15], 18, { animate: false });
     expect(onChange).not.toHaveBeenCalled();
-    expect(strip()).toHaveTextContent(
-      "Pin placed at your location. Move the map if the entrance is somewhere else.",
-    );
+    expect(lineText()).toBe(JUMP_ADD);
+    expect(JUMP_ADD).toBe("Pin placed. Check it's on the entrance.");
+    expect(announced()).toBe("Pin placed at your location. Check it's on the entrance.");
+    expect(button("Use my location")).toHaveFocus();
     expect(await resolveWith(controller)).toEqual({
       kind: "ok",
       location: { lat: 52.95, lng: -1.15 },
@@ -1478,9 +1583,13 @@ describe("LocationPicker: use my location", () => {
       />,
     );
     await user.click(button("Use my location"));
-    expect(screen.getByRole("alert")).toHaveTextContent(
-      "Your location is only accurate to about 400 m, so the pin isn't placed yet. Move the map until it's on the toilet.",
-    );
+    const approx =
+      "Your location is only accurate to about 400 m. Move the map until the pin is on the entrance.";
+    // In the line under the map (a warning), not above it, and not an alert.
+    expect(lineText()).toBe(approx);
+    expect(line()?.querySelector(".notice--warning")).not.toBeNull();
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(announced()).toBe(`Map moved to your location. ${approx}`);
     expect(await resolveWith(controller)).toEqual({ kind: "unplaced", accuracy: 400 });
   });
 
@@ -1498,15 +1607,18 @@ describe("LocationPicker: use my location", () => {
         controllerRef={controller}
       />,
     );
-    await user.click(button("Move pin"));
+    await user.click(button("Change location"));
     await user.click(button("Use my location"));
-    expect(strip()).toHaveTextContent(
-      "Check the pin is on the toilet, then choose “Use this location”.",
+    expect(lineText()).toBe("Moved 20 m north. Check the pin is on the entrance.");
+    // Plain, not a warning: it is a check, not a problem.
+    expect(line()).toHaveAttribute("data-tone", "plain");
+    expect(announced()).toBe(
+      "Map moved to your location. Moved 20 m north. Check the pin is on the entrance.",
     );
     expect(await resolveWith(controller)).toEqual({ kind: "blocked", issue: "jump", jump: "gps" });
     expect(onChange).not.toHaveBeenCalled();
 
-    // Save keeps it, for the form to check ("Save the new location?"), like a dragged move.
+    // Save keeps it, for the review sheet to list, like a dragged move.
     expect(await resolveWith(controller, { save: true })).toMatchObject({
       kind: "ok",
       source: "auto",
@@ -1524,8 +1636,15 @@ describe("LocationPicker: use my location", () => {
     );
     render(<LocationPicker mode="add" apiUrl="" location={null} onChange={vi.fn()} />);
     await user.click(button("Use my location"));
-    expect(screen.getByRole("alert")).toHaveTextContent(/Location access is blocked/);
+    // In the line under the map, read out at once.
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Location access is blocked. Allow it in your browser settings, or move the map.",
+    );
+    expect(line()).toContainElement(screen.getByRole("alert"));
     expect(theMap().setView).toHaveBeenCalledTimes(1); // only the initial view
+    // Gone once the user moves the map.
+    pan({ lat: 51.51, lng: -0.09 });
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 
   it("works outside the UK too: the map is worldwide", async () => {
@@ -1621,6 +1740,24 @@ describe("LocationPicker: search", () => {
       return Promise.resolve(json({ data: [] }));
     });
 
+  it("the box stops naming the result once something else moves the map", async () => {
+    const user = userEvent.setup();
+    leeds();
+    render(<LocationPicker mode="add" apiUrl="" location={null} onChange={vi.fn()} />);
+    const box = screen.getByRole("searchbox", { name: "Search for a place" });
+    await user.type(box, "Leeds{Enter}");
+    await user.click(await screen.findByRole("button", { name: "Leeds Station" }));
+    expect(box).toHaveValue("Leeds Station");
+    // A pan: the pin is no longer at the result.
+    pan({ lat: 53.7961, lng: -1.5481 });
+    expect(box).toHaveValue("");
+
+    // Words typed and not yet searched for stay.
+    await user.type(box, "York");
+    pan({ lat: 53.7971, lng: -1.5481 });
+    expect(box).toHaveValue("York");
+  });
+
   it("adding: places the pin at the result", async () => {
     const user = userEvent.setup();
     leeds();
@@ -1636,9 +1773,9 @@ describe("LocationPicker: search", () => {
     );
     await user.type(screen.getByRole("searchbox", { name: "Search for a place" }), "Leeds{Enter}");
     await user.click(await screen.findByRole("button", { name: "Leeds Station" }));
-    expect(strip()).toHaveTextContent(
-      "Pin placed at the search result. Move the map if the entrance is somewhere else.",
-    );
+    expect(lineText()).toBe(JUMP_ADD);
+    expect(announced()).toBe("Pin placed at Leeds Station. Check it's on the entrance.");
+    expect(screen.getByRole("searchbox", { name: "Search for a place" })).toHaveFocus();
     expect(await resolveWith(controller)).toMatchObject({
       kind: "ok",
       location: { lat: 53.7951, lng: -1.5481 },
@@ -1659,12 +1796,11 @@ describe("LocationPicker: search", () => {
         controllerRef={controller}
       />,
     );
-    await user.click(button("Move pin"));
+    await user.click(button("Change location"));
     await user.type(screen.getByRole("searchbox", { name: "Search for a place" }), "Leeds{Enter}");
     await user.click(await screen.findByRole("button", { name: "Leeds Station" }));
-    expect(strip()).toHaveTextContent(
-      "Check the pin after your search, then choose “Use this location”.",
-    );
+    expect(lineText()).toBe("Moved 7 m west. Check the pin is on the entrance.");
+    expect(line()).toHaveAttribute("data-tone", "plain");
     await moveOn();
     expect(onChange).not.toHaveBeenCalled();
     expect(await resolveWith(controller)).toEqual({
@@ -1752,7 +1888,7 @@ describe("LocationPicker: search keyboard and feedback", () => {
     answer(json({ results: [], attribution: null }));
     expect(
       await screen.findByText(
-        "No places found. Search only covers Great Britain. Elsewhere, move the map or enter coordinates.",
+        "No places found. Search covers Great Britain only. Elsewhere, move the map or enter coordinates.",
       ),
     ).toBeInTheDocument();
   });
@@ -1901,11 +2037,11 @@ describe("LocationPicker: initial view", () => {
     window.history.replaceState(null, "", "/loos/add?lat=52.2&lng=0.12&zoom=18");
     render(<LocationPicker mode="add" apiUrl="" location={ORIGINAL} onChange={vi.fn()} />);
     expect(theMap().setView).toHaveBeenCalledWith([ORIGINAL.lat, ORIGINAL.lng], 17);
-    expect(button("Move pin")).toBeInTheDocument();
+    expect(button("Change location")).toBeInTheDocument();
   });
 });
 
-describe("LocationPicker: kept when you carry on with the form", () => {
+describe("LocationPicker: a small move is kept when you carry on with the form", () => {
   const renderEdit = (extra: Partial<Omit<LocationPickerProps, "onChange">> = {}) => {
     const onChange = vi.fn();
     const onKept = vi.fn();
@@ -1928,21 +2064,21 @@ describe("LocationPicker: kept when you carry on with the form", () => {
   it("keeps a small move and locks again when focus moves to another question", async () => {
     const user = userEvent.setup();
     const { onChange, onKept } = renderEdit();
-    await user.click(button("Move pin"));
+    await user.click(button("Change location"));
     const to = offset(ORIGINAL, 16.3, 16.3);
     pan(to);
-    expect(strip()).toHaveTextContent(
-      "Moved 23 m north-east. This is kept when you carry on with the form.",
-    );
+    // The way to keep it is Use this location: nothing advertises the safety net.
+    expect(lineText()).toBe("Moved 23 m north-east.");
+    const before = announced();
 
     await moveOn();
     expect(onChange).toHaveBeenCalledWith(Number(to.lat.toFixed(6)), Number(to.lng.toFixed(6)));
     expect(onKept).toHaveBeenLastCalledWith("auto");
     expect(theMap().dragging.enabled()).toBe(false);
-    expect(strip()).toHaveTextContent(
-      "Moved 23 m north-east from the saved location. Locked again.",
-    );
-    expect(statusText()).toContain("Moved 23 m north-east from the saved location. Locked again.");
+    // Locked: the line still gives the distance (once), and the move was kept silently.
+    expect(lineText()).toBe("Moved 23 m north-east.");
+    expect(announced()).toBe(before);
+    expect(button("Reset to original location")).toBeInTheDocument();
     // Focus stays in the question the user went to.
     expect(screen.getByRole("textbox", { name: "Next question" })).toHaveFocus();
   });
@@ -1950,7 +2086,7 @@ describe("LocationPicker: kept when you carry on with the form", () => {
   it("keeps it on a click outside the picker too (a phone doesn't always move focus)", async () => {
     const user = userEvent.setup();
     const { onChange } = renderEdit();
-    await user.click(button("Move pin"));
+    await user.click(button("Change location"));
     pan(offset(ORIGINAL, 10, 0));
     await act(async () => {
       // A click (no focus change), as tapping a label or toggle on a phone can be.
@@ -1958,7 +2094,7 @@ describe("LocationPicker: kept when you carry on with the form", () => {
       await new Promise((resolve) => setTimeout(resolve, 20));
     });
     expect(onChange).toHaveBeenCalledTimes(1);
-    expect(button("Move pin")).toBeInTheDocument();
+    expect(button("Change location")).toBeInTheDocument();
   });
 
   it("focus on the question around the picker isn't moving on (WebKit focuses it on a tap)", async () => {
@@ -1969,7 +2105,7 @@ describe("LocationPicker: kept when you carry on with the form", () => {
         <Harness initial={ORIGINAL} originalLocation={ORIGINAL} onChange={onChange} />
       </div>,
     );
-    await user.click(button("Move pin"));
+    await user.click(button("Change location"));
     pan(offset(ORIGINAL, 10, 0));
     await act(async () => {
       screen.getByTestId("question").focus();
@@ -1982,7 +2118,7 @@ describe("LocationPicker: kept when you carry on with the form", () => {
   it("an unmoved pin just locks again, sending nothing", async () => {
     const user = userEvent.setup();
     const { onChange, controller } = renderEdit();
-    await user.click(button("Move pin"));
+    await user.click(button("Change location"));
     await moveOn();
     expect(onChange).not.toHaveBeenCalled();
     expect(theMap().dragging.enabled()).toBe(false);
@@ -1996,7 +2132,7 @@ describe("LocationPicker: kept when you carry on with the form", () => {
   it("reports a pending move to the form, and clears it once kept", async () => {
     const user = userEvent.setup();
     const { onPendingChange } = renderEdit();
-    await user.click(button("Move pin"));
+    await user.click(button("Change location"));
     pan(offset(ORIGINAL, 10, 0));
     await waitFor(() =>
       expect(onPendingChange).toHaveBeenLastCalledWith({
@@ -2018,18 +2154,114 @@ describe("LocationPicker: kept when you carry on with the form", () => {
     await waitFor(() => expect(onPendingChange).toHaveBeenLastCalledWith(null));
   });
 
-  it("announces the move as the map stops", async () => {
+  it("announces the move as the map stops, once per settle", async () => {
     const user = userEvent.setup();
-    renderEdit();
-    await user.click(button("Move pin"));
+    renderEdit({ canWriteDirectly: true });
+    await user.click(button("Change location"));
+    // Change location itself announces nothing: focus goes to the map, described by the line.
+    expect(announced()).toBe("");
     pan(offset(ORIGINAL, 16.3, 16.3));
-    expect(statusText()).toContain(
-      "Moved 23 m north-east. This is kept when you carry on with the form.",
-    );
+    expect(announced()).toBe("Moved 23 m north-east.");
+    // Crossing 50 m reads the line out once (politely)…
     pan(offset(ORIGINAL, 70, 0));
-    expect(statusText()).toContain(
-      "Moved 70 m north. A move this big is only kept with Use this location.",
+    expect(announced()).toBe(big("Moved 70 m north"));
+    expect(lineText()).toBe(big("Moved 70 m north"));
+    // …and a further big move only says the distance.
+    pan(offset(ORIGINAL, 90, 0));
+    expect(announced()).toBe("Moved 90 m north.");
+    // No assertive alert for the big move.
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("anonymous: a big move gives only the distance (every change of theirs is checked)", async () => {
+    const user = userEvent.setup();
+    renderEdit({ canWriteDirectly: false });
+    await user.click(button("Change location"));
+    pan(offset(ORIGINAL, 70, 0));
+    expect(lineText()).toBe("Moved 70 m north.");
+    expect(line()).toHaveAttribute("data-tone", "plain");
+    expect(announced()).toBe("Moved 70 m north.");
+    expect(screen.queryByText(/moderator/)).toBeNull();
+  });
+
+  it("reads out the big-move sentence when typed coordinates jump over 50 m", async () => {
+    const user = userEvent.setup();
+    renderEdit({ canWriteDirectly: true });
+    await user.click(screen.getByText("Enter coordinates"));
+    const field = screen.getByRole("textbox", { name: "Latitude, longitude" });
+    await user.clear(field);
+    const far = offset(ORIGINAL, 220, 0);
+    await user.type(field, `${far.lat.toFixed(6)}, ${far.lng.toFixed(6)}`);
+    await user.click(button("Show on map"));
+    expect(announced()).toBe(
+      `Map moved to ${far.lat.toFixed(6)}, ${far.lng.toFixed(6)}. ${big("Moved 220 m north")}`,
     );
+    // Focus stays on Show on map.
+    expect(button("Show on map")).toHaveFocus();
+    // Said once: a later nudge only gives the distance.
+    pan(offset(ORIGINAL, 240, 0));
+    expect(announced()).toBe("Moved 240 m north.");
+  });
+
+  it("reads out the big-move sentence when 'Use my location' jumps over 50 m", async () => {
+    const user = userEvent.setup();
+    const far = offset(ORIGINAL, 0, 300);
+    Object.defineProperty(navigator, "geolocation", {
+      configurable: true,
+      value: {
+        getCurrentPosition: vi.fn((success: PositionCallback) =>
+          success({
+            coords: { latitude: far.lat, longitude: far.lng, accuracy: 10 },
+          } as GeolocationPosition),
+        ),
+      },
+    });
+    try {
+      renderEdit({ canWriteDirectly: true });
+      await user.click(button("Change location"));
+      await user.click(button("Use my location"));
+      expect(announced()).toBe(`Map moved to your location. ${big("Moved 300 m east")}`);
+      // Focus stays on Use my location.
+      expect(button("Use my location")).toHaveFocus();
+    } finally {
+      Reflect.deleteProperty(navigator, "geolocation");
+    }
+  });
+
+  it("reads out the big-move sentence when a search result jumps over 50 m", async () => {
+    const user = userEvent.setup();
+    const far = offset(ORIGINAL, 1000, 0);
+    fetchMock.mockImplementation((input) => {
+      if (String(input).startsWith("/api/geocode?")) {
+        return Promise.resolve(
+          json({ results: [{ label: "Hyde Park", ...far, kind: "place" }], attribution: OSM }),
+        );
+      }
+      return Promise.resolve(json({ data: [] }));
+    });
+    renderEdit({ canWriteDirectly: true });
+    await user.click(button("Change location"));
+    await user.type(screen.getByRole("searchbox", { name: "Search for a place" }), "Hyde{Enter}");
+    await user.click(await screen.findByRole("button", { name: "Hyde Park" }));
+    expect(announced()).toBe(`Map moved to Hyde Park. ${big("Moved 1 km north")}`);
+    // Focus stays in the search box.
+    expect(screen.getByRole("searchbox", { name: "Search for a place" })).toHaveFocus();
+  });
+
+  it("a jump within 50 m says the distance and to check the pin, in one message", async () => {
+    const user = userEvent.setup();
+    renderEdit({ canWriteDirectly: true });
+    await user.click(screen.getByText("Enter coordinates"));
+    const field = screen.getByRole("textbox", { name: "Latitude, longitude" });
+    await user.clear(field);
+    const close = offset(ORIGINAL, 20, 0);
+    await user.type(field, `${close.lat.toFixed(6)}, ${close.lng.toFixed(6)}`);
+    await user.click(button("Show on map"));
+    expect(announced()).toBe(
+      `Map moved to ${close.lat.toFixed(6)}, ${close.lng.toFixed(6)}. Moved 20 m north. Check the pin is on the entrance.`,
+    );
+    expect(lineText()).toBe("Moved 20 m north. Check the pin is on the entrance.");
+    expect(statusText()).not.toMatch(/moderator/);
   });
 
   describe("never keeps a risky move by itself", () => {
@@ -2048,11 +2280,11 @@ describe("LocationPicker: kept when you carry on with the form", () => {
     it.each(cases)("%s", async (_label, move, expected) => {
       const user = userEvent.setup();
       const { onChange, controller } = renderEdit();
-      await user.click(button("Move pin"));
+      await user.click(button("Change location"));
       move();
       await moveOn();
       expect(onChange).not.toHaveBeenCalled();
-      expect(queryButton("Move pin")).toBeNull(); // still moving
+      expect(queryButton("Change location")).toBeNull(); // still moving
       expect(await resolveWith(controller)).toEqual(expected);
       expect(onChange).not.toHaveBeenCalled();
     });
@@ -2085,7 +2317,7 @@ describe("LocationPicker: kept when you carry on with the form", () => {
         },
       ];
       const { onChange, controller } = renderEdit();
-      await user.click(button("Move pin"));
+      await user.click(button("Change location"));
       pan(offset(ORIGINAL, 22, 0), 18);
       expect(await resolveWith(controller)).toEqual({
         kind: "blocked",
@@ -2110,12 +2342,12 @@ describe("LocationPicker: kept when you carry on with the form", () => {
   it("going back to the saved spot is kept at any zoom, as exactly the original", async () => {
     const user = userEvent.setup();
     const { onChange, controller } = renderEdit();
-    await user.click(button("Move pin"));
+    await user.click(button("Change location"));
     pan(offset(ORIGINAL, 20, 0));
     await moveOn(); // kept 20 m north
     expect(onChange).toHaveBeenCalledTimes(1);
 
-    await user.click(button("Move pin"));
+    await user.click(button("Change location"));
     pan(ORIGINAL, 15);
     expect(await resolveWith(controller)).toEqual({
       kind: "ok",
@@ -2128,7 +2360,7 @@ describe("LocationPicker: kept when you carry on with the form", () => {
   it("the error summary's fix: Zoom in zooms in, the others focus what answers them", async () => {
     const user = userEvent.setup();
     const { controller } = renderEdit();
-    await user.click(button("Move pin"));
+    await user.click(button("Change location"));
     pan(offset(ORIGINAL, 60, 0), 15);
     act(() => controller.current?.fixIssue("zoom"));
     expect(theMap().setZoom).toHaveBeenLastCalledWith(MIN_CONFIRM_ZOOM);
@@ -2161,7 +2393,7 @@ describe("LocationPicker: adding, the pin starts not placed", () => {
     const { onChange, controller } = renderAdd({
       initialView: { lat: 51.5, lng: -0.12, zoom: 17 },
     });
-    expect(strip()).toHaveTextContent("Move the map until the pin is on the toilet's entrance.");
+    expect(lineText()).toBe(INSTRUCTION);
     await moveOn();
     expect(onChange).not.toHaveBeenCalled();
     expect(await resolveWith(controller)).toEqual({ kind: "unplaced" });
@@ -2198,15 +2430,17 @@ describe("LocationPicker: adding, the pin starts not placed", () => {
     expect(statusText()).not.toContain("Pin placed.");
     // Panned while too far out, then zoomed in: placed.
     pan({ lat: 51.501, lng: -0.12 }, 17);
-    expect(statusText()).toContain("Pin placed.");
-    expect(strip()).toHaveTextContent(
-      "Pin placed. Keep moving the map to adjust it, or carry on with the form.",
-    );
+    expect(announced()).toBe("Pin placed.");
+    // Nothing visible says it: the instruction going away is the cue.
+    expect(line()).toBeNull();
     await moveOn();
     expect(onChange).toHaveBeenCalledWith(51.501, -0.12);
-    expect(strip()).toHaveTextContent("Pin placed and locked, so scrolling won't move it.");
-    expect(button("Move pin")).toBeInTheDocument();
-    expect(statusText()).toContain("Pin placed and locked.");
+    // Locked: no line, no "Pin placed." box, no location row to repeat it.
+    expect(line()).toBeNull();
+    expect(
+      screen.queryAllByText("Pin placed.").filter((el) => !el.closest("[role=status]")),
+    ).toHaveLength(0);
+    expect(button("Change location")).toBeInTheDocument();
   });
 
   it("an approximate device fix after a pan leaves the pin not placed", async () => {
@@ -2224,9 +2458,11 @@ describe("LocationPicker: adding, the pin starts not placed", () => {
     try {
       const { controller } = renderAdd({ initialView: { lat: 51.5, lng: -0.12, zoom: 17 } });
       pan({ lat: 51.501, lng: -0.12 });
-      expect(strip()).toHaveTextContent(/^Pin placed\./);
+      expect(line()).toBeNull();
       await user.click(button("Use my location"));
-      expect(strip()).toHaveTextContent("Move the map until the pin is on the toilet's entrance.");
+      expect(lineText()).toBe(
+        "Your location is only accurate to about 300 m. Move the map until the pin is on the entrance.",
+      );
       expect(await resolveWith(controller)).toEqual({ kind: "unplaced", accuracy: 300 });
     } finally {
       Reflect.deleteProperty(navigator, "geolocation");
@@ -2250,7 +2486,7 @@ describe("LocationPicker: adding, the pin starts not placed", () => {
     });
     expect(kept).toEqual({ lat: 51.5, lng: -0.12 });
     expect(onChange).toHaveBeenCalledWith(51.5, -0.12);
-    expect(button("Move pin")).toBeInTheDocument();
+    expect(button("Change location")).toBeInTheDocument();
   });
 
   it("'Move the map' puts focus on the map", () => {
@@ -2348,7 +2584,7 @@ describe("LocationPicker: the locked map", () => {
     pointer("pointerMove", { clientX: 160, clientY: 105, pointerType: "touch" });
     expect(onMapMessage()).toBeInTheDocument();
     expect(theMap().panBy).not.toHaveBeenCalled();
-    expect(button("Move pin")).toBeInTheDocument();
+    expect(button("Change location")).toBeInTheDocument();
   });
 
   it("with a mouse, dragging the locked map unlocks it and keeps panning", () => {
@@ -2364,7 +2600,7 @@ describe("LocationPicker: the locked map", () => {
     expect(map.panBy).toHaveBeenCalledWith([0, -10], { animate: false, noMoveStart: true });
     expect(map.panBy).toHaveBeenCalledWith([0, -20], { animate: false, noMoveStart: true });
     // Dragged 30 px down: the land 30 m north comes under the pin.
-    expect(screen.getByText(/^Moved 30 m north$/)).toBeInTheDocument();
+    expect(lineText()).toBe("Moved 30 m north.");
     expect(button("Use this location")).toBeInTheDocument();
     expect(onChange).not.toHaveBeenCalled();
     expect(onMapMessage()).toBeNull();
@@ -2385,18 +2621,18 @@ describe("LocationPicker: the locked map", () => {
     for (let y = 110; y <= 130; y += 2) {
       pointer("pointerMove", { clientX: 100, clientY: y, pointerType: "mouse" });
     }
-    // Mid-drag: the chip follows, but nothing has settled yet.
-    expect(screen.getByText(/^Moved 30 m north$/)).toBeInTheDocument();
+    // Mid-drag: nothing has settled yet, so the line still says what to do.
+    expect(lineText()).toBe(INSTRUCTION);
     expect(onPendingChange).not.toHaveBeenCalledWith(expect.objectContaining({ keepable: true }));
     // The live region isn't rewritten on every step of the drag.
-    expect(statusText()).not.toContain("Moved");
+    expect(announced()).toBe("");
 
     pointer("pointerUp", { clientX: 100, clientY: 130, pointerType: "mouse" });
     const pendings = onPendingChange.mock.calls.filter(([p]) => p !== null);
     expect(pendings).toHaveLength(1);
-    expect(statusText()).toContain(
-      "Moved 30 m north. This is kept when you carry on with the form.",
-    );
+    // Once it stops: one message, and the line gives the distance.
+    expect(announced()).toBe("Moved 30 m north.");
+    expect(lineText()).toBe("Moved 30 m north.");
   });
 
   it("page scrolling over it isn't blocked: no wheel zoom and no touch drag while locked", () => {
@@ -2404,47 +2640,6 @@ describe("LocationPicker: the locked map", () => {
     expect(theMap().scrollWheelZoom.enabled()).toBe(false);
     expect(theMap().dragging.enabled()).toBe(false);
     expect(theMap().touchZoom.enabled()).toBe(false);
-  });
-});
-
-describe("LocationPicker: one-time intro", () => {
-  it("is shown until dismissed, and remembered", async () => {
-    const user = userEvent.setup();
-    const { unmount } = render(
-      <Harness initial={ORIGINAL} originalLocation={ORIGINAL} onChange={vi.fn()} />,
-    );
-    expect(screen.getByText(INTRO_MESSAGE, { exact: false })).toBeInTheDocument();
-    await user.click(button("Dismiss"));
-    expect(screen.queryByText(INTRO_MESSAGE, { exact: false })).toBeNull();
-    expect(localStorage.getItem(INTRO_STORAGE_KEY)).toBe("1");
-    unmount();
-    fake.maps.length = 0;
-
-    render(<Harness initial={ORIGINAL} originalLocation={ORIGINAL} onChange={vi.fn()} />);
-    expect(screen.queryByText(INTRO_MESSAGE, { exact: false })).toBeNull();
-  });
-
-  it("is only on the edit form: adding works as it always has", () => {
-    render(<LocationPicker mode="add" apiUrl="" location={null} onChange={vi.fn()} />);
-    expect(screen.queryByText(INTRO_MESSAGE, { exact: false })).toBeNull();
-  });
-
-  it("still works when storage throws", async () => {
-    const user = userEvent.setup();
-    const throwing = {
-      getItem: () => {
-        throw new Error("SecurityError");
-      },
-      setItem: () => {
-        throw new Error("QuotaExceededError");
-      },
-    };
-    vi.stubGlobal("localStorage", throwing);
-    render(<Harness initial={ORIGINAL} originalLocation={ORIGINAL} onChange={vi.fn()} />);
-    expect(screen.getByText(INTRO_MESSAGE, { exact: false })).toBeInTheDocument();
-    await user.click(button("Dismiss"));
-    expect(screen.queryByText(INTRO_MESSAGE, { exact: false })).toBeNull();
-    expect(theMap()).toBeDefined();
   });
 });
 
@@ -2482,14 +2677,13 @@ describe("LocationPicker: a rough 'Use my location' fix never places the pin", (
     expect(onChange).toHaveBeenCalledTimes(1);
     expect(onChange).toHaveBeenLastCalledWith(51.501, -0.12);
 
-    await user.click(button("Move pin"));
+    await user.click(button("Change location"));
     await user.click(button("Use my location"));
-    expect(screen.getByRole("alert")).toHaveTextContent(
-      "Your location is only accurate to about 800 m, so the pin isn't placed yet.",
+    // One line says it (nothing above the map): not placed.
+    expect(lineText()).toBe(
+      "Your location is only accurate to about 800 m. Move the map until the pin is on the entrance.",
     );
-    // The strip agrees with the alert: not placed.
-    expect(strip()).toHaveTextContent("Move the map until the pin is on the toilet's entrance.");
-    expect(strip()).not.toHaveAttribute("data-placed");
+    expect(screen.queryByRole("alert")).toBeNull();
 
     await moveOn();
     expect(onChange).toHaveBeenCalledTimes(1);
@@ -2533,9 +2727,9 @@ describe("LocationPicker: a resize (a phone rotated) is not a pan", () => {
     resize([3, -2]);
     expect(theMap().getCenter()).toEqual({ lat: 51.5, lng: -0.12 });
 
-    await user.click(button("Zoom in"));
+    await user.click(button(ZOOM_IN_LABEL));
     expect(statusText()).not.toContain("Pin placed.");
-    expect(strip()).toHaveTextContent("Move the map until the pin is on the toilet's entrance.");
+    expect(lineText()).toBe(INSTRUCTION);
     await moveOn();
     expect(onChange).not.toHaveBeenCalled();
     expect(await resolveWith(controller)).toEqual({ kind: "unplaced" });
@@ -2555,7 +2749,7 @@ describe("LocationPicker: a resize (a phone rotated) is not a pan", () => {
         controllerRef={controller}
       />,
     );
-    await user.click(button("Move pin"));
+    await user.click(button("Change location"));
     resize([0.4, 0.4]); // 0.57 m: more than "not moved"
     expect(screen.queryByText(/^Moved /)).toBeNull();
     expect(onPendingChange).not.toHaveBeenCalledWith(expect.objectContaining({ keepable: true }));
@@ -2567,7 +2761,7 @@ describe("LocationPicker: a resize (a phone rotated) is not a pan", () => {
     expect(onChange).not.toHaveBeenCalled();
 
     // Jump to typed coordinates, then rotate the phone: still not kept without a check.
-    await user.click(button("Move pin"));
+    await user.click(button("Change location"));
     const near = offset(ORIGINAL, 20, 0);
     await user.click(screen.getByText("Enter coordinates"));
     const field = screen.getByRole("textbox", { name: "Latitude, longitude" });
@@ -2607,9 +2801,9 @@ describe("LocationPicker: keyboard and focus", () => {
     render(<Harness initial={ORIGINAL} originalLocation={ORIGINAL} onChange={vi.fn()} />);
     const map = fake.containers[0];
     expect(map.tabIndex).toBe(-1);
-    await user.click(button("Move pin"));
+    await user.click(button("Change location"));
     expect(map.tabIndex).toBe(0);
-    await user.click(button("Cancel"));
+    await user.click(button("Cancel move"));
     expect(map.tabIndex).toBe(-1);
   });
 
@@ -2638,36 +2832,88 @@ describe("LocationPicker: keyboard and focus", () => {
   });
 });
 
-describe("LocationPicker: what the strip and buttons look like", () => {
-  it("a big move isn't shown as OK, and says what to do only once", async () => {
+describe("LocationPicker: nothing ticks while the map is dragged", () => {
+  it("dims the line mid-drag and changes nothing under the map until it stops", async () => {
     const user = userEvent.setup();
     render(<Harness initial={ORIGINAL} originalLocation={ORIGINAL} onChange={vi.fn()} />);
-    await user.click(button("Move pin"));
-    pan(offset(ORIGINAL, 60, 0));
-    expect(strip()).toHaveTextContent(/^Moved 60 m north\.$/);
-    expect(strip()).toHaveAttribute("data-blocked", "true");
-    expect(strip()).not.toHaveAttribute("data-placed");
-    // The strip is a compact DS Notice in the warning tone (not a bespoke bordered line).
-    expect(strip().querySelector(".notice")).toHaveClass("notice--warning", "notice--compact");
-    const warning = screen.getByText(BIG_MOVE_WARNING).closest("[role=alert]") as HTMLElement;
-    expect(warning).toHaveTextContent(BIG_MOVE_HINT);
+    await user.click(button("Change location"));
+    pan(offset(ORIGINAL, 20, 0));
+    expect(lineText()).toBe("Moved 20 m north.");
+    expect(line()).not.toHaveAttribute("data-busy");
+    const panel = line()?.parentElement as HTMLElement;
+    const before = panel.textContent;
 
-    pan(offset(ORIGINAL, 10, 0));
-    expect(strip()).toHaveAttribute("data-placed", "true");
-    expect(strip()).not.toHaveAttribute("data-blocked");
-    expect(strip().querySelector(".notice")).toHaveClass("notice--success");
-    // The strip is described by the map, not announced (the picker has its own live region).
-    expect(strip().querySelector("[role]")).toBeNull();
+    // A drag in progress: movestart and many "move" frames, no moveend yet.
+    const map = theMap();
+    act(() => {
+      map.fire("movestart");
+      for (let n = 21; n <= 40; n++) {
+        fake.state.center = fake.toLatLng(offset(ORIGINAL, n, 0));
+        map.fire("move");
+      }
+    });
+    // The same text, dimmed.
+    expect(panel.textContent).toBe(before);
+    expect(line()).toHaveAttribute("data-busy", "true");
+
+    act(() => {
+      map.fire("moveend");
+    });
+    // Once it stops: the new distance, in one place.
+    expect(lineText()).toBe("Moved 40 m north.");
+    expect(line()).not.toHaveAttribute("data-busy");
   });
 
-  it("puts the chip at the bottom when the grey pin is above the centre", async () => {
+  it("Change location brings the map and its buttons into view (clear of the Save bar)", async () => {
     const user = userEvent.setup();
-    render(<Harness initial={ORIGINAL} originalLocation={ORIGINAL} onChange={vi.fn()} />);
-    await user.click(button("Move pin"));
-    pan(offset(ORIGINAL, -10, 0)); // moved south: the grey pin is north of the centre
-    expect(screen.getByText(/^Moved 10 m south$/)).toHaveAttribute("data-position", "bottom");
+    const scrolled: Element[] = [];
+    const original = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = function (this: Element) {
+      scrolled.push(this);
+    };
+    try {
+      render(<Harness initial={ORIGINAL} originalLocation={ORIGINAL} onChange={vi.fn()} />);
+      await user.click(button("Change location"));
+      const actions = button("Use this location").parentElement as HTMLElement;
+      expect(scrolled).toContain(actions);
+      expect(scrolled).toContain(fake.containers[0].parentElement);
+    } finally {
+      Element.prototype.scrollIntoView = original;
+    }
+  });
+});
+
+describe("LocationPicker: what the strip and buttons look like", () => {
+  it("a big move is one plain line, with the actions under it", async () => {
+    const user = userEvent.setup();
+    render(
+      <Harness
+        initial={ORIGINAL}
+        originalLocation={ORIGINAL}
+        onChange={vi.fn()}
+        canWriteDirectly
+      />,
+    );
+    await user.click(button("Change location"));
+    pan(offset(ORIGINAL, 60, 0));
+    // Plain: the words say what happens; a warning box would add nothing to them.
+    expect(line()).toHaveAttribute("data-tone", "plain");
+    expect(document.querySelectorAll(".notice")).toHaveLength(0);
+    expect(screen.queryByRole("alert")).toBeNull();
+    // The actions stay under it: Use this location (the only way to keep it), Cancel move, and
+    // the link to add it as a new toilet. No Reset: nothing kept yet, so it equals Cancel move.
+    expect(button("Use this location")).toBeInTheDocument();
+    expect(button("Cancel move")).toBeInTheDocument();
+    expect(queryButton("Reset to original location")).toBeNull();
+    expect(screen.getByRole("link", { name: "Add as a new toilet instead" })).toBeInTheDocument();
+
     pan(offset(ORIGINAL, 10, 0));
-    expect(screen.getByText(/^Moved 10 m north$/)).not.toHaveAttribute("data-position");
+    expect(line()).toHaveAttribute("data-tone", "plain");
+    expect(line()?.querySelector(".notice")).toBeNull();
+    expect(lineText()).toBe("Moved 10 m north.");
+    expect(screen.queryByRole("link", { name: "Add as a new toilet instead" })).toBeNull();
+    // The line is described by the map, not announced (the picker has its own live region).
+    expect(line()?.querySelector("[role]")).toBeNull();
   });
 
   it("adding, 'Use this location' is a secondary button; editing, it is the primary one", async () => {
@@ -2688,11 +2934,11 @@ describe("LocationPicker: what the strip and buttons look like", () => {
     fake.containers.length = 0;
 
     render(<Harness initial={ORIGINAL} originalLocation={ORIGINAL} onChange={vi.fn()} />);
-    await user.click(button("Move pin"));
+    await user.click(button("Change location"));
     expect(button("Use this location")).not.toHaveClass("button--secondary");
   });
 
-  it("Move pin keeps the map where it was on screen as the search box appears above it", async () => {
+  it("Change location keeps the map where it was on screen as the search box appears above it", async () => {
     const user = userEvent.setup();
     render(<Harness initial={ORIGINAL} originalLocation={ORIGINAL} onChange={vi.fn()} />);
     const map = fake.containers[0];
@@ -2700,17 +2946,565 @@ describe("LocationPicker: what the strip and buttons look like", () => {
     vi.spyOn(map, "getBoundingClientRect").mockImplementation(() => ({ top }) as DOMRect);
     const scrollBy = vi.fn();
     vi.stubGlobal("scrollBy", scrollBy);
-    const click = user.click(button("Move pin"));
-    top = 200; // read as Move pin is pressed…
+    const click = user.click(button("Change location"));
+    top = 200; // read as Change location is pressed…
     await click;
     expect(scrollBy).not.toHaveBeenCalled(); // (nothing moved in happy-dom)
 
-    await user.click(button("Cancel"));
+    await user.click(button("Cancel move"));
     // …and the toolbar pushed it down by 150 px: scroll by as much.
     vi.spyOn(map, "getBoundingClientRect")
       .mockImplementationOnce(() => ({ top: 200 }) as DOMRect)
       .mockImplementation(() => ({ top: 350 }) as DOMRect);
-    await user.click(button("Move pin"));
+    await user.click(button("Change location"));
     expect(scrollBy).toHaveBeenCalledWith(0, 150);
+  });
+});
+
+describe("LocationPicker: one line, said once (second pass)", () => {
+  const stubGeolocation = (latitude: number, longitude: number, accuracy = 10) =>
+    Object.defineProperty(navigator, "geolocation", {
+      configurable: true,
+      value: {
+        getCurrentPosition: vi.fn((success: PositionCallback) =>
+          success({ coords: { latitude, longitude, accuracy } } as GeolocationPosition),
+        ),
+      },
+    });
+  afterEach(() => {
+    Reflect.deleteProperty(navigator, "geolocation");
+  });
+
+  const typeCoordinates = async (user: ReturnType<typeof userEvent.setup>, to: LatLng) => {
+    if (!screen.queryByRole("textbox", { name: "Latitude, longitude" })) {
+      await user.click(screen.getByText("Enter coordinates"));
+    }
+    const field = screen.getByRole("textbox", { name: "Latitude, longitude" });
+    await user.clear(field);
+    await user.type(field, `${to.lat.toFixed(6)}, ${to.lng.toFixed(6)}`);
+    await user.click(button("Show on map"));
+  };
+
+  it("no chip, strip box or warning above the map: the line is the only text about the pin", async () => {
+    const user = userEvent.setup();
+    render(
+      <Harness
+        initial={ORIGINAL}
+        originalLocation={ORIGINAL}
+        onChange={vi.fn()}
+        canWriteDirectly
+      />,
+    );
+    await user.click(button("Change location"));
+    pan(offset(ORIGINAL, -128, 0));
+    const root = document.querySelector("[data-phase]") as HTMLElement;
+    const visible = [...root.querySelectorAll("*")].filter(
+      (el) => !el.closest("[role=status]") && el.children.length === 0,
+    );
+    const mentions = visible.filter((el) => /Moved|moderator/.test(el.textContent ?? ""));
+    expect(mentions).toHaveLength(1);
+    expect(line()).toContainElement(mentions[0] as HTMLElement);
+    // Nothing between the search row and the map.
+    const mapWrap = fake.containers[0].parentElement as HTMLElement;
+    expect(mapWrap.previousElementSibling?.querySelector(".notice")).toBeNull();
+  });
+
+  it("the line is the map's and Change location's description, and goes when there is nothing to say", async () => {
+    const user = userEvent.setup();
+    render(<Harness initial={ORIGINAL} originalLocation={ORIGINAL} onChange={vi.fn()} />);
+    expect(line()).toBeNull();
+    await user.click(button("Change location"));
+    expect(fake.containers[0]).toHaveAttribute("aria-describedby", "location-line");
+    pan(offset(ORIGINAL, 20, 0));
+    await user.click(button("Use this location"));
+    await screen.findByRole("button", { name: "Change location" });
+    expect(fake.containers[0]).toHaveAttribute("aria-describedby", "location-line");
+    expect(button("Change location")).toHaveAttribute("aria-describedby", "location-line");
+    expect(lineText()).toBe("Moved 20 m north.");
+    await user.click(button("Reset to original location"));
+    expect(line()).toBeNull();
+    expect(fake.containers[0]).not.toHaveAttribute("aria-describedby");
+  });
+
+  it("Reset shows only once a spot away from the saved one has been kept", async () => {
+    const user = userEvent.setup();
+    render(<Harness initial={ORIGINAL} originalLocation={ORIGINAL} onChange={vi.fn()} />);
+    await user.click(button("Change location"));
+    pan(offset(ORIGINAL, 30, 0));
+    expect(queryButton("Reset to original location")).toBeNull();
+    await user.click(button("Use this location"));
+    await screen.findByRole("button", { name: "Change location" });
+    expect(button("Reset to original location")).toBeInTheDocument();
+    // Moving again from the kept spot: Reset (to the saved spot) is not the same as Cancel move.
+    await user.click(button("Change location"));
+    expect(lineText()).toBe("Moved 30 m north.");
+    expect(button("Cancel move")).toBeInTheDocument();
+    expect(button("Reset to original location")).toBeInTheDocument();
+    // Cancel move: locked, with the line for the kept spot.
+    await user.click(button("Cancel move"));
+    expect(announced()).toBe("Move cancelled.");
+    expect(lineText()).toBe("Moved 30 m north.");
+  });
+
+  it("a kept big move keeps the sentence, plain, and a later Change location shows the link", async () => {
+    const user = userEvent.setup();
+    render(
+      <Harness
+        initial={ORIGINAL}
+        originalLocation={ORIGINAL}
+        onChange={vi.fn()}
+        canWriteDirectly
+      />,
+    );
+    await user.click(button("Change location"));
+    pan(offset(ORIGINAL, -128, 0));
+    await user.click(button("Use this location"));
+    await screen.findByRole("button", { name: "Change location" });
+    expect(lineText()).toBe(big("Moved 128 m south"));
+    expect(line()).toHaveAttribute("data-tone", "plain");
+    expect(announced()).toBe("Location set.");
+    await user.click(button("Change location"));
+    expect(line()).toHaveAttribute("data-tone", "plain");
+    expect(screen.getByRole("link", { name: "Add as a new toilet instead" })).toBeInTheDocument();
+    expect(button("Reset to original location")).toBeInTheDocument();
+  });
+
+  describe("Save blocked: the line is the inline error", () => {
+    it("a big move: the distance and what to do, in the error tone, with the error id", async () => {
+      const user = userEvent.setup();
+      const { rerender } = render(
+        <Harness
+          initial={ORIGINAL}
+          originalLocation={ORIGINAL}
+          onChange={vi.fn()}
+          canWriteDirectly
+        />,
+      );
+      await user.click(button("Change location"));
+      pan(offset(ORIGINAL, 128, 0));
+      rerender(
+        <Harness
+          initial={ORIGINAL}
+          originalLocation={ORIGINAL}
+          onChange={vi.fn()}
+          canWriteDirectly
+          blockedIssue="bigMove"
+        />,
+      );
+      expect(line()).toHaveAttribute("data-tone", "error");
+      expect(line()?.querySelector(".notice--error")).not.toBeNull();
+      // The summary's words, after the distance (no moderator clause while it is an error).
+      expect(document.getElementById("error-location")).toHaveTextContent(
+        "Moved 128 m north. Choose “Use this location” to keep the move, or “Cancel move”.",
+      );
+      // Not an alert: the error summary is what is read out.
+      expect(screen.queryByRole("alert")).toBeNull();
+    });
+
+    it("a jump: the distance and what to do, in the error tone", async () => {
+      const user = userEvent.setup();
+      const { rerender } = render(
+        <Harness initial={ORIGINAL} originalLocation={ORIGINAL} onChange={vi.fn()} />,
+      );
+      await typeCoordinates(user, offset(ORIGINAL, 15, 0));
+      rerender(
+        <Harness
+          initial={ORIGINAL}
+          originalLocation={ORIGINAL}
+          onChange={vi.fn()}
+          blockedIssue="jump"
+        />,
+      );
+      expect(document.getElementById("error-location")).toHaveTextContent(
+        "Moved 15 m north. Check the pin is on the entrance, then choose “Use this location”.",
+      );
+    });
+
+    it("zoom: no inline error (the button says it)", async () => {
+      const user = userEvent.setup();
+      const { rerender } = render(
+        <Harness initial={ORIGINAL} originalLocation={ORIGINAL} onChange={vi.fn()} />,
+      );
+      await user.click(button("Change location"));
+      pan(offset(ORIGINAL, 10, 0), 16);
+      rerender(
+        <Harness
+          initial={ORIGINAL}
+          originalLocation={ORIGINAL}
+          onChange={vi.fn()}
+          blockedIssue="zoom"
+        />,
+      );
+      expect(document.getElementById("error-location")).toBeNull();
+      expect(line()).toHaveAttribute("data-tone", "plain");
+      expect(button(ZOOM_IN_LABEL)).toBeInTheDocument();
+    });
+
+    it("a duplicate: the question gets the error style and id", async () => {
+      const user = userEvent.setup();
+      proximityRows = [
+        { id: "next", name: "Women's toilets", location: offset(ORIGINAL, 25, 0), active: true },
+      ];
+      const { rerender } = render(
+        <Harness initial={ORIGINAL} originalLocation={ORIGINAL} onChange={vi.fn()} />,
+      );
+      await user.click(button("Change location"));
+      pan(offset(ORIGINAL, 22, 0), 18);
+      const group = await screen.findByRole(
+        "group",
+        { name: /There's already a toilet/ },
+        { timeout: 2000 },
+      );
+      rerender(
+        <Harness
+          initial={ORIGINAL}
+          originalLocation={ORIGINAL}
+          onChange={vi.fn()}
+          blockedIssue="duplicate"
+        />,
+      );
+      expect(group).toHaveAttribute("id", "error-location");
+      expect(group.querySelector(".notice--error")).not.toBeNull();
+      expect(line()).toHaveAttribute("data-tone", "plain");
+    });
+  });
+
+  it("bug 1: a later jump or pan clears a rough fix's warning", async () => {
+    const user = userEvent.setup();
+    stubGeolocation(52.95, -1.15, 400);
+    render(
+      <Harness
+        mode="add"
+        initial={null}
+        onChange={vi.fn()}
+        initialView={{ lat: 51.5, lng: -0.12, zoom: 17 }}
+      />,
+    );
+    await user.click(button("Use my location"));
+    expect(lineText()).toMatch(/only accurate to about 400 m/);
+    await typeCoordinates(user, { lat: 52.9502, lng: -1.1502 });
+    // Placed by the coordinates: no stale warning anywhere.
+    expect(lineText()).toBe(JUMP_ADD);
+    expect(screen.queryByText(/only accurate/)).toBeNull();
+  });
+
+  it("bug 1: a pan clears a geolocation error and a rough fix while editing", async () => {
+    const user = userEvent.setup();
+    stubGeolocation(ORIGINAL.lat + 30 / 111_195, ORIGINAL.lng, 400);
+    render(<Harness initial={ORIGINAL} originalLocation={ORIGINAL} onChange={vi.fn()} />);
+    await user.click(button("Change location"));
+    await user.click(button("Use my location"));
+    const approx =
+      "Moved 30 m north. Your location is only accurate to about 400 m, so check the pin.";
+    expect(lineText()).toBe(approx);
+    expect(line()).toHaveAttribute("data-tone", "warning");
+    expect(announced()).toBe(`Map moved to your location. ${approx}`);
+    pan(offset(ORIGINAL, 31, 0));
+    expect(lineText()).toBe("Moved 31 m north.");
+  });
+
+  it("bug 2: answering No after a jump clears the duplicate issue", async () => {
+    const user = userEvent.setup();
+    proximityRows = [
+      { id: "next", name: "Women's toilets", location: offset(ORIGINAL, 25, 0), active: true },
+    ];
+    const onIssueChange = vi.fn();
+    render(
+      <Harness
+        initial={ORIGINAL}
+        originalLocation={ORIGINAL}
+        onChange={vi.fn()}
+        onIssueChange={onIssueChange}
+      />,
+    );
+    await typeCoordinates(user, offset(ORIGINAL, 22, 0));
+    await screen.findByRole("group", { name: /There's already a toilet/ }, { timeout: 2000 });
+    // The question is what blocks now, not the jump behind it.
+    await waitFor(() => expect(onIssueChange).toHaveBeenLastCalledWith("duplicate"));
+    await user.click(button("No, this is a different toilet"));
+    // The issue changes, so the form clears its "Tell us if this is the same toilet" error.
+    expect(onIssueChange).toHaveBeenLastCalledWith("jump");
+    expect(announced()).toBe("Noted: it's a different toilet.");
+    expect(button("Use this location")).toHaveFocus();
+    expect(lineText()).toBe("Moved 22 m north. Check the pin is on the entrance.");
+  });
+
+  it("bug 3: a zoom alone is not a move (the exact centre is put back)", async () => {
+    const user = userEvent.setup();
+    const onPendingChange = vi.fn();
+    render(
+      <Harness
+        initial={ORIGINAL}
+        originalLocation={ORIGINAL}
+        onChange={vi.fn()}
+        onPendingChange={onPendingChange}
+      />,
+    );
+    await user.click(button("Change location"));
+    const map = theMap();
+    // Leaflet rounds the view to whole pixels as it zooms out: here 1.2 m north.
+    act(() => {
+      fake.state.center = fake.toLatLng(offset(ORIGINAL, 1.2, 0));
+      fake.state.zoom = 16;
+      map.fire("zoomend").fire("moveend");
+    });
+    expect(map.setView).toHaveBeenLastCalledWith(
+      expect.objectContaining({ lat: ORIGINAL.lat, lng: ORIGINAL.lng }),
+      16,
+      expect.objectContaining({ reset: true }),
+    );
+    expect(map.getCenter()).toEqual({ lat: ORIGINAL.lat, lng: ORIGINAL.lng });
+    // No phantom move: no distance, no Reset, nothing pending. Just the zoom message, once.
+    expect(lineText()).toBe(INSTRUCTION);
+    expect(announced()).toBe("Zoom in to place the pin.");
+    expect(onPendingChange).not.toHaveBeenCalledWith(expect.objectContaining({ keepable: true }));
+    expect(onPendingChange).not.toHaveBeenCalledWith(expect.objectContaining({ issue: "zoom" }));
+    // A box zoom that really moves the map is left alone.
+    act(() => {
+      fake.state.center = fake.toLatLng(offset(ORIGINAL, 200, 0));
+      fake.state.zoom = 18;
+      map.fire("zoomend").fire("moveend");
+    });
+    expect(map.getCenter()).toEqual(fake.toLatLng(offset(ORIGINAL, 200, 0)));
+  });
+
+  it("bug 4: adding, typed coordinates place the pin without naming Use this location", async () => {
+    const user = userEvent.setup();
+    render(
+      <Harness
+        mode="add"
+        initial={null}
+        onChange={vi.fn()}
+        initialView={{ lat: 51.5, lng: -0.12, zoom: 17 }}
+      />,
+    );
+    await typeCoordinates(user, { lat: 52.297566, lng: -1.795983 });
+    expect(announced()).toBe("Pin placed at 52.297566, -1.795983. Check it's on the entrance.");
+    expect(lineText()).toBe(JUMP_ADD);
+    expect(button("Show on map")).toHaveFocus();
+  });
+
+  it("explicit question: No keeps the pin and locks, 'Location set.'", async () => {
+    const user = userEvent.setup();
+    proximityRows = [
+      { id: "next", name: "Women's toilets", location: offset(ORIGINAL, 25, 0), active: true },
+    ];
+    const onChange = vi.fn();
+    render(<Harness initial={ORIGINAL} originalLocation={ORIGINAL} onChange={onChange} />);
+    await user.click(button("Change location"));
+    pan(offset(ORIGINAL, 22, 0), 18);
+    await user.click(button("Use this location"));
+    const group = await screen.findByRole("group", { name: /There's already a toilet/ });
+    // Focus goes to the question, so it isn't announced as well.
+    await waitFor(() => expect(group).toHaveFocus());
+    expect(announced()).not.toMatch(/There's already/);
+    await user.click(button("No, this is a different toilet"));
+    expect(onChange).toHaveBeenCalledTimes(1);
+    expect(announced()).toBe("Location set.");
+  });
+
+  it("geolocation errors are cleared by the next jump", async () => {
+    const user = userEvent.setup();
+    Object.defineProperty(navigator, "geolocation", {
+      configurable: true,
+      value: {
+        getCurrentPosition: vi.fn((_s: PositionCallback, error: PositionErrorCallback) =>
+          error({ code: 2, message: "unavailable" } as GeolocationPositionError),
+        ),
+      },
+    });
+    render(<Harness initial={ORIGINAL} originalLocation={ORIGINAL} onChange={vi.fn()} />);
+    await user.click(button("Change location"));
+    await user.click(button("Use my location"));
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "We couldn't find your location. Move the map instead.",
+    );
+    await typeCoordinates(user, offset(ORIGINAL, 10, 0));
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(lineText()).toBe("Moved 10 m north. Check the pin is on the entrance.");
+  });
+});
+
+describe("LocationPicker: third pass review fixes", () => {
+  const region = () =>
+    document.querySelector<HTMLElement>('[class*="srOnly"][role="status"]') as HTMLElement;
+  /** The node holding the live region's message now (a new one for each message). */
+  const messageNode = () => region().firstElementChild;
+
+  afterEach(() => {
+    Reflect.deleteProperty(navigator, "geolocation");
+  });
+
+  it("the same message twice is read out twice; Change location clears the last one", async () => {
+    const user = userEvent.setup();
+    render(<Harness initial={ORIGINAL} originalLocation={ORIGINAL} onChange={vi.fn()} />);
+    const nodes: Array<Element | null> = [];
+    for (let n = 0; n < 2; n++) {
+      await user.click(button("Change location"));
+      // Nothing stale left in the region while moving.
+      expect(announced()).toBe("");
+      await user.click(button("Cancel move"));
+      expect(announced()).toBe("Move cancelled.");
+      nodes.push(messageNode());
+    }
+    for (let n = 0; n < 2; n++) {
+      await user.click(button("Change location"));
+      await user.click(button("Use this location"));
+      expect(announced()).toBe("Location set.");
+      nodes.push(messageNode());
+    }
+    // Each message is a new node in the region, so a screen reader reads each one.
+    expect(nodes.every(Boolean)).toBe(true);
+    expect(new Set(nodes).size).toBe(4);
+  });
+
+  it("a geolocation error after a warning line is a new alert node", async () => {
+    const user = userEvent.setup();
+    const rough = offset(ORIGINAL, 30, 0);
+    const fixes: Array<(success: PositionCallback, error: PositionErrorCallback) => void> = [
+      (success) =>
+        success({
+          coords: { latitude: rough.lat, longitude: rough.lng, accuracy: 400 },
+        } as GeolocationPosition),
+      (_success, error) => error({ code: 1, message: "denied" } as GeolocationPositionError),
+    ];
+    Object.defineProperty(navigator, "geolocation", {
+      configurable: true,
+      value: {
+        getCurrentPosition: vi.fn((success: PositionCallback, error: PositionErrorCallback) =>
+          fixes.shift()?.(success, error),
+        ),
+      },
+    });
+    render(<Harness initial={ORIGINAL} originalLocation={ORIGINAL} onChange={vi.fn()} />);
+    await user.click(button("Change location"));
+    await user.click(button("Use my location"));
+    expect(line()).toHaveAttribute("data-tone", "warning");
+    const warning = line()?.querySelector(".notice") as HTMLElement;
+    expect(warning).not.toBeNull();
+
+    await user.click(button("Use my location"));
+    const alert = screen.getByRole("alert");
+    expect(alert).toHaveTextContent(GEO_BLOCKED);
+    // Mounted fresh, not the warning's node with role=alert added.
+    expect(alert).not.toBe(warning);
+    expect(warning.isConnected).toBe(false);
+  });
+
+  it("an error that arrives after the map was locked is never shown", async () => {
+    const user = userEvent.setup();
+    let fail: PositionErrorCallback | null = null;
+    Object.defineProperty(navigator, "geolocation", {
+      configurable: true,
+      value: {
+        getCurrentPosition: vi.fn((_s: PositionCallback, error: PositionErrorCallback) => {
+          fail = error;
+        }),
+      },
+    });
+    render(<Harness initial={ORIGINAL} originalLocation={ORIGINAL} onChange={vi.fn()} />);
+    await user.click(button("Change location"));
+    await user.click(button("Use my location"));
+    await user.click(button("Cancel move"));
+    act(() => fail?.({ code: 2, message: "unavailable" } as GeolocationPositionError));
+    await user.click(button("Change location"));
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(lineText()).toBe(INSTRUCTION);
+  });
+
+  it("adding: a pan after Change location, or after a jump, says 'Pin placed.'", async () => {
+    const user = userEvent.setup();
+    const SPOT = { lat: 51.5, lng: -0.12 };
+    render(
+      <Harness mode="add" initial={null} onChange={vi.fn()} initialView={{ ...SPOT, zoom: 18 }} />,
+    );
+    pan(offset(SPOT, 10, 0));
+    expect(announced()).toBe("Pin placed.");
+    await user.click(button("Use this location"));
+    await screen.findByRole("button", { name: "Change location" });
+
+    // Change location: the instruction again, and the next pan places the pin again, out loud.
+    await user.click(button("Change location"));
+    expect(lineText()).toBe(INSTRUCTION);
+    pan(offset(SPOT, 20, 0));
+    expect(lineText()).toBe("");
+    expect(announced()).toBe("Pin placed.");
+
+    // After a jump, a pan takes "Check it's on the entrance." away: said too.
+    await user.click(screen.getByText("Enter coordinates"));
+    const field = screen.getByRole("textbox", { name: "Latitude, longitude" });
+    await user.clear(field);
+    await user.type(field, "51.501000, -0.120000");
+    await user.click(button("Show on map"));
+    expect(lineText()).toBe(JUMP_ADD);
+    pan({ lat: 51.5011, lng: -0.12 });
+    expect(lineText()).toBe("");
+    expect(announced()).toBe("Pin placed.");
+  });
+
+  it("adding: a jump next to another toilet is one message, and the line gives no instruction", async () => {
+    const user = userEvent.setup();
+    const SPOT = { lat: 51.5, lng: -0.12 };
+    proximityRows = [
+      {
+        id: "dup1",
+        name: "Station toilets",
+        location: offset(SPOT, 8, 0),
+        active: true,
+        distance: 8,
+      },
+    ];
+    render(
+      <Harness
+        mode="add"
+        initial={null}
+        apiUrl="https://api.test"
+        onChange={vi.fn()}
+        initialView={{ lat: 51.6, lng: -0.2, zoom: 17 }}
+      />,
+    );
+    await user.click(screen.getByText("Enter coordinates"));
+    await user.type(
+      screen.getByRole("textbox", { name: "Latitude, longitude" }),
+      "51.500000, -0.120000",
+    );
+    await user.click(button("Show on map"));
+    await screen.findByRole("group", { name: /There's already a toilet/ }, { timeout: 2000 });
+    expect(announced()).toBe(
+      "Pin placed at 51.5, -0.12. There's already a toilet 8 m away: Station toilets. Is it the same one?",
+    );
+    expect(lineText()).toBe("");
+  });
+
+  it("a mouse drag that unlocks the map dims the line until it stops", () => {
+    vi.stubGlobal(
+      "matchMedia",
+      vi.fn((query: string) => ({
+        matches: query.includes("pointer: fine"),
+        media: query,
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+      })),
+    );
+    render(<Harness initial={ORIGINAL} originalLocation={ORIGINAL} onChange={vi.fn()} />);
+    const pointer = (type: "pointerDown" | "pointerMove" | "pointerUp", y: number) =>
+      act(() => {
+        fireEvent[type](fake.containers[0], {
+          pointerId: 1,
+          isPrimary: true,
+          button: 0,
+          clientX: 100,
+          clientY: y,
+          pointerType: "mouse",
+        });
+      });
+    pointer("pointerDown", 100);
+    pointer("pointerMove", 110);
+    pointer("pointerMove", 130);
+    expect(line()).toHaveAttribute("data-busy", "true");
+    pointer("pointerUp", 130);
+    expect(line()).not.toHaveAttribute("data-busy");
+    expect(lineText()).toBe("Moved 30 m north.");
+    vi.unstubAllGlobals();
   });
 });
