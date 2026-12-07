@@ -84,7 +84,7 @@ Differences from legacy:
 
 ## Serving (client worker)
 
-`apps/toiletmap-client/src/pages/dataset/[...path].ts` and `src/utils/dataset.ts`.
+`apps/toiletmap-client/src/pages/dataset/[...path].ts` and `src/server/dataset.ts`.
 
 - Only `toilets.json`, `toilets.csv` and `manifest.json` under `latest/` or
   `archive/YYYY-MM-DD/` are served. Anything else, `_state/` included, is a 404.

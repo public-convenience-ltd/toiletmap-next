@@ -2,8 +2,8 @@ import { env } from "cloudflare:workers";
 import type { APIContext } from "astro";
 import { afterEach, describe, expect, it } from "vitest";
 import { onRequest } from "./middleware";
-import { knownInlineScriptHashes } from "./utils/inlineScripts";
-import { CSP_HEADER, CSP_REPORT_ONLY_HEADER, scriptHash } from "./utils/securityHeaders";
+import { knownInlineScriptHashes } from "./server/csp/inlineScripts";
+import { CSP_HEADER, CSP_REPORT_ONLY_HEADER, scriptHash } from "./server/csp/securityHeaders";
 
 /** A minimal stand-in for Astro's APIContext: the middleware only reads `url`. */
 const contextFor = (path: string) =>

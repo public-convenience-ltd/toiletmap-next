@@ -15,13 +15,13 @@ import {
   githubAuthorizeUrl,
   logCmsOAuthFailure,
   randomToken,
-} from "../../../utils/cmsOAuth";
+} from "../../../server/cmsOAuth";
 
 /**
  * GET /api/cms-oauth/auth: where the CMS's "Sign in with GitHub" popup starts. Remembers a
  * random state in a short-lived httpOnly cookie and sends the editor to GitHub. A static
  * route, so it outranks the API proxy (src/pages/api/[...path].ts), which would 404 it.
- * See src/utils/cmsOAuth.ts and docs/cms.md.
+ * See src/server/cmsOAuth.ts and docs/cms.md.
  */
 export const prerender = false;
 
