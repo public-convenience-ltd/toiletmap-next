@@ -35,7 +35,7 @@ This includes:
 - toilets in other businesses where the business agrees that the public can use their toilets without having to buy anything. These are often part of Community Toilet Schemes (run by councils) and can include shops, cafes, supermarkets, restaurants, hotels and pubs.
 - We try not to show toilets where you need to ask permission to use it, such as those that are for customers-only. The exception is platform-side toilets at stations. These are only accessible to ticket-holders but we feel it is still useful information, particularly when many trains don’t have toilets onboard.
 
-If you have any problems updating the toilets, or wish to send us toilet details or comments, please contact [gbtoiletmap@gmail.com](mailto:gbtoiletmap@gmail.com).
+If a toilet's details are wrong, open it on the map and choose **Edit**. If one is missing, [add a toilet](/loos/add). For anything else, [contact us](/contact).
 
 ## The Explorer
 

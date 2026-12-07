@@ -18,8 +18,7 @@ export function siteNavLinks({ isAuthenticated, signInHref }: SiteNavOptions): N
   return [
     { href: "/about", label: "About" },
     { href: BLOG_PATH, label: "Blog" },
-    { href: "/contact", label: "Contact" },
-    { href: "/feedback", label: "Feedback" },
+    { href: CONTACT_LINK.href, label: CONTACT_LINK.label },
     { href: "/loos/add", label: "Add a toilet", button: true },
     isAuthenticated
       ? { href: "/auth/logout", label: "Sign out" }
@@ -27,17 +26,20 @@ export function siteNavLinks({ isAuthenticated, signInHref }: SiteNavOptions): N
   ];
 }
 
-/** The feedback page (src/pages/feedback.astro). */
-export const FEEDBACK_LINK: FooterLink = { href: "/feedback", label: "Feedback" };
+/**
+ * The contact page (src/pages/contact.astro): the CMS text, the email address and the
+ * feedback form, in one place. In the header and the footer.
+ */
+export const CONTACT_LINK: FooterLink = { href: "/contact", label: "Contact us" };
 
 /**
- * The footer's links: the design system's defaults with Feedback after the privacy policy.
- * (Map pages' small-screen menu gets the plain defaults: Feedback is already in the nav.)
+ * The footer's links: the design system's defaults with Contact us after the privacy policy.
+ * (Map pages' small-screen menu gets the plain defaults: Contact us is already in the nav.)
  */
 export function siteFooterLinks(): FooterLink[] {
-  const links = defaultFooterLinks.filter((link) => link.href !== FEEDBACK_LINK.href);
+  const links = defaultFooterLinks.filter((link) => link.href !== CONTACT_LINK.href);
   const privacy = links.findIndex((link) => link.href === "/privacy");
-  links.splice(privacy + 1, 0, FEEDBACK_LINK);
+  links.splice(privacy + 1, 0, CONTACT_LINK);
   return links;
 }
 

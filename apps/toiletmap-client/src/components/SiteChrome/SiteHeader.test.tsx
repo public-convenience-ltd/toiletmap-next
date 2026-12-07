@@ -25,12 +25,11 @@ const navHrefs = () =>
   [...document.querySelectorAll(".header__larger-devices a")].map((a) => a.getAttribute("href"));
 
 describe("siteNavLinks", () => {
-  it("is the one nav list: blog at /posts, add a toilet, then sign in or out", () => {
+  it("is the one nav list: blog at /posts, one Contact us, add a toilet, then sign in or out", () => {
     expect(siteNavLinks({ isAuthenticated: false, signInHref: "/auth/login" })).toEqual([
       { href: "/about", label: "About" },
       { href: "/posts", label: "Blog" },
-      { href: "/contact", label: "Contact" },
-      { href: "/feedback", label: "Feedback" },
+      { href: "/contact", label: "Contact us" },
       { href: "/loos/add", label: "Add a toilet", button: true },
       { href: "/auth/login", label: "Sign in" },
     ]);
