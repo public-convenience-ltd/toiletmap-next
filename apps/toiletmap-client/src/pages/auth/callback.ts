@@ -1,5 +1,6 @@
 import { env } from "cloudflare:workers";
 import { authenticateToken } from "@toiletmap/auth";
+import { auth0TokenResponseSchema } from "@toiletmap/auth/token-response";
 import type { APIContext, APIRoute } from "astro";
 import { constantTimeEquals } from "../../server/crypto";
 import {
@@ -89,15 +90,13 @@ export const GET: APIRoute = async (context) => {
       return fail(body?.error === "invalid_grant" ? "expired" : "failed");
     }
 
-    const tokenData = (await tokenResponse.json()) as {
-      access_token: string;
-      id_token: string;
-    };
+    // A body without both tokens is Auth0 misbehaving: our error, like a token that fails.
+    const tokenData = auth0TokenResponseSchema.safeParse(await tokenResponse.json()).data;
+    if (!tokenData) return fail("error");
 
     const idTokenUser = await authenticateToken(tokenData.id_token, env, env.AUTH0_CLIENT_ID);
 
-    const nonceClaim = (idTokenUser as Record<string, unknown>).nonce;
-    const tokenNonce = typeof nonceClaim === "string" ? nonceClaim : null;
+    const tokenNonce = typeof idTokenUser.nonce === "string" ? idTokenUser.nonce : null;
 
     if (!tokenNonce || !constantTimeEquals(tokenNonce, storedNonce)) {
       return fail("state");
