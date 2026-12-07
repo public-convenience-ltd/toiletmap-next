@@ -63,8 +63,9 @@ the cutover is complete.
     repository's `vercel.json`). Delete the legacy Blob files under `exports/` once they are a
     couple of weeks stale.
 14. Remove the "Until the cutover" note from the [kill-switch runbook](kill-switch.md).
-15. Watch the `[csp]` log lines and 404s for about a week, then turn on CSP enforcement
-    ([client security](../../apps/toiletmap-client/docs/security.md#report-only)).
+15. Watch the `[csp]` log lines and 404s for about a week. The site's CSP is already enforced:
+    keep the zone features that inject scripts off, and enforce the CMS policy after a clean
+    signed-in session ([client security](../../apps/toiletmap-client/docs/security.md#report-only)).
 16. Consider HSTS `preload` only once every subdomain is HTTPS-only for good.
 
 **Rollback**: point DNS back at the legacy site and take it out of read-only. Its export
