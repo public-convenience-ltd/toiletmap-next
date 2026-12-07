@@ -26,8 +26,9 @@ unless Auth0 says they are blocked.
 - The `id_token` cookie is never a credential. It only supplies the profile name.
 - **Environment.** With `ENVIRONMENT=development` and no Management credentials, nobody counts
   as blocked. In any other environment, missing Management credentials make every block
-  status unknown, so every signed-in write is queued. Previews have no Management
-  credentials. The production deploy refuses to run without them.
+  status unknown, so every signed-in write is queued. Previews get them only when the
+  `PREVIEW_AUTH0_MANAGEMENT_*` GitHub secrets are set ([deployment](deployment.md#previews)).
+  The production deploy refuses to run without them.
 - **Caches.** A block lookup is reused for `MANAGEMENT_CACHE_TTL_MS`; a failed one for
   `FAILED_LOOKUP_CACHE_TTL_MS`. Both are in `require-admin-role.ts`.
 - **Admin-only** (a confirmed `access:admin`, see [auth](auth.md#admin-access)): choosing a
