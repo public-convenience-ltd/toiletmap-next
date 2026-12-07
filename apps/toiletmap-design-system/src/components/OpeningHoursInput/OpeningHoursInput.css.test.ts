@@ -34,4 +34,9 @@ describe("OpeningHoursInput.css", () => {
     expect(rule(block, ".oh-status")).toMatch(/width: 100%/);
     expect(rule(block, ".oh-status .oh-toggle-option")).toMatch(/flex: 1 1 0/);
   });
+
+  it("puts the copy link under the times, in the times column or the single column", () => {
+    expect(rule(css, ".oh-copy")).toMatch(/grid-column: 3;/);
+    expect(rule(narrowBlock(), ".oh-copy")).toMatch(/grid-column: 1;/);
+  });
 });

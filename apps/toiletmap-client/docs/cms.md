@@ -26,6 +26,12 @@ or in the browser at **`/cms`** (Sveltia CMS), which commits the same files thro
   Its URL must not change. The build writes `app/privacy.html` (astro.config
   `build.format: "file"`), so it is served at exactly `/app/privacy`, with no
   trailing-slash redirect.
+- `/app` has its own route, `src/pages/app.astro`. `app.md` gives its title, heading,
+  description and the intro under the heading, so those stay editable in the CMS. The store
+  links (`src/utils/appStores.ts`), features and screenshots (`public/images/app/`) are in
+  code. It is the only page with a Smart App Banner (`apple-itunes-app`). The intro sits on
+  the navy hero, so keep it to one or two plain paragraphs (links are fine; no headings,
+  lists, quotes or tables).
 - All of these pages are prerendered. The header works out whether the visitor is signed in
   from the browser (`SiteHeader`), so a prerendered page never has anyone's signed-in state
   baked into it.
@@ -36,15 +42,18 @@ or in the browser at **`/cms`** (Sveltia CMS), which commits the same files thro
 
 The pages were ported word for word, apart from these (recorded so nobody hunts for them):
 
-- **About:** the legacy page ended with "The Explorer" and a "Visit the Explorer" link. It is
-  left out until `/explorer` exists again (Phase 7, with the other legacy redirects). The two
-  PDF downloads were buttons; they are ordinary links in the Markdown now (same files).
+- **About:** the closing "The Explorer" section links to the new `/explorer` page. Its text
+  is new: the legacy sentence said the statistics were "calculated on-demand", but they are
+  cached for a few minutes now. The two PDF downloads were buttons; they are ordinary links
+  in the Markdown now (same files).
 - **Contact:** one new sentence linking the feedback form.
 - **Privacy pages:** same wording. Astro's smartypants turns straight quotes and apostrophes
   into curly ones (`"App"` becomes “App”), and `/app/privacy`'s "Last updated" line is a
   normal first paragraph rather than a subtitle. Set `markdown.smartypants: false` in
   astro.config if a byte-exact copy is ever needed (it also affects posts).
-- **Footer:** links to `/dataset`, the dataset page Phase 6 adds.
+- **Footer:** links to `/dataset` and `/explorer`.
+- **App:** the legacy page said an app was coming soon. It now shows the app, with links to
+  the App Store and Google Play, the features, screenshots and the privacy policy.
 
 ## The CMS
 
@@ -56,8 +65,11 @@ dependency.
 - **Repository:** it edits `public-convenience-ltd/toiletmap-next` on `main`.
 - **Editorial workflow:** this is on (`publish_mode: editorial_workflow`).
   - Every change becomes a pull request with a preview deployment.
-  - Publishing an entry merges its pull request, and the merge deploys the site
-    (`.github/workflows/deploy-production.yml`).
+  - Publishing an entry squash-merges its pull request (`squash_merges: true`), and the
+    merge deploys the site (`.github/workflows/deploy-production.yml`).
+  - The branch rules still apply. GitHub refuses the merge until the pull request's
+    required checks (Biome, Type Check, Integration Tests) pass, unless the editor can
+    bypass the rules. If publishing fails straight after saving, wait for the checks.
   - Sveltia supports this with the GitHub backend.
 - **Search engines:** `/cms` is noindex in three ways: the page's robots meta tag,
   the `X-Robots-Tag` header (generated into `_headers` at build time, see
@@ -72,8 +84,11 @@ Editors sign in with GitHub. Our own worker runs the OAuth flow, so no third-par
 authenticator is involved:
 
 1. The CMS opens a popup at `/api/cms-oauth/auth`. The worker stores a random `state` in a
-   10-minute httpOnly cookie, then redirects to GitHub (scope `public_repo`, because the
-   repository is public).
+   10-minute httpOnly cookie, then redirects to GitHub.
+   - It always asks for scope `public_repo`, because the repository is public.
+   - Sveltia asks for `public_repo,user`, but the worker ignores that. The public profile
+     Sveltia reads needs no scope, and a `repo` token would reach every private repository
+     the editor can see.
 2. GitHub sends the editor back to `/api/cms-oauth/callback`. The worker:
    - checks the state;
    - exchanges the code for a token using the client secret, which never leaves the worker;
@@ -83,7 +98,25 @@ authenticator is involved:
 
 These routes are static Astro routes, so they take priority over the generic `/api/*` proxy.
 
-Until the GitHub OAuth app is set up:
+#### Rate limit and logs
+
+- **Rate limit:** each IP gets 20 requests a minute across `/api/cms-oauth/*` (the
+  `CMS_OAUTH_RATE_LIMIT` binding in `wrangler.jsonc`; namespace 3000 in production, 3001 in
+  previews). One sign-in takes about three requests. Over the limit, the popup shows "Too
+  many sign-in attempts" (429) and the status check answers 429, after which `/cms/` loads
+  the editor anyway. Without the binding (local dev) nothing is limited. If the limiter
+  fails, the request goes through and a line is logged.
+- **Logs:** every failed step logs one line, such as
+  `[cms-oauth] callback failed: TOKEN_REQUEST_FAILED (incorrect_client_credentials)` or
+  `[cms-oauth] callback failed: CSRF_DETECTED (no state cookie)`. The detail is GitHub's
+  error code or HTTP status. When the editor cancels on GitHub, the callback's `error` is
+  logged only if it is one GitHub documents (`access_denied`, `redirect_uri_mismatch`,
+  `application_suspended`); anything else is logged as `other`. Lines never hold a token, a code, a state or an IP, and the same
+  line is logged at most once a minute (the next one counts the repeats). Search the
+  `toiletmap-client` worker's logs for `[cms-oauth]`.
+
+`GITHUB_OAUTH_CLIENT_ID` and `GITHUB_OAUTH_CLIENT_SECRET` are set on the production client
+worker, so GitHub sign-in works there. Where they are not set (previews, local dev):
 
 - `/api/cms-oauth/auth` and `/api/cms-oauth/callback` return **503 "CMS sign-in isn't
   configured yet"**.
@@ -92,6 +125,8 @@ Until the GitHub OAuth app is set up:
   repository in Chrome or Edge.
 
 ### Setting up GitHub sign-in (owner, once)
+
+Production is already set up. These steps are for a new OAuth app or a rotated secret.
 
 1. **Create the OAuth app.** In GitHub, go to **public-convenience-ltd** → Settings →
    Developer settings → OAuth Apps → **New OAuth App**. A personal account's Developer
@@ -150,5 +185,19 @@ Until the GitHub OAuth app is set up:
    and set `SVELTIA_INTEGRITY` to `sha384-<hash>`. Set the same version in
    `SVELTIA_CMS_VERSION` (`src/utils/securityHeaders.ts`): the `/cms` CSP only allows scripts
    from that exact package path on unpkg.
-4. **Test it.** Run `pnpm test`; `src/cms.test.ts` checks the pin, that the CSP allows the
-   same version, and the config. Then try `/cms/` locally.
+4. **Check what the new build loads.** The `/cms` CSP also allows a few modules and fonts at
+   the exact versions the build pins (`SVELTIA_MODULE_SOURCES` and `SVELTIA_FONT_SOURCE`).
+   A new Sveltia version can move them. This prints them:
+
+   ```sh
+   curl -sSL https://unpkg.com/@sveltia/cms@<version>/dist/sveltia-cms.js \
+     | grep -oE '(exifr|dayjs):`\^[0-9.]+`|@[0-9.]+/dist/shiki-engine\.js|/(langs|themes)@[0-9.]+/|https://cdn\.jsdelivr\.net/[a-z]+/' \
+     | sort -u
+   ```
+
+   For 0.258.1 it prints `exifr` 7.1.3, `dayjs` 1.11.23, the Shiki engine from
+   `@sveltia/ui` 0.89.0, `@shikijs` langs and themes 4.6.0 and `cdn.jsdelivr.net/fontsource/`.
+   Update any version that changed. If a new host shows up, check what uses it before
+   allowing it.
+5. **Test it.** Run `pnpm test`; `src/cms.test.ts` checks the pin, that the CSP allows the
+   same version, and the config. Then try `/cms/` locally with the browser console open.

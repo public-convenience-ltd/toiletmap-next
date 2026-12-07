@@ -28,6 +28,7 @@ const FILTER_OPTIONS: Array<{ key: FilterKey; label: string; icon: IconName }> =
   { key: "ALL_GENDER", label: "All Gender", icon: "person-dress" },
   { key: "NO_PAYMENT", label: "Free", icon: "sterling-sign" },
   { key: "RADAR", label: "Radar Key", icon: "key" },
+  { key: "AUTOMATIC", label: "Automatic", icon: "gear" },
 ];
 
 /** What the search box is doing, for the status line under it (empty when nothing to say). */

@@ -348,11 +348,7 @@ describe("summariseOpeningTimes", () => {
 
   it("groups consecutive identical days", () => {
     expect(
-      summariseOpeningTimes([
-        ...week(["09:00", "17:00"]).slice(0, 5),
-        ["10:00", "16:00"],
-        [],
-      ]),
+      summariseOpeningTimes([...week(["09:00", "17:00"]).slice(0, 5), ["10:00", "16:00"], []]),
     ).toBe("Mon–Fri 9am–5pm · Sat 10am–4pm · Sun closed");
     expect(summariseOpeningTimes(weekdaysAndWeekends(["08:00", "18:00"], []))).toBe(
       "Mon–Fri 8am–6pm · Sat–Sun closed",
@@ -361,9 +357,7 @@ describe("summariseOpeningTimes", () => {
 
   it("does not group days that are equal but not consecutive", () => {
     expect(
-      summariseOpeningTimes(
-        days(["09:00", "17:00"], [], ["09:00", "17:00"], [], [], [], []),
-      ),
+      summariseOpeningTimes(days(["09:00", "17:00"], [], ["09:00", "17:00"], [], [], [], [])),
     ).toBe("Mon 9am–5pm · Tue closed · Wed 9am–5pm · Thu–Sun closed");
   });
 

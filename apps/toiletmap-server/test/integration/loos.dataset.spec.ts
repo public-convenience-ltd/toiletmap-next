@@ -6,7 +6,7 @@ import { cleanupManager } from "./utils/cleanup";
 import { type LegacyToiletRecord, legacyRecordToMutation } from "./utils/legacy-records";
 import { callApi, jsonRequest } from "./utils/test-client";
 
-const datasetPath = new URL("../../toilets-2025-11-04.json", import.meta.url);
+const datasetPath = new URL("../fixtures/legacy-dataset/toilets-2025-11-04.json", import.meta.url);
 const toiletsDataset = JSON.parse(readFileSync(datasetPath, "utf-8")) as LegacyToiletRecord[];
 
 describe("Legacy dataset upsert coverage", () => {
@@ -28,7 +28,8 @@ describe("Legacy dataset upsert coverage", () => {
   it("upserts representative records via the API without validation errors", async () => {
     const sampleIndexes = [0, Math.floor(toiletsDataset.length / 2), toiletsDataset.length - 1];
     const { issueToken, prisma } = getTestContext();
-    const token = issueToken();
+    // An admin: legacy records carry `active`, `removalReason` and their own ids.
+    const token = issueToken({ permissions: ["access:admin"] });
 
     for (const index of sampleIndexes) {
       const record = toiletsDataset[index];

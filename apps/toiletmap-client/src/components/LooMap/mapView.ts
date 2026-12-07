@@ -15,6 +15,16 @@ export const MAP_VIEW_STORAGE_KEY = "toiletmap-map-view";
 /** Where the map opens with no deep link and nothing remembered. */
 export const DEFAULT_MAP_VIEW: MapView = { lat: 51.505, lng: -0.09, zoom: 13 };
 
+/**
+ * A longitude brought into -180..180. Leaflet's `getCenter()` doesn't wrap: pan west from the UK
+ * across the Pacific and the centre reads -190 (or 170 on the next copy east), which the API
+ * and `toMapView` refuse. Wrap wherever a map centre becomes data.
+ */
+export function wrapLng(lng: number): number {
+  if (lng >= -180 && lng <= 180) return lng;
+  return ((((lng + 180) % 360) + 360) % 360) - 180;
+}
+
 const MIN_ZOOM = 0;
 const MAX_ZOOM = 19;
 

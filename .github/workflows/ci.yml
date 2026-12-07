@@ -34,6 +34,54 @@ jobs:
       - name: Run Biome CI check
         run: pnpm ci:check
 
+  # Not a required check yet. Fails on unused files, dependencies and
+  # unlisted dependencies; unused exports and types are only listed (warnings)
+  # until they are trimmed. Config: knip.json.
+  knip:
+    name: Knip (unused code)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
+
+      - name: Setup Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24
+          cache: 'pnpm'
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Run knip
+        run: pnpm knip
+
+  # Not a required check. Relative links and anchors in Markdown resolve,
+  # quoted repository paths exist, and stale strings are gone. No install needed.
+  docs:
+    name: Docs (links and paths)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24
+
+      - name: Check docs
+        run: node scripts/check-docs.mjs
+
   workflow-lint:
     name: Workflow Lint
     runs-on: ubuntu-latest
@@ -86,6 +134,9 @@ jobs:
       - name: Run type check (tests)
         run: pnpm typecheck:test
 
+      - name: Type check the shared auth package
+        run: pnpm --filter @toiletmap/auth typecheck
+
   integration-tests:
     name: Integration Tests
     runs-on: ubuntu-latest
@@ -114,14 +165,28 @@ jobs:
         with:
           version: 2.122.1
 
+      # Linux runners use ports 32768-60999 for outgoing connections, so pulling the
+      # Supabase images can briefly hold 54322 and \`supabase start\` then fails with
+      # "failed to bind host port 0.0.0.0:54322/tcp: address already in use". Reserve
+      # the stack's fixed ports in that range (Supabase 54320-54329, mock Auth0 44555)
+      # so they are never handed out for outgoing connections.
+      - name: Reserve the local stack's ports
+        run: sudo sysctl -w net.ipv4.ip_local_reserved_ports=44555,54320-54329
+
       - name: Start Supabase
         run: supabase start --exclude gotrue,realtime,storage-api,imgproxy,kong,mailpit,postgrest,postgres-meta,studio,edge-runtime,logflare,vector,supavisor
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
+      # JWT verification tests (packages/auth): no database needed. They ran in
+      # the server suite until they moved into the package.
+      - name: Run shared auth package tests
+        run: pnpm --filter @toiletmap/auth test
+
+      # Both server projects: unit (no database) and integration.
       - name: Run integration tests
-        run: pnpm test:e2e
+        run: pnpm test
 
       - name: Stop Supabase
         if: always()
@@ -203,6 +268,14 @@ jobs:
         uses: supabase/setup-cli@1dedf2c611547ede7232d26866dd3c56ab903bbb # v1.7.3
         with:
           version: 2.122.1
+
+      # Linux runners use ports 32768-60999 for outgoing connections, so pulling the
+      # Supabase images can briefly hold 54322 and \`supabase start\` then fails with
+      # "failed to bind host port 0.0.0.0:54322/tcp: address already in use". Reserve
+      # the stack's fixed ports in that range (Supabase 54320-54329, mock Auth0 44555)
+      # so they are never handed out for outgoing connections.
+      - name: Reserve the local stack's ports
+        run: sudo sysctl -w net.ipv4.ip_local_reserved_ports=44555,54320-54329
 
       - name: Start Supabase
         working-directory: apps/toiletmap-server
@@ -308,20 +381,27 @@ jobs:
       - name: Setup Flutter
         uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
         with:
+          # Pinned so a new Flutter release can't turn CI red overnight.
+          # 3.47+ deprecates package:flutter/material.dart, so moving past
+          # 3.44 means migrating the app to package:material_ui first.
+          # Keep in step with apps/toiletmap-app/README.md.
           channel: stable
+          flutter-version: 3.44.9
           cache: true
 
       - name: Install dependencies
-        run: make setup-app
+        # Runs `flutter pub get --enforce-lockfile`: fails if pubspec.lock is
+        # missing or out of date, so CI builds exactly the committed versions.
+        run: pnpm --filter toiletmap-app run setup
 
       - name: Run Flutter analyzer
-        run: make lint-app
+        run: pnpm --filter toiletmap-app lint
 
       - name: Run unit tests
-        run: make test-app
+        run: pnpm --filter toiletmap-app test
 
       - name: Build Android APK
-        run: make build-app
+        run: pnpm --filter toiletmap-app build
 
   cloudflare-build-check:
     name: Cloudflare Build Check
@@ -349,8 +429,8 @@ jobs:
         run: |
           pnpm prisma:generate
           pnpm build:client
-          pnpm exec wrangler deploy --dry-run
-          # Production carries config the default env lacks (EXPORTS bucket, cron).
+          pnpm exec wrangler deploy --dry-run --env development
+          # Production carries config development lacks (EXPORTS bucket, cron).
           pnpm exec wrangler deploy --dry-run --env production
 
       - name: Build & Dry-Run Deploy (Client)

@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createApp } from "../../src/app";
-import { __adminRoleTestUtils, ADMIN_ROLE_ID } from "../../src/middleware/require-admin-role";
+import { ADMIN_PERMISSION } from "../../src/common/permissions";
+import { __adminRoleTestUtils } from "../../src/middleware/require-admin-role";
 import type { ExportSourceRecord } from "../../src/services/export/format";
 import { LooService } from "../../src/services/loo";
 import type { Env } from "../../src/types";
@@ -10,7 +11,7 @@ import { FakeR2Bucket } from "../integration/utils/r2-fake";
 
 const ADMIN_SUB = "auth0|dataset-export-admin";
 
-const sessionHeaders = (env: Env, permissions: string[] = [ADMIN_ROLE_ID]) => {
+const sessionHeaders = (env: Env, permissions: string[] = [ADMIN_PERMISSION]) => {
   const { issueToken } = getTestContext();
   const claims = { sub: ADMIN_SUB, permissions };
   const accessToken = issueToken(claims);
@@ -119,13 +120,14 @@ describe("Admin: regenerate dataset", () => {
     expect(getAllForExport).toHaveBeenCalledTimes(1);
   });
 
-  it("logs who triggered it by sub only", async () => {
+  it("logs the run without saying who triggered it", async () => {
     const log = vi.spyOn(console, "log").mockImplementation(() => undefined);
     await regenerate(setup({ EXPORTS: bucket.asBinding() }));
-    const lines = log.mock.calls.map((call) => call.join(" "));
-    const requested = lines.find((line) => line.includes("Dataset export requested from admin"));
-    expect(requested).toContain(ADMIN_SUB);
-    expect(lines.join("\n")).not.toMatch(/@example\.com/);
+    const lines = log.mock.calls.map((call) => call.join(" ")).join("\n");
+    expect(lines).toContain("Dataset export requested from admin");
+    expect(lines).toContain("Admin dataset export finished");
+    expect(lines).not.toContain(ADMIN_SUB);
+    expect(lines).not.toMatch(/@example\.com/);
   });
 
   it("is admin-only", async () => {

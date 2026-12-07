@@ -49,6 +49,7 @@ describe("sitemapEntries", () => {
       `${SITE}/posts`,
       `${SITE}/feedback`,
       `${SITE}/dataset`,
+      `${SITE}/explorer`,
       `${SITE}/about`,
       `${SITE}/app/privacy`,
       `${SITE}/privacy`,

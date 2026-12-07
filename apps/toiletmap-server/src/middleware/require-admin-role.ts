@@ -6,8 +6,6 @@ import { Auth0ManagementClient, hasAuth0ManagementConfig } from "../services/aut
 import type { AppVariables, Env, RequestUser } from "../types";
 import { logger } from "../utils/logger";
 
-export const ADMIN_ROLE_ID = ADMIN_PERMISSION;
-
 export const hasAdminRole = (user?: RequestUser | null): boolean => {
   if (!user) return false;
   const permissions = Array.isArray(user.permissions) ? user.permissions : [];
@@ -139,7 +137,6 @@ const refreshPermissions = async (
   } catch (error) {
     const fallback = readCache(lastGoodPermissions, userId) ?? null;
     logger.warn("Failed to refresh user permissions", {
-      userId,
       usingLastGoodAnswer: fallback !== null,
       errorMessage: error instanceof Error ? error.message : String(error),
     });
@@ -231,7 +228,6 @@ const lookUpBlocked = async (env: Env, userId: string): Promise<boolean | null> 
   } catch (error) {
     writeCache(blockedCache, userId, null, FAILED_LOOKUP_CACHE_TTL_MS);
     logger.error("Failed to check whether user is blocked; queueing their change", {
-      userId,
       errorMessage: error instanceof Error ? error.message : String(error),
     });
     return null;
@@ -284,7 +280,6 @@ const checkAdminAccess = async (
   const blocked = await isBlocked(c.env, user.sub, { withGrace: true });
   if (blocked !== false) {
     logger.warn("Admin access denied: user is blocked or their block status is unknown", {
-      userId: user.sub,
       blocked,
     });
     return { allowed: false, confirmedDenied: blocked === true };

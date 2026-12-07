@@ -17,19 +17,30 @@ afterEach(() => {
 });
 
 const notice = () => container.querySelector<HTMLElement>(".notice") as HTMLElement;
-const iconHref = () => notice().querySelector(".notice__icon use")?.getAttribute("href");
+/** The disc's glyph: an icon's sprite id, or the typed "i" / "!". */
+const glyph = () => {
+  const disc = notice().querySelector(".notice__icon");
+  const href = disc?.querySelector("use")?.getAttribute("href");
+  return href
+    ? href.replace("/sprites/solid.svg#", "")
+    : disc?.querySelector("[data-glyph]")?.getAttribute("data-glyph");
+};
 
 describe("Notice", () => {
   it.each([
-    ["info", "status", "info"],
-    ["success", "status", "success"],
-    ["warning", "status", "warning"],
-    ["error", "alert", "circle-xmark"],
-  ] as const)("a %s notice is role=%s with its own icon", (tone, role, icon) => {
+    ["info", "status", "i"],
+    ["success", "status", "check"],
+    ["warning", "status", "!"],
+    ["error", "alert", "xmark"],
+  ] as const)("a %s notice is role=%s with its own glyph in its disc", (tone, role, icon) => {
     act(() => render(<Notice tone={tone as NoticeTone}>Body</Notice>, container));
     expect(notice().getAttribute("role")).toBe(role);
     expect(notice().classList.contains(`notice--${tone}`)).toBe(true);
-    expect(iconHref()).toBe(`/sprites/solid.svg#${icon}`);
+    expect(glyph()).toBe(icon);
+    // The disc is decorative: the tone is in the words (title, label or body), and the disc
+    // adds nothing to the notice's text.
+    expect(notice().querySelector(".notice__icon")?.getAttribute("aria-hidden")).toBe("true");
+    expect(notice().textContent).toBe("Body");
   });
 
   it("defaults to info", () => {
@@ -68,7 +79,7 @@ describe("Notice", () => {
 
   it("shows an icon without a title too, and can hide it or swap it", () => {
     act(() => render(<Notice tone="success">Body</Notice>, container));
-    expect(iconHref()).toBe("/sprites/solid.svg#success");
+    expect(glyph()).toBe("check");
     act(() =>
       render(
         <Notice tone="success" icon={false}>
@@ -86,7 +97,9 @@ describe("Notice", () => {
         container,
       ),
     );
-    expect(iconHref()).toBe("/sprites/solid.svg#clock");
+    expect(glyph()).toBe("clock");
+    // Only the glyph changes: the disc keeps the tone.
+    expect(notice().classList.contains("notice--success")).toBe(true);
   });
 
   it("has a dismiss button with an accessible name only when it can be dismissed", () => {
@@ -212,5 +225,21 @@ describe("Banner (deprecated wrapper)", () => {
     expect(notice().hasAttribute("role")).toBe(false);
     act(() => render(<Banner variant="error">Failed</Banner>, container));
     expect(notice().getAttribute("role")).toBe("alert");
+  });
+
+  it("shows an optional uppercase label above the title", () => {
+    act(() =>
+      render(
+        <Notice tone="info" label="Pending review" title="You suggested a change">
+          Body
+        </Notice>,
+        container,
+      ),
+    );
+    const label = notice().querySelector(".notice__label");
+    expect(label?.textContent).toBe("Pending review");
+    expect(label?.nextElementSibling?.classList.contains("notice__title")).toBe(true);
+    act(() => render(<Notice>Body</Notice>, container));
+    expect(notice().querySelector(".notice__label")).toBeNull();
   });
 });

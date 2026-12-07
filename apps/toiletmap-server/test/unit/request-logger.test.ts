@@ -1,0 +1,184 @@
+/**
+ * L15: logs never say who a caller is. The request logger logs a request id,
+ * method, path, status, timing and `signedIn`, and never the IP, user agent,
+ * query string (search terms), Auth0 sub, email or contributor name. The
+ * logger itself drops those fields if a call site adds one, and the rate
+ * limiter never logs its (IP- or sub-based) key.
+ */
+import { Hono } from "hono";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { rateLimiters } from "../../src/middleware/cloudflare-rate-limit";
+import { requestLogger } from "../../src/middleware/request-logger";
+import type { AppVariables, Env, RequestUser } from "../../src/types";
+import { createLogger, PERSONAL_DATA_KEYS } from "../../src/utils/logger";
+
+const IP = "203.0.113.77";
+const USER_AGENT = "Dart/3.5 (dart:io) secret-agent";
+const SEARCH = "12 Acacia Avenue";
+const SUB = "auth0|logger-test-sub";
+const EMAIL = "someone@example.com";
+const HANDLE = "logger-test-handle";
+
+const PERSONAL = [IP, USER_AGENT, "Acacia", SUB, EMAIL, HANDLE];
+
+/** Every console line written while `run` runs, as text. */
+const captureLogs = async (run: () => unknown): Promise<string[]> => {
+  const lines: string[] = [];
+  for (const method of ["log", "info", "warn", "error", "debug"] as const) {
+    vi.spyOn(console, method).mockImplementation((...args: unknown[]) => {
+      lines.push(
+        args.map((arg) => (typeof arg === "string" ? arg : JSON.stringify(arg))).join(" "),
+      );
+    });
+  }
+  await run();
+  return lines;
+};
+
+const user = {
+  sub: SUB,
+  email: EMAIL,
+  nickname: HANDLE,
+  name: HANDLE,
+} as unknown as RequestUser;
+
+const appWith = (env: "production" | "development", signedIn: boolean) => {
+  const app = new Hono<{ Bindings: Env; Variables: AppVariables }>();
+  app.use("*", requestLogger(env));
+  app.use("*", async (c, next) => {
+    if (signedIn) c.set("user", user);
+    await next();
+  });
+  app.get("/api/geocode", (c) => c.json({ ok: true }));
+  app.get("/boom", () => {
+    throw new Error("boom");
+  });
+  return app;
+};
+
+const callerHeaders = {
+  "cf-connecting-ip": IP,
+  "x-forwarded-for": IP,
+  "user-agent": USER_AGENT,
+};
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
+describe("request logger", () => {
+  it.each(["production", "development"] as const)(
+    "logs the request without who made it (%s format)",
+    async (env) => {
+      const lines = await captureLogs(async () => {
+        const url = `/api/geocode?q=${encodeURIComponent(SEARCH)}&email=${encodeURIComponent(EMAIL)}`;
+        await appWith(env, true).request(url, { headers: callerHeaders });
+        await appWith(env, false).request(url, { headers: callerHeaders });
+      });
+
+      const output = lines.join("\n");
+      expect(output).toContain("Incoming request");
+      expect(output).toContain("Request completed");
+      expect(output).toContain("/api/geocode");
+      for (const value of PERSONAL) expect(output).not.toContain(value);
+      for (const key of ["ip", "userAgent", "userId"]) {
+        expect(output).not.toContain(`"${key}"`);
+      }
+    },
+  );
+
+  it("records whether the caller was signed in, and nothing more", async () => {
+    const entries: Record<string, unknown>[] = [];
+    const lines = await captureLogs(async () => {
+      await appWith("production", true).request("/api/geocode", { headers: callerHeaders });
+      await appWith("production", false).request("/api/geocode", { headers: callerHeaders });
+    });
+    for (const line of lines) entries.push(JSON.parse(line));
+
+    const completed = entries
+      .filter((entry) => entry.message === "Request completed")
+      .map((entry) => entry.context as Record<string, unknown>);
+    expect(completed).toHaveLength(2);
+    expect(completed[0]).toMatchObject({ path: "/api/geocode", status: 200, signedIn: true });
+    expect(completed[1]).toMatchObject({ signedIn: false });
+    for (const context of completed) {
+      expect(Object.keys(context).sort()).toEqual(
+        ["duration", "method", "path", "requestId", "signedIn", "status"].sort(),
+      );
+    }
+  });
+
+  it("logs a failed request without who made it", async () => {
+    const lines = await captureLogs(async () => {
+      const response = await appWith("production", true).request("/boom", {
+        headers: callerHeaders,
+      });
+      expect(response.status).toBe(500);
+    });
+    const output = lines.join("\n");
+    expect(output).toContain('"status":500');
+    expect(output).toContain('"signedIn":true');
+    for (const value of PERSONAL) expect(output).not.toContain(value);
+  });
+});
+
+describe("logger backstop", () => {
+  it("drops identifying fields that a call site passes by mistake", async () => {
+    const lines = await captureLogs(() => {
+      const logger = createLogger("production");
+      logger.warn("Something happened", {
+        ip: IP,
+        clientIp: IP,
+        userAgent: USER_AGENT,
+        email: EMAIL,
+        searchTerm: SEARCH,
+        query: SEARCH,
+        contributor: HANDLE,
+        handle: HANDLE,
+        userId: SUB,
+        sub: SUB,
+        path: "/api/loos",
+      });
+      logger.child({ userId: SUB }).info("Child line", { status: 200 });
+    });
+
+    const [warn, child] = lines.map((line) => JSON.parse(line));
+    expect(warn.context).toEqual({ path: "/api/loos" });
+    expect(child.context).toEqual({ status: 200 });
+    for (const value of PERSONAL) expect(lines.join("\n")).not.toContain(value);
+    expect(PERSONAL_DATA_KEYS.has("ip")).toBe(true);
+  });
+});
+
+describe("rate limiter logs", () => {
+  it("never logs the limiter key (IP or account)", async () => {
+    const lines = await captureLogs(async () => {
+      const deny = { limit: vi.fn().mockResolvedValue({ success: false }) };
+      for (const [limiter, binding] of [
+        [rateLimiters.read, "RATE_LIMIT_READ"],
+        [rateLimiters.write, "RATE_LIMIT_WRITE"],
+        [rateLimiters.anonWrite, "RATE_LIMIT_ANON_WRITE"],
+      ] as const) {
+        const app = new Hono<{ Bindings: Env; Variables: AppVariables }>();
+        app.use("*", async (c, next) => {
+          c.set("user", user);
+          await next();
+        });
+        app.use("*", limiter);
+        app.post("/api/loos", (c) => c.text("ok"));
+        const response = await app.request(
+          "/api/loos",
+          { method: "POST", headers: callerHeaders },
+          {
+            [binding]: deny,
+          } as unknown as Env,
+        );
+        expect(response.status).toBe(429);
+      }
+    });
+
+    const output = lines.join("\n");
+    expect(output).toContain("Rate limit exceeded");
+    for (const value of PERSONAL) expect(output).not.toContain(value);
+  });
+});

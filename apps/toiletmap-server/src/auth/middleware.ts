@@ -1,9 +1,9 @@
+import { JwksUnavailableError } from "@toiletmap/auth";
 import type { Context } from "hono";
 import { createMiddleware } from "hono/factory";
 import type { AppVariables, Env } from "../types";
 import { logger } from "../utils/logger";
 import { type AuthOptions, type AuthResult, authenticateRequest } from "./auth-context";
-import { JwksUnavailableError } from "./verify";
 
 type HonoBindings = { Bindings: Env; Variables: AppVariables };
 

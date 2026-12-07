@@ -719,10 +719,14 @@ describe("legacy GraphQL: rate limiting, auth and logging", () => {
       expect(line).not.toContain("Dart/3.5");
     }
 
-    // Other routes keep their request logging unchanged.
+    // No other route logs them either (L15).
     lines.length = 0;
     await callApi("/api/loos/000000000000000000000000", { headers: caller });
-    expect(lines.some((line) => line.includes("203.0.113.9"))).toBe(true);
+    expect(lines.some((line) => line.includes("Request completed"))).toBe(true);
+    for (const line of lines) {
+      expect(line).not.toContain("203.0.113.9");
+      expect(line).not.toContain("Dart/3.5");
+    }
   });
 
   it("logs operation name, query shape and origin, but no IP, user agent or variables", async () => {

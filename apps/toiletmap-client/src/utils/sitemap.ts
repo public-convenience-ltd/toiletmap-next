@@ -18,9 +18,10 @@ export const SITEMAP_URL_LIMIT = 45_000;
 /**
  * Pages that are always there (content pages come from the `pages` collection). `/dataset`
  * is the open dataset page (src/pages/dataset.astro); its downloads under `/dataset/*` are
- * files, not pages, so they are not listed.
+ * files, not pages, so they are not listed. `/explorer` is the dataset in numbers
+ * (src/pages/explorer/index.astro); its filtered views are noindex, so only it is listed.
  */
-export const STATIC_SITEMAP_PATHS = ["/", BLOG_PATH, "/feedback", "/dataset"] as const;
+export const STATIC_SITEMAP_PATHS = ["/", BLOG_PATH, "/feedback", "/dataset", "/explorer"] as const;
 
 /** An hour fresh, then served stale for a day while it refreshes. */
 export const SITEMAP_CACHE_CONTROL = "public, max-age=3600, stale-while-revalidate=86400";

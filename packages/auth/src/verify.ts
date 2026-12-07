@@ -201,7 +201,10 @@ export const authenticateToken = async (
   const jwksUri = `${issuer}.well-known/jwks.json`;
 
   const { header } = decode(token);
-  const keys = await getSigningKeys(jwksUri, typeof header.kid === "string" ? header.kid : undefined);
+  const keys = await getSigningKeys(
+    jwksUri,
+    typeof header.kid === "string" ? header.kid : undefined,
+  );
 
   const payload = await verifyWithJwks(token, {
     keys,

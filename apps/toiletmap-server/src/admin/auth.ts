@@ -1,7 +1,7 @@
+import { authenticateToken } from "@toiletmap/auth";
 import type { Context } from "hono";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import { clearSessionCookies, setSessionCookies } from "../auth/session";
-import { authenticateToken } from "../auth/verify";
 import type { Env } from "../types";
 import { logger } from "../utils/logger";
 

@@ -69,29 +69,87 @@ describe("status colour tokens", () => {
   });
 });
 
+describe("subtle badges", () => {
+  // The subtle text colour on each tint (Badge.css), and neutral on light grey.
+  it.each([
+    ["--color-text-muted", "--color-light-grey"],
+    ["--color-info-icon", "--color-info-bg"],
+    ["--color-success-icon", "--color-success-bg"],
+    ["--color-warning-icon", "--color-warning-bg"],
+    ["--color-text-error", "--color-error-bg"],
+  ])("%s is AA on %s", (text, bg) => {
+    expect(contrastRatio(hex(text), hex(bg))).toBeGreaterThanOrEqual(4.5);
+  });
+});
+
+describe("notice plate tokens", () => {
+  it.each(TONES)(
+    "%s: body text is AA on the plate, and the glyph is visible on its disc",
+    (tone) => {
+      const surface = hex(`--notice-${tone}-surface`);
+      expect(contrastRatio(hex("--color-text"), surface)).toBeGreaterThanOrEqual(4.5);
+      // The glyph is a shape inside the disc: 3:1 (non-text contrast).
+      expect(
+        contrastRatio(hex(`--notice-${tone}-on-accent`), hex(`--notice-${tone}-accent`)),
+      ).toBeGreaterThanOrEqual(3);
+    },
+  );
+
+  it.each(TONES)("%s: the outline is at least 3:1 against white", (tone) => {
+    expect(contrastRatio(hex(`--notice-${tone}-edge`), WHITE)).toBeGreaterThanOrEqual(3);
+  });
+
+  it.each(TONES)("%s: the disc stands out from its plate, by colour or by a navy ring", (tone) => {
+    const surface = hex(`--notice-${tone}-surface`);
+    const ring = declarationsFor(
+      parseCss(read("components/Notice/Notice.css")),
+      `.notice--${tone}`,
+    )["--notice-disc-ring"];
+    if (ring === undefined) {
+      expect(contrastRatio(hex(`--notice-${tone}-accent`), surface)).toBeGreaterThanOrEqual(3);
+    } else {
+      expect(ring).toBe("var(--color-primary-navy)");
+      expect(contrastRatio(hex("--color-primary-navy"), surface)).toBeGreaterThanOrEqual(3);
+    }
+  });
+});
+
 describe("Notice.css", () => {
   const rules = parseCss(read("components/Notice/Notice.css"));
 
-  it.each(TONES)("the %s tone uses its own tokens", (tone) => {
-    expect(declarationsFor(rules, `.notice--${tone}`)).toEqual({
-      "--notice-bg": `var(--color-${tone}-bg)`,
-      "--notice-border": `var(--color-${tone}-border)`,
-      "--notice-icon": `var(--color-${tone}-icon)`,
+  it.each(TONES)("the %s tone uses its own plate tokens", (tone) => {
+    expect(declarationsFor(rules, `.notice--${tone}`)).toMatchObject({
+      "--notice-surface": `var(--notice-${tone}-surface)`,
+      "--notice-edge": `var(--notice-${tone}-edge)`,
+      "--notice-accent": `var(--notice-${tone}-accent)`,
+      "--notice-on-accent": `var(--notice-${tone}-on-accent)`,
     });
   });
 
-  it("lines the icon up with the first line in both sizes (not the middle of a multi-line notice)", () => {
+  it("is a plate with a full outline, not a coloured start stripe", () => {
+    const notice = declarationsFor(rules, ".notice");
+    expect(notice.border).toBe("1.5px solid var(--notice-edge)");
+    expect(notice["border-inline-start-width"]).toBeUndefined();
+    expect(notice["border-radius"]).toBe("var(--radius-lg)");
+  });
+
+  it("lines the disc up with the first line in both sizes (not the middle of a multi-line notice)", () => {
     expect(declarationsFor(rules, ".notice")["align-items"]).toBe("flex-start");
     // Compact notices (and every toast) don't override it.
     expect(declarationsFor(rules, ".notice--compact")["align-items"]).toBeUndefined();
-    expect(declarationsFor(rules, ".notice__icon")["padding-block-start"]).toBe("0.2em");
-    expect(declarationsFor(rules, ".notice--compact .notice__icon")["padding-block-start"]).toBe(
-      "0.2em",
+    expect(declarationsFor(rules, ".notice__icon")).toMatchObject({
+      "border-radius": "50%",
+      "margin-block-start": "max(0px, calc((1.5em - var(--notice-disc-size)) / 2))",
+    });
+  });
+
+  it("keeps the disc outlined in forced-colours mode", () => {
+    expect(declarationsFor(rules, ".notice__icon", ["@media (forced-colors: active)"]).border).toBe(
+      "1.5px solid CanvasText",
     );
   });
 
-  it("takes its radius from the tokens and its dismiss button is tap-sized", () => {
-    expect(declarationsFor(rules, ".notice")["border-radius"]).toBe("var(--radius-md)");
+  it("has a tap-sized dismiss button", () => {
     expect(declarationsFor(rules, ".notice__dismiss")).toMatchObject({
       "min-width": "var(--tap-min)",
       "min-height": "var(--tap-min)",

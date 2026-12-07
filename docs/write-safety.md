@@ -1,0 +1,145 @@
+# Write safety
+
+Who can change toilet data, what happens to their change, and the limits around it.
+
+Code: `canWriteDirectly` in `apps/toiletmap-server/src/middleware/require-admin-role.ts`,
+`decideWrite` and the write routes in `src/routes/loos/index.ts`, and
+`src/routes/loos/write-guards.ts`. Paths below are under `apps/toiletmap-server/`.
+
+## Who writes directly
+
+Loo writes are `POST /api/loos`, `PUT /api/loos/:id`, and `POST /api/loos/:id/report`,
+`/restore` and `/verify`. No permission is needed to write. Anyone signed in writes directly
+unless Auth0 says they are blocked.
+
+| Caller | Add, edit, report, restore | Verify |
+| --- | --- | --- |
+| Signed in, not blocked | Applied (200 or 201) | Applied |
+| Signed in, blocked in Auth0 | Queued (202) | Applied, under the queued-write limit |
+| Signed in, block status unknown (Management API lookup failed) | Queued | Same as blocked |
+| Session whose access token fails to verify | Session cleared; treated as anonymous | Same as anonymous |
+| Machine-to-machine token with `access:admin` | Applied | Applied |
+| Machine-to-machine token without `access:admin` | Queued | Applied, under the queued-write limit |
+| Anonymous | Queued | Applied, under the queued-write limit |
+| Anyone, when Auth0 signing keys cannot be fetched | Treated as anonymous | Same as anonymous |
+
+- The `id_token` cookie is never a credential. It only supplies the profile name.
+- **Environment.** With `ENVIRONMENT=development` and no Management credentials, nobody counts
+  as blocked. In any other environment, missing Management credentials make every block
+  status unknown, so every signed-in write is queued. Previews have no Management
+  credentials. The production deploy refuses to run without them.
+- **Caches.** A block lookup is reused for `MANAGEMENT_CACHE_TTL_MS`; a failed one for
+  `FAILED_LOOKUP_CACHE_TTL_MS`. Both are in `require-admin-role.ts`.
+- **Admin-only** (a confirmed `access:admin`, see [auth](auth.md#admin-access)): choosing a
+  new loo's `id`, creating a loo with `PUT`, and the fields `active` and `removalReason`.
+- A queued `PUT` can only change a toilet that exists: an unknown id is a 404.
+
+The 202 body is `{queued: true, id}`. When the caller could otherwise have written directly
+it adds `reason`:
+
+| `reason` | Why |
+| --- | --- |
+| `large_move` | A non-admin moved a toilet more than `MAX_DIRECT_MOVE_METRES` (`src/common/constants.ts`). |
+| `daily_cap` | The account reached its daily cap (below). |
+| `queue_mode` | The kill switch is in `queue` mode. |
+
+## Order of checks
+
+```mermaid
+flowchart TD
+  start["POST or PUT under /api/loos"] --> gate{"write_mode<br/>read-only?"}
+  gate -- yes --> r503["503 read_only"]
+  gate -- no --> limits["Write limiters<br/>(signed in: per user and per IP)"]
+  limits --> body["Body limit<br/>(413 over LOO_WRITE_BODY_MAX_BYTES)"]
+  body --> valid["validate()<br/>(400)"]
+  valid --> guards["Admin-only fields and<br/>write guards (400)"]
+  guards --> decide{"decideWrite:<br/>direct?"}
+  decide -- yes --> held{"Large move, or<br/>over the daily cap?"}
+  held -- no --> write["Write"]
+  write --> ok["200 or 201"]
+  held -- yes --> qlimit
+  decide -- no --> qlimit["Queued-write limiter<br/>(429)"]
+  qlimit --> pending["pending_change row"]
+  pending --> r202["202 queued"]
+```
+
+`/verify` has no body and is never queued. Once the queued-write limiter passes, a non-direct
+verify is applied (200).
+
+`optionalAuth` has already run on `/api/*` (see the
+[pipeline](architecture.md#server-request-pipeline)), so the user is known at the gate.
+
+## Rate limits on writes
+
+- Signed in: `write` (per user) and `write-ip` (per IP) on every write.
+- Queued writes: `RATE_LIMIT_ANON_WRITE`, keyed by IP when anonymous and by user when signed
+  in. It is spent only when a change is actually queued. Non-direct verifies use it too.
+
+Numbers and namespaces: [rate limiting](../apps/toiletmap-server/docs/operations/rate-limiting.md).
+
+## Write guards
+
+Non-admin writes are refused with 400 and one of these `error` codes
+(`src/routes/loos/write-guards.ts`):
+
+| Code | When |
+| --- | --- |
+| `id_not_allowed` | A `POST` sends an `id`. |
+| `admin_only_fields` | The body sets `active` or `removalReason`. Use `report` and `restore`. |
+| `location_required` | `location: null`. |
+| `location_invalid` | A new or changed location at exactly 0,0. |
+
+Every loo id in a path, query or body must match `LOO_ID_PATTERN`; upper case is lower-cased.
+
+## Daily cap
+
+`ACCOUNT_DAILY_CAP` limits one account's direct removals and moves in any 24 hours
+(`src/services/write-caps.ts`; default `DEFAULT_ACCOUNT_DAILY_CAP`, set per environment in
+`wrangler.jsonc`). Past it, the change is queued with `reason: "daily_cap"`. Confirmed admins
+are exempt.
+
+The count comes from the audit history by Auth0 sub, so it holds across isolates. The count
+and the write run in one transaction under a per-account advisory lock (`runUnderDailyCap`).
+If the count cannot be read, the change is queued.
+
+## Kill switch
+
+`write_mode` in the `SETTINGS` KV namespace (`src/services/write-mode.ts`):
+
+- `open` (or no key, or no binding): the rules above.
+- `queue`: every non-admin write is queued with `reason: "queue_mode"`.
+- `read-only`: every loo write is a 503 with `Retry-After`, admins included. Approve and
+  reject in the moderation queue are refused too.
+
+Reads, feedback and other admin actions are never affected. How to change it:
+[kill-switch runbook](runbooks/kill-switch.md).
+
+## Moderation
+
+Queued changes are reviewed at `/admin/pending`: approve applies the change, reject closes it.
+Both are refused while `write_mode` is `read-only`.
+
+## Attribution
+
+- A direct write stores the writer's Auth0 sub in `toilets.updated_by_sub` (see
+  [data model](architecture.md#data-model)) and adds their contributor name to
+  `toilets.contributors`.
+- A queued change keeps the submitter in `pending_change.submitted_by` and `submitter_sub`.
+  Approval credits the submitter, not the moderator.
+- The contributor name comes from `extractContributor` (`src/utils/auth-utils.ts`): the
+  `nickname` inside the claim named by `AUTH0_PROFILE_KEY`, else `nickname`, `name`, then
+  `sub`. Anonymous changes have none.
+
+## Alerts
+
+With the secret `MODERATION_SLACK_WEBHOOK` set, the server posts to Slack
+(`src/services/moderation-alert.ts`): the pending-queue count when something is queued, a
+count of direct removals, and a daily-cap hit. Messages carry counts and admin links only,
+never names, emails or subs.
+
+## Tests
+
+`test/integration/loos.trust.spec.ts`, `loos.write-guards.spec.ts`, `loos.daily-cap.spec.ts`,
+`loos.write-mode.spec.ts`, `write-attribution.spec.ts` and the `pending-change.*` specs.
+Tests set the daily cap very high (`test/integration/utils/env.ts`) and fake KV with
+`test/integration/utils/kv-fake.ts`.

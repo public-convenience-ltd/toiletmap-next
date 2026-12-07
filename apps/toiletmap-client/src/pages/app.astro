@@ -1,0 +1,554 @@
+---
+/**
+ * /app: the Toilet Map mobile app (apps/toiletmap-app) and where to get it.
+ *
+ * The title, heading, description and intro come from src/content/pages/app.md, so they stay
+ * editable in the CMS; the store links (src/utils/appStores.ts), features and screenshots are
+ * here. The app's privacy policy is a separate page at /app/privacy ([...slug].astro), whose
+ * URL is registered with Google Play and must not change.
+ *
+ * Screenshots (public/images/app/) are the App Store listing's, resized. Prerendered.
+ */
+import { getEntry, render } from "astro:content";
+import { Button, Icon, type IconName } from "toiletmap-design-system";
+import SiteChrome from "../components/SiteChrome/SiteChrome.astro";
+import BaseLayout from "../layouts/BaseLayout.astro";
+import {
+  APP_ID,
+  APP_PATH,
+  APP_PRIVACY_PATH,
+  APP_STORE_URL,
+  APPLE_ITUNES_APP_META,
+  GOOGLE_PLAY_URL,
+} from "../utils/appStores";
+import { absoluteUrl, pageTitle, SITE_NAME } from "../utils/seo";
+
+export const prerender = true;
+
+const page = await getEntry("pages", "app");
+if (!page) throw new Error("src/content/pages/app.md is missing");
+const { Content } = await render(page);
+const heading = page.data.heading ?? page.data.title;
+
+const OG_IMAGE = "/images/app/og.jpg";
+
+const stores = [
+  {
+    id: "ios",
+    label: "Download on the App Store",
+    devices: "iPhone and iPad",
+    href: APP_STORE_URL,
+  },
+  {
+    id: "android",
+    label: "Get it on Google Play",
+    devices: "Android phones",
+    href: GOOGLE_PLAY_URL,
+  },
+];
+
+const features: Array<{ icon: IconName; title: string; text: string }> = [
+  {
+    icon: "map-location-dot",
+    title: "Toilets near you",
+    text: "See the nearest toilets on a map or in a list, with how far away each one is.",
+  },
+  {
+    icon: "filter",
+    title: "Filter for what you need",
+    text: "Show only accessible, free, all gender or baby changing toilets, or ones with a RADAR key.",
+  },
+  {
+    icon: "clock",
+    title: "Opening hours",
+    text: "Check when a toilet is open and what it has before you set off.",
+  },
+  {
+    icon: "diamond-turn-right",
+    title: "Walking directions",
+    text: "Get a walking route to the toilet you pick.",
+  },
+  {
+    icon: "magnifying-glass",
+    title: "Search a town or postcode",
+    text: "Find toilets anywhere in Great Britain before you travel.",
+  },
+  {
+    icon: "list",
+    title: "Save places",
+    text: "Keep the places you visit often, and find their toilets in one tap.",
+  },
+];
+
+/** The hero phone shows the map, so the screenshot row starts with the list. */
+const HERO_SCREENSHOT = "/images/app/map.jpg";
+
+const screenshots = [
+  { src: "/images/app/list.jpg", caption: "Toilets near you in a list, nearest first" },
+  { src: "/images/app/details.jpg", caption: "Facilities, hours and a walking route" },
+  { src: "/images/app/filters.jpg", caption: "Filters for what you need" },
+];
+
+const jsonLd = {
+  "@context": "https://schema.org",
+  "@type": "MobileApplication",
+  name: SITE_NAME,
+  description: page.data.description,
+  url: absoluteUrl(APP_PATH, Astro.site),
+  image: absoluteUrl(OG_IMAGE, Astro.site),
+  operatingSystem: "iOS, Android",
+  applicationCategory: "LifestyleApplication",
+  identifier: APP_ID,
+  offers: { "@type": "Offer", price: "0", priceCurrency: "GBP" },
+  sameAs: [APP_STORE_URL, GOOGLE_PLAY_URL],
+  publisher: { "@type": "Organization", name: "Public Convenience Ltd" },
+};
+---
+
+<BaseLayout
+  title={pageTitle(page.data.title)}
+  description={page.data.description}
+  canonical={APP_PATH}
+  image={OG_IMAGE}
+  imageAlt="The Toilet Map app on a phone, showing toilets near you on a map."
+  jsonLd={jsonLd}
+>
+  {/* Safari on iOS shows a banner to open the app, or get it from the App Store. */}
+  <meta slot="head" name="apple-itunes-app" content={APPLE_ITUNES_APP_META} />
+  <SiteChrome>
+    <main class="app-page">
+      <section class="app-hero" aria-labelledby="app-heading">
+        <div class="app-page__inner app-hero__inner">
+          <div class="app-hero__text">
+            <img class="app-hero__icon" src="/images/app/icon.png" alt="" width="80" height="80" />
+            <h1 id="app-heading">{heading}</h1>
+            <div class="app-hero__intro">
+              <div class="prose">
+                <Content />
+              </div>
+            </div>
+            <ul class="app-stores" aria-label="Get the app">
+              {
+                stores.map((store) => (
+                  <li class="app-stores__item">
+                    <Button htmlElement="a" variant="primary" href={store.href} data-app-store={store.id}>
+                      {store.label}
+                    </Button>
+                    <span class="app-stores__devices">{store.devices}</span>
+                  </li>
+                ))
+              }
+            </ul>
+            <p class="app-hero__note">Free. No account needed, and no ads.</p>
+          </div>
+          <div class="app-hero__phone">
+            <img
+              class="app-phone"
+              src={HERO_SCREENSHOT}
+              alt="The app's map, with toilets near you marked on it."
+              width="480"
+              height="1040"
+              fetchpriority="high"
+            />
+          </div>
+        </div>
+      </section>
+
+      <section class="app-section" aria-labelledby="app-features">
+        <div class="app-page__inner">
+          <h2 id="app-features">What the app does</h2>
+          <ul class="app-features">
+            {
+              features.map((feature) => (
+                <li class="app-feature">
+                  <span class="app-feature__icon">
+                    <Icon icon={feature.icon} size="medium" />
+                  </span>
+                  <div class="app-feature__text">
+                    <h3>{feature.title}</h3>
+                    <p>{feature.text}</p>
+                  </div>
+                </li>
+              ))
+            }
+          </ul>
+        </div>
+      </section>
+
+      <section class="app-section app-section--tinted" aria-labelledby="app-screenshots">
+        <div class="app-page__inner">
+          <h2 id="app-screenshots">Screenshots</h2>
+          {/* A tab stop so a keyboard can scroll the row on phones. On wide screens it doesn't
+              scroll, but toggling tabindex needs a script, which the CSP would have to allow. */}
+          <ul class="app-screens" tabindex="0" aria-label="Screenshots of the app">
+            {
+              screenshots.map((shot) => (
+                <li>
+                  <figure class="app-screens__figure">
+                    <img
+                      class="app-phone"
+                      src={shot.src}
+                      alt=""
+                      width="480"
+                      height="1040"
+                      loading="lazy"
+                      decoding="async"
+                    />
+                    <figcaption>{shot.caption}</figcaption>
+                  </figure>
+                </li>
+              ))
+            }
+          </ul>
+          <p class="app-small">
+            Screenshots from the iPhone app. Map data ©{" "}
+            <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>.
+          </p>
+        </div>
+      </section>
+
+      <section class="app-section" aria-labelledby="app-help">
+        <div class="app-page__inner app-columns">
+          <div>
+            <h2 id="app-help">Help keep the map up to date</h2>
+            <p>
+              The app shows the same toilets as this website. People like you add them and keep
+              them up to date. To add a toilet, or fix one that's wrong, use the website.
+            </p>
+            <p class="app-actions">
+              <Button htmlElement="a" variant="primary" href="/loos/add">Add a toilet</Button>
+              <Button htmlElement="a" variant="secondary" href="/">Open the map</Button>
+            </p>
+          </div>
+          <div>
+            <h2 id="app-privacy">Privacy</h2>
+            <p>
+              The app uses your location to find toilets near you. We don't store or log it.
+            </p>
+            <p>
+              <a href={APP_PRIVACY_PATH}>Read the app privacy policy</a>. Questions or ideas?{" "}
+              <a href="/feedback">Send us feedback</a>.
+            </p>
+          </div>
+        </div>
+      </section>
+    </main>
+  </SiteChrome>
+</BaseLayout>
+
+<style>
+  .app-page {
+    color: var(--color-text);
+    font-size: var(--text-0);
+  }
+
+  /* One centred column, clear of notches on landscape phones. */
+  .app-page__inner {
+    box-sizing: content-box;
+    max-inline-size: 66rem;
+    margin-inline: auto;
+    padding-inline: max(var(--space-s), var(--safe-left)) max(var(--space-s), var(--safe-right));
+  }
+
+  @media (min-width: 768px) {
+    .app-page__inner {
+      padding-inline: var(--space-m);
+    }
+  }
+
+  .app-page h1,
+  .app-page h2,
+  .app-page h3,
+  .app-page p {
+    margin: 0;
+  }
+
+  .app-page h2 {
+    font-size: var(--text-2);
+    line-height: 1.2;
+  }
+
+  .app-page a:not(.button) {
+    color: inherit;
+  }
+
+  /* Hero: navy, like the app's store card. */
+  .app-hero {
+    background-color: var(--color-primary-navy);
+    color: var(--color-white);
+    padding-block: var(--space-l) 0;
+    overflow: hidden;
+    /* The shared navy focus ring would vanish on navy. --focus-ring is resolved on :root, so
+       set it here too, not only its colour. */
+    --focus-ring-color: var(--color-accent-turquoise);
+    --focus-ring: 2px solid var(--focus-ring-color);
+  }
+
+  .app-hero__inner {
+    display: grid;
+    gap: var(--space-l);
+    align-items: end;
+  }
+
+  .app-hero__text {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--space-s);
+    padding-block-end: var(--space-l);
+  }
+
+  .app-hero__icon {
+    inline-size: 4rem;
+    block-size: 4rem;
+    border-radius: var(--radius-lg);
+    background-color: var(--color-white);
+  }
+
+  .app-hero h1 {
+    font-size: var(--text-5);
+    line-height: 1.05;
+  }
+
+  /* The intro is CMS Markdown in Prose: point Prose's colours at ones that work on navy. */
+  .app-hero__intro {
+    max-inline-size: 36rem;
+    font-size: var(--text-1);
+    --color-text: var(--color-white);
+    --color-text-muted: var(--color-frost-ice);
+    --color-link: var(--color-white);
+    --color-light-grey: rgb(255 255 255 / 0.12);
+    --color-neutral-grey: var(--color-frost-ice);
+  }
+
+  .app-hero__intro .prose {
+    color: inherit;
+  }
+
+  .app-hero__intro :global(a) {
+    color: inherit;
+  }
+
+  .app-stores {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-s) var(--space-m);
+    margin: var(--space-2xs) 0 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .app-stores__item {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: var(--space-3xs);
+    text-align: center;
+  }
+
+  /* Phones: both buttons the full width, one above the other. */
+  @media (max-width: 479.98px) {
+    .app-stores,
+    .app-stores__item {
+      inline-size: 100%;
+    }
+  }
+
+  .app-stores :global(.button) {
+    min-height: 48px;
+    border-radius: 24px;
+    padding-inline: var(--space-m);
+    font-size: var(--text-0);
+  }
+
+  .app-stores__devices,
+  .app-hero__note {
+    font-size: var(--text--1);
+    color: var(--color-frost-ice);
+  }
+
+  /* On navy the design system's navy hover and focus fill would vanish: go white instead. */
+  .app-hero :global(.button:not(:disabled):focus-visible) {
+    color: var(--color-primary-navy);
+    background-color: var(--color-white);
+    border-color: var(--color-white);
+  }
+
+  @media (hover: hover) {
+    .app-hero :global(.button:not(:disabled):hover) {
+      color: var(--color-primary-navy);
+      background-color: var(--color-white);
+      border-color: var(--color-white);
+    }
+  }
+
+  .app-hero__phone {
+    display: flex;
+    justify-content: center;
+  }
+
+  /* A screenshot in a simple phone outline. */
+  .app-phone {
+    display: block;
+    inline-size: 100%;
+    block-size: auto;
+    border: 6px solid var(--color-white);
+    border-radius: 28px;
+    background-color: var(--color-white);
+    box-shadow: var(--shadow-2);
+  }
+
+  /* The hero phone is cut off by the section's bottom edge, as if rising out of it. */
+  .app-hero__phone .app-phone {
+    inline-size: min(17rem, 60vw);
+    aspect-ratio: 480 / 700;
+    object-fit: cover;
+    object-position: top;
+    border-block-end: 0;
+    border-end-start-radius: 0;
+    border-end-end-radius: 0;
+  }
+
+  @media (min-width: 768px) {
+    .app-hero {
+      padding-block-start: var(--space-xl);
+    }
+
+    .app-hero__inner {
+      grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+    }
+
+    .app-hero__text {
+      align-self: center;
+      padding-block-end: var(--space-xl);
+    }
+  }
+
+  .app-section {
+    padding-block: var(--space-xl);
+  }
+
+  .app-section--tinted {
+    background-color: var(--color-light-grey);
+  }
+
+  .app-section h2 + * {
+    margin-block-start: var(--space-m);
+  }
+
+  .app-features {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(16rem, 1fr));
+    gap: var(--space-m) var(--space-l);
+    margin-inline: 0;
+    margin-block-end: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .app-feature {
+    display: flex;
+    gap: var(--space-s);
+    align-items: flex-start;
+  }
+
+  .app-feature__text > * + * {
+    margin-block-start: var(--space-3xs);
+  }
+
+  .app-feature__icon {
+    flex: none;
+    display: grid;
+    place-items: center;
+    inline-size: 3rem;
+    block-size: 3rem;
+    border-radius: var(--radius-pill);
+    background-color: var(--color-accent-turquoise);
+    color: var(--color-primary-navy);
+  }
+
+  .app-feature h3 {
+    font-size: var(--text-1);
+    line-height: 1.3;
+    padding-block-start: var(--space-3xs);
+  }
+
+  .app-feature p {
+    color: var(--color-text-muted);
+  }
+
+  /* Phones: a row that scrolls sideways. Wider screens: all three side by side. */
+  .app-screens {
+    display: grid;
+    grid-auto-flow: column;
+    grid-auto-columns: min(14rem, 62vw);
+    gap: var(--space-m);
+    margin-inline: 0;
+    margin-block-end: 0;
+    padding: var(--space-3xs) var(--space-3xs) var(--space-s);
+    list-style: none;
+    overflow-x: auto;
+    scroll-snap-type: x mandatory;
+  }
+
+  .app-screens > li {
+    scroll-snap-align: start;
+  }
+
+  .app-screens:focus-visible {
+    outline: var(--focus-ring);
+    outline-offset: var(--focus-ring-offset);
+  }
+
+  @media (min-width: 960px) {
+    .app-screens {
+      grid-auto-flow: row;
+      grid-template-columns: repeat(3, minmax(0, 16rem));
+      justify-content: center;
+      overflow-x: visible;
+    }
+  }
+
+  .app-screens__figure {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-xs);
+    margin: 0;
+  }
+
+  .app-screens__figure figcaption {
+    font-weight: 600;
+    text-align: center;
+  }
+
+  .app-page .app-small {
+    margin-block-start: var(--space-s);
+    font-size: var(--text--1);
+    color: var(--color-text-muted);
+  }
+
+  .app-columns {
+    display: grid;
+    gap: var(--space-xl);
+  }
+
+  @media (min-width: 768px) {
+    .app-columns {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+
+  .app-columns > div > * + * {
+    margin-block-start: var(--space-s);
+  }
+
+  .app-columns h2 + * {
+    margin-block-start: var(--space-s);
+  }
+
+  .app-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-s);
+  }
+</style>

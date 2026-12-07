@@ -1,7 +1,7 @@
 import { londonClock } from "@toiletmap/opening-hours";
 import type { JSX } from "preact";
-import { useEffect, useId, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { BottomSheet, Button, ConfirmDialog, Notice } from "toiletmap-design-system";
+import { useEffect, useId, useRef, useState } from "preact/hooks";
+import { Badge, Button, Center, ConfirmDialog, Icon, Notice, Stack } from "toiletmap-design-system";
 import { type LooDetail, peekLooDetail } from "../../api/loos";
 import {
   type ChangeOutcome,
@@ -11,32 +11,30 @@ import {
   restoreLoo,
   verifyLoo,
 } from "../../api/reports";
+import { EDITING_PAUSED_MESSAGE, EDITING_PAUSED_TITLE } from "../../api/writeMode";
 import { loginHref } from "../../utils/returnTo";
 import {
   directionsUrl,
   distanceText,
-  keyFeatures,
+  freshnessLine,
   type LatLng,
-  openStatus,
-  paymentText,
   REMOVED_MESSAGE,
   removalSummary,
 } from "./format";
 import {
   type PanelLayout,
   type PanelState,
+  SHORT_MEDIA_QUERY,
   useLayoutReporter,
+  useMediaQuery,
   usePanelMode,
-  useSummaryHeight,
 } from "./layout";
-import ToiletDetails, { type VerifyState } from "./ToiletDetails";
+import { Features, FeeAndNotes, OpeningHours } from "./ToiletDetails";
 import styles from "./ToiletDetailsPanel.module.css";
-import ToiletSummary from "./ToiletSummary";
 
 export type { LatLng } from "./format";
 export { freshnessLine, REMOVED_MESSAGE, removalSummary } from "./format";
 export type { Occludes, PanelLayout, PanelMode, PanelState } from "./layout";
-export { VERIFIED_MESSAGE, VERIFY_LABEL } from "./ToiletDetails";
 
 export const PENDING_MESSAGE = "You suggested a change to this toilet — it's awaiting review.";
 export const RESTORED_MESSAGE = "Thanks — it's back on the map.";
@@ -45,6 +43,12 @@ export const RESTORE_QUEUED_MESSAGE = "Thanks — a moderator will review your r
 export const RESTORE_BUTTON_LABEL = "It's still here — ask to restore";
 /** The restore button, for someone whose restore goes live straight away. */
 export const RESTORE_NOW_BUTTON_LABEL = "It's still here — restore it";
+/** Shown once "Yes" (the information is correct) has been sent. */
+export const VERIFIED_MESSAGE = "Thanks!";
+/** The verify button's accessible name; it reads "Yes" after "Is this information correct?". */
+export const VERIFY_LABEL = "Yes, this information is correct";
+export const VERIFY_QUESTION = "Is this information correct?";
+export const UNNAMED_TOILET = "Unnamed Toilet";
 
 /** Reads (without consuming) `?restore=1` when the address bar is on this toilet's page. */
 function hasRestoreParam(id: string): boolean {
@@ -77,7 +81,21 @@ function focusReturnTarget(returnFocusTo: HTMLElement | null | undefined) {
   target?.focus({ preventScroll: true });
 }
 
+/** What the map can ask of the open panel (see `controlRef`). */
+export interface PanelControl {
+  /**
+   * Collapses the expanded panel, for Escape pressed outside it (on the map, or with nothing
+   * focused). Returns false when it is already collapsed, so the map closes it instead.
+   */
+  collapse: () => boolean;
+}
+
 type RestoreState = { status: "idle" | "sending" } | { status: "done"; outcome: ChangeOutcome };
+
+export type VerifyState =
+  | { status: "idle" | "sending" }
+  | { status: "done"; verifiedAt: string }
+  | { status: "error"; message: string };
 
 export interface ToiletDetailsPanelProps {
   toilet: LooDetail;
@@ -91,7 +109,7 @@ export interface ToiletDetailsPanelProps {
   notice?: string;
   /**
    * The toilet is no longer on the map (deleted, or marked inactive since it was opened).
-   * Shows a removed notice and hides the directions and edit actions. A toilet whose
+   * Shows a removed badge and hides the directions and edit actions. A toilet whose
    * `active` is false is shown as removed without this.
    */
   removed?: boolean;
@@ -101,38 +119,34 @@ export interface ToiletDetailsPanelProps {
    * check first.
    */
   canWriteDirectly?: boolean;
-  /** The viewer's location, for the distance in the summary. */
+  /** The viewer's location, for the distance beside the name. */
   userLocation?: LatLng | null;
   /** Where focus returns when the panel closes; the map's search input otherwise. */
   returnFocusTo?: HTMLElement | null;
   /**
-   * Called whenever the panel's size or position changes (contract P1): what it covers of the
-   * map container, so the map can keep the selected marker clear of it.
+   * Called whenever the panel's size changes (contract P1): what it covers of the map
+   * container (a strip along the bottom), so the map can keep the selected marker clear of it.
    */
   onLayoutChange?: (layout: PanelLayout) => void;
-  /** Desktop card: px from the top of the map container (below the search bar). */
-  cardTop?: number;
+  /** Filled with the panel's controls while it is open, so the map's Escape collapses it first. */
+  controlRef?: { current: PanelControl | null };
 }
 
 /**
- * The toilet details panel. It always opens expanded: the summary (name, distance, open now,
- * key features, Directions and the Details toggle) with the rest (hours, facilities, the
- * verify / edit / report actions) below it. The Details toggle or the sheet's handle
- * collapses it to the summary alone, and expands it again.
+ * The toilet details panel, as on the original site: a white strip across the bottom of the
+ * map at every screen width.
  *
- * - Below 768px: a non-modal bottom sheet (expanded / peek). Expanded, it is capped at 70% of
- *   the map (less on a short map, so the selected marker always fits above it) and pins only
- *   a compact header (name, distance / open now, Details and Close); the key features,
- *   payment, notices and Directions scroll, first, with the details.
- * - From 768px, and on a phone in landscape (600px wide or more, at most 500px tall): a
- *   floating card on the left, under the search bar, scrolling inside.
+ * - Expanded (how every toilet opens): a Close button that collapses it, then the details in
+ *   columns that scroll inside a capped height: the name with Directions, "Is this
+ *   information correct?" and the last verified or updated date; Features; Fee and Notes;
+ *   Opening Hours.
+ * - Collapsed: the name (with the distance), a Close button that closes it, and Directions
+ *   and Details buttons.
  *
- * Close (the X) always closes. Escape inside the panel collapses the details first, then
- * closes; dragging the sheet's handle down does the same. Focus moves to the heading on open
- * and back to `returnFocusTo` (or the search box) on close.
- *
- * On short screens (a phone in landscape, at most 560px tall) the card scrolls as a whole, so
- * its summary, notices and actions can't be squeezed out of reach.
+ * Escape collapses it, then closes it (inside the panel here; elsewhere on the map through
+ * `controlRef`). Focus moves to the heading on open,
+ * to the Close button on expanding, to Details on collapsing, and back to `returnFocusTo` (or
+ * the search box) on close.
  *
  * Positions itself absolutely: render it directly inside the (positioned) map container.
  */
@@ -146,29 +160,32 @@ export default function ToiletDetailsPanel({
   userLocation = null,
   returnFocusTo,
   onLayoutChange,
-  cardTop,
+  controlRef,
 }: ToiletDetailsPanelProps) {
   const mode = usePanelMode();
+  /** A phone on its side: the collapsed panel is one row, Close at its end (CSS). */
+  const short = useMediaQuery(SHORT_MEDIA_QUERY);
   const uid = useId();
   const titleId = `${uid}-title`;
   const detailsId = `${uid}-details`;
-  // Every open starts expanded (marker tap, deep link, Back/Forward, another toilet: LooMap
-  // keys the panel by toilet id, so each toilet mounts afresh). The first layout report is
-  // therefore the expanded size, which LooMap pans the marker clear of.
+  // Every open starts expanded (the legacy toilet page's startExpanded). LooMap keys the panel
+  // by toilet id, so each toilet mounts afresh.
   const [expanded, setExpanded] = useState(true);
   const panelState: PanelState = expanded ? "expanded" : "peek";
+  const expandedRef = useRef(expanded);
+  expandedRef.current = expanded;
 
   const rootRef = useRef<HTMLElement>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);
-  const summaryRef = useRef<HTMLDivElement>(null);
-  const detailsToggleRef = useRef<HTMLButtonElement>(null);
-  /** Set when a state change should take focus to the Details toggle once it re-renders. */
-  const focusToggleRef = useRef(false);
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const closeRef = useRef<HTMLButtonElement>(null);
+  const detailsRef = useRef<HTMLButtonElement>(null);
+  /** Where focus goes after the next expand / collapse (null: leave it). */
+  const focusAfterToggle = useRef<"close" | "details" | null>(null);
   const returnFocusRef = useRef(returnFocusTo);
   returnFocusRef.current = returnFocusTo;
 
-  const now = new Date();
-  const today = londonClock(now).dayIndex;
+  const today = londonClock(new Date()).dayIndex;
 
   /** The toilet as changed by an action in this panel (a restore), until the prop changes. */
   const [local, setLocal] = useState<{ base: LooDetail; value: LooDetail } | null>(null);
@@ -178,6 +195,7 @@ export default function ToiletDetailsPanel({
   const [restoreDetails, setRestoreDetails] = useState("");
   const [pending, setPending] = useState<PendingChange | null>(() => readPendingChange(toilet.id));
   const restoreResultRef = useRef<HTMLDivElement>(null);
+  const verifyStatusRef = useRef<HTMLDivElement>(null);
   const restoreActionRef = useRef<HTMLDivElement>(null);
 
   const override = local && local.base === toilet ? local.value : null;
@@ -196,24 +214,10 @@ export default function ToiletDetailsPanel({
       : null;
 
   const looHref = `/loos/${encodeURIComponent(toilet.id)}`;
+  const editHref = `${looHref}/edit`;
   const directionsHref = current.location && !isRemoved ? directionsUrl(current.location) : null;
 
-  /** The expanded sheet pins only a compact header; the rest of the summary scrolls. */
-  const compactHeader = mode === "sheet" && expanded;
-
   useLayoutReporter(rootRef, mode, panelState, onLayoutChange);
-  // The expanded sheet's header is sticky: its scroller pads its top by the header's height.
-  useSummaryHeight(rootRef, summaryRef, compactHeader);
-
-  // In the sheet the Details toggle moves between the pinned header (expanded) and the
-  // summary's actions (collapsed): when it had focus, focus follows it to its new place.
-  // A layout effect, so it happens with the re-render, not after the next paint: by then the
-  // user may have moved focus on (into the search box), and it mustn't be pulled back.
-  useLayoutEffect(() => {
-    if (!focusToggleRef.current) return;
-    focusToggleRef.current = false;
-    detailsToggleRef.current?.focus({ preventScroll: true });
-  }, [expanded]);
 
   // Focus the heading on open, and hand focus back on close if it was still in the panel
   // (closed from outside: Escape on the map, Back, another marker).
@@ -228,6 +232,15 @@ export default function ToiletDetailsPanel({
     };
   }, []);
 
+  // Expanding focuses the Close button (as the legacy panel did); collapsing from inside the
+  // details focuses Details, which replaces the button that had focus.
+  useEffect(() => {
+    const target = focusAfterToggle.current;
+    focusAfterToggle.current = null;
+    if (target === "close") closeRef.current?.focus({ preventScroll: true });
+    if (target === "details") detailsRef.current?.focus({ preventScroll: true });
+  }, [expanded]);
+
   // `?restore=1` (e.g. from the add form's "Is it back? Restore it") opens the restore prompt.
   useEffect(() => {
     if (!hasRestoreParam(toilet.id)) return;
@@ -239,21 +252,49 @@ export default function ToiletDetailsPanel({
     if (restore.status === "done") restoreResultRef.current?.focus();
   }, [restore.status]);
 
-  const setPanelState = (next: PanelState) => {
+  // A verification that succeeds removes the Yes button, taking focus with it: keep focus in
+  // the panel, on the result.
+  useEffect(() => {
+    if (verify.status !== "done" && verify.status !== "error") return;
     const active = document.activeElement;
-    // Focus inside the details would be lost when they unmount, and the toggle itself moves
-    // in the sheet: keep focus on the toggle.
-    const details = next === "peek" ? document.getElementById(detailsId) : null;
-    if (
-      (active && active === detailsToggleRef.current) ||
-      (active && details?.contains(active)) ||
-      // The scrolling top of the expanded sheet (Directions, notices) goes too.
-      (next === "peek" && active?.closest(`.${styles.summaryExtras}`))
-    ) {
-      detailsToggleRef.current?.focus();
-      focusToggleRef.current = true;
+    if (!active || active === document.body || !active.isConnected) {
+      verifyStatusRef.current?.focus({ preventScroll: true });
     }
-    setExpanded(next === "expanded");
+  }, [verify.status]);
+
+  // Escape on the map (outside the panel) collapses the expanded panel before closing it.
+  useEffect(() => {
+    if (!controlRef) return;
+    const control: PanelControl = {
+      collapse: () => {
+        if (!expandedRef.current) return false;
+        // Focus moves to Details only from inside the panel or from nowhere: Escape on the
+        // map leaves it on the map.
+        const active = document.activeElement;
+        const lost = !active || active === document.body || !active.isConnected;
+        focusAfterToggle.current =
+          lost || rootRef.current?.contains(active) === true ? "details" : null;
+        setExpanded(false);
+        return true;
+      },
+    };
+    controlRef.current = control;
+    return () => {
+      if (controlRef.current === control) controlRef.current = null;
+    };
+  }, [controlRef]);
+
+  const expand = () => {
+    focusAfterToggle.current = "close";
+    setExpanded(true);
+  };
+
+  const collapse = () => {
+    // Only Close and Escape inside the panel collapse it, and Close goes with the details:
+    // move focus to Details. (Safari doesn't focus a clicked button, so don't check where
+    // focus is now.)
+    focusAfterToggle.current = "details";
+    setExpanded(false);
   };
 
   const close = () => {
@@ -262,17 +303,18 @@ export default function ToiletDetailsPanel({
   };
 
   /** Escape: collapse the details first, then close (legacy behaviour). */
-  const dismiss = () => {
-    if (expanded) setPanelState("peek");
-    else close();
-  };
-
-  const onCardKeyDown = (event: JSX.TargetedKeyboardEvent<HTMLElement>) => {
+  const onKeyDown = (event: JSX.TargetedKeyboardEvent<HTMLElement>) => {
     if (event.key !== "Escape" || event.defaultPrevented) return;
     event.preventDefault();
     // Scoped to the panel: the map's own Escape handler would close it outright.
     event.stopPropagation();
-    dismiss();
+    if (expanded) collapse();
+    else close();
+  };
+
+  const backToTop = () => {
+    scrollRef.current?.scrollTo?.({ top: 0 });
+    headingRef.current?.focus({ preventScroll: true });
   };
 
   const onVerify = async () => {
@@ -290,6 +332,8 @@ export default function ToiletDetailsPanel({
         status: "error",
         message: "You've done that a lot in a short time. Please try again later.",
       });
+    } else if (result.kind === "paused") {
+      setVerify({ status: "error", message: `${EDITING_PAUSED_TITLE}. ${EDITING_PAUSED_MESSAGE}` });
     } else {
       setVerify({ status: "error", message: result.message });
     }
@@ -378,6 +422,8 @@ export default function ToiletDetailsPanel({
           "error",
           "You've sent a lot of requests in a short time. Please try again later.",
         );
+      case "paused":
+        return line("warning", `${EDITING_PAUSED_TITLE}. ${EDITING_PAUSED_MESSAGE}`);
       case "error":
         return line("error", r.message);
       default:
@@ -388,21 +434,10 @@ export default function ToiletDetailsPanel({
   /** The result in the panel once the dialog has closed; while it is open, in the dialog. */
   const panelRestoreResult = restoreOpen ? null : restoreResult;
 
+  /** Messages for this toilet, where the legacy panel showed its success banner. */
   const notices =
-    notice || isRemoved || showPending || panelRestoreResult ? (
+    notice || showPending || panelRestoreResult ? (
       <div className={styles.notices}>
-        {isRemoved && (
-          <Notice tone="warning" size="compact">
-            <p>{summary ?? `${REMOVED_MESSAGE}.`}</p>
-            {duplicateOf && (
-              <p>
-                <a href={`/loos/${encodeURIComponent(duplicateOf)}`}>
-                  See the toilet it duplicates
-                </a>
-              </p>
-            )}
-          </Notice>
-        )}
         {panelRestoreResult && (
           // The focus target after a restore, and the live region that announces its result.
           <div ref={restoreResultRef} tabIndex={-1} role="status" className={styles.focusTarget}>
@@ -425,6 +460,42 @@ export default function ToiletDetailsPanel({
       </div>
     ) : null;
 
+  const name = current.name?.trim() || UNNAMED_TOILET;
+  const distance = isRemoved ? null : distanceText(userLocation, current.location);
+  const title = (
+    <div className={styles.heading}>
+      <h2 id={titleId} className={styles.name} tabIndex={-1} ref={headingRef}>
+        {name}
+      </h2>
+      {distance && <p className={styles.distance}>{distance}</p>}
+    </div>
+  );
+
+  const removalBadge = isRemoved ? (
+    <Badge tone="error" role="status" class={styles.removalBadge}>
+      {summary ?? `${REMOVED_MESSAGE}.`}
+    </Badge>
+  ) : null;
+
+  const duplicateLink = duplicateOf ? (
+    <p className={styles.small}>
+      <a href={`/loos/${encodeURIComponent(duplicateOf)}`}>See the toilet it duplicates</a>
+    </p>
+  ) : null;
+
+  const directions = directionsHref ? (
+    <Button
+      htmlElement="a"
+      variant="primary"
+      href={directionsHref}
+      target="_blank"
+      rel="noopener noreferrer"
+    >
+      <Icon icon="diamond-turn-right" size="medium" />
+      <span>Directions</span>
+    </Button>
+  ) : null;
+
   const restoreAction =
     canRestore && !restoreOpen && !restoreSucceeded ? (
       <div className={styles.restoreAction} ref={restoreActionRef}>
@@ -434,11 +505,73 @@ export default function ToiletDetailsPanel({
       </div>
     ) : null;
 
+  const verifiedAt = verify.status === "done" ? verify.verifiedAt : current.verifiedAt;
+  // "Report a problem" shares the line, so the heading column fits in its 350px as the
+  // original's did.
+  const lastChecked = (
+    <p>
+      <span>{freshnessLine(verifiedAt, current.updatedAt)}</span>
+      {!isRemoved && (
+        <>
+          <span aria-hidden="true"> · </span>
+          <a href={`${looHref}/remove`}>Report a problem</a>
+        </>
+      )}
+    </p>
+  );
+
+  const verifyFragment = isRemoved ? null : (
+    <>
+      <p>{VERIFY_QUESTION}</p>
+      <div className={styles.verifyButtons}>
+        {verify.status !== "done" && (
+          <Button
+            htmlElement="button"
+            type="button"
+            variant="primary"
+            aria-label={VERIFY_LABEL}
+            onClick={onVerify}
+            disabled={verify.status === "sending"}
+            aria-busy={verify.status === "sending"}
+          >
+            <span>Yes</span>
+            {verify.status === "sending" && <Icon icon="spinner" spin />}
+          </Button>
+        )}
+        <p className={styles.no}>
+          No?
+          <Button htmlElement="a" href={editHref} variant="secondary">
+            <Icon icon="pen-to-square" size="small" />
+            <span>Edit</span>
+          </Button>
+        </p>
+      </div>
+      {/* The live region stays on the page; the result is a compact DS Notice in it. */}
+      <div
+        ref={verifyStatusRef}
+        role="status"
+        tabIndex={-1}
+        className={`${styles.verifyStatus} ${styles.focusTarget}`}
+      >
+        {verify.status === "done" && (
+          <Notice tone="success" size="compact" announce="off">
+            {VERIFIED_MESSAGE}
+          </Notice>
+        )}
+        {verify.status === "error" && (
+          <Notice tone="error" size="compact" announce="off">
+            {verify.message}
+          </Notice>
+        )}
+      </div>
+    </>
+  );
+
   const restoreName = current.name?.trim() || "this toilet";
   const restoreDialog = canRestore ? (
     <ConfirmDialog
       open={restoreOpen}
-      class={styles.panel}
+      class={styles.dialog}
       title="Is it still here?"
       initialFocus="title"
       confirmLabel="Restore it"
@@ -482,70 +615,108 @@ export default function ToiletDetailsPanel({
     </ConfirmDialog>
   ) : null;
 
-  const summaryView = (
-    <ToiletSummary
-      name={current.name?.trim() || "Toilet"}
-      titleId={titleId}
-      headingRef={headingRef}
-      summaryRef={summaryRef}
-      distance={isRemoved ? null : distanceText(userLocation, current.location)}
-      status={isRemoved ? null : openStatus(current.openingTimes, now)}
-      features={isRemoved ? [] : keyFeatures(current)}
-      payment={isRemoved ? null : paymentText(current)}
-      directionsHref={directionsHref}
-      restoreAction={restoreAction}
-      expanded={expanded}
-      compact={compactHeader}
-      detailsId={detailsId}
-      detailsToggleRef={detailsToggleRef}
-      onToggleDetails={() => setPanelState(expanded ? "peek" : "expanded")}
-      onClose={close}
-      notices={notices}
-    />
+  /** The collapsed panel's Close, which closes it. */
+  const closePanelButton = (
+    <Button
+      htmlElement="button"
+      type="button"
+      variant="secondary"
+      class={styles.closeButton}
+      onClick={close}
+    >
+      <Icon icon="xmark" size="small" />
+      <span>Close</span>
+    </Button>
   );
 
-  const detailsView = expanded ? (
-    <ToiletDetails
-      id={detailsId}
-      toilet={current}
-      isRemoved={isRemoved}
-      today={today}
-      verify={verify}
-      onVerify={onVerify}
-      verifiedAt={verify.status === "done" ? verify.verifiedAt : current.verifiedAt}
-    />
-  ) : null;
-
-  if (mode === "sheet") {
-    return (
-      <BottomSheet
-        sheetRef={rootRef}
-        class={`toilet-panel ${styles.panel} ${styles.sheet}`}
-        state={panelState}
-        onStateChange={setPanelState}
-        onDismiss={close}
-        aria-labelledby={titleId}
-        handleLabel="Toilet details"
-        controls={expanded ? detailsId : undefined}
+  const body = expanded ? (
+    <div className={styles.expanded}>
+      <Button
+        ref={closeRef}
+        htmlElement="button"
+        type="button"
+        variant="secondary"
+        class={styles.collapseButton}
+        onClick={collapse}
+        aria-expanded="true"
+        aria-controls={detailsId}
       >
-        {summaryView}
-        {detailsView}
-        {restoreDialog}
-      </BottomSheet>
-    );
-  }
+        <Icon icon="xmark" size="medium" />
+        <span>Close</span>
+      </Button>
+      <div id={detailsId} className={styles.container} ref={scrollRef}>
+        <div className={styles.headingColumn}>
+          <Stack>
+            {title}
+            {notices}
+            {removalBadge}
+            {duplicateLink}
+            {directions}
+            {restoreAction}
+            {verifyFragment}
+            {lastChecked}
+          </Stack>
+        </div>
+        {/* A removed toilet keeps the four columns too (empty but for any notes), so its
+            heading column is no wider than any other toilet's. */}
+        {isRemoved ? <div className={styles.placeholder} /> : <Features toilet={current} />}
+        <FeeAndNotes toilet={current} showFee={!isRemoved} />
+        {isRemoved ? (
+          <div className={styles.placeholder} />
+        ) : (
+          <OpeningHours
+            hours={current.openingTimes}
+            today={today}
+            editHref={editHref}
+            titleId={titleId}
+            onBackToTop={backToTop}
+          />
+        )}
+      </div>
+    </div>
+  ) : (
+    <div className={styles.collapsed}>
+      <div className={styles.collapsedTitle}>
+        {title}
+        {removalBadge}
+        {!short && closePanelButton}
+      </div>
+      {(duplicateLink || notices) && (
+        <div className={styles.collapsedNotices}>
+          {duplicateLink}
+          {notices}
+        </div>
+      )}
+      <div className={styles.actions}>
+        {directions}
+        {restoreAction}
+        <Button
+          ref={detailsRef}
+          htmlElement="button"
+          type="button"
+          variant="secondary"
+          onClick={expand}
+          aria-expanded="false"
+        >
+          <Icon icon="list" size="small" />
+          <span>Details</span>
+        </Button>
+      </div>
+      {/* On a short screen Close ends the one row, so it comes after the buttons in the
+          tab order too. */}
+      {short && closePanelButton}
+    </div>
+  );
 
   return (
     <section
       ref={rootRef}
-      className={`toilet-panel ${styles.panel} ${styles.card}`}
+      className={`toilet-panel ${styles.panel}`}
       aria-labelledby={titleId}
       data-state={panelState}
-      style={cardTop === undefined ? undefined : { "--toilet-panel-top": `${cardTop}px` }}
-      onKeyDown={onCardKeyDown}
+      onKeyDown={onKeyDown}
     >
-      {summaryView}
-      {detailsView && <div className={styles.cardBody}>{detailsView}</div>}
+      <Center gutter>{body}</Center>
       {restoreDialog}
     </section>
   );

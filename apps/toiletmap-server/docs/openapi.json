@@ -59,14 +59,18 @@
     "schemas": {
       "Coordinates": {
         "type": "object",
-        "description": "Geographic coordinates (WGS84).",
+        "description": "Geographic coordinates (WGS84). In writes, lat must be within -90..90 and lng within -180..180; any location in the world is accepted, but a non-admin's new or changed location of exactly 0,0 (\"Null Island\", what an unset or broken location produces) fails with 400 `location_invalid`.",
         "properties": {
           "lat": {
             "type": "number",
+            "minimum": -90,
+            "maximum": 90,
             "example": 51.5074
           },
           "lng": {
             "type": "number",
+            "minimum": -180,
+            "maximum": 180,
             "example": -0.1278
           }
         },
@@ -365,7 +369,7 @@
           },
           "active": {
             "type": "boolean",
-            "description": "Whether the loo is shown on the map. Must be true or false; null is rejected. Set false (with a removalReason) to remove a loo."
+            "description": "Admins only (anyone else gets 400 `admin_only_fields`; use `/report` and `/restore`). Whether the loo is shown on the map. Must be true or false; null is rejected."
           },
           "allGender": {
             "type": [
@@ -446,7 +450,8 @@
               "string",
               "null"
             ],
-            "maxLength": 2000
+            "maxLength": 2000,
+            "description": "Admins only (anyone else gets 400 `admin_only_fields`)."
           },
           "openingTimes": {
             "anyOf": [
@@ -460,7 +465,7 @@
             "description": "Opening times for each day of the week. Array has 7 elements: Monday (0) through Sunday (6). Each element is either [\"HH:mm\", \"HH:mm\"] for open days, or [] for closed days. If all opening times are unknown, the entire field is null."
           },
           "location": {
-            "description": "Optional location update. Null clears an existing location.",
+            "description": "Optional location update. Null clears an existing location (admins only; anyone else gets 400 `location_required`). A non-admin move of more than 50 m is queued (202, `reason: large_move`).",
             "anyOf": [
               {
                 "$ref": "#/components/schemas/Coordinates"
@@ -485,6 +490,7 @@
                 "minLength": 24,
                 "maxLength": 24,
                 "pattern": "^[a-f0-9]{24}$",
+                "description": "Admins only; anyone else gets 400 `id_not_allowed` (omit it and an id is generated). Upper case is accepted and lowercased.",
                 "example": "0123456789abcdef01234567"
               }
             }
@@ -642,6 +648,15 @@
           "unchanged": {
             "type": "boolean",
             "description": "True when the submission matched the current record and nothing was queued."
+          },
+          "reason": {
+            "type": "string",
+            "enum": [
+              "large_move",
+              "daily_cap",
+              "queue_mode"
+            ],
+            "description": "Why a write from a caller who could otherwise write directly was queued: `large_move` when a non-admin moves a loo more than 50 m; `daily_cap` when the account has already made its daily allowance of removals and moves (default 100 in any 24 hours; admins exempt); `queue_mode` while the write kill switch queues every non-admin write."
           }
         }
       },
@@ -1113,6 +1128,7 @@
         "properties": {
           "data": {
             "type": "array",
+            "description": "Matching loos. Each is a `Loo` without `removalReason` (the free text given when a loo was removed).",
             "items": {
               "$ref": "#/components/schemas/Loo"
             }
@@ -1227,6 +1243,123 @@
                 }
               }
             }
+          }
+        }
+      },
+      "ToiletCounts": {
+        "type": "object",
+        "required": [
+          "active",
+          "removed",
+          "accessible",
+          "noPayment",
+          "babyChange",
+          "radar",
+          "allGender",
+          "verifiedRecently"
+        ],
+        "properties": {
+          "active": {
+            "type": "number",
+            "description": "On the map.",
+            "example": 11800
+          },
+          "removed": {
+            "type": "number",
+            "description": "Removed from the map.",
+            "example": 3900
+          },
+          "accessible": {
+            "type": "number",
+            "description": "Active and accessible.",
+            "example": 6200
+          },
+          "noPayment": {
+            "type": "number",
+            "description": "Active and free to use.",
+            "example": 9100
+          },
+          "babyChange": {
+            "type": "number",
+            "description": "Active with baby changing.",
+            "example": 5200
+          },
+          "radar": {
+            "type": "number",
+            "description": "Active and needing a RADAR key.",
+            "example": 2900
+          },
+          "allGender": {
+            "type": "number",
+            "description": "Active with gender-neutral toilets.",
+            "example": 1400
+          },
+          "verifiedRecently": {
+            "type": "number",
+            "description": "Active and verified within `verifiedWindowDays`.",
+            "example": 2100
+          }
+        }
+      },
+      "AreaStatistics": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/ToiletCounts"
+          },
+          {
+            "type": "object",
+            "required": [
+              "name",
+              "type"
+            ],
+            "properties": {
+              "name": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "type": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            }
+          }
+        ]
+      },
+      "StatisticsResponse": {
+        "type": "object",
+        "required": [
+          "generatedAt",
+          "verifiedWindowDays",
+          "totals",
+          "areas",
+          "unassigned"
+        ],
+        "properties": {
+          "generatedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "verifiedWindowDays": {
+            "type": "number",
+            "example": 365
+          },
+          "totals": {
+            "$ref": "#/components/schemas/ToiletCounts"
+          },
+          "areas": {
+            "type": "array",
+            "description": "Every area, including those with no toilets, ordered by name.",
+            "items": {
+              "$ref": "#/components/schemas/AreaStatistics"
+            }
+          },
+          "unassigned": {
+            "$ref": "#/components/schemas/ToiletCounts",
+            "description": "Toilets in no known area."
           }
         }
       },
@@ -1474,7 +1607,7 @@
           "Feedback"
         ],
         "summary": "Send feedback to the Toilet Map team",
-        "description": "Public and unauthenticated. Accepts JSON or a URL-encoded form with the same fields (the legacy website and the Flutter app use these shapes). `email` is optional; an empty string means none. Unknown fields are ignored. Stored for the team; an excerpt of the text and the `route` (never the email or IP) may be posted to Slack. Rate limited per IP. When the server has a Turnstile secret configured, `turnstileToken` (or `cf-turnstile-response`) is required.",
+        "description": "Public and unauthenticated. Accepts JSON or a URL-encoded form with the same fields (the legacy website and the Flutter app use these shapes). `email` is optional; an empty string means none. Unknown fields are refused (400). Stored for the team; an excerpt of the text and the `route` (never the email or IP) may be posted to Slack. Rate limited per IP. When the server has a Turnstile secret configured, `turnstileToken` (or `cf-turnstile-response`) is required.",
         "requestBody": {
           "required": true,
           "content": {
@@ -1931,7 +2064,7 @@
           "Loos"
         ],
         "summary": "Create a loo",
-        "description": "Signed-in callers create the loo directly (201) unless they are blocked in Auth0. Anonymous and blocked callers have the new loo queued for moderation (202), as does anyone whose block status cannot be confirmed.",
+        "description": "Signed-in callers create the loo directly (201) unless they are blocked in Auth0. Anonymous and blocked callers have the new loo queued for moderation (202), as does anyone whose block status cannot be confirmed. Loos may be placed anywhere in the world. Only admins may send `id`, `active`, `removalReason` or `location: null`, or place a loo at exactly 0,0; anyone else gets 400 with an `error` code (`id_not_allowed`, `admin_only_fields`, `location_required`, `location_invalid`).",
         "security": [
           {
             "bearerAuth": []
@@ -1974,7 +2107,7 @@
             }
           },
           "400": {
-            "description": "Invalid request payload.",
+            "description": "Invalid request payload, or a field or location only an admin may set (`error` names the rule).",
             "content": {
               "application/json": {
                 "schema": {
@@ -1995,6 +2128,24 @@
           },
           "409": {
             "description": "A loo with the supplied ID already exists.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Editing is paused: the write kill switch is `read-only`, for every caller including admins. `error` is `read_only`; retry after the `Retry-After` header (seconds).",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer",
+                  "example": 300
+                }
+              }
+            },
             "content": {
               "application/json": {
                 "schema": {
@@ -2143,8 +2294,8 @@
         "tags": [
           "Loos"
         ],
-        "summary": "Update (or create) a loo",
-        "description": "Signed-in callers write directly unless they are blocked in Auth0; an unknown id creates the loo. Anonymous and blocked callers (and anyone whose block status cannot be confirmed) can only suggest changes to existing loos: the changed fields are queued for moderation (202). Only fields that differ from the stored record are applied or queued. Reactivating a removed loo also clears its `removalCategory` and `duplicateOf`.",
+        "summary": "Update a loo (admins: or create it)",
+        "description": "Signed-in callers write directly unless they are blocked in Auth0. Only admins may create a loo with PUT (an unknown id is a 404 for everyone else), send `active`, `removalReason` or `location: null` (400 `admin_only_fields` / `location_required`; use `/report` and `/restore`), or move a loo to exactly 0,0 (400 `location_invalid`); anywhere else in the world is accepted. A non-admin move of more than 50 m is queued even for a trusted caller (202, `reason: large_move`). Anonymous and blocked callers (and anyone whose block status cannot be confirmed) can only suggest changes to existing loos: the changed fields are queued for moderation (202). Only fields that differ from the stored record are applied or queued. Reactivating a removed loo also clears its `removalCategory` and `duplicateOf`.",
         "parameters": [
           {
             "name": "id",
@@ -2198,7 +2349,7 @@
             }
           },
           "201": {
-            "description": "New loo created. Includes its `compressed` map tuple.",
+            "description": "New loo created (admins only). Includes its `compressed` map tuple.",
             "content": {
               "application/json": {
                 "schema": {
@@ -2208,7 +2359,7 @@
             }
           },
           "202": {
-            "description": "Change queued for moderation (anonymous, blocked in Auth0, or block status could not be confirmed).",
+            "description": "Change queued for moderation (anonymous, blocked in Auth0, block status could not be confirmed, a non-admin move of more than 50 m, a move past the account's daily cap, or queue mode); see `reason`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -2218,7 +2369,7 @@
             }
           },
           "400": {
-            "description": "Invalid identifier or payload.",
+            "description": "Invalid identifier or payload, or a field or location only an admin may set (`error` names the rule).",
             "content": {
               "application/json": {
                 "schema": {
@@ -2238,7 +2389,7 @@
             }
           },
           "404": {
-            "description": "Anonymous or blocked caller's change for a loo that does not exist.",
+            "description": "No loo has this id (only admins create with PUT).",
             "content": {
               "application/json": {
                 "schema": {
@@ -2266,6 +2417,24 @@
                 }
               }
             }
+          },
+          "503": {
+            "description": "Editing is paused: the write kill switch is `read-only`, for every caller including admins. `error` is `read_only`; retry after the `Retry-After` header (seconds).",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer",
+                  "example": 300
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
           }
         }
       }
@@ -2276,7 +2445,7 @@
           "Loos"
         ],
         "summary": "Report a problem (remove a loo from the map)",
-        "description": "Signed-in callers who are not blocked in Auth0 remove the loo immediately: `active=false`, `removalCategory=reason`, `removalReason=details` (or a default sentence) and, for duplicates, `duplicateOf`. Everyone else queues a `remove` change for moderation, limited to one queued change a minute per caller.",
+        "description": "Signed-in callers who are not blocked in Auth0 remove the loo immediately: `active=false`, `removalCategory=reason`, `removalReason=details` (or a default sentence) and, for duplicates, `duplicateOf`. Everyone else queues a `remove` change for moderation, limited to one queued change a minute per caller. A non-admin account that has already made its daily allowance of removals and moves (default 100 in any 24 hours) is queued too (202, `reason: daily_cap`), and while the write kill switch is in queue mode every non-admin report is (`reason: queue_mode`).",
         "parameters": [
           {
             "name": "id",
@@ -2370,6 +2539,24 @@
           },
           "429": {
             "description": "Too many writes.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Editing is paused: the write kill switch is `read-only`, for every caller including admins. `error` is `read_only`; retry after the `Retry-After` header (seconds).",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer",
+                  "example": 300
+                }
+              }
+            },
             "content": {
               "application/json": {
                 "schema": {
@@ -2488,6 +2675,24 @@
                 }
               }
             }
+          },
+          "503": {
+            "description": "Editing is paused: the write kill switch is `read-only`, for every caller including admins. `error` is `read_only`; retry after the `Retry-After` header (seconds).",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer",
+                  "example": 300
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
           }
         }
       }
@@ -2555,6 +2760,24 @@
           },
           "429": {
             "description": "Too many writes.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Editing is paused: the write kill switch is `read-only`, for every caller including admins. `error` is `read_only`; retry after the `Retry-After` header (seconds).",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer",
+                  "example": 300
+                }
+              }
+            },
             "content": {
               "application/json": {
                 "schema": {
@@ -2871,6 +3094,7 @@
           "Loos"
         ],
         "summary": "Search loos with filters",
+        "description": "Results leave out `removalReason`. A page of more than 50 rows, or one starting past row 1000, takes the stricter heavy-read rate limit (admins exempt). Anonymous answers are cached for 60 seconds.",
         "parameters": [
           {
             "name": "search",
@@ -2887,6 +3111,16 @@
             "in": "query",
             "required": false,
             "description": "Matches administrative area name (case-insensitive).",
+            "schema": {
+              "type": "string",
+              "maxLength": 200
+            }
+          },
+          {
+            "name": "area",
+            "in": "query",
+            "required": false,
+            "description": "One administrative area by its exact name (case-insensitive). `areaName` matches any part of a name.",
             "schema": {
               "type": "string",
               "maxLength": 200
@@ -3085,6 +3319,37 @@
         }
       }
     },
+    "/api/loos/statistics": {
+      "get": {
+        "tags": [
+          "Loos"
+        ],
+        "summary": "Dataset statistics, overall and per area",
+        "description": "Counts for the whole dataset and for every area: toilets on the map, removed, and active toilets with each feature. Aggregates only. Takes no parameters. Cached for 10 minutes.",
+        "responses": {
+          "200": {
+            "description": "Dataset statistics.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StatisticsResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Any query parameter.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/loos/metrics": {
       "get": {
         "tags": [
@@ -3108,6 +3373,16 @@
             "in": "query",
             "required": false,
             "description": "Matches administrative area name (case-insensitive).",
+            "schema": {
+              "type": "string",
+              "maxLength": 200
+            }
+          },
+          {
+            "name": "area",
+            "in": "query",
+            "required": false,
+            "description": "One administrative area by its exact name (case-insensitive). `areaName` matches any part of a name.",
             "schema": {
               "type": "string",
               "maxLength": 200

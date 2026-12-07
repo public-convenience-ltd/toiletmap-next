@@ -323,6 +323,19 @@ export default function KitchenSink({ logoSrc }: { logoSrc: string }) {
               </ul>
             </Notice>
           </Example>
+          <Example label="With a label (names the kind of message in words)">
+            <Stack space="2xs">
+              <Notice tone="info" size="compact" label="Pending review" announce="off">
+                You suggested a change to this toilet. It's awaiting review.
+              </Notice>
+              <Notice tone="warning" size="compact" label="Removed" announce="off">
+                This toilet has been removed from the map.
+              </Notice>
+              <Notice tone="success" icon="clock" announce="off" title="A context glyph">
+                <code>icon</code> swaps only the glyph: the disc keeps the tone.
+              </Notice>
+            </Stack>
+          </Example>
           <Example label="Banner (deprecated: renders a Notice)">
             <Banner variant="success" title="Thanks — a moderator will review your suggestion">
               Banner keeps its old API while callers move to Notice.

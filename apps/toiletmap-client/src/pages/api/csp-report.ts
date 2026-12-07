@@ -17,8 +17,8 @@ import {
  * Bounded so it can't be used as a log sink: bodies over MAX_CSP_REPORT_BYTES are dropped
  * while being read, at most MAX_REPORTS_PER_REQUEST reports are read from one body, and
  * the lines go through a per-isolate log budget (duplicates skipped, sampled after the
- * first few, capped per minute; see createCspLogBudget). This worker has no rate-limit
- * binding, so the budget is the limiter.
+ * first few, capped per minute; see createCspLogBudget). This endpoint has no rate-limit
+ * binding (the worker's only one is the CMS sign-in's), so the budget is the limiter.
  */
 export const prerender = false;
 
