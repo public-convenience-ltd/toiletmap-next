@@ -1,11 +1,6 @@
 // Components
 export type { BadgeTone } from "./components/Badge/Badge";
 export { default as Badge } from "./components/Badge/Badge";
-export type {
-  BottomSheetProps,
-  BottomSheetState,
-} from "./components/BottomSheet/BottomSheet";
-export { default as BottomSheet } from "./components/BottomSheet/BottomSheet";
 export type { ButtonProps } from "./components/Button/Button";
 export { default as Button } from "./components/Button/Button";
 export type { ConfirmDialogProps } from "./components/ConfirmDialog/ConfirmDialog";
