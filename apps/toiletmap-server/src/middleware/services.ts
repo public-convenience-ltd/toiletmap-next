@@ -1,22 +1,14 @@
 import { createMiddleware } from "hono/factory";
-import { createPrismaClient, getDatabaseUrl } from "../prisma";
 import { FeedbackService } from "../services/feedback/feedback.service";
 import { InsightsService } from "../services/insights/insights.service";
 import { LooService } from "../services/loo";
 import { PendingChangeService } from "../services/pending-change/pending-change.service";
 import type { AppEnv } from "../types";
+import { prismaClientFor } from "../with-prisma";
 
 export const services = createMiddleware<AppEnv>(async (c, next) => {
-  // Fallback to TEST_HYPERDRIVE if HYPERDRIVE is missing (e.g. in local dev if binding fails)
-  const connectionString = getDatabaseUrl(c.env);
-
-  if (!connectionString) {
-    throw new Error(
-      "No database connection string available. Check HYPERDRIVE or TEST_HYPERDRIVE binding.",
-    );
-  }
-
-  const prisma = createPrismaClient(connectionString);
+  // One client for the request, never disconnected here (see createPrismaClient).
+  const prisma = prismaClientFor(c.env, "the request's services");
   c.set("looService", new LooService(prisma));
   c.set("pendingChangeService", new PendingChangeService(prisma));
   c.set("feedbackService", new FeedbackService(prisma));

@@ -1,7 +1,7 @@
 import { Hono } from "hono";
-import { createPrismaClient, getDatabaseUrl } from "../../prisma";
 import { listAreas } from "../../services/area.service";
 import type { AppVariables, Env } from "../../types";
+import { prismaClientFor } from "../../with-prisma";
 
 export const areasRouter = new Hono<{
   Variables: AppVariables;
@@ -9,11 +9,7 @@ export const areasRouter = new Hono<{
 }>();
 
 areasRouter.get("/", async (c) => {
-  const connectionString = getDatabaseUrl(c.env);
-  if (!connectionString) {
-    throw new Error("No database connection string available");
-  }
-  const areas = await listAreas(createPrismaClient(connectionString));
+  const areas = await listAreas(prismaClientFor(c.env, "the areas list"));
   return c.json({
     data: areas,
     count: areas.length,
