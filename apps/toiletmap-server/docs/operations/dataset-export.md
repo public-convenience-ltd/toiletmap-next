@@ -115,6 +115,9 @@ the [cutover checklist](../../../../docs/runbooks/cutover-checklist.md).
 - A **refused** run (empty, or too large a drop) or a **failed** one (database or R2 error)
   logs "Dataset export refused" or "Dataset export failed" at error level. The cron event
   shows an exception. The previous files stay published.
+- With `MODERATION_SLACK_WEBHOOK` set, a refused or failed scheduled run also posts to Slack
+  ([alerts](../../../../docs/write-safety.md#alerts)). A run killed by the platform still
+  posts nothing.
 - A run **killed by the platform** logs nothing. The cron event shows `exceededCpu` or
   `exceededMemory`, the manifest keeps the previous `date`, and `_state/run.json` has a
   `startedAt` with no `finishedAt`. Cron runs are not retried: press the button after fixing

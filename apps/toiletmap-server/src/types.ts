@@ -56,9 +56,9 @@ export interface Env {
   PUBLIC_SITE_URL?: string;
 
   /**
-   * Optional Slack incoming-webhook URL (a secret). When set, a counts-only
-   * "N changes awaiting review" message is posted whenever a change is queued
-   * for moderation. Unset (the default) disables alerts.
+   * Optional Slack incoming-webhook URL (a secret). When set, the server posts
+   * the alerts listed in docs/write-safety.md ("Alerts"): counts and admin
+   * links only. Unset (the default) posts nothing.
    */
   MODERATION_SLACK_WEBHOOK?: string;
 

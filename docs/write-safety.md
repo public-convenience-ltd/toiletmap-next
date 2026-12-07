@@ -137,10 +137,22 @@ refused while `write_mode` is `read-only`.
 
 ## Alerts
 
-With the secret `MODERATION_SLACK_WEBHOOK` set, the server posts to Slack
-(`src/services/moderation-alert.ts`): the pending-queue count when something is queued, a
-count of direct removals, and a daily-cap hit. Messages carry counts and admin links only,
-never names, emails or subs.
+With the optional secret `MODERATION_SLACK_WEBHOOK` set, the server posts to Slack
+(`src/services/moderation-alert.ts`):
+
+| Alert | Sent when | Says |
+| --- | --- | --- |
+| Queue | A change is queued | How many changes are waiting and how long the oldest has waited |
+| Feedback | Feedback is sent | How many messages arrived in the last `FEEDBACK_ALERT_WINDOW_HOURS` hours |
+| Removal | A toilet is removed directly | How many toilets were removed in the last `REMOVAL_ALERT_WINDOW_HOURS` hours, and the latest one |
+| Daily cap | An account reaches `ACCOUNT_DAILY_CAP` and its change is queued | The cap and the toilet |
+| Export | The scheduled [dataset export](../apps/toiletmap-server/docs/operations/dataset-export.md) fails or refuses to publish | That it failed or was refused |
+
+The queue, feedback and removal alerts post when their count reaches a step
+(`isModerationAlertThreshold`) and otherwise at most once per worker isolate every
+`MODERATION_ALERT_INTERVAL_MS`; the daily-cap alert posts once per account in that time.
+Messages hold counts and admin links only, never names, emails, IPs, subs, removal reasons or
+anything a person typed.
 
 ## Tests
 
