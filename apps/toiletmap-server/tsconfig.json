@@ -29,7 +29,6 @@
     "dist",
     "node_modules",
     "tests",
-    "src/admin/pages/loos/client/**/*",
-    "src/admin/pages/loos/create/client/**/*"
+    "src/admin/pages/loos/client/**/*"
   ]
 }

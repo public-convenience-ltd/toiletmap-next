@@ -9,7 +9,6 @@
     "dist",
     "node_modules",
     "src/admin/pages/loos/client/**/*",
-    "src/admin/pages/loos/create/client/**/*",
     "test/integration/generated/**/*"
   ]
 }

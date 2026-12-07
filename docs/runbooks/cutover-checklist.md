@@ -69,8 +69,9 @@ Before any record is proxied:
    - Check the Universal Login background still loads from
      `https://www.toiletmap.org.uk/auth0-bg.png` (the client's `public/`).
 3. **Only then** merge the config PR (not written yet). It sets `PUBLIC_API_URL`, the
-   server's `AUTH0_REDIRECT_URI`, an exact `ALLOWED_ORIGINS`, `__Host-` cookies and
-   `GRAPHQL_SUNSET` in `wrangler.jsonc`. Check `api.` is still attached after its deploy.
+   server's `AUTH0_REDIRECT_URI` and `PUBLIC_SITE_URL` (so the admin's add and edit links go
+   to the real domain), an exact `ALLOWED_ORIGINS`, `__Host-` cookies and `GRAPHQL_SUNSET` in
+   `wrangler.jsonc`. Check `api.` is still attached after its deploy.
 4. **Dataset export.** Press "Regenerate dataset now" in the admin, or wait for 00:17 UTC.
    Check `latest/manifest.json` has today's `date` and a sensible `rowCount`:
 
