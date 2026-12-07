@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { existsSync, readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
-import { isAllowedApiPath } from "./api";
+import { isAllowedApiPath } from "../server/proxy";
 import {
   getPlausibleDomain,
   isTrackedPath,

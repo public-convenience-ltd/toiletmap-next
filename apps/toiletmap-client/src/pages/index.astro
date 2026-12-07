@@ -3,7 +3,7 @@ import { env } from "cloudflare:workers";
 import LooMap from "../components/LooMap";
 import MapLayout from "../layouts/MapLayout.astro";
 
-import { BROWSER_API_URL } from "../utils/api";
+import { BROWSER_API_URL } from "../server/proxy";
 import { sessionCanWriteDirectly } from "../utils/permissions";
 import { siteJsonLd } from "../utils/seo";
 

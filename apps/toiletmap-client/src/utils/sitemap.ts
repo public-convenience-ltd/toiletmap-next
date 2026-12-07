@@ -6,7 +6,7 @@
  * only), so removed toilets are never listed. Nothing in this module may be imported by
  * browser islands.
  */
-import { type ApiEnv, fetchApi } from "./api";
+import { type ApiEnv, fetchApi } from "../server/proxy";
 import { type PageLike, type PostLike, pagePath, postPath, publishedPosts } from "./content";
 import { absoluteUrl } from "./seo";
 import { BLOG_PATH } from "./siteNav";

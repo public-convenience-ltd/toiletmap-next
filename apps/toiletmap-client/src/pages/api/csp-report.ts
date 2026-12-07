@@ -1,5 +1,5 @@
 import type { APIRoute } from "astro";
-import { readBodyWithLimit } from "../../utils/api";
+import { readBodyWithLimit } from "../../server/proxy";
 import {
   createCspLogBudget,
   formatCspViolation,

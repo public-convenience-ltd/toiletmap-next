@@ -14,7 +14,7 @@
 import { env } from "cloudflare:workers";
 import LooMap from "../../components/LooMap";
 import MapLayout from "../../layouts/MapLayout.astro";
-import { BROWSER_API_URL } from "../../utils/api";
+import { BROWSER_API_URL } from "../../server/proxy";
 import { LOO_PAGE_TIMEOUT_MS, loadLoo, notFoundResponse } from "../../utils/looPage";
 import { looPageHeading, looPageMeta } from "../../utils/looSeo";
 import { sessionCanWriteDirectly } from "../../utils/permissions";

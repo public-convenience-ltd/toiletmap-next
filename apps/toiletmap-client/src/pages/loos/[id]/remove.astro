@@ -7,7 +7,7 @@ import { env } from "cloudflare:workers";
 import ReportProblem from "../../../components/ReportProblem/ReportProblem";
 import SiteChrome from "../../../components/SiteChrome/SiteChrome.astro";
 import BaseLayout from "../../../layouts/BaseLayout.astro";
-import { BROWSER_API_URL } from "../../../utils/api";
+import { BROWSER_API_URL } from "../../../server/proxy";
 import { loadLoo, notFoundResponse } from "../../../utils/looPage";
 import { looDisplayName } from "../../../utils/looSeo";
 import { sessionCanWriteDirectly } from "../../../utils/permissions";

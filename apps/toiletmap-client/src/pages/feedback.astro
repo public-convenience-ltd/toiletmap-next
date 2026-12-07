@@ -28,7 +28,7 @@ import FeedbackForm, {
   type FeedbackLoo,
 } from "../components/Feedback/FeedbackForm";
 import ContentLayout from "../layouts/ContentLayout.astro";
-import { BROWSER_API_URL, fetchApi } from "../utils/api";
+import { BROWSER_API_URL, fetchApi } from "../server/proxy";
 import { isPlausibleLooId, loadLoo } from "../utils/looPage";
 
 export const prerender = false;

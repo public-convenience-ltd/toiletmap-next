@@ -5,7 +5,7 @@
 import { env } from "cloudflare:workers";
 import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { isAllowedApiPath } from "../../../utils/api";
+import { isAllowedApiPath } from "../../../server/proxy";
 import { CMS_OAUTH_STATE_COOKIE, resetCmsOAuthLogRepeats } from "../../../utils/cmsOAuth";
 import { GET as auth } from "./auth";
 import { GET as callback } from "./callback";
