@@ -224,8 +224,8 @@ describe("/cms and search engines", () => {
 
   it("is not in the sitemap", () => {
     const sitemap =
-      read(join(clientRoot, "src/utils/sitemap.ts")) +
-      read(join(clientRoot, "src/utils/sitemapRoute.ts"));
+      read(join(clientRoot, "src/server/sitemap.ts")) +
+      read(join(clientRoot, "src/server/sitemapRoute.ts"));
     expect(sitemap).not.toContain("/cms");
   });
 });

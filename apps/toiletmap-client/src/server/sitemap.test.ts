@@ -1,5 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
+import { escapeXml } from "../utils/xml";
 import {
   buildUrlset,
   chunk,
@@ -10,7 +11,6 @@ import {
   sitemapEntries,
   sitemapResponse,
 } from "./sitemap";
-import { escapeXml } from "./xml";
 
 const SITE = "https://www.toiletmap.org.uk";
 

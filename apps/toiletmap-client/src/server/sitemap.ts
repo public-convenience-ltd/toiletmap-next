@@ -6,11 +6,12 @@
  * only), so removed toilets are never listed. Nothing in this module may be imported by
  * browser islands.
  */
-import { type ApiEnv, fetchApi } from "../server/proxy";
-import { type PageLike, type PostLike, pagePath, postPath, publishedPosts } from "./content";
-import { absoluteUrl } from "./seo";
-import { BLOG_PATH } from "./siteNav";
-import { escapeXml, XML_DECLARATION } from "./xml";
+
+import { type PageLike, type PostLike, pagePath, postPath, publishedPosts } from "../utils/content";
+import { absoluteUrl } from "../utils/seo";
+import { BLOG_PATH } from "../utils/siteNav";
+import { escapeXml, XML_DECLARATION } from "../utils/xml";
+import { type ApiEnv, fetchApi } from "./proxy";
 
 /** Google allows 50,000 URLs (and 50 MB) per file; stay well under it. */
 export const SITEMAP_URL_LIMIT = 45_000;
