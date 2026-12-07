@@ -79,6 +79,16 @@ const Section = ({
   </section>
 );
 
+/**
+ * The bar itself. An SVG, so its width is an attribute: the admin's
+ * Content-Security-Policy allows no inline styles (`style=""`).
+ */
+const MeterBar = ({ part, whole }: { part: number; whole: number }) => (
+  <svg class="admin-meter__track" aria-hidden="true" focusable="false">
+    <rect class="admin-meter__fill" width={`${barWidth(part, whole).toFixed(1)}%`} />
+  </svg>
+);
+
 const Meter = ({ label, part, whole }: { label: string; part: number; whole: number }) => (
   <li class="admin-meter">
     <span class="admin-meter__name">{label}</span>
@@ -86,9 +96,7 @@ const Meter = ({ label, part, whole }: { label: string; part: number; whole: num
       <strong>{formatShare(part, whole)}</strong>{" "}
       <span class="admin-muted">({formatCount(part)})</span>
     </span>
-    <span class="admin-meter__track" aria-hidden="true">
-      <span class="admin-meter__fill" style={`width: ${barWidth(part, whole).toFixed(1)}%`} />
-    </span>
+    <MeterBar part={part} whole={whole} />
   </li>
 );
 
@@ -260,12 +268,7 @@ const Areas = ({ areas }: { areas: InsightsOverview["areas"] }) => (
                     <span class="admin-meter__figure">
                       {formatShare(area.outOfDate, area.active)}
                     </span>
-                    <span class="admin-meter__track" aria-hidden="true">
-                      <span
-                        class="admin-meter__fill"
-                        style={`width: ${barWidth(area.outOfDate, area.active).toFixed(1)}%`}
-                      />
-                    </span>
+                    <MeterBar part={area.outOfDate} whole={area.active} />
                   </span>
                 </td>
               </tr>
