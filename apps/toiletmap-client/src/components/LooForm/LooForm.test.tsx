@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/preact";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/preact";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from "vitest";
 import type { LooDetail } from "../../api/loos";
@@ -560,7 +560,7 @@ describe("LooForm (edit)", () => {
 
     await user.click(screen.getByRole("button", { name: "Stub: move pin far" }));
     await user.click(saveButton());
-    expect(reviewLines()).toEqual([expect.stringMatching(/^Location: Moved 11\.7 km north$/)]);
+    expect(reviewLines()).toEqual([expect.stringMatching(/^Location: Moved 12 km north$/)]);
     await user.click(confirmButton());
 
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
@@ -577,8 +577,17 @@ describe("LooForm (edit)", () => {
       apiUrl: "",
       excludeId: LOO_ID,
       originalLocation: { lat: 51.501234567, lng: -0.141234567 },
+      blockedIssue: null,
     });
     expect(screen.queryByRole("textbox", { name: /latitude|longitude/i })).toBeNull();
+  });
+
+  it("tells the picker whether the user's changes go live (for the big-move sentence)", () => {
+    renderEdit(makeLoo(), true, { canWriteDirectly: true });
+    expect(pickerProps.last).toMatchObject({ canWriteDirectly: true });
+    cleanup();
+    renderEdit(makeLoo(), false);
+    expect(pickerProps.last).toMatchObject({ canWriteDirectly: false });
   });
 
   it("opens the other toilet's edit page or restore flow from the picker's prompts", async () => {
@@ -611,9 +620,9 @@ describe("LooForm (edit)", () => {
   });
 
   it.each([
-    ["bigMove", "Confirm the big move with “Use this location”, or cancel it."],
-    ["jump", "Check the pin after your search, then choose “Use this location”."],
-    ["zoom", "Zoom in on the map so the pin can be placed accurately."],
+    ["bigMove", "Choose “Use this location” to keep the move, or “Cancel move”."],
+    ["jump", "Check the pin is on the entrance, then choose “Use this location”."],
+    ["zoom", "Zoom in to place the pin."],
     ["duplicate", "Tell us if this is the same toilet as Station toilets."],
   ])(
     "won't save while the picker can't keep the pin (%s), and the error link fixes it",
@@ -636,17 +645,17 @@ describe("LooForm (edit)", () => {
     },
   );
 
-  it.each([
-    ["search", MESSAGES.locationJump],
-    ["gps", "Check the pin is on the toilet, then choose “Use this location”."],
-    ["coords", "Check the pin is on the toilet, then choose “Use this location”."],
-  ])("names what moved the pin for a jump (%s)", async (jump, message) => {
+  it.each(["search", "gps", "coords"])("says the same for every jump (%s)", async (jump) => {
     const user = userEvent.setup();
     pickerProps.resolution = { kind: "blocked", issue: "jump", jump };
     renderEdit();
     await changeName(user, "Renamed");
     await user.click(saveButton());
-    expect(await screen.findByRole("link", { name: message })).toBeVisible();
+    expect(
+      await screen.findByRole("link", {
+        name: "Check the pin is on the entrance, then choose “Use this location”.",
+      }),
+    ).toBeVisible();
   });
 
   it("clears the location error once the picker says nothing blocks the pin any more", async () => {
@@ -656,13 +665,31 @@ describe("LooForm (edit)", () => {
     await changeName(user, "Renamed");
     await user.click(saveButton());
     expect(await screen.findByRole("link", { name: MESSAGES.locationZoom })).toBeVisible();
-    expect(screen.getAllByText(MESSAGES.locationZoom)).toHaveLength(2); // summary and field
+    // Summary only: the picker's Zoom in to place the pin button is the message in place.
+    expect(screen.getAllByText(MESSAGES.locationZoom)).toHaveLength(1);
+    expect(pickerProps.last).toMatchObject({ blockedIssue: "zoom" });
 
     // e.g. the error link zoomed the map in: the pin could be kept now.
     await user.click(screen.getByRole("button", { name: "Stub: nothing blocks the pin" }));
     expect(screen.queryByText(MESSAGES.locationZoom)).toBeNull();
     expect(screen.queryByText("There's a problem")).toBeNull();
   });
+
+  it.each(["bigMove", "jump", "zoom", "duplicate"])(
+    "never adds a second inline error for a picker issue (%s): the picker shows it",
+    async (issue) => {
+      const user = userEvent.setup();
+      pickerProps.resolution = { kind: "blocked", issue, name: "Station toilets" };
+      renderEdit();
+      await changeName(user, "Renamed");
+      await user.click(saveButton());
+      await screen.findByText("There's a problem");
+      expect(document.getElementById("error-location")).toBeNull();
+      expect(document.getElementById("field-location")).not.toHaveAttribute("aria-describedby");
+      // The picker is told, so its line (or question) becomes the inline error.
+      expect(pickerProps.last).toMatchObject({ blockedIssue: issue });
+    },
+  );
 
   it("says a big move once: in the error summary, not again under the map", async () => {
     const user = userEvent.setup();
@@ -671,7 +698,7 @@ describe("LooForm (edit)", () => {
     await changeName(user, "Renamed");
     await user.click(saveButton());
     const link = await screen.findByRole("link", { name: MESSAGES.locationBigMove });
-    // The picker's own warning block is the message in place.
+    // The picker's own line is the message in place.
     expect(screen.getAllByText(MESSAGES.locationBigMove)).toHaveLength(1);
     expect(document.getElementById("field-location")).not.toHaveAttribute("aria-describedby");
     await user.click(link);
@@ -1354,8 +1381,8 @@ describe("LooForm review sheet", () => {
       within(reviewSheet()).getByRole("heading", { name: "Check the new toilet" }),
     ).toBeVisible();
     expect(reviewLines()).toEqual([
+      // No location line: the pin is where the toilet is, with nothing more to say.
       "Name: Brand new toilet",
-      "Location: Placed on the map",
       "Wheelchair accessible: Yes",
     ]);
   });
@@ -1931,9 +1958,7 @@ describe("LooForm (add)", () => {
     await user.type(nameInput(), "Brand new toilet");
     await user.click(saveButton());
     const dialog = await screen.findByRole("alertdialog", { name: "Is the pin on the toilet?" });
-    expect(dialog).toHaveAccessibleDescription(
-      "The pin is at your approximate location, which is only accurate to about 120 m.",
-    );
+    expect(dialog).toHaveAccessibleDescription("The pin is only at your approximate location.");
   });
 
   it("'Yes, it's on the toilet' keeps the pin where the map opened and carries on", async () => {
