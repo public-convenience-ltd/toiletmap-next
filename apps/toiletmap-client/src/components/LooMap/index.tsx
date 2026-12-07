@@ -40,11 +40,10 @@ import {
   interpretRefetch,
   isGoneFromMap,
   looPath,
-  type MapDataChange,
   selectionNeedsRefresh,
 } from "./selection";
 import UserLocationMarker from "./UserLocationMarker";
-import { type CompressedLoo, useMapData } from "./useMapData";
+import { type CompressedLoo, type MapDataState, useMapData } from "./useMapData";
 import { useUserLocation } from "./useUserLocation";
 import {
   aboveBottomInset,
@@ -64,27 +63,6 @@ import {
   toastLayout,
   toastLayoutEqual,
 } from "./viewport";
-
-/**
- * What LooMap reads from useMapData. Everything but `data` is optional so the map degrades
- * gracefully: no status → no freshness notice; no change set → revalidate the open panel on
- * every data change (a cheap ETag 304).
- */
-interface MapDataView {
-  data: CompressedLoo[];
-  /** False once the first data (cached or fetched) is in; the empty state waits for it. */
-  loading?: boolean;
-  /** "stale" (couldn't refresh) and "offline" show a notice; anything else shows none. */
-  status?: string;
-  /** Ids touched by the last update; null/absent when unknown (e.g. a full snapshot). */
-  lastChange?: MapDataChange | null;
-  /** When the shown data was last confirmed with the server. */
-  lastSyncedAt?: number | string | Date | null;
-  /** Bumped whenever `data` changes (the developer tools re-read the cache). */
-  version?: number;
-  /** Syncs with the server now (the developer tools' "Re-sync now"). */
-  refresh?: () => void;
-}
 
 /**
  * The developer tools (their button, Shift+D shortcut and panel) are loaded only where they
@@ -160,7 +138,7 @@ export default function LooMap({
   const chromeTopRef = useRef<HTMLDivElement>(null);
   /** The toast region's wrapper (a toast leaving re-reveals the selected marker). */
   const toastsRef = useRef<HTMLDivElement>(null);
-  const mapData: MapDataView = useMapData(apiUrl);
+  const mapData: MapDataState = useMapData(apiUrl);
   const { data } = mapData;
   const [selectedToilet, setSelectedToilet] = useState<LooDetail | null>(null);
   const selectedRef = useRef<LooDetail | null>(null);

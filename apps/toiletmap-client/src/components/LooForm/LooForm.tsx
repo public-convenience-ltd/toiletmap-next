@@ -13,7 +13,7 @@ import {
   type TriStateValue,
 } from "toiletmap-design-system";
 import type { LooDetail } from "../../api/loos";
-import { applyLocalMutation } from "../../api/mapCache";
+import { applyLocalMutation, type CompressedLoo, isCompressedLoo } from "../../api/mapCache";
 import { readPendingChange, rememberPendingChange } from "../../api/reports";
 import { EDITING_PAUSED_MESSAGE, EDITING_PAUSED_TITLE } from "../../api/writeMode";
 import { useSoftKeyboardOpen } from "../../hooks/useSoftKeyboardOpen";
@@ -165,28 +165,17 @@ export const SECTION_ANCHORS = {
 /** The element the error summary links to for each field. */
 export const fieldId = (field: LooFormField): string => `field-${field}`;
 
-/** The map row [id, geohash, filterMask] a 200/201 save returns as `compressed`. */
-type CompressedRow = [string, string, number];
-
 /**
- * Read `compressed` from a save response: a row, null (the toilet is inactive, so it leaves
- * the map), or undefined when absent/malformed (then the cache is left for the next delta,
- * rather than deleting a toilet that is still on the map).
+ * Read `compressed`, the map row a 200/201 save returns, from a save response: a row, null
+ * (the toilet is inactive, so it leaves the map), or undefined when absent/malformed (then
+ * the cache is left for the next delta, rather than deleting a toilet that is still on the
+ * map).
  */
-const compressedFromSaveBody = (body: unknown, id: string): CompressedRow | null | undefined => {
+const compressedFromSaveBody = (body: unknown, id: string): CompressedLoo | null | undefined => {
   if (!body || typeof body !== "object" || !("compressed" in body)) return undefined;
   const value = (body as { compressed: unknown }).compressed;
   if (value === null) return null;
-  if (
-    Array.isArray(value) &&
-    value.length === 3 &&
-    value[0] === id &&
-    typeof value[1] === "string" &&
-    typeof value[2] === "number"
-  ) {
-    return value as CompressedRow;
-  }
-  return undefined;
+  return isCompressedLoo(value) && value[0] === id ? value : undefined;
 };
 
 /**
