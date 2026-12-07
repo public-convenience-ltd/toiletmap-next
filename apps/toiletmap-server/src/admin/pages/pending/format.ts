@@ -1,18 +1,18 @@
 /**
  * Pure helpers for the review queue (`/admin/pending`): field labels, how values are shown,
- * removal-category labels, reading stored payloads, what a change would modify, and whether the
- * toilet changed after the change was sent. No rendering here: see view.tsx. Unit tests:
+ * removal-category labels, what a change would modify, and whether the toilet changed after the
+ * change was sent. Stored payloads are read by services/pending-change/payloads.ts. No rendering
+ * here: see view.tsx. Unit tests:
  * test/unit/admin-pending-format.test.ts.
  */
 import { formatRange, SHORT_DAYS, sameDay } from "@toiletmap/opening-hours";
-import { z } from "zod";
-import { baseMutationSchema, reportSchema, restoreSchema } from "../../../routes/loos/schemas";
 import { diffMutation, isStaleBase } from "../../../services/loo/diff";
 import type {
   LooMutationAttributes,
   LooResponse,
   RemovalCategory,
 } from "../../../services/loo/types";
+import { type PayloadIssue, parseMutationPayload } from "../../../services/pending-change/payloads";
 import type { PendingChangeRow } from "../../../services/pending-change/pending-change.service";
 
 export type FieldKey = keyof LooMutationAttributes;
@@ -132,73 +132,12 @@ export const changedDays = (before: unknown, after: unknown): number[] => {
 };
 
 /**
- * A queued create's or edit's fields, read back with the schema that accepted them when they
- * were sent (POST/PUT /api/loos). What the queue stores is that schema's output, or a diff of
- * it, and the output parses to itself, so this is not a second description of the fields.
- *
- * Strict, like the schema. No writer stores a key it does not list: the routes strip `id` and
- * `baseUpdatedAt`, and the `removalCategory`/`duplicateOf` that clearRemovalOnReactivate adds
- * only follow an `active: true` that only admins send, and an admin's queued edit is not passed
- * through it. So an unknown key means the row is not what was sent, and dropping it would
- * approve part of a change. One allowance for rows queued under older rules: `active: null`,
- * from before `active` became true/false only.
+ * Where a stored payload failed, for the unreadable card: field paths and Zod codes only. A
+ * failure at the top (an unknown key, or a payload that is not an object) is named "the change",
+ * never by the stored key.
  */
-const storedMutationSchema = baseMutationSchema.extend({
-  active: z.boolean().nullable().optional(),
-});
-
-/** Where and how a stored payload failed: never its values or Zod's message, which quote them. */
-export type PayloadIssue = { path: string; code: string };
-
-type MutationPayload =
-  | { ok: true; fields: LooMutationAttributes }
-  | { ok: false; issues: PayloadIssue[] };
-
-/**
- * A queued create's or edit's fields, or `ok: false` when the stored payload no longer fits the
- * mutation schema (it can be older than the running code). A legacy `active: null` is dropped:
- * applying it would hide the toilet without a decision.
- */
-export const parseMutationPayload = (payload: unknown): MutationPayload => {
-  const parsed = storedMutationSchema.safeParse(payload);
-  if (!parsed.success) {
-    return {
-      ok: false,
-      issues: parsed.error.issues.map(({ path, code }) => ({
-        path: path.map(String).join("."),
-        code,
-      })),
-    };
-  }
-  const { active, ...fields } = parsed.data;
-  return {
-    ok: true,
-    fields: active === null || active === undefined ? fields : { ...fields, active },
-  };
-};
-
-/** A queued removal holds the report fields: the same schemas, without `baseUpdatedAt`. */
-const removePayloadSchema = z.object({
-  reason: reportSchema.shape.reason,
-  details: reportSchema.shape.details,
-  duplicateOf: reportSchema.shape.duplicateOf,
-});
-
-export type RemovePayload = z.infer<typeof removePayloadSchema>;
-
-/** A queued removal's report fields, or null when the payload is malformed. */
-export const parseRemovePayload = (payload: unknown): RemovePayload | null => {
-  const parsed = removePayloadSchema.safeParse(payload);
-  return parsed.success ? parsed.data : null;
-};
-
-const restorePayloadSchema = z.object({ details: restoreSchema.shape.details });
-
-/** A queued restore's fields; a malformed payload counts as no details. */
-export const parseRestorePayload = (payload: unknown): { details?: string } => {
-  const parsed = restorePayloadSchema.safeParse(payload);
-  return parsed.success ? parsed.data : {};
-};
+export const issueSummary = (issues: PayloadIssue[]): string =>
+  [...new Set(issues.map(({ path, code }) => `${path || "the change"} (${code})`))].join(", ");
 
 export type ChangeKind = "create" | "edit" | "removal" | "restore";
 

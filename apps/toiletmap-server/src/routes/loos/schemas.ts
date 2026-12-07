@@ -157,50 +157,60 @@ export const updateMutationSchema = baseMutationSchema.extend({
 });
 
 /**
- * POST /loos/:id/report. `details` is required for `other`, `duplicateOf` for
- * `duplicate` (and only allowed there).
+ * The report fields, which a queued removal stores as they are (see
+ * services/pending-change/payloads.ts). `details` is required for `other`,
+ * `duplicateOf` for `duplicate` (and only allowed there).
  */
-export const reportSchema = z
+const reportFieldsSchema = z
   .object({
     reason: z.enum(REMOVAL_CATEGORIES, {
       message: `reason must be one of: ${REMOVAL_CATEGORIES.join(", ")}`,
     }),
     details: optionalDetails,
     duplicateOf: looIdSchema.optional(),
-    baseUpdatedAt: optionalBaseUpdatedAt,
-  })
-  .strict()
-  .superRefine((value, ctx) => {
-    if (value.reason === "other" && !value.details) {
-      ctx.addIssue({
-        code: "custom",
-        path: ["details"],
-        message: "Tell us what is wrong with this toilet",
-      });
-    }
-    if (value.reason === "duplicate" && !value.duplicateOf) {
-      ctx.addIssue({
-        code: "custom",
-        path: ["duplicateOf"],
-        message: "Choose the toilet this one duplicates",
-      });
-    }
-    if (value.reason !== "duplicate" && value.duplicateOf !== undefined) {
-      ctx.addIssue({
-        code: "custom",
-        path: ["duplicateOf"],
-        message: "duplicateOf is only allowed when the reason is duplicate",
-      });
-    }
-  });
-
-/** POST /loos/:id/restore */
-export const restoreSchema = z
-  .object({
-    details: optionalDetails,
-    baseUpdatedAt: optionalBaseUpdatedAt,
   })
   .strict();
+
+const checkReportFields = (
+  value: z.output<typeof reportFieldsSchema>,
+  ctx: z.RefinementCtx<z.output<typeof reportFieldsSchema>>,
+) => {
+  if (value.reason === "other" && !value.details) {
+    ctx.addIssue({
+      code: "custom",
+      path: ["details"],
+      message: "Tell us what is wrong with this toilet",
+    });
+  }
+  if (value.reason === "duplicate" && !value.duplicateOf) {
+    ctx.addIssue({
+      code: "custom",
+      path: ["duplicateOf"],
+      message: "Choose the toilet this one duplicates",
+    });
+  }
+  if (value.reason !== "duplicate" && value.duplicateOf !== undefined) {
+    ctx.addIssue({
+      code: "custom",
+      path: ["duplicateOf"],
+      message: "duplicateOf is only allowed when the reason is duplicate",
+    });
+  }
+};
+
+/** What a queued removal stores: the report fields, with their rules. */
+export const reportPayloadSchema = reportFieldsSchema.superRefine(checkReportFields);
+
+/** POST /loos/:id/report: the report fields and an optional `baseUpdatedAt`. */
+export const reportSchema = reportFieldsSchema
+  .extend({ baseUpdatedAt: optionalBaseUpdatedAt })
+  .superRefine(checkReportFields);
+
+/** What a queued restore stores: the moderator note, if any. */
+export const restorePayloadSchema = z.object({ details: optionalDetails }).strict();
+
+/** POST /loos/:id/restore */
+export const restoreSchema = restorePayloadSchema.extend({ baseUpdatedAt: optionalBaseUpdatedAt });
 
 /**
  * Every query schema below is `.strict()`: an unknown parameter is a 400, so

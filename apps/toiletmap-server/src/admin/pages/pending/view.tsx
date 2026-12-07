@@ -6,6 +6,12 @@
 import type { Child } from "hono/jsx";
 import { UNNAMED_CONTRIBUTOR_LABEL } from "../../../services/loo/mappers";
 import type { LooResponse } from "../../../services/loo/types";
+import {
+  type PayloadIssue,
+  parseMutationPayload,
+  parseRemovePayload,
+  parseRestorePayload,
+} from "../../../services/pending-change/payloads";
 import type {
   PendingChangeRow,
   PendingOrder,
@@ -33,9 +39,7 @@ import {
   editChanges,
   type FieldChange,
   formatValue,
-  parseMutationPayload,
-  parseRemovePayload,
-  parseRestorePayload,
+  issueSummary,
   REMOVAL_CATEGORY_LABELS,
   unchangedLabel,
 } from "./format";
@@ -74,7 +78,6 @@ const NOTICES = {
     tone: "warning",
     text: "The toilet this one duplicates no longer exists or has been removed. Nothing was applied. Reject the request, or ask for the right duplicate.",
   },
-  malformed: { tone: "warning", text: "The change was malformed, so it was rejected." },
   unreadable: {
     tone: "warning",
     text: "The change could not be read, so nothing was applied. It has been left in the queue.",
@@ -189,15 +192,25 @@ const Problem = ({ children }: { children: Child }) => <p class="admin-warning">
 
 const MISSING_TOILET = "This toilet no longer exists. Approving rejects the change.";
 
-/** A create or edit whose stored payload no longer fits the mutation schema (see format.ts). */
-const UNREADABLE_CHANGE =
-  "This change could not be read, so it cannot be applied. Approving leaves it in the queue; you can reject it.";
+/**
+ * A change whose stored payload the current schema refuses (services/pending-change/payloads.ts),
+ * and where it failed: field paths and Zod codes, never stored values or key names.
+ */
+const Unreadable = ({ issues }: { issues: PayloadIssue[] }) => (
+  <>
+    <Problem>
+      This change could not be read, so it cannot be applied. Approving leaves it in the queue; you
+      can reject it.
+    </Problem>
+    <Muted>Where it failed: {issueSummary(issues)}</Muted>
+  </>
+);
 
 /* ----------------------------------------------------------------- Bodies */
 
 const EditBody = ({ row, current, areas }: QueueItem) => {
   const payload = parseMutationPayload(row.payload);
-  if (!payload.ok) return <Problem>{UNREADABLE_CHANGE}</Problem>;
+  if (!payload.ok) return <Unreadable issues={payload.issues} />;
   if (!current) return <Problem>{MISSING_TOILET}</Problem>;
   const { changes, unchanged } = editChanges(payload.fields, current, areas);
   if (changes.length === 0) {
@@ -214,7 +227,7 @@ const EditBody = ({ row, current, areas }: QueueItem) => {
 
 const CreateBody = ({ row, areas }: QueueItem) => {
   const payload = parseMutationPayload(row.payload);
-  if (!payload.ok) return <Problem>{UNREADABLE_CHANGE}</Problem>;
+  if (!payload.ok) return <Unreadable issues={payload.issues} />;
   const values = createValues(payload.fields, areas);
   if (values.length === 0) return <Problem>This new toilet has no details. Reject it.</Problem>;
   return (
@@ -237,8 +250,9 @@ const RemovalBody = ({ row, current, duplicate, areas }: QueueItem) => {
   // An edit that takes the toilet off the map is shown as the edit it is.
   if (row.type === "update") return <EditBody row={row} current={current} areas={areas} />;
 
-  const payload = parseRemovePayload(row.payload);
-  if (!payload) return <Problem>This removal request is malformed. Reject it.</Problem>;
+  const read = parseRemovePayload(row.payload);
+  if (!read.ok) return <Unreadable issues={read.issues} />;
+  const payload = read.fields;
 
   const pairs: Array<{ label: string; value: Child }> = [
     { label: "Reason", value: REMOVAL_CATEGORY_LABELS[payload.reason] },
@@ -266,7 +280,9 @@ const RemovalBody = ({ row, current, duplicate, areas }: QueueItem) => {
 };
 
 const RestoreBody = ({ row, current }: QueueItem) => {
-  const { details } = parseRestorePayload(row.payload);
+  const read = parseRestorePayload(row.payload);
+  if (!read.ok) return <Unreadable issues={read.issues} />;
+  const { details } = read.fields;
   return (
     <>
       <Pairs

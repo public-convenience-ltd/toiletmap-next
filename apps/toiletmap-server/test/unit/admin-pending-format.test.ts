@@ -8,19 +8,10 @@ import {
   editChanges,
   FIELD_LABELS,
   formatValue,
-  parseMutationPayload,
-  parseRemovePayload,
-  parseRestorePayload,
+  issueSummary,
   unchangedLabel,
 } from "../../src/admin/pages/pending/format";
 import { formatDateTime, relativeTime } from "../../src/admin/utils/time";
-import {
-  createMutationSchema,
-  reportSchema,
-  restoreSchema,
-  updateMutationSchema,
-} from "../../src/routes/loos/schemas";
-import { clearRemovalOnReactivate, diffMutation } from "../../src/services/loo/diff";
 import type { LooResponse } from "../../src/services/loo/types";
 
 const nineToFive = Array.from({ length: 7 }, () => ["09:00", "17:00"]);
@@ -127,6 +118,8 @@ describe("pending format: labels and kinds", () => {
     expect(changeKind({ type: "update", payload: { active: false } })).toBe("removal");
     expect(changeKind({ type: "remove", payload: { reason: "other" } })).toBe("removal");
     expect(changeKind({ type: "restore", payload: {} })).toBe("restore");
+    // An unreadable edit is listed as an edit, not as the removal it might be.
+    expect(changeKind({ type: "update", payload: { active: false, extra: 1 } })).toBe("edit");
   });
 
   it("counts unchanged fields in words", () => {
@@ -178,15 +171,14 @@ describe("pending format: what a change would do", () => {
     expect(values.map((value) => value.label)).toEqual(["Name", "RADAR key"]);
   });
 
-  it("reads removal and restore payloads, refusing malformed ones", () => {
-    expect(parseRemovePayload({ reason: "duplicate", duplicateOf: "c".repeat(24) })).toEqual({
-      reason: "duplicate",
-      duplicateOf: "c".repeat(24),
-    });
-    expect(parseRemovePayload({ reason: "because" })).toBeNull();
-    expect(parseRemovePayload({ reason: "duplicate", duplicateOf: "../x" })).toBeNull();
-    expect(parseRestorePayload({ details: "Reopened" })).toEqual({ details: "Reopened" });
-    expect(parseRestorePayload("nonsense")).toEqual({});
+  it("says where an unreadable payload failed, naming fields but never stored keys", () => {
+    expect(
+      issueSummary([
+        { path: "location.lat", code: "too_big" },
+        { path: "", code: "unrecognized_keys" },
+        { path: "", code: "unrecognized_keys" },
+      ]),
+    ).toBe("location.lat (too_big), the change (unrecognized_keys)");
   });
 
   it("knows when the toilet changed after the change was sent", () => {
@@ -195,134 +187,6 @@ describe("pending format: what a change would do", () => {
     expect(changedSinceSubmission(base, "2026-12-02T09:00:00.000Z")).toBe(true);
     expect(changedSinceSubmission(null, "2026-12-02T09:00:00.000Z")).toBe(false);
     expect(changedSinceSubmission(base, undefined)).toBe(false);
-  });
-});
-
-/** What the queue stores: the value as JSONB gives it back (undefined keys gone). */
-const stored = (value: unknown): unknown => JSON.parse(JSON.stringify(value));
-
-/** Parses a stored create/edit payload and fails the test when it cannot be read. */
-const readable = (payload: unknown) => {
-  const result = parseMutationPayload(payload);
-  if (!result.ok) throw new Error(`Unreadable: ${JSON.stringify(result.issues)}`);
-  return result.fields;
-};
-
-describe("pending format: reading stored payloads", () => {
-  const week = [["09:00", "17:00"], ["00:00", "24:00"], [], ["22:00", "06:00"], [], [], []];
-  const messy = {
-    name: "  Park loo  ",
-    notes: "   ",
-    paymentDetails: " 20p ",
-    areaId: " ABCDEFABCDEFABCDEFABCDEF ",
-    accessible: true,
-    radar: false,
-    babyChange: null,
-    openingTimes: week,
-    location: { lat: 51.5, lng: -0.12 },
-  };
-
-  // Each writer in src/routes/loos/index.ts, reproduced from the same schemas and helpers.
-  it("reads back every create and edit the API queues, unchanged and idempotently", () => {
-    // POST /api/loos: the schema's output without `id`.
-    const { id: _id, ...create } = createMutationSchema.parse({ ...messy, id: "a".repeat(24) });
-    // POST /api/loos by an admin whose write was queued: admin-only fields included.
-    const { id: _adminId, ...adminCreate } = createMutationSchema.parse({
-      ...messy,
-      active: false,
-      removalReason: " Closed ",
-      location: null,
-    });
-    // PUT /api/loos/:id: the diff of the output (without `baseUpdatedAt`) against the toilet.
-    const { baseUpdatedAt: _base, ...update } = updateMutationSchema.parse({
-      ...messy,
-      baseUpdatedAt: "2026-12-01T10:00:00.000Z",
-    });
-    const edit = diffMutation(update, loo());
-    // A large move or daily-cap edit: the same diff after clearRemovalOnReactivate.
-    const capped = clearRemovalOnReactivate(diffMutation(update, loo()), loo());
-    // PUT by a queued admin that puts a removed toilet back.
-    const reactivate = diffMutation(
-      updateMutationSchema.parse({ active: true, removalReason: null }),
-      loo({ active: false, removalReason: "Gone" }),
-    );
-
-    for (const payload of [create, adminCreate, edit, capped, reactivate]) {
-      const row = stored(payload);
-      const fields = readable(row);
-      expect(fields).toEqual(row);
-      expect(readable(stored(fields))).toEqual(fields);
-    }
-    expect(Object.keys(edit).length).toBeGreaterThan(0);
-    expect(readable(stored(create)).areaId).toBe("abcdefabcdefabcdefabcdef");
-  });
-
-  it("reads back the removals and restores the API queues", () => {
-    const { baseUpdatedAt: _a, ...report } = reportSchema.parse({
-      reason: "duplicate",
-      details: "  Same place  ",
-      duplicateOf: " CCCCCCCCCCCCCCCCCCCCCCCC ",
-      baseUpdatedAt: "2026-12-01T10:00:00.000Z",
-    });
-    // The route keeps only the fields that are set.
-    const removal = stored({
-      reason: report.reason,
-      ...(report.details ? { details: report.details } : {}),
-      ...(report.duplicateOf ? { duplicateOf: report.duplicateOf } : {}),
-    });
-    expect(parseRemovePayload(removal)).toEqual(removal);
-
-    const { details } = restoreSchema.parse({ details: " Reopened " });
-    expect(parseRestorePayload(stored(details ? { details } : {}))).toEqual({
-      details: "Reopened",
-    });
-    expect(parseRestorePayload({})).toEqual({});
-  });
-
-  it("drops a legacy active: null, which would hide the toilet without a decision", () => {
-    expect(readable({ name: "Old", active: null })).toEqual({ name: "Old" });
-    expect(readable({ active: false })).toEqual({ active: false });
-  });
-
-  it("cannot read a payload with a key no writer stores", () => {
-    for (const extra of [
-      { id: "a".repeat(24) },
-      { baseUpdatedAt: "2026-12-01T10:00:00.000Z" },
-      { removalCategory: "other" },
-      { duplicateOf: "a".repeat(24) },
-      { somethingNew: true },
-    ]) {
-      expect(parseMutationPayload({ notes: "x", ...extra }).ok).toBe(false);
-    }
-  });
-
-  it("cannot read a payload that is not an object or no longer fits the schema", () => {
-    for (const payload of [
-      "nonsense",
-      ["not", "an", "object"],
-      null,
-      { notes: 5 },
-      { name: "x".repeat(201) },
-      { areaId: "../x" },
-      { active: "yes" },
-      { openingTimes: [["09:00", "17:00"]] },
-      { location: { lat: 91, lng: 0 } },
-    ]) {
-      expect(parseMutationPayload(payload).ok).toBe(false);
-    }
-    // An unreadable edit is still listed as an edit.
-    expect(changeKind({ type: "update", payload: { active: false, extra: 1 } })).toBe("edit");
-  });
-
-  it("says where a payload failed without repeating what it holds", () => {
-    const secret = "my-secret-note";
-    const result = parseMutationPayload({ notes: 5, [secret]: secret, name: secret.repeat(50) });
-    expect(result.ok).toBe(false);
-    if (result.ok) return;
-    expect(result.issues).toContainEqual({ path: "notes", code: "invalid_type" });
-    expect(result.issues).toContainEqual({ path: "name", code: "too_big" });
-    expect(result.issues).toContainEqual({ path: "", code: "unrecognized_keys" });
-    expect(JSON.stringify(result.issues)).not.toContain(secret);
   });
 });
 

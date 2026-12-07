@@ -41,10 +41,8 @@ import {
   scheduleModerationAlert,
   scheduleRemovalAlert,
 } from "../../services/moderation-alert";
-import type {
-  PendingChangeType,
-  PendingPayload,
-} from "../../services/pending-change/pending-change.service";
+import type { PendingPayloads } from "../../services/pending-change/payloads";
+import type { PendingChangeType } from "../../services/pending-change/pending-change.service";
 import { parseAccountDailyCap, runUnderDailyCap } from "../../services/write-caps";
 import type { AppContext, AppVariables, Env, RequestUser } from "../../types";
 import {
@@ -264,10 +262,10 @@ const writeUnderDailyCap = async <T>(
  * otherwise have written directly; a `daily_cap` one also posts the
  * daily-cap alert.
  */
-const queueForModeration = async (
+const queueForModeration = async <T extends PendingChangeType>(
   c: AppContext,
-  type: PendingChangeType,
-  payload: PendingPayload,
+  type: T,
+  payload: PendingPayloads[T],
   looId: string | null,
   baseUpdatedAt: string | Date | null | undefined,
   reason?: QueueReason,
@@ -702,8 +700,10 @@ loosRouter.put(
         return conflictResponse(c, stripAreaId(existing));
       }
 
-      const changes = clearRemovalOnReactivate(diffMutation(mutation, existing), existing);
+      const diff = diffMutation(mutation, existing);
+      const changes = clearRemovalOnReactivate(diff, existing);
 
+      // Only non-admins are queued below. They cannot send `active`, so `changes` is `diff`.
       if (!admin) {
         // Checked on the diff, so an unchanged location never blocks other edits.
         const refused = checkNonAdminLocation(changes.location);
@@ -715,7 +715,7 @@ loosRouter.put(
           return queueForModeration(
             c,
             "update",
-            changes,
+            diff,
             id,
             baseUpdatedAt ?? existing.updatedAt,
             "large_move",
@@ -744,7 +744,7 @@ loosRouter.put(
         return queueForModeration(
           c,
           "update",
-          changes,
+          diff,
           id,
           baseUpdatedAt ?? existing.updatedAt,
           "daily_cap",

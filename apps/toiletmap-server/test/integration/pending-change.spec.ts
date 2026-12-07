@@ -1,11 +1,12 @@
 import { randomBytes } from "node:crypto";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { __adminRoleTestUtils } from "../../src/auth/auth0-lookups";
 import {
   parseMutationPayload,
   parseRemovePayload,
   parseRestorePayload,
-} from "../../src/admin/pages/pending/format";
-import { __adminRoleTestUtils } from "../../src/auth/auth0-lookups";
+} from "../../src/services/pending-change/payloads";
+import { logger } from "../../src/utils/logger";
 import { getPrismaClient, getTestContext } from "./setup";
 import { cleanupManager } from "./utils/cleanup";
 import { createFixtureFactory } from "./utils/fixtures";
@@ -618,6 +619,10 @@ describe("Admin pending-change integrity", () => {
  * no longer fits cannot be approved, and the queue still shows it.
  */
 describe("Admin pending-change stored payloads", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
   const WEEK = [["09:00", "17:00"], ["00:00", "24:00"], [], ["22:00", "06:00"], [], [], []];
   const UNREADABLE =
     "This change could not be read, so it cannot be applied. Approving leaves it in the queue; you can reject it.";
@@ -701,7 +706,32 @@ describe("Admin pending-change stored payloads", () => {
     );
     expect(move.payload).toEqual({ location: target, notes: "Moved" });
 
-    for (const row of [create, edit, move]) {
+    // Cleared fields: a create with no area or hours, an edit that clears the hours.
+    const blankName = `Round Trip Blank ${randomBytes(3).toString("hex")}`;
+    const blank = await queuedRow(
+      await callApi(
+        "/api/loos",
+        jsonRequest("POST", {
+          name: blankName,
+          areaId: null,
+          openingTimes: null,
+          location: { lat: 51.53, lng: -0.12 },
+        }),
+      ),
+    );
+    expect(blank.payload).toEqual({
+      name: blankName,
+      areaId: null,
+      openingTimes: null,
+      location: { lat: 51.53, lng: -0.12 },
+    });
+    const hours = await fixtures.loos.create({ openingTimes: WEEK as never });
+    const clear = await queuedRow(
+      await callApi(`/api/loos/${hours.id}`, jsonRequest("PUT", { openingTimes: null })),
+    );
+    expect(clear.payload).toEqual({ openingTimes: null });
+
+    for (const row of [create, edit, move, blank, clear]) {
       expect(parseMutationPayload(row.payload)).toEqual({ ok: true, fields: row.payload });
       await expectApproved(row.id);
     }
@@ -724,6 +754,12 @@ describe("Admin pending-change stored payloads", () => {
     );
     expect(afterMove.notes).toBe("Moved");
     expect(afterMove.location.lat).toBeCloseTo(target.lat, 6);
+    const createdBlank = await prisma.toilets.findFirstOrThrow({ where: { name: blankName } });
+    cleanupManager.trackLoo(createdBlank.id);
+    expect(createdBlank.opening_times).toBeNull();
+    expect(
+      (await prisma.toilets.findUnique({ where: { id: hours.id } }))?.opening_times,
+    ).toBeNull();
   });
 
   it("reads back and approves a removal and a restore as the API stored them", async () => {
@@ -745,7 +781,7 @@ describe("Admin pending-change stored payloads", () => {
       details: "Same place",
       duplicateOf: survivor.id,
     });
-    expect(parseRemovePayload(removal.payload)).toEqual(removal.payload);
+    expect(parseRemovePayload(removal.payload)).toEqual({ ok: true, fields: removal.payload });
 
     const removed = await fixtures.loos.create();
     const report = await callApi(
@@ -760,7 +796,7 @@ describe("Admin pending-change stored payloads", () => {
       ),
     );
     expect(restore.payload).toEqual({ details: "Still there" });
-    expect(parseRestorePayload(restore.payload)).toEqual(restore.payload);
+    expect(parseRestorePayload(restore.payload)).toEqual({ ok: true, fields: restore.payload });
 
     await expectApproved(removal.id);
     await expectApproved(restore.id);
@@ -787,6 +823,8 @@ describe("Admin pending-change stored payloads", () => {
         },
       });
     const auditBefore = await auditRows();
+    const toiletsBefore = await prisma.toilets.count();
+    const warn = vi.spyOn(logger, "warn");
 
     const changes = [
       // An `id` is stripped before queueing, so a stored one is not what was sent.
@@ -808,6 +846,12 @@ describe("Admin pending-change stored payloads", () => {
     }
     expect(html).not.toContain("Should not apply");
 
+    // Field paths and codes, never the stored key names or values.
+    const issuesShown = /Where it failed: ([^<]*)</.exec(cardFor(html, changes[0]?.id ?? ""))?.[1];
+    expect(issuesShown).toBe("the change (unrecognized_keys)");
+    expect(cardFor(html, changes[3]?.id ?? "")).toContain("Where it failed: notes (invalid_type)");
+    expect(cardFor(html, changes[2]?.id ?? "")).not.toContain("somethingNew");
+
     for (const change of changes) {
       const response = await approve(change.id);
       expect(response.headers.get("location")).toBe("/admin/pending?notice=unreadable");
@@ -815,6 +859,15 @@ describe("Admin pending-change stored payloads", () => {
       expect(row).toMatchObject({ status: "pending", reviewed_by: null, reviewed_at: null });
     }
     expect(await prisma.toilets.findFirst({ where: { name } })).toBeNull();
+    expect(await prisma.toilets.count()).toBe(toiletsBefore);
+    expect(warn).toHaveBeenCalledWith(
+      "Left a queued change pending: its payload could not be read",
+      {
+        changeId: changes[3]?.id,
+        type: "update",
+        issues: [{ path: "notes", code: "invalid_type" }],
+      },
+    );
     const after = await prisma.toilets.findUniqueOrThrow({ where: { id: loo.id } });
     expect(after.notes).toBe("Untouched");
     expect(after.contributors).toEqual(before.contributors);
@@ -839,6 +892,19 @@ describe("Admin pending-change stored payloads", () => {
       expect(row?.status).toBe("rejected");
     }
     expect(await prisma.toilets.findFirst({ where: { name } })).toBeNull();
+    expect(await prisma.toilets.count()).toBe(toiletsBefore);
     expect(await auditRows()).toBe(auditBefore);
+    expect(warn).toHaveBeenCalledWith("Rejected a queued change whose payload could not be read", {
+      changeId: changes[1]?.id,
+      type: "create",
+      issues: [{ path: "", code: "invalid_type" }],
+    });
+    // One line per unreadable approve and reject, holding no stored text.
+    const lines = warn.mock.calls.filter(([message]) => message.includes("could not be read"));
+    expect(lines).toHaveLength(changes.length * 2);
+    for (const [, details] of lines) {
+      expect(Object.keys(details ?? {}).sort()).toEqual(["changeId", "issues", "type"]);
+      expect(JSON.stringify(details)).not.toMatch(/somethingNew|Unreadable Loo|not an object/);
+    }
   });
 });
