@@ -24,7 +24,8 @@ import { Button, Notice, OpeningHoursInput } from "toiletmap-design-system";
 - **Panels**: `Sheet` (a modal panel from the bottom, left or right), `Drawer`.
 - **Forms**: `InputField`, `TextArea`, `TriStateToggle` (yes, no or unknown, as a radio
   group), `OpeningHoursInput` (seven days; `null` means unknown).
-- **Page**: `Header` (with its menu), `Footer`, `Logo`, `Prose`.
+- **Page**: `Header` (with its menu), `Footer`, `Logo`, and the `.prose` class for long-form
+  text (CSS only: `Prose.css`).
 - **Layout and utilities**: `Stack`, `Center`, `VisuallyHidden`, `Icon`.
 
 Props and behaviour are documented in each component's JSDoc. Opening-hours rules come from
