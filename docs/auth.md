@@ -46,8 +46,7 @@ requests are not affected.
 `src/admin/auth.ts`, rate-limited by `RATE_LIMIT_AUTH`:
 
 1. `GET /admin/login` redirects to Auth0's `/authorize` with `state` and `nonce` cookies.
-   The redirect URI is `<request origin>/admin/callback`; `AUTH0_REDIRECT_URI` is only a
-   fallback.
+   The redirect URI is `<request origin>/admin/callback`.
 2. `GET /admin/callback` checks `state` and the nonce cookie (400 when wrong or missing).
    It exchanges the code and verifies the id_token, its nonce and the access token (401).
    Both tokens must name the same `sub` (401). Only then does it set the cookies.
@@ -116,7 +115,7 @@ values in `apps/toiletmap-client/wrangler.jsonc`. Secrets are set with `wrangler
 | `AUTH0_PERMISSIONS_KEY` | server | Set in `wrangler.jsonc` but not read by the code. |
 | `AUTH0_MANAGEMENT_CLIENT_ID`, `AUTH0_MANAGEMENT_CLIENT_SECRET` | server | Secrets. The Management API app for block-status and permission lookups (`read:users` only, see [admin access](#admin-access)). Required outside development; see [write safety](write-safety.md#who-writes-directly). Previews get them from the `PREVIEW_AUTH0_MANAGEMENT_*` GitHub secrets ([deployment](deployment.md#previews)). |
 | `AUTH0_MANAGEMENT_AUDIENCE` | server | Optional. Defaults to `<issuer>api/v2/`. |
-| `AUTH0_REDIRECT_URI` | server | Fallback only. |
+| `AUTH0_REDIRECT_URI` | server | Not used for sign-in. Its origin is the admin link in Slack messages (`adminOriginFromEnv`). |
 
 ## Local development
 
