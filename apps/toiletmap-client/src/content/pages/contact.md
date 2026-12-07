@@ -14,7 +14,7 @@ The Toilet Map is run by a small team at Public Convenience. We read every messa
 
 ## Email us
 
-Email [gbtoiletmap@gmail.com](mailto:gbtoiletmap@gmail.com) if you need a reply or want to send us something, such as a file. We'd especially like to hear from:
+Email [gbtoiletmap@gmail.com](mailto:gbtoiletmap@gmail.com) if you want to send us something, such as a file. We'd especially like to hear from:
 
 - councils and organisations with toilet data to share
 - journalists

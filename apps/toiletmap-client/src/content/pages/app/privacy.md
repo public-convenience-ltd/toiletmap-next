@@ -20,7 +20,7 @@ Your location is **used only to make a request to our API server** to fetch rele
 
 ### 1.2 Feedback
 
-If you send us feedback from the App, we store your message, and your email address if you give one, so that we can reply.
+If you send us feedback from the App, we store your message, and your email address if you give one, so that we can reply. Messages may pass through third-party services (such as our team chat) before they reach us.
 
 ## 2. How We Use Your Information
 
