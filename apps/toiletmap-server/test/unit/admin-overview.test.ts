@@ -104,12 +104,14 @@ describe("OverviewView", () => {
       expect(meter).toMatch(
         /<span class="admin-meter__figure"><strong>(?:&lt;1|&gt;99|\d+)%<\/strong>/,
       );
-      expect(meter).toContain('<span class="admin-meter__track" aria-hidden="true">');
+      expect(meter).toContain('<svg class="admin-meter__track" aria-hidden="true"');
     }
     expect(text).toContain("Opening hours known");
     expect(text).toContain("<strong>50%</strong>"); // 600 of 1,200
     expect(text).toContain("<strong>&lt;1%</strong>"); // RADAR: 5 of 1,200
-    expect(text).toContain('style="width: 0.0%"'); // baby change: none
+    expect(text).toContain('<rect class="admin-meter__fill" width="0.0%"'); // baby change: none
+    // The admin's Content-Security-Policy allows no inline styles.
+    expect(text).not.toMatch(/\sstyle=/);
     expect(text).toMatch(/Checked in the last 12 months<\/p><p class="admin-stat__value">25%/);
     expect(text).toContain("300 of 1,200");
     expect(text).toMatch(/May be out of date<\/p><p class="admin-stat__value">450</);

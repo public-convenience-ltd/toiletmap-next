@@ -5,41 +5,78 @@ import type { AppVariables, Env } from "../types";
  * Security headers configuration
  */
 interface SecurityHeadersConfig {
-  /** Allowed CORS origins, matched exactly (no wildcards) */
+  /** Allowed CORS origins, matched exactly (no wildcards). Default: none. */
   corsOrigins?: string[];
-  /** Allow credentials in CORS requests */
-  corsCredentials?: boolean;
-  /** Content Security Policy directives */
-  contentSecurityPolicy?: string | false;
-  /** Enable HSTS (HTTP Strict Transport Security) */
+  /** The Content-Security-Policy. Default: {@link strictContentSecurityPolicy}. */
+  contentSecurityPolicy?: string;
+  /** Send HSTS (HTTP Strict Transport Security) on HTTPS requests. Default: on. */
   enableHSTS?: boolean;
-  /** HSTS max age in seconds (default: 2 years) */
-  hstsMaxAge?: number;
 }
 
-/**
- * Default production-ready security configuration
- */
 const swaggerCdnHost = "https://cdn.jsdelivr.net";
 const googleFontsStylesHost = "https://fonts.googleapis.com";
 const googleFontsAssetsHost = "https://fonts.gstatic.com";
 const openStreetMapHost = "https://www.openstreetmap.org";
 
-const defaultConfig: Required<SecurityHeadersConfig> = {
-  corsOrigins: [], // Empty array = no CORS allowed by default (must be explicitly configured)
-  corsCredentials: false, // Browsers never send the session cookies cross-origin
-  contentSecurityPolicy: [
+/**
+ * Two years, with no `preload`: preloading is a one-way commitment for the
+ * whole domain, not made yet (see apps/toiletmap-client/docs/security.md).
+ */
+const HSTS_VALUE = "max-age=63072000; includeSubDomains";
+
+/**
+ * The policy for every response except the API docs page: the admin's pages
+ * and the API's JSON. The admin shows text the public submitted (pending
+ * changes, feedback), so nothing inline runs here: no inline script, no
+ * `eval`, no inline styles (`style=""` included).
+ *
+ * What the admin loads: its stylesheet, island scripts, logo and icon sprite
+ * from `/admin/*`, its API calls to `/api/*`, the Open Sans stylesheet and
+ * font files from Google Fonts, and an OpenStreetMap embed on the toilet page.
+ * A page's JSON data block (`<script type="application/json">`) is not script,
+ * so the policy does not affect it.
+ *
+ * `signInOrigin` (Auth0) is allowed as a form target because browsers apply
+ * `form-action` to the redirects that follow a form post: an admin form sent
+ * after the session ran out is redirected to `/admin/login` and on to Auth0.
+ */
+export const strictContentSecurityPolicy = ({
+  signInOrigin,
+}: {
+  signInOrigin?: string;
+} = {}): string =>
+  [
     "default-src 'self'",
-    `script-src 'self' 'unsafe-inline' 'unsafe-eval' ${swaggerCdnHost}`,
-    `style-src 'self' 'unsafe-inline' ${swaggerCdnHost} ${googleFontsStylesHost}`,
-    "img-src 'self' data: https:",
-    `font-src 'self' data: ${swaggerCdnHost} ${googleFontsAssetsHost}`,
+    "script-src 'self'",
+    `style-src 'self' ${googleFontsStylesHost}`,
+    "img-src 'self'",
+    `font-src ${googleFontsAssetsHost}`,
     "connect-src 'self'",
-    `frame-src 'self' ${openStreetMapHost}`,
-  ].join("; "),
-  enableHSTS: true,
-  hstsMaxAge: 63072000, // 2 years
-};
+    `frame-src ${openStreetMapHost}`,
+    "object-src 'none'",
+    "base-uri 'self'",
+    `form-action ${["'self'", signInOrigin].filter(Boolean).join(" ")}`,
+    "frame-ancestors 'none'",
+  ].join("; ");
+
+/**
+ * The policy for the Swagger UI page (`/api/docs`) only. Swagger UI is loaded
+ * from jsDelivr (pinned, with integrity hashes: see docs/swagger-ui.ts), is
+ * started by an inline script, styles itself inline, uses `new Function`, has
+ * `data:` images in its stylesheet and may show the online validator's badge.
+ */
+export const API_DOCS_CONTENT_SECURITY_POLICY = [
+  "default-src 'self'",
+  `script-src 'self' 'unsafe-inline' 'unsafe-eval' ${swaggerCdnHost}`,
+  `style-src 'self' 'unsafe-inline' ${swaggerCdnHost}`,
+  "img-src 'self' data: https:",
+  `font-src 'self' data: ${swaggerCdnHost}`,
+  "connect-src 'self'",
+  "object-src 'none'",
+  "base-uri 'self'",
+  "form-action 'self'",
+  "frame-ancestors 'none'",
+].join("; ");
 
 /**
  * Whether `origin` is one of `allowedOrigins`, compared exactly. There is no
@@ -103,7 +140,6 @@ export function parseAllowedOrigins(
  * ```ts
  * app.use('*', securityHeaders({
  *   corsOrigins: ['https://www.toiletmap.org.uk'],
- *   corsCredentials: false,
  * }));
  * ```
  */
@@ -111,11 +147,9 @@ export const securityHeaders = (
   config: SecurityHeadersConfig = {},
 ): MiddlewareHandler<{ Bindings: Env; Variables: AppVariables }> => {
   const {
-    corsOrigins = defaultConfig.corsOrigins,
-    corsCredentials = defaultConfig.corsCredentials,
-    contentSecurityPolicy = defaultConfig.contentSecurityPolicy,
-    enableHSTS = defaultConfig.enableHSTS,
-    hstsMaxAge = defaultConfig.hstsMaxAge,
+    corsOrigins = [],
+    contentSecurityPolicy = strictContentSecurityPolicy(),
+    enableHSTS = true,
   } = config;
 
   return async (c, next) => {
@@ -125,9 +159,6 @@ export const securityHeaders = (
 
       if (origin && isOriginAllowed(origin, corsOrigins)) {
         c.header("Access-Control-Allow-Origin", origin);
-        if (corsCredentials) {
-          c.header("Access-Control-Allow-Credentials", "true");
-        }
         c.header("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, PATCH, OPTIONS");
         c.header("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Requested-With");
         c.header("Access-Control-Max-Age", "86400"); // 24 hours
@@ -145,9 +176,6 @@ export const securityHeaders = (
     }
     if (origin && isOriginAllowed(origin, corsOrigins)) {
       c.header("Access-Control-Allow-Origin", origin);
-      if (corsCredentials) {
-        c.header("Access-Control-Allow-Credentials", "true");
-      }
       // ETag lets cross-origin consumers revalidate with If-None-Match.
       c.header(
         "Access-Control-Expose-Headers",
@@ -170,15 +198,13 @@ export const securityHeaders = (
     c.header("Permissions-Policy", "geolocation=(), microphone=(), camera=()");
 
     // Content Security Policy
-    if (contentSecurityPolicy) {
-      c.header("Content-Security-Policy", contentSecurityPolicy);
-    }
+    c.header("Content-Security-Policy", contentSecurityPolicy);
 
     // HTTP Strict Transport Security (only on HTTPS)
     if (enableHSTS) {
       const protocol = c.req.header("x-forwarded-proto") || "http";
       if (protocol === "https") {
-        c.header("Strict-Transport-Security", `max-age=${hstsMaxAge}; includeSubDomains; preload`);
+        c.header("Strict-Transport-Security", HSTS_VALUE);
       }
     }
 

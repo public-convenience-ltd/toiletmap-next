@@ -22,6 +22,7 @@
  * token, a code, a state or an IP.
  */
 import { serializeJsonLd } from "../utils/seo";
+import { rateLimitIpKey } from "./rateLimitIpKey";
 
 export const CMS_OAUTH_PROVIDER = "github";
 export const CMS_OAUTH_BASE_PATH = "/api/cms-oauth";
@@ -135,7 +136,7 @@ let missingLimiterLogged = false;
 /**
  * Whether this request is over the per-IP limit (CMS_OAUTH_RATE_LIMIT: 20 requests a minute
  * across /api/cms-oauth/*, keyed by cf-connecting-ip, which Cloudflare sets and the browser
- * can't). Fails open, like toiletmap-server's limiters: without the binding (local dev,
+ * can't; an IPv6 address counts as its /64, see rateLimitIpKey). Fails open, like toiletmap-server's limiters: without the binding (local dev,
  * tests) or if it errors, the request goes through, and that is logged (once per isolate
  * for a missing binding).
  */
@@ -152,9 +153,9 @@ export async function cmsOAuthRateLimited(
     }
     return false;
   }
-  const ip = request.headers.get("cf-connecting-ip") || "unknown";
+  const ipKey = rateLimitIpKey(request.headers.get("cf-connecting-ip"));
   try {
-    const { success } = await limiter.limit({ key: `cms-oauth:${ip}` });
+    const { success } = await limiter.limit({ key: `cms-oauth:${ipKey}` });
     if (success) return false;
   } catch {
     console.warn(`[cms-oauth] ${step}: the rate limiter failed, so the request went through`);
