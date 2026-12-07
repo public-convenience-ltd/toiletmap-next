@@ -340,7 +340,7 @@ describe("Admin Routes", () => {
     const res = await app.request("/admin/loos", { headers: authenticatedHeaders() }, env);
     expect(res.status).toBe(200);
     const text = await res.text();
-    expect(text).toContain("Loos");
+    expect(text).toContain("<title>Toilets - Toilet Map Admin</title>");
     expect(linkTo(text, `${SITE_ORIGIN}/loos/add`)).toContain("Add a toilet");
     expect(text).toContain("Changes are made on the site. You may need to sign in there too.");
     expect(text).not.toContain("/admin/loos/create");

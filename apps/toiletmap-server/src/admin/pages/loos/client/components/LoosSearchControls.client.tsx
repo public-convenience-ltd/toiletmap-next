@@ -1,6 +1,7 @@
 /** @jsxImportSource hono/jsx/dom */
 
 import { useEffect, useState } from "hono/jsx";
+import { Button, Icon, InputField, Select, Tag } from "../../../../components/ds";
 import { TABLE_FILTERS } from "../../constants";
 import type { ScriptState } from "../utils/types";
 
@@ -59,97 +60,83 @@ export function LoosSearchControls({
   }).filter(Boolean) as { key: string; label: string; value: string; valueLabel: string }[];
 
   return (
-    <section class="table-controls">
-      <div class="table-controls__row">
-        <div class="search-form">
-          <div class="search-form__row">
-            <div class="search-input-wrapper">
-              <label class="visually-hidden" for="loos-search">
-                Search
-              </label>
-              <input
-                id="loos-search"
-                type="text"
-                class="input search-input"
-                placeholder="Search by name, notes, geohash, or area"
-                value={localSearch}
-                onInput={handleSearchInput}
-                autocomplete="off"
-              />
-              <i class="fa-solid fa-magnifying-glass search-input-icon" aria-hidden="true" />
-              {localSearch && (
-                <button
-                  type="button"
-                  class="search-clear-btn"
-                  onClick={handleClearSearch}
-                  aria-label="Clear search"
-                >
-                  <i class="fa-solid fa-xmark" aria-hidden="true" />
-                </button>
-              )}
-            </div>
-
-            <fieldset class="filter-controls">
-              <legend class="visually-hidden">Filters</legend>
-              {TABLE_FILTERS.map((filter) => (
-                <div class="filter-select-wrapper">
-                  <label class="visually-hidden" for={`filter-${filter.key}`}>
-                    {filter.label}
-                  </label>
-                  <select
-                    id={`filter-${filter.key}`}
-                    class="input filter-select"
-                    value={state.filters[filter.key] || "all"}
-                    onChange={(e) => {
-                      const target = e.target as HTMLSelectElement;
-                      onFilterChange(filter.key, target.value);
-                    }}
-                  >
-                    {filter.options.map((opt) => (
-                      <option value={opt.value} selected={state.filters[filter.key] === opt.value}>
-                        {opt.label}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              ))}
-            </fieldset>
-          </div>
+    <section class="admin-filters" aria-label="Search and filters">
+      <div class="admin-split admin-split--end">
+        <div class="admin-field admin-search admin-grow">
+          <label class="admin-label" for="loos-search">
+            Search
+          </label>
+          <InputField
+            id="loos-search"
+            type="text"
+            placeholder="Name, notes, geohash or area"
+            value={localSearch}
+            onInput={handleSearchInput}
+            autocomplete="off"
+          />
+          <Icon icon="magnifying-glass" class="admin-search__icon" />
+          {localSearch && (
+            <button
+              type="button"
+              class="admin-search__clear"
+              onClick={handleClearSearch}
+              aria-label="Clear search"
+            >
+              <Icon icon="xmark" />
+            </button>
+          )}
         </div>
-
-        <button
-          type="button"
-          class="button button--secondary table-controls__refresh"
-          onClick={onRefresh}
-          disabled={loading}
-        >
-          <i class="fa-solid fa-rotate" aria-hidden="true" />
-          <span style="margin-left: var(--space-3xs);">Refresh</span>
-        </button>
+        <Button variant="secondary" onClick={onRefresh} disabled={loading}>
+          Refresh
+        </Button>
       </div>
 
+      <fieldset class="admin-filters__row admin-fieldset">
+        <legend class="visually-hidden">Filters</legend>
+        {TABLE_FILTERS.map((filter) => (
+          <div class="admin-field">
+            <label class="admin-label" for={`filter-${filter.key}`}>
+              {filter.label}
+            </label>
+            <Select
+              id={`filter-${filter.key}`}
+              value={state.filters[filter.key] || "all"}
+              onChange={(e: Event) => {
+                const target = e.target as HTMLSelectElement;
+                onFilterChange(filter.key, target.value);
+              }}
+            >
+              {filter.options.map((opt) => (
+                <option value={opt.value} selected={state.filters[filter.key] === opt.value}>
+                  {opt.label}
+                </option>
+              ))}
+            </Select>
+          </div>
+        ))}
+      </fieldset>
+
       {appliedFilters.length > 0 && (
-        <div class="active-filters">
+        <ul class="admin-chips" aria-label="Active filters">
           {appliedFilters.map((filter) => (
-            <div class="filter-chip">
-              <span class="filter-chip__label">
-                {filter.label}: {filter.valueLabel}
-              </span>
-              <button
-                type="button"
-                class="filter-chip__remove"
+            <li>
+              <Tag
+                as="button"
+                active
                 aria-label={`Remove filter ${filter.label}`}
                 onClick={() => onFilterChange(filter.key, "all")}
               >
-                <i class="fa-solid fa-xmark" aria-hidden="true" />
-              </button>
-            </div>
+                {filter.label}: {filter.valueLabel}
+                <Icon icon="xmark" />
+              </Tag>
+            </li>
           ))}
-          <button type="button" class="filter-chip filter-chip--reset" onClick={onResetFilters}>
-            <i class="fa-solid fa-rotate" aria-hidden="true" />
-            <span class="filter-chip__label">Reset filters</span>
-          </button>
-        </div>
+          <li>
+            <Tag as="button" onClick={onResetFilters}>
+              Reset filters
+            </Tag>
+          </li>
+        </ul>
       )}
     </section>
   );
