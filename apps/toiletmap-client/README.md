@@ -111,7 +111,9 @@ CSS module into every map page. The code is in
 ## Caching in the browser
 
 - **Map dataset**: the compressed list from `/api/loos/dump`, kept in IndexedDB and refreshed
-  with `/api/loos/updates?since=<cursor>` (`src/api/mapCache.ts`).
+  with `/api/loos/updates?since=<cursor>` (`src/api/mapCache.ts`). The server answers 400 to a
+  cursor older than `SYNC_CURSOR_MAX_AGE_DAYS` (or one in the future) and the map starts again
+  from the dump.
 - **Toilet details**: in memory, revalidated with `If-None-Match` (`src/api/loos.ts`).
 
 Server-side caching: [docs/architecture.md](../../docs/architecture.md#read-caching).

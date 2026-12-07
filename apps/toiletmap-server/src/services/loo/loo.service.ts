@@ -102,6 +102,20 @@ const SYNC_CURSOR_OVERLAP_SECONDS = 120;
 const SYNC_CURSOR_OVERLAP = Prisma.raw(`interval '${SYNC_CURSOR_OVERLAP_SECONDS} seconds'`);
 
 /**
+ * Oldest `since` cursor `/api/loos/updates` accepts, in days. Past that the
+ * caller is told to fetch `/api/loos/dump` again (ETagged and cacheable): a
+ * delta that old is most of the table, computed fresh for every request.
+ */
+export const SYNC_CURSOR_MAX_AGE_DAYS = 30;
+
+/**
+ * How far ahead of this server's clock a `since` cursor may be, in seconds.
+ * Issued cursors trail the database clock by {@link SYNC_CURSOR_OVERLAP_SECONDS},
+ * so this only allows for the worker's and the database's clocks disagreeing.
+ */
+export const SYNC_CURSOR_FUTURE_ALLOWANCE_SECONDS = 300;
+
+/**
  * Fingerprint of the toilets table (see {@link LooService.getDatasetVersion})
  * plus the sync cursor read with it.
  */
