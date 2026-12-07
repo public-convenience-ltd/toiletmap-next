@@ -517,14 +517,15 @@ export default function ExplorerSearch({
       {shown && pages > 1 && (
         <nav class={styles.pagination} aria-label="Pages">
           {page > 1 ? (
-            <a
+            <Button
+              htmlElement="a"
+              variant="secondary"
               href={explorerHref({ ...query, page: previous }, `#${TOILETS_ANCHOR}`)}
               rel="prev nofollow"
-              class="button button--secondary"
               onClick={(event) => goToPage(event, previous)}
             >
               Previous
-            </a>
+            </Button>
           ) : (
             <span />
           )}
@@ -532,14 +533,15 @@ export default function ExplorerSearch({
             Page {formatCount(page)} of {formatCount(pages)}
           </span>
           {page < pages ? (
-            <a
+            <Button
+              htmlElement="a"
+              variant="secondary"
               href={explorerHref({ ...query, page: page + 1 }, `#${TOILETS_ANCHOR}`)}
               rel="next nofollow"
-              class="button button--secondary"
               onClick={(event) => goToPage(event, page + 1)}
             >
               Next
-            </a>
+            </Button>
           ) : (
             <span />
           )}

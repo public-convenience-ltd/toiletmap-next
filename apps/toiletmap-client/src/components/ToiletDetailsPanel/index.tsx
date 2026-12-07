@@ -1,10 +1,20 @@
 import { londonClock } from "@toiletmap/opening-hours";
 import type { JSX } from "preact";
 import { useEffect, useId, useRef, useState } from "preact/hooks";
-import { Badge, Button, Center, ConfirmDialog, Icon, Notice, Stack } from "toiletmap-design-system";
+import {
+  Badge,
+  Button,
+  Center,
+  ConfirmDialog,
+  Icon,
+  Notice,
+  Stack,
+  TextArea,
+} from "toiletmap-design-system";
 import { type LooDetail, peekLooDetail } from "../../api/loos";
 import {
   type ChangeOutcome,
+  MAX_DETAILS_LENGTH,
   type PendingChange,
   readPendingChange,
   rememberPendingChange,
@@ -587,11 +597,11 @@ export default function ToiletDetailsPanel({
               <label htmlFor={`${uid}-restore-details`} className={styles.restoreLabel}>
                 Anything we should know? (optional)
               </label>
-              <textarea
+              <TextArea
                 id={`${uid}-restore-details`}
-                className={`text-area ${styles.restoreTextarea}`}
+                class={styles.restoreTextarea}
                 rows={3}
-                maxLength={2000}
+                maxLength={MAX_DETAILS_LENGTH}
                 value={restoreDetails}
                 onInput={(e) => setRestoreDetails((e.currentTarget as HTMLTextAreaElement).value)}
               />

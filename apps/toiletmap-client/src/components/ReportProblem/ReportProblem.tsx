@@ -1,6 +1,6 @@
 import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
-import { Button, Icon, Notice } from "toiletmap-design-system";
+import { Button, Icon, Notice, TextArea } from "toiletmap-design-system";
 import { feedbackHref } from "../../api/feedback";
 import type { LooDetail } from "../../api/loos";
 import {
@@ -717,10 +717,10 @@ export default function ReportProblem({
                 {errors.details}
               </p>
             )}
-            <textarea
+            <TextArea
               id="report-details"
               ref={detailsRef}
-              className={`text-area ${styles.textarea}`}
+              class={styles.textarea}
               value={details}
               rows={4}
               maxLength={MAX_DETAILS_LENGTH}
