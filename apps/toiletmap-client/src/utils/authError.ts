@@ -75,7 +75,7 @@ const COPY: Record<AuthErrorKind, AuthErrorCopy> = {
     status: 500,
     title: "Something went wrong",
     message:
-      "Something went wrong on our side while signing you in. Please try again in a moment. If it keeps happening, let us know through the feedback page.",
+      "Something went wrong on our side while signing you in. Please try again in a moment. If it keeps happening, let us know through our contact page.",
   },
 };
 
