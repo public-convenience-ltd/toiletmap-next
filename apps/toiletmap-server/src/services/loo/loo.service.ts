@@ -209,7 +209,8 @@ const GEOHASH_PREFIX_ANY_LENGTH = new RegExp(`^${GEOHASH_CHARACTER_CLASS}*$`);
  */
 export const isGeohashPrefix = (value: string): boolean => GEOHASH_PREFIX_ANY_LENGTH.test(value);
 
-const stripAreaId = ({ areaId: _areaId, ...loo }: LooMutationBase): LooResponse => loo;
+/** A mutation base without its `areaId`: the loo as API responses carry it. */
+export const stripAreaId = ({ areaId: _areaId, ...loo }: LooMutationBase): LooResponse => loo;
 
 /** Bounded retries when a concurrent write lands between our read and our update. */
 const MAX_STATE_CHANGE_ATTEMPTS = 3;
