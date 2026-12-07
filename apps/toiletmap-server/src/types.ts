@@ -73,8 +73,9 @@ export interface Env {
    * Optional Cloudflare Turnstile secret. When set, `POST /api/feedback`
    * requires a valid Turnstile token. Unset (the default) disables the check.
    * Turning it on rejects the legacy Flutter app, which cannot send a token,
-   * and the website's /feedback form, which has no Turnstile widget yet (it
-   * would need one, with a public site key, before this is set).
+   * and the website's message form (on /contact, posting to /feedback without
+   * JavaScript), which has no Turnstile widget yet (it would need one, with a
+   * public site key, before this is set).
    */
   TURNSTILE_SECRET_KEY?: string;
 

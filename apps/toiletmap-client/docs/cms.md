@@ -45,9 +45,14 @@ The pages were ported word for word, apart from these (recorded so nobody hunts 
 - **About:** the closing "The Explorer" section links to the new `/explorer` page. Its text
   is new: the legacy sentence said the statistics were "calculated on-demand", but they are
   cached for a few minutes now. The two PDF downloads were buttons; they are ordinary links
-  in the Markdown now (same files).
-- **Contact:** one new sentence linking the feedback form.
-- **Privacy pages:** same wording. Astro's smartypants turns straight quotes and apostrophes
+  in the Markdown now (same files). The legacy sentence "If you have any problems updating
+  the toilets, or wish to send us toilet details..." gave the email address. It now points to
+  **Edit**, Add a toilet and Contact us.
+- **Contact:** rewritten for the combined Contact us page: a short intro, "Is a toilet's
+  information wrong?", "Email us" (`#email-us`), then the message form (added by
+  `src/pages/contact.astro`). The old link to `/feedback` is gone.
+- **Privacy pages:** same wording, apart from what they say about messages sent through the
+  forms (what is stored, and that data-protection requests go by email). Astro's smartypants turns straight quotes and apostrophes
   into curly ones (`"App"` becomes “App”), and `/app/privacy`'s "Last updated" line is a
   normal first paragraph rather than a subtitle. Set `markdown.smartypants: false` in
   astro.config if a byte-exact copy is ever needed (it also affects posts).
