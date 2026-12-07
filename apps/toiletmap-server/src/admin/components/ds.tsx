@@ -272,16 +272,6 @@ export const Select = ({
   </select>
 );
 
-export const TextArea = ({
-  class: extra,
-  children,
-  ...rest
-}: { class?: string; children?: Child } & Attributes<"textarea">) => (
-  <textarea class={cx("text-area", extra)} {...rest}>
-    {children}
-  </textarea>
-);
-
 /** The page column (the design system's Center). */
 export const Center = ({
   gutter,

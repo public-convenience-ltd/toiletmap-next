@@ -1,6 +1,5 @@
+import type { FetchLike } from "../../types";
 import { logger } from "../../utils/logger";
-
-type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;
 
 export const TURNSTILE_SITEVERIFY_URL = "https://challenges.cloudflare.com/turnstile/v0/siteverify";
 

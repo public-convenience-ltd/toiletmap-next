@@ -2,20 +2,16 @@ import { describe, expect, it } from "vitest";
 import type { toilets } from "../../src/prisma";
 import { generateLooId } from "../../src/services/loo";
 import type { LooMutationAttributes, LooResponse } from "../../src/services/loo/types";
-import { getPrismaClient, getTestContext } from "./setup";
+import { getPrismaClient } from "./setup";
 import { cleanupManager } from "./utils/cleanup";
 import { createFixtureFactory } from "./utils/fixtures";
+import { bearer } from "./utils/session";
 import { callApi, jsonRequest } from "./utils/test-client";
 
 const fixtures = createFixtureFactory();
 
-const authHeaders = () => {
-  const { issueToken } = getTestContext();
-  return { Authorization: `Bearer ${issueToken()}` };
-};
-
 const authedPut = (id: string, body: unknown) =>
-  callApi(`/api/loos/${id}`, jsonRequest("PUT", body, authHeaders()));
+  callApi(`/api/loos/${id}`, jsonRequest("PUT", body, bearer()));
 
 const anonPut = (id: string, body: unknown) => callApi(`/api/loos/${id}`, jsonRequest("PUT", body));
 
@@ -53,12 +49,7 @@ const seedFullLoo = () => fixtures.loos.create({ ...fullyPopulated });
 const { active: _active, removalReason: _removalReason, ...contributorFields } = fullyPopulated;
 
 const adminPut = (id: string, body: unknown) =>
-  callApi(
-    `/api/loos/${id}`,
-    jsonRequest("PUT", body, {
-      Authorization: `Bearer ${getTestContext().issueToken({ permissions: ["access:admin"] })}`,
-    }),
-  );
+  callApi(`/api/loos/${id}`, jsonRequest("PUT", body, bearer({ permissions: ["access:admin"] })));
 
 const getRaw = async (id: string): Promise<toilets> => {
   const row = await fixtures.loos.getRawById(id);

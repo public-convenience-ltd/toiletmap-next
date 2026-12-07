@@ -151,12 +151,6 @@ export class PendingChangeService {
     return { rows: rows as PendingChangeRow[], total, page, pageSize, pageCount };
   }
 
-  async getById(id: string): Promise<PendingChangeRow | null> {
-    if (!isPendingChangeId(id)) return null;
-    const row = await this.prisma.pending_change.findUnique({ where: { id } });
-    return row as PendingChangeRow | null;
-  }
-
   /**
    * Atomically reviews a pending change.
    *

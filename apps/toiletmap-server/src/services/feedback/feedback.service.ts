@@ -75,10 +75,6 @@ export class FeedbackService {
     return { rows, total, page, pageSize, pageCount };
   }
 
-  getById(id: number): Promise<FeedbackRow | null> {
-    return this.prisma.feedback.findUnique({ where: { id } });
-  }
-
   /** Returns false when no row had that id (already deleted). */
   async delete(id: number): Promise<boolean> {
     const { count } = await this.prisma.feedback.deleteMany({ where: { id } });

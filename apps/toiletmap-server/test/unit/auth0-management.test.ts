@@ -53,29 +53,6 @@ describe("Auth0ManagementClient.isUserBlocked", () => {
   });
 });
 
-describe("Auth0ManagementClient.getUser", () => {
-  it("reads the user with a GET", async () => {
-    const { client, fetchImpl } = clientAnswering({ user_id: "auth0|abc", name: "Sam" });
-    expect(await client.getUser("auth0|abc")).toEqual({ user_id: "auth0|abc", name: "Sam" });
-
-    const [input, init] = apiCalls(fetchImpl)[0];
-    expect(new URL(String(input)).pathname).toBe("/api/v2/users/auth0%7Cabc");
-    expect(init?.method).toBe("GET");
-  });
-
-  it("is null for an unknown user or an empty id, and throws on other errors", async () => {
-    expect(await clientAnswering({}, 404).client.getUser("auth0|gone")).toBeNull();
-
-    const { client, fetchImpl } = clientAnswering({});
-    expect(await client.getUser("")).toBeNull();
-    expect(fetchImpl).not.toHaveBeenCalled();
-
-    await expect(clientAnswering({}, 500).client.getUser("auth0|abc")).rejects.toBeInstanceOf(
-      Auth0ManagementError,
-    );
-  });
-});
-
 describe("Auth0ManagementClient.getUserPermissions", () => {
   it("reads the user's permissions with a GET", async () => {
     const permissions = [

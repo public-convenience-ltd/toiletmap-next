@@ -46,7 +46,6 @@ const createFakeService = () => {
   const service = {
     getWithinGeohash: record("getWithinGeohash", []),
     getWithinGeohashCompressed: record("getWithinGeohashCompressed", []),
-    getWithinGeohashSummary: record("getWithinGeohashSummary", []),
     getByProximity: record("getByProximity", []),
     search: record("search", { data: [], total: 0 }),
     getSearchMetrics: record("getSearchMetrics", {}),

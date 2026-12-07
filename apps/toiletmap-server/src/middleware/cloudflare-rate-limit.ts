@@ -121,7 +121,9 @@ const getUserIdOrIp = (c: AppContext): string => {
 };
 
 /**
- * Pre-configured rate limiters matching existing behavior
+ * The server's rate limiters. Each binding's limit is set per environment in
+ * wrangler.jsonc (`ratelimits`); several limiters share a binding under their
+ * own key prefixes.
  */
 export const rateLimiters = {
   /** Public read operations (400 req/min, IP-based) */

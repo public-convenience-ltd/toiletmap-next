@@ -7,12 +7,6 @@ import { PendingChangeService } from "../services/pending-change/pending-change.
 import type { AppEnv } from "../types";
 
 export const services = createMiddleware<AppEnv>(async (c, next) => {
-  // Debug logging for Hyperdrive binding
-  if (!c.env.HYPERDRIVE && !c.env.TEST_HYPERDRIVE) {
-    console.warn("⚠️ HYPERDRIVE / TEST_HYPERDRIVE binding is missing from environment!");
-    console.log("Available bindings:", Object.keys(c.env));
-  }
-
   // Fallback to TEST_HYPERDRIVE if HYPERDRIVE is missing (e.g. in local dev if binding fails)
   const connectionString = getDatabaseUrl(c.env);
 

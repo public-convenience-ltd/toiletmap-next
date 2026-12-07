@@ -13,24 +13,11 @@ import type {
   ReportSummaryResponse,
   SearchBody,
 } from "./utils/response-types";
+import { bearer } from "./utils/session";
 import { callApi, readJson } from "./utils/test-client";
 
 const fixtures = createFixtureFactory();
-const adminHeaders = () => {
-  const { issueToken } = getTestContext();
-  return {
-    Authorization: `Bearer ${issueToken({
-      permissions: ["access:admin"],
-    })}`,
-  };
-};
-
-const authHeaders = () => {
-  const { issueToken } = getTestContext();
-  return {
-    Authorization: `Bearer ${issueToken()}`,
-  };
-};
+const adminHeaders = () => bearer({ permissions: ["access:admin"] });
 
 describe("Loo read endpoints", () => {
   describe("GET /api/loos/:id", () => {
@@ -42,7 +29,7 @@ describe("Loo read endpoints", () => {
         location: { lat: 51.501, lng: -0.124 },
       });
 
-      const response = await callApi(`/api/loos/${loo.id}`, { headers: authHeaders() });
+      const response = await callApi(`/api/loos/${loo.id}`, { headers: bearer() });
       if (response.status !== 200) {
         console.log("DEBUG ERROR BODY:", await response.text());
       }
@@ -63,7 +50,7 @@ describe("Loo read endpoints", () => {
 
     it("returns 404 when a loo is missing", async () => {
       const response = await callApi("/api/loos/ffffffffffffffffffffffff", {
-        headers: authHeaders(),
+        headers: bearer(),
       });
       expect(response.status).toBe(404);
       const body = await readJson<ErrorBody>(response);
@@ -85,7 +72,7 @@ describe("Loo read endpoints", () => {
       const second = await fixtures.loos.create();
 
       const response = await callApi(`/api/loos?ids=${first.id}&ids=${second.id}`, {
-        headers: authHeaders(),
+        headers: bearer(),
       });
       expect(response.status).toBe(200);
       const body = await readJson<ListBody<LooResponse>>(response);
@@ -94,7 +81,7 @@ describe("Loo read endpoints", () => {
     });
 
     it("rejects requests without ids", async () => {
-      const response = await callApi("/api/loos", { headers: authHeaders() });
+      const response = await callApi("/api/loos", { headers: bearer() });
       expect(response.status).toBe(400);
       const body = await readJson<ErrorBody>(response);
       expect(body.message).toBe("Invalid ids query parameter");
@@ -108,7 +95,7 @@ describe("Loo read endpoints", () => {
       await fixtures.loos.upsert(loo.id, { notes: "Updated notes", radar: true }, "reports-test");
 
       const summaryResponse = await callApi(`/api/loos/${loo.id}/reports`, {
-        headers: authHeaders(),
+        headers: bearer(),
       });
       expect(summaryResponse.status).toBe(200);
       const summary = await readJson<ListBody<ReportSummaryResponse>>(summaryResponse);
@@ -122,7 +109,7 @@ describe("Loo read endpoints", () => {
       expect(summaryResponse.headers.get("Cache-Control")).toBeNull();
 
       const hydratedResponse = await callApi(`/api/loos/${loo.id}/reports?hydrate=true`, {
-        headers: authHeaders(),
+        headers: bearer(),
       });
       expect(hydratedResponse.status).toBe(200);
       const hydrated = await readJson<ListBody<ReportResponse>>(hydratedResponse);
@@ -203,12 +190,12 @@ describe("Loo read endpoints", () => {
       await fixtures.loos.upsert(loo.id, { notes: "Third version", babyChange: true }, "user-two");
 
       // Fetch the loo to get its created_at and updated_at
-      const looResponse = await callApi(`/api/loos/${loo.id}`, { headers: authHeaders() });
+      const looResponse = await callApi(`/api/loos/${loo.id}`, { headers: bearer() });
       const looData = await readJson<LooResponse>(looResponse);
 
       // Fetch reports
       const response = await callApi(`/api/loos/${loo.id}/reports?hydrate=true`, {
-        headers: authHeaders(),
+        headers: bearer(),
       });
       expect(response.status).toBe(200);
       const body = await readJson<ListBody<ReportResponse>>(response);
@@ -272,7 +259,7 @@ describe("Loo read endpoints", () => {
       }
 
       const response = await callApi(`/api/loos/${loo.id}/reports?hydrate=true`, {
-        headers: authHeaders(),
+        headers: bearer(),
       });
       expect(response.status).toBe(200);
       const body = await readJson<ListBody<ReportResponse>>(response);
@@ -286,7 +273,7 @@ describe("Loo read endpoints", () => {
       await fixtures.loos.upsert(loo.id, { name: "Updated Name" }, "name-tester");
 
       const response = await callApi(`/api/loos/${loo.id}/reports?hydrate=true`, {
-        headers: authHeaders(),
+        headers: bearer(),
       });
       expect(response.status).toBe(200);
       const body = await readJson<ListBody<ReportResponse>>(response);
@@ -329,7 +316,7 @@ describe("Loo read endpoints", () => {
       const loo = await fixtures.loos.create({ notes: "Test" });
       await fixtures.loos.upsert(loo.id, { radar: true }, "test-user");
 
-      const response = await callApi(`/api/loos/${loo.id}/reports`, { headers: authHeaders() });
+      const response = await callApi(`/api/loos/${loo.id}/reports`, { headers: bearer() });
       expect(response.status).toBe(200);
       const body = await readJson<ListBody<ReportSummaryResponse>>(response);
 
@@ -357,14 +344,14 @@ describe("Loo read endpoints", () => {
       }
 
       const activeResponse = await callApi(`/api/loos/geohash/${prefix}?active=true`, {
-        headers: authHeaders(),
+        headers: bearer(),
       });
       expect(activeResponse.status).toBe(200);
       const activeBody = await readJson<ListBody<LooResponse>>(activeResponse);
       expect(activeBody.data.map((row: { id: string }) => row.id)).toContain(activeLoo.id);
 
       const inactiveResponse = await callApi(`/api/loos/geohash/${prefix}?active=false`, {
-        headers: authHeaders(),
+        headers: bearer(),
       });
       expect(inactiveResponse.status).toBe(200);
       const inactiveBody = await readJson<ListBody<LooResponse>>(inactiveResponse);
@@ -387,7 +374,7 @@ describe("Loo read endpoints", () => {
       }
 
       const response = await callApi(`/api/loos/geohash/${prefix}?compressed=true`, {
-        headers: authHeaders(),
+        headers: bearer(),
       });
       expect(response.status).toBe(200);
       const body = await readJson<ListBody<CompressedLoo>>(response);
@@ -410,7 +397,7 @@ describe("Loo read endpoints", () => {
 
       // Verify cache hit
       const cachedResponse = await callApi(`/api/loos/geohash/${prefix}?compressed=true`, {
-        headers: authHeaders(),
+        headers: bearer(),
       });
       expect(cachedResponse.status).toBe(200);
       const cachedBody = await readJson<ListBody<CompressedLoo>>(cachedResponse);
@@ -429,7 +416,7 @@ describe("Loo read endpoints", () => {
       if (!shortPrefix) throw new Error("Fixture geohash was not generated");
 
       const response = await callApi(`/api/loos/geohash/${shortPrefix}`, {
-        headers: authHeaders(),
+        headers: bearer(),
       });
       expect(response.status).toBe(200);
       expect(response.headers.get("Cache-Control")).toContain("public, max-age=3600");
@@ -454,7 +441,7 @@ describe("Loo read endpoints", () => {
       if (!prefix) throw new Error("Fixture geohash was not generated");
 
       const response = await callApi(`/api/loos/geohash/${prefix}`, {
-        headers: authHeaders(),
+        headers: bearer(),
       });
       expect(response.status).toBe(200);
       // Should have public max-age=0
@@ -472,7 +459,7 @@ describe("Loo read endpoints", () => {
       });
 
       const response = await callApi("/api/loos/proximity?lat=51.5&lng=-0.12&radius=800", {
-        headers: authHeaders(),
+        headers: bearer(),
       });
       expect(response.status).toBe(200);
       const body = await readJson<ListBody<NearbyLooResponse>>(response);
@@ -482,7 +469,7 @@ describe("Loo read endpoints", () => {
 
     it("validates query parameters", async () => {
       const response = await callApi("/api/loos/proximity?lat=foo&lng=bar", {
-        headers: authHeaders(),
+        headers: bearer(),
       });
       expect(response.status).toBe(400);
     });
@@ -512,7 +499,7 @@ describe("Loo read endpoints", () => {
 
       const response = await callApi(
         `/api/loos/search?search=${suffix}&limit=2&page=1&sort=name-asc&hasLocation=true`,
-        { headers: authHeaders() },
+        { headers: bearer() },
       );
       expect(response.status).toBe(200);
       const body = await readJson<SearchBody>(response);
@@ -526,7 +513,7 @@ describe("Loo read endpoints", () => {
 
       const noLocationResponse = await callApi(
         `/api/loos/search?search=${suffix}&hasLocation=false&limit=10&page=1`,
-        { headers: authHeaders() },
+        { headers: bearer() },
       );
       const noLocationBody = await readJson<SearchBody>(noLocationResponse);
       expect(noLocationBody.data.map((row: { id: string }) => row.id)).toContain(noLocation.id);
@@ -534,7 +521,7 @@ describe("Loo read endpoints", () => {
 
     it("rejects invalid pagination arguments", async () => {
       const response = await callApi("/api/loos/search?limit=5000&page=0", {
-        headers: authHeaders(),
+        headers: bearer(),
       });
       expect(response.status).toBe(400);
     });
@@ -562,7 +549,7 @@ describe("Loo read endpoints", () => {
 
       const response = await callApi(
         `/api/loos/metrics?active=true&search=${encodeURIComponent(marker)}`,
-        { headers: authHeaders() },
+        { headers: bearer() },
       );
       expect(response.status).toBe(200);
       const body = await readJson<LooMetricsResponse>(response);
@@ -576,7 +563,7 @@ describe("Loo read endpoints", () => {
 
     it("respects the recentWindowDays override", async () => {
       const response = await callApi("/api/loos/metrics?recentWindowDays=5", {
-        headers: authHeaders(),
+        headers: bearer(),
       });
       if (response.status !== 200) {
         console.error("DEBUG METRICS ERROR:", await response.text());

@@ -290,7 +290,8 @@ are built, styled and linked to the site is in the
 - Anything thrown reaches `app.onError`: a 500 with a generic body, unless
   `ENVIRONMENT=development` (`src/utils/environment.ts`; unset counts as public). It logs
   "Unhandled error" with method, path, the error and `signedIn`.
-- `/health/ready` sanitises its database error (`src/utils/error-sanitizer.ts`).
+- `/health/ready` reports a database failure as "database check failed" outside development
+  (`src/routes/health.ts`).
 
 ## Client in brief
 

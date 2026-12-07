@@ -114,7 +114,6 @@ values in `apps/toiletmap-client/wrangler.jsonc`. Secrets are set with `wrangler
 | `AUTH0_CLIENT_ID`, `AUTH0_CLIENT_SECRET` | both | Secrets in production and previews. |
 | `AUTH0_SCOPE` | both | Does not include `access:admin`. |
 | `AUTH0_PROFILE_KEY` | server | Top-level claim whose `nickname` is the contributor name. Production: `https://toiletmap.org.uk/profile`. |
-| `AUTH0_PERMISSIONS_KEY` | server | Set in `wrangler.jsonc` but not read by the code. |
 | `AUTH0_MANAGEMENT_CLIENT_ID`, `AUTH0_MANAGEMENT_CLIENT_SECRET` | server | Secrets. The Management API app for block-status and permission lookups (`read:users` only, see [admin access](#admin-access)). Required outside development; see [write safety](write-safety.md#who-writes-directly). Previews get them from the `PREVIEW_AUTH0_MANAGEMENT_*` GitHub secrets ([deployment](deployment.md#previews)). |
 | `AUTH0_MANAGEMENT_AUDIENCE` | server | Optional. Defaults to `<issuer>api/v2/`. |
 | `AUTH0_REDIRECT_URI` | server | Not used for sign-in. Its origin is the admin link in Slack messages (`adminOriginFromEnv`). |

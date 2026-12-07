@@ -7,11 +7,11 @@ import { describe, expect, it } from "vitest";
 import { __adminRoleTestUtils } from "../../src/auth/auth0-lookups";
 import type { Prisma } from "../../src/prisma";
 import { PendingChangeService } from "../../src/services/pending-change/pending-change.service";
-import { getPrismaClient, getTestContext } from "./setup";
+import { getPrismaClient } from "./setup";
 import { cleanupManager } from "./utils/cleanup";
 import { createFixtureFactory } from "./utils/fixtures";
 import type { LooResponse } from "./utils/response-types";
-import { sessionHeaders } from "./utils/session";
+import { bearer, sessionHeaders } from "./utils/session";
 import { callApi, jsonRequest, readJson } from "./utils/test-client";
 
 const fixtures = createFixtureFactory();
@@ -83,7 +83,7 @@ const removeLoo = async (loo: LooResponse, details?: string) => {
     jsonRequest(
       "POST",
       { reason: "permanently_closed", ...(details ? { details } : {}) },
-      { Authorization: `Bearer ${getTestContext().issueToken()}` },
+      bearer(),
     ),
   );
   expect(response.status).toBe(200);
@@ -164,11 +164,7 @@ describe("moderating removal requests", () => {
 
     const edit = await callApi(
       `/api/loos/${loo.id}`,
-      jsonRequest(
-        "PUT",
-        { notes: "Edited meanwhile" },
-        { Authorization: `Bearer ${getTestContext().issueToken()}` },
-      ),
+      jsonRequest("PUT", { notes: "Edited meanwhile" }, bearer()),
     );
     expect(edit.status).toBe(200);
 
@@ -294,7 +290,7 @@ describe("moderating restore requests", () => {
     // Someone restores it directly between review and approval.
     const restored = await callApi(
       `/api/loos/${loo.id}/restore`,
-      jsonRequest("POST", {}, { Authorization: `Bearer ${getTestContext().issueToken()}` }),
+      jsonRequest("POST", {}, bearer()),
     );
     expect(restored.status).toBe(200);
 

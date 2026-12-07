@@ -159,7 +159,7 @@ export const securityHeaders = (
 
       if (origin && isOriginAllowed(origin, corsOrigins)) {
         c.header("Access-Control-Allow-Origin", origin);
-        c.header("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, PATCH, OPTIONS");
+        c.header("Access-Control-Allow-Methods", "GET, POST, PUT, OPTIONS");
         c.header("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Requested-With");
         c.header("Access-Control-Max-Age", "86400"); // 24 hours
       }
@@ -177,10 +177,7 @@ export const securityHeaders = (
     if (origin && isOriginAllowed(origin, corsOrigins)) {
       c.header("Access-Control-Allow-Origin", origin);
       // ETag lets cross-origin consumers revalidate with If-None-Match.
-      c.header(
-        "Access-Control-Expose-Headers",
-        "ETag, X-RateLimit-Limit, X-RateLimit-Remaining, X-RateLimit-Reset",
-      );
+      c.header("Access-Control-Expose-Headers", "ETag");
     }
 
     // Security headers
