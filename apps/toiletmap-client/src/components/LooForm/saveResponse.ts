@@ -1,5 +1,6 @@
 import type { LooDetail } from "../../api/loos";
 import { isEditingPaused } from "../../api/writeMode";
+import { isRecord } from "../../lib/guards";
 import { describeIssues } from "./issues";
 import type { LooFormMode } from "./payload";
 
@@ -24,9 +25,6 @@ export type SaveAction =
    * can map it onto its fields; `details` is the same, flattened into readable lines.
    */
   | { kind: "error"; message: string; details?: string[]; issues?: unknown };
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  !!value && typeof value === "object" && !Array.isArray(value);
 
 const hasValidId = (value: unknown): value is LooDetail =>
   isRecord(value) && typeof value.id === "string" && value.id.trim().length > 0;
