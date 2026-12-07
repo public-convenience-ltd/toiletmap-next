@@ -26,6 +26,12 @@ or in the browser at **`/cms`** (Sveltia CMS), which commits the same files thro
   Its URL must not change. The build writes `app/privacy.html` (astro.config
   `build.format: "file"`), so it is served at exactly `/app/privacy`, with no
   trailing-slash redirect.
+- `/app` has its own route, `src/pages/app.astro`. `app.md` gives its title, heading,
+  description and the intro under the heading, so those stay editable in the CMS. The store
+  links (`src/utils/appStores.ts`), features and screenshots (`public/images/app/`) are in
+  code. It is the only page with a Smart App Banner (`apple-itunes-app`). The intro sits on
+  the navy hero, so keep it to one or two plain paragraphs (links are fine; no headings,
+  lists, quotes or tables).
 - All of these pages are prerendered. The header works out whether the visitor is signed in
   from the browser (`SiteHeader`), so a prerendered page never has anyone's signed-in state
   baked into it.
@@ -36,16 +42,18 @@ or in the browser at **`/cms`** (Sveltia CMS), which commits the same files thro
 
 The pages were ported word for word, apart from these (recorded so nobody hunts for them):
 
-- **About:** the legacy page ended with "The Explorer" and a "Visit the Explorer" link; it
-  links to the new `/explorer` page. Its text is new: the legacy sentence said the
-  statistics were "calculated on-demand", but they are cached for a few minutes now. The
-  two PDF downloads were buttons; they are ordinary links in the Markdown now (same files).
+- **About:** the closing "The Explorer" section links to the new `/explorer` page. Its text
+  is new: the legacy sentence said the statistics were "calculated on-demand", but they are
+  cached for a few minutes now. The two PDF downloads were buttons; they are ordinary links
+  in the Markdown now (same files).
 - **Contact:** one new sentence linking the feedback form.
 - **Privacy pages:** same wording. Astro's smartypants turns straight quotes and apostrophes
   into curly ones (`"App"` becomes “App”), and `/app/privacy`'s "Last updated" line is a
   normal first paragraph rather than a subtitle. Set `markdown.smartypants: false` in
   astro.config if a byte-exact copy is ever needed (it also affects posts).
-- **Footer:** links to `/dataset`, the dataset page Phase 6 adds.
+- **Footer:** links to `/dataset` and `/explorer`.
+- **App:** the legacy page said an app was coming soon. It now shows the app, with links to
+  the App Store and Google Play, the features, screenshots and the privacy policy.
 
 ## The CMS
 
@@ -107,7 +115,8 @@ These routes are static Astro routes, so they take priority over the generic `/a
   line is logged at most once a minute (the next one counts the repeats). Search the
   `toiletmap-client` worker's logs for `[cms-oauth]`.
 
-Until the GitHub OAuth app is set up:
+`GITHUB_OAUTH_CLIENT_ID` and `GITHUB_OAUTH_CLIENT_SECRET` are set on the production client
+worker, so GitHub sign-in works there. Where they are not set (previews, local dev):
 
 - `/api/cms-oauth/auth` and `/api/cms-oauth/callback` return **503 "CMS sign-in isn't
   configured yet"**.
@@ -116,6 +125,8 @@ Until the GitHub OAuth app is set up:
   repository in Chrome or Edge.
 
 ### Setting up GitHub sign-in (owner, once)
+
+Production is already set up. These steps are for a new OAuth app or a rotated secret.
 
 1. **Create the OAuth app.** In GitHub, go to **public-convenience-ltd** → Settings →
    Developer settings → OAuth Apps → **New OAuth App**. A personal account's Developer

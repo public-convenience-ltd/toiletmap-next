@@ -402,7 +402,7 @@ const schemas: Record<string, SchemaObject | ReferenceObject> = {
         type: "string",
         enum: ["large_move", "daily_cap", "queue_mode"],
         description:
-          "Why a write from a caller who could otherwise write directly was queued: `large_move` when a non-admin moves a loo more than 50 m; `daily_cap` when the account has already made its daily allowance of removals and moves (default 10 in any 24 hours; admins exempt); `queue_mode` while the write kill switch queues every non-admin write.",
+          "Why a write from a caller who could otherwise write directly was queued: `large_move` when a non-admin moves a loo more than 50 m; `daily_cap` when the account has already made its daily allowance of removals and moves (default 100 in any 24 hours; admins exempt); `queue_mode` while the write kill switch queues every non-admin write.",
       },
     },
   },
@@ -1043,7 +1043,7 @@ export const openApiDocument: OpenAPIObject = {
         tags: ["Feedback"],
         summary: "Send feedback to the Toilet Map team",
         description:
-          "Public and unauthenticated. Accepts JSON or a URL-encoded form with the same fields (the legacy website and the Flutter app use these shapes). `email` is optional; an empty string means none. Unknown fields are ignored. Stored for the team; an excerpt of the text and the `route` (never the email or IP) may be posted to Slack. Rate limited per IP. When the server has a Turnstile secret configured, `turnstileToken` (or `cf-turnstile-response`) is required.",
+          "Public and unauthenticated. Accepts JSON or a URL-encoded form with the same fields (the legacy website and the Flutter app use these shapes). `email` is optional; an empty string means none. Unknown fields are refused (400). Stored for the team; an excerpt of the text and the `route` (never the email or IP) may be posted to Slack. Rate limited per IP. When the server has a Turnstile secret configured, `turnstileToken` (or `cf-turnstile-response`) is required.",
         requestBody: {
           required: true,
           content: {
@@ -1440,7 +1440,7 @@ export const openApiDocument: OpenAPIObject = {
         tags: ["Loos"],
         summary: "Report a problem (remove a loo from the map)",
         description:
-          "Signed-in callers who are not blocked in Auth0 remove the loo immediately: `active=false`, `removalCategory=reason`, `removalReason=details` (or a default sentence) and, for duplicates, `duplicateOf`. Everyone else queues a `remove` change for moderation, limited to one queued change a minute per caller. A non-admin account that has already made its daily allowance of removals and moves (default 10 in any 24 hours) is queued too (202, `reason: daily_cap`), and while the write kill switch is in queue mode every non-admin report is (`reason: queue_mode`).",
+          "Signed-in callers who are not blocked in Auth0 remove the loo immediately: `active=false`, `removalCategory=reason`, `removalReason=details` (or a default sentence) and, for duplicates, `duplicateOf`. Everyone else queues a `remove` change for moderation, limited to one queued change a minute per caller. A non-admin account that has already made its daily allowance of removals and moves (default 100 in any 24 hours) is queued too (202, `reason: daily_cap`), and while the write kill switch is in queue mode every non-admin report is (`reason: queue_mode`).",
         parameters: [idPathParameter],
         security: [{ bearerAuth: [] }, { cookieAuth: [] }, {}],
         requestBody: { required: true, content: jsonContent("ReportLooRequest") },
