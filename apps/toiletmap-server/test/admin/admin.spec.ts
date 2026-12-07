@@ -88,13 +88,12 @@ const authenticatedHeaders = (options?: SessionOptions, customEnv?: Env) => ({
 
 /**
  * A stand-in Auth0 Management client: the signed-in admin keeps access:admin
- * (`mockGetUserPermissions`) and nobody is blocked, plus `extra` methods.
+ * (`mockGetUserPermissions`) and nobody is blocked.
  */
-const managementClientMock = (extra: Record<string, unknown> = {}) =>
+const managementClientMock = () =>
   ({
     getUserPermissions: mockGetUserPermissions,
     isUserBlocked: mockIsUserBlocked,
-    ...extra,
   }) as unknown as Auth0ManagementClient;
 
 const jsonResponse = (payload: unknown, status = 200) =>
@@ -541,236 +540,33 @@ describe("Admin Routes", () => {
     expect(UserInsightsService.prototype.getContributorStats).toHaveBeenCalled();
   });
 
-  it("should render the user administration page even when management credentials are missing", async () => {
-    // Local development: without Management credentials the token's claims decide.
-    const envWithoutMgmt: Env = {
-      ...env,
-      ENVIRONMENT: "development",
-      AUTH0_MANAGEMENT_CLIENT_ID: "",
-      AUTH0_MANAGEMENT_CLIENT_SECRET: "",
-    };
-    __adminRoleTestUtils.clearManagementClientCache();
-    vi.mocked(Auth0ManagementClient.fromEnv).mockReturnValue(
-      null as unknown as Auth0ManagementClient,
-    );
-    const appWithoutMgmt = createApp(envWithoutMgmt);
-    const res = await appWithoutMgmt.request(
-      "/admin/users/admin",
-      { headers: authenticatedHeaders(undefined, envWithoutMgmt) },
-      envWithoutMgmt,
-    );
-    expect(res.status).toBe(200);
-    const text = await res.text();
-    expect(text).toContain("User administration");
-    expect(text).toContain("Auth0 management disabled");
-  });
-
-  it("should grant permissions via the Auth0 management client", async () => {
-    const addPermissions = vi.fn().mockResolvedValue(undefined);
-    vi.spyOn(Auth0ManagementClient, "fromEnv").mockReturnValue(
-      managementClientMock({ addPermissions, removePermissions: vi.fn() }),
-    );
-
-    const body = new URLSearchParams({
-      user_id: "auth0|user123",
-      permission: "access:admin",
-      intent: "grant",
-      redirect_to: "/admin/users/admin?user=auth0%7Cuser123",
-    }).toString();
-
-    const res = await app.request(
-      "/admin/users/admin/permissions",
-      {
-        method: "POST",
-        headers: {
-          ...authenticatedHeaders(),
-          "content-type": "application/x-www-form-urlencoded",
-        },
-        body,
-      },
-      env,
-    );
-
-    expect(res.status).toBe(303);
-    expect(addPermissions).toHaveBeenCalledWith("auth0|user123", ["access:admin"]);
-  });
-
-  it("should revoke permissions via the Auth0 management client", async () => {
-    const removePermissions = vi.fn().mockResolvedValue(undefined);
-    vi.spyOn(Auth0ManagementClient, "fromEnv").mockReturnValue(
-      managementClientMock({ addPermissions: vi.fn(), removePermissions }),
-    );
-
-    const body = new URLSearchParams({
-      user_id: "auth0|user456",
-      permission: "access:admin",
-      intent: "revoke",
-      redirect_to: "/admin/users/admin?user=auth0%7Cuser456",
-    }).toString();
-
-    const res = await app.request(
-      "/admin/users/admin/permissions",
-      {
-        method: "POST",
-        headers: {
-          ...authenticatedHeaders(),
-          "content-type": "application/x-www-form-urlencoded",
-        },
-        body,
-      },
-      env,
-    );
-
-    expect(res.status).toBe(303);
-    expect(removePermissions).toHaveBeenCalledWith("auth0|user456", ["access:admin"]);
-  });
-
-  it("no longer toggles report:loo, which direct writes do not use", async () => {
-    const addPermissions = vi.fn().mockResolvedValue(undefined);
-    vi.spyOn(Auth0ManagementClient, "fromEnv").mockReturnValue(
-      managementClientMock({ addPermissions, removePermissions: vi.fn() }),
-    );
-
-    const res = await app.request(
-      "/admin/users/admin/permissions",
-      {
-        method: "POST",
-        headers: {
-          ...authenticatedHeaders(),
-          "content-type": "application/x-www-form-urlencoded",
-        },
-        body: new URLSearchParams({
-          user_id: "auth0|user789",
-          permission: "report:loo",
-          intent: "grant",
-        }).toString(),
-      },
-      env,
-    );
-
-    expect(res.status).toBe(303);
-    expect(res.headers.get("location")).toContain("permissionError=unsupported_permission");
-    expect(addPermissions).not.toHaveBeenCalled();
-  });
-
-  describe("permission notices never reflect URL text", () => {
-    it("ignores an error message or permission name supplied in the query", async () => {
-      const res = await app.request(
-        `/admin/users/admin?${new URLSearchParams({
-          permissionError: "Your session expired, call 0800 FAKE",
-          permission: "Call 0800 FAKE",
-          permissionStatus: "grant",
-        })}`,
-        { headers: authenticatedHeaders() },
-        env,
-      );
-      expect(res.status).toBe(200);
-      const text = await res.text();
-      expect(text).not.toContain("0800 FAKE");
-      expect(text).not.toContain("Permission update failed");
-      // An unknown permission is named only generically.
-      expect(text).toContain("Permission granted for");
-    });
-
-    it("maps a known code to its fixed message", async () => {
-      const res = await app.request(
-        "/admin/users/admin?permissionError=unsupported_action&permission=access%3Aadmin",
-        { headers: authenticatedHeaders() },
-        env,
-      );
-      const text = await res.text();
-      expect(text).toContain("Permission update failed");
-      expect(text).toContain("Unable to update Admin access: Unsupported action.");
-    });
-
-    it("redirects with a code, not Auth0's error text, when the change fails", async () => {
-      vi.spyOn(Auth0ManagementClient, "fromEnv").mockReturnValue(
-        managementClientMock({
-          addPermissions: vi.fn().mockRejectedValue(new Error("Auth0 says: secret detail")),
-          removePermissions: vi.fn(),
-        }),
-      );
-      const res = await app.request(
-        "/admin/users/admin/permissions",
-        {
-          method: "POST",
-          headers: {
-            ...authenticatedHeaders(),
-            "content-type": "application/x-www-form-urlencoded",
-          },
-          body: new URLSearchParams({
-            user_id: "auth0|user123",
-            permission: "access:admin",
-            intent: "grant",
-          }).toString(),
-        },
-        env,
-      );
-      expect(res.status).toBe(303);
-      const location = res.headers.get("location") ?? "";
-      expect(location).toContain("permissionError=update_failed");
-      expect(location).not.toContain("secret");
-    });
-
-    it("shows a fixed message when the Auth0 search fails", async () => {
-      vi.spyOn(Auth0ManagementClient, "fromEnv").mockReturnValue(
-        managementClientMock({
-          searchUsers: vi.fn().mockRejectedValue(new Error("Bad query near 'evil text'")),
-        }),
-      );
-      const res = await app.request(
-        "/admin/users/admin?search=evil%20text",
-        { headers: authenticatedHeaders() },
-        env,
-      );
-      const text = await res.text();
-      expect(text).toContain("Unable to search Auth0 users.");
-      expect(text).not.toContain("Bad query");
-    });
-  });
-
-  const ADMIN_HINT =
-    "Blocking also stops their Admin access within a minute; remove Admin below too if they should not get it back when unblocked.";
-
   it.each([
-    [false, false, "To stop someone editing, block the user in the Auth0 dashboard."],
-    [true, false, "This user is blocked in Auth0, so their changes are queued for moderation."],
-    [false, true, `block the user in the Auth0 dashboard. ${ADMIN_HINT}`],
-    [true, true, `their changes are queued for moderation. ${ADMIN_HINT}`],
-  ])(
-    "offers only the admin toggle and explains blocking (blocked: %s, admin: %s)",
-    async (blocked, isAdmin, hint) => {
-      const adminPermission = {
-        permission_name: ADMIN_PERMISSION,
-        resource_server_identifier: env.AUTH0_AUDIENCE,
-      };
-      vi.spyOn(Auth0ManagementClient, "fromEnv").mockReturnValue(
-        managementClientMock({
-          // The signed-in admin keeps access:admin; the user on the page has it only if isAdmin.
-          getUserPermissions: vi.fn((userId: string) =>
-            Promise.resolve(userId !== "auth0|someone" || isAdmin ? [adminPermission] : []),
-          ),
-          getUser: vi
-            .fn()
-            .mockResolvedValue({ user_id: "auth0|someone", name: "Someone", blocked }),
-        }),
-      );
-
-      const res = await app.request(
-        "/admin/users/admin?user=auth0%7Csomeone",
-        { headers: authenticatedHeaders() },
-        env,
-      );
-
-      expect(res.status).toBe(200);
-      const text = await res.text();
-      expect(text).toContain('value="access:admin"');
-      expect(text).not.toContain("Loo contributions");
-      expect(text).not.toContain('value="report:loo"');
-      expect(text).toContain(hint);
-      if (!isAdmin) expect(text).not.toContain(ADMIN_HINT);
-    },
-  );
+    ["GET", "/admin/users/admin"],
+    ["POST", "/admin/users/admin/permissions"],
+  ])("no longer serves user administration: %s %s is a 404", async (method, path) => {
+    const res = await app.request(
+      path,
+      {
+        method,
+        headers: {
+          ...authenticatedHeaders(),
+          "content-type": "application/x-www-form-urlencoded",
+        },
+        body:
+          method === "POST"
+            ? new URLSearchParams({
+                user_id: "auth0|user123",
+                permission: ADMIN_PERMISSION,
+                intent: "grant",
+              }).toString()
+            : undefined,
+      },
+      env,
+    );
+    expect(res.status).toBe(404);
+    // The admin itself was confirmed: the 404 is the route, not the gate.
+    expect(mockGetUserPermissions).toHaveBeenCalled();
+  });
 
   describe("fails closed when Auth0 cannot confirm admin access", () => {
     /**
@@ -989,23 +785,21 @@ describe("Admin Routes", () => {
       );
 
     const PATHS = [
-      "/admin/users/admin/permissions",
       "/admin/pending/some-change/approve",
       "/admin/pending/some-change/reject",
       "/admin/dataset/regenerate",
       "/admin/feedback/some-feedback/delete",
     ];
 
+    /** A feedback delete that never reaches the database: the id is not a number. */
+    const FEEDBACK_DELETE = "/admin/feedback/some-feedback/delete";
+    const CONFIRMED = new URLSearchParams({ confirm: "delete" }).toString();
+
     it.each(PATHS)("refuses a cross-site POST to %s with a 403 page", async (path) => {
-      const addPermissions = vi.fn();
-      vi.spyOn(Auth0ManagementClient, "fromEnv").mockReturnValue(
-        managementClientMock({ addPermissions }),
-      );
       const res = await post(path, { Origin: "https://evil.example" });
       expect(res.status).toBe(403);
       expect(res.headers.get("content-type")).toContain("text/html");
       expect(await res.text()).toContain("Request blocked");
-      expect(addPermissions).not.toHaveBeenCalled();
       // Refused before authentication: the Management API was never asked.
       expect(mockGetUserPermissions).not.toHaveBeenCalled();
     });
@@ -1017,94 +811,19 @@ describe("Admin Routes", () => {
       ["a same-site Sec-Fetch-Site without Origin", { "Sec-Fetch-Site": "same-site" }],
       ["neither Origin nor Sec-Fetch-Site", {}],
     ])("refuses %s", async (_label, headers) => {
-      const res = await post("/admin/users/admin/permissions", headers);
+      const res = await post(FEEDBACK_DELETE, headers, CONFIRMED);
       expect(res.status).toBe(403);
+      expect(mockGetUserPermissions).not.toHaveBeenCalled();
     });
 
     it.each([
       ["a same-origin Origin", { Origin: ADMIN_ORIGIN }],
       ["Sec-Fetch-Site: same-origin without Origin", { "Sec-Fetch-Site": "same-origin" }],
     ])("accepts %s", async (_label, headers) => {
-      const addPermissions = vi.fn().mockResolvedValue(undefined);
-      vi.spyOn(Auth0ManagementClient, "fromEnv").mockReturnValue(
-        managementClientMock({ addPermissions, removePermissions: vi.fn() }),
-      );
-      const res = await post(
-        "/admin/users/admin/permissions",
-        headers,
-        new URLSearchParams({
-          user_id: "auth0|user123",
-          permission: "access:admin",
-          intent: "grant",
-        }).toString(),
-      );
-      expect(res.status).toBe(303);
-      expect(addPermissions).toHaveBeenCalled();
-    });
-  });
-
-  describe("permission form redirect_to", () => {
-    it.each([
-      "//evil.example/admin",
-      "/.//evil.example",
-      "/admin/..//evil.example",
-      "/\\evil.example",
-      "/%2F%2Fevil.example",
-      "/admin/%2E%2E/%2F%2Fevil.example",
-      "https://evil.example/admin/users/admin",
-      "javascript:alert(1)",
-      "/loos/abc",
-    ])("never redirects to %s", async (redirectTo) => {
-      vi.spyOn(Auth0ManagementClient, "fromEnv").mockReturnValue(
-        managementClientMock({ addPermissions: vi.fn().mockResolvedValue(undefined) }),
-      );
-      const res = await app.request(
-        "/admin/users/admin/permissions",
-        {
-          method: "POST",
-          headers: {
-            ...authenticatedHeaders(),
-            "content-type": "application/x-www-form-urlencoded",
-          },
-          body: new URLSearchParams({
-            user_id: "auth0|user123",
-            permission: "access:admin",
-            intent: "grant",
-            redirect_to: redirectTo,
-          }).toString(),
-        },
-        env,
-      );
-      expect(res.status).toBe(303);
-      const location = res.headers.get("location") ?? "";
-      expect(location.startsWith("/admin/users/admin?")).toBe(true);
-      expect(location).toContain("user=auth0%7Cuser123");
-    });
-
-    it("keeps a safe admin path", async () => {
-      vi.spyOn(Auth0ManagementClient, "fromEnv").mockReturnValue(
-        managementClientMock({ addPermissions: vi.fn().mockResolvedValue(undefined) }),
-      );
-      const res = await app.request(
-        "/admin/users/admin/permissions",
-        {
-          method: "POST",
-          headers: {
-            ...authenticatedHeaders(),
-            "content-type": "application/x-www-form-urlencoded",
-          },
-          body: new URLSearchParams({
-            user_id: "auth0|user123",
-            permission: "access:admin",
-            intent: "grant",
-            redirect_to: "/admin/users/admin?search=abc",
-          }).toString(),
-        },
-        env,
-      );
-      expect(res.headers.get("location")).toBe(
-        "/admin/users/admin?search=abc&permissionStatus=grant&permission=access%3Aadmin",
-      );
+      const res = await post(FEEDBACK_DELETE, headers, CONFIRMED);
+      expect(res.status).toBe(302);
+      expect(res.headers.get("location")).toBe("/admin/feedback?notice=not-found");
+      expect(mockGetUserPermissions).toHaveBeenCalled();
     });
   });
 

@@ -12,7 +12,6 @@ import { feedbackDelete, feedbackDeleteConfirm, feedbackList } from "./pages/fee
 import { looDetail, looEdit, loosCreate, loosList } from "./pages/loos";
 import { pendingApprove, pendingList, pendingReadOnly, pendingReject } from "./pages/pending";
 import { userStatistics } from "./pages/users";
-import { updateUserPermissions, userAdministration } from "./pages/users/admin";
 
 const admin = new Hono<{ Bindings: Env; Variables: AppVariables }>();
 
@@ -54,9 +53,9 @@ admin.get("/loos/:id/edit", looEdit);
 admin.get("/loos/:id", looDetail);
 admin.get("/pending", pendingList);
 // The write kill switch's read-only mode freezes the moderation queue too.
-// Other admin POSTs stay available in read-only mode: permission changes and
-// feedback deletion are incident and erasure tools, and the dataset export
-// only reads the map (see docs/runbooks/kill-switch.md).
+// Other admin POSTs stay available in read-only mode: feedback deletion is an
+// erasure tool, and the dataset export only reads the map (see
+// docs/runbooks/kill-switch.md).
 const pendingWriteGate = writeModeGate(pendingReadOnly);
 admin.post("/pending/:id/approve", pendingWriteGate, pendingApprove);
 admin.post("/pending/:id/reject", pendingWriteGate, pendingReject);
@@ -67,7 +66,5 @@ admin.post("/feedback/:id/delete", feedbackDelete);
 
 admin.get("/users", userStatistics);
 admin.get("/users/statistics", userStatistics);
-admin.get("/users/admin", userAdministration);
-admin.post("/users/admin/permissions", updateUserPermissions);
 
 export { admin };
