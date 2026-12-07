@@ -16,6 +16,50 @@ export class JwksUnavailableError extends Error {
   }
 }
 
+/**
+ * A token that failed to decode or verify; its message never holds the token.
+ * hono's JWT errors put the whole token in their message, and a token is a
+ * credential, so they are never passed on: this error keeps hono's error name
+ * (`JwtTokenExpired`, say) with a fixed message, and deliberately no `cause`.
+ */
+export class TokenVerificationError extends Error {
+  constructor(name: string, message: string) {
+    super(message);
+    this.name = name;
+  }
+}
+
+/** Fixed messages for hono's JWT errors, by error name. */
+const JWT_ERROR_MESSAGES: Readonly<Record<string, string>> = {
+  JwtTokenInvalid: "The token is not a well-formed JWT",
+  JwtHeaderInvalid: "The token's header is invalid",
+  JwtHeaderRequiresKid: "The token's header has no key id",
+  JwtTokenExpired: "The token has expired",
+  JwtTokenNotBefore: "The token is not valid yet",
+  JwtTokenIssuedAt: "The token's issued-at time is invalid",
+  JwtTokenSignatureMismatched: "The token's signature does not match",
+  JwtTokenIssuer: "The token's issuer is not the configured one",
+  JwtTokenAudience: "The token's audience is not the expected one",
+  JwtPayloadRequiresAud: "The token has no audience",
+  JwtAlgorithmNotImplemented: "The token's algorithm is not allowed",
+  JwtAlgorithmNotAllowed: "The token's algorithm is not allowed",
+  JwtAlgorithmMismatch: "The token's algorithm is not allowed",
+  JwtSymmetricAlgorithmNotAllowed: "The token's algorithm is not allowed",
+};
+
+/**
+ * `error` without the token in it: a {@link JwksUnavailableError} as it is
+ * (it names only the JWKS URL), anything else as a {@link TokenVerificationError}.
+ */
+const withoutToken = (error: unknown): Error => {
+  if (error instanceof JwksUnavailableError) return error;
+  const name = error instanceof Error ? error.name : "";
+  const message = Object.hasOwn(JWT_ERROR_MESSAGES, name) ? JWT_ERROR_MESSAGES[name] : undefined;
+  return message
+    ? new TokenVerificationError(name, message)
+    : new TokenVerificationError("TokenVerificationError", "The token could not be verified");
+};
+
 /** How long a fetched JWKS is reused. Auth0 rotates keys rarely and keeps the old one published. */
 const JWKS_TTL_MS = 10 * 60 * 1000;
 
@@ -182,7 +226,9 @@ export const normalizeUser = (user: Auth0User): RequestUser => {
  * `aud` naming the expected audience (`audience`, or `AUTH0_AUDIENCE`). An
  * empty expected audience is a configuration error and rejects every token.
  *
- * Throws {@link JwksUnavailableError} when the signing keys cannot be fetched.
+ * Throws {@link JwksUnavailableError} when the signing keys cannot be fetched,
+ * and {@link TokenVerificationError} (whose message never holds the token)
+ * when the token does not decode or verify.
  */
 export const authenticateToken = async (
   token: string,
@@ -200,29 +246,39 @@ export const authenticateToken = async (
   const issuer = issuerBaseUrl.endsWith("/") ? issuerBaseUrl : `${issuerBaseUrl}/`;
   const jwksUri = `${issuer}.well-known/jwks.json`;
 
-  const { header } = decode(token);
-  const keys = await getSigningKeys(
-    jwksUri,
-    typeof header.kid === "string" ? header.kid : undefined,
-  );
-
-  const payload = await verifyWithJwks(token, {
-    keys,
-    allowedAlgorithms: ["RS256"],
-    verification: { iss: issuer },
-  });
+  let payload: Awaited<ReturnType<typeof verifyWithJwks>>;
+  try {
+    const { header } = decode(token);
+    const keys = await getSigningKeys(
+      jwksUri,
+      typeof header.kid === "string" ? header.kid : undefined,
+    );
+    payload = await verifyWithJwks(token, {
+      keys,
+      allowedAlgorithms: ["RS256"],
+      verification: { iss: issuer },
+    });
+  } catch (error) {
+    throw withoutToken(error);
+  }
 
   // hono only checks `exp` when present; an Auth0 token always has one.
   if (typeof payload.exp !== "number" || !Number.isFinite(payload.exp)) {
-    throw new Error("Token has no `exp` claim");
+    throw new TokenVerificationError("JwtTokenExpiryMissing", "Token has no `exp` claim");
   }
 
   if (!matchesAudience(payload.aud, expectedAudience)) {
-    throw new Error(`Invalid audience: expected ${expectedAudience}, got ${String(payload.aud)}`);
+    throw new TokenVerificationError(
+      "JwtTokenAudience",
+      `Invalid audience: expected ${expectedAudience}, got ${String(payload.aud)}`,
+    );
   }
 
   if (payload.iss !== issuer) {
-    throw new Error(`Invalid issuer: expected ${issuer}, got ${String(payload.iss)}`);
+    throw new TokenVerificationError(
+      "JwtTokenIssuer",
+      `Invalid issuer: expected ${issuer}, got ${String(payload.iss)}`,
+    );
   }
 
   return normalizeUser(payload as unknown as Auth0User);
