@@ -1,11 +1,8 @@
 import { authenticateToken, JwksUnavailableError } from "@toiletmap/auth";
-import type { Context } from "hono";
-import type { AppVariables, AuthSource, Env, RequestUser } from "../types";
+import type { AppContext, AuthSource, RequestUser } from "../types";
 import { logger } from "../utils/logger";
 import { clearSessionCookies, getSession, type SessionData } from "./session";
 import { fetchUserInfo as fetchAuth0UserInfo } from "./userinfo";
-
-type AuthenticatedContext = Context<{ Bindings: Env; Variables: AppVariables }>;
 
 export interface AuthResult {
   user: RequestUser;
@@ -19,7 +16,7 @@ export interface AuthOptions {
   fetchUserInfo?: boolean;
 }
 
-const getAuthorizationHeader = (c: AuthenticatedContext) =>
+const getAuthorizationHeader = (c: AppContext) =>
   c.req.header("authorization") ?? c.req.header("Authorization") ?? null;
 
 const extractBearerToken = (headerValue: string | null) => {
@@ -31,7 +28,7 @@ const extractBearerToken = (headerValue: string | null) => {
 };
 
 /** Whether the request sends `Authorization: Bearer <token>`. */
-export const hasBearerToken = (c: AuthenticatedContext): boolean =>
+export const hasBearerToken = (c: AppContext): boolean =>
   extractBearerToken(getAuthorizationHeader(c)) !== null;
 
 type ProfileSource = Record<string, unknown> | null | undefined;
@@ -79,7 +76,7 @@ const errorDetails = (error: unknown) =>
  * when it belongs to the same user as the access token. `null` otherwise.
  */
 const profileFromIdToken = async (
-  c: AuthenticatedContext,
+  c: AppContext,
   idToken: string | undefined,
   sub: string,
 ): Promise<Record<string, string> | null> => {
@@ -106,7 +103,7 @@ const profileFromIdToken = async (
 };
 
 const enrichUser = async (
-  c: AuthenticatedContext,
+  c: AppContext,
   user: RequestUser,
   params: {
     accessToken?: string | null;
@@ -132,7 +129,7 @@ const enrichUser = async (
 };
 
 const authenticateBearer = async (
-  c: AuthenticatedContext,
+  c: AppContext,
   token: string,
   options?: AuthOptions,
 ): Promise<AuthResult> => {
@@ -154,7 +151,7 @@ const authenticateBearer = async (
  * fetched (an Auth0 outage says nothing about the session).
  */
 const authenticateWithSession = async (
-  c: AuthenticatedContext,
+  c: AppContext,
   session: SessionData,
   options?: AuthOptions,
 ): Promise<AuthResult | null> => {
@@ -185,7 +182,7 @@ const authenticateWithSession = async (
 };
 
 export const authenticateRequest = (
-  c: AuthenticatedContext,
+  c: AppContext,
   options?: AuthOptions,
 ): Promise<AuthResult | null> => {
   const headerToken = extractBearerToken(getAuthorizationHeader(c));

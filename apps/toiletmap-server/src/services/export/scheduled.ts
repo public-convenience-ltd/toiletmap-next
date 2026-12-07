@@ -1,4 +1,4 @@
-import { createPrismaClient } from "../../prisma";
+import { createPrismaClient, getDatabaseUrl } from "../../prisma";
 import type { Env } from "../../types";
 import { getEnvironmentName } from "../../utils/environment";
 import { createLogger } from "../../utils/logger";
@@ -36,8 +36,7 @@ export const handleScheduled = async (
       logger,
     });
   } else {
-    const connectionString =
-      env.HYPERDRIVE?.connectionString ?? env.TEST_HYPERDRIVE?.connectionString;
+    const connectionString = getDatabaseUrl(env);
     if (!connectionString) {
       throw new Error("No database connection string available for the dataset export.");
     }

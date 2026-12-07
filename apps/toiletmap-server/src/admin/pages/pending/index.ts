@@ -1,4 +1,3 @@
-import type { Context } from "hono";
 import { html } from "hono/html";
 import { z } from "zod";
 import { generateLooId } from "../../../services/loo";
@@ -23,10 +22,8 @@ import type {
   ReviewApplyOutcome,
   ReviewResult,
 } from "../../../services/pending-change/pending-change.service";
-import type { AppVariables, Env } from "../../../types";
+import type { AppContext } from "../../../types";
 import { Layout } from "../../components/Layout";
-
-type AdminContext = Context<{ Bindings: Env; Variables: AppVariables }>;
 
 const formatDate = (d: Date) =>
   new Intl.DateTimeFormat("en-GB", {
@@ -382,11 +379,11 @@ const NOTICES = {
 
 type NoticeCode = keyof typeof NOTICES;
 
-const redirectWithNotice = (c: AdminContext, notice: NoticeCode) =>
+const redirectWithNotice = (c: AppContext, notice: NoticeCode) =>
   c.redirect(`/admin/pending?notice=${notice}`);
 
 /** Approve and reject while the write kill switch is read-only: nothing changes. */
-export const pendingReadOnly = (c: AdminContext) => redirectWithNotice(c, "read-only");
+export const pendingReadOnly = (c: AppContext) => redirectWithNotice(c, "read-only");
 
 const NoticeBanner = (code: string | undefined) => {
   if (!code || !Object.hasOwn(NOTICES, code)) return "";
@@ -427,7 +424,7 @@ const Pagination = ({ page, pageCount, total, order }: PendingPage & { order: Pe
     }
   </nav>`;
 
-export const pendingList = async (c: AdminContext) => {
+export const pendingList = async (c: AppContext) => {
   const pendingChangeService = c.get("pendingChangeService");
   const looService = c.get("looService");
   const order = parseOrder(c.req.query("order"));
@@ -581,7 +578,7 @@ const stateChangeOutcome = (result: StateChangeResult): ReviewApplyOutcome<Notic
   }
 };
 
-export const pendingApprove = async (c: AdminContext) => {
+export const pendingApprove = async (c: AppContext) => {
   const id = c.req.param("id");
   if (!id) {
     return c.text("Invalid id", 400);
@@ -679,7 +676,7 @@ export const pendingApprove = async (c: AdminContext) => {
   return redirectWithNotice(c, result.detail ?? "approved");
 };
 
-export const pendingReject = async (c: AdminContext) => {
+export const pendingReject = async (c: AppContext) => {
   const id = c.req.param("id");
   if (!id) {
     return c.text("Invalid id", 400);

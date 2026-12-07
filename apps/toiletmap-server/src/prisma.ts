@@ -1,8 +1,8 @@
 import { PrismaPg } from "@prisma/adapter-pg";
 import type { PrismaClient as PrismaClientType } from "./generated/prisma/client";
-
 // Directly import and re-export Prisma namespace for type resolution
 import { Prisma } from "./generated/prisma/client";
+import type { Env } from "./types";
 
 export { Prisma };
 
@@ -31,6 +31,14 @@ export const createPrismaClient = (databaseUrl: string): PrismaClientType => {
 
   return prisma;
 };
+
+/**
+ * The database connection string: the HYPERDRIVE binding, else
+ * TEST_HYPERDRIVE (tests, and local dev if the binding fails). `undefined`
+ * when neither is set; each caller decides what that means.
+ */
+export const getDatabaseUrl = (env: Env): string | undefined =>
+  env.HYPERDRIVE?.connectionString ?? env.TEST_HYPERDRIVE?.connectionString;
 
 export type PrismaClientInstance = ReturnType<typeof createPrismaClient>;
 
