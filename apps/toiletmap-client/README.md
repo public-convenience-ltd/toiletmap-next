@@ -20,6 +20,7 @@ package's `pnpm dev` starts only `astro dev` on http://localhost:4321 and the mo
 | `pnpm build` | `astro build` with the top-level config (no `API` binding) |
 | `pnpm build:production`, `pnpm build:preview` | Builds for that Wrangler environment |
 | `pnpm run deploy` | `build:production`, then `wrangler deploy --env production` |
+| `pnpm check:assets [dist]` | Fails if the build references an `/_astro/` file it did not emit. CI and `deploy-production.yml` run its script; `pnpm run deploy` does not |
 | `pnpm test` | Vitest: unit, component and SSR render (the render test needs a build) |
 | `pnpm typecheck` | `tsc` and `astro check` (TypeScript 6; see [AGENTS.md](../../AGENTS.md)) |
 | `pnpm test:e2e` | Playwright; see [e2e/README.md](e2e/README.md) |

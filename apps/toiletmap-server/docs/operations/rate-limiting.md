@@ -28,8 +28,9 @@ Notes:
   `HEAVY_SEARCH_OFFSET`, `/metrics`, `/dump?rich=true`, geohash prefixes of
   `MIN_GEOHASH_PREFIX_LENGTH`, `/proximity` beyond `HEAVY_PROXIMITY_RADIUS`, and wide legacy
   GraphQL queries. Cache hits count too. Confirmed admins skip it on REST routes. The website
-  (including `/explorer`, 25 rows a page) and the Flutter app never reach it.
-- **Geocoding** also has a per-isolate limit of 1 Nominatim request a second, with one queued.
+  (including `/explorer`, `EXPLORER_PAGE_SIZE` rows a page) and the Flutter app never reach it.
+- **Geocoding** also has a per-isolate limit of 1 Nominatim request every
+  `NOMINATIM_INTERVAL_MS` (a second), with one queued.
   More answer 503 `geocoder_busy`.
 - `/health/*` and `GET /` are not limited.
 - The IP is `cf-connecting-ip`. `X-Forwarded-For` is never used. An IPv6 address is keyed by
@@ -52,7 +53,9 @@ Notes:
 Workers bound to the same namespace id share counters, across the Cloudflare account. So
 previews have their own ids and never spend production's limits. All previews share the
 preview ids. The client uses 3000 (production) and 3001 (preview) for `CMS_OAUTH_RATE_LIMIT`.
-Never reuse an id in another environment. `test/unit/wrangler-config.test.ts` checks the
+Never reuse an id in another deployed environment. (Development reuses 3000 to 3004, below:
+that is safe only because `wrangler dev` simulates the limiters locally and never deploys
+them.) `test/unit/wrangler-config.test.ts` checks the
 server's ids; nothing checks the client's.
 
 Two effects of the split:

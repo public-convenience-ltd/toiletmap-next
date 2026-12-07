@@ -151,7 +151,8 @@ through the proxy.
 ## Legacy URL redirects
 
 All are 301s, done by routes (middleware would not run for paths `astro dev` hands to the
-prerendered catch-all). The table is tested in `src/utils/legacyRedirects.test.ts`.
+prerendered catch-all). The table, except `/loo/*`, is tested in
+`src/utils/legacyRedirects.test.ts`.
 
 | Legacy URL | New URL | Route |
 | --- | --- | --- |
@@ -166,7 +167,8 @@ prerendered catch-all). The table is tested in `src/utils/legacyRedirects.test.t
 | `/api/admin` | `/cms/` | `src/pages/api/admin.ts` |
 | `/api/decap-oauth`, `/api/decap-oauth/callback` | `/api/cms-oauth/auth`, `/api/cms-oauth/callback`, query kept | `src/pages/api/decap-oauth/[...path].ts` |
 
-`/login` and `/api/*` redirects are `no-store`; the others `public, max-age=3600`. Legacy URLs
+`/login` and `/api/*` redirects are `no-store`; `/loo/*` sends no `Cache-Control`; the others
+`public, max-age=3600`. Legacy URLs
 that still exist natively (`/loos/:id`, `/posts/*`, `/about`, `/app/privacy`, `/dataset`,
 `/explorer`, `/api/feedback`, the GraphQL `/api`) need no redirect. Internal legacy routes
 such as `/api/auth/me` and legacy-only static files are 404s.
