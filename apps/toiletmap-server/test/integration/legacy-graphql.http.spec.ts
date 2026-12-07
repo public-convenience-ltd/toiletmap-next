@@ -4,7 +4,9 @@
  * and deprecation headers, CORS, rate limiting and usage logging. The
  * response-body contract is in legacy-graphql.contract.spec.ts.
  */
+import { parse } from "graphql";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { queryShapeHash } from "../../src/routes/legacy-graphql/usage-counter";
 import { LooService } from "../../src/services/loo";
 import { logger } from "../../src/utils/logger";
 import { getPrismaClient, getTestContext } from "./setup";
@@ -92,6 +94,12 @@ describe("legacy GraphQL: the Flutter request", () => {
       radar: null,
       attended: null,
     });
+  });
+
+  it("has the shape hash the README names for the app", () => {
+    // Literals are replaced, so the coordinates do not change the hash.
+    expect(queryShapeHash(parse(flutterQuery(51.5, -0.12, 2000)))).toBe("bdd1f39a");
+    expect(queryShapeHash(parse(flutterQuery(53.4, -2.2, 500)))).toBe("bdd1f39a");
   });
 });
 
@@ -791,7 +799,14 @@ describe("legacy GraphQL: usage counter (Analytics Engine)", () => {
     expect(points).toEqual([
       {
         indexes: ["nearby"],
-        blobs: ["nearby", "loosByProximity", "https://explorer.toiletmap.org.uk", "POST", "ok"],
+        blobs: [
+          "nearby",
+          "loosByProximity",
+          "https://explorer.toiletmap.org.uk",
+          "POST",
+          "ok",
+          queryShapeHash(parse(query)),
+        ],
       },
     ]);
     const written = JSON.stringify(points);
@@ -802,14 +817,14 @@ describe("legacy GraphQL: usage counter (Analytics Engine)", () => {
 
   it("counts an anonymous query by its sorted root fields", async () => {
     const { points, env } = recordingDataset();
-    const response = await get(
-      '{ looNamesByIds(idList: ["000000000000000000000000"]) { id } areas { name } }',
-      {},
-      env,
-    );
+    const query = '{ looNamesByIds(idList: ["000000000000000000000000"]) { id } areas { name } }';
+    const response = await get(query, {}, env);
     expect(response.status).toBe(200);
     expect(points).toEqual([
-      { indexes: ["areas,looNamesByIds"], blobs: ["", "areas,looNamesByIds", "none", "GET", "ok"] },
+      {
+        indexes: ["areas,looNamesByIds"],
+        blobs: ["", "areas,looNamesByIds", "none", "GET", "ok", queryShapeHash(parse(query))],
+      },
     ]);
   });
 
@@ -819,7 +834,7 @@ describe("legacy GraphQL: usage counter (Analytics Engine)", () => {
     expect(response.status).toBe(200);
     expect(await firstErrorOf(response)).toMatch(/^Syntax Error/);
     expect(points).toEqual([
-      { indexes: ["(none)"], blobs: ["", "", "http://localhost:3000", "POST", "error"] },
+      { indexes: ["(none)"], blobs: ["", "", "http://localhost:3000", "POST", "error", ""] },
     ]);
   });
 

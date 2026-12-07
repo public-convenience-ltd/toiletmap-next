@@ -16,10 +16,7 @@ import {
   GraphQLError,
   type GraphQLFormattedError,
   getOperationAST,
-  Kind,
   parse,
-  print,
-  visit,
 } from "graphql";
 import { type Context, Hono, type MiddlewareHandler } from "hono";
 import { bodyLimit } from "hono/body-limit";
@@ -29,7 +26,6 @@ import { rateLimiters } from "../../middleware/cloudflare-rate-limit";
 import { createPrismaClient, type PrismaClientInstance } from "../../prisma";
 import type { AppVariables, Env } from "../../types";
 import {
-  fnv1a32,
   LEGACY_GRAPHQL_EDGE_TTL_SECONDS,
   LEGACY_GRAPHQL_GET_CACHE_CONTROL,
 } from "../../utils/http-cache";
@@ -38,7 +34,7 @@ import { getLegacySchema } from "./executable-schema";
 import { LEGACY_GRAPHQL_LIMITS, validateLegacyDocument } from "./limits";
 import { isWideLegacyQuery, legacyGraphqlCacheKey } from "./request-shape";
 import { type LegacyGraphqlContext, queryResolvers } from "./resolvers";
-import { recordLegacyGraphqlUsage, rootFieldNames } from "./usage-counter";
+import { queryShapeHash, recordLegacyGraphqlUsage, rootFieldNames } from "./usage-counter";
 
 type AppContext = Context<{ Bindings: Env; Variables: AppVariables }>;
 
@@ -135,25 +131,6 @@ const formatResult = (result: ExecutionResult): FormattedExecutionResult => ({
   ...(result.errors?.length ? { errors: result.errors.map(formatLegacyError) } : {}),
   ...("data" in result ? { data: result.data } : {}),
 });
-
-const PLACEHOLDER = { kind: Kind.VARIABLE, name: { kind: Kind.NAME, value: "_" } } as const;
-
-/**
- * Hash of the document with every literal value replaced, so requests that
- * differ only in coordinates or ids (the Flutter app inlines them) share one
- * hash. Used for usage logging only.
- */
-export const queryShapeHash = (document: DocumentNode): string => {
-  const literal = () => PLACEHOLDER;
-  const shape = visit(document, {
-    IntValue: literal,
-    FloatValue: literal,
-    StringValue: literal,
-    BooleanValue: literal,
-    NullValue: literal,
-  });
-  return fnv1a32(print(shape));
-};
 
 type GraphqlParams = { query: unknown; variables: unknown; operationName: unknown };
 

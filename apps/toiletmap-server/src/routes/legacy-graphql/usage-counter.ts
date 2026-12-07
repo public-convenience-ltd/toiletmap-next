@@ -1,14 +1,17 @@
 /**
  * Counts legacy GraphQL requests in Workers Analytics Engine, so the sunset can
  * be planned from real usage. One data point per request, holding only the
- * operation name, root fields, Origin (scheme and host), method and whether it
- * errored. Never the IP, user agent, query text, variables or tokens.
+ * operation name, root fields, Origin (scheme and host), method, whether it
+ * errored and a hash of the query shape. Never the IP, user agent, query text,
+ * variables or tokens.
  *
  * The binding (LEGACY_GRAPHQL_USAGE) exists in production only. Without it
  * nothing is written. See README.md ("Legacy GraphQL compatibility endpoint").
  */
-import { type DocumentNode, getOperationAST, Kind } from "graphql";
+import { type DocumentNode, getOperationAST, Kind, print, visit } from "graphql";
+import { fnv1a32 } from "../../utils/http-cache";
 import { logger } from "../../utils/logger";
+import { getLegacySchema } from "./executable-schema";
 
 const MAX_NAME_LENGTH = 64;
 const MAX_FIELDS_LENGTH = 256;
@@ -28,6 +31,37 @@ export type LegacyGraphqlUsage = {
 
 const truncate = (value: string, length: number) => value.slice(0, length);
 
+const PLACEHOLDER = { kind: Kind.VARIABLE, name: { kind: Kind.NAME, value: "_" } } as const;
+
+/**
+ * Hash of the document with every literal value and list replaced, so requests
+ * that differ only in coordinates, ids or list lengths (the Flutter app inlines
+ * them) share one hash. It tells apart callers that use the same root field
+ * with different selections.
+ */
+export const queryShapeHash = (document: DocumentNode): string => {
+  const literal = () => PLACEHOLDER;
+  const shape = visit(document, {
+    IntValue: literal,
+    FloatValue: literal,
+    StringValue: literal,
+    BooleanValue: literal,
+    NullValue: literal,
+    ListValue: literal,
+  });
+  return fnv1a32(print(shape));
+};
+
+const INTROSPECTION_FIELDS = new Set(["__typename", "__schema", "__type"]);
+
+/** A root field name as counted: `?` when the schema has no such Query field. */
+const knownFieldName = (name: string): string => {
+  const fields = getLegacySchema().getQueryType()?.getFields() ?? {};
+  return Object.hasOwn(fields, name) || INTROSPECTION_FIELDS.has(name) ? name : "?";
+};
+
+const IPV4 = /^\d{1,3}(\.\d{1,3}){3}$/;
+
 /** Root field names of the operation that runs, in query order. */
 export const rootFieldNames = (
   document: DocumentNode,
@@ -40,12 +74,16 @@ export const rootFieldNames = (
   );
 };
 
-/** Scheme and host of an `Origin` header; "none" when absent. */
+/**
+ * Scheme and host of an `Origin` header; "none" when absent. An IP address
+ * host becomes "ip", so a page served from a home IP does not store it.
+ */
 export const originLabel = (origin: string | null | undefined): string => {
   if (!origin) return "none";
   if (origin === "null") return "null";
   try {
     const url = new URL(origin);
+    if (url.hostname.startsWith("[") || IPV4.test(url.hostname)) return `${url.protocol}//ip`;
     return truncate(`${url.protocol}//${url.host}`, MAX_ORIGIN_LENGTH);
   } catch {
     return "invalid";
@@ -55,14 +93,17 @@ export const originLabel = (origin: string | null | undefined): string => {
 /**
  * The data point for one request. index1 is the operation name, or the root
  * fields when the operation is anonymous, so either can be grouped on.
- * Blobs: 1 operation name, 2 sorted root fields, 3 origin, 4 method,
- * 5 "error" or "ok".
+ * Blobs: 1 operation name, 2 sorted root fields (`?` for a field the schema
+ * lacks), 3 origin, 4 method, 5 "error" or "ok", 6 query shape hash.
  */
 export const legacyGraphqlDataPoint = (usage: LegacyGraphqlUsage): AnalyticsEngineDataPoint => {
   const { document, operationName } = usage;
   // Only a name the document defines: a caller's unknown operationName is free text.
   const name = document ? (getOperationAST(document, operationName)?.name?.value ?? "") : "";
-  const fields = document ? [...new Set(rootFieldNames(document, operationName))].sort() : [];
+  // Fields the schema lacks are free text (validation failed): count them as "?".
+  const fields = document
+    ? [...new Set(rootFieldNames(document, operationName).map(knownFieldName))].sort()
+    : [];
   const operation = truncate(name, MAX_NAME_LENGTH);
   const rootFields = truncate(fields.join(","), MAX_FIELDS_LENGTH);
   return {
@@ -73,6 +114,7 @@ export const legacyGraphqlDataPoint = (usage: LegacyGraphqlUsage): AnalyticsEngi
       originLabel(usage.origin),
       truncate(usage.method, MAX_METHOD_LENGTH),
       usage.errored ? "error" : "ok",
+      document ? queryShapeHash(document) : "",
     ],
   };
 };

@@ -116,19 +116,25 @@ proxies exactly `/api` and `/api/` to it, with no cookies and no token. Code:
 - **Usage counter.** In production each request also writes one data point to the Workers
   Analytics Engine dataset `toiletmap_legacy_graphql` (binding `LEGACY_GRAPHQL_USAGE`,
   `usage-counter.ts`). `index1` is the operation name, or the sorted root fields when it has
-  none. Blobs 1 to 5: operation name, sorted root fields, `Origin` scheme and host (`none`
-  when absent), method, `ok` or `error`. Dev, tests and previews have no binding and count
-  nothing. Query it with an API token that has Account Analytics Read (top operations and
-  origins over 30 days):
+  none. Blobs 1 to 6: operation name, sorted root fields (`?` for one the schema lacks),
+  `Origin` scheme and host (`none` when absent, `ip` for an IP address), method, `ok` or
+  `error`, and the query shape hash. The shape hash ignores literal values and list lengths,
+  so it tells the Flutter app's `loosByProximity` (shape `bdd1f39a`, no `Origin`) apart from
+  other callers of the same field. Rate-limited requests, CORS preflights and browser-cached
+  GETs are not counted. Dev, tests and previews have no binding and count nothing. Analytics
+  Engine keeps three months of data, so export anything needed for a longer trend. Query it
+  with an API token that has Account Analytics Read (top operations, origins and shapes over
+  30 days):
 
   ```sh
   curl "https://api.cloudflare.com/client/v4/accounts/$ACCOUNT_ID/analytics_engine/sql" \
     --header "Authorization: Bearer $API_TOKEN" --data "
-  SELECT index1 AS operation, blob3 AS origin, SUM(_sample_interval) AS requests,
+  SELECT index1 AS operation, blob3 AS origin, blob6 AS shape,
+    SUM(_sample_interval) AS requests,
     SUM(if(blob5 = 'error', _sample_interval, 0)) AS errors
   FROM toiletmap_legacy_graphql
   WHERE timestamp > NOW() - INTERVAL '30' DAY
-  GROUP BY operation, origin
+  GROUP BY operation, origin, shape
   ORDER BY requests DESC
   LIMIT 50"
   ```
