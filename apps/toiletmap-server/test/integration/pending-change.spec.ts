@@ -1,11 +1,17 @@
 import { randomBytes } from "node:crypto";
 import { describe, expect, it } from "vitest";
+import {
+  parseMutationPayload,
+  parseRemovePayload,
+  parseRestorePayload,
+} from "../../src/admin/pages/pending/format";
 import { __adminRoleTestUtils } from "../../src/auth/auth0-lookups";
 import { getPrismaClient, getTestContext } from "./setup";
 import { cleanupManager } from "./utils/cleanup";
 import { createFixtureFactory } from "./utils/fixtures";
-import { sessionHeaders } from "./utils/session";
-import { callApi, jsonRequest } from "./utils/test-client";
+import type { QueuedBody } from "./utils/response-types";
+import { bearer, sessionHeaders } from "./utils/session";
+import { callApi, jsonRequest, readJson } from "./utils/test-client";
 
 const fixtures = createFixtureFactory();
 
@@ -603,5 +609,207 @@ describe("Admin pending-change integrity", () => {
       const html = await response.text();
       expect(html).toContain("already been reviewed");
     });
+  });
+});
+
+/**
+ * What the queue stores is read back with the schemas that accepted it (format.ts). Every kind
+ * of change the API queues must read back unchanged and still approve; a create or edit that
+ * no longer fits cannot be approved, and the queue still shows it.
+ */
+describe("Admin pending-change stored payloads", () => {
+  const WEEK = [["09:00", "17:00"], ["00:00", "24:00"], [], ["22:00", "06:00"], [], [], []];
+  const UNREADABLE = "This change could not be read, so it cannot be applied. Reject it.";
+
+  /** The pending row a 202 from the API queued. */
+  const queuedRow = async (response: Response) => {
+    expect(response.status).toBe(202);
+    const { id } = await readJson<QueuedBody>(response);
+    cleanupManager.trackPendingChange(id);
+    return getPrismaClient().pending_change.findUniqueOrThrow({ where: { id } });
+  };
+
+  const approve = (id: string) => {
+    __adminRoleTestUtils.clearPermissionCache();
+    return callApi(`/admin/pending/${id}/approve`, { method: "POST", headers: adminHeaders() });
+  };
+
+  const expectApproved = async (id: string) => {
+    const response = await approve(id);
+    expect(response.headers.get("location")).toBe("/admin/pending?notice=approved");
+    const row = await getPrismaClient().pending_change.findUnique({ where: { id } });
+    expect(row?.status).toBe("approved");
+  };
+
+  it("reads back and approves a create, an edit and a large move as the API stored them", async () => {
+    const prisma = getPrismaClient();
+    const area = await fixtures.areas.create({ id: randomBytes(12).toString("hex") });
+    const name = `Round Trip Loo ${randomBytes(3).toString("hex")}`;
+
+    // Anonymous create: trimmed, empty text to null, the area id lowercased.
+    const create = await queuedRow(
+      await callApi(
+        "/api/loos",
+        jsonRequest("POST", {
+          name: `  ${name}  `,
+          notes: "  Round the back  ",
+          paymentDetails: "   ",
+          openingTimes: WEEK,
+          location: { lat: 51.52, lng: -0.11 },
+          accessible: true,
+          babyChange: null,
+          areaId: ` ${area.id.toUpperCase()} `,
+        }),
+      ),
+    );
+    expect(create.payload).toEqual({
+      name,
+      notes: "Round the back",
+      paymentDetails: null,
+      openingTimes: WEEK,
+      location: { lat: 51.52, lng: -0.11 },
+      accessible: true,
+      babyChange: null,
+      areaId: area.id,
+    });
+
+    // Anonymous edit: the diff against the toilet, without baseUpdatedAt.
+    const edited = await fixtures.loos.create({ name: "Before edit", notes: "Before" });
+    const edit = await queuedRow(
+      await callApi(
+        `/api/loos/${edited.id}`,
+        jsonRequest("PUT", {
+          name: "  After edit  ",
+          notes: "Before",
+          openingTimes: WEEK,
+          radar: true,
+          baseUpdatedAt: edited.updatedAt,
+        }),
+      ),
+    );
+    expect(edit.payload).toEqual({ name: "After edit", openingTimes: WEEK, radar: true });
+
+    // Trusted move of more than 50 m: queued with its reason.
+    const moved = await fixtures.loos.create({ location: { lat: 51.5, lng: -0.1 } });
+    const target = { lat: 51.5 + 100 / 111_195, lng: -0.1 };
+    const move = await queuedRow(
+      await callApi(
+        `/api/loos/${moved.id}`,
+        jsonRequest("PUT", { location: target, notes: " Moved " }, bearer({ sub: "auth0|mover" })),
+      ),
+    );
+    expect(move.payload).toEqual({ location: target, notes: "Moved" });
+
+    for (const row of [create, edit, move]) {
+      expect(parseMutationPayload(row.payload)).toEqual({ ok: true, fields: row.payload });
+      await expectApproved(row.id);
+    }
+
+    const created = await prisma.toilets.findFirstOrThrow({ where: { name } });
+    cleanupManager.trackLoo(created.id);
+    expect(created).toMatchObject({
+      notes: "Round the back",
+      payment_details: null,
+      opening_times: WEEK,
+    });
+    expect(await prisma.toilets.findUnique({ where: { id: edited.id } })).toMatchObject({
+      name: "After edit",
+      notes: "Before",
+      radar: true,
+      opening_times: WEEK,
+    });
+    const afterMove = await readJson<{ notes: string; location: { lat: number } }>(
+      await callApi(`/api/loos/${moved.id}`),
+    );
+    expect(afterMove.notes).toBe("Moved");
+    expect(afterMove.location.lat).toBeCloseTo(target.lat, 6);
+  });
+
+  it("reads back and approves a removal and a restore as the API stored them", async () => {
+    const prisma = getPrismaClient();
+    const survivor = await fixtures.loos.create();
+    const duplicate = await fixtures.loos.create();
+    const removal = await queuedRow(
+      await callApi(
+        `/api/loos/${duplicate.id}/report`,
+        jsonRequest("POST", {
+          reason: "duplicate",
+          details: "  Same place  ",
+          duplicateOf: survivor.id.toUpperCase(),
+        }),
+      ),
+    );
+    expect(removal.payload).toEqual({
+      reason: "duplicate",
+      details: "Same place",
+      duplicateOf: survivor.id,
+    });
+    expect(parseRemovePayload(removal.payload)).toEqual(removal.payload);
+
+    const removed = await fixtures.loos.create();
+    const report = await callApi(
+      `/api/loos/${removed.id}/report`,
+      jsonRequest("POST", { reason: "permanently_closed" }, bearer()),
+    );
+    expect(report.status).toBe(200);
+    const restore = await queuedRow(
+      await callApi(
+        `/api/loos/${removed.id}/restore`,
+        jsonRequest("POST", { details: "  Still there  " }),
+      ),
+    );
+    expect(restore.payload).toEqual({ details: "Still there" });
+    expect(parseRestorePayload(restore.payload)).toEqual(restore.payload);
+
+    await expectApproved(removal.id);
+    await expectApproved(restore.id);
+    expect(await prisma.toilets.findUnique({ where: { id: duplicate.id } })).toMatchObject({
+      active: false,
+      duplicate_of: survivor.id,
+      removal_reason: "Same place",
+    });
+    expect((await prisma.toilets.findUnique({ where: { id: removed.id } }))?.active).toBe(true);
+  });
+
+  it("lists a create or edit it cannot read, and approving it writes nothing", async () => {
+    const prisma = getPrismaClient();
+    const name = `Unreadable Loo ${randomBytes(3).toString("hex")}`;
+    const loo = await fixtures.loos.create({ notes: "Untouched" });
+    const before = await prisma.toilets.findUniqueOrThrow({ where: { id: loo.id } });
+
+    const changes = [
+      // An `id` is stripped before queueing, so a stored one is not what was sent.
+      await seedPendingCreate({ name, id: randomBytes(12).toString("hex") }),
+      await prisma.pending_change.create({
+        data: { type: "create", loo_id: null, payload: "not an object", ip: null },
+      }),
+      await seedPendingUpdate(loo.id, { notes: "Should not apply", somethingNew: true }),
+      await seedPendingUpdate(loo.id, { notes: 5 }),
+    ];
+    for (const change of changes) cleanupManager.trackPendingChange(change.id);
+
+    __adminRoleTestUtils.clearPermissionCache();
+    const list = await callApi("/admin/pending?order=newest", { headers: adminHeaders() });
+    expect(list.status).toBe(200);
+    const html = await list.text();
+    for (const change of changes) {
+      expect(cardFor(html, change.id)).toContain(UNREADABLE);
+    }
+    expect(html).not.toContain("Should not apply");
+
+    for (const change of changes) {
+      const response = await approve(change.id);
+      expect(response.headers.get("location")).toBe("/admin/pending?notice=malformed");
+      const row = await prisma.pending_change.findUnique({ where: { id: change.id } });
+      expect(row?.status).toBe("rejected");
+    }
+    expect(await prisma.toilets.findFirst({ where: { name } })).toBeNull();
+    const after = await prisma.toilets.findUniqueOrThrow({ where: { id: loo.id } });
+    expect(after.notes).toBe("Untouched");
+    expect(after.updated_at?.getTime()).toBe(before.updated_at?.getTime());
+
+    __adminRoleTestUtils.clearPermissionCache();
+    const notice = await callApi("/admin/pending?notice=malformed", { headers: adminHeaders() });
+    expect(await notice.text()).toContain("could not be read, so nothing was applied");
   });
 });

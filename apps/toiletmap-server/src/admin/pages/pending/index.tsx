@@ -11,16 +11,17 @@ import {
 } from "../../../services/loo/diff";
 import type { StateChangeResult } from "../../../services/loo/loo.service";
 import { ANONYMOUS_CONTRIBUTOR, type WriteActor } from "../../../services/loo/persistence";
-import type { LooMutationAttributes } from "../../../services/loo/types";
 import type {
+  PendingChangeRow,
   PendingOrder,
   ReviewApplyOutcome,
   ReviewResult,
 } from "../../../services/pending-change/pending-change.service";
 import { getWriteMode } from "../../../services/write-mode";
 import type { AppContext } from "../../../types";
+import { logger } from "../../../utils/logger";
 import { siteUrl } from "../../utils/site-url";
-import { asPayload, parseRemovePayload } from "./format";
+import { type PayloadIssue, parseMutationPayload, parseRemovePayload } from "./format";
 import { type NoticeCode, PendingPageView, pendingHref, REVIEWED_VERSION_FIELD } from "./view";
 
 const parsePage = (value: unknown) => {
@@ -87,7 +88,9 @@ export const pendingList = async (c: AppContext) => {
   const areaIds = new Set<string>();
   for (const row of page.rows) {
     if (row.type !== "update" && row.type !== "create") continue;
-    const { areaId } = asPayload(row.payload);
+    const payload = parseMutationPayload(row.payload);
+    if (!payload.ok) continue;
+    const { areaId } = payload.fields;
     if (areaId === undefined) continue;
     if (row.loo_id) areaLooIds.add(row.loo_id);
     if (typeof areaId === "string") areaIds.add(areaId);
@@ -136,6 +139,23 @@ class ApprovalConflictError extends Error {}
 
 /** Thrown to roll back (keep the change pending) when a removal's duplicate target is invalid. */
 class DuplicateInvalidError extends Error {}
+
+/**
+ * An approval of a create or edit whose stored payload no longer fits the mutation schema:
+ * nothing is written and the change is rejected, as for a malformed removal. Logs where the
+ * payload failed, never what it holds.
+ */
+const unreadableOutcome = (
+  change: PendingChangeRow,
+  issues: PayloadIssue[],
+): ReviewApplyOutcome<NoticeCode> => {
+  logger.warn("Rejected a queued change whose payload could not be read", {
+    changeId: change.id,
+    type: change.type,
+    issues,
+  });
+  return { status: "rejected", detail: "malformed" };
+};
 
 /**
  * Maps a report/restore applied during approval to the recorded outcome. Conflicts and invalid
@@ -191,11 +211,9 @@ export const pendingApprove = async (c: AppContext) => {
         };
 
         if (change.type === "create") {
-          const { active, ...rest } = asPayload(change.payload);
-          // Changes queued before `active` became boolean-only may carry null,
-          // which would hide the toilet without a decision. Never apply it.
-          const payload: LooMutationAttributes = active === null ? rest : { ...rest, active };
-          await looService.createInTransaction(tx, generateLooId(), payload, actor);
+          const payload = parseMutationPayload(change.payload);
+          if (!payload.ok) return unreadableOutcome(change, payload.issues);
+          await looService.createInTransaction(tx, generateLooId(), payload.fields, actor);
           return { status: "approved", detail: "approved" };
         }
 
@@ -226,12 +244,12 @@ export const pendingApprove = async (c: AppContext) => {
           return stateChangeOutcome(await looService.restore(change.loo_id, actor, { tx }));
         }
 
-        const { active, ...rest } = asPayload(change.payload);
-        const payload: LooMutationAttributes = active === null ? rest : { ...rest, active };
+        const payload = parseMutationPayload(change.payload);
+        if (!payload.ok) return unreadableOutcome(change, payload.issues);
 
         // Re-diff the stored payload against the current record, so fields
         // that already match (e.g. after an intervening edit) are not rewritten.
-        const changes = clearRemovalOnReactivate(diffMutation(payload, current), current);
+        const changes = clearRemovalOnReactivate(diffMutation(payload.fields, current), current);
         if (isEmptyMutation(changes)) return { status: "approved", detail: "approved-noop" };
 
         // Strict update: never inserts, and only applies to the version we diffed.

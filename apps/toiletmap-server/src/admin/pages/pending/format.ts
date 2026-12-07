@@ -1,17 +1,17 @@
 /**
  * Pure helpers for the review queue (`/admin/pending`): field labels, how values are shown,
- * removal-category labels, what a change would modify, and whether the toilet changed after
- * the change was sent. No rendering here: see view.tsx. Unit tests:
+ * removal-category labels, reading stored payloads, what a change would modify, and whether the
+ * toilet changed after the change was sent. No rendering here: see view.tsx. Unit tests:
  * test/unit/admin-pending-format.test.ts.
  */
 import { formatRange, SHORT_DAYS, sameDay } from "@toiletmap/opening-hours";
 import { z } from "zod";
+import { baseMutationSchema, reportSchema, restoreSchema } from "../../../routes/loos/schemas";
 import { diffMutation, isStaleBase } from "../../../services/loo/diff";
-import {
-  type LooMutationAttributes,
-  type LooResponse,
-  REMOVAL_CATEGORIES,
-  type RemovalCategory,
+import type {
+  LooMutationAttributes,
+  LooResponse,
+  RemovalCategory,
 } from "../../../services/loo/types";
 import type { PendingChangeRow } from "../../../services/pending-change/pending-change.service";
 
@@ -131,19 +131,57 @@ export const changedDays = (before: unknown, after: unknown): number[] => {
   );
 };
 
-/** A queued payload as mutation fields (anything else is treated as empty). */
-export const asPayload = (payload: unknown): LooMutationAttributes =>
-  typeof payload === "object" && payload !== null && !Array.isArray(payload)
-    ? (payload as LooMutationAttributes)
-    : {};
+/**
+ * A queued create's or edit's fields, read back with the schema that accepted them when they
+ * were sent (POST/PUT /api/loos). What the queue stores is that schema's output, or a diff of
+ * it, and the output parses to itself, so this is not a second description of the fields.
+ *
+ * Strict, like the schema. No writer stores a key it does not list: the routes strip `id` and
+ * `baseUpdatedAt`, and the `removalCategory`/`duplicateOf` that clearRemovalOnReactivate adds
+ * only follow an `active: true` that only admins send, and an admin's queued edit is not passed
+ * through it. So an unknown key means the row is not what was sent, and dropping it would
+ * approve part of a change. One allowance for rows queued under older rules: `active: null`,
+ * from before `active` became true/false only.
+ */
+const storedMutationSchema = baseMutationSchema.extend({
+  active: z.boolean().nullable().optional(),
+});
 
+/** Where and how a stored payload failed: never its values or Zod's message, which quote them. */
+export type PayloadIssue = { path: string; code: string };
+
+type MutationPayload =
+  | { ok: true; fields: LooMutationAttributes }
+  | { ok: false; issues: PayloadIssue[] };
+
+/**
+ * A queued create's or edit's fields, or `ok: false` when the stored payload no longer fits the
+ * mutation schema (it can be older than the running code). A legacy `active: null` is dropped:
+ * applying it would hide the toilet without a decision.
+ */
+export const parseMutationPayload = (payload: unknown): MutationPayload => {
+  const parsed = storedMutationSchema.safeParse(payload);
+  if (!parsed.success) {
+    return {
+      ok: false,
+      issues: parsed.error.issues.map(({ path, code }) => ({
+        path: path.map(String).join("."),
+        code,
+      })),
+    };
+  }
+  const { active, ...fields } = parsed.data;
+  return {
+    ok: true,
+    fields: active === null || active === undefined ? fields : { ...fields, active },
+  };
+};
+
+/** A queued removal holds the report fields: the same schemas, without `baseUpdatedAt`. */
 const removePayloadSchema = z.object({
-  reason: z.enum(REMOVAL_CATEGORIES),
-  details: z.string().max(2000).optional(),
-  duplicateOf: z
-    .string()
-    .regex(/^[0-9a-f]{24}$/)
-    .optional(),
+  reason: reportSchema.shape.reason,
+  details: reportSchema.shape.details,
+  duplicateOf: reportSchema.shape.duplicateOf,
 });
 
 export type RemovePayload = z.infer<typeof removePayloadSchema>;
@@ -154,7 +192,7 @@ export const parseRemovePayload = (payload: unknown): RemovePayload | null => {
   return parsed.success ? parsed.data : null;
 };
 
-const restorePayloadSchema = z.object({ details: z.string().max(2000).optional() });
+const restorePayloadSchema = z.object({ details: restoreSchema.shape.details });
 
 /** A queued restore's fields; a malformed payload counts as no details. */
 export const parseRestorePayload = (payload: unknown): { details?: string } => {
@@ -169,7 +207,8 @@ export const changeKind = (row: Pick<PendingChangeRow, "type" | "payload">): Cha
   if (row.type === "create") return "create";
   if (row.type === "remove") return "removal";
   if (row.type === "restore") return "restore";
-  return asPayload(row.payload).active === false ? "removal" : "edit";
+  const payload = parseMutationPayload(row.payload);
+  return payload.ok && payload.fields.active === false ? "removal" : "edit";
 };
 
 export const CHANGE_KIND_LABELS: Record<ChangeKind, string> = {

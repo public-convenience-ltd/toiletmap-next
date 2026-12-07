@@ -23,7 +23,6 @@ import { Layout } from "../../components/Layout";
 import { TimeAgo } from "../../components/TimeAgo";
 import {
   type AreaContext,
-  asPayload,
   CHANGE_KIND_LABELS,
   categoryLabel,
   changedDays,
@@ -34,6 +33,7 @@ import {
   editChanges,
   type FieldChange,
   formatValue,
+  parseMutationPayload,
   parseRemovePayload,
   parseRestorePayload,
   REMOVAL_CATEGORY_LABELS,
@@ -74,7 +74,10 @@ const NOTICES = {
     tone: "warning",
     text: "The toilet this one duplicates no longer exists or has been removed. Nothing was applied. Reject the request, or ask for the right duplicate.",
   },
-  malformed: { tone: "warning", text: "The change was malformed, so it was rejected." },
+  malformed: {
+    tone: "warning",
+    text: "The change could not be read, so nothing was applied and it was rejected.",
+  },
   "read-only": {
     tone: "warning",
     text: "Editing is paused (write_mode is read-only), so nothing was approved or rejected. See docs/runbooks/kill-switch.md.",
@@ -185,11 +188,16 @@ const Problem = ({ children }: { children: Child }) => <p class="admin-warning">
 
 const MISSING_TOILET = "This toilet no longer exists. Approving rejects the change.";
 
+/** A create or edit whose stored payload no longer fits the mutation schema (see format.ts). */
+const UNREADABLE_CHANGE = "This change could not be read, so it cannot be applied. Reject it.";
+
 /* ----------------------------------------------------------------- Bodies */
 
 const EditBody = ({ row, current, areas }: QueueItem) => {
+  const payload = parseMutationPayload(row.payload);
+  if (!payload.ok) return <Problem>{UNREADABLE_CHANGE}</Problem>;
   if (!current) return <Problem>{MISSING_TOILET}</Problem>;
-  const { changes, unchanged } = editChanges(asPayload(row.payload), current, areas);
+  const { changes, unchanged } = editChanges(payload.fields, current, areas);
   if (changes.length === 0) {
     return <Muted>Every field already matches the toilet. Approving changes nothing.</Muted>;
   }
@@ -203,7 +211,9 @@ const EditBody = ({ row, current, areas }: QueueItem) => {
 };
 
 const CreateBody = ({ row, areas }: QueueItem) => {
-  const values = createValues(asPayload(row.payload), areas);
+  const payload = parseMutationPayload(row.payload);
+  if (!payload.ok) return <Problem>{UNREADABLE_CHANGE}</Problem>;
+  const values = createValues(payload.fields, areas);
   if (values.length === 0) return <Problem>This new toilet has no details. Reject it.</Problem>;
   return (
     <Pairs
@@ -285,7 +295,10 @@ const RestoreBody = ({ row, current }: QueueItem) => {
 
 const toiletName = ({ row, current }: QueueItem) => {
   if (current?.name) return current.name;
-  if (row.type === "create") return asPayload(row.payload).name || "Unnamed toilet";
+  if (row.type === "create") {
+    const payload = parseMutationPayload(row.payload);
+    return (payload.ok && payload.fields.name) || "Unnamed toilet";
+  }
   if (current) return "Unnamed toilet";
   return row.loo_id ? "Deleted toilet" : "Unknown toilet";
 };
