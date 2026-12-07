@@ -1,15 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { getTestContext } from "./setup";
 import { createFixtureFactory } from "./utils/fixtures";
 import type { CompressedLoo, ListBody, LooResponse } from "./utils/response-types";
+import { bearer } from "./utils/session";
 import { callApi, readJson } from "./utils/test-client";
-
-const authHeaders = () => {
-  const { issueToken } = getTestContext();
-  return {
-    Authorization: `Bearer ${issueToken()}`,
-  };
-};
 
 const fixtures = createFixtureFactory();
 
@@ -53,7 +46,7 @@ describe("Loo dump endpoint", () => {
       // A second request for the same dataset version (here authenticated)
       // is served from the (mocked) edge cache with an identical body.
       const cachedResponse = await callApi("/api/loos/dump", {
-        headers: authHeaders(),
+        headers: bearer(),
       });
       expect(cachedResponse.status).toBe(200);
       expect(cachedResponse.headers.get("ETag")).toBe(response.headers.get("ETag"));

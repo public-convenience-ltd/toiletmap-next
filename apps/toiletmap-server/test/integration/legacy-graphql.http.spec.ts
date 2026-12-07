@@ -9,11 +9,12 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { queryShapeHash } from "../../src/routes/legacy-graphql/usage-counter";
 import { LooService } from "../../src/services/loo";
 import { logger } from "../../src/utils/logger";
-import { getPrismaClient, getTestContext } from "./setup";
+import { getPrismaClient } from "./setup";
 import { cleanupManager } from "./utils/cleanup";
 import { createFixtureFactory } from "./utils/fixtures";
 import { loadLegacyFixture } from "./utils/legacy-graphql-fixtures";
 import { comparableSchema, expectedReadOnlySchema } from "./utils/legacy-graphql-introspection";
+import { bearer } from "./utils/session";
 import { callApi, jsonRequest, readJson } from "./utils/test-client";
 
 const fixtures = createFixtureFactory();
@@ -348,15 +349,13 @@ describe("legacy GraphQL: pagination like legacy", () => {
 });
 
 describe("legacy GraphQL: data written by the current API", () => {
-  const authHeaders = () => ({ Authorization: `Bearer ${getTestContext().issueToken()}` });
-
   it("maps reports for a loo created and edited through REST", async () => {
     const created = await callApi(
       "/api/loos",
       jsonRequest(
         "POST",
         { name: "REST reports loo", location: { lat: 52.70793, lng: -2.75263 }, accessible: true },
-        authHeaders(),
+        bearer(),
       ),
     );
     expect(created.status).toBe(201);
@@ -364,7 +363,7 @@ describe("legacy GraphQL: data written by the current API", () => {
     cleanupManager.trackLoo(id);
     const edited = await callApi(
       `/api/loos/${id}`,
-      jsonRequest("PUT", { notes: "Edited through REST" }, authHeaders()),
+      jsonRequest("PUT", { notes: "Edited through REST" }, bearer()),
     );
     expect(edited.status).toBe(200);
 

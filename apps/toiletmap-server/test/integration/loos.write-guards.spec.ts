@@ -17,20 +17,17 @@
 import { describe, expect, it, vi } from "vitest";
 import { generateLooId } from "../../src/services/loo";
 import type { LooResponse } from "../../src/services/loo/types";
-import { getPrismaClient, getTestContext } from "./setup";
+import { getPrismaClient } from "./setup";
 import { REVOKED_ADMIN_SUB, useAuth0ManagementStub } from "./utils/auth0-management";
 import { cleanupManager } from "./utils/cleanup";
 import { createFixtureFactory } from "./utils/fixtures";
 import type { QueuedBody, SavedLooBody } from "./utils/response-types";
+import { bearer } from "./utils/session";
 import { callApi, jsonRequest, readJson } from "./utils/test-client";
 
 const fixtures = createFixtureFactory();
 
 type Headers = Record<string, string>;
-
-const bearer = (claims?: Parameters<ReturnType<typeof getTestContext>["issueToken"]>[0]) => ({
-  Authorization: `Bearer ${getTestContext().issueToken(claims)}`,
-});
 
 const TRUSTED_SUB = "auth0|write-guards-contributor";
 /** Signed in, no permissions: writes directly. */

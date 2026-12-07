@@ -38,7 +38,8 @@ Specs are flat files: `test/integration/<area>.spec.ts`. Helpers in `test/integr
 | `readJson<T>(response)`, `jsonRequest(...)` | Response and request helpers |
 | `buildTestEnv(overrides)` (`env.ts`) | Worker env: test database, mock Auth0, allow-all rate limiters, no KV |
 | `getTestContext().issueToken(claims)` (`setup.ts`) | A signed token. Default tokens have no permissions; pass `permissions: ["access:admin"]` for an admin. |
-| `createFixtureFactory()` (`fixtures.ts`) | Creates toilets |
+| `bearer(claims)` (`session.ts`) | An `Authorization: Bearer` header with such a token; `sessionHeaders(...)` is the admin's cookie session |
+| `createFixtureFactory()`, `uniqueLocation()` (`fixtures.ts`) | Creates toilets; a random point away from other tests' toilets |
 | `cleanupManager` (`cleanup.ts`) | Deletes tracked rows after the run |
 | `getPrismaClient()` (`setup.ts`) | Seed or inspect rows directly, such as `pending_change` |
 | `settingsWithWriteMode(mode)` (`kv-fake.ts`) | A fake `SETTINGS` KV for kill-switch tests |
