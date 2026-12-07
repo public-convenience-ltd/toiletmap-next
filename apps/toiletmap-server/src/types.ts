@@ -39,7 +39,6 @@ export interface Env {
 
   // Optional environment variables
   AUTH0_PROFILE_KEY?: string;
-  AUTH0_PERMISSIONS_KEY?: string;
   AUTH0_MANAGEMENT_CLIENT_ID?: string;
   AUTH0_MANAGEMENT_CLIENT_SECRET?: string;
   AUTH0_MANAGEMENT_AUDIENCE?: string;
