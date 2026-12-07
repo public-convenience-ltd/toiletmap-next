@@ -1,0 +1,5 @@
+# gitleaks false positives, by fingerprint (commit:file:rule:line). Give each a reason.
+# CI scans only new commits; these matter for a full-history scan.
+
+# A truncated "eyJhbGc..." placeholder in a curl example in the old ONBOARDING.md. Not a token.
+c7428e77fdfc349b2979fb0f2aa13ac8f0e19b6b:ONBOARDING.md:curl-auth-header:528

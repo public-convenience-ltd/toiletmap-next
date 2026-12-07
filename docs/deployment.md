@@ -179,3 +179,24 @@ asks for what it needs. The `Workflow Lint` CI job runs both linters; locally:
 docker run --rm -v "$PWD:/repo" --workdir /repo rhysd/actionlint:1.7.12
 docker run --rm -v "$PWD:/repo:ro" --workdir /repo ghcr.io/zizmorcore/zizmor:1.32.0 --offline .github/workflows
 ```
+
+## Security scans
+
+`security-scans.yml` runs two jobs on pull requests and pushes to `main`. Neither is required.
+
+- **Secret Scan (gitleaks)** scans only the new commits. Findings are redacted in the log. A
+  real secret must be rotated: removing the commit does not help once it is pushed. Add a
+  false positive to `.gitleaksignore` by fingerprint, with a reason.
+- **Dependency Scan (OSV)** checks `pnpm-lock.yaml` and the app's `pubspec.lock`, and also runs
+  weekly. Fix an advisory by updating the package (the fix must be 14 days old, see
+  `minimumReleaseAge`). If it cannot reach production or has no installable fix yet, add it to
+  `osv-scanner.toml` with a reason and an `effectiveUntil` date.
+
+Both images are pinned by digest in `run:` lines, so bump them by hand like the linters. To
+scan all history locally (in a normal clone: a worktree's `.git` points outside the mount):
+
+```bash
+docker run --rm -v "$PWD:/repo:ro" ghcr.io/gitleaks/gitleaks:v8.30.1 git /repo --redact --log-opts="--all"
+docker run --rm -v "$PWD:/repo:ro" --workdir /repo ghcr.io/google/osv-scanner:v2.7.1 \
+  scan source --config osv-scanner.toml --lockfile pnpm-lock.yaml --lockfile apps/toiletmap-app/pubspec.lock
+```
