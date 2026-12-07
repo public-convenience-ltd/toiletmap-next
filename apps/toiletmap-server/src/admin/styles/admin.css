@@ -43,6 +43,7 @@
 
   /* Smallest widths before a grid or row wraps. */
   --admin-tile-min: 11rem;
+  --admin-tile-min-compact: 9rem;
   --admin-field-min: 12rem;
   --admin-filter-min: 10rem;
   --admin-facility-min: 13rem;
@@ -63,8 +64,7 @@
   /* The day's name in a week of opening hours ("Mon"). */
   --admin-day-col: 2.5em;
 
-  /* Dots: an area's colour, and a change on the history timeline. */
-  --admin-dot: 0.6em;
+  /* A change on the history timeline. */
   --admin-timeline-dot: 0.7em;
   --admin-timeline-dot-top: 0.4em;
 }
@@ -779,52 +779,125 @@ select.input {
   font-size: var(--text--1);
 }
 
-/* A labelled bar (feature coverage). The fill's width is set inline. */
+/* ---------------------------------------------------------------- Overview */
+
+.admin-overview__section {
+  display: grid;
+  gap: var(--space-s);
+}
+
+.admin-overview__title {
+  margin: 0;
+  font-size: var(--text-2);
+  line-height: 1.2;
+}
+
+.admin-overview__description {
+  margin: var(--space-3xs) 0 0;
+}
+
+/* Numbers line up on the right of a table. */
+.admin-number {
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.admin-table > * > tr > .admin-number {
+  text-align: end;
+}
+
+.admin-overview__table > tbody > tr > th {
+  font-weight: 600;
+}
+
+.admin-overview__share {
+  inline-size: 30%;
+}
+
+/* Two tiles a row on a phone. */
+.admin-stats--compact {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--admin-tile-min-compact)), 1fr));
+}
+
+/*
+ * On a phone the tables keep their numbers: the change column (the two figures say it) and
+ * the share bars (the percentage says it) go.
+ */
+@media (max-width: 599px) {
+  .admin-overview__change,
+  .admin-overview__share .admin-meter__track {
+    display: none;
+  }
+
+  .admin-overview__share {
+    inline-size: auto;
+  }
+
+  .admin-table.admin-overview__table > thead > tr > th {
+    white-space: normal;
+  }
+
+  .admin-table.admin-overview__table > tbody > tr > th {
+    min-inline-size: var(--admin-filter-min);
+  }
+}
+
+/* Labelled bars, as on the site's explorer: name and figure, then the bar. */
+.admin-meters {
+  display: grid;
+  gap: var(--space-s) var(--space-l);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+@media (min-width: 768px) {
+  .admin-meters {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
 .admin-meter {
   display: grid;
   grid-template-columns: 1fr auto;
+  align-items: baseline;
   gap: var(--space-3xs) var(--space-s);
-  font-size: var(--text--1);
+}
+
+.admin-meter__name {
+  font-weight: 600;
+}
+
+.admin-meter__figure {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 .admin-meter__track {
   grid-column: 1 / -1;
-  height: var(--space-3xs);
+  display: block;
+  height: var(--space-2xs);
   border-radius: var(--radius-pill);
   background: var(--admin-rule);
   overflow: hidden;
 }
 
 .admin-meter__fill {
+  display: block;
   height: 100%;
   border-radius: var(--radius-pill);
   background: var(--color-primary-navy);
 }
 
-/* A coloured dot before an area's name. */
-.admin-dot {
-  display: inline-block;
-  inline-size: var(--admin-dot);
-  block-size: var(--admin-dot);
-  margin-inline-end: var(--space-3xs);
-  border-radius: 50%;
-  background: var(--color-primary-navy);
+/* In a table cell: the figure, then a short bar on the same line. */
+.admin-meter--inline {
+  grid-template-columns: auto 1fr;
+  align-items: center;
 }
 
-.admin-dot--1 {
-  background: var(--color-accent-pink);
-}
-
-.admin-dot--2 {
-  background: var(--color-success);
-}
-
-.admin-dot--3 {
-  background: var(--color-signal-amber);
-}
-
-.admin-dot--4 {
-  background: var(--color-info-border);
+.admin-meter--inline .admin-meter__track {
+  grid-column: auto;
 }
 
 /* -------------------------------------------------------------- Pagination */

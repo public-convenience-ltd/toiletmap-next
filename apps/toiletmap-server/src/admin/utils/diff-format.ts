@@ -2,7 +2,7 @@ import { summariseOpeningTimes } from "@toiletmap/opening-hours";
 
 /**
  * Plain-English labels and values for a report's diff (field name → previous/current),
- * shared by the toilet page's history and the statistics page.
+ * for the toilet page's history.
  */
 
 const numberFormatter = new Intl.NumberFormat("en-GB");

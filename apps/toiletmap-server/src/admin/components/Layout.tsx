@@ -28,8 +28,14 @@ type NavItem = { href: string; label: string; current: (path: string) => boolean
 const NAV_ITEMS: NavItem[] = [
   {
     href: "/admin",
+    label: "Overview",
+    current: (path) =>
+      path === "/admin" || path === "/admin/" || path.startsWith("/admin/insights"),
+  },
+  {
+    href: "/admin/loos",
     label: "Toilets",
-    current: (path) => path === "/admin" || path === "/admin/" || path.startsWith("/admin/loos"),
+    current: (path) => path.startsWith("/admin/loos"),
   },
   {
     href: "/admin/pending",
@@ -40,11 +46,6 @@ const NAV_ITEMS: NavItem[] = [
     href: "/admin/feedback",
     label: "Feedback",
     current: (path) => path.startsWith("/admin/feedback"),
-  },
-  {
-    href: "/admin/users/statistics",
-    label: "Statistics",
-    current: (path) => path.startsWith("/admin/users"),
   },
 ];
 

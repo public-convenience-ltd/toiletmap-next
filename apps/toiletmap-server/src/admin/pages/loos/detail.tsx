@@ -338,17 +338,7 @@ export const looDetail = async (c: Context<{ Bindings: Env }>) => {
                   {reports.map((report) => (
                     <li key={report.id}>
                       <div class="admin-history__head">
-                        <strong>
-                          {report.contributor ? (
-                            <a
-                              href={`/admin/users/statistics?handle=${encodeURIComponent(report.contributor)}`}
-                            >
-                              {report.contributor}
-                            </a>
-                          ) : (
-                            "Hidden (admin only)"
-                          )}
-                        </strong>
+                        <strong>{report.contributor || "Hidden (admin only)"}</strong>
                         <span class="admin-muted admin-small">{formatDate(report.createdAt)}</span>
                       </div>
                       {report.diff ? (

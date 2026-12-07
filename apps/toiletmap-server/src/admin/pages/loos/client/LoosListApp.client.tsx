@@ -6,7 +6,6 @@
 
 import { useEffect, useState } from "hono/jsx";
 import { Stack } from "../../../components/ds";
-import { LoosMetrics } from "./components/LoosMetrics.client";
 import { LoosPagination } from "./components/LoosPagination.client";
 import { LoosSearchControls } from "./components/LoosSearchControls.client";
 import { LoosTable } from "./components/LoosTable.client";
@@ -21,10 +20,8 @@ const isObject = (value: unknown): value is Record<string, unknown> => {
 export function LoosListApp() {
   const [config, setConfig] = useState<{
     filterMappings: FilterMappings;
-    recentWindowDays: number;
     currentPath: string;
     searchEndpoint: string;
-    metricsEndpoint: string;
     initialState: ScriptState;
   } | null>(null);
 
@@ -69,12 +66,12 @@ export function LoosListApp() {
       sortOrder: queryConfig.sortOrder === "asc" ? "asc" : "desc",
       hasCustomSort: Boolean(queryConfig.hasCustomSort),
       filters: normalizedFilters,
+      area: typeof queryConfig.area === "string" ? queryConfig.area : "",
     };
 
     const filterMappings: FilterMappings = isObject(parsedConfig.filterMappings)
       ? (parsedConfig.filterMappings as FilterMappings)
       : {};
-    const recentWindowDays = Number(parsedConfig.recentWindowDays) || 14;
     const currentPath =
       typeof parsedConfig.currentPath === "string"
         ? parsedConfig.currentPath
@@ -84,15 +81,11 @@ export function LoosListApp() {
       : {};
     const searchEndpoint =
       typeof apiConfig.search === "string" ? apiConfig.search : "/api/loos/search";
-    const metricsEndpoint =
-      typeof apiConfig.metrics === "string" ? apiConfig.metrics : "/api/loos/metrics";
 
     setConfig({
       filterMappings,
-      recentWindowDays,
       currentPath,
       searchEndpoint,
-      metricsEndpoint,
       initialState,
     });
   }, []);
@@ -105,10 +98,8 @@ export function LoosListApp() {
   return (
     <LoosListAppContent
       filterMappings={config.filterMappings}
-      recentWindowDays={config.recentWindowDays}
       currentPath={config.currentPath}
       searchEndpoint={config.searchEndpoint}
-      metricsEndpoint={config.metricsEndpoint}
       initialState={config.initialState}
     />
   );
@@ -116,19 +107,15 @@ export function LoosListApp() {
 
 type LoosListAppContentProps = {
   filterMappings: FilterMappings;
-  recentWindowDays: number;
   currentPath: string;
   searchEndpoint: string;
-  metricsEndpoint: string;
   initialState: ScriptState;
 };
 
 function LoosListAppContent({
   filterMappings,
-  recentWindowDays,
   currentPath,
   searchEndpoint,
-  metricsEndpoint,
   initialState,
 }: LoosListAppContentProps) {
   const {
@@ -136,32 +123,23 @@ function LoosListAppContent({
     updateSearch,
     updatePage: _updatePage,
     updateFilter,
+    clearArea,
     resetFilters,
   } = useLoosState(initialState);
 
-  const { searchData, metricsData, loading, error, metricsError, refetch } = useLoosData({
+  const { searchData, loading, error, refetch } = useLoosData({
     state,
     searchEndpoint,
-    metricsEndpoint,
     filterMappings,
-    recentWindowDays,
   });
 
   return (
     <Stack space="m">
-      <LoosMetrics
-        metrics={metricsData}
-        totalCount={searchData?.total || 0}
-        searchQuery={state.search}
-        recentWindowDays={recentWindowDays}
-        loading={loading}
-        error={metricsError || undefined}
-      />
-
       <LoosSearchControls
         state={state}
         onSearchChange={updateSearch}
         onFilterChange={updateFilter}
+        onClearArea={clearArea}
         onRefresh={refetch}
         loading={loading}
         onResetFilters={resetFilters}

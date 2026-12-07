@@ -1,5 +1,4 @@
 import type { Context } from "hono";
-import { RECENT_WINDOW_DAYS } from "../../../common/constants";
 import type { Env } from "../../../types";
 import { Button, Icon, Notice, PageHeader, Stack } from "../../components/ds";
 import { Layout } from "../../components/Layout";
@@ -15,6 +14,8 @@ type SortOrder = "asc" | "desc";
 export const loosList = async (c: Context<{ Bindings: Env }>) => {
   const url = new URL(c.req.url);
   const searchQuery = (url.searchParams.get("search") ?? "").trim();
+  // One area by its exact name: the Overview's "Areas needing attention" links here.
+  const area = (url.searchParams.get("area") ?? "").trim().slice(0, 200);
   const requestedPage = Number.parseInt(url.searchParams.get("page") ?? "1", 10);
   const page = Number.isFinite(requestedPage) && requestedPage > 0 ? requestedPage : 1;
   const requestedPageSize = Number.parseInt(url.searchParams.get("pageSize") ?? "25", 10);
@@ -45,7 +46,6 @@ export const loosList = async (c: Context<{ Bindings: Env }>) => {
   const pageConfig = {
     api: {
       search: "/api/loos/search",
-      metrics: "/api/loos/metrics",
     },
     currentPath: CURRENT_PATH,
     query: {
@@ -56,8 +56,8 @@ export const loosList = async (c: Context<{ Bindings: Env }>) => {
       sortOrder,
       hasCustomSort,
       filters: filtersState,
+      area,
     },
-    recentWindowDays: RECENT_WINDOW_DAYS,
     pageSizeOptions: PAGE_SIZE_OPTIONS,
     filterMappings: FILTER_TO_API_PARAM,
   };
