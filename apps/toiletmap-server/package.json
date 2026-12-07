@@ -27,7 +27,8 @@
     "test:unit": "bash scripts/test.sh --project unit",
     "test:integration": "bash scripts/test.sh --project integration",
     "auth:server": "tsx scripts/start-auth-server.ts",
-    "token:issue": "tsx scripts/issue-test-token.ts"
+    "token:issue": "tsx scripts/issue-test-token.ts",
+    "dataset:compare": "tsx scripts/compare-dataset-export.ts"
   },
   "dependencies": {
     "@hono/swagger-ui": "^0.6.2",

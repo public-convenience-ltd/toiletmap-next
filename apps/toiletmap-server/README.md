@@ -27,6 +27,7 @@ and a mock Auth0 on http://127.0.0.1:44555. Full steps:
 | `pnpm check` | `prisma:generate` and `build:client`, then both type checks and a dry-run deploy |
 | `pnpm auth:server` | The mock Auth0 alone |
 | `pnpm token:issue` | A bearer token from the running mock Auth0 |
+| `pnpm dataset:compare` | Compares the new dataset export with the legacy one (`--help`; [cutover checklist](../../docs/runbooks/cutover-checklist.md)) |
 | `pnpm docs:generate` | Regenerates `docs/openapi.json` from `src/docs/openapi.ts` |
 | `pnpm cf-typegen` | Regenerates `worker-configuration.d.ts` |
 | `pnpm run deploy` | `wrangler deploy --env production`. Normally CI does this ([deployment](../../docs/deployment.md)). |
