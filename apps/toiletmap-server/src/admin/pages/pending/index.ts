@@ -24,6 +24,7 @@ import type {
   ReviewResult,
 } from "../../../services/pending-change/pending-change.service";
 import type { AppVariables, Env } from "../../../types";
+import { Badge, Button, Notice, PageHeader } from "../../components/ds";
 import { Layout } from "../../components/Layout";
 
 type AdminContext = Context<{ Bindings: Env; Variables: AppVariables }>;
@@ -142,7 +143,7 @@ type DiffRow = { key: keyof LooMutationAttributes; before: unknown; after: unkno
 
 /** Before → after table of the fields a change would actually modify. */
 const ChangeTable = ({ rows, unchangedCount }: { rows: DiffRow[]; unchangedCount: number }) => html`
-  <table class="change-table">
+  <table class="admin-diff-table">
     <thead>
       <tr>
         <th scope="col">Field</th>
@@ -154,15 +155,15 @@ const ChangeTable = ({ rows, unchangedCount }: { rows: DiffRow[]; unchangedCount
       ${rows.map(
         (row) => html`<tr>
           <th scope="row">${FIELD_LABELS[row.key] ?? row.key}</th>
-          <td class="change-before">${formatValue(row.key, row.before)}</td>
-          <td class="change-after">${formatValue(row.key, row.after)}</td>
+          <td class="admin-diff__before">${formatValue(row.key, row.before)}</td>
+          <td class="admin-diff__after">${formatValue(row.key, row.after)}</td>
         </tr>`,
       )}
     </tbody>
   </table>
   ${
     unchangedCount > 0
-      ? html`<p class="change-note">
+      ? html`<p class="admin-muted admin-small">
           ${unchangedCount} submitted field${unchangedCount === 1 ? "" : "s"} already match the
           current record and will be skipped.
         </p>`
@@ -176,7 +177,7 @@ const StateTable = ({
 }: {
   rows: Array<{ label: string; before: unknown; after: unknown }>;
 }) =>
-  html`<table class="change-table">
+  html`<table class="admin-diff-table">
     <thead>
       <tr>
         <th scope="col">Field</th>
@@ -188,8 +189,8 @@ const StateTable = ({
       ${rows.map(
         (row) => html`<tr>
           <th scope="row">${row.label}</th>
-          <td class="change-before">${row.before ?? "—"}</td>
-          <td class="change-after">${row.after ?? "—"}</td>
+          <td class="admin-diff__before">${row.before ?? "—"}</td>
+          <td class="admin-diff__after">${row.after ?? "—"}</td>
         </tr>`,
       )}
     </tbody>
@@ -209,25 +210,25 @@ const RemovalPreview = ({
 }) => {
   const payload = parseRemovePayload(row.payload);
   if (!payload) {
-    return html`<p class="change-warning">This removal request is malformed. Reject it.</p>`;
+    return html`<p class="admin-warning admin-small">This removal request is malformed. Reject it.</p>`;
   }
   const label = REMOVAL_CATEGORY_LABELS[payload.reason];
-  const summary = html`<p class="change-summary">
+  const summary = html`<p class="admin-small">
     <strong>Removal request: ${label}</strong>${payload.details ? html` — ${payload.details}` : ""}
   </p>`;
   const duplicateLink = payload.duplicateOf
-    ? html`<p class="change-note">
+    ? html`<p class="admin-muted admin-small">
         Duplicate of <a href="/admin/loos/${payload.duplicateOf}">${payload.duplicateOf}</a>
       </p>`
     : "";
 
   if (!current) {
-    return html`${summary}<p class="change-warning">
+    return html`${summary}<p class="admin-warning admin-small">
         This toilet no longer exists. Approving will reject the request.
       </p>`;
   }
   if (current.active !== true) {
-    return html`${summary}${duplicateLink}<p class="change-note">
+    return html`${summary}${duplicateLink}<p class="admin-muted admin-small">
         Already removed (${looStatus(current)}). Approving changes nothing.
       </p>`;
   }
@@ -251,16 +252,16 @@ const RestorePreview = ({
   current: LooResponse | undefined;
 }) => {
   const payload = parseRestorePayload(row.payload);
-  const summary = html`<p class="change-summary">
+  const summary = html`<p class="admin-small">
     <strong>Restore request</strong>${payload.details ? html` — ${payload.details}` : ""}
   </p>`;
   if (!current) {
-    return html`${summary}<p class="change-warning">
+    return html`${summary}<p class="admin-warning admin-small">
         This toilet no longer exists. Approving will reject the request.
       </p>`;
   }
   if (current.active === true) {
-    return html`${summary}<p class="change-note">
+    return html`${summary}<p class="admin-muted admin-small">
         Already on the map. Approving changes nothing.
       </p>`;
   }
@@ -292,7 +293,7 @@ const ChangePreview = ({
   }
 
   if (!current) {
-    return html`<p class="change-warning">
+    return html`<p class="admin-warning admin-small">
       This toilet no longer exists. Approving will reject the change; nothing will be created.
     </p>`;
   }
@@ -307,7 +308,7 @@ const ChangePreview = ({
   const unchangedCount = orderedKeys(payload).length - changedKeys.length;
 
   if (rows.length === 0) {
-    return html`<p class="change-note">
+    return html`<p class="admin-muted admin-small">
       Every submitted field already matches the current record. Approving writes nothing.
     </p>`;
   }
@@ -317,11 +318,11 @@ const ChangePreview = ({
 /** The type badge for a queued change. */
 const TypeBadge = (row: PendingChangeRow) => {
   if (row.type === "remove" || isRemovalRequest(row)) {
-    return html`<span class="badge badge--no">Removal request</span>`;
+    return Badge({ tone: "error", children: "Removal request" });
   }
-  if (row.type === "restore") return html`<span class="badge badge--yes">Restore request</span>`;
-  if (row.type === "create") return html`<span class="badge badge--neutral">New toilet</span>`;
-  return html`<span class="badge badge--neutral">Edit</span>`;
+  if (row.type === "restore") return Badge({ tone: "success", children: "Restore request" });
+  if (row.type === "create") return Badge({ tone: "info", children: "New toilet" });
+  return Badge({ children: "Edit" });
 };
 
 const isRemovalRequest = (row: PendingChangeRow) =>
@@ -391,9 +392,7 @@ export const pendingReadOnly = (c: AdminContext) => redirectWithNotice(c, "read-
 const NoticeBanner = (code: string | undefined) => {
   if (!code || !Object.hasOwn(NOTICES, code)) return "";
   const notice = NOTICES[code as NoticeCode];
-  return html`<div class="pending-notice pending-notice--${notice.tone}" role="status">
-    ${notice.text}
-  </div>`;
+  return Notice({ tone: notice.tone, children: notice.text });
 };
 
 const parsePage = (value: string | undefined) => {
@@ -408,8 +407,8 @@ const pageHref = (page: number, order: PendingOrder) =>
   `/admin/pending?page=${page}${order === "oldest" ? "&order=oldest" : ""}`;
 
 const Pagination = ({ page, pageCount, total, order }: PendingPage & { order: PendingOrder }) =>
-  html`<nav class="pending-pagination" aria-label="Pending changes pages">
-    <p>
+  html`<nav class="admin-pagination" aria-label="Pending changes pages">
+    <p class="admin-muted">
       ${total} pending ${total === 1 ? "change" : "changes"} · Page ${page} of ${pageCount} ·
       ${
         order === "oldest"
@@ -419,9 +418,9 @@ const Pagination = ({ page, pageCount, total, order }: PendingPage & { order: Pe
     </p>
     ${
       pageCount > 1
-        ? html`<p>
-            ${page > 1 ? html`<a class="button button--secondary" rel="prev" href="${pageHref(page - 1, order)}">Previous</a>` : ""}
-            ${page < pageCount ? html`<a class="button button--secondary" rel="next" href="${pageHref(page + 1, order)}">Next</a>` : ""}
+        ? html`<p class="admin-actions">
+            ${page > 1 ? Button({ href: pageHref(page - 1, order), variant: "secondary", rel: "prev", children: "Previous" }) : ""}
+            ${page < pageCount ? Button({ href: pageHref(page + 1, order), variant: "secondary", rel: "next", children: "Next" }) : ""}
           </p>`
         : ""
     }
@@ -448,22 +447,16 @@ export const pendingList = async (c: AdminContext) => {
     Layout({
       title: "Pending Changes",
       children: html`
-        <div class="page-header">
-          <div>
-            <p class="section-eyebrow">Review queue</p>
-            <h2>Pending Changes</h2>
-          </div>
-        </div>
-
+        ${PageHeader({ eyebrow: "Review queue", title: "Pending Changes" })}
         ${NoticeBanner(c.req.query("notice"))}
 
         ${
           pending.length === 0
-            ? html`<div class="empty-state">
+            ? html`<div class="admin-empty">
                 <p>No pending changes to review.</p>
               </div>`
-            : html`${Pagination({ ...result, order })}<div class="table-overflow">
-                <table class="data-table">
+            : html`${Pagination({ ...result, order })}<div class="admin-table-wrap">
+                <table class="admin-table">
                   <thead>
                     <tr>
                       <th>Type</th>
@@ -489,13 +482,13 @@ export const pendingList = async (c: AdminContext) => {
                           </td>
                           <td>
                             ${formatDate(row.submitted_at)}
-                            <br /><span class="change-note">by ${row.submitted_by ?? "anonymous"}</span>
+                            <br /><span class="admin-muted admin-small">by ${row.submitted_by ?? "anonymous"}</span>
                           </td>
                           <td>${row.ip ?? "—"}</td>
                           <td>
                             ${
                               changedSinceSubmission(row, current)
-                                ? html`<p class="change-warning">
+                                ? html`<p class="admin-warning admin-small">
                                     Changed since submission: this toilet was edited after the
                                     change was submitted. Check the current values below.
                                   </p>`
@@ -504,7 +497,7 @@ export const pendingList = async (c: AdminContext) => {
                             ${ChangePreview({ row, current })}
                           </td>
                           <td>
-                            <div style="display:flex;gap:var(--space-xs);">
+                            <div class="admin-actions">
                               <form method="POST" action="/admin/pending/${row.id}/approve">
                                 ${
                                   row.type !== "create"
@@ -515,14 +508,10 @@ export const pendingList = async (c: AdminContext) => {
                                       />`
                                     : ""
                                 }
-                                <button type="submit" class="button" style="font-size:var(--text--2)">
-                                  Approve
-                                </button>
+                                ${Button({ type: "submit", children: "Approve" })}
                               </form>
                               <form method="POST" action="/admin/pending/${row.id}/reject">
-                                <button type="submit" class="button button--secondary" style="font-size:var(--text--2)">
-                                  Reject
-                                </button>
+                                ${Button({ type: "submit", variant: "secondary", children: "Reject" })}
                               </form>
                             </div>
                           </td>
@@ -533,22 +522,6 @@ export const pendingList = async (c: AdminContext) => {
                 </table>
               </div>${Pagination({ ...result, order })}`
         }
-
-        <style>
-          .change-table { border-collapse: collapse; font-size: var(--text--2); min-width: 320px; }
-          .change-table th, .change-table td { padding: 2px var(--space-xs) 2px 0; text-align: left; vertical-align: top; }
-          .change-table thead th { color: var(--color-neutral-grey); font-weight: 600; }
-          .change-table tbody th { color: var(--color-neutral-grey); font-weight: 400; white-space: nowrap; }
-          .change-before { color: var(--color-neutral-grey); text-decoration: line-through; word-break: break-word; }
-          .change-after { color: var(--color-primary-navy); font-weight: 600; word-break: break-word; }
-          .change-note { margin: var(--space-3xs) 0 0; font-size: var(--text--2); color: var(--color-neutral-grey); }
-          .change-summary { margin: 0 0 var(--space-3xs); font-size: var(--text--1); }
-          .pending-pagination p { margin-block: var(--space-xs); display: flex; gap: var(--space-xs); flex-wrap: wrap; align-items: center; }
-          .change-warning { margin: 0 0 var(--space-3xs); font-size: var(--text--2); color: var(--color-accent-pink); font-weight: 600; }
-          .pending-notice { margin-block: var(--space-s); padding: var(--space-xs) var(--space-s); border-radius: 8px; font-weight: 600; }
-          .pending-notice--success { background: #e2fbf2; color: var(--color-primary-navy); }
-          .pending-notice--warning { background: #fde5eb; color: var(--color-accent-pink); }
-        </style>
       `,
     }),
   );
