@@ -113,6 +113,25 @@ proxies exactly `/api` and `/api/` to it, with no cookies and no token. Code:
 - **Usage logging.** One info line per request ("Legacy GraphQL request") with the operation
   name, root fields, a hash of the query shape and the `Origin`. No IP, user agent or
   variables.
+- **Usage counter.** In production each request also writes one data point to the Workers
+  Analytics Engine dataset `toiletmap_legacy_graphql` (binding `LEGACY_GRAPHQL_USAGE`,
+  `usage-counter.ts`). `index1` is the operation name, or the sorted root fields when it has
+  none. Blobs 1 to 5: operation name, sorted root fields, `Origin` scheme and host (`none`
+  when absent), method, `ok` or `error`. Dev, tests and previews have no binding and count
+  nothing. Query it with an API token that has Account Analytics Read (top operations and
+  origins over 30 days):
+
+  ```sh
+  curl "https://api.cloudflare.com/client/v4/accounts/$ACCOUNT_ID/analytics_engine/sql" \
+    --header "Authorization: Bearer $API_TOKEN" --data "
+  SELECT index1 AS operation, blob3 AS origin, SUM(_sample_interval) AS requests,
+    SUM(if(blob5 = 'error', _sample_interval, 0)) AS errors
+  FROM toiletmap_legacy_graphql
+  WHERE timestamp > NOW() - INTERVAL '30' DAY
+  GROUP BY operation, origin
+  ORDER BY requests DESC
+  LIMIT 50"
+  ```
 - **Deliberate deviations from the legacy API** (tell third parties before cutover):
   - Read-only: the three mutations are gone.
   - CORS: simple GET and POST responses send `Access-Control-Allow-Origin: *` without
@@ -137,8 +156,8 @@ proxies exactly `/api` and `/api/` to it, with no cookies and no token. Code:
 - **Not GraphQL:** the Flutter app also posts feedback to `www.toiletmap.org.uk/api/feedback`.
   That is the REST feedback route, which the client proxies.
 - **Sunset.** About 12 months after cutover (no date yet). Set `GRAPHQL_SUNSET`, contact the
-  known callers, review usage from the logs, then delete `src/routes/legacy-graphql/` and the
-  client's `/api` route.
+  known callers, review usage from the counter above, then delete
+  `src/routes/legacy-graphql/` and the client's `/api` route.
 - **Contract tests.** `test/fixtures/legacy-graphql/` holds responses captured from the live
   legacy API (see its README). `test/integration/legacy-graphql.contract.spec.ts` replays every
   fixture; `legacy-graphql.http.spec.ts` covers the Flutter request, limits, headers, CORS and
