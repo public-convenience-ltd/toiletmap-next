@@ -129,17 +129,6 @@ const ReportSummaryResponseSchema = z
   .strict();
 export type ReportSummaryResponse = z.infer<typeof ReportSummaryResponseSchema>;
 
-/**
- * A history entry as non-admins see it: which fields changed, not their values, and
- * no contributor. Admins get {@link ReportSummaryResponse} or {@link ReportResponse}.
- */
-export type PublicReportResponse = {
-  id: string;
-  contributor: null;
-  createdAt: string;
-  changedFields: string[];
-};
-
 const ReportResponseSchema = z
   .object({
     id: z.string(),

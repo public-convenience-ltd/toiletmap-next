@@ -1,9 +1,7 @@
 /**
- * The retention purge (src/services/retention.ts), run by scheduled() beside the
- * dataset export: queued-change IPs cleared after 30 days, rejected changes
- * deleted 180 days after rejection, feedback deleted after 12 months. Runs as
- * the worker's database role, so the grant and policy in
- * 20261207000000_pending_change_retention_delete.sql are tested too.
+ * The retention step (src/services/retention.ts), run by scheduled() beside the
+ * dataset export: the IP of a queued change is cleared after 30 days. Nothing
+ * is ever deleted. Runs as the worker's database role.
  *
  * Fixed timestamps around a fixed "now" in the past, so rows other tests write
  * (dated today) are never old enough to be touched.
@@ -12,7 +10,7 @@ import { afterAll, describe, expect, it } from "vitest";
 import worker from "../../src/index";
 import { createPrismaClient } from "../../src/prisma";
 import { DATASET_EXPORT_CRON } from "../../src/services/export";
-import { purgeExpiredData } from "../../src/services/retention";
+import { clearExpiredIps } from "../../src/services/retention";
 import { getPrismaClient } from "./setup";
 import { cleanupManager } from "./utils/cleanup";
 import { buildTestEnv, getTestDatabaseUrl } from "./utils/env";
@@ -71,62 +69,38 @@ const controller = (scheduledTime: number): ScheduledController => ({
   noRetry: () => undefined,
 });
 
-describe("Retention purge", () => {
+describe("Retention", () => {
   it("clears IPs after 30 days and keeps newer ones", async () => {
     const old = await seedChange({ submittedAt: daysBefore(31) });
     const recent = await seedChange({ submittedAt: daysBefore(29) });
 
-    const counts = await purgeExpiredData(web, NOW);
+    const cleared = await clearExpiredIps(web, NOW);
 
-    expect(counts.ipsCleared).toBeGreaterThanOrEqual(1);
+    expect(cleared).toBeGreaterThanOrEqual(1);
     expect(await change(old)).toMatchObject({ ip: null, status: "pending" });
     expect((await change(recent))?.ip).toBe("203.0.113.7");
   });
 
-  it("deletes rejected changes 180 days after rejection, and nothing else", async () => {
-    const expired = await seedChange({
-      submittedAt: daysBefore(200),
+  it("never deletes: old rejected, approved and pending changes and old feedback all stay", async () => {
+    const rejected = await seedChange({
+      submittedAt: daysBefore(800),
       status: "rejected",
-      reviewedAt: daysBefore(181),
-    });
-    const recentlyRejected = await seedChange({
-      submittedAt: daysBefore(200),
-      status: "rejected",
-      reviewedAt: daysBefore(179),
+      reviewedAt: daysBefore(790),
     });
     const approved = await seedChange({
-      submittedAt: daysBefore(400),
+      submittedAt: daysBefore(800),
       status: "approved",
-      reviewedAt: daysBefore(400),
+      reviewedAt: daysBefore(790),
     });
-    const pending = await seedChange({ submittedAt: daysBefore(400) });
+    const pending = await seedChange({ submittedAt: daysBefore(800) });
+    const oldFeedback = await seedFeedback(daysBefore(800));
 
-    const counts = await purgeExpiredData(web, NOW);
+    await clearExpiredIps(web, NOW);
 
-    expect(counts.rejectedChangesDeleted).toBeGreaterThanOrEqual(1);
-    expect(await change(expired)).toBeNull();
-    // Kept, with the IP cleared.
-    expect(await change(recentlyRejected)).toMatchObject({ status: "rejected", ip: null });
+    expect(await change(rejected)).toMatchObject({ status: "rejected", ip: null });
     expect(await change(approved)).toMatchObject({ status: "approved", ip: null });
     expect(await change(pending)).toMatchObject({ status: "pending", ip: null });
-  });
-
-  it("deletes feedback after 12 months", async () => {
-    const expired = await seedFeedback(new Date("2025-05-31T00:00:00.000Z"));
-    const kept = await seedFeedback(new Date("2025-06-02T00:00:00.000Z"));
-
-    const counts = await purgeExpiredData(web, NOW);
-
-    expect(counts.feedbackDeleted).toBeGreaterThanOrEqual(1);
-    expect(await feedback(expired)).toBeNull();
-    expect(await feedback(kept)).not.toBeNull();
-  });
-
-  it("lets the worker's role delete only rejected changes", async () => {
-    const approved = await seedChange({ submittedAt: NOW, status: "approved", reviewedAt: NOW });
-    const { count } = await web.pending_change.deleteMany({ where: { id: approved } });
-    expect(count).toBe(0);
-    expect(await change(approved)).not.toBeNull();
+    expect(await feedback(oldFeedback)).not.toBeNull();
   });
 
   describe("scheduled()", () => {
@@ -155,24 +129,24 @@ describe("Retention purge", () => {
         ),
       ).rejects.toThrow(/refused/);
 
-      const [exported, purged] = await settle();
+      const [exported, retention] = await settle();
       expect(exported?.status).toBe("rejected");
-      expect(purged?.status).toBe("fulfilled");
+      expect(retention?.status).toBe("fulfilled");
       expect((await change(old))?.ip).toBeNull();
     });
 
-    it("fails the run when the purge fails, without stopping the export", async () => {
+    it("fails the run when the retention step fails, without stopping the export", async () => {
       const { ctx, settle } = createCapturingExecutionContext();
-      // No database: the export has no bucket so it skips; the purge cannot connect.
+      // No database: the export has no bucket so it skips; the retention step cannot connect.
       const env = buildTestEnv({ HYPERDRIVE: undefined, TEST_HYPERDRIVE: undefined });
 
       await expect(worker.scheduled(controller(NOW.getTime()), env, ctx)).rejects.toThrow(
-        /retention purge/,
+        /retention step/,
       );
 
-      const [exported, purged] = await settle();
+      const [exported, retention] = await settle();
       expect(exported).toMatchObject({ status: "fulfilled", value: { status: "skipped" } });
-      expect(purged?.status).toBe("rejected");
+      expect(retention?.status).toBe("rejected");
     });
   });
 });

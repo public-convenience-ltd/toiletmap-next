@@ -8,7 +8,6 @@ import type {
   LooMetricsResponse,
   LooResponse,
   NearbyLooResponse,
-  PublicReportResponse,
   ReportResponse,
   ReportSummaryResponse,
 } from "../../../src/services/loo/types";
@@ -18,7 +17,6 @@ export type {
   LooMetricsResponse,
   LooResponse,
   NearbyLooResponse,
-  PublicReportResponse,
   ReportResponse,
   ReportSummaryResponse,
 };

@@ -9,7 +9,7 @@ import {
 } from "./support/map";
 
 /**
- * A removed toilet's page gives the removal category and offers to restore it (POST
+ * A removed toilet's page explains why it was removed and offers to restore it (POST
  * /api/loos/:id/restore): signed-in users get "It's still here — restore it" and put it
  * straight back on the map; anonymous visitors get "It's still here — ask to restore" and
  * their request is queued as a pending_change of type "restore".
@@ -20,7 +20,7 @@ const RESTORE_BUTTON = "It's still here — ask to restore";
 
 authedTest.describe("restore a removed toilet (trusted)", () => {
   authedTest(
-    "the removed page shows the category, and restoring puts it back on the map",
+    "the removed page shows the reason, and restoring puts it back on the map",
     async ({ page, apiToken, loos }) => {
       const loo = await loos.create({}, "restore trusted");
       await reportLooViaApi(apiToken, loo.id, {
@@ -31,10 +31,10 @@ authedTest.describe("restore a removed toilet (trusted)", () => {
       await page.goto(`/loos/${loo.id}`);
       await expect(detailsPanelHeading(page)).toHaveText(loo.name ?? "");
       await expect(
-        page.getByText("Removed from the map: Permanently closed or demolished", { exact: true }),
+        page.getByText(
+          "Removed from the map: Permanently closed or demolished — Demolished for the new library",
+        ),
       ).toBeVisible();
-      // Public reads leave out the details.
-      await expect(page.getByText(/Demolished for the new library/)).toHaveCount(0);
       await expect(selectedMarker(page)).toHaveCount(0);
       await waitForWarmMapCache(page);
       expect(await mapCacheHas(page, loo.id)).toBe(false);

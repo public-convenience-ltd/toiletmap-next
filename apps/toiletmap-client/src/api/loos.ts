@@ -18,7 +18,6 @@ export interface LooDetail {
   updatedAt: string | null;
   notes?: string | null;
   active?: boolean | null;
-  /** Free text given when it was removed. Only admins get it. */
   removalReason?: string | null;
   /** Why it was removed: permanently_closed | does_not_exist | not_public | duplicate | other. */
   removalCategory?: string | null;

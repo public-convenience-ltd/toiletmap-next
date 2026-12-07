@@ -100,7 +100,7 @@ describe("Dataset export", () => {
 
       await worker.scheduled(controller(), buildTestEnv({ EXPORTS: bucket.asBinding() }), ctx);
 
-      // The export, and the retention purge beside it (retention.spec.ts).
+      // The export, and the retention step beside it (retention.spec.ts).
       expect(waitUntil).toHaveBeenCalledTimes(2);
       const [settled] = await settle();
       expect(settled?.status).toBe("fulfilled");

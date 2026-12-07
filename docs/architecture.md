@@ -23,7 +23,7 @@ flowchart LR
     rest["/api/loos, /api/areas,<br/>/api/feedback, /api/geocode"]
     graphql["/api/graphql (frozen)"]
     adminUi["/admin"]
-    exportJob["scheduled(): dataset export,<br/>retention purge"]
+    exportJob["scheduled(): dataset export"]
   end
 
   db[("Postgres + PostGIS<br/>(Supabase)")]
@@ -155,21 +155,20 @@ Facts that matter when you change them:
   `MIN_GEOHASH_PREFIX_LENGTH`.
 - **Proximity** uses `ST_DistanceSphere` (`src/services/loo/sql.ts`). There is no GIST index.
 - **Removal** is a soft delete: `active = false`, with `removal_category`, `removal_reason` and
-  `duplicate_of`. Most queries filter on `active`. `removal_reason` is admin-only (see
-  AGENTS.md).
+  `duplicate_of`. Most queries filter on `active`.
 - **Opening times**: 7 entries, Monday first. `null` means unknown and `[]` closed. An equal
   pair, or `00:00`–`24:00`, means 24 hours. Overnight ranges are allowed.
   Rules: `packages/opening-hours`.
 - **History**: trigger `audit_i_u_d` writes `audit.record_version` with the full `record` and
   `old_record`. Its `auth_uid` column is unused.
-- **Retention**: `scheduled()` also runs the purge in `src/services/retention.ts`, which
-  clears old `pending_change.ip` values and deletes old rejected changes and feedback. History
-  is kept.
 - **Attribution**: the private column `toilets.updated_by_sub` holds the Auth0 sub of the last
   writer. Trigger `toilets_set_updated_by_sub` copies it from the setting
   `toiletmap.actor_sub`, which `src/services/loo/persistence.ts` sets with
   `set_config(..., true)` inside the write transaction. The column is left out of the Prisma
   model so no read can return it. Public contributor names are in `toilets.contributors`.
+- **Retention**: `scheduled()` clears `pending_change.ip` `PENDING_CHANGE_IP_DAYS` after a
+  change was sent (`src/services/retention.ts`). Nothing else expires: feedback, rejected
+  changes and history are kept.
 
 ## Database connection
 

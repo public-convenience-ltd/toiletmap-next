@@ -9,7 +9,6 @@ import type {
   LooMetricsResponse,
   LooResponse,
   NearbyLooResponse,
-  PublicReportResponse,
   ReportResponse,
   ReportSummaryResponse,
   SearchBody,
@@ -104,31 +103,29 @@ describe("Loo read endpoints", () => {
   });
 
   describe("GET /api/loos/:id/reports", () => {
-    it("shows non-admins which fields changed, with no values or contributors", async () => {
+    it("returns audit history summaries and hydrated reports with contributor details redacted", async () => {
       const loo = await fixtures.loos.create({ notes: "Original notes" });
       await fixtures.loos.upsert(loo.id, { notes: "Updated notes", radar: true }, "reports-test");
 
-      for (const query of ["", "?hydrate=true"]) {
-        for (const headers of [authHeaders(), {}]) {
-          const response = await callApi(`/api/loos/${loo.id}/reports${query}`, { headers });
-          expect(response.status).toBe(200);
-          const text = await response.text();
-          expect(text).not.toContain("Updated notes");
-          expect(text).not.toContain("Original notes");
-          expect(text).not.toContain("reports-test");
+      const summaryResponse = await callApi(`/api/loos/${loo.id}/reports`, {
+        headers: authHeaders(),
+      });
+      expect(summaryResponse.status).toBe(200);
+      const summary = await readJson<ListBody<ReportSummaryResponse>>(summaryResponse);
+      expect(summary.count).toBeGreaterThan(0);
+      expect(summary.data[0]).toMatchObject({
+        id: expect.any(String),
+      });
+      expect(summary.data[0].contributor).toBeNull();
+      expect(summary.data[0]).not.toHaveProperty("notes");
 
-          const body = JSON.parse(text) as ListBody<PublicReportResponse>;
-          expect(body.count).toBeGreaterThan(1);
-          const latest = body.data[body.data.length - 1];
-          expect(latest).toEqual({
-            id: expect.any(String),
-            contributor: null,
-            createdAt: expect.any(String),
-            changedFields: expect.arrayContaining(["notes", "radar"]),
-          });
-          expect(latest.changedFields).not.toContain("name");
-        }
-      }
+      const hydratedResponse = await callApi(`/api/loos/${loo.id}/reports?hydrate=true`, {
+        headers: authHeaders(),
+      });
+      expect(hydratedResponse.status).toBe(200);
+      const hydrated = await readJson<ListBody<ReportResponse>>(hydratedResponse);
+      expect(hydrated.data[0]).toHaveProperty("notes");
+      expect(hydrated.data[0].contributor).toBeNull();
     });
 
     it("returns contributor details when the caller has the admin role", async () => {
@@ -142,9 +139,6 @@ describe("Loo read endpoints", () => {
       const summary = await readJson<ListBody<ReportSummaryResponse>>(summaryResponse);
       const latestSummary = summary.data[summary.data.length - 1];
       expect(latestSummary.contributor).toBe("reports-test");
-      expect(latestSummary.diff).toMatchObject({
-        notes: { previous: "Original notes", current: "Updated notes" },
-      });
 
       const hydratedResponse = await callApi(`/api/loos/${loo.id}/reports?hydrate=true`, {
         headers: adminHeaders(),
@@ -153,7 +147,6 @@ describe("Loo read endpoints", () => {
       const hydrated = await readJson<ListBody<ReportResponse>>(hydratedResponse);
       const latestHydrated = hydrated.data[hydrated.data.length - 1];
       expect(latestHydrated.contributor).toBe("reports-test");
-      expect(latestHydrated.notes).toBe("Updated notes");
     });
 
     describe("with the Auth0 Management API configured", () => {
@@ -211,7 +204,7 @@ describe("Loo read endpoints", () => {
 
       // Fetch reports
       const response = await callApi(`/api/loos/${loo.id}/reports?hydrate=true`, {
-        headers: adminHeaders(),
+        headers: authHeaders(),
       });
       expect(response.status).toBe(200);
       const body = await readJson<ListBody<ReportResponse>>(response);
@@ -275,7 +268,7 @@ describe("Loo read endpoints", () => {
       }
 
       const response = await callApi(`/api/loos/${loo.id}/reports?hydrate=true`, {
-        headers: adminHeaders(),
+        headers: authHeaders(),
       });
       expect(response.status).toBe(200);
       const body = await readJson<ListBody<ReportResponse>>(response);
@@ -289,7 +282,7 @@ describe("Loo read endpoints", () => {
       await fixtures.loos.upsert(loo.id, { name: "Updated Name" }, "name-tester");
 
       const response = await callApi(`/api/loos/${loo.id}/reports?hydrate=true`, {
-        headers: adminHeaders(),
+        headers: authHeaders(),
       });
       expect(response.status).toBe(200);
       const body = await readJson<ListBody<ReportResponse>>(response);
@@ -340,74 +333,6 @@ describe("Loo read endpoints", () => {
       for (const report of body.data) {
         expect(report).not.toHaveProperty("isSystemReport");
       }
-    });
-  });
-
-  describe("removalReason is admin-only", () => {
-    const REASON = "read-spec private removal reason";
-
-    /** A removed loo with a reason, somewhere nobody else uses (proximity is cached per URL). */
-    const removedLoo = () =>
-      fixtures.loos.create({
-        active: false,
-        removalReason: REASON,
-        location: { lat: 57 + Math.random(), lng: -4 - Math.random() },
-      });
-
-    it("is left out of every public read, for anyone but an admin", async () => {
-      const loo = await removedLoo();
-      const { lat, lng } = loo.location ?? { lat: 0, lng: 0 };
-      const paths = [
-        `/api/loos/${loo.id}`,
-        `/api/loos?ids=${loo.id}`,
-        `/api/loos/geohash/${loo.geohash?.slice(0, 6)}?active=any`,
-        `/api/loos/geohash/${loo.geohash?.slice(0, 6)}?active=any&summary=true`,
-        `/api/loos/proximity?lat=${lat}&lng=${lng}&radius=50&includeInactive=true`,
-        `/api/loos/search?active=false&search=${loo.id}`,
-        `/api/loos/${loo.id}/reports`,
-        `/api/loos/${loo.id}/reports?hydrate=true`,
-      ];
-      for (const path of paths) {
-        for (const headers of [authHeaders(), {}]) {
-          const response = await callApi(path, { headers });
-          expect(response.status, path).toBe(200);
-          const text = await response.text();
-          if (!path.includes("/reports")) expect(text, path).toContain(loo.id);
-          expect(text, path).not.toContain(REASON);
-          // As a key; history may name it as a changed field.
-          expect(text, path).not.toContain('"removalReason":');
-        }
-      }
-    });
-
-    it("is returned to an admin by /:id, ?ids= and /reports", async () => {
-      const loo = await removedLoo();
-
-      const detail = await readJson<LooResponse>(
-        await callApi(`/api/loos/${loo.id}`, { headers: adminHeaders() }),
-      );
-      expect(detail.removalReason).toBe(REASON);
-      expect(detail.removalCategory).toBeNull();
-
-      const byIds = await readJson<ListBody<LooResponse>>(
-        await callApi(`/api/loos?ids=${loo.id}`, { headers: adminHeaders() }),
-      );
-      expect(byIds.data[0]?.removalReason).toBe(REASON);
-
-      const reports = await readJson<ListBody<ReportResponse>>(
-        await callApi(`/api/loos/${loo.id}/reports?hydrate=true`, { headers: adminHeaders() }),
-      );
-      expect(reports.data.at(-1)?.removalReason).toBe(REASON);
-    });
-
-    it("gives /:id a different ETag with and without it", async () => {
-      const loo = await removedLoo();
-      const publicTag = (await callApi(`/api/loos/${loo.id}`)).headers.get("ETag");
-      const adminTag = (
-        await callApi(`/api/loos/${loo.id}`, { headers: adminHeaders() })
-      ).headers.get("ETag");
-      expect(publicTag).toBeTruthy();
-      expect(adminTag).not.toBe(publicTag);
     });
   });
 

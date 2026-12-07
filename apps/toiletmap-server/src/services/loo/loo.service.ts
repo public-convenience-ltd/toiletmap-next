@@ -30,7 +30,6 @@ import type {
   LooResponse,
   LooSearchParams,
   NearbyLooResponse,
-  PublicReportResponse,
   RemovalCategory,
   ReportResponse,
   ReportSummaryResponse,
@@ -704,15 +703,15 @@ export class LooService {
   /**
    * Retrieves the audit history (reports) for a specific loo.
    *
-   * @param options.admin - Confirmed admins get contributors and values: a summary
-   *                        with diffs, or with `hydrate` the full snapshot too.
-   *                        Everyone else gets only which fields changed.
+   * @param id - The ID of the loo.
+   * @param options.hydrate - If true, fully hydrates the report with diffs.
+   *                          If false, returns a summary.
    */
   async getReports(
     id: string,
-    options: { hydrate?: boolean; admin?: boolean } = {},
-  ): Promise<ReportResponse[] | ReportSummaryResponse[] | PublicReportResponse[]> {
-    const { hydrate = false, admin = false } = options;
+    options: { hydrate?: boolean; includeContributors?: boolean } = {},
+  ): Promise<ReportResponse[] | ReportSummaryResponse[]> {
+    const { hydrate = false, includeContributors = false } = options;
     const reportRecords = await this.prisma.record_version.findMany({
       where: { record: { path: ["id"], equals: id } },
       select: { record: true, old_record: true, id: true },
@@ -737,18 +736,13 @@ export class LooService {
       return a.id.localeCompare(b.id);
     });
 
-    if (!admin) {
-      return sortedReports.map(({ id: reportId, createdAt, diff }) => ({
-        id: reportId,
-        contributor: null,
-        createdAt,
-        changedFields: Object.keys(diff ?? {}),
-      }));
-    }
+    const sanitizedReports = includeContributors
+      ? sortedReports
+      : sortedReports.map((report) => ({ ...report, contributor: null }));
 
-    if (hydrate) return sortedReports;
+    if (hydrate) return sanitizedReports;
 
-    return sortedReports.map(({ id: reportId, contributor, createdAt, diff }) => ({
+    return sanitizedReports.map(({ id: reportId, contributor, createdAt, diff }) => ({
       id: reportId,
       contributor,
       createdAt,

@@ -60,7 +60,8 @@ These apply to every caller. Constants are in `src/common/constants.ts`.
 - `?ids=` takes at most `MAX_IDS_PER_REQUEST` distinct ids.
 - `/search`: `limit` at most `MAX_SEARCH_LIMIT`, and `(page - 1) * limit` at most
   `MAX_SEARCH_OFFSET`. `area=` is one area by exact name (case-insensitive); `areaName=`
-  matches part of a name. Anonymous answers are cached for `SEARCH_CACHE_SECONDS`.
+  matches part of a name. Results leave out `removalReason` for every caller (the other loo
+  reads keep it). Anonymous answers are cached for `SEARCH_CACHE_SECONDS`.
 - `/statistics`: counts for the whole dataset and each area, for the website's `/explorer`.
   No parameters; aggregates only; cached for `STATISTICS_CACHE_SECONDS`
   (`src/routes/loos/index.ts`). Not a heavy read.
