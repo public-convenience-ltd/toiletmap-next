@@ -1,14 +1,15 @@
 import { randomUUID } from "node:crypto";
+import { Hono } from "hono";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createApp } from "../../src/app";
 import { ADMIN_PERMISSION } from "../../src/common/permissions";
-import { __adminRoleTestUtils } from "../../src/middleware/require-admin-role";
+import { __adminRoleTestUtils, requireAdminRole } from "../../src/middleware/require-admin-role";
 import * as prismaModule from "../../src/prisma";
 import { Auth0ManagementClient } from "../../src/services/auth0/management";
 import { type ContributorStats, UserInsightsService } from "../../src/services/contributor";
 import { LooService } from "../../src/services/loo";
 import type { LooResponse, OpeningTimes, ReportResponse } from "../../src/services/loo/types";
-import type { Env } from "../../src/types";
+import type { AppVariables, Env, RequestUser } from "../../src/types";
 import { getTestContext } from "../integration/setup";
 import { createTestHyperdrive } from "../integration/utils/env";
 
@@ -247,6 +248,7 @@ describe("Admin Routes", () => {
     const text = await res.text();
     expect(text).toContain("Admin access required");
     expect(text).toContain("Switch account");
+    expect(text).not.toContain("could not be checked");
   });
 
   it("should clear the session if Auth0 revokes the admin permission mid-session", async () => {
@@ -771,34 +773,89 @@ describe("Admin Routes", () => {
   );
 
   describe("fails closed when Auth0 cannot confirm admin access", () => {
+    /**
+     * Denied, but with a page that says Auth0 could not be asked (never "Admin
+     * access required", which reads as "you are not an admin"), and the
+     * session kept: a missing secret or an outage is no reason to sign out.
+     */
     const expectDeniedKeepingSession = async (res: Response) => {
       expect(res.status).toBe(403);
-      expect(await res.text()).toContain("Admin access required");
-      // An outage is no reason to sign the admin out.
+      const text = await res.text();
+      expect(text).toContain("Admin access could not be checked");
+      expect(text).toContain("This does not mean your account has lost admin access.");
+      expect(text).toContain('href="/admin/logout"');
+      expect(text).not.toContain("Admin access required");
       expect(res.headers.get("set-cookie") ?? "").not.toContain("access_token=;");
+      return text;
     };
+
+    const envWithoutManagement = (ENVIRONMENT: Env["ENVIRONMENT"]): Env => ({
+      ...env,
+      ENVIRONMENT,
+      AUTH0_MANAGEMENT_CLIENT_ID: "",
+      AUTH0_MANAGEMENT_CLIENT_SECRET: "",
+    });
 
     it("denies admin access outside development when Management credentials are missing", async () => {
       for (const ENVIRONMENT of ["preview", "production", undefined] as const) {
-        const envWithoutMgmt: Env = {
-          ...env,
-          ENVIRONMENT,
-          AUTH0_MANAGEMENT_CLIENT_ID: "",
-          AUTH0_MANAGEMENT_CLIENT_SECRET: "",
-        };
+        const envWithoutMgmt = envWithoutManagement(ENVIRONMENT);
         const res = await createApp(envWithoutMgmt).request(
-          "/admin",
+          "/admin/loos?page=2",
           { headers: authenticatedHeaders(undefined, envWithoutMgmt) },
           envWithoutMgmt,
         );
-        await expectDeniedKeepingSession(res);
+        const text = await expectDeniedKeepingSession(res);
+        expect(text).toContain('href="/admin/loos"');
+        if (ENVIRONMENT === "preview") {
+          expect(text).toContain("This is a preview deployment");
+          expect(text).toContain("<code>PREVIEW_AUTH0_MANAGEMENT_CLIENT_SECRET</code>");
+        } else {
+          expect(text).not.toContain("This is a preview deployment");
+          expect(text).toContain("<code>AUTH0_MANAGEMENT_CLIENT_SECRET</code>");
+        }
       }
+    });
+
+    it("sends a refused form post's Try again link back to the dashboard", async () => {
+      const envWithoutMgmt = envWithoutManagement("preview");
+      const res = await createApp(envWithoutMgmt).request(
+        "/admin/dataset/regenerate",
+        {
+          method: "POST",
+          headers: {
+            ...authenticatedHeaders(undefined, envWithoutMgmt),
+            "content-type": "application/x-www-form-urlencoded",
+          },
+          body: "",
+        },
+        envWithoutMgmt,
+      );
+      const text = await expectDeniedKeepingSession(res);
+      expect(text).toContain('href="/admin"');
     });
 
     it("denies admin access when the permission lookup fails and there is no recent answer", async () => {
       mockGetUserPermissions.mockRejectedValue(new Error("Auth0 Management API unavailable"));
       const res = await app.request("/admin", { headers: authenticatedHeaders() }, env);
-      await expectDeniedKeepingSession(res);
+      const text = await expectDeniedKeepingSession(res);
+      expect(text).toContain("Auth0 did not answer");
+      expect(text).toContain("try again in a few minutes");
+      expect(text).not.toContain("PREVIEW_AUTH0_MANAGEMENT");
+    });
+
+    it("still says Admin access required to a user whose token has no admin permission", async () => {
+      // Missing credentials change nothing for a token that never claimed access:admin.
+      const envWithoutMgmt = envWithoutManagement("preview");
+      const res = await createApp(envWithoutMgmt).request(
+        "/admin",
+        { headers: authenticatedHeaders({ permissions: [] }, envWithoutMgmt) },
+        envWithoutMgmt,
+      );
+      expect(res.status).toBe(403);
+      const text = await res.text();
+      expect(text).toContain("Admin access required");
+      expect(text).not.toContain("could not be checked");
+      expect(res.headers.get("set-cookie")?.toLowerCase()).toContain("max-age=0");
     });
 
     it("keeps using the last good answers for a short while when later lookups fail", async () => {
@@ -842,7 +899,9 @@ describe("Admin Routes", () => {
       );
       expect(mockIsUserBlocked).toHaveBeenCalledWith("auth0|blocked-admin");
       expect(res.status).toBe(403);
-      expect(await res.text()).toContain("Admin access required");
+      const text = await res.text();
+      expect(text).toContain("Admin access required");
+      expect(text).not.toContain("could not be checked");
       expect(res.headers.get("set-cookie")?.toLowerCase()).toContain("max-age=0");
     });
 
@@ -850,6 +909,55 @@ describe("Admin Routes", () => {
       mockIsUserBlocked.mockRejectedValue(new Error("Auth0 Management API unavailable"));
       const res = await app.request("/admin", { headers: authenticatedHeaders() }, env);
       await expectDeniedKeepingSession(res);
+    });
+  });
+
+  describe("requireAdminRole's JSON answer (no custom handler)", () => {
+    const adminUser: RequestUser = { sub: "auth0|json-admin", permissions: [ADMIN_PERMISSION] };
+
+    const requestAs = (user: RequestUser, activeEnv: Env) => {
+      const api = new Hono<{ Bindings: Env; Variables: AppVariables }>();
+      api.use("*", async (c, next) => {
+        c.set("user", user);
+        await next();
+      });
+      api.get("/check", requireAdminRole(), (c) => c.json({ ok: true }));
+      return api.request("/check", {}, activeEnv);
+    };
+
+    it("lets a confirmed admin through", async () => {
+      const res = await requestAs(adminUser, env);
+      expect(res.status).toBe(200);
+    });
+
+    it("says Admin role required when Auth0 confirms the user is not an admin", async () => {
+      mockGetUserPermissions.mockResolvedValue([]);
+      const res = await requestAs(adminUser, env);
+      expect(res.status).toBe(403);
+      expect(await res.json()).toEqual({ message: "Forbidden: Admin role required" });
+    });
+
+    it("says admin access could not be confirmed when Auth0 cannot be asked", async () => {
+      const envWithoutMgmt: Env = {
+        ...env,
+        ENVIRONMENT: "preview",
+        AUTH0_MANAGEMENT_CLIENT_ID: "",
+        AUTH0_MANAGEMENT_CLIENT_SECRET: "",
+      };
+      const res = await requestAs(adminUser, envWithoutMgmt);
+      expect(res.status).toBe(403);
+      expect(await res.json()).toEqual({
+        message: "Forbidden: Admin access could not be confirmed",
+      });
+    });
+
+    it("says admin access could not be confirmed when Auth0 does not answer", async () => {
+      mockGetUserPermissions.mockRejectedValue(new Error("Auth0 Management API unavailable"));
+      const res = await requestAs(adminUser, env);
+      expect(res.status).toBe(403);
+      expect(await res.json()).toEqual({
+        message: "Forbidden: Admin access could not be confirmed",
+      });
     });
   });
 

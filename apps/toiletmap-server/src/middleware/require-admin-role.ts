@@ -108,7 +108,7 @@ const logMissingManagementConfig = (env: Env) => {
   if (missingManagementConfigLogged) return;
   missingManagementConfigLogged = true;
   logger.error(
-    "Auth0 Management API is not configured outside development; queueing every signed-in change and denying admin access",
+    "Auth0 Management API is not configured outside development; queueing every signed-in change and denying admin access. Set AUTH0_MANAGEMENT_CLIENT_ID and AUTH0_MANAGEMENT_CLIENT_SECRET (previews get them from the PREVIEW_AUTH0_MANAGEMENT_CLIENT_ID and PREVIEW_AUTH0_MANAGEMENT_CLIENT_SECRET GitHub secrets)",
     { environment: env.ENVIRONMENT ?? null },
   );
 };
@@ -303,8 +303,21 @@ export const isConfirmedAdmin = async (
   return (await checkAdminAccess(c, user)).allowed;
 };
 
+/**
+ * Why admin access was denied:
+ * - `not_admin`: the token or Auth0 says the user is not an admin, or Auth0
+ *   reports them as blocked. The session is cleared.
+ * - `not_configured`: Auth0 could not be asked, because this deployment has no
+ *   Management API credentials (a preview without its secrets, say).
+ * - `unreachable`: Auth0 did not answer, and the last good answer is older
+ *   than the grace period.
+ * In the last two cases the user may well be an admin, so the session is kept.
+ */
+export type AdminDenialReason = "not_admin" | "not_configured" | "unreachable";
+
 type UnauthorizedHandler = (
   c: Context<{ Variables: AppVariables; Bindings: Env }>,
+  reason: AdminDenialReason,
 ) => Response | Promise<Response>;
 
 interface AdminRoleOptions {
@@ -320,7 +333,9 @@ interface AdminRoleOptions {
  * admin can no longer approve or reject queued changes. When Auth0 confirms
  * the user is not an admin, or is blocked, the session is cleared; when it
  * cannot answer (an outage past the grace period, or no Management
- * credentials outside development), access is denied but the session is kept.
+ * credentials outside development), access is denied but the session is kept,
+ * and the handler is told why (see {@link AdminDenialReason}) so it does not
+ * tell an admin they are not one.
  */
 export const requireAdminRole = (options?: AdminRoleOptions) =>
   createMiddleware<{ Variables: AppVariables; Bindings: Env }>(async (c, next) => {
@@ -337,10 +352,19 @@ export const requireAdminRole = (options?: AdminRoleOptions) =>
       if (confirmedDenied) {
         clearSessionCookies(c);
       }
+      const reason: AdminDenialReason = confirmedDenied
+        ? "not_admin"
+        : hasAuth0ManagementConfig(c.env)
+          ? "unreachable"
+          : "not_configured";
       if (options?.unauthorizedResponse) {
-        return options.unauthorizedResponse(c);
+        return options.unauthorizedResponse(c, reason);
       }
-      return c.json({ message: "Forbidden: Admin role required" }, 403);
+      const message =
+        reason === "not_admin"
+          ? "Forbidden: Admin role required"
+          : "Forbidden: Admin access could not be confirmed";
+      return c.json({ message }, 403);
     }
 
     return next();

@@ -7,7 +7,7 @@ import { writeModeGate } from "../middleware/write-mode";
 import type { AppVariables, Env } from "../types";
 import { callback, login, logout } from "./auth";
 import { datasetRegenerate } from "./pages/dataset";
-import { renderAccessDenied } from "./pages/errors/access-denied";
+import { renderAdminDenied } from "./pages/errors/access-denied";
 import { feedbackDelete, feedbackDeleteConfirm, feedbackList } from "./pages/feedback";
 import { looDetail, looEdit, loosCreate, loosList } from "./pages/loos";
 import { pendingApprove, pendingList, pendingReadOnly, pendingReject } from "./pages/pending";
@@ -30,7 +30,7 @@ admin.use("*", requireAdminAuth);
 admin.use(
   "*",
   requireAdminRole({
-    unauthorizedResponse: (c) => renderAccessDenied(c, c.get("user")),
+    unauthorizedResponse: renderAdminDenied,
   }),
 );
 
