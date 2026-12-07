@@ -619,7 +619,8 @@ describe("Admin pending-change integrity", () => {
  */
 describe("Admin pending-change stored payloads", () => {
   const WEEK = [["09:00", "17:00"], ["00:00", "24:00"], [], ["22:00", "06:00"], [], [], []];
-  const UNREADABLE = "This change could not be read, so it cannot be applied. Reject it.";
+  const UNREADABLE =
+    "This change could not be read, so it cannot be applied. Approving leaves it in the queue; you can reject it.";
 
   /** The pending row a 202 from the API queued. */
   const queuedRow = async (response: Response) => {
@@ -771,11 +772,21 @@ describe("Admin pending-change stored payloads", () => {
     expect((await prisma.toilets.findUnique({ where: { id: removed.id } }))?.active).toBe(true);
   });
 
-  it("lists a create or edit it cannot read, and approving it writes nothing", async () => {
+  it("lists a create or edit it cannot read; approving leaves it pending and writes nothing", async () => {
     const prisma = getPrismaClient();
     const name = `Unreadable Loo ${randomBytes(3).toString("hex")}`;
     const loo = await fixtures.loos.create({ notes: "Untouched" });
     const before = await prisma.toilets.findUniqueOrThrow({ where: { id: loo.id } });
+    const auditRows = () =>
+      prisma.record_version.count({
+        where: {
+          OR: [
+            { record: { path: ["id"], equals: loo.id } },
+            { record: { path: ["name"], equals: name } },
+          ],
+        },
+      });
+    const auditBefore = await auditRows();
 
     const changes = [
       // An `id` is stripped before queueing, so a stored one is not what was sent.
@@ -799,17 +810,35 @@ describe("Admin pending-change stored payloads", () => {
 
     for (const change of changes) {
       const response = await approve(change.id);
-      expect(response.headers.get("location")).toBe("/admin/pending?notice=malformed");
+      expect(response.headers.get("location")).toBe("/admin/pending?notice=unreadable");
       const row = await prisma.pending_change.findUnique({ where: { id: change.id } });
-      expect(row?.status).toBe("rejected");
+      expect(row).toMatchObject({ status: "pending", reviewed_by: null, reviewed_at: null });
     }
     expect(await prisma.toilets.findFirst({ where: { name } })).toBeNull();
     const after = await prisma.toilets.findUniqueOrThrow({ where: { id: loo.id } });
     expect(after.notes).toBe("Untouched");
+    expect(after.contributors).toEqual(before.contributors);
     expect(after.updated_at?.getTime()).toBe(before.updated_at?.getTime());
+    expect(await auditRows()).toBe(auditBefore);
 
     __adminRoleTestUtils.clearPermissionCache();
-    const notice = await callApi("/admin/pending?notice=malformed", { headers: adminHeaders() });
-    expect(await notice.text()).toContain("could not be read, so nothing was applied");
+    const notice = await callApi("/admin/pending?notice=unreadable", { headers: adminHeaders() });
+    expect(await notice.text()).toContain(
+      "The change could not be read, so nothing was applied. It has been left in the queue.",
+    );
+
+    // A moderator can still close it by hand.
+    for (const change of changes) {
+      __adminRoleTestUtils.clearPermissionCache();
+      const response = await callApi(`/admin/pending/${change.id}/reject`, {
+        method: "POST",
+        headers: adminHeaders(),
+      });
+      expect(response.headers.get("location")).toBe("/admin/pending?notice=rejected");
+      const row = await prisma.pending_change.findUnique({ where: { id: change.id } });
+      expect(row?.status).toBe("rejected");
+    }
+    expect(await prisma.toilets.findFirst({ where: { name } })).toBeNull();
+    expect(await auditRows()).toBe(auditBefore);
   });
 });

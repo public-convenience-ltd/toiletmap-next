@@ -141,21 +141,19 @@ class ApprovalConflictError extends Error {}
 class DuplicateInvalidError extends Error {}
 
 /**
- * An approval of a create or edit whose stored payload no longer fits the mutation schema:
- * nothing is written and the change is rejected, as for a malformed removal. Logs where the
- * payload failed, never what it holds.
+ * Thrown to roll back (keep the change pending, write nothing) when a create's or edit's stored
+ * payload no longer fits the mutation schema. If the reader is ever wrong about a row, the
+ * submitter's change is still in the queue; a moderator can reject it by hand. Carries only
+ * where the payload failed, never what it holds.
  */
-const unreadableOutcome = (
-  change: PendingChangeRow,
-  issues: PayloadIssue[],
-): ReviewApplyOutcome<NoticeCode> => {
-  logger.warn("Rejected a queued change whose payload could not be read", {
-    changeId: change.id,
-    type: change.type,
-    issues,
-  });
-  return { status: "rejected", detail: "malformed" };
-};
+class UnreadablePayloadError extends Error {
+  constructor(
+    readonly change: Pick<PendingChangeRow, "id" | "type">,
+    readonly issues: PayloadIssue[],
+  ) {
+    super("Unreadable pending change payload");
+  }
+}
 
 /**
  * Maps a report/restore applied during approval to the recorded outcome. Conflicts and invalid
@@ -212,7 +210,7 @@ export const pendingApprove = async (c: AppContext) => {
 
         if (change.type === "create") {
           const payload = parseMutationPayload(change.payload);
-          if (!payload.ok) return unreadableOutcome(change, payload.issues);
+          if (!payload.ok) throw new UnreadablePayloadError(change, payload.issues);
           await looService.createInTransaction(tx, generateLooId(), payload.fields, actor);
           return { status: "approved", detail: "approved" };
         }
@@ -245,7 +243,7 @@ export const pendingApprove = async (c: AppContext) => {
         }
 
         const payload = parseMutationPayload(change.payload);
-        if (!payload.ok) return unreadableOutcome(change, payload.issues);
+        if (!payload.ok) throw new UnreadablePayloadError(change, payload.issues);
 
         // Re-diff the stored payload against the current record, so fields
         // that already match (e.g. after an intervening edit) are not rewritten.
@@ -266,6 +264,14 @@ export const pendingApprove = async (c: AppContext) => {
     if (error instanceof ApprovalConflictError) return redirectWithNotice(c, "conflict", back);
     if (error instanceof DuplicateInvalidError) {
       return redirectWithNotice(c, "duplicate-invalid", back);
+    }
+    if (error instanceof UnreadablePayloadError) {
+      logger.warn("Left a queued change pending: its payload could not be read", {
+        changeId: error.change.id,
+        type: error.change.type,
+        issues: error.issues,
+      });
+      return redirectWithNotice(c, "unreadable", back);
     }
     throw error;
   }

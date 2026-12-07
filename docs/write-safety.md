@@ -123,9 +123,9 @@ reject closes it. Each card shows only what would change, and warns when the toi
 after the change was sent. Approval is bound to the version the moderator saw
 (`reviewedUpdatedAt`): if the toilet changes in between, nothing is applied. A stored change is
 read back with the schemas that accepted it (`src/admin/pages/pending/format.ts`); one that no
-longer fits is shown as unreadable, and approving it rejects it without writing. The page shows the
-submitter's contributor name or "Anonymous", never their IP or Auth0 sub. Approve and reject are
-refused while `write_mode` is `read-only`.
+longer fits is shown as unreadable: approving it writes nothing and leaves it in the queue, and
+a moderator can reject it. The page shows the submitter's contributor name or "Anonymous", never
+their IP or Auth0 sub. Approve and reject are refused while `write_mode` is `read-only`.
 
 ## Attribution
 

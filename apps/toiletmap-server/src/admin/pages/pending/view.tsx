@@ -74,9 +74,10 @@ const NOTICES = {
     tone: "warning",
     text: "The toilet this one duplicates no longer exists or has been removed. Nothing was applied. Reject the request, or ask for the right duplicate.",
   },
-  malformed: {
+  malformed: { tone: "warning", text: "The change was malformed, so it was rejected." },
+  unreadable: {
     tone: "warning",
-    text: "The change could not be read, so nothing was applied and it was rejected.",
+    text: "The change could not be read, so nothing was applied. It has been left in the queue.",
   },
   "read-only": {
     tone: "warning",
@@ -189,7 +190,8 @@ const Problem = ({ children }: { children: Child }) => <p class="admin-warning">
 const MISSING_TOILET = "This toilet no longer exists. Approving rejects the change.";
 
 /** A create or edit whose stored payload no longer fits the mutation schema (see format.ts). */
-const UNREADABLE_CHANGE = "This change could not be read, so it cannot be applied. Reject it.";
+const UNREADABLE_CHANGE =
+  "This change could not be read, so it cannot be applied. Approving leaves it in the queue; you can reject it.";
 
 /* ----------------------------------------------------------------- Bodies */
 
