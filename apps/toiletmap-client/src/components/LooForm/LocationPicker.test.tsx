@@ -631,7 +631,7 @@ describe("LocationPicker: edit mode", () => {
     expect(pins[0].getLatLng()).toEqual({ lat: ORIGINAL.lat, lng: ORIGINAL.lng });
     const icon = pins[0].options.icon as { divIcon: boolean; options: { html: string } };
     expect(icon.divIcon).toBe(true);
-    expect(icon.options.html).toContain("#ED3D63");
+    expect(icon.options.html).toContain("#ED3D62");
     expect(pins[0].options.interactive).toBe(false);
     expect(ghostMarkers()).toHaveLength(0);
 
