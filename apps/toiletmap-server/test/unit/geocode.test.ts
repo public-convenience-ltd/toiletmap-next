@@ -516,6 +516,30 @@ describe("GET /api/geocode: upstream failures", () => {
     expect(response.status).toBe(502);
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
+
+  it("logs the failure without the search, even when a fetch error quotes the URL", async () => {
+    fetchMock.mockImplementation((input) =>
+      Promise.reject(new TypeError(`fetch failed: ${String(input)}`)),
+    );
+    const lines: string[] = [];
+    for (const method of ["log", "info", "warn", "error", "debug"] as const) {
+      vi.spyOn(console, method).mockImplementation((...args: unknown[]) => {
+        lines.push(args.map((arg) => String(arg)).join(" "));
+      });
+    }
+    try {
+      expect((await search(buildApp(fetchMock), "SW1A 1AA")).status).toBe(502);
+      expect((await search(buildApp(fetchMock), "12 Acacia Avenue")).status).toBe(502);
+    } finally {
+      vi.restoreAllMocks();
+    }
+    const output = lines.join("\n");
+    expect(output).toContain("Geocoding failed");
+    expect(output).toContain("TypeError");
+    for (const fragment of ["SW1A", "sw1a", "Acacia", "acacia", "postcodes.io/", "nominatim"]) {
+      expect(output).not.toContain(fragment);
+    }
+  });
 });
 
 describe("geocode helpers", () => {

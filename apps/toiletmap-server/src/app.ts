@@ -29,7 +29,7 @@ import { getDatabaseReadiness } from "./services/health/readiness";
 import type { AppVariables, Env } from "./types";
 import { isPublicEnvironment } from "./utils/environment";
 import { PERSONAL_CACHE_CONTROL } from "./utils/http-cache";
-import { createLogger } from "./utils/logger";
+import { createLogger, errorForLog } from "./utils/logger";
 
 /** The Swagger UI page: the one response with a permissive Content-Security-Policy. */
 const API_DOCS_PATH = "/api/docs";
@@ -203,11 +203,7 @@ export const createApp = (env: Env) => {
     logger.error("Unhandled error", {
       method: c.req.method,
       path: c.req.path,
-      error: {
-        name: err.name,
-        message: err.message,
-        stack: err.stack,
-      },
+      error: errorForLog(err),
       signedIn: Boolean(c.get("user")),
     });
 
