@@ -2098,7 +2098,7 @@ describe("LocationPicker: a small move is kept when you carry on with the form",
 
   /** The warning read out with a jump: "That's … from the saved spot. Is it the same toilet? Moves over 50 m …" */
   const BIG_MOVE_SPOKEN = new RegExp(
-    `from the saved spot\\. Is it the same toilet\\? ${BIG_MOVE_BODY.replace(/\./g, "\\.")}`,
+    `from the saved spot\\. Is it the same toilet\\? ${BIG_MOVE_BODY.replace(/[\\^$.*+?()[\]{}|]/g, "\\$&")}`,
   );
 
   it("reads out the big-move warning when typed coordinates jump over 50 m", async () => {
