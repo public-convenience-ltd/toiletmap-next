@@ -48,7 +48,7 @@ export const REVIEWED_VERSION_FIELD = "reviewedUpdatedAt";
  * Fixed notice codes. The redirect carries only a code, never free text, so nothing
  * user-controlled is reflected into the page.
  */
-export const NOTICES = {
+const NOTICES = {
   approved: { tone: "success", text: "Approved. The change is live." },
   "approved-noop": {
     tone: "success",
@@ -81,7 +81,7 @@ export const NOTICES = {
 
 export type NoticeCode = keyof typeof NOTICES;
 
-export const isNoticeCode = (code: string | undefined): code is NoticeCode =>
+const isNoticeCode = (code: string | undefined): code is NoticeCode =>
   code !== undefined && Object.hasOwn(NOTICES, code);
 
 export type QueueItem = {

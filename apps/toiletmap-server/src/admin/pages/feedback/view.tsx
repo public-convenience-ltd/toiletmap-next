@@ -16,7 +16,7 @@ export const FEEDBACK_DELETE_CONFIRM_FIELD = "confirm";
 export const FEEDBACK_DELETE_CONFIRM_VALUE = "delete";
 
 /** Fixed notice codes: the redirect carries a code, never free text. */
-export const NOTICES = {
+const NOTICES = {
   deleted: { tone: "success", text: "Deleted." },
   "not-found": {
     tone: "warning",
@@ -33,7 +33,7 @@ export type NoticeCode = keyof typeof NOTICES;
 const isNoticeCode = (code: string | undefined): code is NoticeCode =>
   code !== undefined && Object.hasOwn(NOTICES, code);
 
-export const feedbackHref = (page: number) => `/admin/feedback?page=${page}`;
+const feedbackHref = (page: number) => `/admin/feedback?page=${page}`;
 
 /** A mailto: link that cannot add headers (cc, subject, body) to the message. */
 export const mailtoHref = (email: string) =>
