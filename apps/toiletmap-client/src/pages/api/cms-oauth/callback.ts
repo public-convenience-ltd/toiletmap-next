@@ -12,11 +12,11 @@ import {
   cmsOAuthConfig,
   cmsOAuthRateLimited,
   cmsOAuthRedirectUri,
-  constantTimeEquals,
   exchangeGitHubCode,
   logCmsOAuthFailure,
   randomToken,
 } from "../../../server/cmsOAuth";
+import { constantTimeEquals } from "../../../server/crypto";
 
 /**
  * GET /api/cms-oauth/callback: GitHub's "Authorization callback URL". Checks the state
