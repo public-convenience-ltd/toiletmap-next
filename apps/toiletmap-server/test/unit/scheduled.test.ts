@@ -1,7 +1,10 @@
 /**
- * The cron's Slack alerts (src/services/export/scheduled.ts): what is posted
- * when the scheduled export publishes nothing, and that posting never changes
- * how the run ends. The export itself is covered in dataset-export-job.test.ts.
+ * The cron's Slack messages (src/services/export/scheduled.ts): the alert
+ * when the scheduled export publishes nothing, the daily summary, and that
+ * posting never changes how the run ends. The export itself is covered in
+ * dataset-export-job.test.ts.
+ *
+ * The first group has no database to read, so its runs post no summary.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
@@ -9,6 +12,7 @@ import {
   type ExportOutcome,
   handleScheduled,
 } from "../../src/services/export";
+import { type DailySummary, dailySummaryText } from "../../src/services/moderation-alert";
 import type { Env } from "../../src/types";
 import { FakeR2Bucket } from "../integration/utils/r2-fake";
 
@@ -158,6 +162,171 @@ describe("handleScheduled: the export alert", () => {
       status: "skipped",
       reason: "not-configured",
     });
+    expect(fetchImpl).not.toHaveBeenCalled();
+  });
+});
+
+describe("handleScheduled: the daily summary", () => {
+  const numbers: Omit<DailySummary, "dataset"> = {
+    activity: {
+      added: 2,
+      edits: 5,
+      removals: 0,
+      restores: 0,
+      confirmations: 1,
+      approved: 0,
+      rejected: 0,
+      feedback: 0,
+    },
+    queue: { count: 3, oldestAgeSeconds: 2 * 24 * 60 * 60 },
+  };
+  const quiet: Omit<DailySummary, "dataset"> = {
+    activity: {
+      added: 0,
+      edits: 0,
+      removals: 0,
+      restores: 0,
+      confirmations: 0,
+      approved: 0,
+      rejected: 0,
+      feedback: 0,
+    },
+    queue: { count: 0, oldestAgeSeconds: null },
+  };
+  const summary = (dataset: DailySummary["dataset"]) =>
+    dailySummaryText({ ...numbers, dataset }, ORIGIN);
+  const published = {
+    status: "published",
+    manifest: { rowCount: 14203 },
+    durationMs: 1200,
+  } as ExportOutcome;
+
+  it("posts the summary after a published export", async () => {
+    const fetchImpl = okFetch();
+    await expect(
+      handleScheduled(controller, env(), {
+        exportDataset: async () => published,
+        loadSummary: async () => numbers,
+        fetchImpl,
+      }),
+    ).resolves.toBe(published);
+    expect(posted(fetchImpl)).toEqual([
+      [
+        "*Toilet Map: the last 24 hours.*",
+        "• 2 toilets added, 5 edits, 1 confirmed still there",
+        "• 3 changes waiting for review (oldest 2 days)",
+        "• Dataset export: published (14,203 toilets)",
+        `<${ORIGIN}/admin|Open the admin>`,
+      ].join("\n"),
+    ]);
+  });
+
+  it("still posts the summary when the export fails, after the export alert", async () => {
+    const fetchImpl = okFetch();
+    await expect(
+      handleScheduled(controller, env(), {
+        exportDataset: async () => failed,
+        loadSummary: async () => numbers,
+        fetchImpl,
+      }),
+    ).rejects.toThrow("Dataset export failed: R2 put failed");
+    expect(posted(fetchImpl)).toEqual([FAILED, summary({ status: "failed" })]);
+    expect(posted(fetchImpl)[1]).toContain("• Dataset export: failed (see the alert above)");
+  });
+
+  it("still posts the summary when the export refuses or throws before an outcome", async () => {
+    const refusing = okFetch();
+    await expect(
+      handleScheduled(controller, env(), {
+        exportDataset: async () => refused,
+        loadSummary: async () => numbers,
+        fetchImpl: refusing,
+      }),
+    ).rejects.toThrow(/^Dataset export refused: /);
+    expect(posted(refusing)).toEqual([REFUSED, summary({ status: "refused" })]);
+
+    const throwing = okFetch();
+    const original = new Error("connection refused");
+    await expect(
+      handleScheduled(controller, env(), {
+        exportDataset: () => Promise.reject(original),
+        loadSummary: async () => numbers,
+        fetchImpl: throwing,
+      }),
+    ).rejects.toBe(original);
+    expect(posted(throwing)).toEqual([FAILED, summary({ status: "failed" })]);
+  });
+
+  it("reports a skipped export", async () => {
+    const fetchImpl = okFetch();
+    await handleScheduled(controller, env(), {
+      exportDataset: async () => skipped,
+      loadSummary: async () => numbers,
+      fetchImpl,
+    });
+    expect(posted(fetchImpl)).toEqual([summary({ status: "skipped" })]);
+  });
+
+  it("posts nothing when nothing happened and nothing is waiting", async () => {
+    const fetchImpl = okFetch();
+    await handleScheduled(controller, env(), {
+      exportDataset: async () => published,
+      loadSummary: async () => quiet,
+      fetchImpl,
+    });
+    expect(fetchImpl).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [
+      "the numbers cannot be read",
+      { loadSummary: () => Promise.reject(new Error("database down")), fetchImpl: okFetch() },
+    ],
+    [
+      "the webhook answers 500",
+      {
+        loadSummary: async () => numbers,
+        fetchImpl: vi.fn(async () => new Response("no", { status: 500 })) as FetchMock,
+      },
+    ],
+    [
+      "the webhook cannot be reached",
+      {
+        loadSummary: async () => numbers,
+        fetchImpl: vi.fn(() => Promise.reject(new Error("offline"))) as FetchMock,
+      },
+    ],
+  ])("never fails the run when %s", async (_case, overrides) => {
+    await expect(
+      handleScheduled(controller, env(), { exportDataset: async () => published, ...overrides }),
+    ).resolves.toBe(published);
+
+    // Nor does it replace the export's own error.
+    const original = new Error("connection refused");
+    await expect(
+      handleScheduled(controller, env(), {
+        exportDataset: () => Promise.reject(original),
+        ...overrides,
+      }),
+    ).rejects.toBe(original);
+  });
+
+  it("does not read the database when MODERATION_SLACK_WEBHOOK is unset", async () => {
+    const fetchImpl = okFetch();
+    const loadSummary = vi.fn(async () => numbers);
+    await handleScheduled(controller, env({ MODERATION_SLACK_WEBHOOK: undefined }), {
+      exportDataset: async () => published,
+      loadSummary,
+      fetchImpl,
+    });
+    await expect(
+      handleScheduled(controller, env({ MODERATION_SLACK_WEBHOOK: undefined }), {
+        exportDataset: async () => failed,
+        loadSummary,
+        fetchImpl,
+      }),
+    ).rejects.toThrow(/failed/);
+    expect(loadSummary).not.toHaveBeenCalled();
     expect(fetchImpl).not.toHaveBeenCalled();
   });
 });

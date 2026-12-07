@@ -1,13 +1,18 @@
 /**
  * The Slack alerts' database side: the queue's size and oldest wait
- * (`PendingChangeService.queueSummary`). The messages themselves are covered
- * in test/unit/moderation-alert.test.ts.
+ * (`PendingChangeService.queueSummary`), and the cron's daily summary read
+ * from a real database. The messages themselves are covered in
+ * test/unit/moderation-alert.test.ts, the cron's paths in
+ * test/unit/scheduled.test.ts and the summary's activity counts in
+ * insights.spec.ts.
  */
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { PrismaClientInstance } from "../../src/prisma";
+import { DATASET_EXPORT_CRON, handleScheduled } from "../../src/services/export";
 import { PendingChangeService } from "../../src/services/pending-change/pending-change.service";
 import { getPrismaClient } from "./setup";
 import { cleanupManager } from "./utils/cleanup";
+import { buildTestEnv } from "./utils/env";
 
 const HOUR = 60 * 60;
 const DAY = 24 * HOUR;
@@ -82,5 +87,48 @@ describe("PendingChangeService.queueSummary", () => {
         if (error !== rollback) throw error;
       });
     expect(empty).toEqual({ count: 0, oldestAgeSeconds: null });
+  });
+});
+
+describe("scheduled(): the daily summary", () => {
+  const WEBHOOK = "https://hooks.slack.test/services/T000/B000/SUMMARY";
+  const controller = { cron: DATASET_EXPORT_CRON, scheduledTime: Date.now() };
+  const run = async (env: Parameters<typeof buildTestEnv>[0]) => {
+    const fetchImpl = vi.fn(async (_url: string, _init?: RequestInit) => new Response("ok"));
+    // No EXPORTS bucket here, so the export is skipped.
+    const outcome = await handleScheduled(controller, buildTestEnv(env), { fetchImpl });
+    expect(outcome).toMatchObject({ status: "skipped", reason: "not-configured" });
+    return fetchImpl;
+  };
+
+  it("reads the queue and the day's activity with its own client, and posts counts only", async () => {
+    await seedChange(5000 * DAY);
+    const fetchImpl = await run({
+      MODERATION_SLACK_WEBHOOK: WEBHOOK,
+      AUTH0_REDIRECT_URI: "https://integration.test/admin/callback",
+    });
+
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+    expect(fetchImpl.mock.calls[0]?.[0]).toBe(WEBHOOK);
+    const { text } = JSON.parse(String(fetchImpl.mock.calls[0]?.[1]?.body)) as { text: string };
+    const lines = text.split("\n");
+    expect(lines[0]).toBe("*Toilet Map: the last 24 hours.*");
+    expect(
+      lines.some((line) =>
+        /^• \d+ changes? waiting for review \((for|oldest) 5000 days\)/.test(line),
+      ),
+    ).toBe(true);
+    expect(lines.at(-2)).toBe("• Dataset export: skipped");
+    expect(lines.at(-1)).toBe("<https://integration.test/admin|Open the admin>");
+    // Every line is fixed words and numbers.
+    for (const line of lines.slice(1, -1)) {
+      expect(line).toMatch(/^• [A-Za-z0-9 ,·():]+$/);
+    }
+  });
+
+  it("posts nothing when MODERATION_SLACK_WEBHOOK is unset", async () => {
+    await seedChange(2 * DAY);
+    const fetchImpl = await run({});
+    expect(fetchImpl).not.toHaveBeenCalled();
   });
 });

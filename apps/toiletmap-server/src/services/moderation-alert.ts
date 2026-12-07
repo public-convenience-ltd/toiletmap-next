@@ -2,8 +2,8 @@
  * Every Slack message the server sends. They all go to the incoming webhook
  * in the optional secret `MODERATION_SLACK_WEBHOOK` (unset: nothing is sent),
  * as Slack mrkdwn in `text`: a bold sentence that says what happened, an
- * optional plain one, then a link into the admin. The list is in
- * docs/write-safety.md, "Alerts".
+ * optional plain one (the daily summary has a short list), then a link into
+ * the admin. The list is in docs/write-safety.md, "Alerts".
  *
  * Messages hold counts and admin links only: never submission text, names,
  * emails, IPs, subs, removal reasons or pending payloads. Apart from numbers,
@@ -13,12 +13,13 @@
 import type { AppContext, Env } from "../types";
 import { logger } from "../utils/logger";
 import { runInBackground } from "../utils/run-in-background";
+import { DAILY_ACTIVITY_HOURS, type DailyActivity } from "./insights/insights.service";
 import type { PendingQueueSummary } from "./pending-change/pending-change.service";
 
 export type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;
 
 /** Names the alert in the log lines, never in Slack. */
-type AlertName = "queue" | "feedback" | "removal" | "daily-cap" | "export";
+type AlertName = "queue" | "feedback" | "removal" | "daily-cap" | "export" | "summary";
 
 const errorName = (error: unknown): string =>
   error instanceof Error ? error.name : "UnknownError";
@@ -169,6 +170,69 @@ export const exportAlertText = (status: "failed" | "refused", origin: string | n
       : "Its row count looked wrong, so the previous files are still published.",
     adminLink(origin, "/admin/loos", "Check the dataset panel"),
   );
+
+/** What the daily summary reports. `dataset` is how the same run's export ended. */
+export type DailySummary = {
+  activity: DailyActivity;
+  queue: PendingQueueSummary;
+  dataset: { status: "published"; rowCount: number } | { status: "failed" | "refused" | "skipped" };
+};
+
+/** `3 things`, or nothing for none. */
+const counted = (count: number, one: string, many: string = one): string =>
+  count > 0 ? `${count} ${plural(count, one, many)}` : "";
+
+const present = (parts: string[]): string[] => parts.filter((part) => part !== "");
+
+/**
+ * The daily summary: the Overview's activity counts for the last
+ * {@link DAILY_ACTIVITY_HOURS} hours, the queue as it stands, and the export.
+ * Zero counts and empty lines are left out. Null (post nothing) when nothing
+ * happened and nothing is waiting: a routine export is not news by itself,
+ * and a failed one has its own alert.
+ */
+export const dailySummaryText = (
+  { activity, queue, dataset }: DailySummary,
+  origin: string | null,
+): string | null => {
+  const map = present([
+    counted(activity.added, "toilet added", "toilets added"),
+    counted(activity.edits, "edit", "edits"),
+    counted(activity.removals, "removed"),
+    counted(activity.restores, "put back"),
+    counted(activity.confirmations, "confirmed still there"),
+  ]).join(", ");
+
+  const wait =
+    queue.oldestAgeSeconds === null
+      ? ""
+      : ` (${plural(queue.count, "for", "oldest")} ${waitPhrase(queue.oldestAgeSeconds)})`;
+  const reviewed = activity.approved + activity.rejected > 0;
+  const review = present([
+    queue.count > 0
+      ? `${counted(queue.count, "change", "changes")} waiting for review${wait}`
+      : reviewed
+        ? "Nothing waiting for review"
+        : "",
+    reviewed ? `${activity.approved} approved, ${activity.rejected} rejected` : "",
+  ]).join(" · ");
+
+  const feedback = counted(activity.feedback, "feedback message", "feedback messages");
+  if (map === "" && review === "" && feedback === "") return null;
+
+  const exported =
+    dataset.status === "published"
+      ? `published (${dataset.rowCount.toLocaleString("en-GB")} ${plural(dataset.rowCount, "toilet", "toilets")})`
+      : dataset.status === "skipped"
+        ? "skipped"
+        : `${dataset.status} (see the alert above)`;
+
+  return [
+    `*Toilet Map: the last ${DAILY_ACTIVITY_HOURS} hours.*`,
+    ...present([map, review, feedback, `Dataset export: ${exported}`]).map((line) => `• ${line}`),
+    ...present([adminLink(origin, "/admin", "Open the admin")]),
+  ].join("\n");
+};
 
 /** Counts that always alert when reached: 1, 5, 10, 25, 50, 100, 250, 500, 1000, ... */
 export const isModerationAlertThreshold = (count: number): boolean => {
@@ -389,6 +453,29 @@ export const sendExportAlert = async (
     await sendSlackText({ webhookUrl, alert: "export", text, fetchImpl });
   } catch (error) {
     logger.warn("Slack alert skipped", { alert: "export", errorName: errorName(error) });
+  }
+};
+
+/**
+ * Once a day, from the cron, after the export: posts {@link dailySummaryText}.
+ * `load` reads the database, and is not called unless
+ * `MODERATION_SLACK_WEBHOOK` is set. Not throttled. Never throws, so it
+ * cannot change how the scheduled run ends.
+ */
+export const sendDailySummary = async (
+  env: Env,
+  dataset: DailySummary["dataset"],
+  load: () => Promise<Omit<DailySummary, "dataset">>,
+  fetchImpl?: FetchLike,
+): Promise<void> => {
+  try {
+    const webhookUrl = env.MODERATION_SLACK_WEBHOOK?.trim();
+    if (!webhookUrl) return;
+    const text = dailySummaryText({ ...(await load()), dataset }, adminOriginFromEnv(env));
+    if (text === null) return;
+    await sendSlackText({ webhookUrl, alert: "summary", text, fetchImpl });
+  } catch (error) {
+    logger.warn("Slack alert skipped", { alert: "summary", errorName: errorName(error) });
   }
 };
 

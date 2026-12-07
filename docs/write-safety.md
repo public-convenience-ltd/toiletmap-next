@@ -147,6 +147,7 @@ With the optional secret `MODERATION_SLACK_WEBHOOK` set, the server posts to Sla
 | Removal | A toilet is removed directly | How many toilets were removed in the last `REMOVAL_ALERT_WINDOW_HOURS` hours, and the latest one |
 | Daily cap | An account reaches `ACCOUNT_DAILY_CAP` and its change is queued | The cap and the toilet |
 | Export | The scheduled [dataset export](../apps/toiletmap-server/docs/operations/dataset-export.md) fails or refuses to publish | That it failed or was refused |
+| Daily summary | The daily cron runs, unless nothing happened and nothing is waiting | The Overview's activity counts for the last `DAILY_ACTIVITY_HOURS` hours, the queue and its oldest wait, and the export's result |
 
 The queue, feedback and removal alerts post when their count reaches a step
 (`isModerationAlertThreshold`) and otherwise at most once per worker isolate every

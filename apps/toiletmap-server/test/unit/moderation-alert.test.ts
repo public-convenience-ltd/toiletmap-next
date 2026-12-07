@@ -8,6 +8,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   __moderationAlertTestUtils,
   adminOriginFromEnv,
+  type DailySummary,
+  dailySummaryText,
   exportAlertText,
   feedbackAlertText,
   MODERATION_ALERT_INTERVAL_MS,
@@ -15,6 +17,7 @@ import {
   scheduleDailyCapAlert,
   scheduleFeedbackNotification,
   scheduleModerationAlert,
+  sendDailySummary,
   sendSlackText,
   waitPhrase,
 } from "../../src/services/moderation-alert";
@@ -175,6 +178,201 @@ describe("export alert text", () => {
     expect(exportAlertText("refused", null)).toBe(
       "*The daily dataset export was refused.* Its row count looked wrong, so the previous files are still published.",
     );
+  });
+});
+
+const NO_ACTIVITY: DailySummary["activity"] = {
+  added: 0,
+  edits: 0,
+  removals: 0,
+  restores: 0,
+  confirmations: 0,
+  approved: 0,
+  rejected: 0,
+  feedback: 0,
+};
+const EMPTY_QUEUE: DailySummary["queue"] = { count: 0, oldestAgeSeconds: null };
+const PUBLISHED: DailySummary["dataset"] = { status: "published", rowCount: 14203 };
+
+const summaryOf = (
+  activity: Partial<DailySummary["activity"]> = {},
+  queue: DailySummary["queue"] = EMPTY_QUEUE,
+  dataset: DailySummary["dataset"] = PUBLISHED,
+): DailySummary => ({ activity: { ...NO_ACTIVITY, ...activity }, queue, dataset });
+
+describe("daily summary text", () => {
+  it("lists the day's counts, the queue, feedback and the export, then one link", () => {
+    const summary = summaryOf(
+      {
+        added: 4,
+        edits: 12,
+        removals: 2,
+        restores: 1,
+        confirmations: 31,
+        approved: 1,
+        rejected: 0,
+        feedback: 2,
+      },
+      { count: 3, oldestAgeSeconds: 5 * DAY + HOUR },
+    );
+    expect(dailySummaryText(summary, ORIGIN)).toBe(
+      [
+        "*Toilet Map: the last 24 hours.*",
+        "• 4 toilets added, 12 edits, 2 removed, 1 put back, 31 confirmed still there",
+        "• 3 changes waiting for review (oldest 5 days) · 1 approved, 0 rejected",
+        "• 2 feedback messages",
+        "• Dataset export: published (14,203 toilets)",
+        `<${ORIGIN}/admin|Open the admin>`,
+      ].join("\n"),
+    );
+  });
+
+  it("is nothing when nothing happened and nothing is waiting, whatever the export did", () => {
+    expect(dailySummaryText(summaryOf(), ORIGIN)).toBeNull();
+    expect(dailySummaryText(summaryOf({}, EMPTY_QUEUE, { status: "failed" }), ORIGIN)).toBeNull();
+    expect(dailySummaryText(summaryOf({}, EMPTY_QUEUE, { status: "skipped" }), null)).toBeNull();
+  });
+
+  it("leaves out zero counts and lines with nothing on them", () => {
+    expect(dailySummaryText(summaryOf({ edits: 12, confirmations: 3 }), ORIGIN)).toBe(
+      [
+        "*Toilet Map: the last 24 hours.*",
+        "• 12 edits, 3 confirmed still there",
+        "• Dataset export: published (14,203 toilets)",
+        `<${ORIGIN}/admin|Open the admin>`,
+      ].join("\n"),
+    );
+    expect(dailySummaryText(summaryOf({ feedback: 5 }), ORIGIN)).toBe(
+      [
+        "*Toilet Map: the last 24 hours.*",
+        "• 5 feedback messages",
+        "• Dataset export: published (14,203 toilets)",
+        `<${ORIGIN}/admin|Open the admin>`,
+      ].join("\n"),
+    );
+  });
+
+  it("uses the singular for one of anything", () => {
+    const summary = summaryOf(
+      {
+        added: 1,
+        edits: 1,
+        removals: 1,
+        restores: 1,
+        confirmations: 1,
+        approved: 0,
+        rejected: 1,
+        feedback: 1,
+      },
+      { count: 1, oldestAgeSeconds: HOUR },
+      { status: "published", rowCount: 1 },
+    );
+    expect(dailySummaryText(summary, ORIGIN)).toBe(
+      [
+        "*Toilet Map: the last 24 hours.*",
+        "• 1 toilet added, 1 edit, 1 removed, 1 put back, 1 confirmed still there",
+        "• 1 change waiting for review (for 1 hour) · 0 approved, 1 rejected",
+        "• 1 feedback message",
+        "• Dataset export: published (1 toilet)",
+        `<${ORIGIN}/admin|Open the admin>`,
+      ].join("\n"),
+    );
+  });
+
+  it("posts for a queue alone: the reminder that changes are still waiting", () => {
+    expect(dailySummaryText(summaryOf({}, { count: 2, oldestAgeSeconds: 30 * 60 }), ORIGIN)).toBe(
+      [
+        "*Toilet Map: the last 24 hours.*",
+        "• 2 changes waiting for review (oldest less than an hour)",
+        "• Dataset export: published (14,203 toilets)",
+        `<${ORIGIN}/admin|Open the admin>`,
+      ].join("\n"),
+    );
+    expect(dailySummaryText(summaryOf({}, { count: 2, oldestAgeSeconds: null }), ORIGIN)).toContain(
+      "• 2 changes waiting for review\n",
+    );
+  });
+
+  it("says when reviews emptied the queue", () => {
+    expect(dailySummaryText(summaryOf({ approved: 3, rejected: 1 }), ORIGIN)).toContain(
+      "\n• Nothing waiting for review · 3 approved, 1 rejected\n",
+    );
+  });
+
+  it.each([
+    [{ status: "failed" }, "• Dataset export: failed (see the alert above)"],
+    [{ status: "refused" }, "• Dataset export: refused (see the alert above)"],
+    [{ status: "skipped" }, "• Dataset export: skipped"],
+  ] as const)("reports an export that ended %j", (dataset, line) => {
+    const text = dailySummaryText(summaryOf({ added: 1 }, EMPTY_QUEUE, dataset), ORIGIN);
+    expect(text?.split("\n")).toEqual([
+      "*Toilet Map: the last 24 hours.*",
+      "• 1 toilet added",
+      line,
+      `<${ORIGIN}/admin|Open the admin>`,
+    ]);
+  });
+
+  it("has no link when the admin's origin is not known", () => {
+    expect(dailySummaryText(summaryOf({ added: 2 }), null)).toBe(
+      [
+        "*Toilet Map: the last 24 hours.*",
+        "• 2 toilets added",
+        "• Dataset export: published (14,203 toilets)",
+      ].join("\n"),
+    );
+  });
+});
+
+describe("sendDailySummary", () => {
+  const env = (overrides: Partial<Env> = {}) =>
+    ({
+      AUTH0_REDIRECT_URI: `${ORIGIN}/admin/callback`,
+      MODERATION_SLACK_WEBHOOK: WEBHOOK,
+      ...overrides,
+    }) as Env;
+  const { dataset: _dataset, ...numbers } = summaryOf({ added: 2 });
+
+  it("posts the summary with the export's result", async () => {
+    const fetchImpl = okFetch();
+    await sendDailySummary(env(), { status: "skipped" }, async () => numbers, fetchImpl);
+    expect(fetchImpl.mock.calls[0]?.[0]).toBe(WEBHOOK);
+    expect(posted(fetchImpl)).toEqual([
+      dailySummaryText({ ...numbers, dataset: { status: "skipped" } }, ORIGIN),
+    ]);
+  });
+
+  it("does not read the database when MODERATION_SLACK_WEBHOOK is unset", async () => {
+    const fetchImpl = okFetch();
+    const load = vi.fn(async () => numbers);
+    await sendDailySummary(
+      env({ MODERATION_SLACK_WEBHOOK: undefined }),
+      PUBLISHED,
+      load,
+      fetchImpl,
+    );
+    await sendDailySummary(env({ MODERATION_SLACK_WEBHOOK: " " }), PUBLISHED, load, fetchImpl);
+    expect(load).not.toHaveBeenCalled();
+    expect(fetchImpl).not.toHaveBeenCalled();
+  });
+
+  it("posts nothing when there is nothing to say", async () => {
+    const fetchImpl = okFetch();
+    const { dataset: _unused, ...quiet } = summaryOf();
+    await sendDailySummary(env(), PUBLISHED, async () => quiet, fetchImpl);
+    expect(fetchImpl).not.toHaveBeenCalled();
+  });
+
+  it("never throws, and logs only the error's name, when the numbers cannot be read", async () => {
+    const lines = captureLogs();
+    const fetchImpl = okFetch();
+    const load = () => Promise.reject(new Error("password authentication failed for user x"));
+    await expect(sendDailySummary(env(), PUBLISHED, load, fetchImpl)).resolves.toBeUndefined();
+    expect(fetchImpl).not.toHaveBeenCalled();
+    const output = lines.join("\n");
+    expect(output).toContain("Slack alert skipped");
+    expect(output).toContain('"alert":"summary"');
+    expect(output).not.toContain("password authentication");
   });
 });
 
