@@ -95,3 +95,11 @@ describe("LocationPicker.module.css search results", () => {
     expect(list["overflow-y"]).toBe("auto");
   });
 });
+
+describe("LocationPicker.module.css: the buttons under the map on a phone", () => {
+  it("tighten so Use this location and Cancel move share one row", () => {
+    const PHONE = "@media (max-width: 30rem)";
+    expect(rule(".actions", [PHONE]).gap).toBe("var(--space-2xs)");
+    expect(rule(".actions :global(.button)", [PHONE])["padding-inline"]).toBe("var(--space-2xs)");
+  });
+});
