@@ -606,6 +606,67 @@ describe("Admin Routes", () => {
     expect(text).not.toContain("/admin/users");
   });
 
+  describe("the toilet page reads as GET /api/loos/:id and its reports do", () => {
+    const detail = (id: string) =>
+      app.request(`/admin/loos/${id}`, { headers: authenticatedHeaders() }, env);
+
+    it("asks for the history with contributor names for a confirmed admin", async () => {
+      const { mockLoo, getReports } = mockLooDetail();
+      expect((await detail(mockLoo.id)).status).toBe(200);
+      expect(getReports).toHaveBeenCalledWith(
+        mockLoo.id,
+        expect.objectContaining({ includeContributors: true }),
+      );
+    });
+
+    it("reads the id trimmed and lowercased", async () => {
+      const { mockLoo, getById } = mockLooDetail({ name: null });
+      const res = await detail(`%20${mockLoo.id.toUpperCase()}`);
+      expect(res.status).toBe(200);
+      expect(getById).toHaveBeenCalledWith(mockLoo.id);
+      expect(await res.text()).toContain("Unnamed Loo");
+    });
+
+    it("says a toilet that does not exist is not found, and reads no history", async () => {
+      const { getById, getReports } = mockLooDetail();
+      getById.mockResolvedValue(null);
+      const res = await detail("0".repeat(24));
+      expect(res.status).toBe(200);
+      const text = await res.text();
+      expect(text).toContain("<title>Loo not found - Toilet Map Admin</title>");
+      expect(getReports).not.toHaveBeenCalled();
+    });
+
+    it("refuses an id that is not one before any query", async () => {
+      const { getById } = mockLooDetail();
+      const res = await detail("not-a-loo-id");
+      expect(res.status).toBe(200);
+      const text = await res.text();
+      expect(text).toContain("Unable to load loo");
+      expect(text).toContain("Invalid loo id: must be a 24 character hexadecimal id");
+      expect(getById).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ["the toilet", "getById"],
+      ["its history", "getReports"],
+    ] as const)(
+      "shows an error page, without the error's text, when %s cannot be read",
+      async (_label, method) => {
+        const mocks = mockLooDetail();
+        mocks[method].mockRejectedValue(new Error("connection detail that stays in the logs"));
+        const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
+        const res = await detail(mocks.mockLoo.id);
+        expect(res.status).toBe(200);
+        const text = await res.text();
+        expect(text).toContain("<title>Error loading loo - Toilet Map Admin</title>");
+        expect(text).toContain("We could not retrieve the loo details.");
+        expect(text).not.toContain("connection detail");
+        expect(logged).toHaveBeenCalled();
+      },
+    );
+  });
+
   describe("changes happen on the public site", () => {
     it("links an active toilet to the site's edit, open and remove pages, in a new tab", async () => {
       const { mockLoo } = mockLooDetail({ active: true });

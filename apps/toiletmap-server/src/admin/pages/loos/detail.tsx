@@ -1,9 +1,7 @@
-import { type Context, Hono } from "hono";
-import { requireAuth as apiRequireAuth } from "../../../auth/middleware";
-import { services as injectServices } from "../../../middleware/services";
-import { loosRouter } from "../../../routes/loos";
-import type { LooResponse, ReportResponse } from "../../../services/loo/types";
-import type { AppVariables, Env } from "../../../types";
+import { isConfirmedAdmin } from "../../../auth/access";
+import { looIdSchema } from "../../../routes/loos/schemas";
+import type { LooResponse, ReportSummaryResponse } from "../../../services/loo/types";
+import type { AppContext } from "../../../types";
 import { logger } from "../../../utils/logger";
 import {
   Badge,
@@ -20,22 +18,6 @@ import { OpeningHours } from "../../components/OpeningHours";
 import { formatDiffLabel, formatDiffValue } from "../../utils/diff-format";
 import { siteUrl } from "../../utils/site-url";
 import { formatDateTime } from "../../utils/time";
-
-type ApiResult<T> = {
-  status: number;
-  data: T | null;
-};
-
-type ReportsApiResponse = {
-  data: ReportResponse[];
-  count: number;
-};
-
-// Minimal API app so admin pages can reuse /api/loos route handlers without network hops.
-const looApiApp = new Hono<{ Bindings: Env; Variables: AppVariables }>();
-looApiApp.use("*", injectServices);
-looApiApp.use("/api/*", apiRequireAuth);
-looApiApp.route("/api/loos", loosRouter);
 
 const formatDate = (dateString: string | null | undefined) =>
   dateString ? formatDateTime(new Date(dateString)) : "Unknown";
@@ -85,66 +67,40 @@ const Facility = (props: { icon?: IconName; label: string; value: boolean | null
   </li>
 );
 
-const requestApiJson = async <T,>(
-  c: Context<{ Bindings: Env }>,
-  path: string,
-): Promise<ApiResult<T>> => {
-  const url = new URL(path, c.req.url);
-  const headers = new Headers();
+/** The page shown when the toilet cannot be read: an id that is not one, or a failed query. */
+const loadError = (c: AppContext, detail?: string) =>
+  c.html(
+    <Layout title="Error loading loo">
+      <Stack space="m">
+        <PageHeader
+          eyebrow="Loo details"
+          title="Unable to load loo"
+          actions={<Button href="/admin/loos">Back to dataset</Button>}
+        />
+        <Notice tone="error" title="Something went wrong" announce="off">
+          <p>We could not retrieve the loo details. Please try again or return to the dataset.</p>
+          {detail && <p class="admin-muted admin-small">{detail}</p>}
+        </Notice>
+      </Stack>
+    </Layout>,
+  );
 
-  const cookie = c.req.header("cookie");
-  if (cookie) headers.set("cookie", cookie);
-
-  const authorization = c.req.header("authorization") ?? c.req.header("Authorization");
-  if (authorization) headers.set("authorization", authorization);
-
-  const request = new Request(url.toString(), {
-    method: "GET",
-    headers,
-  });
-
-  let executionCtx: ExecutionContext | undefined;
-  try {
-    executionCtx = c.executionCtx as ExecutionContext;
-  } catch (_error) {
-    executionCtx = undefined;
-  }
-
-  const fallbackExecutionCtx = {
-    waitUntil: (_promise: Promise<unknown>) => {
-      // No-op fallback
-    },
-    passThroughOnException: () => {
-      // No-op fallback
-    },
-  } as ExecutionContext;
-
-  const response = await looApiApp.fetch(request, c.env, executionCtx ?? fallbackExecutionCtx);
-
-  if (response.status === 404) {
-    return { status: 404, data: null };
-  }
-
-  if (!response.ok) {
-    const errorText = await response.text();
-    throw new Error(
-      `API route ${url.pathname}${url.search} failed (${response.status}): ${errorText || response.statusText}`,
-    );
-  }
-
-  const json = (await response.json()) as T;
-  return { status: response.status, data: json };
-};
-
-export const looDetail = async (c: Context<{ Bindings: Env }>) => {
+/**
+ * GET /admin/loos/:id: the toilet and its history, read with the services and rules of
+ * `GET /api/loos/:id` and `GET /api/loos/:id/reports`. The id is read with the API's schema
+ * (trimmed, lowercased, 24 hex characters). Contributor names come only for a confirmed admin,
+ * and a name that is an Auth0 sub is masked (`LooService.getReports`).
+ */
+export const looDetail = async (c: AppContext) => {
   const { id } = c.req.param();
+  const looId = looIdSchema.safeParse(id);
+  if (!looId.success) return loadError(c, `Invalid loo id: ${looId.error.issues[0]?.message}`);
 
-  let loo: LooResponse | null = null;
-  let reports: ReportResponse[] = [];
-
+  const looService = c.get("looService");
+  let loo: LooResponse | null;
+  let reports: ReportSummaryResponse[];
   try {
-    const looResult = await requestApiJson<LooResponse>(c, `/api/loos/${id}`);
-    loo = looResult.data;
+    loo = await looService.getById(looId.data);
 
     if (!loo) {
       return c.html(
@@ -157,11 +113,10 @@ export const looDetail = async (c: Context<{ Bindings: Env }>) => {
       );
     }
 
-    const reportsResult = await requestApiJson<ReportsApiResponse>(
-      c,
-      `/api/loos/${id}/reports?hydrate=true`,
-    );
-    reports = reportsResult.data?.data ?? [];
+    // The admin router has confirmed the admin already; asked again, as the API asks, so the
+    // names follow the same rule (and the same per-user cache) as the reports endpoint.
+    const includeContributors = await isConfirmedAdmin(c, c.get("user"));
+    reports = await looService.getReports(looId.data, { includeContributors });
   } catch (error) {
     if (error instanceof Error) {
       logger.logError(error, { looId: id });
@@ -171,22 +126,7 @@ export const looDetail = async (c: Context<{ Bindings: Env }>) => {
         errorMessage: String(error),
       });
     }
-    const message = error instanceof Error ? error.message : "Unknown error";
-    return c.html(
-      <Layout title="Error loading loo">
-        <Stack space="m">
-          <PageHeader
-            eyebrow="Loo details"
-            title="Unable to load loo"
-            actions={<Button href="/admin/loos">Back to dataset</Button>}
-          />
-          <Notice tone="error" title="Something went wrong" announce="off">
-            <p>We could not retrieve the loo details. Please try again or return to the dataset.</p>
-            <p class="admin-muted admin-small">{message}</p>
-          </Notice>
-        </Stack>
-      </Layout>,
-    );
+    return loadError(c);
   }
 
   const mapUrl = loo.location
