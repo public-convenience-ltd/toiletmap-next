@@ -141,6 +141,15 @@
           "bucket_name": "toiletmap-exports"
         }
       ],
+      // Counts legacy GraphQL requests for the sunset decision
+      // (src/routes/legacy-graphql/usage-counter.ts). Production only. The
+      // dataset is created on first write.
+      "analytics_engine_datasets": [
+        {
+          "binding": "LEGACY_GRAPHQL_USAGE",
+          "dataset": "toiletmap_legacy_graphql"
+        }
+      ],
       // Daily at 00:17 UTC (off the hour, when cron load peaks). Runs within the
       // Workers Paid default of 30 s CPU (the Free plan's 10 ms is far too little);
       // no `limits` block, so requests keep that default too.

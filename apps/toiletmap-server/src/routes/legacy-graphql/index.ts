@@ -16,10 +16,7 @@ import {
   GraphQLError,
   type GraphQLFormattedError,
   getOperationAST,
-  Kind,
   parse,
-  print,
-  visit,
 } from "graphql";
 import { Hono, type MiddlewareHandler } from "hono";
 import { bodyLimit } from "hono/body-limit";
@@ -29,7 +26,6 @@ import { rateLimiters } from "../../middleware/cloudflare-rate-limit";
 import { createPrismaClient, getDatabaseUrl, type PrismaClientInstance } from "../../prisma";
 import type { AppContext, AppVariables, Env } from "../../types";
 import {
-  fnv1a32,
   LEGACY_GRAPHQL_EDGE_TTL_SECONDS,
   LEGACY_GRAPHQL_GET_CACHE_CONTROL,
 } from "../../utils/http-cache";
@@ -38,6 +34,7 @@ import { getLegacySchema } from "./executable-schema";
 import { LEGACY_GRAPHQL_LIMITS, validateLegacyDocument } from "./limits";
 import { isWideLegacyQuery, legacyGraphqlCacheKey } from "./request-shape";
 import { type LegacyGraphqlContext, queryResolvers } from "./resolvers";
+import { queryShapeHash, recordLegacyGraphqlUsage, rootFieldNames } from "./usage-counter";
 
 export { isLegacyGraphqlPath, LEGACY_GRAPHQL_PATH } from "./path";
 
@@ -132,25 +129,6 @@ const formatResult = (result: ExecutionResult): FormattedExecutionResult => ({
   ...(result.errors?.length ? { errors: result.errors.map(formatLegacyError) } : {}),
   ...("data" in result ? { data: result.data } : {}),
 });
-
-const PLACEHOLDER = { kind: Kind.VARIABLE, name: { kind: Kind.NAME, value: "_" } } as const;
-
-/**
- * Hash of the document with every literal value replaced, so requests that
- * differ only in coordinates or ids (the Flutter app inlines them) share one
- * hash. Used for usage logging only.
- */
-export const queryShapeHash = (document: DocumentNode): string => {
-  const literal = () => PLACEHOLDER;
-  const shape = visit(document, {
-    IntValue: literal,
-    FloatValue: literal,
-    StringValue: literal,
-    BooleanValue: literal,
-    NullValue: literal,
-  });
-  return fnv1a32(print(shape));
-};
 
 type GraphqlParams = { query: unknown; variables: unknown; operationName: unknown };
 
@@ -252,6 +230,16 @@ const handleLegacyGraphql = async (c: AppContext): Promise<Response> => {
     origin: c.req.header("origin") ?? null,
   });
 
+  /** Adds the request to the usage counter (after the response is built). */
+  const count = (errored: boolean) =>
+    recordLegacyGraphqlUsage(c.env.LEGACY_GRAPHQL_USAGE, {
+      document,
+      operationName,
+      origin: c.req.header("origin"),
+      method,
+      errored,
+    });
+
   const send = ({ status, body, cacheable, headers = {} }: Outcome): Response => {
     logger.info("Legacy GraphQL request", {
       method,
@@ -265,9 +253,12 @@ const handleLegacyGraphql = async (c: AppContext): Promise<Response> => {
       ...headers,
     };
     const code = status as ContentfulStatusCode;
-    return method === "HEAD"
-      ? c.body(null, code, responseHeaders)
-      : c.body(JSON.stringify(body), code, responseHeaders);
+    const response =
+      method === "HEAD"
+        ? c.body(null, code, responseHeaders)
+        : c.body(JSON.stringify(body), code, responseHeaders);
+    count(status >= 400 || ("errors" in body && Boolean(body.errors?.length)));
+    return response;
   };
 
   const requestError = (status: number, message: string, headers?: Record<string, string>) =>
@@ -353,7 +344,9 @@ const handleLegacyGraphql = async (c: AppContext): Promise<Response> => {
         ...usage(),
         cache: "hit",
       });
-      return method === "HEAD" ? new Response(null, hit) : hit;
+      const response = method === "HEAD" ? new Response(null, hit) : hit;
+      count(hit.status >= 400);
+      return response;
     }
   }
 
@@ -398,15 +391,6 @@ const handleLegacyGraphql = async (c: AppContext): Promise<Response> => {
   return response;
 };
 
-/** Root field names of the operation that runs (for usage logging). */
-const rootFieldNames = (document: DocumentNode, operationName: string | undefined): string[] => {
-  const operation = getOperationAST(document, operationName);
-  if (!operation) return [];
-  return operation.selectionSet.selections.flatMap((selection) =>
-    selection.kind === Kind.FIELD ? [selection.name.value] : [],
-  );
-};
-
 export const legacyGraphqlRouter = new Hono<{ Bindings: Env; Variables: AppVariables }>();
 
 legacyGraphqlRouter.use("*", async (c, next) => {
@@ -426,11 +410,30 @@ legacyGraphqlRouter.post(
   "/",
   bodyLimit({
     maxSize: LEGACY_GRAPHQL_LIMITS.maxBodyBytes,
-    onError: (c) =>
-      c.json({ errors: [{ message: "Request body is too large." }] }, 413, {
+    onError: (c) => {
+      const response = c.json({ errors: [{ message: "Request body is too large." }] }, 413, {
         "Cache-Control": NO_STORE,
-      }),
+      });
+      recordLegacyGraphqlUsage(c.env.LEGACY_GRAPHQL_USAGE, {
+        origin: c.req.header("origin"),
+        method: c.req.method,
+        errored: true,
+      });
+      return response;
+    },
   }),
 );
 
-legacyGraphqlRouter.all("/", handleLegacyGraphql);
+legacyGraphqlRouter.all("/", async (c) => {
+  try {
+    return await handleLegacyGraphql(c);
+  } catch (error) {
+    // An unexpected failure (500) still counts, without the operation.
+    recordLegacyGraphqlUsage(c.env.LEGACY_GRAPHQL_USAGE, {
+      origin: c.req.header("origin"),
+      method: c.req.method,
+      errored: true,
+    });
+    throw error;
+  }
+});
