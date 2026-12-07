@@ -272,9 +272,8 @@ describe("Client Worker SSR HTML Render", () => {
         // The route's own headers survive the security-header middleware, which adds the rest.
         expect(res.headers.get("access-control-allow-origin")).toBe("*");
         expect(res.headers.get("x-content-type-options")).toBe("nosniff");
-        expect(res.headers.get("content-security-policy-report-only")).toContain(
-          "default-src 'self'",
-        );
+        expect(res.headers.get("content-security-policy")).toContain("default-src 'self'");
+        expect(res.headers.get("content-security-policy-report-only")).toBeNull();
         expect(res.headers.get("referrer-policy")).toBe("strict-origin-when-cross-origin");
         const etag = res.headers.get("etag") ?? "";
         const notModified = await worker.fetch(
