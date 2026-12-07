@@ -16,17 +16,26 @@ const cookieOptions = {
   sameSite: "Lax" as const,
 };
 
-const resolveRedirectUri = (c: Context<{ Bindings: Env }>) => {
+/** This origin's callback, so every deployment (previews included) signs in to itself. */
+const resolveRedirectUri = (c: Context<{ Bindings: Env }>) =>
+  `${new URL(c.req.url).origin}/admin/callback`;
+
+/**
+ * The OAuth `error` code of a failed token exchange (`invalid_grant`, say),
+ * or "unknown". Never the rest of the body: `error_description` is free text.
+ */
+const oauthErrorCode = async (response: Response): Promise<string> => {
   try {
-    const { origin } = new URL(c.req.url);
-    return `${origin}/admin/callback`;
-  } catch (error) {
-    logger.warn("Failed to derive dynamic Auth0 redirect URI, falling back to configured value", {
-      errorMessage: error instanceof Error ? error.message : String(error),
-    });
-    return c.env.AUTH0_REDIRECT_URI;
+    const body = (await response.json()) as { error?: unknown } | null;
+    const code = body?.error;
+    return typeof code === "string" && /^[a-z0-9_]{1,64}$/i.test(code) ? code : "unknown";
+  } catch {
+    return "unknown";
   }
 };
+
+/** The error's name only: a message about a token may quote the token. */
+const errorName = (error: unknown) => (error instanceof Error ? error.name : "UnknownError");
 
 const generateRandomToken = () => {
   const bytes = crypto.getRandomValues(new Uint8Array(16));
@@ -118,11 +127,9 @@ export const callback = async (c: Context<{ Bindings: Env }>) => {
     });
 
     if (!tokenResponse.ok) {
-      const errorText = await tokenResponse.text();
       logger.error("Auth0 token exchange failed", {
         status: tokenResponse.status,
-        statusText: tokenResponse.statusText,
-        errorText,
+        oauthError: await oauthErrorCode(tokenResponse),
       });
       return renderSignInError(c, "Authentication failed", 401);
     }
@@ -130,16 +137,13 @@ export const callback = async (c: Context<{ Bindings: Env }>) => {
     const tokenData = (await tokenResponse.json()) as {
       access_token: string;
       id_token: string;
-      expires_in: number;
     };
 
     let idTokenUser: Awaited<ReturnType<typeof authenticateToken>>;
     try {
       idTokenUser = await authenticateToken(tokenData.id_token, c.env, c.env.AUTH0_CLIENT_ID);
     } catch (error) {
-      logger.error("Auth0 id_token verification failed", {
-        errorMessage: error instanceof Error ? error.message : String(error),
-      });
+      logger.error("Auth0 id_token verification failed", { errorName: errorName(error) });
       return renderSignInError(c, "Authentication failed", 401);
     }
 
@@ -163,9 +167,7 @@ export const callback = async (c: Context<{ Bindings: Env }>) => {
         c.env.AUTH0_AUDIENCE,
       );
     } catch (error) {
-      logger.error("Auth0 access token verification failed", {
-        errorMessage: error instanceof Error ? error.message : String(error),
-      });
+      logger.error("Auth0 access token verification failed", { errorName: errorName(error) });
       return renderSignInError(c, "Authentication failed", 401);
     }
     if (accessTokenUser.sub !== idTokenUser.sub) {
@@ -185,22 +187,14 @@ export const callback = async (c: Context<{ Bindings: Env }>) => {
 
     return c.redirect("/admin");
   } catch (error) {
-    if (error instanceof Error) {
-      logger.logError(error, {});
-    } else {
-      logger.error("Admin auth callback error", {
-        errorMessage: String(error),
-      });
-    }
+    // The name only: an unreadable token response's parse error quotes the body.
+    logger.error("Admin auth callback error", { errorName: errorName(error) });
     return renderSignInError(c, "Authentication error", 500);
   }
 };
 
 export const logout = (c: Context<{ Bindings: Env }>) => {
-  // Clear session cookies
+  // Ends the session here only; the Auth0 session is left as it is.
   clearSessionCookies(c);
-
-  // Optionally redirect to Auth0 logout
-  // For now, just redirect to home
   return c.redirect("/");
 };
