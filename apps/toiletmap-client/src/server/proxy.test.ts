@@ -353,6 +353,7 @@ describe("proxyApiRequest", () => {
             "content-type": "application/json",
             "cache-control": "public, max-age=60",
             etag: '"v2"',
+            "x-edge-cache": "hit",
             "set-cookie": "session=upstream; Path=/",
             "access-control-allow-origin": ORIGIN,
             "access-control-allow-credentials": "true",
@@ -373,6 +374,8 @@ describe("proxyApiRequest", () => {
     expect(await res.json()).toEqual({ error: "conflict" });
     expect(res.headers.get("cache-control")).toBe("public, max-age=60");
     expect(res.headers.get("etag")).toBe('"v2"');
+    // The server's edge-cache marker reaches the browser, so production can be checked.
+    expect(res.headers.get("x-edge-cache")).toBe("hit");
     expect(res.headers.get("set-cookie")).toBeNull();
     expect(res.headers.get("access-control-allow-origin")).toBeNull();
     expect(res.headers.get("access-control-allow-credentials")).toBeNull();

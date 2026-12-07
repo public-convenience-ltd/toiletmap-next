@@ -32,6 +32,22 @@ test("GET /loos/updates returns incremental updates", async () => {
   expect(updates.upserted.find((row) => row[0] === loo1.id)).toBeUndefined();
 });
 
+test("GET /loos/updates refuses a cursor older than the limit and points at the dump", async () => {
+  const response = await callApi("/api/loos/updates?since=1970-01-01T00:00:00Z");
+
+  expect(response.status).toBe(400);
+  const body = await readJson<{ message: string; issues: { since?: { _errors: string[] } } }>(
+    response,
+  );
+  expect(body.message).toBe("Invalid updates query");
+  expect(body.issues.since?._errors.join(" ")).toContain("Fetch /api/loos/dump again");
+
+  // The dump it points at answers with a cursor /updates accepts.
+  const dump = await readJson<{ cursor: string }>(await callApi("/api/loos/dump"));
+  const retry = await callApi(`/api/loos/updates?since=${encodeURIComponent(dump.cursor)}`);
+  expect(retry.status).toBe(200);
+});
+
 test("GET /loos/geohash returns summary data", async () => {
   const loo = await fixtures.loos.create();
   const geohash = loo.geohash?.slice(0, 4);

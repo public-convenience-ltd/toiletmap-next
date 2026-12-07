@@ -245,6 +245,43 @@ describe("useMapData", () => {
     expect(calls()[2].searchParams.get("since")).toBe(SERVER_T1);
   });
 
+  it("a returning visitor whose stored cursor is too old gets a fresh dump and a working map", async () => {
+    // The cache is from months ago. The server refuses a `since` that old (400, with its
+    // validation body) and the hook starts over from the dump.
+    await saveSnapshot([A], SERVER_T0);
+    const tooOld = {
+      message: "Invalid updates query",
+      issues: {
+        _errors: [],
+        since: {
+          _errors: [
+            "'since' is more than 30 days old. Fetch /api/loos/dump again and use its cursor",
+          ],
+        },
+      },
+    };
+    fetchMock
+      .mockResolvedValueOnce(json(tooOld, 400))
+      .mockResolvedValueOnce(json({ data: [B, C], cursor: SERVER_T1 }))
+      .mockResolvedValue(json({ upserted: [], deleted: [], cursor: SERVER_T2 }));
+    const { result } = renderHook(() => useMapData(""));
+
+    // The dump replaces the old cache: never an error state.
+    await waitFor(() => expect(result.current.data).toEqual([B, C]));
+    expect(result.current).toMatchObject({ loading: false, status: "ok" });
+    expect(result.current.lastSyncedAt).toEqual(expect.any(Number));
+    await waitFor(async () => {
+      expect(await loadMapCache()).toMatchObject({ cursor: SERVER_T2, data: [B, C] });
+    });
+    expect(result.current.status).toBe("ok");
+    expect(calls().map((u) => u.pathname)).toEqual([
+      "/api/loos/updates",
+      "/api/loos/dump",
+      "/api/loos/updates",
+    ]);
+    expect(calls().map((u) => u.searchParams.get("since"))).toEqual([SERVER_T0, null, SERVER_T1]);
+  });
+
   it("after a 400 an older (cached) dump replaces the rejected cursor: no dump on every poll", async () => {
     // The stored cursor is newer than the cursor of the (edge-cached) dump the server sends.
     await saveSnapshot([A], SERVER_T2);
