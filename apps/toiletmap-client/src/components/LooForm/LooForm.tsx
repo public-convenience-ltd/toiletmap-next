@@ -33,13 +33,13 @@ import {
 import { distanceMeters, isValidLatLng, type LatLng } from "./geometry";
 import { fieldErrorsFromIssues } from "./issues";
 import LocationPicker, {
-  type JumpKind,
   type LocationPickerHandle,
   type PendingLocation,
   type PickerIssue,
   type PickerResolution,
 } from "./LocationPicker";
-import { describeMove, formatDistance } from "./LocationPicker/move";
+import { BIG_MOVE_ACTION, JUMP_ACTION } from "./LocationPicker/line";
+import { describeMove } from "./LocationPicker/move";
 import styles from "./LooForm.module.css";
 import {
   buildLooPatch,
@@ -95,31 +95,23 @@ export const MESSAGES = {
   locationRequired: "Show where the toilet is on the map.",
   locationInvalid: "The location isn't valid. Move the pin again.",
   /** A move of more than 50 m is never kept without "Use this location". */
-  locationBigMove: "Confirm the big move with “Use this location”, or cancel it.",
-  /** Editing: a search moved the pin. */
-  locationJump: "Check the pin after your search, then choose “Use this location”.",
-  /** Editing: "Use my location" or typed coordinates moved the pin. */
-  locationJumpCheck: "Check the pin is on the toilet, then choose “Use this location”.",
-  locationZoom: "Zoom in on the map so the pin can be placed accurately.",
+  locationBigMove: BIG_MOVE_ACTION,
+  /** Editing: a search, "Use my location" or typed coordinates moved the pin. */
+  locationJump: JUMP_ACTION,
+  locationZoom: "Zoom in to place the pin.",
   /** The picker's "Is it the same toilet?" question is still open. */
   locationDuplicate: (name: string) => `Tell us if this is the same toilet as ${name}.`,
 } as const;
 
 /** The error summary's message for what stops the picker keeping the pin. */
-const locationIssueMessage = (resolution: {
-  issue: PickerIssue;
-  name?: string;
-  jump?: JumpKind;
-}): string => {
+const locationIssueMessage = (resolution: { issue: PickerIssue; name?: string }): string => {
   switch (resolution.issue) {
     case "zoom":
       return MESSAGES.locationZoom;
     case "bigMove":
       return MESSAGES.locationBigMove;
     case "jump":
-      return resolution.jump && resolution.jump !== "search"
-        ? MESSAGES.locationJumpCheck
-        : MESSAGES.locationJump;
+      return MESSAGES.locationJump;
     case "duplicate":
       return MESSAGES.locationDuplicate(resolution.name ?? "the toilet nearby");
   }
@@ -851,8 +843,11 @@ export default function LooForm({
   const describedBy = (field: LooFormField, hintId?: string) =>
     [hintId, formErrors[field] ? `error-${field}` : undefined].filter(Boolean).join(" ") ||
     undefined;
-  /** Save was blocked by a big move: the picker shows its own warning block about it. */
-  const bigMoveShown = locationIssue === "bigMove";
+  /**
+   * Save was blocked by the picker: its own line (or question, or Zoom in button) is the
+   * message in place, so the field error isn't shown as well.
+   */
+  const pickerIssueShown = locationIssue !== null;
   const fieldError = (field: LooFormField) =>
     formErrors[field] ? (
       <span id={`error-${field}`} class={styles.fieldError}>
@@ -883,19 +878,6 @@ export default function LooForm({
           ? "No changes to save"
           : `Save ${changeCount} change${changeCount === 1 ? "" : "s"}`;
 
-  // Says what a save will do: signed-in users' changes go live straight away (the server may
-  // still queue one, e.g. from a user blocked in Auth0, and the queued screen then says so).
-  const saveNotice =
-    mode === "add"
-      ? trusted
-        ? ADDED_STRAIGHT_AWAY
-        : ADD_MODERATOR_WILL_CHECK
-      : trusted
-        ? LIVE_STRAIGHT_AWAY
-        : MODERATOR_WILL_CHECK;
-  // Why Save is disabled, for screen readers (the label already says "No changes to save").
-  const saveHint =
-    mode === "edit" && changeCount === 0 && !submitting && !leaving ? NO_CHANGES_HINT : null;
   // A move over 50 m is checked by a moderator even when the rest goes live (the server queues
   // it): the review sheet says so instead of "Your change will go live straight away".
   const savedLocation = base.initialForm.location;
@@ -904,6 +886,22 @@ export default function LooForm({
     !!savedLocation &&
     !!form.location &&
     describeMove(savedLocation, form.location).big;
+  // Says what a save will do: signed-in users' changes go live straight away (the server may
+  // still queue one, e.g. from a user blocked in Auth0, and the queued screen then says so).
+  // After a kept big move it says nothing: the line under the map says a moderator checks it.
+  const saveNotice =
+    mode === "add"
+      ? trusted
+        ? ADDED_STRAIGHT_AWAY
+        : ADD_MODERATOR_WILL_CHECK
+      : trusted
+        ? bigMoveToReview
+          ? null
+          : LIVE_STRAIGHT_AWAY
+        : MODERATOR_WILL_CHECK;
+  // Why Save is disabled, for screen readers (the label already says "No changes to save").
+  const saveHint =
+    mode === "edit" && changeCount === 0 && !submitting && !leaving ? NO_CHANGES_HINT : null;
 
   return (
     <form ref={formRef} class={styles.page} onSubmit={handleSubmit} noValidate>
@@ -912,27 +910,29 @@ export default function LooForm({
         Answer what you know. Anything you're not sure about can stay as “Don't know”.
       </p>
 
-      <div class={styles.saveNotice}>
-        <Notice tone="info" size="compact" announce="off">
-          <p>
-            {saveNotice}
-            {!isAuthenticated && (
-              <>
-                {" "}
-                <a
-                  href={loginHref(currentPath(fallbackPath))}
-                  onClick={() => {
-                    // Changes so far are kept as a draft and restored after signing in.
-                    allowUnloadRef.current = true;
-                  }}
-                >
-                  Sign in
-                </a>
-              </>
-            )}
-          </p>
-        </Notice>
-      </div>
+      {saveNotice && (
+        <div class={styles.saveNotice}>
+          <Notice tone="info" size="compact" announce="off">
+            <p>
+              {saveNotice}
+              {!isAuthenticated && (
+                <>
+                  {" "}
+                  <a
+                    href={loginHref(currentPath(fallbackPath))}
+                    onClick={() => {
+                      // Changes so far are kept as a draft and restored after signing in.
+                      allowUnloadRef.current = true;
+                    }}
+                  >
+                    Sign in
+                  </a>
+                </>
+              )}
+            </p>
+          </Notice>
+        </div>
+      )}
 
       {pendingSuggestion && (
         <div class={styles.restored}>
@@ -1136,15 +1136,15 @@ export default function LooForm({
           id="q-location"
           anchor="location"
           title="Where is it?"
-          // No hint: the picker gives the one instruction for its state (adding: "…on the
-          // toilet's entrance"; editing: the strip under the locked map and Change location),
-          // so a hint here would only repeat it.
+          // No hint: the picker gives the one instruction for its state (the line under its
+          // map; editing opens on the map and its Change location button), so a hint here
+          // would only repeat it.
         >
           <div
             id={fieldId("location")}
             tabIndex={-1}
             class={styles.locationField}
-            aria-describedby={bigMoveShown ? undefined : describedBy("location")}
+            aria-describedby={pickerIssueShown ? undefined : describedBy("location")}
           >
             <LocationPicker
               location={form.location}
@@ -1159,6 +1159,8 @@ export default function LooForm({
                 }
               }}
               controllerRef={pickerRef}
+              canWriteDirectly={trusted}
+              blockedIssue={locationIssue}
               mode={mode}
               apiUrl={apiUrl}
               excludeId={mode === "edit" ? looId : undefined}
@@ -1172,8 +1174,8 @@ export default function LooForm({
               onRestoreExisting={(id) => leaveTo(`/loos/${encodeURIComponent(id)}?restore=1`)}
             />
           </div>
-          {/* A big move's warning block in the picker is its message here: not said twice. */}
-          {!bigMoveShown && fieldError("location")}
+          {/* A blocked pin's message is in the picker (its line or question): not said twice. */}
+          {!pickerIssueShown && fieldError("location")}
         </Question>
 
         <Question
@@ -1368,7 +1370,7 @@ export default function LooForm({
       >
         <p>
           {pinCheck?.accuracy !== undefined
-            ? `The pin is at your approximate location, which is only accurate to about ${formatDistance(pinCheck.accuracy)}.`
+            ? "The pin is only at your approximate location."
             : "You haven't moved the map, so the pin is where the map opened."}
         </p>
       </ConfirmDialog>

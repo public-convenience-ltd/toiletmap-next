@@ -70,13 +70,14 @@
   cursor: pointer;
 }
 
-.locate:disabled {
+/* Finding you: aria-disabled (not disabled), so focus stays on it. */
+.locate[aria-disabled="true"] {
   cursor: progress;
   opacity: 0.6;
 }
 
 @media (hover: hover) {
-  .locate:not(:disabled):hover {
+  .locate:not([aria-disabled="true"]):hover {
     background: var(--color-light-grey);
   }
 }
@@ -169,8 +170,8 @@
 /* ── Map ──────────────────────────────────────────────────── */
 
 /*
- * Its own stacking context: the overlays' z-indexes (chip, key, Change location, all 1000+)
- * stay inside the map, so the form's sticky Save bar (z-index 20) scrolls over them.
+ * Its own stacking context: the overlays' z-indexes (key, Change location, all 1000+) stay
+ * inside the map, so the form's sticky Save bar (z-index 20) scrolls over them.
  */
 .mapWrap {
   position: relative;
@@ -243,12 +244,10 @@
 }
 
 /*
- * Everything that floats on the picker's map (the move chip, the key to the grey dots, the
- * "locked" message) shares one overlay style: white, navy text, --shadow-2, a pill (the
- * message, which can run to two lines, is rounded instead). Only the big-move chip changes,
- * to the warning tone.
+ * Everything that floats on the picker's map (the key to the grey dots, the "Choose Change
+ * location" message) shares one overlay style: white, navy text, --shadow-2. The key is a
+ * pill; the message, which can run to two lines, is rounded instead.
  */
-.chip,
 .mapKey,
 .lockedMessage {
   border: 1px solid var(--color-light-grey);
@@ -260,38 +259,7 @@
   pointer-events: none;
 }
 
-.chip,
-.mapKey {
-  border-radius: var(--radius-pill);
-}
-
-.chip {
-  position: absolute;
-  top: var(--space-xs);
-  left: var(--space-xs);
-  z-index: 1000;
-  max-width: calc(100% - 2 * var(--space-xs) - 40px);
-  padding: var(--space-3xs, 4px) var(--space-xs);
-  /* The grey pin can still show through if the chip ends up over it on a narrow map. */
-  opacity: 0.92;
-}
-
-/* The grey pin is above the centre (the pin moved south): the chip goes to the bottom, clear
-   of it, and above the OpenStreetMap attribution (which runs under it on a phone-width map).
-   While moving there is no Change location button there. */
-.chip[data-position="bottom"] {
-  top: auto;
-  bottom: calc(var(--space-xs) + 20px);
-}
-
-/* A big move: the DS warning tone, as the warning under the map. */
-.chipWarning {
-  border-color: var(--color-warning-border);
-  background: var(--color-warning-bg);
-}
-
-/* What the grey dots are (only while some are drawn): bottom-left, above the attribution,
-   and above the chip when that is at the bottom too. */
+/* What the grey dots are (only while some are drawn): bottom-left, above the attribution. */
 .mapKey {
   position: absolute;
   left: var(--space-xs);
@@ -303,12 +271,9 @@
   gap: 2px var(--space-xs);
   max-width: calc(100% - 2 * var(--space-xs) - 8rem);
   padding: 2px var(--space-xs);
+  border-radius: var(--radius-pill);
   font-weight: 400;
   opacity: 0.92;
-}
-
-.mapKey[data-raised="true"] {
-  bottom: calc(var(--space-xs) + 20px + 2.25rem);
 }
 
 .mapKeyItem {
@@ -378,10 +343,32 @@
   scroll-margin-bottom: var(--form-action-bar-height, 0px);
 }
 
-/* What the pin is doing (placed, zoom in, a big move…): a compact DS Notice, whose tone
-   (success, warning, info) the picker sets; this wrapper carries its id and state. */
-.strip {
+/*
+ * The one line under the map (see LocationPicker/line.ts). Plain: navy text, no box. A warning
+ * or an error is a compact DS Notice inside it. This wrapper carries its id (the map's
+ * description) and its state.
+ */
+.line {
   margin: 0;
+  transition: opacity 0.15s ease;
+}
+
+.lineText {
+  margin: 0;
+  font-size: var(--text-0);
+  line-height: 1.4;
+  color: var(--color-primary-navy);
+}
+
+/* The map is moving: the line keeps its last text, dimmed, until the map stops. */
+.line[data-busy="true"] {
+  opacity: 0.55;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .line {
+    transition: none;
+  }
 }
 
 /* The duplicate question: a DS Notice in a group named by it, focused when it appears. */
@@ -400,6 +387,13 @@
 .prompt:focus-visible {
   outline: 3px solid var(--color-primary-navy);
   outline-offset: 2px;
+}
+
+/* "Add as a new toilet instead": a link that sits with the buttons. */
+.link {
+  font-size: var(--text--1);
+  font-weight: 600;
+  color: var(--color-primary-navy);
 }
 
 .linkButton {
@@ -494,7 +488,8 @@
    * 44px tall, still looking like what they are: a block (not flex) box keeps the link's
    * underline, and the summary stays a list item, so it keeps its disclosure triangle.
    */
-  .linkButton {
+  .linkButton,
+  .link {
     display: inline-block;
     min-height: 44px;
     line-height: 44px;
@@ -515,6 +510,20 @@
     height: 44px;
     line-height: 44px;
     font-size: 22px;
+  }
+}
+
+/*
+ * A phone: "Use this location" and "Cancel move" share one row. Stacked, every moving state is
+ * a row taller, and Reset ends up against the sticky Save bar.
+ */
+@media (max-width: 30rem) {
+  .actions {
+    gap: var(--space-2xs);
+  }
+
+  .actions :global(.button) {
+    padding-inline: var(--space-2xs);
   }
 }
 

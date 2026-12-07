@@ -22,27 +22,21 @@ describe("LocationPicker.module.css on the map", () => {
     expect(rule(".movePin")["min-height"]).toBe("44px");
   });
 
-  it("moves the chip to the bottom when asked, clear of the grey pin and the attribution", () => {
-    expect(rule('.chip[data-position="bottom"]')).toMatchObject({
-      top: "auto",
-      bottom: "calc(var(--space-xs) + 20px)",
-    });
-  });
-
-  it("has no Locked pill and no intro banner any more", () => {
+  it("has no Locked pill, intro banner, distance chip or strip box any more", () => {
     expect(rule(".badge")).toEqual({});
     expect(rule(".intro")).toEqual({});
+    expect(rule(".chip")).toEqual({});
+    expect(rule(".chipWarning")).toEqual({});
+    expect(rule(".strip")).toEqual({});
+    expect(rule('.mapKey[data-raised="true"]')).toEqual({});
   });
 
-  it("puts the key to the grey dots bottom-left, above the chip when that is at the bottom", () => {
+  it("puts the key to the grey dots bottom-left, above the attribution", () => {
     expect(rule(".mapKey")).toMatchObject({
       position: "absolute",
       left: "var(--space-xs)",
       bottom: "calc(var(--space-xs) + 20px)",
     });
-    expect(rule('.mapKey[data-raised="true"]').bottom).toBe(
-      "calc(var(--space-xs) + 20px + 2.25rem)",
-    );
   });
 
   it("keeps the link buttons (Reset to original location) underlined on touch screens", () => {
@@ -57,6 +51,19 @@ describe("LocationPicker.module.css on the map", () => {
     expect(rule(".linkButton:hover", ["@media (hover: hover)"])).toEqual({
       "text-decoration": "none",
     });
+  });
+});
+
+describe("LocationPicker.module.css: the line under the map", () => {
+  it("is plain navy text with no box", () => {
+    expect(rule(".line")).toMatchObject({ margin: "0" });
+    expect(rule(".lineText")).toMatchObject({ color: "var(--color-primary-navy)", margin: "0" });
+    expect(rule(".lineText").border).toBeUndefined();
+    expect(rule(".lineText").background).toBeUndefined();
+  });
+
+  it("is dimmed while the map moves", () => {
+    expect(rule('.line[data-busy="true"]').opacity).toBe("0.55");
   });
 });
 
@@ -86,5 +93,13 @@ describe("LocationPicker.module.css search results", () => {
     const list = rule(".suggestionList");
     expect(list["max-height"]).toBe("min(16rem, 40vh)");
     expect(list["overflow-y"]).toBe("auto");
+  });
+});
+
+describe("LocationPicker.module.css: the buttons under the map on a phone", () => {
+  it("tighten so Use this location and Cancel move share one row", () => {
+    const PHONE = "@media (max-width: 30rem)";
+    expect(rule(".actions", [PHONE]).gap).toBe("var(--space-2xs)");
+    expect(rule(".actions :global(.button)", [PHONE])["padding-inline"]).toBe("var(--space-2xs)");
   });
 });

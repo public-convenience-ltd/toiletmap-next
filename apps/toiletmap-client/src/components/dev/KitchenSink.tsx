@@ -468,7 +468,7 @@ export default function KitchenSink({ logoSrc }: { logoSrc: string }) {
             onCancel={() => closeDialog("moving the map")}
             onDismiss={() => closeDialog("dismissed")}
           >
-            <p>The pin is at your approximate location, which is only accurate to about 120 m.</p>
+            <p>The pin is only at your approximate location.</p>
           </ConfirmDialog>
           <ConfirmDialog
             open={dialog === "destructive"}
