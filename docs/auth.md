@@ -28,7 +28,8 @@ and their caches are in `src/auth/auth0-lookups.ts`.
 | `requireAdminAuth` | 302 to `/admin/login` | `/admin/*` |
 
 The resolver (`src/auth/auth-context.ts`) tries the bearer header first, then the session
-cookies. Writes are never refused for lack of sign-in: anonymous writes are queued. See
+cookies. Writes are never refused for lack of sign-in: anonymous writes are queued. A bearer
+token that fails to verify is different: it is answered 401, never treated as anonymous. See
 [write safety](write-safety.md).
 
 **Session cookies** (`src/auth/session.ts`): `access_token` is the only credential. `id_token`
