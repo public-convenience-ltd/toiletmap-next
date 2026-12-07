@@ -95,6 +95,9 @@ paths.
   It uses the design system's stylesheet and the Hono JSX copies of its components in
   `src/admin/components/ds.tsx`; page layout goes in `src/admin/styles/admin.css` (tokens, and fixed sizes only as named `:root` properties),
   never in a `<style>` block.
+  Admin pages run under a strict CSP (`test/admin/content-security-policy.spec.ts`): no inline
+  `<script>`, `style=""` or `on…=""` attributes. Put data in a `type="application/json"` block
+  and code in an island.
 - `/admin` is the Overview (`src/admin/pages/insights/`, `src/services/insights/`): to do, map
   health, 30-day activity and areas needing attention, as aggregates only. Never add per-person
   data to it (names, emails, IPs, subs, removal reasons, pending payloads). The toilet list is
