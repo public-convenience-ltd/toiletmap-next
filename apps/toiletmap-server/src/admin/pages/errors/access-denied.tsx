@@ -1,6 +1,7 @@
 import type { Context } from "hono";
 import { ADMIN_PERMISSION } from "../../../common/permissions";
 import type { AppVariables, Env, RequestUser } from "../../../types";
+import { Button, Notice, PageHeader, Stack } from "../../components/ds";
 import { Layout } from "../../components/Layout";
 
 type AccessDeniedProps = {
@@ -18,41 +19,32 @@ const AccessDeniedPage = ({ user }: AccessDeniedProps) => {
   const identityLabel = getIdentityLabel(user);
 
   return (
-    <Layout title="Admin access required">
-      <section class="empty-state" style="margin-top: var(--space-xl);">
-        <i class="fa-solid fa-user-shield" aria-hidden="true" />
-        <h3>Admin access required</h3>
-        <p>
-          Hi {displayName}, your account does not have the required <code>{ADMIN_PERMISSION}</code>{" "}
-          permission. The dataset explorer and contributor tooling are reserved for Toilet Map
-          administrators.
-        </p>
-        {identityLabel && (
-          <p style="margin-top: var(--space-s);">
-            You are currently signed in as <strong>{identityLabel}</strong>.
+    <Layout title="Admin access required" nav="sign-out" mainClass="admin-main--narrow">
+      <Stack space="m">
+        <PageHeader title="Admin access required" />
+        <Notice tone="warning" announce="off">
+          <p>
+            Hi {displayName}, your account does not have the required{" "}
+            <code>{ADMIN_PERMISSION}</code> permission. The dataset explorer and contributor tooling
+            are reserved for Toilet Map administrators.
           </p>
-        )}
-        <p style="margin-top: var(--space-s);">
-          Please ask your project administrator to grant you access, or sign out below to switch to
-          a different account.
-        </p>
-        <div
-          style="
-                        margin-top: var(--space-m);
-                        display: flex;
-                        gap: var(--space-s);
-                        flex-wrap: wrap;
-                        justify-content: center;
-                    "
-        >
-          <a class="button" href="/admin/logout">
-            Switch account
-          </a>
-          <a class="button button--secondary" href="/">
+          {identityLabel && (
+            <p>
+              You are currently signed in as <strong>{identityLabel}</strong>.
+            </p>
+          )}
+          <p>
+            Please ask your project administrator to grant you access, or sign out below to switch
+            to a different account.
+          </p>
+        </Notice>
+        <div class="admin-actions">
+          <Button href="/admin/logout">Switch account</Button>
+          <Button href="/" variant="secondary">
             Return to Toilet Map
-          </a>
+          </Button>
         </div>
-      </section>
+      </Stack>
     </Layout>
   );
 };

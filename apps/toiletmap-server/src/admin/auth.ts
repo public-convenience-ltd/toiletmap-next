@@ -4,6 +4,7 @@ import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import { clearSessionCookies, setSessionCookies } from "../auth/session";
 import type { Env } from "../types";
 import { logger } from "../utils/logger";
+import { renderSignInError } from "./pages/errors/sign-in-error";
 
 const STATE_COOKIE_NAME = "auth_state";
 const NONCE_COOKIE_NAME = "auth_nonce";
@@ -87,16 +88,16 @@ export const callback = async (c: Context<{ Bindings: Env }>) => {
       hasReturnedState: Boolean(returnedState),
       hasStoredState: Boolean(storedState),
     });
-    return c.text("Invalid authentication state", 400);
+    return renderSignInError(c, "Invalid authentication state", 400);
   }
 
   if (!storedNonce) {
     logger.warn("OAuth nonce missing from cookie");
-    return c.text("Invalid authentication nonce", 400);
+    return renderSignInError(c, "Invalid authentication nonce", 400);
   }
 
   if (!code) {
-    return c.text("Missing authorization code", 400);
+    return renderSignInError(c, "Missing authorization code", 400);
   }
 
   try {
@@ -123,7 +124,7 @@ export const callback = async (c: Context<{ Bindings: Env }>) => {
         statusText: tokenResponse.statusText,
         errorText,
       });
-      return c.text("Authentication failed", 401);
+      return renderSignInError(c, "Authentication failed", 401);
     }
 
     const tokenData = (await tokenResponse.json()) as {
@@ -139,7 +140,7 @@ export const callback = async (c: Context<{ Bindings: Env }>) => {
       logger.error("Auth0 id_token verification failed", {
         errorMessage: error instanceof Error ? error.message : String(error),
       });
-      return c.text("Authentication failed", 401);
+      return renderSignInError(c, "Authentication failed", 401);
     }
 
     const nonceClaim = (idTokenUser as Record<string, unknown>).nonce;
@@ -149,7 +150,7 @@ export const callback = async (c: Context<{ Bindings: Env }>) => {
       logger.warn("Invalid nonce in id_token", {
         hasNonce: Boolean(tokenNonce),
       });
-      return c.text("Invalid authentication nonce", 401);
+      return renderSignInError(c, "Invalid authentication nonce", 401);
     }
 
     // The access token is the session's credential: verify it (and read its
@@ -165,11 +166,11 @@ export const callback = async (c: Context<{ Bindings: Env }>) => {
       logger.error("Auth0 access token verification failed", {
         errorMessage: error instanceof Error ? error.message : String(error),
       });
-      return c.text("Authentication failed", 401);
+      return renderSignInError(c, "Authentication failed", 401);
     }
     if (accessTokenUser.sub !== idTokenUser.sub) {
       logger.error("Auth0 access token and id_token name different users");
-      return c.text("Authentication failed", 401);
+      return renderSignInError(c, "Authentication failed", 401);
     }
 
     // Every step that can fail is done: only now write the session, so a
@@ -191,7 +192,7 @@ export const callback = async (c: Context<{ Bindings: Env }>) => {
         errorMessage: String(error),
       });
     }
-    return c.text("Authentication error", 500);
+    return renderSignInError(c, "Authentication error", 500);
   }
 };
 
