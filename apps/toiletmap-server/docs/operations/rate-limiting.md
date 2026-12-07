@@ -32,7 +32,10 @@ Notes:
 - **Geocoding** also has a per-isolate limit of 1 Nominatim request a second, with one queued.
   More answer 503 `geocoder_busy`.
 - `/health/*` and `GET /` are not limited.
-- The IP is `cf-connecting-ip`. `X-Forwarded-For` is never used.
+- The IP is `cf-connecting-ip`. `X-Forwarded-For` is never used. An IPv6 address is keyed by
+  its /64 (`rateLimitIpKey`), so every address in one /64 shares a bucket; IPv4 is keyed whole.
+- Every limiter fails open: if its binding is missing or throws, the request goes through and
+  the error is logged.
 - No limiter logs its key. "Rate limit exceeded" names only the limiter, path and method.
 - A 429 body is `{message, error: "rate_limit_exceeded"}`.
 
@@ -63,6 +66,6 @@ Two effects of the split:
 
 `env.development` binds the same five limiters (ids 3000 to 3004), which `wrangler dev`
 simulates locally. Their limits are far above production's, so Playwright never hits them.
-Lower one for a while to see a 429. A missing binding fails open and logs "Rate limiter
-binding not found" once per isolate. Tests use allow-all limiters (`buildTestEnv`). Limiter
-keys are tested in `test/unit/rate-limit-keys.test.ts`.
+Lower one for a while to see a 429. A missing binding logs "Rate limiter binding not found"
+once per isolate. Tests use allow-all limiters (`buildTestEnv`). Limiter keys are tested in
+`test/unit/rate-limit-keys.test.ts` and `test/unit/rate-limit-ip.test.ts`.
