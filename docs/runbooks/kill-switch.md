@@ -14,7 +14,7 @@ Code: `apps/toiletmap-server/src/services/write-mode.ts` (the setting) and
 | --- | --- | --- | --- |
 | `open` (or no key, or no binding) | Normal rules: signed-in, unblocked users write directly; others are queued. | Write directly. | Works. |
 | `queue` | **Every** non-admin write is queued: `202 {queued: true, id, reason: "queue_mode"}`. Verify still applies, under the queued-write limit. | Write directly. | Works: approve what is good. |
-| `read-only` | **Every** write is refused: `503 {error: "read_only"}` with `Retry-After`. Nothing is written or queued. | Refused too. | Approve and reject are refused. |
+| `read-only` | **Every** write is refused: `503 {error: "read_only"}` with `Retry-After`. Nothing is written or queued. | Refused too. | Approve and reject are refused; the page says so and disables them. |
 
 - Reads (the map, API GETs, legacy GraphQL, the dataset export) are never affected.
 - `POST /api/feedback` stays open, and so do other admin actions such as feedback deletion
