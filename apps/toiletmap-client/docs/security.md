@@ -181,8 +181,7 @@ such as `/api/auth/me` and legacy-only static files are 404s.
 - `/auth/callback` writes the session cookies only after every step that can fail.
   `access_token` and `id_token` are httpOnly. The only readable cookie is the value-less
   `signed_in=1` flag (`src/utils/session.ts`), so page scripts never see a name, email or sub.
-  The old `user_info` cookie is deleted at sign-in and sign-out; until then its presence
-  counts as signed in.
+  The old `user_info` cookie is deleted at sign-in and sign-out.
 - **`safeReturnTo`** (`src/utils/returnTo.ts`) accepts only a same-origin path. It refuses
   absolute and protocol-relative URLs, backslashes, control characters, other schemes, the
   same tricks percent-encoded up to three times, and the sign-in routes themselves (so
