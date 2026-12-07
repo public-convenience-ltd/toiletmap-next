@@ -562,6 +562,8 @@ describe("geocode helpers", () => {
   it("accepts box edges given as numbers, and rejects boxes of the wrong length or range", () => {
     expect(toBbox([50, 51, -1, 0.5])).toEqual([-1, 50, 0.5, 51]);
     expect(toBbox(["-90", "90", "-180", "180"])).toEqual([-180, -90, 180, 90]);
+    // A point: south == north and west == east is a box, not a crossed one.
+    expect(toBbox(["51.5", "51.5", "-0.1", "-0.1"])).toEqual([-0.1, 51.5, -0.1, 51.5]);
     expect(toBbox(["50", "51", "-1"])).toBeUndefined();
     expect(toBbox(["50", "51", "-1", "0", "1"])).toBeUndefined();
     expect(toBbox(["50", "51", "1", "0"])).toBeUndefined();
@@ -658,6 +660,13 @@ describe("mapPostcodeResult", () => {
       kind: "postcode",
     });
     expect(mapPostcodeResult(result(), "outcode")?.label).toBe("SW1A, Westminster");
+  });
+
+  it("reads only the field the lookup was for", () => {
+    expect(mapPostcodeResult(result({ postcode: 7 }), "outcode")?.label).toBe("SW1A, Westminster");
+    expect(mapPostcodeResult(result({ outcode: 7 }), "postcode")?.label).toBe(
+      "SW1A 1AA, Westminster",
+    );
   });
 
   it("uses an outcode's first named district", () => {

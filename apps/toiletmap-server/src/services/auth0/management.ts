@@ -35,16 +35,16 @@ const managementTokenSchema = z.object({
   expires_in: z.number().catch(60),
 });
 
-/**
- * A user blocked with Auth0's "Block user". `blocked` is absent for a user who never was,
- * and false for one who has been unblocked.
- */
-const blockedUserSchema = z.object({ blocked: z.literal(true) });
+/** The one field of an Auth0 user this server reads. */
+type Auth0ManagementUser = {
+  /** Set by Auth0's "Block user"; absent when the user has never been blocked. */
+  blocked?: boolean;
+};
 
-/** One of a user's permissions. Only its name is read; the rest is passed on as it came. */
-const permissionRecordSchema = z.looseObject({ permission_name: z.string() });
+/** One of a user's permissions: only its name is read. */
+const permissionSchema = z.object({ permission_name: z.string() });
 
-export type Auth0PermissionRecord = z.infer<typeof permissionRecordSchema>;
+type Auth0Permission = z.infer<typeof permissionSchema>;
 
 export class Auth0ManagementError extends Error {
   constructor(
@@ -195,10 +195,11 @@ export class Auth0ManagementClient {
     const response = await this.request(`users/${encodeURIComponent(userId)}?${params}`, {
       method: "GET",
     });
-    return blockedUserSchema.safeParse(await response.json()).success;
+    const user = (await response.json()) as Auth0ManagementUser | null;
+    return user?.blocked === true;
   }
 
-  async getUserPermissions(userId: string): Promise<Auth0PermissionRecord[]> {
+  async getUserPermissions(userId: string): Promise<Auth0Permission[]> {
     if (!userId) {
       return [];
     }
@@ -207,12 +208,10 @@ export class Auth0ManagementClient {
     });
     const body: unknown = await response.json();
     if (!Array.isArray(body)) return [];
-    // A list with an unreadable entry is a failed lookup, not "no permissions".
-    const permissions = z.array(permissionRecordSchema).safeParse(body);
-    if (!permissions.success) {
-      throw new Auth0ManagementError("Auth0 permissions response has a malformed entry");
-    }
-    return permissions.data;
+    // An entry without a name is dropped: a permission only ever grants, so the rest still count.
+    return body.filter(
+      (entry): entry is Auth0Permission => permissionSchema.safeParse(entry).success,
+    );
   }
 }
 

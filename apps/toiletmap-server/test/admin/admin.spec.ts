@@ -414,13 +414,20 @@ describe("Admin Routes", () => {
     });
 
     /** The callback with matching state and nonce cookies, Auth0's token endpoint answering `body`. */
+    /**
+     * `body` is sent as JSON, or as it is when it is a Response. The JWKS goes to the test
+     * auth server; anything else is a 404.
+     */
     const exchangeAnswering = async (body: unknown) => {
       const originalFetch = globalThis.fetch;
-      vi.spyOn(globalThis, "fetch").mockImplementation((input, init) =>
-        resolveUrl(input).endsWith("/oauth/token")
-          ? Promise.resolve(jsonResponse(body))
-          : originalFetch(input, init),
-      );
+      vi.spyOn(globalThis, "fetch").mockImplementation((input, init) => {
+        const url = resolveUrl(input);
+        if (url.includes("/.well-known/jwks.json")) return originalFetch(input, init);
+        if (url.endsWith("/oauth/token")) {
+          return Promise.resolve(body instanceof Response ? body : jsonResponse(body));
+        }
+        return Promise.resolve(jsonResponse({ message: "Not found" }, 404));
+      });
       const lines: string[] = [];
       for (const method of ["log", "info", "warn", "error"] as const) {
         vi.spyOn(console, method).mockImplementation((...args: unknown[]) => {
@@ -457,6 +464,9 @@ describe("Admin Routes", () => {
         { access_token: 7, id_token: "id.token.value" },
         "access_token",
       ],
+      ["empty tokens", { access_token: "", id_token: "" }, "id_token"],
+      ["a null body", null, "issuePaths"],
+      ["a list", [{ access_token: "access.token.value" }], "issuePaths"],
     ])(
       "refuses a token response with %s, logging the field but no token",
       async (_label, body, field) => {
@@ -470,6 +480,15 @@ describe("Admin Routes", () => {
         expect(logs).not.toContain("token.value");
       },
     );
+
+    it("answers a token response that is not JSON as our error (500), as before", async () => {
+      const { res, logs } = await exchangeAnswering(new Response("<html>id.token.value</html>"));
+      expect(res.status).toBe(500);
+      expect(await res.text()).toContain("Authentication error");
+      expect(logs).toContain("Admin auth callback error");
+      expect(logs).toContain("SyntaxError");
+      expect(logs).not.toContain("token.value");
+    });
 
     it("does not echo anything from the request", async () => {
       const res = await app.request("/admin/callback?state=<script>x</script>&code=1", {}, env);

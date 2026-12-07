@@ -110,8 +110,9 @@ export const classifyPostcode = (
   return null;
 };
 
-/** A finite number, or a string holding one: Nominatim sends coordinates as strings. */
-const numeric = z.union([z.number(), z.string().transform(Number)]).pipe(z.number());
+/** A number, or a string holding one: Nominatim sends coordinates as strings. */
+const numeric = z.union([z.number(), z.string().transform(Number)]);
+// Finite only: zod 4's z.number() rejects NaN (a string that is not a number) and ±Infinity.
 const latitude = numeric.pipe(z.number().min(-90).max(90));
 const longitude = numeric.pipe(z.number().min(-180).max(180));
 
@@ -156,8 +157,8 @@ export const mapNominatimResults = (body: unknown): GeocodeResult[] => {
   return body.flatMap((item) => nominatimPlace.safeParse(item).data ?? []).slice(0, RESULT_LIMIT);
 };
 
-/** A postcode or outcode: a non-empty string, or nothing. */
-const postcodeCode = z.string().min(1).optional().catch(undefined);
+/** A postcode or outcode, or nothing when it is not a string. */
+const postcodeCode = z.string().optional().catch(undefined);
 
 /** A postcodes.io result: the code is under `postcode` or `outcode`, as the lookup was. */
 const postcodesIoResult = z.object({

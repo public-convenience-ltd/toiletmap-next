@@ -1,5 +1,9 @@
-import { describe, expect, it, vi } from "vitest";
+import { Hono } from "hono";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { isConfirmedAdmin } from "../../src/auth/access";
+import { __adminRoleTestUtils } from "../../src/auth/auth0-lookups";
 import { Auth0ManagementClient, Auth0ManagementError } from "../../src/services/auth0/management";
+import type { AppEnv, Env } from "../../src/types";
 
 const isTokenRequest = (input: RequestInfo | URL) => String(input).endsWith("/oauth/token");
 
@@ -82,28 +86,16 @@ describe("Auth0ManagementClient.getUserPermissions", () => {
     expect(await client.getUserPermissions("auth0|abc")).toEqual([]);
   });
 
-  it("passes every field of each permission on as it came", async () => {
-    const permissions = [
-      {
-        permission_name: "access:admin",
-        resource_server_identifier: "https://api.example",
-        sources: [{ source_name: "Admins", source_type: "ROLE" }],
-      },
-    ];
-    expect(await clientAnswering(permissions).client.getUserPermissions("auth0|a")).toEqual(
-      permissions,
-    );
-  });
-
   it.each([
-    ["a null entry", [null]],
-    ["an entry without a name", [{ resource_server_identifier: "https://api.example" }]],
-    ["a name that is not a string", [{ permission_name: 7 }]],
-  ])("throws, as for a failed lookup, for a list with %s", async (_label, body) => {
-    const fine = { permission_name: "access:admin" };
-    await expect(
-      clientAnswering([fine, ...body]).client.getUserPermissions("auth0|a"),
-    ).rejects.toThrow(new Auth0ManagementError("Auth0 permissions response has a malformed entry"));
+    ["a null entry", null],
+    ["an entry that is not an object", "access:admin"],
+    ["an entry without a name", { resource_server_identifier: "https://api.example" }],
+    ["a name that is not a string", { permission_name: 7 }],
+  ])("drops %s and keeps the readable ones", async (_label, entry) => {
+    const readable = { permission_name: "access:admin", resource_server_identifier: "x" };
+    expect(await clientAnswering([entry, readable]).client.getUserPermissions("auth0|a")).toEqual([
+      readable,
+    ]);
   });
 });
 
@@ -166,10 +158,19 @@ describe("Auth0ManagementClient token", () => {
     await expect(client.getUserPermissions("auth0|a")).rejects.toBeInstanceOf(Auth0ManagementError);
   });
 
-  /** A client whose token endpoint answers `tokenBody`; the API answers not blocked. */
+  /**
+   * A client whose token endpoint answers `tokenBody` (a string is sent as the raw body);
+   * the API answers not blocked.
+   */
   const clientWithToken = (tokenBody: unknown) => {
     const fetchImpl = vi.fn((input: RequestInfo | URL) =>
-      Promise.resolve(Response.json(isTokenRequest(input) ? tokenBody : { blocked: false })),
+      Promise.resolve(
+        !isTokenRequest(input)
+          ? Response.json({ blocked: false })
+          : typeof tokenBody === "string"
+            ? new Response(tokenBody)
+            : Response.json(tokenBody),
+      ),
     );
     const client = new Auth0ManagementClient({
       issuerBaseUrl: `https://auth-${crypto.randomUUID()}.example`,
@@ -193,22 +194,62 @@ describe("Auth0ManagementClient token", () => {
     );
   });
 
-  it.each([
-    ["no expires_in", { access_token: "token" }],
-    ["an expires_in that is not a number", { access_token: "token", expires_in: "3600" }],
-  ])("keeps a token with %s for 30 seconds", async (_label, body) => {
+  /** Checks the token is reused 10 seconds before `seconds` and fetched again at `seconds`. */
+  const expectTokenKeptFor = async (tokenBody: unknown, seconds: number) => {
     vi.useFakeTimers({ toFake: ["Date"] });
     try {
-      const { client, tokenRequests } = clientWithToken(body);
+      const { client, tokenRequests } = clientWithToken(tokenBody);
+      const start = Date.now();
       await client.isUserBlocked("auth0|a");
-      vi.setSystemTime(Date.now() + 20_000);
+      vi.setSystemTime(start + (seconds - 10) * 1000);
       await client.isUserBlocked("auth0|a");
       expect(tokenRequests()).toBe(1);
-      vi.setSystemTime(Date.now() + 10_000);
+      vi.setSystemTime(start + seconds * 1000);
       await client.isUserBlocked("auth0|a");
       expect(tokenRequests()).toBe(2);
     } finally {
       vi.useRealTimers();
     }
+  };
+
+  it("keeps a token until 30 seconds before it expires", async () => {
+    await expectTokenKeptFor({ access_token: "token", expires_in: 3600 }, 3570);
+  });
+
+  it.each([
+    ["no expires_in", { access_token: "token" }],
+    ["an expires_in that is not a number", { access_token: "token", expires_in: "3600" }],
+    ["an expires_in too large to be finite", '{"access_token":"token","expires_in":1e999}'],
+  ])("keeps a token with %s for 30 seconds", async (_label, body) => {
+    await expectTokenKeptFor(body, 30);
+  });
+});
+
+describe("admin access with a permissions list that has an unreadable entry", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    __adminRoleTestUtils.clearPermissionCache();
+    __adminRoleTestUtils.clearBlockedCache();
+    __adminRoleTestUtils.clearManagementClientCache();
+  });
+
+  it("still grants admin from the readable access:admin entry", async () => {
+    const permissions = [null, { permission_name: 7 }, { permission_name: "access:admin" }];
+    vi.spyOn(Auth0ManagementClient, "fromEnv").mockReturnValue(clientAnswering(permissions).client);
+    const env = {
+      ENVIRONMENT: "production",
+      AUTH0_ISSUER_BASE_URL: "https://auth.example/",
+      AUTH0_MANAGEMENT_CLIENT_ID: "management-client",
+      AUTH0_MANAGEMENT_CLIENT_SECRET: "secret",
+    } as Env;
+    const user = { sub: "auth0|admin", permissions: ["access:admin"] };
+    const app = new Hono<AppEnv>();
+    let allowed: boolean | undefined;
+    app.get("/", async (c) => {
+      allowed = await isConfirmedAdmin(c, user);
+      return c.text("ok");
+    });
+    await app.request("/", {}, env);
+    expect(allowed).toBe(true);
   });
 });

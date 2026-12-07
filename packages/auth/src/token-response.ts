@@ -3,7 +3,7 @@
  * callbacks read it. A separate entry point (`@toiletmap/auth/token-response`) so that
  * importing the token verifier does not pull zod in.
  */
-import * as z from "zod";
+import { z } from "zod";
 
 /**
  * The two tokens the callbacks verify and store; other fields (`expires_in`, `scope`,
