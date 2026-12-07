@@ -109,7 +109,7 @@ const PROXY_SECURITY_HEADERS: Record<string, string> = {
   "x-content-type-options": "nosniff",
 };
 
-const applySecurityHeaders = (headers: Headers): Headers => {
+const withProxySecurityHeaders = (headers: Headers): Headers => {
   for (const [name, value] of Object.entries(PROXY_SECURITY_HEADERS)) {
     headers.set(name, value);
   }
@@ -119,7 +119,7 @@ const applySecurityHeaders = (headers: Headers): Headers => {
 const jsonResponse = (status: number, body: unknown): Response =>
   new Response(JSON.stringify(body), {
     status,
-    headers: applySecurityHeaders(
+    headers: withProxySecurityHeaders(
       new Headers({ "content-type": "application/json; charset=utf-8" }),
     ),
   });
@@ -319,7 +319,7 @@ async function forwardUpstream({
   upstream.headers.forEach((value, name) => {
     if (!isStrippedResponseHeader(name, keepCors)) responseHeaders.append(name, value);
   });
-  applySecurityHeaders(responseHeaders);
+  withProxySecurityHeaders(responseHeaders);
 
   const nullBody = method === "HEAD" || [204, 205, 304].includes(upstream.status);
   return new Response(nullBody ? null : upstream.body, {
