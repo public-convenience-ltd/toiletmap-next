@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import worker from "../../src/index";
 import { DATASET_EXPORT_CRON, type DatasetManifest } from "../../src/services/export";
 import { EXPORT_JSON_COLUMNS, type ExportToilet } from "../../src/services/export/format";
+import { DATASET_LICENCE } from "../../src/services/export/manifest";
 import { LooService } from "../../src/services/loo";
 import { getPrismaClient } from "./setup";
 import { buildTestEnv } from "./utils/env";
@@ -142,7 +143,7 @@ describe("Dataset export", () => {
           generatedAt: "2000-01-01T00:17:00.000Z",
           date: "2000-01-01",
           rowCount: 100_000_000,
-          licence: "CC-BY-4.0",
+          ...DATASET_LICENCE,
           files: [],
           archives: ["2000-01-01"],
         }),

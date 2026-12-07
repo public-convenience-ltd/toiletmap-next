@@ -127,7 +127,7 @@ const checkRunGuards = (
   trigger: ExportTrigger,
   now: Date,
   previous: DatasetManifest | null,
-  state: RunState | null,
+  state: ReturnType<typeof parseRunState>,
 ): Extract<ExportOutcome, { status: "skipped" }> | null => {
   if (trigger === "scheduled") {
     if (previous?.date === utcDate(now)) {

@@ -1,3 +1,9 @@
+import {
+  LOO_NAME_MAX_LENGTH,
+  LOO_TEXT_MAX_LENGTH,
+  REMOVAL_CATEGORIES,
+  REPORT_DETAILS_MAX_LENGTH,
+} from "@toiletmap/api-contract/limits";
 import { z } from "zod";
 import {
   DEFAULT_PROXIMITY_RADIUS,
@@ -25,7 +31,7 @@ import {
   triStateFilterSchema,
 } from "../../common/schemas";
 import { SYNC_CURSOR_FUTURE_ALLOWANCE_SECONDS, SYNC_CURSOR_MAX_AGE_DAYS } from "../../services/loo";
-import { LooSearchSortOptions, REMOVAL_CATEGORIES } from "../../services/loo/types";
+import { LooSearchSortOptions } from "../../services/loo/types";
 
 const LOO_ID_MESSAGE = `must be a ${LOO_ID_LENGTH} character hexadecimal id`;
 
@@ -105,7 +111,7 @@ const optionalBaseUpdatedAt = z.iso
 const optionalDetails = z
   .string()
   .trim()
-  .max(2000, "details must be at most 2000 characters")
+  .max(REPORT_DETAILS_MAX_LENGTH, `details must be at most ${REPORT_DETAILS_MAX_LENGTH} characters`)
   .optional()
   .transform((value) => (value ? value : undefined));
 
@@ -117,7 +123,7 @@ const optionalDetails = z
  */
 export const baseMutationSchema = z
   .object({
-    name: nullableTrimmed(200),
+    name: nullableTrimmed(LOO_NAME_MAX_LENGTH),
     areaId: looIdSchema.nullable().optional(),
     accessible: booleanField,
     // `active` is a soft-delete flag: it must be an explicit true/false. A null
@@ -132,10 +138,10 @@ export const baseMutationSchema = z
     women: booleanField,
     urinalOnly: booleanField,
     radar: booleanField,
-    notes: nullableTrimmed(2000),
+    notes: nullableTrimmed(LOO_TEXT_MAX_LENGTH),
     noPayment: booleanField,
-    paymentDetails: nullableTrimmed(2000),
-    removalReason: nullableTrimmed(2000),
+    paymentDetails: nullableTrimmed(LOO_TEXT_MAX_LENGTH),
+    removalReason: nullableTrimmed(LOO_TEXT_MAX_LENGTH),
     openingTimes: openingTimesSchema.optional(),
     // allow clearing with null (admins only) and omit with undefined
     location: mutationCoordinatesSchema.nullable().optional(),

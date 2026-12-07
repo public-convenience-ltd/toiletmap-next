@@ -7,8 +7,17 @@
  *   archive/YYYY-MM-DD/manifest.json          that day's manifest
  *   _state/run.json                           run bookkeeping (not served publicly)
  *
- * The client worker serves `latest/*` and `archive/*` at `/dataset/...`.
+ * The client worker serves `latest/*` and `archive/*` at `/dataset/...`. The manifest's
+ * schema is shared with it, in @toiletmap/api-contract.
  */
+import {
+  type DatasetManifest,
+  type DatasetManifestFile,
+  DatasetManifestSchema,
+} from "@toiletmap/api-contract";
+import { z } from "zod";
+
+export type { DatasetManifest };
 
 export const LATEST_PREFIX = "latest/";
 export const ARCHIVE_PREFIX = "archive/";
@@ -27,18 +36,10 @@ export type DataFileName = (typeof DATA_FILES)[number]["name"];
 
 export const MANIFEST_CONTENT_TYPE = "application/json; charset=utf-8";
 
-export type ManifestFile = {
+/** A file this export writes: one of {@link DATA_FILES}. */
+export type ManifestFile = DatasetManifestFile & {
   name: DataFileName;
-  format: "json" | "csv";
-  /** Key of the latest copy, e.g. `latest/toilets.csv`. */
-  key: string;
-  /** Key of the same bytes in that day's archive. */
-  archiveKey: string;
-  contentType: string;
-  /** Bytes. */
-  size: number;
-  /** Lower-case hex SHA-256 of the file. */
-  sha256: string;
+  format: (typeof DATA_FILES)[number]["format"];
 };
 
 /**
@@ -54,24 +55,6 @@ export const DATASET_LICENCE = {
   source: "https://www.toiletmap.org.uk/dataset",
 } as const;
 
-export type DatasetManifest = {
-  schemaVersion: 1;
-  /** ISO 8601 UTC time the data was read. */
-  generatedAt: string;
-  /** UTC day of `generatedAt` (YYYY-MM-DD), the archive folder. */
-  date: string;
-  rowCount: number;
-  licence: typeof DATASET_LICENCE.licence;
-  licenceUrl: typeof DATASET_LICENCE.licenceUrl;
-  /** The credit line to show wherever the data is used. */
-  attribution: typeof DATASET_LICENCE.attribution;
-  /** The page describing the dataset. */
-  source: typeof DATASET_LICENCE.source;
-  files: ManifestFile[];
-  /** Archived days, newest first, including this one. */
-  archives: string[];
-};
-
 /** Bookkeeping for the run guards. Not published. */
 export type RunState = {
   startedAt: string;
@@ -80,40 +63,33 @@ export type RunState = {
   outcome?: string;
 };
 
-const isObject = (value: unknown): value is Record<string, unknown> =>
-  typeof value === "object" && value !== null && !Array.isArray(value);
+const parseJson = (text: string): unknown => {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return undefined;
+  }
+};
 
 /** A stored manifest, or null when it is missing or not one we wrote. */
 export const parseManifest = (text: string | null): DatasetManifest | null => {
   if (!text) return null;
-  try {
-    const value: unknown = JSON.parse(text);
-    if (
-      isObject(value) &&
-      value.schemaVersion === 1 &&
-      typeof value.generatedAt === "string" &&
-      typeof value.date === "string" &&
-      typeof value.rowCount === "number" &&
-      Array.isArray(value.files) &&
-      Array.isArray(value.archives)
-    ) {
-      return value as DatasetManifest;
-    }
-  } catch {
-    // Not JSON.
-  }
-  return null;
+  const result = DatasetManifestSchema.safeParse(parseJson(text));
+  return result.success ? result.data : null;
 };
 
-export const parseRunState = (text: string | null): RunState | null => {
+/** What the run guards read back from {@link RUN_STATE_KEY}. */
+const StoredRunStateSchema = z.object({
+  startedAt: z.string(),
+  finishedAt: z.string().optional().catch(undefined),
+});
+
+export const parseRunState = (
+  text: string | null,
+): Pick<RunState, "startedAt" | "finishedAt"> | null => {
   if (!text) return null;
-  try {
-    const value: unknown = JSON.parse(text);
-    if (isObject(value) && typeof value.startedAt === "string") return value as RunState;
-  } catch {
-    // Not JSON.
-  }
-  return null;
+  const result = StoredRunStateSchema.safeParse(parseJson(text));
+  return result.success ? result.data : null;
 };
 
 /** The UTC day of a time, as YYYY-MM-DD. */

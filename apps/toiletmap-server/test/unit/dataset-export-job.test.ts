@@ -7,6 +7,7 @@ import {
   runDatasetExport,
 } from "../../src/services/export";
 import type { ExportSourceRecord } from "../../src/services/export/format";
+import { DATASET_LICENCE } from "../../src/services/export/manifest";
 import { FakeR2Bucket } from "../integration/utils/r2-fake";
 
 const silentLogger = { info: vi.fn(), warn: vi.fn(), error: vi.fn() };
@@ -75,7 +76,7 @@ const seedManifest = (bucket: FakeR2Bucket, manifest: Partial<DatasetManifest>) 
       generatedAt: "2026-11-17T00:17:00.000Z",
       date: "2026-11-17",
       rowCount: 10,
-      licence: "CC-BY-4.0",
+      ...DATASET_LICENCE,
       files: [],
       archives: ["2026-11-17"],
       ...manifest,
