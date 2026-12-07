@@ -1,9 +1,11 @@
 import type { PrismaClientInstance } from "../../prisma";
 
-/** Column limits of `public.feedback` (supabase/migrations/20240823182342_feedback_table.sql). */
-export const FEEDBACK_TEXT_MAX_LENGTH = 5000;
-export const FEEDBACK_EMAIL_MAX_LENGTH = 255;
-export const FEEDBACK_ROUTE_MAX_LENGTH = 255;
+/** Column limits of `public.feedback`, shared with the site's feedback form. */
+export {
+  FEEDBACK_EMAIL_MAX_LENGTH,
+  FEEDBACK_ROUTE_MAX_LENGTH,
+  FEEDBACK_TEXT_MAX_LENGTH,
+} from "@toiletmap/api-contract/limits";
 
 /** Default page size of the admin feedback list. */
 const FEEDBACK_PAGE_SIZE = 25;

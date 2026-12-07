@@ -7,8 +7,9 @@ import { env } from "cloudflare:workers";
 import ReportProblem from "../../../components/ReportProblem/ReportProblem";
 import SiteChrome from "../../../components/SiteChrome/SiteChrome.astro";
 import BaseLayout from "../../../layouts/BaseLayout.astro";
+import { loadLoo, REPORT_PAGE_EXACT } from "../../../server/loadLoo";
 import { BROWSER_API_URL } from "../../../utils/api";
-import { loadLoo, notFoundResponse } from "../../../utils/looPage";
+import { notFoundResponse } from "../../../utils/looPage";
 import { looDisplayName } from "../../../utils/looSeo";
 import { sessionCanWriteDirectly } from "../../../utils/permissions";
 import { pageTitle } from "../../../utils/seo";
@@ -28,6 +29,7 @@ const load = await loadLoo({
   id,
   clientIp: Astro.request.headers.get("cf-connecting-ip"),
   purpose: "reporting",
+  exact: REPORT_PAGE_EXACT,
 });
 // Unknown toilet: the site's 404 page. API down: the site's error page (500.astro).
 if (load.kind === "not-found") return notFoundResponse();

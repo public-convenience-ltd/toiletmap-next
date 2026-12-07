@@ -98,6 +98,16 @@
         "minor",
         "patch"
       ],
+      "matchFileNames": [
+        "packages/api-contract/**"
+      ],
+      "groupName": "@toiletmap/api-contract (non-major)"
+    },
+    {
+      "matchUpdateTypes": [
+        "minor",
+        "patch"
+      ],
       "matchManagers": [
         "github-actions"
       ],
@@ -154,6 +164,13 @@
         "@prisma/**"
       ],
       "groupName": "Prisma"
+    },
+    {
+      "description": "Zod is in the server, the client's worker and @toiletmap/api-contract, which parse each other's output. Move it in one PR.",
+      "matchPackageNames": [
+        "zod"
+      ],
+      "groupName": "Zod"
     },
     {
       "description": "Test tooling shared across workspaces.",
