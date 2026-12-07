@@ -90,15 +90,15 @@ const removeLoo = async (loo: LooResponse) => {
 };
 
 describe("moderating removal requests", () => {
-  it("labels a removal request with its reason, details and a before/after", async () => {
+  it("labels a removal request with its reason and details", async () => {
     const loo = await fixtures.loos.create({ name: "Labelled Loo" });
     await seedPending("remove", loo.id, { reason: "permanently_closed", details: "Boarded up" });
 
     const html = await pendingPage();
-    expect(html).toContain("Removal request: Permanently closed");
+    expect(html).toContain('<span class="tag">Removal</span>');
+    expect(html).toContain(`href="/admin/loos/${loo.id}">Labelled Loo</a>`);
+    expect(html).toContain("<dt>Reason</dt><dd>Permanently closed</dd>");
     expect(html).toContain("Boarded up");
-    expect(html).toContain("On the map");
-    expect(html).toContain("Removed (Permanently closed)");
   });
 
   it("approves a removal, crediting the signed-in submitter", async () => {
@@ -131,6 +131,7 @@ describe("moderating removal requests", () => {
     });
 
     const html = await pendingPage();
+    expect(html).toContain("<dt>Duplicate of</dt>");
     expect(html).toContain(`href="/admin/loos/${survivor.id}"`);
 
     const response = await approve(change.id);
@@ -255,7 +256,7 @@ describe("moderating restore requests", () => {
     const change = await seedPending("restore", loo.id, { details: "Reopened in May" });
 
     const html = await pendingPage();
-    expect(html).toContain("Restore request");
+    expect(html).toContain('<span class="tag">Restore</span>');
     expect(html).toContain("Reopened in May");
     expect(html).toContain("Removed (Permanently closed)");
 
@@ -325,7 +326,7 @@ describe("pending queue pagination and count", () => {
   const rowsOnPage = (html: string) =>
     (html.match(/action="\/admin\/pending\/[^"]+\/approve"/g) ?? []).length;
 
-  it("pages the queue 25 at a time, newest first by default", async () => {
+  it("pages the queue 25 at a time, oldest first by default", async () => {
     const seeded = await seedMany(30);
     const newest = seeded.at(-1);
     const total = await new PendingChangeService(getPrismaClient()).countPending();
@@ -334,15 +335,19 @@ describe("pending queue pagination and count", () => {
     const first = await pendingPage();
     expect(rowsOnPage(first)).toBe(25);
     expect(first).toContain(`${total} pending changes · Page 1 of ${pageCount}`);
-    expect(first).toContain(`/admin/pending/${newest?.id}/approve`);
+    expect(first).not.toContain(`/admin/pending/${newest?.id}/approve`);
     expect(first).toContain('rel="next" href="/admin/pending?page=2"');
 
-    const oldestFirst = await pendingPage("?order=oldest");
-    expect(oldestFirst).not.toContain(`/admin/pending/${newest?.id}/approve`);
+    const newestFirst = await pendingPage("?order=newest");
+    expect(newestFirst).toContain(`/admin/pending/${newest?.id}/approve`);
+    expect(newestFirst).toContain('rel="next" href="/admin/pending?page=2&amp;order=newest"');
+    // A decision on this page comes back to it.
+    expect(newestFirst).toContain('<input type="hidden" name="order" value="newest"/>');
 
     const second = await pendingPage("?page=2");
     expect(second).toContain(`Page 2 of ${pageCount}`);
-    expect(second).toContain('rel="prev" href="/admin/pending?page=1"');
+    expect(second).toContain('rel="prev" href="/admin/pending"');
+    expect(second).toContain('<input type="hidden" name="page" value="2"/>');
 
     // Past the end clamps to the last page.
     const beyond = await pendingPage("?page=9999");

@@ -53,6 +53,17 @@ const seedPendingUpdate = async (looId: string, payload = {}) => {
   return record;
 };
 
+const STALE_WARNING = "This toilet has changed since this was sent. Check before approving.";
+
+/** One change's card in the queue's HTML. */
+const cardFor = (html: string, changeId: string): string => {
+  const card = new RegExp(
+    `<li class="admin-card" id="change-${changeId}">[\\s\\S]*?</li>(?=<li class="admin-card"|</ol>)`,
+  ).exec(html)?.[0];
+  if (!card) throw new Error(`No card rendered for change ${changeId}`);
+  return card;
+};
+
 describe("Admin pending-change review", () => {
   describe("GET /admin/pending", () => {
     it("shows the pending list page for an admin", async () => {
@@ -60,7 +71,7 @@ describe("Admin pending-change review", () => {
       const response = await callApi("/admin/pending", { headers: adminHeaders() });
       expect(response.status).toBe(200);
       const html = await response.text();
-      expect(html).toContain("Pending Changes");
+      expect(html).toContain("Pending changes");
     });
 
     it("redirects unauthenticated requests to login", async () => {
@@ -393,7 +404,7 @@ describe("Admin pending-change integrity", () => {
   });
 
   describe("GET /admin/pending moderator view", () => {
-    it("shows a before/after table of changed fields only", async () => {
+    it("shows only the changed fields, as Now and Proposed", async () => {
       const existingLoo = await fixtures.loos.create({
         name: "Diff Preview Loo",
         notes: "Old notes",
@@ -410,7 +421,14 @@ describe("Admin pending-change integrity", () => {
       const html = await response.text();
       expect(html).toContain("Old notes");
       expect(html).toContain("New notes");
-      expect(html).toContain("2 submitted fields already match");
+      expect(html).toContain('<th scope="col">Now</th>');
+      expect(html).toContain('<th scope="col">Proposed</th>');
+      expect(html).toContain('<th scope="row">Notes</th>');
+      // The unchanged name and RADAR key are one line, not rows.
+      expect(html).not.toContain('<th scope="row">Name</th>');
+      expect(html).not.toContain('<th scope="row">RADAR key</th>');
+      expect(html).toContain("2 fields unchanged");
+      expect(html).toContain(`href="/admin/loos/${existingLoo.id}">Diff Preview Loo</a>`);
     });
 
     it("labels deactivation as a removal request", async () => {
@@ -420,11 +438,11 @@ describe("Admin pending-change integrity", () => {
       __adminRoleTestUtils.clearPermissionCache();
       const response = await callApi("/admin/pending", { headers: adminHeaders() });
       const html = await response.text();
-      expect(html).toContain("Removal request");
+      expect(html).toContain('<span class="tag">Removal</span>');
       expect(html).toContain("Demolished");
     });
 
-    it("warns when the toilet changed since submission", async () => {
+    it("warns when the toilet changed since the change was sent", async () => {
       const existingLoo = await fixtures.loos.create({ notes: "Stale base" });
       const prisma = getPrismaClient();
       const record = await prisma.pending_change.create({
@@ -441,7 +459,103 @@ describe("Admin pending-change integrity", () => {
       __adminRoleTestUtils.clearPermissionCache();
       const response = await callApi("/admin/pending", { headers: adminHeaders() });
       const html = await response.text();
-      expect(html).toContain("Changed since submission");
+      expect(cardFor(html, record.id)).toContain(STALE_WARNING);
+    });
+
+    it("does not warn when the toilet is unchanged since the change was sent", async () => {
+      const existingLoo = await fixtures.loos.create({ notes: "Current base" });
+      const record = await getPrismaClient().pending_change.create({
+        data: {
+          type: "update",
+          loo_id: existingLoo.id,
+          payload: { notes: "Based on the current version" },
+          ip: "127.0.0.1",
+          base_updated_at: new Date(existingLoo.updatedAt ?? ""),
+        },
+      });
+      cleanupManager.trackPendingChange(record.id);
+
+      __adminRoleTestUtils.clearPermissionCache();
+      const html = await (await callApi("/admin/pending", { headers: adminHeaders() })).text();
+      const card = cardFor(html, record.id);
+      expect(card).toContain("Based on the current version");
+      expect(card).not.toContain(STALE_WARNING);
+    });
+
+    it("lists the oldest change first by default, with a Newest first toggle", async () => {
+      const older = await seedPendingCreate({ name: "Queue Oldest Loo" });
+      const newer = await seedPendingCreate({ name: "Queue Newest Loo" });
+      const prisma = getPrismaClient();
+      const now = Date.now();
+      await prisma.pending_change.update({
+        where: { id: older.id },
+        data: { submitted_at: new Date(now - 3 * 3_600_000) },
+      });
+      await prisma.pending_change.update({
+        where: { id: newer.id },
+        data: { submitted_at: new Date(now - 60_000) },
+      });
+
+      __adminRoleTestUtils.clearPermissionCache();
+      const html = await (await callApi("/admin/pending", { headers: adminHeaders() })).text();
+      expect(html.indexOf("Queue Oldest Loo")).toBeGreaterThan(-1);
+      expect(html.indexOf("Queue Oldest Loo")).toBeLessThan(html.indexOf("Queue Newest Loo"));
+      expect(html).toContain('href="/admin/pending?order=newest">Newest first</a>');
+      // The submitted time reads as words, with the full date beside it.
+      expect(html).toMatch(/<time datetime="[^"]+" title="[^"]+">3 hours ago<\/time>/);
+      expect(html).toContain('<span class="tag">New toilet</span>');
+
+      __adminRoleTestUtils.clearPermissionCache();
+      const newest = await (
+        await callApi("/admin/pending?order=newest", { headers: adminHeaders() })
+      ).text();
+      expect(newest.indexOf("Queue Newest Loo")).toBeLessThan(newest.indexOf("Queue Oldest Loo"));
+      expect(newest).toContain('href="/admin/pending">Oldest first</a>');
+    });
+
+    it("never shows the submitter's IP address or Auth0 sub", async () => {
+      const existingLoo = await fixtures.loos.create({ notes: "Private source" });
+      const record = await getPrismaClient().pending_change.create({
+        data: {
+          type: "update",
+          loo_id: existingLoo.id,
+          payload: { notes: "Sent from a known address" },
+          ip: "203.0.113.77",
+          submitted_by: "visible-contributor",
+          submitter_sub: "auth0|private-submitter-sub",
+        },
+      });
+      cleanupManager.trackPendingChange(record.id);
+      const anonymous = await seedPendingUpdate(existingLoo.id, { notes: "Sent anonymously" });
+
+      __adminRoleTestUtils.clearPermissionCache();
+      const html = await (await callApi("/admin/pending", { headers: adminHeaders() })).text();
+      expect(html).toContain("visible-contributor");
+      expect(html).toContain("Anonymous");
+      expect(html).not.toContain("203.0.113.77");
+      expect(html).not.toContain("127.0.0.1");
+      expect(html).not.toContain("private-submitter-sub");
+      expect(html).not.toContain(">IP<");
+      // The moderator's own sub is not shown either.
+      expect(html).not.toContain("auth0|test-admin");
+      expect(anonymous.ip).toBe("127.0.0.1");
+    });
+
+    it("returns to the same page and order after a decision", async () => {
+      const change = await seedPendingCreate({ name: "Return To Page" });
+      __adminRoleTestUtils.clearPermissionCache();
+      const response = await callApi(`/admin/pending/${change.id}/reject`, {
+        method: "POST",
+        headers: { ...adminHeaders(), "content-type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams({ page: "2", order: "newest" }).toString(),
+      });
+      expect(response.headers.get("location")).toBe(
+        "/admin/pending?page=2&order=newest&notice=rejected",
+      );
+
+      __adminRoleTestUtils.clearPermissionCache();
+      const notice = await callApi("/admin/pending?notice=rejected", { headers: adminHeaders() });
+      expect(await notice.text()).toContain("Rejected.");
     });
 
     it("shows the notice for a completed review", async () => {
