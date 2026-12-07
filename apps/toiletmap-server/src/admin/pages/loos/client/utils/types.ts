@@ -40,7 +40,6 @@ export type PageConfig = {
     filters?: Record<string, string>;
   };
   filterMappings?: FilterMappings;
-  areaColors?: string[];
   recentWindowDays?: number;
   currentPath?: string;
   api?: {

@@ -1,7 +1,7 @@
 /** @jsxImportSource hono/jsx/dom */
 
 /**
- * Area breakdown list component with colored dots
+ * Area breakdown list: the top areas, each with a coloured dot (admin.css)
  */
 
 import { formatNumber } from "../utils/formatters";
@@ -9,16 +9,15 @@ import type { MetricsResponse } from "../utils/types";
 
 type LoosAreaListProps = {
   metrics: MetricsResponse;
-  areaColors: string[];
   loading?: boolean;
 };
 
-export function LoosAreaList({ metrics, areaColors, loading }: LoosAreaListProps) {
+export function LoosAreaList({ metrics, loading }: LoosAreaListProps) {
   if (loading) {
     return (
-      <div data-loos-areas-loading>
-        <p>Loading areas...</p>
-      </div>
+      <p class="admin-muted" data-loos-areas-loading>
+        Loading areas…
+      </p>
     );
   }
 
@@ -26,28 +25,23 @@ export function LoosAreaList({ metrics, areaColors, loading }: LoosAreaListProps
 
   if (areas.length === 0) {
     return (
-      <ul data-loos-area-list>
-        <li class="stat-list-item">
-          <span class="stat-list-label muted-text">No areas match the current filters.</span>
-        </li>
-      </ul>
+      <p class="admin-muted" data-loos-area-list>
+        No areas match the current filters.
+      </p>
     );
   }
 
   return (
-    <ul class="stat-list" data-loos-area-list>
-      {areas.map((area, index) => {
-        const color = areaColors[index % areaColors.length] || "#0a165e";
-        return (
-          <li class="stat-list-item" key={area.name || index}>
-            <span class="stat-list-label">
-              <span class="status-dot" style={`background: ${color};`} />
-              {area.name || "Unnamed area"}
-            </span>
-            <strong>{formatNumber(area.count || 0)}</strong>
-          </li>
-        );
-      })}
+    <ul class="admin-list admin-list--tight" data-loos-area-list>
+      {areas.map((area, index) => (
+        <li class="admin-split" key={area.name || index}>
+          <span>
+            <span class={`admin-dot admin-dot--${index % 5}`} aria-hidden="true" />
+            {area.name || "Unnamed area"}
+          </span>
+          <strong>{formatNumber(area.count || 0)}</strong>
+        </li>
+      ))}
     </ul>
   );
 }

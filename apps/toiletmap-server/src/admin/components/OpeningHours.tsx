@@ -1,5 +1,6 @@
 import { DAYS, formatRange, londonClock, summariseOpeningTimes } from "@toiletmap/opening-hours";
 import type { OpeningTimes } from "../../services/loo/types";
+import { Badge, Stack, VisuallyHidden } from "./ds";
 
 /**
  * Read-only opening hours for the admin detail page: a plain-English summary
@@ -7,48 +8,38 @@ import type { OpeningTimes } from "../../services/loo/types";
  */
 export const OpeningHours = (props: { openingTimes: OpeningTimes; now?: Date }) => {
   if (!props.openingTimes) {
-    return <span style="color: var(--color-neutral-grey);">Unknown</span>;
+    return <p class="admin-muted">Unknown</p>;
   }
 
   // Check if all days are closed (empty arrays)
   const isClosed = props.openingTimes.every((day) => day.length === 0);
   if (isClosed) {
-    return <span style="color: var(--color-accent-pink);">Closed</span>;
+    return <Badge tone="error">Closed</Badge>;
   }
 
   const today = londonClock(props.now ?? new Date()).dayIndex;
 
   return (
-    <div>
-      <p
-        style="margin: 0 0 var(--space-2xs); font-weight: 600;"
-        data-testid="opening-hours-summary"
-      >
-        {summariseOpeningTimes(props.openingTimes)}
+    <Stack space="2xs">
+      <p data-testid="opening-hours-summary">
+        <strong>{summariseOpeningTimes(props.openingTimes)}</strong>
       </p>
-      <ul style="list-style: none; padding: 0; margin: 0; font-size: var(--text-0);">
+      <ul class="admin-hours">
         {props.openingTimes.map((times, index) => {
           const dayName = DAYS[index];
           const isToday = index === today;
 
           return (
-            <li
-              key={dayName}
-              style={{
-                display: "flex",
-                justifyContent: "space-between",
-                padding: "var(--space-3xs) 0",
-                borderBottom: "1px solid var(--color-neutral-light-grey)",
-                fontWeight: isToday ? "600" : "normal",
-                color: isToday ? "var(--color-primary)" : "inherit",
-              }}
-            >
-              <span>{dayName}</span>
+            <li key={dayName} class={isToday ? "admin-hours__today" : undefined}>
+              <span>
+                {dayName}
+                {isToday && <VisuallyHidden> (today)</VisuallyHidden>}
+              </span>
               <span>{formatRange(times)}</span>
             </li>
           );
         })}
       </ul>
-    </div>
+    </Stack>
   );
 };

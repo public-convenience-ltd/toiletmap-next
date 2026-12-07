@@ -16,9 +16,9 @@ type LoosFeatureListProps = {
 export function LoosFeatureList({ metrics, totalCount, loading }: LoosFeatureListProps) {
   if (loading) {
     return (
-      <div data-loos-features-loading>
-        <p>Loading features...</p>
-      </div>
+      <p class="admin-muted" data-loos-features-loading>
+        Loading features…
+      </p>
     );
   }
 
@@ -31,19 +31,18 @@ export function LoosFeatureList({ metrics, totalCount, loading }: LoosFeatureLis
   ];
 
   return (
-    <ul class="stat-progress-list" data-loos-feature-list>
+    <ul class="admin-list" data-loos-feature-list>
       {stats.map((stat) => {
         const pct = percentage(stat.value, totalCount);
         return (
-          <li class="stat-progress-item" key={stat.label}>
-            <div class="stat-progress">
-              <span>{stat.label}</span>
-              <span>{formatNumber(stat.value)}</span>
-            </div>
-            <div class="stat-progress-bar">
-              <div class="stat-progress-bar__fill" style={`width: ${pct}%`} />
-            </div>
-            <span class="stat-progress-meta">{pct}% of filtered set</span>
+          <li class="admin-meter" key={stat.label}>
+            <span>{stat.label}</span>
+            <strong>
+              {formatNumber(stat.value)} <span class="admin-muted">({pct}%)</span>
+            </strong>
+            <span class="admin-meter__track" aria-hidden="true">
+              <span class="admin-meter__fill" style={`width: ${pct}%`} />
+            </span>
           </li>
         );
       })}

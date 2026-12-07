@@ -68,12 +68,24 @@ describe("default Content-Security-Policy", () => {
     for (const sources of directives.values()) {
       expect(sources).not.toContain("https://unpkg.com");
     }
+  });
+
+  it("does not allow cdnjs.cloudflare.com (the admin's icons come from the site's sprite)", async () => {
+    const directives = await policy();
+    for (const sources of directives.values()) {
+      expect(sources).not.toContain("https://cdnjs.cloudflare.com");
+    }
     expect(directives.get("style-src")).toEqual([
       "'self'",
       "'unsafe-inline'",
       "https://cdn.jsdelivr.net",
       "https://fonts.googleapis.com",
-      "https://cdnjs.cloudflare.com",
+    ]);
+    expect(directives.get("font-src")).toEqual([
+      "'self'",
+      "data:",
+      "https://cdn.jsdelivr.net",
+      "https://fonts.gstatic.com",
     ]);
   });
 

@@ -10,8 +10,18 @@ import {
 import type { AppVariables, Env, RequestUser } from "../../../types";
 import { extractContributor } from "../../../utils/auth-utils";
 import { logger } from "../../../utils/logger";
-import { Badge, Button, CollapsibleCard } from "../../components/DesignSystem";
+import {
+  Badge,
+  Button,
+  Icon,
+  InputField,
+  Notice,
+  PageHeader,
+  Stack,
+  StatTile,
+} from "../../components/ds";
 import { Layout } from "../../components/Layout";
+import { formatDiffLabel, formatDiffValue } from "../../utils/diff-format";
 
 type AdminContext = Context<{ Bindings: Env; Variables: AppVariables }>;
 
@@ -33,15 +43,6 @@ const formatNumber = (value: number) => numberFormatter.format(value);
 const formatDate = (value: string | null) => (value ? dateFormatter.format(new Date(value)) : "—");
 const formatDateTime = (value: string | null) =>
   value ? dateTimeFormatter.format(new Date(value)) : "—";
-
-const formatDiffValue = (value: unknown) => {
-  if (value === null || value === undefined) return "—";
-  if (typeof value === "boolean") return value ? "Yes" : "No";
-  if (typeof value === "number") return numberFormatter.format(value);
-  if (Array.isArray(value)) return value.join(", ");
-  if (typeof value === "object") return JSON.stringify(value);
-  return String(value);
-};
 
 const buildUserName = (user: RequestUser | undefined) =>
   user?.name || user?.nickname || user?.email || user?.sub || "Signed-in user";
@@ -84,39 +85,10 @@ const buildReportDiffPreview = (report: ContributorReport) => {
   return { preview, remaining, total: entries.length };
 };
 
-const diffLabelMap: Record<string, string> = {
-  accessible: "Accessible",
-  active: "Active status",
-  notes: "Public notes",
-  paymentDetails: "Payment details",
-  payment_details: "Payment details",
-  removalReason: "Removal reason",
-  removal_reason: "Removal reason",
-  verifiedAt: "Verification date",
-  verified_at: "Verification date",
-  updated_at: "Last updated",
-  openingTimes: "Opening hours",
-  opening_times: "Opening hours",
-  noPayment: "Free to use",
-  no_payment: "Free to use",
-  babyChange: "Baby change",
-  baby_change: "Baby change",
-  radar: "Radar key",
-  area_id: "Area",
-};
-
-const formatDiffLabel = (field: string) => {
-  if (diffLabelMap[field]) return diffLabelMap[field];
-  return field
-    .replace(/_/g, " ")
-    .replace(/([a-z])([A-Z])/g, "$1 $2")
-    .replace(/\b\w/g, (char) => char.toUpperCase());
-};
-
 const renderDiffValue = (value: unknown, variant: "previous" | "current") => (
-  <span class={`diff-chip diff-chip--${variant}`}>
-    <span class="diff-chip__label">{variant === "previous" ? "Was" : "Now"}</span>
-    <span class="diff-chip__value">{formatDiffValue(value)}</span>
+  <span class={variant === "previous" ? "admin-diff__before" : "admin-diff__after"}>
+    <span class="visually-hidden">{variant === "previous" ? "Was: " : "Now: "}</span>
+    {formatDiffValue(value)}
   </span>
 );
 
@@ -179,460 +151,178 @@ export const userStatistics = async (c: AdminContext) => {
 
   return c.html(
     <Layout title="User Statistics">
-      <style>
-        {`
-          .search-card {
-            margin-bottom: var(--space-l);
+      <Stack space="m">
+        <PageHeader
+          eyebrow="Contributor statistics"
+          title="User statistics"
+          description={
+            <>
+              Viewing contributions recorded for <strong>{handleDisplay}</strong>. {statsContext}
+            </>
           }
-          .suggestions-list {
-            list-style: none;
-            padding: 0;
-            margin: 0;
-            display: flex;
-            flex-direction: column;
-            gap: var(--space-xs);
+          actions={
+            <>
+              {defaultHandle && !viewingSelf && (
+                <Button
+                  variant="secondary"
+                  href={`/admin/users/statistics?handle=${encodeURIComponent(defaultHandle)}`}
+                >
+                  Jump to my stats
+                </Button>
+              )}
+              <Button variant="secondary" href="/admin/loos">
+                Back to dataset
+              </Button>
+            </>
           }
-          .suggestions-item {
-            display: flex;
-            justify-content: space-between;
-            gap: var(--space-s);
-            align-items: center;
-            padding: var(--space-xs);
-            border: 1px solid rgba(10, 22, 94, 0.1);
-            border-radius: 12px;
-          }
-          .suggestions-item--active {
-            border-color: var(--color-turquoise);
-            box-shadow: 0 0 0 1px rgba(146, 249, 219, 0.6);
-          }
-          .suggestions-item strong {
-            display: block;
-          }
-          .insights-stack {
-            display: flex;
-            flex-direction: column;
-            gap: var(--space-s);
-          }
-          .insights-section {
-            border: 1px solid rgba(10, 22, 94, 0.12);
-            border-radius: 16px;
-            padding: var(--space-2xs) var(--space-s) var(--space-s);
-            background: #f8fafc;
-          }
-          .insights-section summary {
-            cursor: pointer;
-            list-style: none;
-            font-weight: 600;
-            display: flex;
-            align-items: center;
-            justify-content: space-between;
-            gap: var(--space-s);
-            padding: var(--space-xs) 0;
-          }
-          .insights-section summary::-webkit-details-marker {
-            display: none;
-          }
-          .insights-section summary::after {
-            content: '\\f078';
-            font-family: 'Font Awesome 6 Free';
-            font-weight: 900;
-            color: var(--color-neutral-grey);
-            transition: transform 0.2s ease;
-          }
-          .insights-section[open] summary::after {
-            transform: rotate(180deg);
-          }
-          .insights-section__label {
-            font-size: var(--text-0);
-            display: flex;
-            flex-direction: column;
-            gap: var(--space-3xs);
-          }
-          .insights-section__hint {
-            font-size: var(--text--1);
-            color: var(--color-neutral-grey);
-            font-weight: 400;
-          }
-          .metrics-grid {
-            display: grid;
-            grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
-            gap: var(--space-m);
-          }
-          .metrics-grid .metric-card {
-            background: #f8fafc;
-          }
-          .loo-list,
-          .area-list {
-            list-style: none;
-            padding: 0;
-            margin: 0;
-            display: flex;
-            flex-direction: column;
-            gap: var(--space-s);
-          }
-          .loo-list li {
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-            gap: var(--space-s);
-            border: 1px solid rgba(10, 22, 94, 0.1);
-            border-radius: 12px;
-            padding: var(--space-s);
-          }
-          .area-list li {
-            display: flex;
-            align-items: center;
-            justify-content: space-between;
-            padding: var(--space-xs);
-            border-radius: 8px;
-            background: #f7f8fb;
-          }
-          .timeline-stack {
-            display: flex;
-            flex-direction: column;
-            gap: var(--space-s);
-          }
-          .timeline-node {
-            border: 1px solid rgba(10, 22, 94, 0.12);
-            border-radius: 16px;
-            padding: var(--space-xs) var(--space-s);
-            background: var(--color-white);
-          }
-          .timeline-node summary {
-            list-style: none;
-            display: flex;
-            flex-direction: column;
-            gap: var(--space-2xs);
-          }
-          .timeline-node summary::-webkit-details-marker {
-            display: none;
-          }
-          .timeline-summary {
-            display: flex;
-            justify-content: space-between;
-            flex-wrap: wrap;
-            gap: var(--space-s);
-            align-items: flex-start;
-          }
-          .timeline-summary__heading {
-            margin: 0;
-            font-size: var(--text-0);
-          }
-          .timeline-summary__meta {
-            font-size: var(--text--1);
-            color: var(--color-neutral-grey);
-          }
-          .diff-tags {
-            display: flex;
-            flex-wrap: wrap;
-            gap: var(--space-3xs);
-          }
-          .diff-tag {
-            background: #edf2f7;
-            border-radius: 999px;
-            padding: 0 var(--space-3xs);
-            font-size: var(--text--2);
-            font-weight: 600;
-          }
-          .diff-tag--muted {
-            color: var(--color-neutral-grey);
-            background: transparent;
-          }
-          .timeline-body {
-            border-top: 1px solid rgba(10, 22, 94, 0.08);
-            margin-top: var(--space-s);
-            padding-top: var(--space-s);
-            display: flex;
-            flex-direction: column;
-            gap: var(--space-s);
-          }
-          .timeline-links {
-            display: flex;
-            flex-wrap: wrap;
-            gap: var(--space-xs);
-          }
-          .timeline-links a {
-            font-size: var(--text--1);
-            text-decoration: none;
-            color: var(--color-primary-navy);
-            font-weight: 600;
-          }
-          .diff-list {
-            list-style: none;
-            padding: 0;
-            margin: 0;
-            display: flex;
-            flex-direction: column;
-            gap: var(--space-s);
-          }
-          .diff-entry {
-            display: flex;
-            flex-direction: column;
-            gap: var(--space-3xs);
-          }
-          .diff-entry__field {
-            font-weight: 600;
-            color: var(--color-primary-navy);
-          }
-          .diff-entry__values {
-            display: flex;
-            flex-wrap: wrap;
-            align-items: center;
-            gap: var(--space-3xs);
-          }
-          .diff-chip {
-            display: inline-flex;
-            flex-direction: column;
-            border-radius: 10px;
-            padding: var(--space-3xs) var(--space-xs);
-            min-width: 120px;
-            border: 1px solid rgba(10, 22, 94, 0.1);
-            background: #fff;
-          }
-          .diff-chip--previous {
-            background: #fff5f7;
-            border-color: rgba(237, 61, 98, 0.4);
-          }
-          .diff-chip--current {
-            background: #f0fffa;
-            border-color: rgba(146, 249, 219, 0.7);
-          }
-          .diff-chip__label {
-            font-size: var(--text--2);
-            text-transform: uppercase;
-            letter-spacing: 0.08em;
-            color: var(--color-neutral-grey);
-          }
-          .diff-chip__value {
-            font-weight: 600;
-          }
-          .diff-arrow {
-            color: var(--color-neutral-grey);
-            font-weight: 600;
-          }
-          .profile-grid {
-            display: grid;
-            grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
-            gap: var(--space-s);
-            margin-top: var(--space-s);
-          }
-          .profile-grid dt {
-            font-weight: 600;
-            font-size: var(--text--1);
-            color: var(--color-neutral-grey);
-          }
-          .profile-grid dd {
-            margin: 0;
-            font-weight: 600;
-          }
-          .form-card--subtle {
-            border-style: dashed;
-            background: #f7f9ff;
-          }
-          .admin-profile-card {
-            margin-top: var(--space-l);
-          }
-        `}
-      </style>
+        />
 
-      <div class="page-header">
-        <div>
-          <p class="form-label" style="margin: 0;">
-            Contributor statistics
-          </p>
-          <h1 style="margin: var(--space-3xs) 0;">User statistics</h1>
-          <p style="color: var(--color-neutral-grey); margin: 0;">
-            Viewing contributions recorded for <strong>{handleDisplay}</strong>
-          </p>
-          <p style="color: var(--color-neutral-grey); margin: var(--space-3xs) 0 0;">
-            {statsContext}
-          </p>
-        </div>
-        <div style="display: flex; gap: var(--space-s); flex-wrap: wrap;">
-          {defaultHandle && !viewingSelf && (
-            <Button
-              variant="secondary"
-              href={`/admin/users/statistics?handle=${encodeURIComponent(defaultHandle)}`}
-            >
-              Jump to my stats
-            </Button>
-          )}
-          <Button variant="secondary" href="/admin/loos">
-            Back to dataset
-          </Button>
-        </div>
-      </div>
+        <details class="admin-card admin-details" open>
+          <summary>Find a contributor</summary>
+          <Stack space="s">
+            <form method="get" data-autosubmit="search" data-allow-empty="true">
+              {selectedHandle && <input type="hidden" name="handle" value={selectedHandle} />}
+              <div class="admin-field">
+                <label class="admin-label" for="user-search">
+                  Contributor name or handle
+                </label>
+                <span class="admin-search">
+                  <InputField
+                    type="text"
+                    id="user-search"
+                    name="search"
+                    placeholder="e.g. Jess Cooper"
+                    value={searchTerm}
+                    autocomplete="off"
+                  />
+                  <Icon icon="magnifying-glass" class="admin-search__icon" />
+                  {searchTerm && (
+                    <button
+                      type="button"
+                      class="admin-search__clear"
+                      data-clear-search
+                      aria-label="Clear search"
+                    >
+                      <Icon icon="xmark" />
+                    </button>
+                  )}
+                </span>
+              </div>
+            </form>
 
-      <CollapsibleCard
-        id="user-search-panel"
-        eyebrow="Search contributors"
-        title="Find a contributor"
-        description="Start typing a name or handle to jump into a contributor’s audit history."
-        showLabel="Show search"
-        hideLabel="Hide search"
-        className="search-card"
-      >
-        <form
-          method="get"
-          data-autosubmit="search"
-          data-allow-empty="true"
-          class="search-form"
-          style="margin-bottom: var(--space-m);"
-        >
-          {selectedHandle && <input type="hidden" name="handle" value={selectedHandle} />}
-          <label class="form-label" for="user-search">
-            Contributor name or handle
-          </label>
-          <div class="search-input-wrapper">
-            <input
-              class="input search-input"
-              type="text"
-              id="user-search"
-              name="search"
-              placeholder="e.g. Jess Cooper"
-              value={searchTerm}
-              autocomplete="off"
-            />
-            {searchTerm && (
-              <button
-                type="button"
-                class="search-clear-btn"
-                data-clear-search
-                aria-label="Clear search"
-              >
-                <i class="fa-solid fa-xmark" aria-hidden="true" />
-              </button>
+            {suggestionsError && (
+              <Notice tone="error" title="Suggestions unavailable" announce="off">
+                <p>{suggestionsError}</p>
+              </Notice>
             )}
-          </div>
-        </form>
 
-        {suggestionsError && (
-          <div class="notification notification--error">
-            <div class="notification__icon">
-              <i class="fa-solid fa-circle-exclamation" aria-hidden="true" />
-            </div>
-            <div class="notification__content">
-              <p class="notification__title">Suggestions unavailable</p>
-              <p class="notification__message">{suggestionsError}</p>
-            </div>
-          </div>
-        )}
-
-        {!suggestionsError && (
-          <>
-            <div style="margin-bottom: var(--space-xs); display: flex; justify-content: space-between; align-items: center;">
-              <strong>
-                {searchTerm ? `Matches for “${searchTerm}”` : "Recently active contributors"}
-              </strong>
-              <span class="muted-text">
-                {suggestions.length
-                  ? "Select a contributor to load their statistics"
-                  : "No contributors to show"}
-              </span>
-            </div>
-            {suggestions.length ? (
-              <ul class="suggestions-list">
-                {suggestionLinks.map((entry) => (
-                  <li
-                    class={`suggestions-item${entry.isActive ? " suggestions-item--active" : ""}`}
-                    key={entry.handle}
-                  >
-                    <div>
-                      <strong>{entry.handle}</strong>
-                      <span class="muted-text">
-                        {formatNumber(entry.contributions)} edits recorded
-                      </span>
-                    </div>
-                    <a class="button" href={entry.href}>
-                      View
-                    </a>
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              <p class="muted-text" style="margin: 0;">
-                {searchTerm
-                  ? "No contributors match this search."
-                  : "We have not recorded any contributors yet."}
-              </p>
-            )}
-          </>
-        )}
-      </CollapsibleCard>
-
-      {statsError && (
-        <div class="notification notification--error" style="margin-bottom: var(--space-l);">
-          <div class="notification__icon">
-            <i class="fa-solid fa-circle-exclamation" aria-hidden="true" />
-          </div>
-          <div class="notification__content">
-            <p class="notification__title">Contributor statistics unavailable</p>
-            <p class="notification__message">{statsError}</p>
-          </div>
-        </div>
-      )}
-
-      {!stats && !statsError && (
-        <div class="empty-state">
-          <i class="fa-solid fa-magnifying-glass" aria-hidden="true" />
-          <p>Select a contributor to load detailed statistics.</p>
-        </div>
-      )}
-
-      {stats && (
-        <>
-          <section class="form-card" style="margin-bottom: var(--space-l);">
-            <div class="section-header">
-              <div>
-                <p class="section-eyebrow">Contribution snapshot</p>
-                <h2 class="section-title">{stats.summary.handle}</h2>
-                <p class="section-description">
-                  Recent activity window: last {RECENT_WINDOW_DAYS} days.
-                </p>
-              </div>
-            </div>
-            <div class="metrics-grid">
-              <div class="metric-card">
-                <p class="metric-label">Unique loos touched</p>
-                <p class="metric-value">{formatNumber(stats.summary.totalLoos)}</p>
-                <p class="metric-meta">All-time distinct loos</p>
-              </div>
-              <div class="metric-card">
-                <p class="metric-label">Total audit events</p>
-                <p class="metric-value">{formatNumber(stats.summary.totalEvents)}</p>
-                <p class="metric-meta">First seen: {formatDate(stats.summary.firstSeenAt)}</p>
-              </div>
-              <div class="metric-card">
-                <p class="metric-label">Active loos</p>
-                <p class="metric-value">{formatNumber(stats.summary.activeLoos)}</p>
-                <p class="metric-meta">Verified: {formatNumber(stats.summary.verifiedLoos)}</p>
-              </div>
-              <div class="metric-card">
-                <p class="metric-label">Recently updated</p>
-                <p class="metric-value">{formatNumber(stats.summary.recentLoos)}</p>
-                <p class="metric-meta">within {RECENT_WINDOW_DAYS} days</p>
-              </div>
-            </div>
-            <p style="margin-top: var(--space-m); color: var(--color-neutral-grey);">
-              {buildAffordanceMessage(stats.summary)}
-            </p>
-          </section>
-
-          <section class="form-card insights-stack">
-            <details class="insights-section" open>
-              <summary>
-                <div class="insights-section__label">
-                  <span>Coverage</span>
-                  <span class="insights-section__hint">Top areas touched by this contributor</span>
+            {!suggestionsError && (
+              <>
+                <div class="admin-split">
+                  <strong>
+                    {searchTerm ? `Matches for “${searchTerm}”` : "Recently active contributors"}
+                  </strong>
+                  <span class="admin-muted admin-small">
+                    {suggestions.length
+                      ? "Select a contributor to load their statistics"
+                      : "No contributors to show"}
+                  </span>
                 </div>
-              </summary>
+                {suggestions.length ? (
+                  <ul class="admin-list admin-list--tight">
+                    {suggestionLinks.map((entry) => (
+                      <li
+                        class="admin-row"
+                        key={entry.handle}
+                        aria-current={entry.isActive ? "true" : undefined}
+                      >
+                        <span>
+                          <strong>{entry.handle}</strong>{" "}
+                          <span class="admin-muted admin-small">
+                            {formatNumber(entry.contributions)} edits recorded
+                          </span>
+                        </span>
+                        <Button href={entry.href}>View</Button>
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p class="admin-muted">
+                    {searchTerm
+                      ? "No contributors match this search."
+                      : "We have not recorded any contributors yet."}
+                  </p>
+                )}
+              </>
+            )}
+          </Stack>
+        </details>
+
+        {statsError && (
+          <Notice tone="error" title="Contributor statistics unavailable" announce="off">
+            <p>{statsError}</p>
+          </Notice>
+        )}
+
+        {!stats && !statsError && (
+          <div class="admin-empty">
+            <Icon icon="magnifying-glass" size="large" />
+            <p>Select a contributor to load detailed statistics.</p>
+          </div>
+        )}
+
+        {stats && (
+          <>
+            <section class="admin-card">
+              <h2 class="admin-card__title">{stats.summary.handle}</h2>
+              <p class="admin-muted admin-small">
+                Recent activity window: last {RECENT_WINDOW_DAYS} days.
+              </p>
+              <ul class="admin-stats">
+                <li>
+                  <StatTile
+                    label="Unique loos touched"
+                    value={formatNumber(stats.summary.totalLoos)}
+                    meta="All-time distinct loos"
+                  />
+                </li>
+                <li>
+                  <StatTile
+                    label="Total audit events"
+                    value={formatNumber(stats.summary.totalEvents)}
+                    meta={`First seen: ${formatDate(stats.summary.firstSeenAt)}`}
+                  />
+                </li>
+                <li>
+                  <StatTile
+                    label="Active loos"
+                    value={formatNumber(stats.summary.activeLoos)}
+                    meta={`Verified: ${formatNumber(stats.summary.verifiedLoos)}`}
+                  />
+                </li>
+                <li>
+                  <StatTile
+                    label="Recently updated"
+                    value={formatNumber(stats.summary.recentLoos)}
+                    meta={`within ${RECENT_WINDOW_DAYS} days`}
+                  />
+                </li>
+              </ul>
+              <p class="admin-muted">{buildAffordanceMessage(stats.summary)}</p>
+            </section>
+
+            <details class="admin-card admin-details" open>
+              <summary>Coverage: top areas touched by this contributor</summary>
               {stats.areas.length ? (
-                <ul class="area-list">
+                <ul class="admin-list admin-list--tight">
                   {stats.areas.map((area) => (
-                    <li key={`${area.areaId ?? "unassigned"}-${area.name ?? "unknown"}`}>
+                    <li
+                      class="admin-split"
+                      key={`${area.areaId ?? "unassigned"}-${area.name ?? "unknown"}`}
+                    >
                       <span>
                         {area.name || "Unassigned"}{" "}
-                        <span class="muted-text">
+                        <span class="admin-muted admin-small">
                           ({area.areaId ? `#${area.areaId.slice(-6)}` : "no-area"})
                         </span>
                       </span>
@@ -641,204 +331,159 @@ export const userStatistics = async (c: AdminContext) => {
                   ))}
                 </ul>
               ) : (
-                <p class="muted-text" style="margin: 0;">
-                  No areas recorded for this contributor yet.
-                </p>
+                <p class="admin-muted">No areas recorded for this contributor yet.</p>
               )}
             </details>
 
-            <details class="insights-section">
-              <summary>
-                <div class="insights-section__label">
-                  <span>Places they touch</span>
-                  <span class="insights-section__hint">Most recently updated loos</span>
-                </div>
-              </summary>
+            <details class="admin-card admin-details">
+              <summary>Places they touch: most recently updated loos</summary>
               {stats.loos.length ? (
-                <ul class="loo-list">
+                <ul class="admin-list admin-list--tight">
                   {stats.loos.map((loo) => (
-                    <li key={loo.id}>
-                      <div>
+                    <li class="admin-row" key={loo.id}>
+                      <span>
                         <strong>
-                          <a
-                            href={`/admin/loos/${loo.id}`}
-                            style="text-decoration: none; color: inherit;"
-                          >
-                            {loo.name || "Unnamed loo"}
-                          </a>
+                          <a href={`/admin/loos/${loo.id}`}>{loo.name || "Unnamed loo"}</a>
                         </strong>
-                        <p class="muted-text" style="margin: 0;">
+                        <br />
+                        <span class="admin-muted admin-small">
                           {loo.areaName || "Area unknown"} • Updated {formatDateTime(loo.updatedAt)}
-                        </p>
-                      </div>
-                      <div style="display: flex; gap: var(--space-2xs); flex-wrap: wrap;">
-                        <a class="button button--secondary" href={`/admin/loos/${loo.id}`}>
+                        </span>
+                      </span>
+                      <span class="admin-actions">
+                        <Button variant="secondary" href={`/admin/loos/${loo.id}`}>
                           Open admin view
-                        </a>
-                        <a
-                          class="button button--secondary"
+                        </Button>
+                        <Button
+                          variant="secondary"
                           href={`/api/loos/${loo.id}`}
                           target="_blank"
                           rel="noreferrer"
                         >
                           JSON
-                        </a>
-                      </div>
+                        </Button>
+                      </span>
                     </li>
                   ))}
                 </ul>
               ) : (
-                <p class="muted-text" style="margin: 0;">
-                  No loos have been attributed to this contributor yet.
-                </p>
+                <p class="admin-muted">No loos have been attributed to this contributor yet.</p>
               )}
             </details>
 
-            <details class="insights-section" open>
-              <summary>
-                <div class="insights-section__label">
-                  <span>Audit trail</span>
-                  <span class="insights-section__hint">Latest 20 recorded edits</span>
-                </div>
-              </summary>
+            <details class="admin-card admin-details" open>
+              <summary>Audit trail: latest 20 recorded edits</summary>
               {stats.recentReports.length ? (
-                <div class="timeline-stack">
+                <ol class="admin-list admin-list--tight">
                   {stats.recentReports.map((report, index) => {
                     const diffPreview = buildReportDiffPreview(report);
                     const eventTime = formatDateTime(report.occurredAt || report.createdAt);
                     return (
-                      <details class="timeline-node" key={report.id} open={index === 0}>
-                        <summary>
-                          <div class="timeline-summary">
-                            <div>
-                              <p class="timeline-summary__heading">{eventTime}</p>
-                              <span class="timeline-summary__meta">
-                                {report.looId ? `Loo #${report.looId.slice(-6)}` : "Snapshot"}
-                              </span>
-                            </div>
+                      <li key={report.id}>
+                        <details class="admin-box admin-details" open={index === 0}>
+                          <summary>
+                            {eventTime}{" "}
+                            <span class="admin-muted admin-small">
+                              {report.looId ? `Loo #${report.looId.slice(-6)}` : "Snapshot"}
+                              {diffPreview &&
+                                ` · ${diffPreview.total} field${diffPreview.total > 1 ? "s" : ""} changed`}
+                            </span>
                             {diffPreview && (
-                              <span class="timeline-summary__meta">
-                                {diffPreview.total} field
-                                {diffPreview.total > 1 ? "s" : ""} changed
+                              <span class="admin-chips">
+                                {diffPreview.preview.map(([field]) => (
+                                  <Badge key={field}>{formatDiffLabel(field)}</Badge>
+                                ))}
+                                {diffPreview.remaining > 0 && (
+                                  <Badge>+{diffPreview.remaining} more</Badge>
+                                )}
                               </span>
                             )}
-                          </div>
-                          {diffPreview && (
-                            <div class="diff-tags">
-                              {diffPreview.preview.map(([field]) => (
-                                <span class="diff-tag" key={field}>
-                                  {formatDiffLabel(field)}
-                                </span>
-                              ))}
-                              {diffPreview.remaining > 0 && (
-                                <span class="diff-tag diff-tag--muted">
-                                  +{diffPreview.remaining} more
-                                </span>
-                              )}
-                            </div>
-                          )}
-                        </summary>
-                        <div class="timeline-body">
-                          <div>
+                          </summary>
+                          <Stack space="xs">
                             {report.looId ? (
-                              <a
-                                href={`/admin/loos/${report.looId}`}
-                                style="font-weight: 600; text-decoration: none; color: var(--color-primary-navy);"
-                              >
-                                {report.looName || "Unnamed loo"}
+                              <a href={`/admin/loos/${report.looId}`}>
+                                <strong>{report.looName || "Unnamed loo"}</strong>
                               </a>
                             ) : (
-                              <span style="font-weight: 600;">
-                                {report.looName || "Unnamed loo"}
+                              <strong>{report.looName || "Unnamed loo"}</strong>
+                            )}
+                            {report.diff ? (
+                              <table class="admin-diff-table">
+                                <tbody>
+                                  {Object.entries(report.diff).map(([field, value]) => (
+                                    <tr key={field}>
+                                      <th scope="row">{formatDiffLabel(field)}</th>
+                                      <td>{renderDiffValue(value.previous, "previous")}</td>
+                                      <td>
+                                        <span aria-hidden="true">&rarr; </span>
+                                        {renderDiffValue(value.current, "current")}
+                                      </td>
+                                    </tr>
+                                  ))}
+                                </tbody>
+                              </table>
+                            ) : (
+                              <p class="admin-muted">Snapshot recorded (no field level diff)</p>
+                            )}
+                            {report.looId && (
+                              <span class="admin-actions admin-small">
+                                <a href={`/admin/loos/${report.looId}`}>View in admin</a>
+                                <a
+                                  href={`/api/loos/${report.looId}`}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                >
+                                  Open API response
+                                </a>
                               </span>
                             )}
-                          </div>
-                          {report.diff ? (
-                            <ul class="diff-list">
-                              {Object.entries(report.diff).map(([field, value]) => (
-                                <li class="diff-entry" key={field}>
-                                  <div class="diff-entry__field">{formatDiffLabel(field)}</div>
-                                  <div class="diff-entry__values">
-                                    {renderDiffValue(value.previous, "previous")}
-                                    <span class="diff-arrow" aria-hidden="true">
-                                      &rarr;
-                                    </span>
-                                    {renderDiffValue(value.current, "current")}
-                                  </div>
-                                </li>
-                              ))}
-                            </ul>
-                          ) : (
-                            <p class="muted-text" style="margin: 0;">
-                              Snapshot recorded (no field level diff)
-                            </p>
-                          )}
-                          {report.looId && (
-                            <div class="timeline-links">
-                              <a href={`/admin/loos/${report.looId}`}>View in admin</a>
-                              <a
-                                href={`/api/loos/${report.looId}`}
-                                target="_blank"
-                                rel="noreferrer"
-                              >
-                                Open API response
-                              </a>
-                            </div>
-                          )}
-                        </div>
-                      </details>
+                          </Stack>
+                        </details>
+                      </li>
                     );
                   })}
-                </div>
+                </ol>
               ) : (
-                <p class="muted-text" style="margin: 0;">
-                  No audit events recorded for this contributor yet.
-                </p>
+                <p class="admin-muted">No audit events recorded for this contributor yet.</p>
               )}
             </details>
-          </section>
-        </>
-      )}
-
-      <section class="form-card form-card--subtle admin-profile-card">
-        <div class="section-header" style="margin-bottom: var(--space-s);">
-          <div>
-            <p class="section-eyebrow">Signed-in administrator</p>
-            <h2 class="section-title" style="font-size: var(--text-1);">
-              {buildUserName(requestUser)}
-            </h2>
-            <p class="section-description">
-              Private reference only – lets you confirm how your edits are attributed.
-            </p>
-          </div>
-          {defaultHandle && (
-            <Badge variant="neutral" title="Preferred contributor handle">
-              Handle: {defaultHandle}
-            </Badge>
-          )}
-        </div>
-        <dl class="profile-grid">
-          <div>
-            <dt>Email</dt>
-            <dd>{requestUser?.email || "—"}</dd>
-          </div>
-          <div>
-            <dt>Auth0 subject</dt>
-            <dd style="word-break: break-all;">{requestUser?.sub || "—"}</dd>
-          </div>
-          <div>
-            <dt>Nickname</dt>
-            <dd>{requestUser?.nickname || "—"}</dd>
-          </div>
-        </dl>
-        {!defaultHandle && (
-          <p class="notification notification--info" style="margin-top: var(--space-m);">
-            <i class="fa-solid fa-circle-info" aria-hidden="true" />
-            &nbsp; Set <code>AUTH0_PROFILE_KEY</code> or ensure your Auth0 profile has a nickname to
-            automatically attribute your edits.
-          </p>
+          </>
         )}
-      </section>
+
+        <section class="admin-card">
+          <div class="admin-split">
+            <div>
+              <h2 class="admin-card__title">Signed-in administrator</h2>
+              <p class="admin-muted admin-small">
+                {buildUserName(requestUser)}. Private reference only: lets you confirm how your
+                edits are attributed.
+              </p>
+            </div>
+            {defaultHandle && <Badge tone="info">Handle: {defaultHandle}</Badge>}
+          </div>
+          <dl class="admin-dl">
+            <div>
+              <dt>Email</dt>
+              <dd>{requestUser?.email || "—"}</dd>
+            </div>
+            <div>
+              <dt>Auth0 subject</dt>
+              <dd>{requestUser?.sub || "—"}</dd>
+            </div>
+            <div>
+              <dt>Nickname</dt>
+              <dd>{requestUser?.nickname || "—"}</dd>
+            </div>
+          </dl>
+          {!defaultHandle && (
+            <Notice tone="info" announce="off" compact>
+              Set <code>AUTH0_PROFILE_KEY</code> or ensure your Auth0 profile has a nickname to
+              automatically attribute your edits.
+            </Notice>
+          )}
+        </section>
+      </Stack>
+      <script type="module" src="/admin/search-autosubmit.js" />
     </Layout>,
   );
 };
