@@ -33,8 +33,10 @@ async function showOnMap(page: Page, target: { lat: number; lng: number }) {
   if (!(await picker.coords.isVisible())) await picker.coordsToggle.click();
   await picker.coords.fill(`${target.lat}, ${target.lng}`);
   await picker.showOnMap.click();
-  // Focus stays on Show on map.
-  await expect(picker.showOnMap).toBeFocused();
+  // Focus stays on Show on map (WebKit doesn't focus a button that is clicked or tapped).
+  if (page.context().browser()?.browserType().name() !== "webkit") {
+    await expect(picker.showOnMap).toBeFocused();
+  }
   await expect(picker.useLocation).toBeVisible();
 }
 
