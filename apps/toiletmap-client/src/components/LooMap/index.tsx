@@ -11,7 +11,7 @@ import MapControlsPanel from "../MapControlsPanel";
 import ToiletDetailsPanel, { type PanelControl } from "../ToiletDetailsPanel";
 import { usePanelMode } from "../ToiletDetailsPanel/layout";
 import "./LooMap.css";
-import { showDeveloperControls } from "../../utils/developerControls";
+import { type DeveloperInfo, showDeveloperControls } from "../../utils/developerControls";
 import { MAP_MAX_ZOOM } from "./clustering";
 import { filterLoos } from "./filterLoos";
 import MapMarkers from "./MapMarkers";
@@ -80,15 +80,17 @@ interface MapDataView {
   lastChange?: MapDataChange | null;
   /** When the shown data was last confirmed with the server. */
   lastSyncedAt?: number | string | Date | null;
+  /** Bumped whenever `data` changes (the developer tools re-read the cache). */
+  version?: number;
+  /** Syncs with the server now (the developer tools' "Re-sync now"). */
+  refresh?: () => void;
 }
 
 /**
- * The developer controls are loaded only where they show (see showDeveloperControls), so a
- * production page never fetches them (DevTools carries the cache-clearing code).
+ * The developer tools (their button, Shift+D shortcut and panel) are loaded only where they
+ * show (see showDeveloperControls), so a production page never fetches their code.
  */
-const DevTools = lazy(() => import("../DevTools"));
-const DevToolsButton = lazy(() => import("../DevToolsButton"));
-const SettingsPanel = lazy(() => import("../SettingsPanel"));
+const DeveloperTools = lazy(() => import("../DeveloperTools"));
 
 /** Marks history entries this map pushed, so closing the panel can step back over them. */
 const PUSHED_STATE = { toiletmapSelection: true } as const;
@@ -116,9 +118,11 @@ interface LooMapProps {
   canWriteDirectly?: boolean;
   /**
    * The worker's ENVIRONMENT ("production", "preview", "development"), passed by the page.
-   * The Settings gear and DevTools only show outside production (and in `astro dev`).
+   * The developer tools only show outside production (and in `astro dev`).
    */
   environment?: string;
+  /** For the developer tools: from the page (developerInfo), absent in production. */
+  developer?: DeveloperInfo;
 }
 
 export default function LooMap({
@@ -126,6 +130,7 @@ export default function LooMap({
   initialToiletId,
   canWriteDirectly = false,
   environment = "production",
+  developer,
 }: LooMapProps) {
   const rootRef = useRef<HTMLDivElement>(null);
   const mapContainer = useRef<HTMLDivElement>(null);
@@ -151,14 +156,12 @@ export default function LooMap({
   /** The toilet whose panel was just closed, to put focus back on its marker. */
   const closedIdRef = useRef<string | null>(null);
   const userLocation = useUserLocation();
-  /** The top row of floating controls (search bar, developer buttons). */
+  /** The top row of floating controls (search bar, developer tools button). */
   const chromeTopRef = useRef<HTMLDivElement>(null);
   /** The toast region's wrapper (a toast leaving re-reveals the selected marker). */
   const toastsRef = useRef<HTMLDivElement>(null);
   const mapData: MapDataView = useMapData(apiUrl);
   const { data } = mapData;
-  const [isSettingsOpen, setIsSettingsOpen] = useState(false);
-  const [isDevToolsOpen, setIsDevToolsOpen] = useState(false);
   const [selectedToilet, setSelectedToilet] = useState<LooDetail | null>(null);
   const selectedRef = useRef<LooDetail | null>(null);
   selectedRef.current = selectedToilet;
@@ -740,38 +743,25 @@ export default function LooMap({
         />
         {showDevControls && (
           <div className="map-chrome-utilities" data-map-control>
-            {/* Both buttons appear together, once the developer tools have loaded. */}
             <Suspense fallback={null}>
-              <IconButton
-                icon="gear"
-                aria-label="Open settings"
-                variant="filled"
-                class="settings-btn"
-                onClick={() => setIsSettingsOpen(true)}
+              <DeveloperTools
+                map={mapInstance}
+                mapData={{
+                  count: data.length,
+                  loading: mapData.loading,
+                  status: mapData.status,
+                  lastSyncedAt: mapData.lastSyncedAt,
+                  version: mapData.version,
+                  refresh: mapData.refresh,
+                }}
+                environment={environment}
+                developer={developer}
+                canWriteDirectly={canWriteDirectly}
               />
-              <DevToolsButton class="dev-tools-btn" onClick={() => setIsDevToolsOpen(true)} />
             </Suspense>
           </div>
         )}
       </div>
-
-      {showDevControls && (
-        <Suspense fallback={null}>
-          <SettingsPanel
-            isOpen={isSettingsOpen}
-            onClose={() => setIsSettingsOpen(false)}
-            onOpenDevTools={() => {
-              setIsSettingsOpen(false);
-              setIsDevToolsOpen(true);
-            }}
-          />
-          <DevTools
-            isOpen={isDevToolsOpen}
-            onClose={() => setIsDevToolsOpen(false)}
-            mapInstance={map.current}
-          />
-        </Suspense>
-      )}
 
       <div id="map" ref={mapContainer} style={{ height: "100%", width: "100%" }} />
       <MapMarkers

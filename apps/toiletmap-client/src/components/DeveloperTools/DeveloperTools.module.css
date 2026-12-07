@@ -1,0 +1,167 @@
+/* The map's "Developer tools" button and its label, shown on hover and keyboard focus. */
+
+.trigger {
+  position: relative;
+  display: inline-flex;
+}
+
+.button {
+  min-width: var(--tap-min, 36px);
+  min-height: var(--tap-min, 36px);
+  box-shadow: var(--shadow-2);
+}
+
+.tooltip {
+  position: absolute;
+  top: calc(100% + var(--space-3xs, 4px));
+  right: 0;
+  z-index: 1;
+  padding: var(--space-3xs, 4px) var(--space-2xs, 8px);
+  border-radius: var(--radius-sm, 4px);
+  background: var(--color-primary-navy);
+  color: var(--color-base-white);
+  font-size: var(--text--2);
+  line-height: 1.3;
+  white-space: nowrap;
+  box-shadow: var(--shadow-2);
+  pointer-events: none;
+  opacity: 0;
+  visibility: hidden;
+  transition:
+    opacity 0.15s ease,
+    visibility 0s 0.15s;
+}
+
+.trigger:hover .tooltip,
+.trigger:has(:focus-visible) .tooltip {
+  opacity: 1;
+  visibility: visible;
+  transition:
+    opacity 0.15s ease,
+    visibility 0s 0s;
+}
+
+/* ── The panel (a design-system Sheet) ─────────────────────── */
+
+/* Wider than the Sheet's 320px on large screens; the whole width on a phone. */
+.panel[role="dialog"] {
+  width: min(100%, 26rem);
+  font-family: var(--font-family);
+  color: var(--color-text);
+}
+
+.header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-xs);
+  padding: var(--space-s) var(--space-s) var(--space-s) var(--space-m);
+  border-bottom: 1px solid var(--color-light-grey);
+  flex-shrink: 0;
+}
+
+.title {
+  margin: 0;
+  font-size: var(--text-1);
+  color: var(--color-primary-navy);
+}
+
+.body {
+  flex: 1;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: var(--space-s) var(--space-m) calc(var(--space-l) + var(--safe-bottom, 0px));
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-m);
+}
+
+.section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xs);
+  padding-bottom: var(--space-m);
+  border-bottom: 1px solid var(--color-light-grey);
+}
+
+.sectionTitle {
+  margin: 0;
+  font-size: var(--text-0);
+  color: var(--color-primary-navy);
+}
+
+.rows {
+  margin: 0;
+  display: grid;
+  gap: var(--space-3xs, 4px);
+  font-size: var(--text--1);
+}
+
+.row {
+  display: grid;
+  grid-template-columns: minmax(7.5rem, auto) 1fr;
+  gap: var(--space-xs);
+}
+
+.row dt {
+  color: var(--color-text-muted);
+}
+
+.row dd {
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2xs);
+}
+
+.actions > * {
+  min-height: var(--tap-min, 36px);
+}
+
+.links {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: var(--space-2xs);
+}
+
+.links a {
+  display: inline-block;
+  min-height: var(--tap-min, 36px);
+  line-height: var(--tap-min, 36px);
+}
+
+.note,
+.message {
+  margin: 0;
+  font-size: var(--text--1);
+  color: var(--color-text-muted);
+}
+
+/* Live regions stay in the page (one added with its text isn't announced); no room when empty. */
+.section .message:empty {
+  margin-top: calc(-1 * var(--space-xs));
+}
+
+.note kbd {
+  padding: 0 var(--space-3xs, 4px);
+  border: 1px solid var(--color-light-grey);
+  border-radius: var(--radius-sm, 4px);
+  font-family: inherit;
+  color: var(--color-text);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tooltip,
+  .trigger:hover .tooltip,
+  .trigger:has(:focus-visible) .tooltip {
+    transition: none;
+  }
+}

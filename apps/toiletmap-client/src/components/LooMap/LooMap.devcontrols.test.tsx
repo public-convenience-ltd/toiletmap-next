@@ -1,33 +1,31 @@
 /**
- * The developer controls (Settings sheet, DevTools and its button) are loaded only where they
- * show, so a production page never fetches their code. Each module's mock records when it is
- * first imported: with a static import that would be as soon as LooMap itself loads.
+ * The developer tools (button, Shift+D shortcut and panel, all in ../DeveloperTools) are
+ * loaded only where they show, so a production page never fetches their code. The module's
+ * mock records when it is first imported: with a static import that would be as soon as
+ * LooMap itself loads.
  *
- * Its own file: once a test has loaded the modules, they stay loaded for the rest of the file.
+ * Its own file: once a test has loaded the module, it stays loaded for the rest of the file.
  */
-import { render, screen } from "@testing-library/preact";
+import { fireEvent, render, screen } from "@testing-library/preact";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import type { DeveloperToolsProps } from "../DeveloperTools";
 import LooMap from "./index";
 import type { MapDataState } from "./useMapData";
 
 const loaded = vi.hoisted(() => [] as string[]);
+const received = vi.hoisted(() => ({ props: null as unknown }));
 
-vi.mock("../DevTools", () => {
-  loaded.push("DevTools");
-  return { default: () => null };
-});
-vi.mock("../SettingsPanel", () => {
-  loaded.push("SettingsPanel");
-  return { default: () => null };
-});
-vi.mock("../DevToolsButton", () => {
-  loaded.push("DevToolsButton");
+vi.mock("../DeveloperTools", () => {
+  loaded.push("DeveloperTools");
   return {
-    default: () => (
-      <button type="button" aria-label="Developer Tools">
-        *
-      </button>
-    ),
+    default: (props: unknown) => {
+      received.props = props;
+      return (
+        <button type="button" aria-label="Developer tools">
+          tools
+        </button>
+      );
+    },
   };
 });
 
@@ -73,22 +71,41 @@ afterEach(() => {
   vi.unstubAllEnvs();
 });
 
-describe("LooMap developer controls", () => {
-  it("never loads them in a production build", async () => {
+describe("LooMap developer tools", () => {
+  it("never loads them in a production build, and Shift+D does nothing", async () => {
     vi.stubEnv("DEV", false);
     render(<LooMap apiUrl="" environment="production" />);
+    fireEvent.keyDown(window, { key: "D", code: "KeyD", shiftKey: true });
     // Give any dynamic import a chance to start.
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(loaded).toEqual([]);
-    expect(screen.queryByRole("button", { name: "Open settings" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Developer Tools" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Developer tools" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("dialog", { name: "Developer tools" })).not.toBeInTheDocument();
   });
 
-  it("loads them on preview, showing the gear and DevTools buttons together", async () => {
+  it("never loads them when the environment is unknown", async () => {
     vi.stubEnv("DEV", false);
-    render(<LooMap apiUrl="" environment="preview" />);
-    expect(await screen.findByRole("button", { name: "Open settings" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Developer Tools" })).toBeInTheDocument();
-    expect([...loaded].sort()).toEqual(["DevTools", "DevToolsButton", "SettingsPanel"]);
+    render(<LooMap apiUrl="" environment="staging" />);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(loaded).toEqual([]);
+    expect(screen.queryByRole("button", { name: "Developer tools" })).not.toBeInTheDocument();
+  });
+
+  it("loads them on preview, with what the page knows", async () => {
+    vi.stubEnv("DEV", false);
+    const developer = {
+      environment: "preview",
+      serverUrl: "https://x-toiletmap-server.example",
+      signedIn: true,
+    };
+    render(<LooMap apiUrl="" environment="preview" developer={developer} canWriteDirectly />);
+    expect(await screen.findByRole("button", { name: "Developer tools" })).toBeInTheDocument();
+    expect(loaded).toEqual(["DeveloperTools"]);
+    const props = received.props as DeveloperToolsProps;
+    expect(props.developer).toEqual(developer);
+    expect(props.environment).toBe("preview");
+    expect(props.canWriteDirectly).toBe(true);
+    expect(props.mapData).toMatchObject({ count: 0, status: "ok", version: 1 });
+    expect(typeof props.mapData.refresh).toBe("function");
   });
 });
