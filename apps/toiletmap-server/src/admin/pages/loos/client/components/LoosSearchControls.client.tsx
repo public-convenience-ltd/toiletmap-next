@@ -124,7 +124,12 @@ export function LoosSearchControls({
         <ul class="admin-chips" aria-label="Active filters">
           {state.area && (
             <li>
-              <Tag as="button" active aria-label="Remove filter Area" onClick={onClearArea}>
+              <Tag
+                as="button"
+                active
+                aria-label={`Remove filter Area: ${state.area}`}
+                onClick={onClearArea}
+              >
                 Area: {state.area}
                 <Icon icon="xmark" />
               </Tag>
@@ -135,7 +140,7 @@ export function LoosSearchControls({
               <Tag
                 as="button"
                 active
-                aria-label={`Remove filter ${filter.label}`}
+                aria-label={`Remove filter ${filter.label}: ${filter.valueLabel}`}
                 onClick={() => onFilterChange(filter.key, "all")}
               >
                 {filter.label}: {filter.valueLabel}

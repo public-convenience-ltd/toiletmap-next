@@ -460,12 +460,24 @@ describe("GET /admin: the Overview page", () => {
   });
 
   it("links each listed area to the explorer, filtered to it", async () => {
+    // Seed one area with more out-of-date toilets than the tenth listed area, so it is listed.
+    const before = (await overview(new Date())).areas;
+    const tenth =
+      before.length >= AREAS_NEEDING_ATTENTION ? before[before.length - 1].outOfDate : 0;
+    const area = await createArea(8.5, -38.5);
+    for (let step = 1; step <= tenth + 1; step++) {
+      await insertToilet({ at: { lat: area.lat + step * 0.0005, lng: area.lng } });
+    }
+
     const response = await callApi("/admin", { headers: adminHeaders() });
     const html = await response.text();
     const { areas } = await overview(new Date());
-    expect(areas.length).toBeGreaterThan(0);
-    for (const area of areas) {
-      expect(html).toContain(`href="${areaExplorerHref(area.name).replace(/&/g, "&amp;")}"`);
+    expect(areas.map((listed) => listed.name)).toContain(area.name);
+    for (const listed of areas) {
+      expect(html).toContain(`href="${areaExplorerHref(listed.name).replace(/&/g, "&amp;")}"`);
     }
+    expect(html).toContain(
+      `href="/admin/loos?status=active&amp;area=${encodeURIComponent(area.name).replace(/%20/g, "+")}&amp;sortBy=updated_at&amp;sortOrder=asc"`,
+    );
   });
 });

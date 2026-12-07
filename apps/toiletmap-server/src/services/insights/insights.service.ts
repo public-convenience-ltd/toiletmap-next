@@ -5,16 +5,18 @@ import { Prisma, type PrismaClientInstance } from "../../prisma";
  * only: no contributor names, emails, IPs, Auth0 subs, removal reasons or pending payloads
  * are read, so none can reach the page.
  *
- * Cost: one scan of `toilets` (a few thousand rows), one of `pending_change` and one of
- * `feedback` (both small), and one range of `audit.record_version` bounded by the BRIN index on
- * `ts` (the last 60 days). See the EXPLAIN notes in the PR that added this file.
+ * Cost (EXPLAIN ANALYZE locally, 860 toilets and 77k audit rows): one seq scan of `toilets`
+ * (about 14k rows in production), seq scans of `pending_change` and `feedback` (both small),
+ * and a bitmap scan of `audit.record_version` on the BRIN index `record_version_ts` for the
+ * last 60 days (audit rows are append-only, so BRIN bounds it well). Each query took under
+ * 35 ms, so no index was added.
  */
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 /** The Activity windows: the last 30 days, compared with the 30 before. */
 export const ACTIVITY_WINDOW_DAYS = 30;
-/** "Confirmed recently": `verified_at` within this many days (as the public explorer). */
+/** "Checked recently": `verified_at` within this many days (as the public explorer). */
 const CONFIRMED_WINDOW_DAYS = 365;
 /** "May be out of date": neither verified nor updated within this many days. */
 export const OUT_OF_DATE_DAYS = 730;

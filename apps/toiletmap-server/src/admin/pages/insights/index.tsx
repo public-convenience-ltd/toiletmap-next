@@ -23,12 +23,17 @@ type AdminContext = Context<{ Bindings: Env; Variables: AppVariables }>;
 const numberFormat = new Intl.NumberFormat("en-GB");
 const formatCount = (value: number) => numberFormat.format(value);
 
-/** A whole-number share: "42%", "<1%" for a small non-zero share, "0%" of nothing. */
+/**
+ * A whole-number share: "42%", "<1%" for a small non-zero share, ">99%" for nearly all but not
+ * all, "0%" of nothing.
+ */
 export const formatShare = (part: number, whole: number): string => {
   if (whole <= 0 || part <= 0) return "0%";
+  if (part >= whole) return "100%";
   const share = (part / whole) * 100;
   if (share < 1) return "<1%";
-  return `${Math.min(100, Math.round(share))}%`;
+  const rounded = Math.round(share);
+  return rounded >= 100 ? ">99%" : `${rounded}%`;
 };
 
 /** The bar's width: the share, at least a sliver when it is not zero. */
@@ -43,9 +48,14 @@ export const formatChange = ({ current, previous }: WindowCount): string => {
   return "Same";
 };
 
-/** The explorer, showing the toilets on the map in one area. */
+/** The explorer, showing the toilets on the map in one area, least recently updated first. */
 export const areaExplorerHref = (name: string) =>
-  `/admin/loos?${new URLSearchParams({ status: "active", area: name }).toString()}`;
+  `/admin/loos?${new URLSearchParams({
+    status: "active",
+    area: name,
+    sortBy: "updated_at",
+    sortOrder: "asc",
+  }).toString()}`;
 
 const Section = ({
   id,
@@ -129,7 +139,7 @@ const MapHealth = ({ health }: { health: InsightsOverview["health"] }) => {
         </li>
         <li data-overview="confirmed">
           <StatTile
-            label="Confirmed in the last 12 months"
+            label="Checked in the last 12 months"
             value={formatShare(health.confirmedRecently, health.active)}
             meta={`${formatCount(health.confirmedRecently)} of ${formatCount(health.active)}`}
           />
@@ -138,7 +148,7 @@ const MapHealth = ({ health }: { health: InsightsOverview["health"] }) => {
           <StatTile
             label="May be out of date"
             value={formatCount(health.mayBeOutOfDate)}
-            meta={`Not confirmed or changed in ${years} years`}
+            meta={`Not checked or changed in ${years} years`}
           />
         </li>
       </ul>
@@ -215,7 +225,7 @@ const Areas = ({ areas }: { areas: InsightsOverview["areas"] }) => (
   <Section
     id="overview-areas"
     title="Areas needing attention"
-    description="Areas with the most toilets that may be out of date. Open one to see its toilets."
+    description="Areas with the most toilets that may be out of date. Open one to see its toilets, least recently updated first."
   >
     {areas.length === 0 ? (
       <p class="admin-empty">No area has toilets that may be out of date.</p>

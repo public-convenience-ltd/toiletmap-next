@@ -53,6 +53,9 @@ describe("Overview helpers", () => {
     [1, 3, "33%"],
     [2, 3, "67%"],
     [10, 10, "100%"],
+    [999, 1000, ">99%"],
+    [995, 1000, ">99%"],
+    [994, 1000, "99%"],
   ])("formatShare(%i, %i) is %s", (part, whole, expected) => {
     expect(formatShare(part, whole)).toBe(expected);
   });
@@ -63,9 +66,9 @@ describe("Overview helpers", () => {
     expect(formatChange({ current: 2, previous: 2 })).toBe("Same");
   });
 
-  it("links an area to the explorer, on-the-map toilets only", () => {
+  it("links an area to the explorer, on-the-map toilets only, least recently updated first", () => {
     expect(areaExplorerHref("King's Lynn & West Norfolk")).toBe(
-      "/admin/loos?status=active&area=King%27s+Lynn+%26+West+Norfolk",
+      "/admin/loos?status=active&area=King%27s+Lynn+%26+West+Norfolk&sortBy=updated_at&sortOrder=asc",
     );
   });
 });
@@ -98,14 +101,16 @@ describe("OverviewView", () => {
     );
     expect(meters).toHaveLength(5);
     for (const meter of meters) {
-      expect(meter).toMatch(/<span class="admin-meter__figure"><strong>(?:&lt;1|\d+)%<\/strong>/);
+      expect(meter).toMatch(
+        /<span class="admin-meter__figure"><strong>(?:&lt;1|&gt;99|\d+)%<\/strong>/,
+      );
       expect(meter).toContain('<span class="admin-meter__track" aria-hidden="true">');
     }
     expect(text).toContain("Opening hours known");
     expect(text).toContain("<strong>50%</strong>"); // 600 of 1,200
     expect(text).toContain("<strong>&lt;1%</strong>"); // RADAR: 5 of 1,200
     expect(text).toContain('style="width: 0.0%"'); // baby change: none
-    expect(text).toMatch(/Confirmed in the last 12 months<\/p><p class="admin-stat__value">25%/);
+    expect(text).toMatch(/Checked in the last 12 months<\/p><p class="admin-stat__value">25%/);
     expect(text).toContain("300 of 1,200");
     expect(text).toMatch(/May be out of date<\/p><p class="admin-stat__value">450</);
   });
@@ -124,9 +129,11 @@ describe("OverviewView", () => {
 
   it("links each area to the explorer, with its share as text", async () => {
     const text = await html;
-    expect(text).toContain('<a href="/admin/loos?status=active&amp;area=Camden">Camden</a>');
     expect(text).toContain(
-      'href="/admin/loos?status=active&amp;area=King%27s+Lynn+%26+West+Norfolk"',
+      '<a href="/admin/loos?status=active&amp;area=Camden&amp;sortBy=updated_at&amp;sortOrder=asc">Camden</a>',
+    );
+    expect(text).toContain(
+      'href="/admin/loos?status=active&amp;area=King%27s+Lynn+%26+West+Norfolk&amp;sortBy=updated_at&amp;sortOrder=asc"',
     );
     expect(text).toMatch(/<span class="admin-meter__figure">50%<\/span>/);
   });

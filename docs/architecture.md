@@ -234,7 +234,8 @@ sign in on the site too.
 feedback in the last 30 days), map health (shares of active toilets), activity in the last 30
 days against the 30 before (from `toilets.created_at`, `audit.record_version` and
 `pending_change.reviewed_at`) and the 10 areas with the most toilets that may be out of date
-(neither verified nor updated in 2 years), each linking to `/admin/loos?status=active&area=…`.
+(neither verified nor updated in 2 years), each linking to
+`/admin/loos?status=active&area=…&sortBy=updated_at&sortOrder=asc` (least recently updated first).
 `InsightsService` (`src/services/insights/`) runs five aggregate queries in one transaction;
 the audit one is bounded by the BRIN index on `ts`. It reads no per-person data, and
 `test/integration/insights.spec.ts` checks none reaches the page. There is no per-contributor
