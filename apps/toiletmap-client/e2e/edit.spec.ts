@@ -128,6 +128,22 @@ test.describe("edit (signed in)", () => {
     expect(response?.status()).toBe(404);
   });
 
+  test("Report a problem at the end of the edit form opens the report page", async ({
+    page,
+    loos,
+  }) => {
+    const loo = await loos.create({}, "edit report link");
+    await openEditForm(page, loo.id);
+    await expect(
+      page.getByText("Has it closed, or is it a duplicate?", { exact: false }),
+    ).toBeVisible();
+    await page.getByRole("main").getByRole("link", { name: "Report a problem" }).click();
+    await expect(page).toHaveURL(new RegExp(`/loos/${loo.id}/remove$`));
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText(
+      `Report a problem with ${loo.name}`,
+    );
+  });
+
   test("edits made from the details panel show up straight after saving", async ({
     page,
     loos,

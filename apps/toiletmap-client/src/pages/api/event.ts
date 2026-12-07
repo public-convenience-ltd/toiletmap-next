@@ -1,9 +1,9 @@
 import { env } from "cloudflare:workers";
 import type { APIRoute } from "astro";
-import { proxyPlausibleEvent } from "../../utils/plausible";
+import { proxyPlausibleEvent } from "../../server/plausible";
 
 /**
- * `POST /api/event`: Plausible events, forwarded to plausible.io (src/utils/plausible.ts).
+ * `POST /api/event`: Plausible events, forwarded to plausible.io (src/server/plausible.ts).
  * A 404 unless PLAUSIBLE_DOMAIN is set. As a static route it takes priority over the
  * generic `/api/[...path]` proxy, which would otherwise answer it (and never forwards
  * it upstream: `/api/event` is not in that proxy's allow-list).

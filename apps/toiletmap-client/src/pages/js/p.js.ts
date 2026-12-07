@@ -1,9 +1,9 @@
 import { env } from "cloudflare:workers";
 import type { APIRoute } from "astro";
-import { proxyPlausibleScript, type ScriptCache } from "../../utils/plausible";
+import { proxyPlausibleScript, type ScriptCache } from "../../server/plausible";
 
 /**
- * `GET /js/p.js`: Plausible's script served from our own origin (src/utils/plausible.ts),
+ * `GET /js/p.js`: Plausible's script served from our own origin (src/server/plausible.ts),
  * cached in the Workers edge cache. A 404 unless PLAUSIBLE_DOMAIN is set.
  */
 export const prerender = false;

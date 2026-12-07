@@ -4,7 +4,7 @@ import {
   CMS_OAUTH_RETRY_AFTER,
   cmsOAuthConfig,
   cmsOAuthRateLimited,
-} from "../../../utils/cmsOAuth";
+} from "../../../server/cmsOAuth";
 
 /**
  * GET /api/cms-oauth/status: `{"configured": true|false}`, whether GitHub sign-in is set up.

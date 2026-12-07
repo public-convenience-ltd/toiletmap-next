@@ -1,6 +1,6 @@
 /**
  * LooMap keeping the selected toilet in view (shared contract P1), the floating chrome
- * (developer controls gating, zoom buttons) and "Find a toilet near me".
+ * (developer tools gating, zoom buttons) and "Find a toilet near me".
  */
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/preact";
 import userEvent from "@testing-library/user-event";
@@ -118,8 +118,6 @@ vi.mock("../ToiletDetailsPanel", () => ({
     );
   },
 }));
-vi.mock("../SettingsPanel", () => ({ default: () => null }));
-vi.mock("../DevTools", () => ({ default: () => null }));
 
 const mapState = vi.hoisted(() => ({ current: null as unknown as MapDataState }));
 vi.mock("./useMapData", () => ({ useMapData: () => mapState.current }));
@@ -645,25 +643,25 @@ describe("LooMap floating controls", () => {
     vi.unstubAllEnvs();
   });
 
-  it("hides the settings gear and developer tools in production", () => {
+  it("hides the developer tools in production", () => {
     render(<LooMap apiUrl="" />);
-    expect(screen.queryByRole("button", { name: "Open settings" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Developer Tools" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Developer tools" })).not.toBeInTheDocument();
 
     render(<LooMap apiUrl="" environment="production" />);
-    expect(screen.queryByRole("button", { name: "Open settings" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Developer tools" })).not.toBeInTheDocument();
   });
 
   it.each(["preview", "development"])(
-    "shows them in %s, beside the search bar",
+    "shows one developer tools button in %s, beside the search bar",
     async (environment) => {
       render(<LooMap apiUrl="" environment={environment} />);
       // Loaded on demand (see LooMap.devcontrols.test.tsx).
-      const gear = await screen.findByRole("button", { name: "Open settings" });
-      const devTools = screen.getByRole("button", { name: "Developer Tools" });
-      // One group in the same flex row as the search bar, so they can't overlap it.
-      const group = gear.parentElement;
-      expect(group).toBe(devTools.parentElement);
+      const button = await screen.findByRole("button", { name: "Developer tools" });
+      expect(screen.queryByRole("button", { name: "Open settings" })).not.toBeInTheDocument();
+      // In the same flex row as the search bar, so it can't overlap it.
+      const group = button.closest(".map-chrome-utilities");
+      expect(group).not.toBeNull();
+      expect(group?.querySelectorAll("button")).toHaveLength(1);
       const search = document.querySelector('search[aria-label="Map search and filters"]');
       expect(search).not.toBeNull();
       expect(group?.parentElement).toBe(search?.parentElement);
