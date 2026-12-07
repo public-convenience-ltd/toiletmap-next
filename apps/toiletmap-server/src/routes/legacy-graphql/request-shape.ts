@@ -103,11 +103,34 @@ const rootFields = (document: DocumentNode, operation: OperationDefinitionNode):
   return fields;
 };
 
-const argumentValue = (field: FieldNode, name: string, variables: Variables): unknown => {
+/**
+ * The variable values the operation runs with: those the request supplies,
+ * and the operation's declared defaults for the rest, as `execute` applies
+ * them. Without the defaults, `query($g: String = "g")` sent with no
+ * variables would look narrow but run wide.
+ */
+const effectiveVariables = (
+  operation: OperationDefinitionNode,
+  variables: Variables,
+): Record<string, unknown> => {
+  const values: Record<string, unknown> = {};
+  for (const definition of operation.variableDefinitions ?? []) {
+    const name = definition.variable.name.value;
+    if (variables && Object.hasOwn(variables, name)) values[name] = variables[name];
+    else if (definition.defaultValue) values[name] = valueFromASTUntyped(definition.defaultValue);
+  }
+  return values;
+};
+
+const argumentValue = (
+  field: FieldNode,
+  name: string,
+  variables: Record<string, unknown>,
+): unknown => {
   const node: ValueNode | undefined = field.arguments?.find(
     (argument) => argument.name.value === name,
   )?.value;
-  return node ? valueFromASTUntyped(node, variables ?? undefined) : undefined;
+  return node ? valueFromASTUntyped(node, variables) : undefined;
 };
 
 /**
@@ -124,18 +147,19 @@ export const isWideLegacyQuery = (
 ): boolean => {
   const operation = getOperationAST(document, operationName);
   if (!operation) return false;
+  const values = effectiveVariables(operation, variables);
   return rootFields(document, operation).some((field) => {
     const name = field.name.value;
     if (ALWAYS_WIDE_FIELDS.has(name)) return true;
     if (name === "loosByGeohash") {
-      const geohash = argumentValue(field, "geohash", variables);
+      const geohash = argumentValue(field, "geohash", values);
       return (
         typeof geohash === "string" &&
         geohash.length < LEGACY_GRAPHQL_LIMITS.minPreciseGeohashLength
       );
     }
     if (name === "loosByProximity") {
-      const from = argumentValue(field, "from", variables);
+      const from = argumentValue(field, "from", values);
       const maxDistance =
         from !== null && typeof from === "object"
           ? (from as Record<string, unknown>).maxDistance
