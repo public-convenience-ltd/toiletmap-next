@@ -1,4 +1,4 @@
-import type { LatLng } from "../geometry";
+import { isValidLatLng, type LatLng } from "../geometry";
 
 /**
  * A generous box around the UK (incl. Northern Ireland, Scilly, Shetland and the Channel Islands).
@@ -13,10 +13,6 @@ export const isInUk = (lat: number, lng: number): boolean =>
   lat <= UK_BOUNDS.maxLat &&
   lng >= UK_BOUNDS.minLng &&
   lng <= UK_BOUNDS.maxLng;
-
-/** Finite WGS84 degrees: latitude -90 to 90, longitude -180 to 180 (what the API accepts). */
-export const isValidLatLng = (lat: number, lng: number): boolean =>
-  Number.isFinite(lat) && Number.isFinite(lng) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180;
 
 /**
  * Exactly 0,0 ("Null Island", in the Gulf of Guinea): what an unset or broken location looks
@@ -37,8 +33,6 @@ export interface ParseCoordinatesOptions {
   /** Skip only the "swapped, they land in the UK" guess (never the range or 0, 0 checks). */
   acceptAsTyped?: boolean;
 }
-
-export const COORDINATES_EXAMPLE = "51.5034, -0.1276";
 
 // The example is in the hint above the box, which stays on screen: not repeated here.
 const EMPTY_ERROR = "Enter a latitude and longitude.";

@@ -2,23 +2,7 @@ import { DAYS, TIME_ZONE } from "@toiletmap/opening-hours";
 import type { IconName } from "toiletmap-design-system";
 import type { LooDetail } from "../../api/loos";
 import { removalCategoryLabel } from "../../api/reports";
-
-export interface LatLng {
-  lat: number;
-  lng: number;
-}
-
-const EARTH_RADIUS_M = 6_371_008.8;
-
-/** Great-circle distance in metres (haversine). */
-export function haversineMetres(a: LatLng, b: LatLng): number {
-  const rad = (deg: number) => (deg * Math.PI) / 180;
-  const dLat = rad(b.lat - a.lat);
-  const dLng = rad(b.lng - a.lng);
-  const h =
-    Math.sin(dLat / 2) ** 2 + Math.cos(rad(a.lat)) * Math.cos(rad(b.lat)) * Math.sin(dLng / 2) ** 2;
-  return 2 * EARTH_RADIUS_M * Math.asin(Math.min(1, Math.sqrt(h)));
-}
+import { distanceMeters, type LatLng } from "../LooForm/geometry";
 
 /**
  * The legacy panel's distance: "40m", "350m", "1.2km" (metres rounded, kilometres to one
@@ -37,7 +21,7 @@ export function distanceText(
 ): string | null {
   if (!from || !to) return null;
   if (![from.lat, from.lng, to.lat, to.lng].every(Number.isFinite)) return null;
-  return formatDistance(haversineMetres(from, to)) || null;
+  return formatDistance(distanceMeters(from, to)) || null;
 }
 
 export interface PlatformInfo {

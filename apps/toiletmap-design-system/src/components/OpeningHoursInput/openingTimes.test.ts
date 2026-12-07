@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   copyDayTo,
   createDefaultOpeningTimes,
-  isTwentyFourHours,
+  is24h,
   type OpeningTimes,
   validateOpeningTimes,
 } from "./openingTimes";
@@ -10,20 +10,20 @@ import {
 const week = (day: [string, string] | []): OpeningTimes =>
   Array.from({ length: 7 }, () => [...day] as [string, string] | []);
 
-describe("isTwentyFourHours", () => {
+describe("is24h", () => {
   it("is true for 00:00–00:00", () => {
-    expect(isTwentyFourHours(["00:00", "00:00"])).toBe(true);
+    expect(is24h(["00:00", "00:00"])).toBe(true);
   });
 
   it("is true for any equal pair", () => {
-    expect(isTwentyFourHours(["12:00", "12:00"])).toBe(true);
-    expect(isTwentyFourHours(["24:00", "24:00"])).toBe(true);
+    expect(is24h(["12:00", "12:00"])).toBe(true);
+    expect(is24h(["24:00", "24:00"])).toBe(true);
   });
 
   it("is false for closed days and normal ranges", () => {
-    expect(isTwentyFourHours([])).toBe(false);
-    expect(isTwentyFourHours(["09:00", "17:00"])).toBe(false);
-    expect(isTwentyFourHours(["", ""])).toBe(false);
+    expect(is24h([])).toBe(false);
+    expect(is24h(["09:00", "17:00"])).toBe(false);
+    expect(is24h(["", ""])).toBe(false);
   });
 });
 

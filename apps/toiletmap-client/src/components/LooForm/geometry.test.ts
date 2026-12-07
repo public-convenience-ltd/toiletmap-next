@@ -29,6 +29,16 @@ describe("distanceMeters", () => {
     const b = { lat: 58.6, lng: -3.1 };
     expect(distanceMeters(a, b)).toBeCloseTo(distanceMeters(b, a), 6);
   });
+
+  it("matches known distances", () => {
+    // One degree of latitude is about 111.2 km.
+    expect(distanceMeters({ lat: 51, lng: 0 }, { lat: 52, lng: 0 })).toBeCloseTo(111_195, -2);
+    // London to Edinburgh, about 534 km.
+    const km =
+      distanceMeters({ lat: 51.5074, lng: -0.1278 }, { lat: 55.9533, lng: -3.1883 }) / 1000;
+    expect(km).toBeGreaterThan(530);
+    expect(km).toBeLessThan(538);
+  });
 });
 
 describe("isValidLatLng", () => {
@@ -42,5 +52,12 @@ describe("isValidLatLng", () => {
     expect(isValidLatLng(0, Number.POSITIVE_INFINITY)).toBe(false);
     expect(isValidLatLng(91, 0)).toBe(false);
     expect(isValidLatLng(0, -181)).toBe(false);
+  });
+
+  it("includes the edges and nothing beyond them", () => {
+    expect(isValidLatLng(90, 180)).toBe(true);
+    expect(isValidLatLng(-90, -180)).toBe(true);
+    expect(isValidLatLng(90.0001, 0)).toBe(false);
+    expect(isValidLatLng(0, -180.0001)).toBe(false);
   });
 });

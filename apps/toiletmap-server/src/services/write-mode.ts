@@ -2,8 +2,9 @@ import type { Env } from "../types";
 import { logger } from "../utils/logger";
 
 /**
- * The write kill switch (audit H4 / B12), read from the `SETTINGS` KV
- * namespace, key {@link WRITE_MODE_KEY}:
+ * The write kill switch, which lets an operator queue or pause every edit
+ * without a deploy. It is read from the `SETTINGS` KV namespace, key
+ * {@link WRITE_MODE_KEY}:
  *
  * - `open` (the default): writes follow the normal trust rules.
  * - `queue`: every write from a caller who is not a confirmed admin is queued

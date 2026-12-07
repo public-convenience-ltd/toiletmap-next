@@ -258,20 +258,10 @@ describe("sheets and drawers", () => {
       "border-radius": "var(--radius-lg) var(--radius-lg) 0 0",
       "box-shadow": "var(--shadow-sheet)",
     });
-    const bottomSheet = parseCss(read("components/BottomSheet/BottomSheet.css"));
-    expect(declarationsFor(bottomSheet, ".bottom-sheet")).toMatchObject({
-      "z-index": "var(--z-sheet)",
-      "border-radius": "var(--radius-lg) var(--radius-lg) 0 0",
-      "box-shadow": "var(--shadow-sheet)",
-    });
     const drawer = parseCss(read("components/Drawer/Drawer.css"));
     expect(declarationsFor(drawer, ".drawer")["z-index"]).toBe("var(--z-drawer)");
     // No hard-coded colours left in them.
-    for (const file of [
-      "components/Sheet/Sheet.css",
-      "components/BottomSheet/BottomSheet.css",
-      "components/Drawer/Drawer.css",
-    ]) {
+    for (const file of ["components/Sheet/Sheet.css", "components/Drawer/Drawer.css"]) {
       expect(read(file), file).not.toMatch(/rgba?\(/);
     }
   });

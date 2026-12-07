@@ -17,7 +17,10 @@ export function distanceMeters(a: LatLng, b: LatLng): number {
   return 2 * EARTH_RADIUS_METERS * Math.asin(Math.min(1, Math.sqrt(h)));
 }
 
-/** True when both coordinates are finite numbers within the valid WGS84 range. */
+/**
+ * True when both coordinates are finite WGS84 degrees: latitude -90 to 90, longitude -180 to
+ * 180, edges included (what the API accepts).
+ */
 export function isValidLatLng(lat: number, lng: number): boolean {
   return (
     Number.isFinite(lat) &&

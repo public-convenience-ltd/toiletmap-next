@@ -26,7 +26,6 @@ import { rateLimitIpKey } from "./rateLimitIpKey";
 
 export const CMS_OAUTH_PROVIDER = "github";
 export const CMS_OAUTH_BASE_PATH = "/api/cms-oauth";
-export const CMS_OAUTH_AUTH_PATH = `${CMS_OAUTH_BASE_PATH}/auth`;
 export const CMS_OAUTH_CALLBACK_PATH = `${CMS_OAUTH_BASE_PATH}/callback`;
 export const CMS_OAUTH_STATE_COOKIE = "cms_oauth_state";
 /** Long enough to sign in to GitHub (and pass two-factor), short enough not to linger. */
