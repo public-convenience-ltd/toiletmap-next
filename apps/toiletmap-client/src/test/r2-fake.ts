@@ -1,4 +1,4 @@
-import type { DatasetBucket, DatasetObject, DatasetObjectBody } from "../utils/dataset";
+import type { DatasetBucket, DatasetObject, DatasetObjectBody } from "../server/dataset";
 
 type Stored = {
   text: string;

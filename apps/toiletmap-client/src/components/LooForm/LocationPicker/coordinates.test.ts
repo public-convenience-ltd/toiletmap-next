@@ -52,7 +52,7 @@ describe("parseCoordinates", () => {
   it("asks for something when empty", () => {
     expect(parseCoordinates("   ")).toEqual({
       ok: false,
-      error: expect.stringMatching(/^Enter a latitude/),
+      error: "Enter a latitude and longitude.",
     });
   });
 
@@ -61,7 +61,7 @@ describe("parseCoordinates", () => {
     (input) => {
       expect(parseCoordinates(input)).toEqual({
         ok: false,
-        error: expect.stringMatching(/separated by a comma/),
+        error: "Enter the latitude, then the longitude, separated by a comma.",
       });
     },
   );
@@ -95,9 +95,7 @@ describe("parseCoordinates", () => {
   ])("spots longitude-first %j (it only works swapped)", (input) => {
     expect(parseCoordinates(input)).toEqual({
       ok: false,
-      error: expect.stringMatching(
-        /^Those look the wrong way round\. Enter the latitude first, for example 51\.5034, -0\.1276\.$/,
-      ),
+      error: expect.stringMatching(/^Those look the wrong way round\. Enter the latitude first\.$/),
     });
     // A latitude over 90 is never usable as typed.
     expect(parseCoordinates(input, { acceptAsTyped: true })).toEqual({
@@ -113,7 +111,7 @@ describe("parseCoordinates", () => {
     expect(parseCoordinates(input)).toEqual({
       ok: false,
       error: expect.stringMatching(
-        /wrong way round.*choose Show on map again to use them as typed\.$/,
+        /^Those look the wrong way round\. Enter the latitude first, or choose Show on map again to use them as typed\.$/,
       ),
       usableAsTyped: true,
     });

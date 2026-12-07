@@ -17,7 +17,7 @@ test.describe("add (signed in)", () => {
     const form = looForm(page);
     await expect(form.heading).toHaveText("Add a toilet");
     // Add mode opens moving: a fixed centre pin, not placed yet. The default view is too far
-    // out to place it, so the button under the pin is "Zoom in".
+    // out to place it, so the button under the pin is "Zoom in to place the pin".
     await expect(form.picker.zoomIn).toBeVisible();
     await expect(form.save).toBeDisabled();
 
@@ -27,9 +27,7 @@ test.describe("add (signed in)", () => {
     await expect(form.save).toBeEnabled();
     await form.save.click();
     await expect(page.getByText("There's a problem")).toBeVisible();
-    await expect(
-      page.getByRole("link", { name: "Zoom in on the map so the pin can be placed accurately." }),
-    ).toBeVisible();
+    await expect(page.getByRole("link", { name: "Zoom in to place the pin." })).toBeVisible();
     await expect(form.review).toBeHidden();
 
     // Somewhere off the default (London) view so it never shows up in the map tests.
@@ -69,7 +67,7 @@ test.describe("add (signed in)", () => {
     const form = looForm(page);
     await expect(form.picker.useLocation).toBeEnabled();
     await form.picker.useLocation.click();
-    await expect(form.picker.movePin).toBeVisible();
+    await expect(form.picker.changeLocation).toBeVisible();
     await form.picker.coordsToggle.click();
     const [lat, lng] = (await form.picker.coords.inputValue()).split(",").map(Number);
     expect(lat).toBeCloseTo(target.lat, 4);

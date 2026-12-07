@@ -6,7 +6,6 @@ import {
   describeBoolean,
   describeChanges,
   describeMove,
-  formatDistance,
 } from "./describeChanges";
 
 const loo: LooDetail = {
@@ -93,7 +92,7 @@ describe("describeChanges (edit)", () => {
 });
 
 describe("describeChanges (add)", () => {
-  it("lists answered questions only, with no 'from' values", () => {
+  it("lists answered questions only, with no 'from' values and no location line", () => {
     const result = items(
       (f) => ({
         ...f,
@@ -107,7 +106,6 @@ describe("describeChanges (add)", () => {
     );
     expect(result).toEqual([
       { field: "name", label: "Name", to: "New toilet" },
-      { field: "location", label: "Location", to: "Placed on the map" },
       { field: "women", label: "Women", to: "Yes" },
       { field: "noPayment", label: "Free to use", to: "No" },
       { field: "paymentDetails", label: "Payment details", to: "20p" },
@@ -139,15 +137,16 @@ describe("move helpers", () => {
     ]);
   });
 
-  it("formats distances", () => {
-    expect(formatDistance(0.4)).toBe("less than 1 m");
-    expect(formatDistance(23.4)).toBe("23 m");
-    expect(formatDistance(1530)).toBe("1.5 km");
+  it("uses the picker's words and distances (move.ts): under 1 m, metres, km", () => {
+    const from = { lat: 51.5, lng: -0.12 };
+    expect(describeMove(from, offset(0.8, 0))).toBe("Moved under 1 m north");
+    expect(describeMove(from, offset(23.4, 0))).toBe("Moved 23 m north");
+    expect(describeMove(from, offset(1000, 0))).toBe("Moved 1 km north");
+    expect(describeMove(from, offset(1530, 0))).toBe("Moved 1.5 km north");
   });
 
-  it("describes first placement and tiny moves", () => {
+  it("describes a first placement while editing", () => {
     expect(describeMove(null, { lat: 1, lng: 1 })).toBe("Placed on the map");
-    expect(describeMove({ lat: 51.5, lng: -0.12 }, offset(0.3, 0))).toBe("Moved less than 1 m");
   });
 
   it("describes booleans", () => {

@@ -1,7 +1,30 @@
+import { execFileSync } from "node:child_process";
 import cloudflare from "@astrojs/cloudflare";
 import preact from "@astrojs/preact";
 import { defineConfig } from "astro/config";
 import securityHeaders from "./src/integrations/securityHeaders";
+
+/**
+ * The commit this build is from, for the developer tools' Environment section (short hash, or
+ * "" when unknown). CI sets GITHUB_SHA (Cloudflare's builds WORKERS_CI_COMMIT_SHA); locally,
+ * git is asked. Vite exposes PUBLIC_* process.env vars as import.meta.env.PUBLIC_*; only the
+ * developer tools read it, so only their chunk carries it.
+ */
+function buildCommit(): string {
+  const fromCi = process.env.GITHUB_SHA || process.env.WORKERS_CI_COMMIT_SHA;
+  if (fromCi) return fromCi.slice(0, 7);
+  try {
+    return execFileSync("git", ["rev-parse", "--short=7", "HEAD"], {
+      stdio: ["ignore", "pipe", "ignore"],
+    })
+      .toString()
+      .trim();
+  } catch {
+    return "";
+  }
+}
+
+process.env.PUBLIC_BUILD_COMMIT ??= buildCommit();
 
 // https://astro.build/config
 export default defineConfig({

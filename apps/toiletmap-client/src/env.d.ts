@@ -1,5 +1,10 @@
 /// <reference types="astro/client" />
 
+interface ImportMetaEnv {
+  /** The short commit hash of this build, or "" (astro.config.ts). Undefined under Vitest. */
+  readonly PUBLIC_BUILD_COMMIT?: string;
+}
+
 interface Env {
   PUBLIC_API_URL: string;
   /** toiletmap-server service binding (production only; absent in dev/preview). */
