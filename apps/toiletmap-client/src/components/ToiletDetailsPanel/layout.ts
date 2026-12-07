@@ -1,5 +1,7 @@
 import type { RefObject } from "preact";
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useRef } from "preact/hooks";
+import { useMediaQuery } from "../../hooks/useMediaQuery";
+import type { Insets, PanelLayout } from "../LooMap/viewport";
 
 /**
  * The panel is the same full-width strip along the bottom of the map everywhere. The mode it
@@ -8,45 +10,8 @@ import { useEffect, useRef, useState } from "preact/hooks";
  */
 export const CARD_MEDIA_QUERY = "(min-width: 768px), (min-width: 600px) and (max-height: 500px)";
 
-export type PanelMode = "sheet" | "card";
-export type PanelState = "peek" | "expanded";
-
-export interface Occludes {
-  top: number;
-  right: number;
-  bottom: number;
-  left: number;
-}
-
-/** What the panel covers, for the map to keep the selected marker clear of it (contract P1). */
-export interface PanelLayout {
-  mode: PanelMode;
-  state: PanelState;
-  /** Pixels of the map container the panel covers, measured in from each edge. */
-  occludes: Occludes;
-}
-
-const matches = (query: string) => {
-  try {
-    return typeof window !== "undefined" && !!window.matchMedia?.(query).matches;
-  } catch {
-    return false;
-  }
-};
-
-/** Whether a media query matches; follows it as the window resizes. */
-export function useMediaQuery(query: string): boolean {
-  const [match, setMatch] = useState(() => matches(query));
-  useEffect(() => {
-    if (typeof window === "undefined" || !window.matchMedia) return;
-    const list = window.matchMedia(query);
-    const onChange = () => setMatch(list.matches);
-    onChange();
-    list.addEventListener?.("change", onChange);
-    return () => list.removeEventListener?.("change", onChange);
-  }, [query]);
-  return match;
-}
+export type PanelMode = PanelLayout["mode"];
+export type PanelState = PanelLayout["state"];
 
 /** "card" where CARD_MEDIA_QUERY matches, else "sheet"; follows it as the window resizes. */
 export function usePanelMode(): PanelMode {
@@ -74,10 +39,7 @@ export interface Box {
  * What the panel covers of its container: a strip along the bottom edge (everything below its
  * top), whatever the mode.
  */
-export function measureOccludes(
-  panel: Box,
-  container: { width: number; height: number },
-): Occludes {
+export function measureOccludes(panel: Box, container: { width: number; height: number }): Insets {
   const none = { top: 0, right: 0, bottom: 0, left: 0 };
   if (panel.width <= 0 || panel.height <= 0) return none;
   return { ...none, bottom: clamp(container.height - panel.top, container.height) };

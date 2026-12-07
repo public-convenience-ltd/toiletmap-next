@@ -12,8 +12,10 @@ import {
   verifyLoo,
 } from "../../api/reports";
 import { EDITING_PAUSED_MESSAGE, EDITING_PAUSED_TITLE } from "../../api/writeMode";
+import { useMediaQuery } from "../../hooks/useMediaQuery";
 import { loginHref } from "../../utils/returnTo";
 import type { LatLng } from "../LooForm/geometry";
+import type { PanelLayout } from "../LooMap/viewport";
 import {
   directionsUrl,
   distanceText,
@@ -21,19 +23,11 @@ import {
   REMOVED_MESSAGE,
   removalSummary,
 } from "./format";
-import {
-  type PanelLayout,
-  type PanelState,
-  SHORT_MEDIA_QUERY,
-  useLayoutReporter,
-  useMediaQuery,
-  usePanelMode,
-} from "./layout";
+import { type PanelState, SHORT_MEDIA_QUERY, useLayoutReporter, usePanelMode } from "./layout";
 import { Features, FeeAndNotes, OpeningHours } from "./ToiletDetails";
 import styles from "./ToiletDetailsPanel.module.css";
 
 export { freshnessLine, REMOVED_MESSAGE, removalSummary } from "./format";
-export type { Occludes, PanelLayout, PanelMode, PanelState } from "./layout";
 
 export const PENDING_MESSAGE = "You suggested a change to this toilet — it's awaiting review.";
 export const RESTORED_MESSAGE = "Thanks — it's back on the map.";
@@ -123,8 +117,8 @@ export interface ToiletDetailsPanelProps {
   /** Where focus returns when the panel closes; the map's search input otherwise. */
   returnFocusTo?: HTMLElement | null;
   /**
-   * Called whenever the panel's size changes (contract P1): what it covers of the map
-   * container (a strip along the bottom), so the map can keep the selected marker clear of it.
+   * Called whenever the panel's size changes: what it covers of the map container (a strip
+   * along the bottom), so the map can keep the selected marker clear of it.
    */
   onLayoutChange?: (layout: PanelLayout) => void;
   /** Filled with the panel's controls while it is open, so the map's Escape collapses it first. */

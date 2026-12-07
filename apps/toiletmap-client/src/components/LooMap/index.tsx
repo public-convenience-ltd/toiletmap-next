@@ -138,7 +138,7 @@ export default function LooMap({
   const panelRef = useRef<HTMLDivElement>(null);
   /** The map, as state, for children that add layers (set once Leaflet is created). */
   const [mapInstance, setMapInstance] = useState<L.Map | null>(null);
-  /** What the open panel last reported covering (shared contract P1), until it closes. */
+  /** What the open panel last reported covering (its onLayoutChange), until it closes. */
   const panelLayoutRef = useRef<PanelLayout | null>(null);
   /** The open panel's controls: the map's Escape collapses it before closing it. */
   const panelControlRef = useRef<PanelControl | null>(null);
@@ -601,7 +601,7 @@ export default function LooMap({
     root.toggleAttribute(CONTROLS_CROWDED_ATTR, crowded);
   };
 
-  /** Shared contract P1: the panel reports its size and position whenever they change. */
+  /** The panel's onLayoutChange: it reports its size and position whenever they change. */
   const handlePanelLayout = (layout: PanelLayout) => {
     if (shownIdRef.current === null) return;
     const prev = panelLayoutRef.current;

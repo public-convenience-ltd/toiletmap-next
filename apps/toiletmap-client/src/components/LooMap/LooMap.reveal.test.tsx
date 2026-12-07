@@ -1,5 +1,5 @@
 /**
- * LooMap keeping the selected toilet in view (shared contract P1), the floating chrome
+ * LooMap keeping the selected toilet clear of the details panel, the floating chrome
  * (developer tools gating, zoom buttons) and "Find a toilet near me".
  */
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/preact";
