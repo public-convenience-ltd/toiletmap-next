@@ -10,7 +10,6 @@ import { afterAll, describe, expect, it } from "vitest";
 import worker from "../../src/index";
 import { createPrismaClient } from "../../src/prisma";
 import { DATASET_EXPORT_CRON } from "../../src/services/export";
-import { DATASET_LICENCE } from "../../src/services/export/manifest";
 import { clearExpiredIps } from "../../src/services/retention";
 import { getPrismaClient } from "./setup";
 import { cleanupManager } from "./utils/cleanup";
@@ -115,7 +114,7 @@ describe("Retention", () => {
           generatedAt: "2000-01-01T00:17:00.000Z",
           date: "2000-01-01",
           rowCount: 100_000_000,
-          ...DATASET_LICENCE,
+          licence: "CC-BY-4.0",
           files: [],
           archives: ["2000-01-01"],
         }),

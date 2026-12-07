@@ -17,10 +17,12 @@ import {
   MANIFEST_CONTENT_TYPE,
   MANIFEST_NAME,
   type ManifestFile,
-  parseManifest,
+  type ManifestHeader,
+  parseManifestHeader,
   parseRunState,
   RUN_STATE_KEY,
   type RunState,
+  type StoredRunState,
   utcDate,
 } from "./manifest";
 
@@ -116,9 +118,10 @@ const listArchiveDates = async (bucket: ExportBucket): Promise<string[]> => {
   return dates;
 };
 
-const isWithin = (iso: string | undefined, now: Date, windowMs: number) => {
+/** `iso` is a stored value, so possibly not a string: Date.parse would convert it anyway. */
+const isWithin = (iso: unknown, now: Date, windowMs: number) => {
   if (!iso) return false;
-  const time = Date.parse(iso);
+  const time = Date.parse(String(iso));
   return Number.isFinite(time) && now.getTime() - time < windowMs;
 };
 
@@ -126,8 +129,8 @@ const isWithin = (iso: string | undefined, now: Date, windowMs: number) => {
 const checkRunGuards = (
   trigger: ExportTrigger,
   now: Date,
-  previous: DatasetManifest | null,
-  state: ReturnType<typeof parseRunState>,
+  previous: ManifestHeader | null,
+  state: StoredRunState | null,
 ): Extract<ExportOutcome, { status: "skipped" }> | null => {
   if (trigger === "scheduled") {
     if (previous?.date === utcDate(now)) {
@@ -164,7 +167,7 @@ const checkRunGuards = (
 
 const checkRowCount = (
   rowCount: number,
-  previous: DatasetManifest | null,
+  previous: ManifestHeader | null,
 ): Extract<ExportOutcome, { status: "refused" }> | null => {
   const previousRowCount = previous?.rowCount ?? null;
   if (rowCount === 0) {
@@ -258,7 +261,7 @@ export const runDatasetExport = async (options: ExportOptions): Promise<ExportOu
 
   try {
     const [previous, state] = await Promise.all([
-      readText(bucket, LATEST_MANIFEST_KEY).then(parseManifest),
+      readText(bucket, LATEST_MANIFEST_KEY).then((text) => parseManifestHeader(text, log)),
       readText(bucket, RUN_STATE_KEY).then(parseRunState),
     ]);
 
