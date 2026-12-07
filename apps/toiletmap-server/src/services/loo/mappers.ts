@@ -122,9 +122,12 @@ export const buildAreaFromJoin = (
   name == null && type == null ? null : { name: name ?? null, type: type ?? null };
 
 /**
- * Maps a raw Prisma Loo result to the public API response format.
+ * Maps a raw Prisma Loo result to the public API response format. Raw SQL
+ * reads select `contributors_count` instead of the contributor names.
  */
-export const mapLoo = (loo: toilets & { areas?: Partial<areas> | null }): LooResponse => ({
+export const mapLoo = (
+  loo: toilets & { areas?: Partial<areas> | null; contributors_count?: number },
+): LooResponse => ({
   id: loo.id.toString(),
   name: loo.name ?? null,
   area: mapArea(loo.areas),
@@ -132,7 +135,8 @@ export const mapLoo = (loo: toilets & { areas?: Partial<areas> | null }): LooRes
   updatedAt: toDateISOString(loo.updated_at),
   verifiedAt: toDateISOString(loo.verified_at),
   reports: [],
-  contributorsCount: Array.isArray(loo.contributors) ? loo.contributors.length : 0,
+  contributorsCount:
+    loo.contributors_count ?? (Array.isArray(loo.contributors) ? loo.contributors.length : 0),
   ...mapSharedLooFields(loo),
 });
 
@@ -140,7 +144,7 @@ export const mapLoo = (loo: toilets & { areas?: Partial<areas> | null }): LooRes
  * Maps a nearby loo result (including distance) to the public API response format.
  */
 export const mapNearbyLoo = (
-  loo: (toilets & { areas?: Partial<areas> | null }) & { distance: number },
+  loo: Parameters<typeof mapLoo>[0] & { distance: number },
 ): NearbyLooResponse => ({ ...mapLoo(loo), distance: loo.distance });
 
 export enum FILTER_TYPE {

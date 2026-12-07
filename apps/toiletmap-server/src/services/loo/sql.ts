@@ -32,6 +32,8 @@ const BASE_COLUMNS: readonly Prisma.Sql[] = [
   Prisma.sql`loo.area_id`,
   Prisma.sql`area.name AS area_name`,
   Prisma.sql`area.type AS area_type`,
+  // The count only: contributor names stay out of these reads.
+  Prisma.sql`COALESCE(cardinality(loo.contributors), 0)::int AS contributors_count`,
 ];
 
 const joinColumns = (columns: readonly Prisma.Sql[]) => Prisma.join(columns, ",\n      ");

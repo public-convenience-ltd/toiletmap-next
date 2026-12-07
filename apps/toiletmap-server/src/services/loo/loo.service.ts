@@ -302,6 +302,7 @@ export class LooService {
       return mapLoo({
         ...rawLooToToilets(validated),
         areas: buildAreaFromJoin(validated.area_name, validated.area_type),
+        contributors_count: validated.contributors_count,
       });
     });
   }
@@ -334,6 +335,7 @@ export class LooService {
       return mapLoo({
         ...rawLooToToilets(validated),
         areas: buildAreaFromJoin(validated.area_name, validated.area_type),
+        contributors_count: validated.contributors_count,
       });
     });
 
@@ -691,6 +693,7 @@ export class LooService {
       return mapNearbyLoo({
         ...rawLooToToilets(validated),
         areas: buildAreaFromJoin(validated.area_name, validated.area_type),
+        contributors_count: validated.contributors_count,
         distance: validated.distance,
       });
     });
