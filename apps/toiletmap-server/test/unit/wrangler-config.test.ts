@@ -45,6 +45,7 @@ type WorkerEnv = {
   preview_urls?: boolean;
   workers_dev?: boolean;
   ratelimits?: RateLimit[];
+  analytics_engine_datasets?: { binding: string; dataset: string }[];
 };
 type WranglerConfig = WorkerEnv & { env: Record<string, WorkerEnv> };
 
@@ -83,6 +84,18 @@ describe("server rate-limit namespaces", () => {
     }
     expect(preview.RATE_LIMIT_ADMIN).not.toBe(production.RATE_LIMIT_ADMIN);
     expect(new Set(Object.values(preview)).size).toBe(Object.keys(preview).length);
+  });
+});
+
+describe("legacy GraphQL usage counter", () => {
+  it("is bound in production only", () => {
+    expect(serverConfig.env.production.analytics_engine_datasets).toEqual([
+      { binding: "LEGACY_GRAPHQL_USAGE", dataset: "toiletmap_legacy_graphql" },
+    ]);
+    expect(serverConfig.analytics_engine_datasets).toBeUndefined();
+    for (const name of ["development", "preview"]) {
+      expect(serverConfig.env[name]?.analytics_engine_datasets, name).toBeUndefined();
+    }
   });
 });
 

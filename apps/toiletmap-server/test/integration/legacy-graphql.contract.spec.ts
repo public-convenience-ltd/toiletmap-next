@@ -51,6 +51,16 @@ import { callApi } from "./utils/test-client";
 const seedToilets = loadSeedToilets();
 const seededIds = new Set(seedToilets.map((toilet) => toilet.id));
 
+/** Every replay is counted, as in production: counting must not change the output. */
+const usageDataPoints: AnalyticsEngineDataPoint[] = [];
+const env = {
+  LEGACY_GRAPHQL_USAGE: {
+    writeDataPoint: (point: AnalyticsEngineDataPoint = {}) => {
+      usageDataPoints.push(point);
+    },
+  },
+};
+
 /** Replays a fixture request against the compatibility endpoint. */
 const replay = (
   fixture: LegacyFixture,
@@ -60,17 +70,21 @@ const replay = (
   if (fixture.method !== "POST") {
     const queryIndex = fixture.url.indexOf("?");
     const search = queryIndex >= 0 ? fixture.url.slice(queryIndex) : "";
-    return callApi(`/api/graphql${search}`, { method: fixture.method, headers });
+    return callApi(`/api/graphql${search}`, { method: fixture.method, headers }, { env });
   }
-  return callApi("/api/graphql", {
-    method: "POST",
-    headers,
-    body: JSON.stringify({
-      query: fixture.query,
-      variables: override.variables ?? fixture.variables,
-      operationName: fixture.operationName,
-    }),
-  });
+  return callApi(
+    "/api/graphql",
+    {
+      method: "POST",
+      headers,
+      body: JSON.stringify({
+        query: fixture.query,
+        variables: override.variables ?? fixture.variables,
+        operationName: fixture.operationName,
+      }),
+    },
+    { env },
+  );
 };
 
 type Body = any;
@@ -297,5 +311,9 @@ describe("legacy GraphQL contract (golden fixtures)", () => {
     expect(body.data.areas).toHaveLength(await getPrismaClient().areas.count());
     for (const area of body.data.areas) expect(Object.keys(area).sort()).toEqual(["name", "type"]);
     for (const area of fixture.body.data.areas) expect(names.has(area.name)).toBe(true);
+  });
+
+  it("counted the replays (the output above was produced with counting on)", () => {
+    expect(usageDataPoints.length).toBeGreaterThan(EXACT_FIXTURES.length);
   });
 });

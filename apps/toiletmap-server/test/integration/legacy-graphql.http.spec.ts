@@ -761,3 +761,107 @@ describe("legacy GraphQL: rate limiting, auth and logging", () => {
     }
   });
 });
+
+describe("legacy GraphQL: usage counter (Analytics Engine)", () => {
+  const recordingDataset = () => {
+    const points: AnalyticsEngineDataPoint[] = [];
+    const dataset = {
+      writeDataPoint: (point: AnalyticsEngineDataPoint = {}) => {
+        points.push(point);
+      },
+    };
+    return { points, env: { LEGACY_GRAPHQL_USAGE: dataset } };
+  };
+  const caller = {
+    origin: "https://explorer.toiletmap.org.uk",
+    "cf-connecting-ip": "203.0.113.9",
+    "user-agent": "secret-agent",
+  };
+
+  it("counts a named query by its name, without IP, user agent, query or variables", async () => {
+    const { points, env } = recordingDataset();
+    const query = "query nearby($from: ProximityInput!) { loosByProximity(from: $from) { id } }";
+    const response = await post(
+      { query, variables: { from: { lat: 51.50733, lng: -0.12765, maxDistance: 100 } } },
+      { ...caller, authorization: "Bearer secret-token" },
+      env,
+    );
+    expect(response.status).toBe(200);
+    expect(await firstErrorOf(response)).toBeUndefined();
+    expect(points).toEqual([
+      {
+        indexes: ["nearby"],
+        blobs: ["nearby", "loosByProximity", "https://explorer.toiletmap.org.uk", "POST", "ok"],
+      },
+    ]);
+    const written = JSON.stringify(points);
+    for (const secret of ["203.0.113.9", "secret-agent", "secret-token", "51.50733", "$from"]) {
+      expect(written).not.toContain(secret);
+    }
+  });
+
+  it("counts an anonymous query by its sorted root fields", async () => {
+    const { points, env } = recordingDataset();
+    const response = await get(
+      '{ looNamesByIds(idList: ["000000000000000000000000"]) { id } areas { name } }',
+      {},
+      env,
+    );
+    expect(response.status).toBe(200);
+    expect(points).toEqual([
+      { indexes: ["areas,looNamesByIds"], blobs: ["", "areas,looNamesByIds", "none", "GET", "ok"] },
+    ]);
+  });
+
+  it("counts a parse error as an error", async () => {
+    const { points, env } = recordingDataset();
+    const response = await post({ query: "{ loo(id: " }, { origin: "http://localhost:3000" }, env);
+    expect(response.status).toBe(200);
+    expect(await firstErrorOf(response)).toMatch(/^Syntax Error/);
+    expect(points).toEqual([
+      { indexes: ["(none)"], blobs: ["", "", "http://localhost:3000", "POST", "error"] },
+    ]);
+  });
+
+  it("counts cache hits, request errors and oversized bodies once each", async () => {
+    const { points, env } = recordingDataset();
+    // A unique alias, so the first GET is a miss and the second a cache hit.
+    const query = `{ hit${Date.now()}: areas { name } }`;
+    await get(query, {}, env);
+    const hit = await get(query, {}, env);
+    expect(hit.status).toBe(200);
+    expect((await get("", {}, env)).status).toBe(200);
+    const big = await post(
+      { query: "{ __typename }", variables: { pad: "x".repeat(40_000) } },
+      {},
+      env,
+    );
+    expect(big.status).toBe(413);
+    expect(points.map((point) => [point.indexes?.[0], point.blobs?.[4]])).toEqual([
+      ["areas", "ok"],
+      ["areas", "ok"],
+      ["(none)", "error"],
+      ["(none)", "error"],
+    ]);
+  });
+
+  it("does not change the response, even when the binding throws", async () => {
+    const query = 'query findLoo { loo(id: "000000000000000000000000") { id name } }';
+    const throwing = {
+      LEGACY_GRAPHQL_USAGE: {
+        writeDataPoint: () => {
+          throw new Error("dataset unavailable");
+        },
+      },
+    };
+    const plain = await post({ query }, caller);
+    const counted = await post({ query }, caller, recordingDataset().env);
+    const failing = await post({ query }, caller, throwing);
+    const unbound = await post({ query }, caller, { LEGACY_GRAPHQL_USAGE: undefined });
+    const expected = await plain.text();
+    for (const response of [counted, failing, unbound]) {
+      expect(response.status).toBe(plain.status);
+      expect(await response.text()).toBe(expected);
+    }
+  });
+});

@@ -63,6 +63,13 @@ export interface Env {
   GRAPHQL_SUNSET?: string;
 
   /**
+   * Workers Analytics Engine dataset (`toiletmap_legacy_graphql`) that counts
+   * legacy GraphQL requests (src/routes/legacy-graphql/usage-counter.ts).
+   * Bound in `env.production` only; elsewhere nothing is counted.
+   */
+  LEGACY_GRAPHQL_USAGE?: AnalyticsEngineDataset;
+
+  /**
    * R2 bucket (`toiletmap-exports`) the daily dataset export writes to.
    * Bound in `env.production` only; absent in local dev, tests and preview
    * workers, where the export skips and the admin page says so.
