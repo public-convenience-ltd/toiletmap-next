@@ -91,7 +91,6 @@ const CROWDED_GAP = 8;
 type Reveal = "centre" | "inside";
 
 interface LooMapProps {
-  apiUrl: string;
   initialToiletId?: string;
   /** Passed to the details panel for its restore copy (see ToiletDetailsPanel). */
   canWriteDirectly?: boolean;
@@ -103,7 +102,6 @@ interface LooMapProps {
 }
 
 export default function LooMap({
-  apiUrl,
   initialToiletId,
   canWriteDirectly = false,
   developer,
@@ -136,7 +134,7 @@ export default function LooMap({
   const chromeTopRef = useRef<HTMLDivElement>(null);
   /** The toast region's wrapper (a toast leaving re-reveals the selected marker). */
   const toastsRef = useRef<HTMLDivElement>(null);
-  const mapData: MapDataState = useMapData(apiUrl);
+  const mapData: MapDataState = useMapData();
   const { data } = mapData;
   const [selectedToilet, setSelectedToilet] = useState<LooDetail | null>(null);
   const selectedRef = useRef<LooDetail | null>(null);
@@ -322,7 +320,7 @@ export default function LooMap({
   // Pre-select toilet when navigating directly to /loos/{id} and pan the map to it
   useEffect(() => {
     if (!initialToiletId) return;
-    getLooById(apiUrl, initialToiletId).then((detail) => {
+    getLooById(initialToiletId).then((detail) => {
       if (!mountedRef.current) return;
       const outcome = initialLoadOutcome(
         initialToiletId,
@@ -363,7 +361,7 @@ export default function LooMap({
         pendingRevealRef.current = "centre";
       }
     });
-  }, [apiUrl, initialToiletId]);
+  }, [initialToiletId]);
 
   // Back/Forward: make the selection follow the address bar. This never writes to history
   // (the browser already has); a cached copy shows at once, then the server's answer.
@@ -386,7 +384,7 @@ export default function LooMap({
         takeOverSelection(cached);
         panTo(cached);
       }
-      getLooById(apiUrl, id).then((detail) => {
+      getLooById(id).then((detail) => {
         // Ignore if unmounted, or the user has selected or navigated again since.
         if (!mountedRef.current || navigationRef.current !== navigation) return;
         if (idFromPath(window.location.pathname) !== id) return;
@@ -405,7 +403,7 @@ export default function LooMap({
     };
     window.addEventListener("popstate", onPopState);
     return () => window.removeEventListener("popstate", onPopState);
-  }, [apiUrl]);
+  }, []);
 
   // When the map data changes (a delta, another tab, our own save) or a server delta names
   // the open toilet (a name-only edit leaves its row unchanged), refresh the open panel
@@ -421,7 +419,7 @@ export default function LooMap({
     if (!selectionNeedsRefresh(selected.id, prevData, data, change)) return;
     const id = selected.id;
     const gone = isGoneFromMap(id, data, change);
-    getLooDetail(apiUrl, id).then((result) => {
+    getLooDetail(id).then((result) => {
       if (!mountedRef.current || selectedRef.current?.id !== id) return;
       const outcome = interpretRefetch(result, gone);
       if (outcome.kind === "update") {
@@ -741,7 +739,6 @@ export default function LooMap({
         map={mapInstance}
         data={data}
         activeFilters={activeFilters}
-        apiUrl={apiUrl}
         selectedToiletId={selectedToilet?.id ?? null}
         onToiletSelect={selectToilet}
         focusMarkerRef={focusMarkerRef}

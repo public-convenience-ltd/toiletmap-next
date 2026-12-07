@@ -103,8 +103,6 @@ export type VerifyState =
 export interface ToiletDetailsPanelProps {
   toilet: LooDetail;
   onClose: () => void;
-  /** Base URL for API calls; "" (the same-origin /api proxy) by default. */
-  apiUrl?: string;
   /**
    * The map's offline / stale-data message, repeated here while the panel covers the map's
    * own. Shown, not announced: the map's copy is the live region.
@@ -156,7 +154,6 @@ export interface ToiletDetailsPanelProps {
 export default function ToiletDetailsPanel({
   toilet,
   onClose,
-  apiUrl = "",
   notice,
   removed = false,
   canWriteDirectly = false,
@@ -323,7 +320,7 @@ export default function ToiletDetailsPanel({
   const onVerify = async () => {
     if (verify.status === "sending") return;
     setVerify({ status: "sending" });
-    const result = await verifyLoo(apiUrl, toilet.id);
+    const result = await verifyLoo(toilet.id);
     if (result.kind === "verified") {
       setVerify({ status: "done", verifiedAt: result.verifiedAt ?? new Date().toISOString() });
     } else if (result.kind === "removed") {
@@ -346,7 +343,7 @@ export default function ToiletDetailsPanel({
   const onRestore = async () => {
     if (restore.status === "sending") return;
     setRestore({ status: "sending" });
-    const result = await restoreLoo(apiUrl, toilet.id, {
+    const result = await restoreLoo(toilet.id, {
       details: canWriteDirectly ? undefined : restoreDetails,
       baseUpdatedAt: current.updatedAt,
     });

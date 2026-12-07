@@ -13,7 +13,6 @@ interface MapMarkersProps {
   map: L.Map | null;
   data: CompressedLoo[];
   activeFilters: ActiveFilters;
-  apiUrl: string;
   selectedToiletId: string | null;
   onToiletSelect: (loo: LooDetail) => void;
   /**
@@ -86,7 +85,6 @@ export default function MapMarkers({
   map,
   data,
   activeFilters,
-  apiUrl,
   selectedToiletId,
   onToiletSelect,
   focusMarkerRef,
@@ -104,13 +102,11 @@ export default function MapMarkers({
   const detachedRef = useRef<{ id: string; marker: L.Marker } | null>(null);
   const lastClickedIdRef = useRef<string | null>(null);
   // Refs keep marker click handlers stable so markers never need recreating
-  // just because the parent re-rendered with a new callback or apiUrl.
+  // just because the parent re-rendered with a new callback.
   const onToiletSelectRef = useRef(onToiletSelect);
   onToiletSelectRef.current = onToiletSelect;
   const selectedToiletIdRef = useRef(selectedToiletId);
   selectedToiletIdRef.current = selectedToiletId;
-  const apiUrlRef = useRef(apiUrl);
-  apiUrlRef.current = apiUrl;
 
   useEffect(() => {
     if (!map) return;
@@ -161,7 +157,7 @@ export default function MapMarkers({
       lastClickedIdRef.current = id;
       const cached = peekLooDetail(id);
       if (cached) onToiletSelectRef.current(cached);
-      const fresh = await getLooById(apiUrlRef.current, id);
+      const fresh = await getLooById(id);
       if (!fresh || fresh === cached || lastClickedIdRef.current !== id) return;
       // Don't reopen a panel the user closed while we were revalidating.
       if (cached && selectedToiletIdRef.current !== id) return;

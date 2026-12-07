@@ -55,7 +55,6 @@ export const DUPLICATE_RADIUS = 100;
 
 export interface ReportProblemProps {
   loo: LooDetail;
-  apiUrl: string;
   isAuthenticated: boolean;
   /**
    * The user's reports go live straight away (signed in with an unexpired session), so the
@@ -122,7 +121,6 @@ function describeNearby(from: LooDetail["location"], item: NearbyLoo): string {
 
 export default function ReportProblem({
   loo,
-  apiUrl,
   isAuthenticated,
   canWriteDirectly = false,
 }: ReportProblemProps) {
@@ -159,7 +157,7 @@ export default function ReportProblem({
     if (!location) return;
     setNearby({ status: "loading" });
     try {
-      const items = await fetchNearbyLoos(apiUrl, location, {
+      const items = await fetchNearbyLoos(location, {
         radius: DUPLICATE_RADIUS,
         excludeId: loo.id,
       });
@@ -226,7 +224,7 @@ export default function ReportProblem({
     if (!choice || isFixInstead(choice) || submitting) return;
     setSubmitting(true);
     setSubmitError(null);
-    const result = await reportLoo(apiUrl, loo.id, {
+    const result = await reportLoo(loo.id, {
       reason: choice,
       details,
       duplicateOf: duplicateOf ?? undefined,
@@ -250,7 +248,7 @@ export default function ReportProblem({
   const onUndo = async () => {
     if (outcome?.kind !== "applied" || undo.status === "sending") return;
     setUndo({ status: "sending" });
-    const result = await restoreLoo(apiUrl, loo.id, {
+    const result = await restoreLoo(loo.id, {
       details: "Undone straight after reporting it by mistake.",
       baseUpdatedAt: outcome.loo.updatedAt,
     });

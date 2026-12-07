@@ -7,7 +7,6 @@ import BaseLayout from "../../../layouts/BaseLayout.astro";
 const { id } = Astro.params;
 
 import { EDIT_PAGE_EXACT, loadLoo } from "../../../server/loadLoo";
-import { BROWSER_API_URL } from "../../../utils/api";
 import { notFoundResponse } from "../../../utils/looPage";
 import { looDisplayName } from "../../../utils/looSeo";
 import { sessionCanWriteDirectly } from "../../../utils/permissions";
@@ -16,7 +15,6 @@ import { hasSignedInFlag } from "../../../utils/session";
 
 // LooForm calls the same-origin /api/* proxy, which attaches the access token
 // server-side; the token is never rendered into the page.
-const apiUrl = BROWSER_API_URL;
 const isAuthenticated = hasSignedInFlag(Astro.cookies);
 // Only for the copy ("goes live straight away" vs "a moderator will check"): the API decides.
 const canWriteDirectly = sessionCanWriteDirectly(Astro.cookies);
@@ -47,7 +45,6 @@ const looId = id ?? toilet.id;
         mode="edit"
         initialData={toilet}
         looId={looId}
-        apiUrl={apiUrl}
         isAuthenticated={isAuthenticated}
         canWriteDirectly={canWriteDirectly}
       />

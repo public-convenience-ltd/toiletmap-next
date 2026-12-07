@@ -353,7 +353,6 @@ function Harness({
     <>
       <LocationPicker
         mode="edit"
-        apiUrl=""
         {...props}
         location={location}
         onChange={(lat, lng, source) => {
@@ -479,7 +478,6 @@ describe("LocationPicker: never moves by accident", () => {
     render(
       <LocationPicker
         mode="edit"
-        apiUrl=""
         location={ORIGINAL}
         onChange={vi.fn()}
         originalLocation={ORIGINAL}
@@ -506,7 +504,6 @@ describe("LocationPicker: never moves by accident", () => {
       render(
         <LocationPicker
           mode={location ? "edit" : "add"}
-          apiUrl=""
           location={location}
           originalLocation={location}
           onChange={onChange}
@@ -598,7 +595,6 @@ describe("LocationPicker: edit mode", () => {
     render(
       <LocationPicker
         mode="edit"
-        apiUrl=""
         location={ORIGINAL}
         originalLocation={ORIGINAL}
         onChange={vi.fn()}
@@ -644,7 +640,6 @@ describe("LocationPicker: edit mode", () => {
     render(
       <LocationPicker
         mode="edit"
-        apiUrl=""
         location={ORIGINAL}
         originalLocation={ORIGINAL}
         onChange={vi.fn()}
@@ -671,7 +666,7 @@ describe("LocationPicker: edit mode", () => {
     const L = (await import("leaflet")).default as unknown as {
       Icon: { Default: { mergeOptions: Mock } };
     };
-    render(<LocationPicker mode="edit" apiUrl="" location={ORIGINAL} onChange={vi.fn()} />);
+    render(<LocationPicker mode="edit" location={ORIGINAL} onChange={vi.fn()} />);
     expect(L.Icon.Default.mergeOptions).not.toHaveBeenCalled();
     for (const marker of fake.markers) expect(marker.options.icon).toBeDefined();
   });
@@ -681,7 +676,6 @@ describe("LocationPicker: edit mode", () => {
     render(
       <LocationPicker
         mode="edit"
-        apiUrl=""
         location={ORIGINAL}
         originalLocation={ORIGINAL}
         onChange={vi.fn()}
@@ -719,7 +713,6 @@ describe("LocationPicker: edit mode", () => {
     render(
       <LocationPicker
         mode="edit"
-        apiUrl=""
         location={ORIGINAL}
         originalLocation={ORIGINAL}
         onChange={vi.fn()}
@@ -851,7 +844,6 @@ describe("LocationPicker: edit mode", () => {
     render(
       <LocationPicker
         mode="edit"
-        apiUrl=""
         location={ORIGINAL}
         originalLocation={ORIGINAL}
         onChange={vi.fn()}
@@ -888,13 +880,7 @@ describe("LocationPicker: edit mode", () => {
 
   it("starts moving (with no ghost) when the toilet has no location yet", () => {
     render(
-      <LocationPicker
-        mode="edit"
-        apiUrl=""
-        location={null}
-        originalLocation={null}
-        onChange={vi.fn()}
-      />,
+      <LocationPicker mode="edit" location={null} originalLocation={null} onChange={vi.fn()} />,
     );
     expect(theMap().dragging.enabled()).toBe(true);
     expect(ghostMarkers()).toHaveLength(0);
@@ -990,7 +976,6 @@ describe("LocationPicker: add mode", () => {
     render(
       <LocationPicker
         mode="add"
-        apiUrl=""
         location={null}
         onChange={vi.fn()}
         initialView={{ lat: 51.5, lng: -0.12, zoom: 18 }}
@@ -1015,13 +1000,13 @@ describe("LocationPicker: add mode", () => {
       MAP_VIEW_STORAGE_KEY,
       JSON.stringify({ lat: 55.95, lng: -3.19, zoom: from }),
     );
-    render(<LocationPicker mode="add" apiUrl="" location={null} onChange={vi.fn()} />);
+    render(<LocationPicker mode="add" location={null} onChange={vi.fn()} />);
     expect(theMap().setView).toHaveBeenCalledWith([55.95, -3.19], to);
   });
 
   it("opens at ?lat&lng&zoom from the page URL (a close view at zoom 17)", () => {
     window.history.replaceState(null, "", "/loos/add?lat=52.2&lng=0.12&zoom=18");
-    render(<LocationPicker mode="add" apiUrl="" location={null} onChange={vi.fn()} />);
+    render(<LocationPicker mode="add" location={null} onChange={vi.fn()} />);
     expect(theMap().setView).toHaveBeenCalledWith([52.2, 0.12], 17);
   });
 
@@ -1030,12 +1015,12 @@ describe("LocationPicker: add mode", () => {
       MAP_VIEW_STORAGE_KEY,
       JSON.stringify({ lat: 55.95, lng: -3.19, zoom: 14 }),
     );
-    render(<LocationPicker mode="add" apiUrl="" location={null} onChange={vi.fn()} />);
+    render(<LocationPicker mode="add" location={null} onChange={vi.fn()} />);
     expect(theMap().setView).toHaveBeenCalledWith([55.95, -3.19], 14);
   });
 
   it("falls back to central London", () => {
-    render(<LocationPicker mode="add" apiUrl="" location={null} onChange={vi.fn()} />);
+    render(<LocationPicker mode="add" location={null} onChange={vi.fn()} />);
     expect(theMap().setView).toHaveBeenCalledWith([51.505, -0.09], 13);
   });
 
@@ -1043,7 +1028,6 @@ describe("LocationPicker: add mode", () => {
     render(
       <LocationPicker
         mode="add"
-        apiUrl=""
         location={null}
         onChange={vi.fn()}
         initialView={{ lat: 51.5, lng: -0.12, zoom: 17 }}
@@ -1074,7 +1058,6 @@ describe("LocationPicker: nearby toilets", () => {
         mode="add"
         initial={null}
         onChange={onChange}
-        apiUrl="https://api.test"
         initialView={{ ...SPOT, zoom: 18 }}
         {...props}
       />,
@@ -1094,10 +1077,14 @@ describe("LocationPicker: nearby toilets", () => {
     pan({ lat: -17.7, lng: 185 });
 
     await waitFor(() =>
-      expect(proximityCalls().map((url) => new URL(url).searchParams.get("lng"))).toContain("-175"),
+      expect(
+        proximityCalls().map((url) => new URL(url, "http://localhost").searchParams.get("lng")),
+      ).toContain("-175"),
     );
     for (const url of proximityCalls()) {
-      expect(Math.abs(Number(new URL(url).searchParams.get("lng")))).toBeLessThanOrEqual(180);
+      expect(
+        Math.abs(Number(new URL(url, "http://localhost").searchParams.get("lng"))),
+      ).toBeLessThanOrEqual(180);
     }
 
     await user.click(button("Use this location"));
@@ -1112,7 +1099,6 @@ describe("LocationPicker: nearby toilets", () => {
     render(
       <LocationPicker
         mode="edit"
-        apiUrl="https://api.test"
         excludeId="abc123"
         location={SPOT}
         originalLocation={SPOT}
@@ -1123,8 +1109,8 @@ describe("LocationPicker: nearby toilets", () => {
     await user.click(button("Change location"));
 
     await waitFor(() => expect(proximityCalls()).toHaveLength(1));
-    const url = new URL(proximityCalls()[0]);
-    expect(url.origin + url.pathname).toBe("https://api.test/api/loos/proximity");
+    expect(proximityCalls()[0].startsWith("/api/loos/proximity?")).toBe(true);
+    const url = new URL(proximityCalls()[0], "http://localhost");
     expect(Object.fromEntries(url.searchParams)).toEqual({
       lat: "51.5",
       lng: "-0.12",
@@ -1395,7 +1381,7 @@ describe("LocationPicker: enter coordinates", () => {
 
   it("accepts a pasted Google Maps link", async () => {
     const user = userEvent.setup();
-    render(<LocationPicker mode="add" apiUrl="" location={null} onChange={vi.fn()} />);
+    render(<LocationPicker mode="add" location={null} onChange={vi.fn()} />);
     await user.click(screen.getByText("Enter coordinates"));
     await user.click(field());
     await user.paste("https://www.google.com/maps/@51.5007292,-0.1246254,17z");
@@ -1410,7 +1396,7 @@ describe("LocationPicker: enter coordinates", () => {
     const onSubmit = vi.fn((e: Event) => e.preventDefault());
     render(
       <form onSubmit={onSubmit}>
-        <LocationPicker mode="add" apiUrl="" location={null} onChange={vi.fn()} />
+        <LocationPicker mode="add" location={null} onChange={vi.fn()} />
       </form>,
     );
     await user.click(screen.getByText("Enter coordinates"));
@@ -1426,7 +1412,7 @@ describe("LocationPicker: enter coordinates", () => {
 
   it("shows coordinates outside the UK on the map", async () => {
     const user = userEvent.setup();
-    render(<LocationPicker mode="add" apiUrl="" location={null} onChange={vi.fn()} />);
+    render(<LocationPicker mode="add" location={null} onChange={vi.fn()} />);
     await user.click(screen.getByText("Enter coordinates"));
     await user.type(field(), "48.8566, 2.3522{Enter}");
     expect(screen.queryByRole("alert")).toBeNull();
@@ -1435,7 +1421,7 @@ describe("LocationPicker: enter coordinates", () => {
 
   it("spots UK coordinates typed longitude first", async () => {
     const user = userEvent.setup();
-    render(<LocationPicker mode="add" apiUrl="" location={null} onChange={vi.fn()} />);
+    render(<LocationPicker mode="add" location={null} onChange={vi.fn()} />);
     await user.click(screen.getByText("Enter coordinates"));
     await user.type(field(), "-0.1276, 51.5034{Enter}");
     expect(screen.getByRole("alert")).toHaveTextContent(/wrong way round/);
@@ -1445,7 +1431,7 @@ describe("LocationPicker: enter coordinates", () => {
 
   it("uses guessed-swapped coordinates as typed when shown again unchanged", async () => {
     const user = userEvent.setup();
-    render(<LocationPicker mode="add" apiUrl="" location={null} onChange={vi.fn()} />);
+    render(<LocationPicker mode="add" location={null} onChange={vi.fn()} />);
     await user.click(screen.getByText("Enter coordinates"));
     // Victoria, Mahé (Seychelles): swapped it would be in the UK.
     await user.type(field(), "-4.62, 55.45{Enter}");
@@ -1459,7 +1445,7 @@ describe("LocationPicker: enter coordinates", () => {
 
   it("asks again when the guessed-swapped text is changed before showing it", async () => {
     const user = userEvent.setup();
-    render(<LocationPicker mode="add" apiUrl="" location={null} onChange={vi.fn()} />);
+    render(<LocationPicker mode="add" location={null} onChange={vi.fn()} />);
     await user.click(screen.getByText("Enter coordinates"));
     await user.type(field(), "-0.1276, 51.5034{Enter}");
     await user.clear(field());
@@ -1470,7 +1456,7 @@ describe("LocationPicker: enter coordinates", () => {
 
   it("trusts hemisphere letters where swapped would be the UK", async () => {
     const user = userEvent.setup();
-    render(<LocationPicker mode="add" apiUrl="" location={null} onChange={vi.fn()} />);
+    render(<LocationPicker mode="add" location={null} onChange={vi.fn()} />);
     await user.click(screen.getByText("Enter coordinates"));
     await user.type(field(), "4.62 S, 55.45 E{Enter}");
     expect(screen.queryByRole("alert")).toBeNull();
@@ -1482,7 +1468,6 @@ describe("LocationPicker: enter coordinates", () => {
     const { rerender } = render(
       <LocationPicker
         mode="edit"
-        apiUrl=""
         location={ORIGINAL}
         originalLocation={ORIGINAL}
         onChange={vi.fn()}
@@ -1495,7 +1480,6 @@ describe("LocationPicker: enter coordinates", () => {
     rerender(
       <LocationPicker
         mode="edit"
-        apiUrl=""
         location={{ lat: 51.6, lng: -0.2 }}
         originalLocation={ORIGINAL}
         onChange={vi.fn()}
@@ -1509,7 +1493,6 @@ describe("LocationPicker: enter coordinates", () => {
     rerender(
       <LocationPicker
         mode="edit"
-        apiUrl=""
         location={{ lat: 51.65, lng: -0.25 }}
         originalLocation={ORIGINAL}
         onChange={vi.fn()}
@@ -1545,13 +1528,7 @@ describe("LocationPicker: use my location", () => {
     const onChange = vi.fn();
     const controller = makeController();
     render(
-      <LocationPicker
-        mode="add"
-        apiUrl=""
-        location={null}
-        onChange={onChange}
-        controllerRef={controller}
-      />,
+      <LocationPicker mode="add" location={null} onChange={onChange} controllerRef={controller} />,
     );
 
     await user.click(button("Use my location"));
@@ -1574,13 +1551,7 @@ describe("LocationPicker: use my location", () => {
     stubGeolocation((success) => success(position(52.95, -1.15, 400)));
     const controller = makeController();
     render(
-      <LocationPicker
-        mode="add"
-        apiUrl=""
-        location={null}
-        onChange={vi.fn()}
-        controllerRef={controller}
-      />,
+      <LocationPicker mode="add" location={null} onChange={vi.fn()} controllerRef={controller} />,
     );
     await user.click(button("Use my location"));
     const approx =
@@ -1634,7 +1605,7 @@ describe("LocationPicker: use my location", () => {
     stubGeolocation((_s, error) =>
       error({ code: 1, message: "denied" } as GeolocationPositionError),
     );
-    render(<LocationPicker mode="add" apiUrl="" location={null} onChange={vi.fn()} />);
+    render(<LocationPicker mode="add" location={null} onChange={vi.fn()} />);
     await user.click(button("Use my location"));
     // In the line under the map, read out at once.
     expect(screen.getByRole("alert")).toHaveTextContent(
@@ -1652,13 +1623,7 @@ describe("LocationPicker: use my location", () => {
     stubGeolocation((success) => success(position(-33.8688, 151.2093)));
     const controller = makeController();
     render(
-      <LocationPicker
-        mode="add"
-        apiUrl=""
-        location={null}
-        onChange={vi.fn()}
-        controllerRef={controller}
-      />,
+      <LocationPicker mode="add" location={null} onChange={vi.fn()} controllerRef={controller} />,
     );
     await user.click(button("Use my location"));
     expect(screen.queryByRole("alert")).toBeNull();
@@ -1675,14 +1640,14 @@ describe("LocationPicker: use my location", () => {
   it("won't pan to 0, 0 (a broken fix)", async () => {
     const user = userEvent.setup();
     stubGeolocation((success) => success(position(0, 0)));
-    render(<LocationPicker mode="add" apiUrl="" location={null} onChange={vi.fn()} />);
+    render(<LocationPicker mode="add" location={null} onChange={vi.fn()} />);
     await user.click(button("Use my location"));
     expect(screen.getByRole("alert")).toHaveTextContent(/couldn't get your location/);
     expect(theMap().setView).toHaveBeenCalledTimes(1);
   });
 
   it("is hidden without geolocation support", () => {
-    render(<LocationPicker mode="add" apiUrl="" location={null} onChange={vi.fn()} />);
+    render(<LocationPicker mode="add" location={null} onChange={vi.fn()} />);
     expect(queryButton("Use my location")).toBeNull();
   });
 });
@@ -1711,7 +1676,7 @@ describe("LocationPicker: search", () => {
       return Promise.resolve(json({ data: [] }));
     });
     const onChange = vi.fn();
-    render(<LocationPicker mode="add" apiUrl="" location={null} onChange={onChange} />);
+    render(<LocationPicker mode="add" location={null} onChange={onChange} />);
 
     await user.type(screen.getByRole("searchbox", { name: "Search for a place" }), "Leeds{Enter}");
     await user.click(await screen.findByRole("button", { name: "Leeds Station" }));
@@ -1743,7 +1708,7 @@ describe("LocationPicker: search", () => {
   it("the box stops naming the result once something else moves the map", async () => {
     const user = userEvent.setup();
     leeds();
-    render(<LocationPicker mode="add" apiUrl="" location={null} onChange={vi.fn()} />);
+    render(<LocationPicker mode="add" location={null} onChange={vi.fn()} />);
     const box = screen.getByRole("searchbox", { name: "Search for a place" });
     await user.type(box, "Leeds{Enter}");
     await user.click(await screen.findByRole("button", { name: "Leeds Station" }));
@@ -1763,13 +1728,7 @@ describe("LocationPicker: search", () => {
     leeds();
     const controller = makeController();
     render(
-      <LocationPicker
-        mode="add"
-        apiUrl=""
-        location={null}
-        onChange={vi.fn()}
-        controllerRef={controller}
-      />,
+      <LocationPicker mode="add" location={null} onChange={vi.fn()} controllerRef={controller} />,
     );
     await user.type(screen.getByRole("searchbox", { name: "Search for a place" }), "Leeds{Enter}");
     await user.click(await screen.findByRole("button", { name: "Leeds Station" }));
@@ -1843,7 +1802,7 @@ describe("LocationPicker: search keyboard and feedback", () => {
   };
   const searchbox = () => screen.getByRole("searchbox", { name: "Search for a place" });
   const renderPicker = () =>
-    render(<LocationPicker mode="add" apiUrl="" location={null} onChange={vi.fn()} />);
+    render(<LocationPicker mode="add" location={null} onChange={vi.fn()} />);
 
   it("Enter picks the first result", async () => {
     const user = userEvent.setup();
@@ -1989,13 +1948,7 @@ describe("LocationPicker: map lifecycle", () => {
   it("hands its map to onMapReady, and null on unmount", () => {
     const onMapReady = vi.fn();
     const { unmount } = render(
-      <LocationPicker
-        mode="edit"
-        apiUrl=""
-        location={ORIGINAL}
-        onChange={vi.fn()}
-        onMapReady={onMapReady}
-      />,
+      <LocationPicker mode="edit" location={ORIGINAL} onChange={vi.fn()} onMapReady={onMapReady} />,
     );
     expect(onMapReady).toHaveBeenLastCalledWith(theMap());
 
@@ -2010,7 +1963,6 @@ describe("LocationPicker: initial view", () => {
     render(
       <LocationPicker
         mode="add"
-        apiUrl=""
         location={null}
         onChange={vi.fn()}
         initialView={{ lat: Number.NaN, lng: 0, zoom: 17 }}
@@ -2023,7 +1975,6 @@ describe("LocationPicker: initial view", () => {
     render(
       <LocationPicker
         mode="add"
-        apiUrl=""
         location={null}
         onChange={vi.fn()}
         initialView={{ lat: 51.5, lng: -0.12, zoom: 42 }}
@@ -2035,7 +1986,7 @@ describe("LocationPicker: initial view", () => {
 
   it("opens on the pin, not the URL view, when there is one", () => {
     window.history.replaceState(null, "", "/loos/add?lat=52.2&lng=0.12&zoom=18");
-    render(<LocationPicker mode="add" apiUrl="" location={ORIGINAL} onChange={vi.fn()} />);
+    render(<LocationPicker mode="add" location={ORIGINAL} onChange={vi.fn()} />);
     expect(theMap().setView).toHaveBeenCalledWith([ORIGINAL.lat, ORIGINAL.lng], 17);
     expect(button("Change location")).toBeInTheDocument();
   });
@@ -2512,7 +2463,6 @@ describe("LocationPicker: duplicate check as the map stops", () => {
         initial={null}
         onChange={onChange}
         controllerRef={controller}
-        apiUrl="https://api.test"
         initialView={{ ...SPOT, zoom: 18 }}
       />,
     );
@@ -2781,13 +2731,7 @@ describe("LocationPicker: a resize (a phone rotated) is not a pan", () => {
       { id: "dup1", name: "Station toilets", location: offset(SPOT, 8, 0), active: true },
     ];
     render(
-      <Harness
-        mode="add"
-        initial={null}
-        onChange={vi.fn()}
-        apiUrl="https://api.test"
-        initialView={{ ...SPOT, zoom: 18 }}
-      />,
+      <Harness mode="add" initial={null} onChange={vi.fn()} initialView={{ ...SPOT, zoom: 18 }} />,
     );
     await screen.findByRole("group", { name: /There's already a toilet/ }, { timeout: 2000 });
     resize([0.3, 0.3]);
@@ -2813,13 +2757,7 @@ describe("LocationPicker: keyboard and focus", () => {
       { id: "dup1", name: "Station toilets", location: offset(SPOT, 8, 0), active: true },
     ];
     render(
-      <Harness
-        mode="add"
-        initial={null}
-        onChange={vi.fn()}
-        apiUrl="https://api.test"
-        initialView={{ ...SPOT, zoom: 18 }}
-      />,
+      <Harness mode="add" initial={null} onChange={vi.fn()} initialView={{ ...SPOT, zoom: 18 }} />,
     );
     // A keyboard user tabs to the button before the check (debounced) comes back.
     act(() => button("Use this location").focus());
@@ -3458,7 +3396,6 @@ describe("LocationPicker: third pass review fixes", () => {
       <Harness
         mode="add"
         initial={null}
-        apiUrl="https://api.test"
         onChange={vi.fn()}
         initialView={{ lat: 51.6, lng: -0.2, zoom: 17 }}
       />,

@@ -109,7 +109,6 @@ describe("MapMarkers", () => {
     map,
     data,
     activeFilters: DEFAULT_FILTERS,
-    apiUrl: "",
     selectedToiletId: null,
     onToiletSelect: () => undefined,
     ...overrides,

@@ -96,7 +96,7 @@ const onProximity = (status: number, body: unknown) =>
 
 const setup = (props: Partial<Parameters<typeof ReportProblem>[0]> = {}) => {
   const user = userEvent.setup();
-  render(<ReportProblem loo={loo} apiUrl="" isAuthenticated={false} {...props} />);
+  render(<ReportProblem loo={loo} isAuthenticated={false} {...props} />);
   return user;
 };
 

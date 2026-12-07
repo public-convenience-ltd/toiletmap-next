@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
-import { getApiUrl } from "../../api/config";
 import {
   applyDelta,
   type CompressedLoo,
@@ -123,7 +122,7 @@ async function fetchJson(url: string): Promise<unknown> {
  *    and back off exponentially (≤ 5 min).
  * 4. Follows changes written by other tabs / the edit form via mapCache.subscribe.
  */
-export function useMapData(apiUrl: string, options: UseMapDataOptions = {}): MapDataState {
+export function useMapData(options: UseMapDataOptions = {}): MapDataState {
   const pollIntervalMs = options.pollIntervalMs ?? POLL_INTERVAL_MS;
   const maxBackoffMs = options.maxBackoffMs ?? MAX_BACKOFF_MS;
 
@@ -188,7 +187,7 @@ export function useMapData(apiUrl: string, options: UseMapDataOptions = {}): Map
      * `replace`: store it even over a record with a newer cursor (that cursor was rejected).
      */
     const fetchDump = async (replace = false) => {
-      const body = await fetchJson(getApiUrl(apiUrl, "/api/loos/dump"));
+      const body = await fetchJson("/api/loos/dump");
       if (!isDumpBody(body)) throw new SyncError("Invalid dump payload", "stale");
       const serverCursor = typeof body.cursor === "string" ? body.cursor : null;
       try {
@@ -214,9 +213,7 @@ export function useMapData(apiUrl: string, options: UseMapDataOptions = {}): Map
     const fetchUpdates = async (since: string, dumpOnFailure = true) => {
       let body: unknown;
       try {
-        body = await fetchJson(
-          getApiUrl(apiUrl, `/api/loos/updates?since=${encodeURIComponent(since)}`),
-        );
+        body = await fetchJson(`/api/loos/updates?since=${encodeURIComponent(since)}`);
       } catch (error) {
         // The server rejected the cursor: start over from a dump, replacing the record
         // that holds the rejected cursor even if the dump's cursor is older.
@@ -350,7 +347,7 @@ export function useMapData(apiUrl: string, options: UseMapDataOptions = {}): Map
       window.removeEventListener("online", onOnline);
       refreshRef.current = noop;
     };
-  }, [apiUrl, pollIntervalMs, maxBackoffMs]);
+  }, [pollIntervalMs, maxBackoffMs]);
 
   const refresh = useCallback(() => refreshRef.current(), []);
 

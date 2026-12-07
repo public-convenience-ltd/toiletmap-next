@@ -60,8 +60,6 @@ export interface LooFormProps {
   mode: LooFormMode;
   initialData?: LooDetail | null;
   looId?: string;
-  /** API origin. "" means same-origin relative URLs (the client worker proxies /api/*). */
-  apiUrl: string;
   isAuthenticated: boolean;
   /**
    * The user is signed in with an unexpired session, so their saves go live straight away
@@ -273,7 +271,6 @@ export default function LooForm({
   mode,
   initialData,
   looId,
-  apiUrl,
   isAuthenticated,
   canWriteDirectly = false,
   initialView,
@@ -570,7 +567,7 @@ export default function LooForm({
     setSubmitError(null);
     setOutcome(null);
 
-    const url = mode === "edit" && looId ? `${apiUrl}/api/loos/${looId}` : `${apiUrl}/api/loos`;
+    const url = mode === "edit" && looId ? `/api/loos/${looId}` : "/api/loos";
     const method = mode === "edit" ? "PUT" : "POST";
 
     try {
@@ -1149,7 +1146,6 @@ export default function LooForm({
               canWriteDirectly={trusted}
               blockedIssue={locationIssue}
               mode={mode}
-              apiUrl={apiUrl}
               excludeId={mode === "edit" ? looId : undefined}
               initialView={mode === "add" ? initialView : undefined}
               onMovingChange={(moving) => {

@@ -4,7 +4,7 @@
  * record of changes this browser suggested that are awaiting moderation.
  *
  * Requests go to the same-origin `/api/*` proxy (which attaches the session's
- * access token server-side), so `apiUrl` is normally "".
+ * access token server-side).
  *
  * On a 200 from report/restore the change is already live: the map cache is
  * patched (read-your-writes) and the in-memory detail is evicted so the next
@@ -13,7 +13,6 @@
 import type { RemovalCategory } from "@toiletmap/api-contract/limits";
 import { describeIssues } from "../components/LooForm/issues";
 import { isRecord } from "../lib/guards";
-import { getApiUrl } from "./config";
 import { evictLooDetail, type LooDetail } from "./loos";
 import { applyLocalMutation, type CompressedLoo, isCompressedLoo } from "./mapCache";
 import { isEditingPaused } from "./writeMode";
@@ -90,12 +89,11 @@ const NETWORK_MESSAGE = "We couldn't reach the server. Check your connection and
 const looPath = (id: string, action: string) => `/api/loos/${encodeURIComponent(id)}/${action}`;
 
 async function post(
-  apiUrl: string,
   path: string,
   body?: unknown,
 ): Promise<{ status: number; body: unknown } | null> {
   try {
-    const response = await fetch(getApiUrl(apiUrl, path), {
+    const response = await fetch(path, {
       method: "POST",
       credentials: "same-origin",
       headers: {
@@ -202,12 +200,11 @@ const trimmedOrUndefined = (text: string | undefined) => {
 };
 
 async function sendChange(
-  apiUrl: string,
   id: string,
   action: "report" | "restore",
   payload: Record<string, unknown>,
 ): Promise<ChangeOutcome> {
-  const result = await post(apiUrl, looPath(id, action), payload);
+  const result = await post(looPath(id, action), payload);
   if (!result) return { kind: "error", message: NETWORK_MESSAGE };
   const outcome = interpretChange(id, result.status, result.body, "Please try again.");
   if (outcome.kind !== "applied-raw") return outcome;
@@ -216,26 +213,22 @@ async function sendChange(
 }
 
 /** `POST /api/loos/:id/report` — remove a toilet from the map (or queue the report). */
-export function reportLoo(apiUrl: string, id: string, input: ReportInput): Promise<ChangeOutcome> {
+export function reportLoo(id: string, input: ReportInput): Promise<ChangeOutcome> {
   const details = trimmedOrUndefined(input.details);
   const payload: Record<string, unknown> = { reason: input.reason };
   if (details) payload.details = details;
   if (input.reason === "duplicate" && input.duplicateOf) payload.duplicateOf = input.duplicateOf;
   if (input.baseUpdatedAt) payload.baseUpdatedAt = input.baseUpdatedAt;
-  return sendChange(apiUrl, id, "report", payload);
+  return sendChange(id, "report", payload);
 }
 
 /** `POST /api/loos/:id/restore` — put a removed toilet back on the map (or queue the request). */
-export function restoreLoo(
-  apiUrl: string,
-  id: string,
-  input: RestoreInput = {},
-): Promise<ChangeOutcome> {
+export function restoreLoo(id: string, input: RestoreInput = {}): Promise<ChangeOutcome> {
   const details = trimmedOrUndefined(input.details);
   const payload: Record<string, unknown> = {};
   if (details) payload.details = details;
   if (input.baseUpdatedAt) payload.baseUpdatedAt = input.baseUpdatedAt;
-  return sendChange(apiUrl, id, "restore", payload);
+  return sendChange(id, "restore", payload);
 }
 
 /**
@@ -243,8 +236,8 @@ export function restoreLoo(
  * doesn't change the toilet's map row, so the map cache is left alone; the cached detail
  * is evicted so the next open shows the new date.
  */
-export async function verifyLoo(apiUrl: string, id: string): Promise<VerifyOutcome> {
-  const result = await post(apiUrl, looPath(id, "verify"));
+export async function verifyLoo(id: string): Promise<VerifyOutcome> {
+  const result = await post(looPath(id, "verify"));
   if (!result) return { kind: "error", message: NETWORK_MESSAGE };
   const { status, body } = result;
   if (status >= 200 && status < 300) {
@@ -377,7 +370,6 @@ const readLatLng = (value: unknown): { lat: number; lng: number } | null => {
  * Throws on a network or server error.
  */
 export async function fetchNearbyLoos(
-  apiUrl: string,
   location: { lat: number; lng: number },
   { radius = 100, excludeId }: { radius?: number; excludeId?: string } = {},
 ): Promise<NearbyLoo[]> {
@@ -387,7 +379,7 @@ export async function fetchNearbyLoos(
     radius: String(radius),
   });
   if (excludeId) params.set("exclude", excludeId);
-  const response = await fetch(getApiUrl(apiUrl, `/api/loos/proximity?${params.toString()}`), {
+  const response = await fetch(`/api/loos/proximity?${params.toString()}`, {
     headers: { accept: "application/json" },
   });
   if (!response.ok) throw new Error(`Nearby toilets request failed: ${response.status}`);

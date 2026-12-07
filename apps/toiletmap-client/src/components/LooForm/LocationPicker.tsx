@@ -209,8 +209,6 @@ export interface LocationPickerProps {
   /** Receives the picker's Leaflet map (and null on unmount). */
   onMapReady?: (map: L.Map | null) => void;
   mode: "add" | "edit";
-  /** API origin for the nearby-toilets lookup. "" means same-origin. */
-  apiUrl: string;
   /** The toilet being edited, left out of the nearby toilets and duplicate checks. */
   excludeId?: string;
   /** "Edit that toilet" on the duplicate prompt. Without it, a link to its edit page is shown. */
@@ -369,7 +367,6 @@ export default function LocationPicker({
   onChange,
   onMapReady,
   mode,
-  apiUrl,
   excludeId,
   onEditExisting,
   onRestoreExisting,
@@ -404,7 +401,6 @@ export default function LocationPicker({
     location,
     originalLocation,
     onChange,
-    apiUrl,
     excludeId,
     mode,
     canWriteDirectly,
@@ -413,7 +409,6 @@ export default function LocationPicker({
     location,
     originalLocation,
     onChange,
-    apiUrl,
     excludeId,
     mode,
     canWriteDirectly,
@@ -658,9 +653,9 @@ export default function LocationPicker({
 
   /** Fetch the toilets around `at`. Null when the lookup failed (or was superseded). */
   const fetchNearby = async (at: LatLng, signal?: AbortSignal): Promise<NearbyLoo[] | null> => {
-    const { apiUrl: api, excludeId: exclude } = latest.current;
+    const { excludeId: exclude } = latest.current;
     try {
-      const res = await fetch(buildProximityUrl(api, at, exclude), {
+      const res = await fetch(buildProximityUrl(at, exclude), {
         signal,
         credentials: "same-origin",
         headers: { accept: "application/json" },

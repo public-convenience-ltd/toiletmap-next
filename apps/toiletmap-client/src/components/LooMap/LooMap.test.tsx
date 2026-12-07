@@ -144,11 +144,11 @@ const panelHeading = (name: string) => screen.findByRole("heading", { name });
 beforeEach(() => {
   setMapData();
   getLooById.mockReset();
-  getLooById.mockImplementation(async (_api: string, id: string) => looFor(id));
+  getLooById.mockImplementation(async (id: string) => looFor(id));
   peekLooDetail.mockReset();
   peekLooDetail.mockReturnValue(null);
   getLooDetail.mockReset();
-  getLooDetail.mockImplementation(async (_api: string, id: string) => ({
+  getLooDetail.mockImplementation(async (id: string) => ({
     loo: looFor(id),
     fresh: true,
   }));
@@ -172,7 +172,7 @@ describe("LooMap ?saved=1", () => {
   it("confirms the save in a toast, outside the panel, and strips the param", async () => {
     const user = userEvent.setup();
     window.history.replaceState(null, "", "/loos/aaa?saved=1");
-    render(<LooMap apiUrl="" initialToiletId="aaa" />);
+    render(<LooMap initialToiletId="aaa" />);
 
     const heading = await panelHeading("Toilet aaa");
     const message = await screen.findByText(SAVED_MESSAGE);
@@ -190,7 +190,7 @@ describe("LooMap ?saved=1", () => {
 
   it("says a new toilet is on the map after saved=added", async () => {
     window.history.replaceState(null, "", "/loos/aaa?saved=added");
-    render(<LooMap apiUrl="" initialToiletId="aaa" />);
+    render(<LooMap initialToiletId="aaa" />);
     await panelHeading("Toilet aaa");
     expect(toasts()).toContainElement(await screen.findByText(ADDED_MESSAGE));
     expect(screen.queryByText(SAVED_MESSAGE)).not.toBeInTheDocument();
@@ -199,7 +199,7 @@ describe("LooMap ?saved=1", () => {
 
   it("does not show the toast without the param", async () => {
     window.history.replaceState(null, "", "/loos/aaa");
-    render(<LooMap apiUrl="" initialToiletId="aaa" />);
+    render(<LooMap initialToiletId="aaa" />);
     await panelHeading("Toilet aaa");
     expect(screen.queryByText(SAVED_MESSAGE)).not.toBeInTheDocument();
     // The region is there all along (empty), so a later toast is announced.
@@ -208,7 +208,7 @@ describe("LooMap ?saved=1", () => {
 
   it("keeps the toast clear of the panel and the bottom controls: at the top of the map", async () => {
     window.history.replaceState(null, "", "/loos/aaa?saved=1");
-    render(<LooMap apiUrl="" initialToiletId="aaa" />);
+    render(<LooMap initialToiletId="aaa" />);
     await panelHeading("Toilet aaa");
     await screen.findByText(SAVED_MESSAGE);
     // Below the search bar (toastLayout covers the geometry; happy-dom has no layout).
@@ -221,7 +221,7 @@ describe("LooMap history", () => {
     const user = userEvent.setup();
     const push = vi.spyOn(window.history, "pushState");
     const replace = vi.spyOn(window.history, "replaceState");
-    render(<LooMap apiUrl="" />);
+    render(<LooMap />);
 
     await user.click(screen.getByRole("button", { name: "Marker aaa" }));
     await panelHeading("Toilet aaa");
@@ -238,7 +238,7 @@ describe("LooMap history", () => {
   it("does not add a history entry on the initial /loos/:id load", async () => {
     const push = vi.spyOn(window.history, "pushState");
     window.history.replaceState(null, "", "/loos/aaa");
-    render(<LooMap apiUrl="" initialToiletId="aaa" />);
+    render(<LooMap initialToiletId="aaa" />);
     await panelHeading("Toilet aaa");
     expect(push).not.toHaveBeenCalled();
     expect(window.location.pathname).toBe("/loos/aaa");
@@ -247,7 +247,7 @@ describe("LooMap history", () => {
   it("steps back over its own entry when the panel is closed", async () => {
     const user = userEvent.setup();
     const back = vi.spyOn(window.history, "back").mockImplementation(() => undefined);
-    render(<LooMap apiUrl="" />);
+    render(<LooMap />);
 
     await user.click(screen.getByRole("button", { name: "Marker aaa" }));
     await panelHeading("Toilet aaa");
@@ -263,7 +263,7 @@ describe("LooMap history", () => {
     const user = userEvent.setup();
     const back = vi.spyOn(window.history, "back");
     window.history.replaceState(null, "", "/loos/aaa");
-    render(<LooMap apiUrl="" initialToiletId="aaa" />);
+    render(<LooMap initialToiletId="aaa" />);
     await panelHeading("Toilet aaa");
 
     // The open panel's Close collapses it (as on the original site); the second closes it.
@@ -275,7 +275,7 @@ describe("LooMap history", () => {
 
   it("follows Back/Forward (popstate) to close and reopen the panel", async () => {
     const user = userEvent.setup();
-    render(<LooMap apiUrl="" />);
+    render(<LooMap />);
     await user.click(screen.getByRole("button", { name: "Marker aaa" }));
     await panelHeading("Toilet aaa");
 
@@ -295,7 +295,7 @@ describe("LooMap history", () => {
       window.dispatchEvent(new PopStateEvent("popstate"));
     });
     await panelHeading("Toilet bbb");
-    expect(getLooById).toHaveBeenLastCalledWith("", "bbb");
+    expect(getLooById).toHaveBeenLastCalledWith("bbb");
     // Following the address bar never writes to history itself.
     expect(push).not.toHaveBeenCalled();
     expect(window.location.pathname).toBe("/loos/bbb");
@@ -330,7 +330,7 @@ const renderOnly = async () => {
 describe("LooMap Back/Forward races", () => {
   it("Forward straight after Back reopens the panel (the close isn't replayed onto the new URL)", async () => {
     const user = userEvent.setup();
-    render(<LooMap apiUrl="" />);
+    render(<LooMap />);
     await user.click(screen.getByRole("button", { name: "Marker aaa" }));
     await panelHeading("Toilet aaa");
     expect(window.location.pathname).toBe("/loos/aaa");
@@ -355,7 +355,7 @@ describe("LooMap Back/Forward races", () => {
 
   it("a slow Forward fetch overtaken by Back doesn't reopen the panel", async () => {
     const user = userEvent.setup();
-    render(<LooMap apiUrl="" />);
+    render(<LooMap />);
     await user.click(screen.getByRole("button", { name: "Marker aaa" }));
     await panelHeading("Toilet aaa");
     const { go } = fakeTwoEntryHistory("aaa");
@@ -382,7 +382,7 @@ describe("LooMap Back/Forward races", () => {
 
   it("shows the cached copy at once on Forward, then the server's", async () => {
     const user = userEvent.setup();
-    render(<LooMap apiUrl="" />);
+    render(<LooMap />);
     await user.click(screen.getByRole("button", { name: "Marker aaa" }));
     await panelHeading("Toilet aaa");
     const { go } = fakeTwoEntryHistory("aaa");
@@ -407,7 +407,7 @@ describe("LooMap Back/Forward races", () => {
 
   it("Escape closes a panel Forward just reopened, before its effects have run", async () => {
     const user = userEvent.setup();
-    render(<LooMap apiUrl="" />);
+    render(<LooMap />);
     await user.click(screen.getByRole("button", { name: "Marker aaa" }));
     await panelHeading("Toilet aaa");
     const { back, go } = fakeTwoEntryHistory("aaa");
@@ -430,7 +430,7 @@ describe("LooMap Back/Forward races", () => {
 
   it("resets the address bar to / when the toilet Forward lands on can't be loaded", async () => {
     const user = userEvent.setup();
-    render(<LooMap apiUrl="" />);
+    render(<LooMap />);
     await user.click(screen.getByRole("button", { name: "Marker aaa" }));
     await panelHeading("Toilet aaa");
     const { go } = fakeTwoEntryHistory("aaa");
@@ -454,7 +454,7 @@ describe("LooMap initial /loos/:id load", () => {
       }),
     );
     window.history.replaceState(null, "", "/loos/aaa");
-    render(<LooMap apiUrl="" initialToiletId="aaa" />);
+    render(<LooMap initialToiletId="aaa" />);
 
     await user.click(screen.getByRole("button", { name: "Marker bbb" }));
     await panelHeading("Toilet bbb");
@@ -482,7 +482,7 @@ describe("LooMap initial /loos/:id load", () => {
       }),
     );
     window.history.replaceState(null, "", "/loos/aaa");
-    render(<LooMap apiUrl="" initialToiletId="aaa" />);
+    render(<LooMap initialToiletId="aaa" />);
 
     await user.click(screen.getByRole("button", { name: "Marker aaa" }));
     await panelHeading("Toilet aaa");
@@ -497,7 +497,7 @@ describe("LooMap initial /loos/:id load", () => {
   it("resets the address bar to / when the initial toilet can't be loaded", async () => {
     getLooById.mockResolvedValueOnce(null);
     window.history.replaceState(null, "", "/loos/aaa");
-    render(<LooMap apiUrl="" initialToiletId="aaa" />);
+    render(<LooMap initialToiletId="aaa" />);
     await waitFor(() => expect(window.location.pathname).toBe("/"));
     expect(screen.queryByRole("heading")).not.toBeInTheDocument();
     // And says why the map opened without it.
@@ -510,7 +510,7 @@ describe("LooMap initial /loos/:id load", () => {
 describe("LooMap freshness", () => {
   it("revalidates the open toilet when the map data changes", async () => {
     const user = userEvent.setup();
-    const { rerender } = render(<LooMap apiUrl="" />);
+    const { rerender } = render(<LooMap />);
     await user.click(screen.getByRole("button", { name: "Marker aaa" }));
     await panelHeading("Toilet aaa");
 
@@ -519,15 +519,15 @@ describe("LooMap freshness", () => {
       fresh: true,
     });
     setMapData({ data: [ROWS[0], ["bbb", "gcpvj1", 3]], version: 2 });
-    rerender(<LooMap apiUrl="" />);
+    rerender(<LooMap />);
 
     await panelHeading("Renamed elsewhere");
-    expect(getLooDetail).toHaveBeenLastCalledWith("", "aaa");
+    expect(getLooDetail).toHaveBeenLastCalledWith("aaa");
   });
 
   it("revalidates the open toilet when a delta names it but its row is unchanged (name edit)", async () => {
     const user = userEvent.setup();
-    const { rerender } = render(<LooMap apiUrl="" />);
+    const { rerender } = render(<LooMap />);
     await user.click(screen.getByRole("button", { name: "Marker aaa" }));
     await panelHeading("Toilet aaa");
 
@@ -537,19 +537,19 @@ describe("LooMap freshness", () => {
     });
     // Same data array: only the change set says "aaa" was upserted.
     setMapData({ lastChange: { upserted: ["aaa"], deleted: [] } });
-    rerender(<LooMap apiUrl="" />);
+    rerender(<LooMap />);
 
     await panelHeading("Renamed in another tab");
-    expect(getLooDetail).toHaveBeenLastCalledWith("", "aaa");
+    expect(getLooDetail).toHaveBeenLastCalledWith("aaa");
   });
 
   it("ignores a delta that names other toilets", async () => {
     const user = userEvent.setup();
-    const { rerender } = render(<LooMap apiUrl="" />);
+    const { rerender } = render(<LooMap />);
     await user.click(screen.getByRole("button", { name: "Marker aaa" }));
     await panelHeading("Toilet aaa");
     setMapData({ lastChange: { upserted: ["bbb"], deleted: [] } });
-    rerender(<LooMap apiUrl="" />);
+    rerender(<LooMap />);
     await act(async () => {
       await Promise.resolve();
     });
@@ -558,13 +558,13 @@ describe("LooMap freshness", () => {
 
   it("shows the removed state when the open toilet leaves the map and 404s", async () => {
     const user = userEvent.setup();
-    const { rerender } = render(<LooMap apiUrl="" />);
+    const { rerender } = render(<LooMap />);
     await user.click(screen.getByRole("button", { name: "Marker aaa" }));
     await panelHeading("Toilet aaa");
 
     getLooDetail.mockResolvedValueOnce({ loo: null, fresh: true });
     setMapData({ data: [ROWS[1]], version: 2 });
-    rerender(<LooMap apiUrl="" />);
+    rerender(<LooMap />);
 
     expect(await screen.findByText(new RegExp(REMOVED_MESSAGE))).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Toilet aaa" })).toBeInTheDocument();
@@ -572,27 +572,27 @@ describe("LooMap freshness", () => {
 
   it("shows the removed state when the open toilet leaves the map and the refetch fails", async () => {
     const user = userEvent.setup();
-    const { rerender } = render(<LooMap apiUrl="" />);
+    const { rerender } = render(<LooMap />);
     await user.click(screen.getByRole("button", { name: "Marker aaa" }));
     await panelHeading("Toilet aaa");
 
     // Network error: getLooDetail falls back to the (stale, still active) cached copy.
     getLooDetail.mockResolvedValueOnce({ loo: looFor("aaa"), fresh: false });
     setMapData({ data: [ROWS[1]], lastChange: { upserted: [], deleted: ["aaa"] }, version: 2 });
-    rerender(<LooMap apiUrl="" />);
+    rerender(<LooMap />);
 
     expect(await screen.findByText(new RegExp(REMOVED_MESSAGE))).toBeInTheDocument();
   });
 
   it("keeps the panel as it is when the refetch fails but the toilet is still on the map", async () => {
     const user = userEvent.setup();
-    const { rerender } = render(<LooMap apiUrl="" />);
+    const { rerender } = render(<LooMap />);
     await user.click(screen.getByRole("button", { name: "Marker aaa" }));
     await panelHeading("Toilet aaa");
 
     getLooDetail.mockResolvedValueOnce({ loo: looFor("aaa", { name: "Stale" }), fresh: false });
     setMapData({ lastChange: { upserted: ["aaa"], deleted: [] } });
-    rerender(<LooMap apiUrl="" />);
+    rerender(<LooMap />);
     await waitFor(() => expect(getLooDetail).toHaveBeenCalledTimes(1));
     await act(async () => {
       await Promise.resolve();
@@ -603,21 +603,21 @@ describe("LooMap freshness", () => {
 
   it("shows the removed state when the open toilet comes back inactive", async () => {
     const user = userEvent.setup();
-    const { rerender } = render(<LooMap apiUrl="" />);
+    const { rerender } = render(<LooMap />);
     await user.click(screen.getByRole("button", { name: "Marker aaa" }));
     await panelHeading("Toilet aaa");
 
     getLooDetail.mockResolvedValueOnce({ loo: looFor("aaa", { active: false }), fresh: true });
     setMapData({ data: [ROWS[1]], version: 2 });
-    rerender(<LooMap apiUrl="" />);
+    rerender(<LooMap />);
 
     expect(await screen.findByText(new RegExp(REMOVED_MESSAGE))).toBeInTheDocument();
   });
 
   it("does not refetch when nothing is selected", async () => {
-    const { rerender } = render(<LooMap apiUrl="" />);
+    const { rerender } = render(<LooMap />);
     setMapData({ data: [ROWS[1]], version: 2 });
-    rerender(<LooMap apiUrl="" />);
+    rerender(<LooMap />);
     await Promise.resolve();
     expect(getLooById).not.toHaveBeenCalled();
     expect(getLooDetail).not.toHaveBeenCalled();
@@ -626,7 +626,7 @@ describe("LooMap freshness", () => {
   it("shows a status notice when the data is stale or offline", () => {
     const at = new Date(2026, 10, 17, 14, 30).getTime();
     setMapData({ status: "stale", lastSyncedAt: at });
-    const { rerender } = render(<LooMap apiUrl="" />);
+    const { rerender } = render(<LooMap />);
     const notice = screen.getByText("Couldn't refresh — showing data from 14:30");
     expect(notice.closest('[role="status"]')).not.toBeNull();
     // A DS Notice in the bottom-right column, above "Add a toilet here", never over it.
@@ -636,18 +636,18 @@ describe("LooMap freshness", () => {
     expect(column).toContainElement(screen.getByRole("link", { name: "Add a toilet here" }));
 
     setMapData({ status: "offline" });
-    rerender(<LooMap apiUrl="" />);
+    rerender(<LooMap />);
     expect(screen.getByText("Offline — showing saved data")).toBeInTheDocument();
 
     setMapData({ status: "ok" });
-    rerender(<LooMap apiUrl="" />);
+    rerender(<LooMap />);
     expect(screen.queryByText(/showing saved data|Couldn't refresh/)).not.toBeInTheDocument();
   });
 
   it("shows the notice in the open panel (which would cover it), keeping one live region", async () => {
     const user = userEvent.setup();
     setMapData({ status: "offline" });
-    const { container } = render(<LooMap apiUrl="" />);
+    const { container } = render(<LooMap />);
     const mapNotice = container.querySelector(".map-freshness-notice");
     expect(mapNotice).toHaveClass("map-freshness-notice--shown");
 
@@ -683,11 +683,11 @@ describe("LooMap empty state", () => {
   it("says so when there are no toilets in view, once the data is in", () => {
     nothingInView();
     setMapData({ loading: true });
-    const { rerender } = render(<LooMap apiUrl="" />);
+    const { rerender } = render(<LooMap />);
     expect(screen.queryByText(EMPTY_MESSAGE)).not.toBeInTheDocument();
 
     setMapData({ loading: false });
-    rerender(<LooMap apiUrl="" />);
+    rerender(<LooMap />);
     const notice = screen.getByText(EMPTY_MESSAGE);
     expect(notice.closest(".notice")).toHaveClass("notice--info");
     expect(notice.closest(".map-chrome-bottom-right")).not.toBeNull();
@@ -696,7 +696,7 @@ describe("LooMap empty state", () => {
   it("announces through a live region that is on the page before the message", () => {
     nothingInView();
     setMapData({ loading: true });
-    const { container, rerender } = render(<LooMap apiUrl="" />);
+    const { container, rerender } = render(<LooMap />);
     const region = container.querySelector(".map-empty-notice");
     expect(region).toHaveAttribute("role", "status");
     expect(region).toBeEmptyDOMElement();
@@ -704,7 +704,7 @@ describe("LooMap empty state", () => {
     expect(region).not.toHaveAttribute("data-map-control");
 
     setMapData({ loading: false });
-    rerender(<LooMap apiUrl="" />);
+    rerender(<LooMap />);
     // The same element, now with the message in it (the Notice itself isn't a second region).
     expect(container.querySelector(".map-empty-notice")).toBe(region);
     expect(region).toHaveTextContent(EMPTY_MESSAGE);
@@ -720,7 +720,7 @@ describe("LooMap empty state", () => {
     (status, freshness) => {
       nothingInView();
       setMapData({ loading: false, status, data: [], lastSyncedAt: null });
-      render(<LooMap apiUrl="" />);
+      render(<LooMap />);
       expect(screen.getByText(new RegExp(freshness))).toBeInTheDocument();
       expect(screen.queryByText(EMPTY_MESSAGE)).not.toBeInTheDocument();
       expect(screen.queryByText(EMPTY_FILTERED_MESSAGE)).not.toBeInTheDocument();
@@ -730,18 +730,18 @@ describe("LooMap empty state", () => {
   it("still says the area is empty when saved data is on screen while offline", () => {
     nothingInView();
     setMapData({ loading: false, status: "offline" });
-    render(<LooMap apiUrl="" />);
+    render(<LooMap />);
     expect(screen.getByText(EMPTY_MESSAGE)).toBeInTheDocument();
   });
 
   it("shows nothing while toilets are in view", () => {
-    render(<LooMap apiUrl="" />);
+    render(<LooMap />);
     expect(screen.queryByText(EMPTY_MESSAGE)).not.toBeInTheDocument();
     expect(screen.queryByText(EMPTY_FILTERED_MESSAGE)).not.toBeInTheDocument();
   });
 
   it("updates as the map moves", () => {
-    render(<LooMap apiUrl="" />);
+    render(<LooMap />);
     expect(screen.queryByText(EMPTY_MESSAGE)).not.toBeInTheDocument();
     nothingInView();
     act(() => fakeMap.fire("moveend"));
@@ -757,7 +757,7 @@ describe("LooMap empty state", () => {
         return lng >= 170 && lng <= 190;
       },
     });
-    render(<LooMap apiUrl="" />);
+    render(<LooMap />);
     expect(screen.queryByText(EMPTY_MESSAGE)).not.toBeInTheDocument();
   });
 });
@@ -795,7 +795,7 @@ describe("LooMap view memory and 'Add a toilet here'", () => {
 
   it("opens at the remembered view when there is no deep link", () => {
     localStorage.setItem(VIEW_KEY, JSON.stringify({ lat: 53.48, lng: -2.24, zoom: 15 }));
-    render(<LooMap apiUrl="" />);
+    render(<LooMap />);
     expect(fakeMap.setView).toHaveBeenCalledWith([53.48, -2.24], 15);
     expect(addLink()).toHaveAttribute("href", "/loos/add?lat=53.48&lng=-2.24&zoom=15");
   });
@@ -803,7 +803,7 @@ describe("LooMap view memory and 'Add a toilet here'", () => {
   it("opens at a ?lat&lng&zoom link (a legacy /map URL), then drops it from the address bar", () => {
     localStorage.setItem(VIEW_KEY, JSON.stringify({ lat: 53.48, lng: -2.24, zoom: 15 }));
     window.history.replaceState(null, "", "/?lat=51.539&lng=-0.1426&zoom=16&utm_source=x#top");
-    render(<LooMap apiUrl="" />);
+    render(<LooMap />);
     expect(fakeMap.setView).toHaveBeenCalledWith([51.539, -0.1426], 16);
     expect(addLink()).toHaveAttribute("href", "/loos/add?lat=51.539&lng=-0.1426&zoom=16");
     // A reload (or the shared address) follows the map: the link's view is remembered for it.
@@ -820,18 +820,18 @@ describe("LooMap view memory and 'Add a toilet here'", () => {
   it("ignores the remembered view for a /loos/:id deep link", () => {
     localStorage.setItem(VIEW_KEY, JSON.stringify({ lat: 53.48, lng: -2.24, zoom: 15 }));
     window.history.replaceState(null, "", "/loos/aaa");
-    render(<LooMap apiUrl="" initialToiletId="aaa" />);
+    render(<LooMap initialToiletId="aaa" />);
     expect(fakeMap.setView).toHaveBeenNthCalledWith(1, [51.505, -0.09], 13);
   });
 
   it("falls back to London with nothing (or junk) remembered", () => {
     localStorage.setItem(VIEW_KEY, "{junk");
-    render(<LooMap apiUrl="" />);
+    render(<LooMap />);
     expect(fakeMap.setView).toHaveBeenCalledWith([51.505, -0.09], 13);
   });
 
   it("remembers the view and moves the add link with the map", () => {
-    render(<LooMap apiUrl="" />);
+    render(<LooMap />);
     fakeMap.getCenter.mockReturnValue({ lat: 52.2053, lng: 0.1218 });
     fakeMap.getZoom.mockReturnValue(16);
     act(() => fakeMap.fire("moveend"));
@@ -845,7 +845,7 @@ describe("LooMap view memory and 'Add a toilet here'", () => {
   });
 
   it("wraps the centre's longitude after panning onto another copy of the world", () => {
-    render(<LooMap apiUrl="" />);
+    render(<LooMap />);
     fakeMap.getCenter.mockReturnValue({ lat: -17.7, lng: 190 });
     fakeMap.getZoom.mockReturnValue(12);
     act(() => fakeMap.fire("moveend"));
@@ -860,7 +860,7 @@ describe("LooMap view memory and 'Add a toilet here'", () => {
 
   it("jumps back to the main copy of the world when panned past the antimeridian", async () => {
     const L = (await import("leaflet")).default;
-    render(<LooMap apiUrl="" />);
+    render(<LooMap />);
     expect(L.map).toHaveBeenCalledWith(
       expect.anything(),
       expect.objectContaining({ worldCopyJump: true }),
@@ -876,7 +876,7 @@ describe("LooMap view memory and 'Add a toilet here'", () => {
         throw new Error("SecurityError");
       },
     });
-    render(<LooMap apiUrl="" />);
+    render(<LooMap />);
     fakeMap.getCenter.mockReturnValue({ lat: 52.2, lng: 0.12 });
     expect(() => act(() => fakeMap.fire("moveend"))).not.toThrow();
     expect(addLink()).toHaveAttribute("href", "/loos/add?lat=52.2&lng=0.12&zoom=13");
