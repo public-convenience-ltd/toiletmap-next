@@ -15,8 +15,10 @@ message is sanitised outside development. The production deploy's smoke check ca
 
 ## Logs
 
-Both workers have Workers Logs on (`observability` in each `wrangler.jsonc`). Read them in the
-Cloudflare dashboard (the worker, then Logs), or stream them:
+Both workers have Workers Logs on (`observability` in each `wrangler.jsonc`). Cloudflare's
+invocation logs are off (`invocation_logs: false`), because they record each request's full
+URL, query string included. So the logs hold only what the workers write themselves. Read
+them in the Cloudflare dashboard (the worker, then Logs), or stream them:
 
 ```bash
 pnpm exec wrangler tail toiletmap-server --env production
