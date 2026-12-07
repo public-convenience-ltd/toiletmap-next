@@ -21,6 +21,7 @@ import {
   StatTile,
 } from "../../components/ds";
 import { Layout } from "../../components/Layout";
+import { formatDiffLabel, formatDiffValue } from "../../utils/diff-format";
 
 type AdminContext = Context<{ Bindings: Env; Variables: AppVariables }>;
 
@@ -42,15 +43,6 @@ const formatNumber = (value: number) => numberFormatter.format(value);
 const formatDate = (value: string | null) => (value ? dateFormatter.format(new Date(value)) : "—");
 const formatDateTime = (value: string | null) =>
   value ? dateTimeFormatter.format(new Date(value)) : "—";
-
-const formatDiffValue = (value: unknown) => {
-  if (value === null || value === undefined) return "—";
-  if (typeof value === "boolean") return value ? "Yes" : "No";
-  if (typeof value === "number") return numberFormatter.format(value);
-  if (Array.isArray(value)) return value.join(", ");
-  if (typeof value === "object") return JSON.stringify(value);
-  return String(value);
-};
 
 const buildUserName = (user: RequestUser | undefined) =>
   user?.name || user?.nickname || user?.email || user?.sub || "Signed-in user";
@@ -91,35 +83,6 @@ const buildReportDiffPreview = (report: ContributorReport) => {
   const preview = entries.slice(0, 4);
   const remaining = Math.max(entries.length - preview.length, 0);
   return { preview, remaining, total: entries.length };
-};
-
-const diffLabelMap: Record<string, string> = {
-  accessible: "Accessible",
-  active: "Active status",
-  notes: "Public notes",
-  paymentDetails: "Payment details",
-  payment_details: "Payment details",
-  removalReason: "Removal reason",
-  removal_reason: "Removal reason",
-  verifiedAt: "Verification date",
-  verified_at: "Verification date",
-  updated_at: "Last updated",
-  openingTimes: "Opening hours",
-  opening_times: "Opening hours",
-  noPayment: "Free to use",
-  no_payment: "Free to use",
-  babyChange: "Baby change",
-  baby_change: "Baby change",
-  radar: "Radar key",
-  area_id: "Area",
-};
-
-const formatDiffLabel = (field: string) => {
-  if (diffLabelMap[field]) return diffLabelMap[field];
-  return field
-    .replace(/_/g, " ")
-    .replace(/([a-z])([A-Z])/g, "$1 $2")
-    .replace(/\b\w/g, (char) => char.toUpperCase());
 };
 
 const renderDiffValue = (value: unknown, variant: "previous" | "current") => (
@@ -451,8 +414,10 @@ export const userStatistics = async (c: AdminContext) => {
                                     <tr key={field}>
                                       <th scope="row">{formatDiffLabel(field)}</th>
                                       <td>{renderDiffValue(value.previous, "previous")}</td>
-                                      <td aria-hidden="true">&rarr;</td>
-                                      <td>{renderDiffValue(value.current, "current")}</td>
+                                      <td>
+                                        <span aria-hidden="true">&rarr; </span>
+                                        {renderDiffValue(value.current, "current")}
+                                      </td>
                                     </tr>
                                   ))}
                                 </tbody>

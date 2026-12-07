@@ -5,9 +5,19 @@ import { loosRouter } from "../../../routes/loos";
 import type { LooResponse, ReportResponse } from "../../../services/loo/types";
 import type { AppVariables, Env } from "../../../types";
 import { logger } from "../../../utils/logger";
-import { Badge, Button, Icon, type IconName, Notice, PageHeader, Stack } from "../../components/ds";
+import {
+  Badge,
+  Button,
+  Icon,
+  type IconName,
+  Notice,
+  PageHeader,
+  Stack,
+  VisuallyHidden,
+} from "../../components/ds";
 import { Layout } from "../../components/Layout";
 import { OpeningHours } from "../../components/OpeningHours";
+import { formatDiffLabel, formatDiffValue } from "../../utils/diff-format";
 import { siteUrl } from "../../utils/site-url";
 
 type ApiResult<T> = {
@@ -62,11 +72,20 @@ const yesNo = (value: boolean | null) =>
     <Badge icon="question">Unknown</Badge>
   );
 
-/** One facility: its icon and name, then Yes, No or Unknown. */
-const Facility = (props: { icon: IconName; label: string; value: boolean | null }) => (
+/**
+ * One facility: its icon and name, then Yes, No or Unknown. Facilities with no fitting icon
+ * in the sprite get an empty space of the same size, so the names line up.
+ */
+const Facility = (props: { icon?: IconName; label: string; value: boolean | null }) => (
   <li>
     <span class="admin-facilities__name">
-      <Icon icon={props.icon} size="medium" />
+      {props.icon ? (
+        <Icon icon={props.icon} size="medium" />
+      ) : (
+        <span class="icon" aria-hidden="true">
+          <span class="medium" />
+        </span>
+      )}
       {props.label}
     </span>
     {yesNo(props.value)}
@@ -280,9 +299,9 @@ export const looDetail = async (c: Context<{ Bindings: Env }>) => {
                 <Facility icon="person" label="Men" value={loo.men} />
                 <Facility icon="toilet" label="All gender" value={loo.allGender} />
                 <Facility icon="child" label="Children" value={loo.children} />
-                <Facility icon="toilet" label="Urinal only" value={loo.urinalOnly} />
+                <Facility label="Urinal only" value={loo.urinalOnly} />
                 <Facility icon="gear" label="Automatic" value={loo.automatic} />
-                <Facility icon="person" label="Attended" value={loo.attended} />
+                <Facility label="Attended" value={loo.attended} />
               </ul>
               <dl class="admin-dl">
                 <Property
@@ -334,21 +353,20 @@ export const looDetail = async (c: Context<{ Bindings: Env }>) => {
                       </div>
                       {report.diff ? (
                         <ul class="admin-history__changes">
-                          {Object.entries(report.diff).map(([key, value]) => {
-                            const diffEntry = value as { previous: unknown; current: unknown };
-                            return (
-                              <li>
-                                <span class="admin-muted">{key}:</span>{" "}
-                                <span class="admin-diff__before">
-                                  {String(diffEntry.previous ?? "null")}
-                                </span>{" "}
-                                &rarr;{" "}
-                                <span class="admin-diff__after">
-                                  {String(diffEntry.current ?? "null")}
-                                </span>
-                              </li>
-                            );
-                          })}
+                          {Object.entries(report.diff).map(([key, value]) => (
+                            <li key={key}>
+                              <span class="admin-muted">{formatDiffLabel(key)}:</span>{" "}
+                              <span class="admin-diff__before">
+                                <VisuallyHidden>Was: </VisuallyHidden>
+                                {formatDiffValue(value.previous)}
+                              </span>{" "}
+                              <span aria-hidden="true">&rarr;</span>{" "}
+                              <span class="admin-diff__after">
+                                <VisuallyHidden>Now: </VisuallyHidden>
+                                {formatDiffValue(value.current)}
+                              </span>
+                            </li>
+                          ))}
                         </ul>
                       ) : (
                         <p class="admin-muted admin-small">

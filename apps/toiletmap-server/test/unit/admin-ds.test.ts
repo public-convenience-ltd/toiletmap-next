@@ -59,6 +59,14 @@ const classesOf = (html: string) =>
     .flatMap((match) => match[1].split(/\s+/))
     .filter(Boolean);
 
+/** Every .ts and .tsx file under `dir`. */
+const sourceFiles = (dir: string): string[] =>
+  readdirSync(dir).flatMap((entry) => {
+    const full = path.join(dir, entry);
+    if (statSync(full).isDirectory()) return sourceFiles(full);
+    return /\.tsx?$/.test(entry) ? [full] : [];
+  });
+
 /** Each design-system copy, in every variant the admin uses. */
 const designSystemCopies: [string, unknown][] = [
   ["Button primary", Button({ children: "Save" })],
@@ -123,6 +131,25 @@ describe("admin design-system components", () => {
     expect(classes.filter((name) => !allClasses.has(name))).toEqual([]);
   });
 
+  it("every literal class in the admin's source (and the CSRF page) is defined", () => {
+    // Pages write many classes directly (class="admin-card", class="button" ...), so a class
+    // renamed in admin.css or the design system would otherwise break them silently.
+    const files = [
+      ...sourceFiles(path.join(root, "src/admin")),
+      path.join(root, "src/middleware/csrf.ts"),
+    ];
+    const missing: string[] = [];
+    let seen = 0;
+    for (const file of files) {
+      for (const name of classesOf(readFileSync(file, "utf8"))) {
+        seen += 1;
+        if (!allClasses.has(name)) missing.push(`${path.relative(root, file)}: ${name}`);
+      }
+    }
+    expect(seen).toBeGreaterThan(100);
+    expect(missing).toEqual([]);
+  });
+
   it("names only icons that are in the site's sprite", () => {
     const sprite = readFileSync(spritePath, "utf8");
     for (const icon of ICON_NAMES) expect(sprite).toContain(`id="${icon}"`);
@@ -149,17 +176,19 @@ describe("admin styles", () => {
     expect(css).not.toMatch(/rgba?\(/);
   });
 
+  it("admin.css names its fixed sizes once in :root: rules use no raw lengths", () => {
+    const rules = adminCss
+      .replace(/\/\*[\s\S]*?\*\//g, "")
+      // The named sizes live here.
+      .replace(/:root\s*\{[^}]*\}/g, "")
+      // Breakpoints cannot use custom properties.
+      .replace(/@media[^{]*\{/g, "@media {");
+    const lengths = [...rules.matchAll(/(?<![\w-])\d*\.?\d+(?:px|r?em|ch|ex|cap|vw|vh|dvh)\b/g)];
+    expect(lengths.map((match) => match[0])).toEqual([]);
+  });
+
   it("no admin page has an inline <style> block or Font Awesome", () => {
-    const files: string[] = [];
-    const walk = (dir: string) => {
-      for (const entry of readdirSync(dir)) {
-        const full = path.join(dir, entry);
-        if (statSync(full).isDirectory()) walk(full);
-        else if (/\.tsx?$/.test(entry)) files.push(full);
-      }
-    };
-    walk(path.join(root, "src/admin"));
-    for (const file of files) {
+    for (const file of sourceFiles(path.join(root, "src/admin"))) {
       const source = readFileSync(file, "utf8");
       expect(source, file).not.toMatch(/<style[\s>]/);
       expect(source, file).not.toMatch(/fa-solid|font-awesome/);

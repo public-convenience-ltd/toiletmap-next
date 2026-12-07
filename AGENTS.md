@@ -93,5 +93,5 @@ paths.
   The admin has no toilet forms: admins add and edit toilets on the site, through links built
   from the server var `PUBLIC_SITE_URL` (see [architecture](docs/architecture.md#admin)).
   It uses the design system's stylesheet and the Hono JSX copies of its components in
-  `src/admin/components/ds.tsx`; page layout goes in `src/admin/styles/admin.css` (tokens only),
+  `src/admin/components/ds.tsx`; page layout goes in `src/admin/styles/admin.css` (tokens, and fixed sizes only as named `:root` properties),
   never in a `<style>` block.

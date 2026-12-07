@@ -206,13 +206,15 @@ credentials trusts the token alone; see [admin access](auth.md#admin-access). Th
 in `src/admin/index.tsx`.
 
 The admin looks like the site. `src/admin/styles.ts` imports the design system's
-`stylesheet.css` and `src/admin/styles/admin.css` (the admin's page layout, design tokens
-only); Vite builds both into `public/admin/styles.css`. The design system's components are
+`stylesheet.css` and `src/admin/styles/admin.css` (the admin's page layout: design tokens,
+plus a few fixed sizes named once in its `:root`); Vite builds both into
+`public/admin/styles.css`. The design system's components are
 Preact, so `src/admin/components/ds.tsx` copies the markup of the ones the admin uses (Button,
 Badge, Tag, Notice, Icon, fields, Center, Stack) in Hono JSX, for pages and islands alike.
-`test/unit/admin-ds.test.ts` renders each copy and fails if it emits a class the stylesheets
-do not define. Icons come from the site's sprite: the Vite build copies
-`apps/toiletmap-client/public/sprites/solid.svg` and the site's logo into `public/admin/`.
+`test/unit/admin-ds.test.ts` renders each copy, and reads every literal `class="..."` in the
+admin's source, and fails on a class the stylesheets do not define. Icons come from the site's
+sprite: the Vite build copies `apps/toiletmap-client/public/sprites/solid.svg` and the site's
+logo into `public/admin/`, and a change to either redeploys the server.
 Pages have no `<style>` blocks and use no icon font or CDN.
 
 The admin has no forms for toilets. Admins add, edit, remove and restore toilets on the public

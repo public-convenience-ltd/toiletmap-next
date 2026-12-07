@@ -91,14 +91,14 @@ const Header = ({ nav }: { nav: LayoutNav }) => {
                       href={item.href}
                       aria-current={item.current(path) ? "page" : undefined}
                     >
-                      {item.label}
+                      <span class="admin-header__label">{item.label}</span>
                       {item.href === "/admin/pending" && <PendingCount />}
                     </a>
                   </li>
                 ))}
                 <li>
                   <a class="header__link" href="/admin/logout">
-                    Sign out
+                    <span class="admin-header__label">Sign out</span>
                   </a>
                 </li>
               </ul>

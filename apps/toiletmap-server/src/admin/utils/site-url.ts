@@ -1,4 +1,3 @@
-import type { Context } from "hono";
 import type { Env } from "../../types";
 
 /**
@@ -25,7 +24,7 @@ export const siteOrigin = (value: string | undefined): string | null => {
  * not a site-relative path (it must start with one '/'), so callers hide the
  * link instead of rendering a broken one.
  */
-export const siteUrl = (c: Context<{ Bindings: Env }>, path: string): string | null => {
+export const siteUrl = (c: { env?: Pick<Env, "PUBLIC_SITE_URL"> }, path: string): string | null => {
   const origin = siteOrigin(c.env?.PUBLIC_SITE_URL);
   if (!origin) return null;
   if (!path.startsWith("/") || path.startsWith("//") || path.includes("\\")) return null;

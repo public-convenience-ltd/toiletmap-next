@@ -81,7 +81,13 @@ function LoosTableRow({ row }: { row: Record<string, unknown> }) {
   const facilityValue = getFacilitiesLabel(babyChange, radar);
   const costLabel = getCostLabel(noPayment);
 
-  const statusTone = statusInfo.tone === "positive" ? "success" : "neutral";
+  // Same tones and icons as the toilet page's status badge.
+  const status =
+    statusInfo.tone === "positive"
+      ? ({ tone: "success", icon: "check" } as const)
+      : statusInfo.tone === "negative"
+        ? ({ tone: "error", icon: "xmark" } as const)
+        : ({ tone: "neutral", icon: "question" } as const);
 
   return (
     <tr>
@@ -99,7 +105,9 @@ function LoosTableRow({ row }: { row: Record<string, unknown> }) {
         </div>
       </td>
       <td>
-        <Badge tone={statusTone}>{statusInfo.label}</Badge>
+        <Badge tone={status.tone} icon={status.icon}>
+          {statusInfo.label}
+        </Badge>
         <div class="admin-table__meta">{verificationLabel}</div>
       </td>
       <td>
