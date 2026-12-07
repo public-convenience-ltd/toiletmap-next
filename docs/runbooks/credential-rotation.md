@@ -32,7 +32,10 @@ maintainers' local env files. No user-facing downtime.
 2. Supabase, the project, Project Settings, Database, **Reset database password**.
    `TODO(owner)`: which password manager keeps it.
 3. Update the GitHub secret.
-4. Check. Staging: run "Deploy Staging Supabase Migrations" by hand. Production:
+4. Check the GitHub secret. Staging: Actions, "Deploy Staging Supabase Migrations", Run
+   workflow, branch `postgres-staging`. Production: run "Deploy Production" by hand from
+   `main` (it redeploys `main`, which is harmless); its `migrate` job must pass. To check
+   just the password first:
 
    ```bash
    psql "postgresql://postgres.bdidtbneqztkyuqztmay@aws-0-eu-west-2.pooler.supabase.com:5432/postgres?sslmode=require" -c 'select 1'
@@ -47,7 +50,8 @@ personal token: rotate it when its owner leaves.
 
 1. supabase.com, Account, Access Tokens: generate a new token.
 2. Update the GitHub secret.
-3. Run "Deploy Staging Supabase Migrations" by hand: it must pass `supabase link`.
+3. Actions, "Deploy Staging Supabase Migrations", Run workflow, branch `postgres-staging`:
+   it must pass `supabase link`.
 4. Revoke the old token.
 
 ## `toiletmap_web` database login
@@ -81,11 +85,15 @@ to it, then switch the old login off. Do staging first, then production.
    ```
 
 4. Cloudflare, Hyperdrive, the config: change the origin user and password, keeping host
-   and port. No deploy is needed. Check:
+   and port. Write the user in the same form as the current one (with `.<project-ref>` if it
+   has one). No deploy is needed. Check, with `API` set to production's server or any open
+   PR's preview server (staging):
 
    ```bash
-   curl -s https://toiletmap-server.gbtoiletmap.workers.dev/health/ready     # production
-   curl -s https://<branch>-toiletmap-server.gbtoiletmap.workers.dev/health/ready   # staging, any open PR's preview
+   API=https://toiletmap-server.gbtoiletmap.workers.dev
+   curl -s "$API/health/ready"
+   # /health/ready only runs SELECT 1. Expect a number above 0 (0 means RLS hides the rows):
+   curl -s "$API/api/loos/proximity?lat=51.5072&lng=-0.1276" | jq .count
    ```
 
 5. Production only: update `POSTGRES_URI` on the legacy Vercel project and redeploy it.
@@ -122,7 +130,9 @@ working. `TODO(owner)`: confirm both workers and the previews use the same Auth0
 2. Auth0, Applications, the web application, Settings, **Rotate** the secret. Copy it.
 3. At once: `pnpm exec wrangler secret put AUTH0_CLIENT_SECRET --env production` in both
    terminals; the Vercel env, then redeploy legacy; the GitHub secret.
-4. Check: sign in and out on the site, on `/admin` and on the legacy site.
+4. Re-run "Deploy Preview" on each open PR: previews get the secret only when deployed, so
+   their sign-in fails until then.
+5. Check: sign in and out on the site, on `/admin`, on the legacy site and on one preview.
 
 ## Auth0 Management API client secret
 
@@ -167,7 +177,8 @@ once, so there is no gap.
 3. Check: send feedback and see it in Slack, then delete it at `/admin/feedback`:
 
    ```bash
-   curl -s -X POST https://toiletmap-client.gbtoiletmap.workers.dev/api/feedback \
+   WWW=https://toiletmap-client.gbtoiletmap.workers.dev
+   curl -s -X POST "$WWW/api/feedback" \
      -d 'text=Webhook rotation test, please delete&email=&route=/rotation-test'
    ```
 

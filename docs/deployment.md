@@ -84,7 +84,8 @@ GitHub (Settings, Secrets and variables, Actions):
 | Secret | Used by |
 | --- | --- |
 | `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID` | Deploys, the secrets check, previews and their teardown |
-| `SUPABASE_ACCESS_TOKEN`, `SUPABASE_PRODUCTION_DB_PASSWORD` | The production `migrate` job |
+| `SUPABASE_ACCESS_TOKEN` | Both migration workflows |
+| `SUPABASE_PRODUCTION_DB_PASSWORD` | The production `migrate` job |
 | `SUPABASE_STAGE_DB_PASSWORD` | Staging migrations |
 | `AUTH0_CLIENT_ID`, `AUTH0_CLIENT_SECRET` | Preview workers (set with `wrangler secret put`) |
 

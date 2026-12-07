@@ -126,7 +126,8 @@ worker, so GitHub sign-in works there. Where they are not set (previews, local d
 
 ### Setting up GitHub sign-in (owner, once)
 
-Production is already set up. These steps are for a new OAuth app or a rotated secret.
+Production is already set up. These steps are for a new OAuth app. To rotate the secret, see
+[credential rotation](../../../docs/runbooks/credential-rotation.md#github-oauth-app-secret-cms).
 
 1. **Create the OAuth app.** In GitHub, go to **public-convenience-ltd** → Settings →
    Developer settings → OAuth Apps → **New OAuth App**. A personal account's Developer

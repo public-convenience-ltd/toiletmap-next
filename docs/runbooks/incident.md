@@ -33,13 +33,10 @@ GitHub and Vercel accounts, and a backup for each.
 | Map data being damaged | `write_mode` `queue` or `read-only` ([kill switch](kill-switch.md)); block the account in Auth0 (User Management, Users, the user, Block) |
 | A bad deploy | Roll the worker back ([deployment](../deployment.md#rolling-back)) |
 | A secret leaked | Revoke it now, accepting downtime ([credential rotation](credential-rotation.md)) |
-| Personal data exposed | `write_mode` `read-only`; roll back or take the leaking route offline; then [step 5](#5-personal-data-breach-72-hours) |
+| Personal data exposed | Roll back or take the leaking route offline; then [step 5](#5-personal-data-breach-72-hours) |
 | An admin account misused | Remove its `access:admin` **and** block it in Auth0: blocking alone does not end an admin session |
 | Site down after the cutover | [Cutover rollback](cutover-checklist.md#rollback) |
 | Supabase, Cloudflare or Auth0 down | Check status.supabase.com, cloudflarestatus.com, status.auth0.com; post a notice and wait |
-
-Until the cutover, the legacy site writes to the same database and ignores `write_mode`:
-stop writes there too.
 
 ## 4. Keep a log
 

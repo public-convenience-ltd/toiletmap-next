@@ -179,7 +179,7 @@ Facts that matter when you change them:
   transactions, so anything that must reach a trigger is set transaction-local. That is why
   `actor_sub` uses `set_config(..., true)`.
 - Each Hyperdrive config holds its own origin credentials. Production's points at the
-  production database and connects as `toiletmap_web`; preview's (`76495702…` in
+  production database and connects as `toiletmap_web` or a member login of it; preview's (`76495702…` in
   `wrangler.jsonc`) points at the staging database. Neither config is in this repository.
   To rotate the password: [credential rotation](runbooks/credential-rotation.md#toiletmap_web-database-login).
 - Query caching is turned off in both Hyperdrive configs, so every read sees the latest

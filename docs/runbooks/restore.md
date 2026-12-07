@@ -7,12 +7,8 @@ drill: before launch, then every six months.
 
 Production is Supabase project `bdidtbneqztkyuqztmay`; staging is `lykcwaobnqoeincpwtws`.
 
-Most data problems need no restore:
-
-- Vandalism or a bad script: the [kill switch](kill-switch.md), then
-  [revert one account](revert-by-account.md).
-- One toilet wrong: fix it in `/admin/loos/<id>` from its history.
-- A bad migration: fix forward with a new migration ([deployment](../deployment.md#rolling-back)).
+Most data problems need no restore: try [fix and recover](incident.md#6-fix-and-recover)
+first. Fix a bad migration forward with a new one ([deployment](../deployment.md#rolling-back)).
 
 ## Backups
 
@@ -34,17 +30,20 @@ longer need.
 
 Take one before the cutover and before any migration that rewrites data. Docker must be
 running (`supabase db dump` runs `pg_dump` in it). The password is read without echo, so it
-stays out of shell history:
+stays out of shell history. The files go to a temporary folder outside the repository, so
+they are never committed:
 
 ```bash
 cd apps/toiletmap-server
 printf 'postgres password: '; read -rs PGPW; echo
 PGPW_ENC=$(printf '%s' "$PGPW" | python3 -c 'import sys, urllib.parse; print(urllib.parse.quote(sys.stdin.read(), safe=""))')
 DB_URL="postgresql://postgres.bdidtbneqztkyuqztmay:${PGPW_ENC}@aws-0-eu-west-2.pooler.supabase.com:5432/postgres?sslmode=require"
-pnpm exec supabase db dump --db-url "$DB_URL" -f roles.sql --role-only
-pnpm exec supabase db dump --db-url "$DB_URL" -f schema.sql
-pnpm exec supabase db dump --db-url "$DB_URL" -f data.sql --data-only --use-copy
+OUT=$(mktemp -d)
+pnpm exec supabase db dump --db-url "$DB_URL" -f "$OUT/roles.sql" --role-only
+pnpm exec supabase db dump --db-url "$DB_URL" -f "$OUT/schema.sql"
+pnpm exec supabase db dump --db-url "$DB_URL" -f "$OUT/data.sql" --data-only --use-copy
 unset PGPW PGPW_ENC DB_URL
+echo "$OUT"
 ```
 
 Note the time, and move the three files somewhere encrypted at once.
@@ -59,13 +58,14 @@ replaces the whole database and takes the site down.
    - If Backups offers **Restore to a new project**, use it. Name the project
      `toiletmap-restore-YYYY-MM-DD`.
    - Otherwise create an empty project in the same organisation and region and load the
-     latest manual dump. Build `SCRATCH_DB_URL` as `DB_URL` above, then `unset` it:
+     latest manual dump. Build `SCRATCH_DB_URL` as `DB_URL` above, set `OUT` to the dump's
+     folder, then `unset` the URL:
 
      ```bash
      psql --single-transaction --variable ON_ERROR_STOP=1 \
-       --file roles.sql --file schema.sql \
+       --file "$OUT/roles.sql" --file "$OUT/schema.sql" \
        --command 'SET session_replication_role = replica' \
-       --file data.sql \
+       --file "$OUT/data.sql" \
        --dbname "$SCRATCH_DB_URL"
      ```
 
@@ -105,11 +105,13 @@ and add a row to the log below.
    - **Restore in place (last resort).** PITR or a daily backup over production, from the
      Backups page. The site is down while it runs and every change since the restore point
      is lost. Supabase support can help (dashboard, Support).
-4. Run the checks from step 3 on production, then the
-   [smoke tests](cutover-checklist.md#smoke-tests).
+4. Run the checks in [Restore into a scratch project](#restore-into-a-scratch-project), step 3,
+   on production, then the [smoke tests](cutover-checklist.md#smoke-tests). After an in-place
+   restore, also redo any [credential rotation](credential-rotation.md) done since the restore
+   point (it brings back the old roles and passwords) and check `/health/ready`.
 5. Re-run [erase-contributor.md](erase-contributor.md) for every erasure done after the
    restore point: the restore brought those names back.
-6. Set `write_mode` back to `open` and re-enable legacy writes.
+6. Set `write_mode` back to `open`, and re-enable legacy writes if you stopped them.
 
 ## Drill log
 
