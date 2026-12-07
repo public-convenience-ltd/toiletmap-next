@@ -1,7 +1,8 @@
 /**
- * Limits and enums of the REST API that the server enforces and the site's forms
- * repeat. This module imports nothing, so browser code can use it without
- * bundling Zod; the schemas in this package take their limits from here.
+ * Limits and enums of the REST API that the server's request validation enforces
+ * and the site's forms repeat. This module imports nothing, so browser code can use
+ * it without bundling Zod. The response schemas in this package do not apply them:
+ * a reader takes what the server sends.
  */
 
 /**

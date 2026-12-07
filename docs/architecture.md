@@ -302,8 +302,9 @@ Islands get no env: the worker reads env server-side through `cloudflare:workers
 
 The REST response shapes (a toilet, the dataset manifest) and the limits both sides enforce
 are in `packages/api-contract`. Its schemas drop fields they do not know, because the two
-workers deploy separately; the server's integration tests check it sends exactly the
-contract. The site's worker parses with them (`src/utils/looPage.ts`,
+workers deploy separately; the server's integration tests check that `GET /api/loos/:id`
+and the proximity search send exactly the contract (other endpoints are not checked). The
+site's worker parses with them (`src/server/loadLoo.ts`,
 `src/server/dataset.ts`). Browser code takes only their types and the Zod-free
 `@toiletmap/api-contract/limits`, so no Zod ships to the browser
 (`src/apiContract.test.ts` checks).

@@ -166,6 +166,13 @@
       "groupName": "Prisma"
     },
     {
+      "description": "Zod is in the server, the client's worker and @toiletmap/api-contract, which parse each other's output. Move it in one PR.",
+      "matchPackageNames": [
+        "zod"
+      ],
+      "groupName": "Zod"
+    },
+    {
       "description": "Test tooling shared across workspaces.",
       "matchPackageNames": [
         "vitest",

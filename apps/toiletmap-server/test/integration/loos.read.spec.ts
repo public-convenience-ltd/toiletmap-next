@@ -5,7 +5,7 @@ import {
   NearbyLooResponseSchema,
 } from "@toiletmap/api-contract";
 import { describe, expect, it } from "vitest";
-import type { z } from "zod";
+import { z } from "zod";
 import { getTestContext } from "./setup";
 import { BLOCKED_SUB, REVOKED_ADMIN_SUB, useAuth0ManagementStub } from "./utils/auth0-management";
 import { createFixtureFactory } from "./utils/fixtures";
@@ -28,11 +28,13 @@ const adminHeaders = () => bearer({ permissions: ["access:admin"] });
 
 /*
  * The contract's schemas let readers ignore fields they do not know. The server is the
- * writer, so it must send exactly the contract: these copies refuse unknown fields.
+ * writer, so it must send exactly the contract: these copies refuse unknown fields, and
+ * require `contributorsCount`, which readers default to 0 when it is missing.
  */
 const strictParts = {
   area: AdminAreaSchema.strict().array(),
   location: CoordinatesSchema.strict().nullable(),
+  contributorsCount: z.number().int().nonnegative(),
 };
 const StrictLooResponse = LooResponseSchema.extend(strictParts).strict();
 const StrictNearbyLooResponse = NearbyLooResponseSchema.extend(strictParts).strict();
@@ -56,6 +58,9 @@ describe("Loo read endpoints", () => {
       const body = await readJson<LooResponse>(response);
       expect(body.id).toBe(loo.id);
       expect(contractIssues(StrictLooResponse, body)).toBeUndefined();
+      expect(
+        contractIssues(StrictLooResponse, { ...body, contributorsCount: undefined }),
+      ).toBeDefined();
       if (existingArea) {
         expect(Array.isArray(body.area)).toBe(true);
         expect(body.area.length).toBeGreaterThan(0);

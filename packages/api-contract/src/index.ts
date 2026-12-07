@@ -4,7 +4,7 @@
  *
  * This entry imports Zod. Browser code may only `import type` from it; take
  * limits and enums from `@toiletmap/api-contract/limits`, which is Zod-free.
- * (apps/toiletmap-client/src/apiContractImports.test.ts enforces both.)
+ * (apps/toiletmap-client/src/apiContract.test.ts enforces both.)
  */
 export {
   type AdminArea,

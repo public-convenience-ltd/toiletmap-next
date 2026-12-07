@@ -10,7 +10,7 @@ import {
   NearbyLooResponseSchema,
   OpeningTimesSchema,
 } from "./index";
-import { LOO_TEXT_MAX_LENGTH, REMOVAL_CATEGORIES, REPORT_DETAILS_MAX_LENGTH } from "./limits";
+import { LOO_TEXT_MAX_LENGTH, REPORT_DETAILS_MAX_LENGTH } from "./limits";
 
 const loo: LooResponse = {
   id: "0123456789abcdef01234567",
@@ -136,9 +136,7 @@ describe("DatasetManifestSchema", () => {
 });
 
 describe("limits", () => {
-  it("are plain values", () => {
-    expect(REMOVAL_CATEGORIES).toContain("other");
-    // Report details are stored as removalReason.
+  it("lets a report's details fit in removalReason, where they are stored", () => {
     expect(REPORT_DETAILS_MAX_LENGTH).toBeLessThanOrEqual(LOO_TEXT_MAX_LENGTH);
   });
 });
