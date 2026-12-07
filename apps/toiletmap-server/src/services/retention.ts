@@ -4,7 +4,7 @@ import { getEnvironmentName } from "../utils/environment";
 import { createLogger } from "../utils/logger";
 
 /**
- * How long personal data is kept (the privacy policy states the same periods):
+ * How long personal data is kept:
  * - the IP address of a queued change: 30 days after it was sent;
  * - a rejected queued change: 180 days after it was rejected;
  * - a feedback message: 12 months after it was sent.
