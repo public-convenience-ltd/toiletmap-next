@@ -14,10 +14,11 @@ on:
 permissions: {}
 
 jobs:
-  # Scans only the commits a pull request or a push to main adds, not all history.
+  # Scans only the commits a pull request or a push to main adds.
+  # Run the workflow by hand to scan all history on every branch.
   gitleaks:
     name: Secret Scan (gitleaks)
-    if: github.event_name == 'pull_request' || github.event_name == 'push'
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -26,7 +27,7 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
-          # Full history, so the PR's base and the push's previous head are present.
+          # Full history, so the PR's base, the push's previous head and every branch are present.
           fetch-depth: 0
           persist-credentials: false
 
@@ -50,12 +51,16 @@ jobs:
             from="$PUSH_BEFORE"; to="$PUSH_AFTER"
           fi
           is_commit "$to" || { echo "::error::Commit $to is not in the checkout"; exit 1; }
-          if is_commit "$from"; then
+          if [[ "$EVENT" == workflow_dispatch ]]; then
+            range="--all"
+            count=$(git rev-list --count --all)
+          elif is_commit "$from"; then
             range="$from..$to"
             count=$(git rev-list --count "$range")
           else
             # A new branch or a force push: the old head is unknown, so scan the new head only.
-            range="-1 $to"
+            # A merge head has no diff of its own, so diff it against its first parent.
+            range="--diff-merges=first-parent -1 $to"
             count=1
           fi
           echo "Scanning: $range ($count commits)"

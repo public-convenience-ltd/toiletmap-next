@@ -13,7 +13,7 @@ Please do not open a public issue or pull request about a vulnerability.
 
 In scope: the code in this repository and what is built from it.
 
-- The website, www.toiletmap.org.uk (`apps/toiletmap-client`).
+- The website (`apps/toiletmap-client`), which replaces the legacy site at www.toiletmap.org.uk.
 - The API, including the legacy GraphQL endpoint (`apps/toiletmap-server`).
 - The admin dashboard at `/admin` on the API (`apps/toiletmap-server/src/admin`).
 - The Toilet Map mobile app (`apps/toiletmap-app`).

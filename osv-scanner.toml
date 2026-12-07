@@ -23,9 +23,9 @@ reason = "cross-spawn, Windows only, prisma CLI only. Fix 7.1.1 is installable f
 
 # ws 8.21.0 and 8.22.0: a peer that floods pings can exhaust memory (DoS).
 # Only local dev and tests use them (miniflare, @cloudflare/vite-plugin, happy-dom);
-# the workers do not ship ws. miniflare pins ws exactly, so the fix (8.23.0) needs
-# a pnpm override or a newer miniflare.
+# the workers do not ship ws. miniflare and @cloudflare/vite-plugin pin ws exactly,
+# so the fix (8.23.0, installable now) needs a pnpm override.
 [[IgnoredVulns]]
 id = "GHSA-37g9-w4hg-h9qr"
 effectiveUntil = 2027-01-07
-reason = "ws ping-flood DoS in local dev and test tooling only. Needs a newer miniflare or a pnpm override."
+reason = "ws ping-flood DoS in local dev and test tooling only. The fix needs a pnpm override."
