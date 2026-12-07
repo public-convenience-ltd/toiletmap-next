@@ -45,6 +45,7 @@ type WorkerEnv = {
   preview_urls?: boolean;
   workers_dev?: boolean;
   ratelimits?: RateLimit[];
+  vars?: Record<string, string>;
 };
 type WranglerConfig = WorkerEnv & { env: Record<string, WorkerEnv> };
 
@@ -100,6 +101,20 @@ describe.each([
 
   it("keeps workers.dev on until the custom-domain cutover", () => {
     expect(config.env.production.workers_dev).toBe(true);
+  });
+});
+
+describe("admin site links (PUBLIC_SITE_URL)", () => {
+  it("has no fixed value in preview, so a preview admin never links to the production site", () => {
+    expect(serverConfig.env.preview.vars ?? {}).not.toHaveProperty("PUBLIC_SITE_URL");
+  });
+
+  it("is set by the preview deploy to the branch's own client", () => {
+    const workflow = readRepoFile(".github/workflows/deploy-preview.yml");
+    const branchClient = ["https://$", "{BRANCH}-toiletmap-client.gbtoiletmap.workers.dev"].join(
+      "",
+    );
+    expect(workflow).toContain(`--var "PUBLIC_SITE_URL:${branchClient}"`);
   });
 });
 

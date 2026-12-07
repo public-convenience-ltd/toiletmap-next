@@ -52,6 +52,9 @@ export const buildSearchParams = (
   if (state.search) {
     params.set("search", state.search);
   }
+  if (state.area) {
+    params.set("area", state.area);
+  }
   params.set("page", String(state.page));
   params.set("limit", String(state.pageSize));
   const effectiveSort = getEffectiveSort(state);
@@ -76,21 +79,6 @@ export const buildSearchParams = (
 };
 
 /**
- * Build URL search parameters for the API metrics endpoint
- */
-export const buildMetricsParams = (
-  state: ScriptState,
-  filterMappings: FilterMappings,
-  recentWindowDays: number,
-): URLSearchParams => {
-  const params = buildSearchParams(state, filterMappings);
-  params.delete("limit");
-  params.delete("page");
-  params.set("recentWindowDays", String(recentWindowDays));
-  return params;
-};
-
-/**
  * Build navigation URL for pagination and state changes
  */
 export const buildNavigationUrl = (
@@ -101,6 +89,9 @@ export const buildNavigationUrl = (
   const params = new URLSearchParams();
   if (state.search) {
     params.set("search", state.search);
+  }
+  if (state.area) {
+    params.set("area", state.area);
   }
   if (state.hasCustomSort) {
     params.set("sortBy", state.sortBy);

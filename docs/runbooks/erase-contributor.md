@@ -45,8 +45,8 @@ database (Auth0, Slack, email).
 ## Steps
 
 1. **Find the handle and sub.** The handle is the contributor name shown in a toilet's
-   history in `/admin/loos/<id>`. To list the toilets that carry it:
-   `SELECT id, name FROM public.toilets WHERE 'Their Name' = ANY(contributors)`. The sub is the
+   history in `/admin/loos/<id>`. The admin has no per-contributor page, so list the toilets
+   that carry it in SQL: `SELECT id, name FROM public.toilets WHERE 'Their Name' = ANY(contributors)`. The sub is the
    Auth0 `user_id` (Auth0 dashboard, Users). If there is no Auth0 account (a legacy-only
    contributor), pass `-v sub=''`.
 2. **Pick a pseudonym**, unique and meaningless, for example:
@@ -58,7 +58,8 @@ database (Auth0, Slack, email).
 3. **Connect** with `psql` and the production database's direct connection string
    (`postgres` role), in a shell that does not log it.
 4. **Look for free text** that names the person, and decide with the requester what to do
-   with it (edit those toilets in `/admin/loos/<id>` afterwards):
+   with it (afterwards, edit those toilets on the site: open each one at `/admin/loos/<id>` and
+   choose "Edit on the site"; a removal reason cannot be edited there, so change it in SQL):
 
    ```sql
    SELECT id, name, notes, removal_reason FROM public.toilets

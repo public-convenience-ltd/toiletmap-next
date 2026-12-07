@@ -5,6 +5,7 @@
  */
 
 import { MAX_SEARCH_OFFSET } from "../../../../../common/constants";
+import { Button, Icon } from "../../../../components/ds";
 import { buildNavigationUrl } from "../utils/builders";
 import { formatNumber } from "../utils/formatters";
 import type { ScriptState, SearchResponse } from "../utils/types";
@@ -39,11 +40,8 @@ export function LoosPagination({ searchData, state, currentPath }: LoosPaginatio
     page: Math.min(totalPages, currentPage + 1),
   });
 
-  let pageButtons: JSX.Element | JSX.Element[];
-  if (total === 0) {
-    pageButtons = <span class="muted-text">No pages to display</span>;
-  } else {
-    const buttons = [];
+  const pageNumbers: number[] = [];
+  if (total > 0) {
     const visibleCount = Math.min(5, totalPages);
     let startPage = 1;
     if (totalPages > 5) {
@@ -55,52 +53,51 @@ export function LoosPagination({ searchData, state, currentPath }: LoosPaginatio
         startPage = currentPage - 2;
       }
     }
-    for (let i = 0; i < visibleCount; i += 1) {
-      const pageNum = startPage + i;
-      const isActive = pageNum === currentPage;
-      buttons.push(
-        <a
-          href={buildNavigationUrl(state, currentPath, { page: pageNum })}
-          class={`pagination-btn${isActive ? " active" : ""}`}
-          key={pageNum}
-        >
-          {pageNum}
-        </a>,
-      );
-    }
-    pageButtons = buttons;
+    for (let i = 0; i < visibleCount; i += 1) pageNumbers.push(startPage + i);
   }
 
   return (
-    <div class="pagination" data-loos-pagination>
-      <div class="pagination-info" data-loos-pagination-info>
+    <nav class="admin-pagination" aria-label="Pages" data-loos-pagination>
+      <p class="admin-muted" data-loos-pagination-info>
         {paginationInfo}
-      </div>
-      <div class="pagination-controls">
-        <a
-          href={prevUrl}
-          class="pagination-btn"
-          data-loos-prev
-          style={disablePrev ? "pointer-events: none; opacity: 0.4;" : ""}
-          aria-label="Previous page"
-        >
-          <i class="fa-solid fa-chevron-left" aria-hidden="true" />
-          <span class="visually-hidden">Previous page</span>
-        </a>
-        <div class="pagination-dynamic" data-loos-page-buttons>
-          {pageButtons}
+      </p>
+      {total > 0 && (
+        <div class="admin-actions">
+          {disablePrev ? (
+            <Button variant="secondary" disabled data-loos-prev="">
+              <Icon icon="angle-right" class="admin-flip" />
+              Previous
+            </Button>
+          ) : (
+            <Button href={prevUrl} variant="secondary" rel="prev" data-loos-prev="">
+              <Icon icon="angle-right" class="admin-flip" />
+              Previous
+            </Button>
+          )}
+          {pageNumbers.map((pageNum) => (
+            <Button
+              href={buildNavigationUrl(state, currentPath, { page: pageNum })}
+              variant="secondary"
+              key={pageNum}
+              aria-current={pageNum === currentPage ? "page" : undefined}
+              aria-label={`Page ${pageNum}`}
+            >
+              {pageNum}
+            </Button>
+          ))}
+          {disableNext ? (
+            <Button variant="secondary" disabled data-loos-next="">
+              Next
+              <Icon icon="angle-right" />
+            </Button>
+          ) : (
+            <Button href={nextUrl} variant="secondary" rel="next" data-loos-next="">
+              Next
+              <Icon icon="angle-right" />
+            </Button>
+          )}
         </div>
-        <a
-          href={nextUrl}
-          class="pagination-btn"
-          data-loos-next
-          style={disableNext ? "pointer-events: none; opacity: 0.4;" : ""}
-          aria-label="Next page"
-        >
-          <i class="fa-solid fa-chevron-right" aria-hidden="true" />
-          <span class="visually-hidden">Next page</span>
-        </a>
-      </div>
-    </div>
+      )}
+    </nav>
   );
 }

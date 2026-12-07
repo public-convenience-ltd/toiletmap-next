@@ -41,6 +41,8 @@
         "AUTH0_SCOPE": "openid profile email offline_access roles",
         "ENVIRONMENT": "development",
         "ALLOWED_ORIGINS": "http://localhost:8787,http://localhost:4321",
+        // The public site, where the admin's add and edit links go (src/admin/utils/site-url.ts).
+        "PUBLIC_SITE_URL": "http://localhost:4321",
         "ACCOUNT_DAILY_CAP": "100"
       },
       // Operational settings that must survive deploys (src/services/write-mode.ts):
@@ -106,6 +108,9 @@
         "AUTH0_PERMISSIONS_KEY": "https://toiletmap.org.uk/permissions",
         "AUTH0_SCOPE": "openid profile email offline_access roles",
         "ALLOWED_ORIGINS": "https://www.toiletmap.org.uk,https://toiletmap.org.uk,https://toiletmap-client.gbtoiletmap.workers.dev",
+        // The public site, where the admin's add and edit links go. The client's workers.dev
+        // URL until cutover; then https://www.toiletmap.org.uk.
+        "PUBLIC_SITE_URL": "https://toiletmap-client.gbtoiletmap.workers.dev",
         // Per-account daily cap on direct removals and moves (src/services/write-caps.ts).
         "ACCOUNT_DAILY_CAP": "100"
       },
@@ -186,6 +191,10 @@
         "AUTH0_PERMISSIONS_KEY": "https://toiletmap.org.uk/permissions",
         "AUTH0_SCOPE": "openid profile email offline_access roles",
         "ALLOWED_ORIGINS": "https://toiletmap-client.gbtoiletmap.workers.dev",
+        // No PUBLIC_SITE_URL here: deploy-preview.yml passes the branch's own
+        // client (https://<branch>-toiletmap-client...) with --var. A preview
+        // deployed by hand has none, so its admin hides the site links rather
+        // than sending admins to the production site and database.
         "ACCOUNT_DAILY_CAP": "100"
       },
       // No SETTINGS KV namespace for preview workers (write_mode is `open`).

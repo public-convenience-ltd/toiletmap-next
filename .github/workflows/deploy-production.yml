@@ -88,7 +88,9 @@ jobs:
               { print }')"
             # Both workers build from these.
             shared='^(packages/|apps/toiletmap-design-system/|package\.json$|pnpm-lock\.yaml$|pnpm-workspace\.yaml$|\.github/workflows/deploy-production\.yml$)'
-            if printf '%s\n' "$code" | grep -Eq "^apps/toiletmap-server/|${shared}"; then server=true; else server=false; fi
+            # The server's build copies the client's icon sprite and logo into the admin.
+            admin_assets='^apps/toiletmap-client/(public/sprites/solid\.svg|src/assets/logo\.svg)$'
+            if printf '%s\n' "$code" | grep -Eq "^apps/toiletmap-server/|${shared}|${admin_assets}"; then server=true; else server=false; fi
             if printf '%s\n' "$code" | grep -Eq "^apps/toiletmap-client/|${shared}"; then client=true; else client=false; fi
           else
             echo "No successful earlier deploy to compare with: deploying both workers."

@@ -9,6 +9,7 @@ import type { AppContext, Env } from "../../../types";
 import { getEnvironmentName } from "../../../utils/environment";
 import { createLogger } from "../../../utils/logger";
 import { runInBackground } from "../../../utils/run-in-background";
+import { Button, Notice } from "../../components/ds";
 
 /** Where the panel lives (the dataset explorer), and where the button returns to. */
 const PANEL_PATH = "/admin/loos";
@@ -89,36 +90,34 @@ export const DatasetExportPanel = ({
   const banner = notice && Object.hasOwn(NOTICES, notice) ? NOTICES[notice as NoticeCode] : null;
   const manifest = status.configured ? status.manifest : null;
   return (
-    <section class="dataset-export" aria-labelledby="dataset-export-heading">
-      <div class="dataset-export__summary">
-        <h2 id="dataset-export-heading" class="dataset-export__title">
-          Public dataset
-        </h2>
-        <p class="dataset-export__meta" data-dataset-export-status>
-          {!status.configured
-            ? "Export storage is not configured in this environment (production only)."
-            : manifest
-              ? `Last published ${formatGeneratedAt(manifest.generatedAt)}: ${manifest.rowCount.toLocaleString("en-GB")} toilets, ${manifest.files
-                  .map((file) => `${file.format.toUpperCase()} ${formatMegabytes(file.size)}`)
-                  .join(", ")}.`
-              : status.error
-                ? "Could not read the latest manifest."
-                : "Not published yet. The daily export runs at 00:17 UTC."}
-        </p>
+    <section class="admin-card" aria-labelledby="dataset-export-heading">
+      <div class="admin-split">
+        <div>
+          <h2 id="dataset-export-heading" class="admin-card__title">
+            Public dataset
+          </h2>
+          <p class="admin-muted admin-small" data-dataset-export-status>
+            {!status.configured
+              ? "Export storage is not configured in this environment (production only)."
+              : manifest
+                ? `Last published ${formatGeneratedAt(manifest.generatedAt)}: ${manifest.rowCount.toLocaleString("en-GB")} toilets, ${manifest.files
+                    .map((file) => `${file.format.toUpperCase()} ${formatMegabytes(file.size)}`)
+                    .join(", ")}.`
+                : status.error
+                  ? "Could not read the latest manifest."
+                  : "Not published yet. The daily export runs at 00:17 UTC."}
+          </p>
+        </div>
+        <form method="post" action="/admin/dataset/regenerate">
+          <Button type="submit" variant="secondary" disabled={!status.configured}>
+            Regenerate dataset now
+          </Button>
+        </form>
       </div>
-      <form method="post" action="/admin/dataset/regenerate" class="dataset-export__form">
-        <button type="submit" class="button button--secondary" disabled={!status.configured}>
-          Regenerate dataset now
-        </button>
-      </form>
       {banner && (
-        <p
-          class={`dataset-export__notice dataset-export__notice--${banner.tone}`}
-          role="status"
-          data-dataset-export-notice={notice}
-        >
+        <Notice tone={banner.tone} compact data-dataset-export-notice={notice}>
           {banner.text}
-        </p>
+        </Notice>
       )}
     </section>
   );
@@ -166,14 +165,3 @@ export const datasetRegenerate = async (c: AppContext) => {
 
   return c.redirect(`${PANEL_PATH}?export=${noticeFor(outcome)}`, 303);
 };
-
-export const datasetExportStyles = `
-  .dataset-export { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-xs) var(--space-s); margin-bottom: var(--space-m); padding: var(--space-xs) var(--space-s); border: 1px solid #e4e4e7; border-radius: 16px; background: var(--color-white); }
-  .dataset-export__summary { flex: 1 1 20rem; min-width: 0; }
-  .dataset-export__title { margin: 0; font-size: var(--text-0); }
-  .dataset-export__meta { margin: 0; color: var(--color-neutral-grey); font-size: var(--text--1); }
-  .dataset-export__form { margin: 0; }
-  .dataset-export__notice { flex-basis: 100%; margin: 0; padding: var(--space-3xs) var(--space-xs); border-radius: 8px; font-weight: 600; }
-  .dataset-export__notice--success { background: #e2fbf2; color: var(--color-primary-navy); }
-  .dataset-export__notice--warning { background: #fde5eb; color: var(--color-accent-pink); }
-`;

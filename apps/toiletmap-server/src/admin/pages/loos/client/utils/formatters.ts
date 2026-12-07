@@ -15,14 +15,6 @@ export const formatDate = (value?: string | null): string => {
 };
 
 /**
- * Calculate percentage with rounding
- */
-export const percentage = (value: number, total: number): number => {
-  if (!total) return 0;
-  return Math.round((value / total) * 100);
-};
-
-/**
  * Format a number using British locale
  */
 export const formatNumber = (value: number): string => {
