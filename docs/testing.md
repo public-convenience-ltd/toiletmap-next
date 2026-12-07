@@ -65,6 +65,7 @@ pnpm --filter toiletmap-design-system test
 pnpm --filter toiletmap-design-system typecheck
 pnpm --filter @toiletmap/auth test
 pnpm --filter @toiletmap/opening-hours test
+pnpm --filter @toiletmap/api-contract test
 ```
 
 The client's SSR render tests (`src/render.test.ts` and `src/*.render.test.ts`) need a build

@@ -98,6 +98,16 @@
         "minor",
         "patch"
       ],
+      "matchFileNames": [
+        "packages/api-contract/**"
+      ],
+      "groupName": "@toiletmap/api-contract (non-major)"
+    },
+    {
+      "matchUpdateTypes": [
+        "minor",
+        "patch"
+      ],
       "matchManagers": [
         "github-actions"
       ],
