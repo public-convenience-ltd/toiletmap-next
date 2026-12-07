@@ -1,6 +1,10 @@
 import { env } from "cloudflare:workers";
 import type { APIRoute } from "astro";
-import { isLegacyGraphqlPath, proxyApiRequest, proxyLegacyGraphqlRequest } from "../../utils/api";
+import {
+  isLegacyGraphqlPath,
+  proxyApiRequest,
+  proxyLegacyGraphqlRequest,
+} from "../../server/proxy";
 
 /**
  * Same-origin API proxy: the browser calls `/api/*` on this worker and we

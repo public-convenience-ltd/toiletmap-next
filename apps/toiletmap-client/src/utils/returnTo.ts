@@ -5,6 +5,8 @@
  * Safe to import from both the worker (auth endpoints) and browser islands.
  */
 
+import { isRecord } from "../lib/guards";
+
 /** Name of the short-lived httpOnly cookie that carries `returnTo` through the Auth0 round trip. */
 export const RETURN_TO_COOKIE = "auth_return_to";
 
@@ -149,9 +151,7 @@ function jwtPayload(token: string | null | undefined): Record<string, unknown> |
   if (parts.length !== 3 || !parts[1]) return null;
   try {
     const payload = JSON.parse(decodeBase64Url(parts[1])) as unknown;
-    return payload && typeof payload === "object" && !Array.isArray(payload)
-      ? (payload as Record<string, unknown>)
-      : null;
+    return isRecord(payload) ? payload : null;
   } catch {
     return null;
   }

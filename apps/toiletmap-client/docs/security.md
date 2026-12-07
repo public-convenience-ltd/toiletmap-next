@@ -34,17 +34,17 @@ headers in dev.
 
 | File | Role |
 | --- | --- |
-| `src/utils/securityHeaders.ts` | The header values and both policies; `SITE_CSP_ENFORCED`, `CMS_CSP_ENFORCED`; `REMOTE_IMAGE_ORIGINS` |
-| `src/utils/inlineScripts.ts` | SHA-256 hashes of every inline script the site may ship |
+| `src/server/csp/securityHeaders.ts` | The header values and both policies; `SITE_CSP_ENFORCED`, `CMS_CSP_ENFORCED`; `REMOTE_IMAGE_ORIGINS` |
+| `src/server/csp/inlineScripts.ts` | SHA-256 hashes of every inline script the site may ship |
 | `src/utils/shareButtonScript.ts` | The blog share button's inline script |
 | `src/middleware.ts` | Adds headers to worker-rendered responses |
 | `src/integrations/securityHeaders.ts` | Build step: writes `dist/client/_headers`; fails on an unknown inline script in a prerendered page |
-| `src/utils/staticSecurityHeaders.ts` | The `_headers` rules and Cloudflare's limits on them |
-| `src/utils/cspReport.ts`, `src/pages/api/csp-report.ts` | Receives violation reports and logs them |
+| `src/server/csp/staticSecurityHeaders.ts` | The `_headers` rules and Cloudflare's limits on them |
+| `src/server/csp/cspReport.ts`, `src/pages/api/csp-report.ts` | Receives violation reports and logs them |
 
 Rules:
 
-- A new inline script must be added to `src/utils/inlineScripts.ts`. The build catches one
+- A new inline script must be added to `src/server/csp/inlineScripts.ts`. The build catches one
   on a prerendered page; `e2e/csp.spec.ts` catches one on a worker-rendered page.
 - A new remote image host goes in `REMOTE_IMAGE_ORIGINS`. `src/contentImages.test.ts` fails
   for a content image on any other host; otherwise copy it into `public/images/uploads`.
@@ -108,7 +108,7 @@ also gets `upgrade-insecure-requests`.
 
 ## API proxy
 
-`src/pages/api/[...path].ts`, with the logic in `proxyApiRequest` (`src/utils/api.ts`). The
+`src/pages/api/[...path].ts`, with the logic in `proxyApiRequest` (`src/server/proxy.ts`). The
 browser never calls toiletmap-server directly.
 
 - **Allowed paths**: `/api/loos` and below (`ALLOWED_API_PREFIXES`), `POST /api/feedback`
@@ -133,7 +133,7 @@ browser never calls toiletmap-server directly.
   upstream CORS headers pass through. Its own body cap is smaller, and its 405 and 413 errors
   carry `access-control-allow-origin: *`.
 
-Server-rendered pages call the server directly with `fetchApi` (`src/utils/api.ts`), not
+Server-rendered pages call the server directly with `fetchApi` (`src/server/proxy.ts`), not
 through the proxy.
 
 ## Legacy URL redirects

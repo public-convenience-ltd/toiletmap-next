@@ -55,3 +55,10 @@ describe("LooForm.module.css error summary", () => {
     expect(rule(".errorList li", [COARSE])["padding-block"]).toBe("10px");
   });
 });
+
+describe("LooForm.module.css report a problem link", () => {
+  it("keeps the link on one line, so its touch hit area stays on it", () => {
+    expect(rule(".reportProblem a")["white-space"]).toBe("nowrap");
+    expect(rule(".reportProblem a::after", ["@media (pointer: coarse)"]).height).toBe("44px");
+  });
+});

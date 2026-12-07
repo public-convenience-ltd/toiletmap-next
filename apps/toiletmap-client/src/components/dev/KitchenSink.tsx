@@ -2,7 +2,6 @@ import type { ComponentChildren } from "preact";
 import { useState } from "preact/hooks";
 import {
   Badge,
-  Banner,
   BottomSheet,
   type BottomSheetState,
   Button,
@@ -15,15 +14,12 @@ import {
   type IconName,
   InputField,
   Logo,
-  MapOverlay,
   Notice,
   type NoticeTone,
   OpeningHoursInput,
   type OpeningTimes,
-  RadioInput,
   Sheet,
   Stack,
-  Switch,
   Tag,
   TextArea,
   Toast,
@@ -83,6 +79,7 @@ const ICONS: IconName[] = [
   "info",
   "warning",
   "success",
+  "wrench",
 ];
 
 const COLOUR_TOKENS = [
@@ -107,13 +104,6 @@ const SPACES = ["3xs", "2xs", "xs", "s", "m", "l", "xl", "2xl", "3xl"];
 const TEXT_STEPS = ["-2", "-1", "0", "1", "2", "3", "4", "5"];
 const RADII = ["sm", "md", "lg", "pill"];
 const SHADOWS = ["1", "2", "3"];
-
-/** RadioInput's props type leaves out name and value, which it passes through to the input. */
-const radio = (value: string, defaultChecked = false) => ({
-  name: "ks-pay",
-  value,
-  defaultChecked,
-});
 
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -153,7 +143,6 @@ export default function KitchenSink({ logoSrc }: { logoSrc: string }) {
   const [dialogResult, setDialogResult] = useState("");
   const [toastPlacement, setToastPlacement] = useState<"bottom" | "top">("bottom");
   const [toggle, setToggle] = useState<TriStateValue>("");
-  const [switchOn, setSwitchOn] = useState(false);
   const [activeTag, setActiveTag] = useState(true);
   const [hours, setHours] = useState<OpeningTimes | null>(createDefaultOpeningTimes());
   const [sheet, setSheet] = useState<"bottom" | "left" | "right" | null>(null);
@@ -336,11 +325,6 @@ export default function KitchenSink({ logoSrc }: { logoSrc: string }) {
               </Notice>
             </Stack>
           </Example>
-          <Example label="Banner (deprecated: renders a Notice)">
-            <Banner variant="success" title="Thanks — a moderator will review your suggestion">
-              Banner keeps its old API while callers move to Notice.
-            </Banner>
-          </Example>
         </Section>
 
         <Section id="toast" title="Toast">
@@ -461,14 +445,14 @@ export default function KitchenSink({ logoSrc }: { logoSrc: string }) {
           </Example>
           <ConfirmDialog
             open={dialog === "default"}
-            title="Save the new location?"
-            confirmLabel="Yes, save the new location"
-            cancelLabel="No, keep the old location"
-            onConfirm={() => closeDialog("saved")}
-            onCancel={() => closeDialog("kept the old location")}
+            title="Is the pin on the toilet?"
+            confirmLabel="Yes, it's on the toilet"
+            cancelLabel="Move the map"
+            onConfirm={() => closeDialog("kept the pin")}
+            onCancel={() => closeDialog("moving the map")}
             onDismiss={() => closeDialog("dismissed")}
           >
-            <p>You moved the pin 120 m.</p>
+            <p>The pin is only at your approximate location.</p>
           </ConfirmDialog>
           <ConfirmDialog
             open={dialog === "destructive"}
@@ -594,25 +578,6 @@ export default function KitchenSink({ logoSrc }: { logoSrc: string }) {
               <TextArea id="ks-notes" rows={3} placeholder="Anything else people should know" />
             </Stack>
           </Example>
-          <Example label="RadioInput">
-            <fieldset class={styles.fieldset}>
-              <legend>Payment</legend>
-              <span class={styles.inline}>
-                <RadioInput id="ks-free" {...radio("free", true)} />
-                <label for="ks-free">Free</label>
-              </span>
-              <span class={styles.inline}>
-                <RadioInput id="ks-paid" {...radio("paid")} />
-                <label for="ks-paid">Paid</label>
-              </span>
-            </fieldset>
-          </Example>
-          <Example label="Switch">
-            <span class={styles.inline}>
-              <Switch checked={switchOn} onChange={setSwitchOn} aria-labelledby="ks-switch-label" />
-              <span id="ks-switch-label">Show closed toilets</span> ({switchOn ? "on" : "off"})
-            </span>
-          </Example>
           <Example label="TriStateToggle: interactive, with a hint, with an error">
             <Stack space="s">
               <TriStateToggle
@@ -677,11 +642,8 @@ export default function KitchenSink({ logoSrc }: { logoSrc: string }) {
               </Button>
             </div>
           </Example>
-          <Example label="BottomSheet (non-modal, peek and expanded) over a MapOverlay">
+          <Example label="BottomSheet (non-modal, peek and expanded)">
             <div class={styles.mapStage}>
-              <MapOverlay>
-                <IconButton icon="plus" variant="filled" aria-label="Zoom in" />
-              </MapOverlay>
               {sheetGone ? (
                 <Button
                   htmlElement="button"
@@ -713,9 +675,17 @@ export default function KitchenSink({ logoSrc }: { logoSrc: string }) {
               )}
             </div>
           </Example>
-          <Sheet visible={sheet !== null} side={sheet ?? "bottom"} onClose={() => setSheet(null)}>
+          <Sheet
+            visible={sheet !== null}
+            side={sheet ?? "bottom"}
+            onClose={() => setSheet(null)}
+            aria-labelledby="ks-side-sheet-title"
+          >
             <div class={styles.sheetBody}>
-              <h3 class={styles.sheetTitle}>A {sheet} sheet</h3>
+              <h3 id="ks-side-sheet-title" class={styles.sheetTitle}>
+                A {sheet} sheet
+              </h3>
+              <p>Escape or the backdrop closes it; focus goes back to the button that opened it.</p>
               <Button
                 htmlElement="button"
                 type="button"

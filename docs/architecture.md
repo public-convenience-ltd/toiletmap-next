@@ -64,7 +64,7 @@ flowchart LR
 ```
 
 - The public site's browser never calls the server directly. It calls the client's
-  same-origin `/api/*` proxy (`apps/toiletmap-client/src/utils/api.ts`). See
+  same-origin `/api/*` proxy (`apps/toiletmap-client/src/server/proxy.ts`). See
   [client security](../apps/toiletmap-client/docs/security.md#api-proxy).
 - Admin pages are served by the server itself, so the admin browser calls it directly.
 - The server's database connection goes through Hyperdrive (see

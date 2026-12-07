@@ -6,7 +6,7 @@ import { authedTest, expect, test } from "./support/fixtures";
 
 /**
  * API-level checks of the same-origin /api proxy (src/pages/api/[...path].ts,
- * src/utils/api.ts). No page is rendered.
+ * src/server/proxy.ts). No page is rendered.
  */
 test.describe("same-origin /api proxy", () => {
   test("does not expose upstream API docs", async ({ request }) => {

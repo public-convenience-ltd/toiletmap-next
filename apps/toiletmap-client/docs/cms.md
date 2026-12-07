@@ -14,7 +14,7 @@ or in the browser at **`/cms`** (Sveltia CMS), which commits the same files thro
 | Images and files | `public/images/uploads/` | `/images/uploads/<file>` (the legacy URLs) |
 | PDFs from the About page | `public/*.pdf` | `/Toilet.Map.Volunteer.Help.Guide.pdf`, `/GBPTM.Toilet.Checklist.pdf` |
 | CMS | `public/cms/` (`index.html`, `cms-loader.js`, `config.yml`) | `/cms/` |
-| CMS sign-in | `src/pages/api/cms-oauth/{auth,callback,status}.ts`, `src/utils/cmsOAuth.ts` | `/api/cms-oauth/*` |
+| CMS sign-in | `src/pages/api/cms-oauth/{auth,callback,status}.ts`, `src/server/cmsOAuth.ts` | `/api/cms-oauth/*` |
 
 - Front matter is checked against `src/utils/contentSchemas.ts` at build time, and by
   `src/content.test.ts` in `pnpm test`.
@@ -184,7 +184,7 @@ Production is already set up. These steps are for a new OAuth app. To rotate the
 
 3. **Update the loader and the CSP.** In `public/cms/cms-loader.js`, set `SVELTIA_VERSION`,
    and set `SVELTIA_INTEGRITY` to `sha384-<hash>`. Set the same version in
-   `SVELTIA_CMS_VERSION` (`src/utils/securityHeaders.ts`): the `/cms` CSP only allows scripts
+   `SVELTIA_CMS_VERSION` (`src/server/csp/securityHeaders.ts`): the `/cms` CSP only allows scripts
    from that exact package path on unpkg.
 4. **Check what the new build loads.** The `/cms` CSP also allows a few modules and fonts at
    the exact versions the build pins (`SVELTIA_MODULE_SOURCES` and `SVELTIA_FONT_SOURCE`).

@@ -106,6 +106,40 @@ describe("ReviewChanges", () => {
     expect(screen.getByRole("button", { name: "Confirm and save" })).toBeInTheDocument();
   });
 
+  it("says a moderator checks a trusted user's move over 50 m, not that it goes live", () => {
+    renderSheet({ moderatorChecksMove: true, items: [ITEMS[1]] });
+    const dialog = screen.getByRole("dialog", { name: "Check your changes" });
+    expect(within(dialog).queryByText("Your change will go live straight away.")).toBeNull();
+    expect(
+      within(dialog).getByText(
+        "A moderator will check the new location before it appears on the map.",
+      ),
+    ).toBeInTheDocument();
+    expect(within(dialog).getByRole("button", { name: "Send for review" })).toBeInTheDocument();
+    expect(within(dialog).queryByRole("button", { name: "Confirm and save" })).toBeNull();
+  });
+
+  it("says the whole change waits for a moderator when a big move comes with other changes", () => {
+    // The server queues every changed field with the move, not only the location.
+    renderSheet({ moderatorChecksMove: true });
+    const dialog = screen.getByRole("dialog", { name: "Check your changes" });
+    expect(
+      within(dialog).getByText(
+        "A moderator will check your changes, including the new location, before they appear on the map.",
+      ),
+    ).toBeInTheDocument();
+    expect(within(dialog).queryByText(/check the new location before it appears/)).toBeNull();
+    expect(within(dialog).getByRole("button", { name: "Send for review" })).toBeInTheDocument();
+    expect(within(dialog).queryByRole("button", { name: "Confirm and save" })).toBeNull();
+  });
+
+  it("keeps the anonymous wording for a big move by someone who can't write directly", () => {
+    renderSheet({ canWriteDirectly: false, moderatorChecksMove: true });
+    expect(
+      screen.getByText("A moderator will check your change before it appears on the map."),
+    ).toBeInTheDocument();
+  });
+
   it("talks about the new toilet, not a change, when adding", () => {
     renderSheet({ mode: "add", canWriteDirectly: true, items: [] });
     expect(screen.getByText("The toilet will go on the map straight away.")).toBeInTheDocument();

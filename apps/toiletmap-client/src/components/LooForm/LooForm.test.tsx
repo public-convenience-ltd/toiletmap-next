@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/preact";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/preact";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from "vitest";
 import type { LooDetail } from "../../api/loos";
@@ -560,7 +560,7 @@ describe("LooForm (edit)", () => {
 
     await user.click(screen.getByRole("button", { name: "Stub: move pin far" }));
     await user.click(saveButton());
-    expect(reviewLines()).toEqual([expect.stringMatching(/^Location: Moved 11\.7 km north$/)]);
+    expect(reviewLines()).toEqual([expect.stringMatching(/^Location: Moved 12 km north$/)]);
     await user.click(confirmButton());
 
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
@@ -577,8 +577,17 @@ describe("LooForm (edit)", () => {
       apiUrl: "",
       excludeId: LOO_ID,
       originalLocation: { lat: 51.501234567, lng: -0.141234567 },
+      blockedIssue: null,
     });
     expect(screen.queryByRole("textbox", { name: /latitude|longitude/i })).toBeNull();
+  });
+
+  it("tells the picker whether the user's changes go live (for the big-move sentence)", () => {
+    renderEdit(makeLoo(), true, { canWriteDirectly: true });
+    expect(pickerProps.last).toMatchObject({ canWriteDirectly: true });
+    cleanup();
+    renderEdit(makeLoo(), false);
+    expect(pickerProps.last).toMatchObject({ canWriteDirectly: false });
   });
 
   it("opens the other toilet's edit page or restore flow from the picker's prompts", async () => {
@@ -611,9 +620,9 @@ describe("LooForm (edit)", () => {
   });
 
   it.each([
-    ["bigMove", "Confirm the big move with “Use this location”, or cancel it."],
-    ["jump", "Check the pin after your search, then choose “Use this location”."],
-    ["zoom", "Zoom in on the map so the pin can be placed accurately."],
+    ["bigMove", "Choose “Use this location” to keep the move, or “Cancel move”."],
+    ["jump", "Check the pin is on the entrance, then choose “Use this location”."],
+    ["zoom", "Zoom in to place the pin."],
     ["duplicate", "Tell us if this is the same toilet as Station toilets."],
   ])(
     "won't save while the picker can't keep the pin (%s), and the error link fixes it",
@@ -636,17 +645,17 @@ describe("LooForm (edit)", () => {
     },
   );
 
-  it.each([
-    ["search", MESSAGES.locationJump],
-    ["gps", "Check the pin is on the toilet, then choose “Use this location”."],
-    ["coords", "Check the pin is on the toilet, then choose “Use this location”."],
-  ])("names what moved the pin for a jump (%s)", async (jump, message) => {
+  it.each(["search", "gps", "coords"])("says the same for every jump (%s)", async (jump) => {
     const user = userEvent.setup();
     pickerProps.resolution = { kind: "blocked", issue: "jump", jump };
     renderEdit();
     await changeName(user, "Renamed");
     await user.click(saveButton());
-    expect(await screen.findByRole("link", { name: message })).toBeVisible();
+    expect(
+      await screen.findByRole("link", {
+        name: "Check the pin is on the entrance, then choose “Use this location”.",
+      }),
+    ).toBeVisible();
   });
 
   it("clears the location error once the picker says nothing blocks the pin any more", async () => {
@@ -656,12 +665,44 @@ describe("LooForm (edit)", () => {
     await changeName(user, "Renamed");
     await user.click(saveButton());
     expect(await screen.findByRole("link", { name: MESSAGES.locationZoom })).toBeVisible();
-    expect(screen.getAllByText(MESSAGES.locationZoom)).toHaveLength(2); // summary and field
+    // Summary only: the picker's Zoom in to place the pin button is the message in place.
+    expect(screen.getAllByText(MESSAGES.locationZoom)).toHaveLength(1);
+    expect(pickerProps.last).toMatchObject({ blockedIssue: "zoom" });
 
     // e.g. the error link zoomed the map in: the pin could be kept now.
     await user.click(screen.getByRole("button", { name: "Stub: nothing blocks the pin" }));
     expect(screen.queryByText(MESSAGES.locationZoom)).toBeNull();
     expect(screen.queryByText("There's a problem")).toBeNull();
+  });
+
+  it.each(["bigMove", "jump", "zoom", "duplicate"])(
+    "never adds a second inline error for a picker issue (%s): the picker shows it",
+    async (issue) => {
+      const user = userEvent.setup();
+      pickerProps.resolution = { kind: "blocked", issue, name: "Station toilets" };
+      renderEdit();
+      await changeName(user, "Renamed");
+      await user.click(saveButton());
+      await screen.findByText("There's a problem");
+      expect(document.getElementById("error-location")).toBeNull();
+      expect(document.getElementById("field-location")).not.toHaveAttribute("aria-describedby");
+      // The picker is told, so its line (or question) becomes the inline error.
+      expect(pickerProps.last).toMatchObject({ blockedIssue: issue });
+    },
+  );
+
+  it("says a big move once: in the error summary, not again under the map", async () => {
+    const user = userEvent.setup();
+    pickerProps.resolution = { kind: "blocked", issue: "bigMove" };
+    renderEdit();
+    await changeName(user, "Renamed");
+    await user.click(saveButton());
+    const link = await screen.findByRole("link", { name: MESSAGES.locationBigMove });
+    // The picker's own line is the message in place.
+    expect(screen.getAllByText(MESSAGES.locationBigMove)).toHaveLength(1);
+    expect(document.getElementById("field-location")).not.toHaveAttribute("aria-describedby");
+    await user.click(link);
+    expect(pickerProps.fixIssue).toHaveBeenCalledWith("bigMove");
   });
 
   it("lists every problem at once: a blocked pin and a missing name", async () => {
@@ -1040,11 +1081,10 @@ describe("LooForm: a pending move", () => {
   });
 });
 
-describe("LooForm: 'Save the new location?' (changes that go live)", () => {
+describe("LooForm: the review sheet is the one confirmation for a move", () => {
   const renderTrusted = () => renderEdit(makeLoo(), true, { canWriteDirectly: true });
-  const locationDialog = () => screen.findByRole("alertdialog", { name: "Save the new location?" });
 
-  it("asks before saving a move that was kept automatically", async () => {
+  it("a move kept automatically goes straight to the review sheet, which lists it", async () => {
     const user = userEvent.setup();
     fetchMock.mockResolvedValue(jsonResponse(200, makeLoo({ location: NUDGED })));
     renderTrusted();
@@ -1053,46 +1093,39 @@ describe("LooForm: 'Save the new location?' (changes that go live)", () => {
     expect(saveButton()).toHaveTextContent("Save 1 change");
     await user.click(saveButton());
 
-    const dialog = await locationDialog();
-    expect(dialog).toHaveAccessibleDescription("You moved the pin 22 m north.");
-    await waitFor(() =>
-      expect(
-        within(dialog).getByRole("button", { name: "Yes, save the new location" }),
-      ).toHaveFocus(),
-    );
+    // No "Save the new location?" dialog first.
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(await screen.findByRole("dialog", { name: "Check your changes" })).toBeVisible();
+    expect(reviewLines()).toEqual(["Location: Moved 22 m north"]);
+    // A small move goes live like any other change.
+    expect(
+      within(reviewSheet()).getByText("Your change will go live straight away."),
+    ).toBeInTheDocument();
     expect(fetchMock).not.toHaveBeenCalled();
 
-    // The move was the only change, so this was its check: no review sheet asking again.
-    await user.click(within(dialog).getByRole("button", { name: "Yes, save the new location" }));
+    await user.click(confirmButton());
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
-    expect(screen.queryByRole("dialog", { name: "Check your changes" })).toBeNull();
     expect(request().body).toEqual({ location: NUDGED, baseUpdatedAt: BASE_UPDATED_AT });
   });
 
-  it("asks the picker to settle for Save, so a typed-coordinates move gets this check, not an error", async () => {
-    const user = userEvent.setup();
-    fetchMock.mockResolvedValue(jsonResponse(200, makeLoo({ location: NUDGED })));
-    renderTrusted();
-    // The picker keeps a coordinates jump for Save (LocationPicker.test): a move kept "auto".
-    await user.click(screen.getByRole("button", { name: "Stub: nudge pin" }));
-    await user.click(saveButton());
-    expect(pickerProps.resolveOptions).toEqual({ save: true });
-    expect(await locationDialog()).toBeVisible();
-    expect(screen.queryByText("There's a problem")).toBeNull();
-  });
-
-  it("'Yes, save the new location' with other changes still shows them in the review sheet", async () => {
+  it("a move and one other change reach the sheet with one Save press", async () => {
     const user = userEvent.setup();
     fetchMock.mockResolvedValue(jsonResponse(200, makeLoo({ name: "Renamed", location: NUDGED })));
     renderTrusted();
     await changeName(user, "Renamed");
+    // Still pending in the picker: Save keeps it (asking the picker to settle for Save).
     await user.click(screen.getByRole("button", { name: "Stub: nudge pin" }));
+    expect(saveButton()).toHaveTextContent("Save 2 changes");
     await user.click(saveButton());
-    await user.click(
-      within(await locationDialog()).getByRole("button", { name: "Yes, save the new location" }),
-    );
+    expect(pickerProps.resolveOptions).toEqual({ save: true });
+
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(screen.queryByText("There's a problem")).toBeNull();
     expect(await screen.findByRole("dialog", { name: "Check your changes" })).toBeVisible();
-    expect(fetchMock).not.toHaveBeenCalled();
+    expect(reviewLines()).toEqual([
+      "Name: High Street toilets → changes to Renamed",
+      "Location: Moved 22 m north",
+    ]);
     await user.click(confirmButton());
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
     expect(request().body).toEqual({
@@ -1102,87 +1135,57 @@ describe("LooForm: 'Save the new location?' (changes that go live)", () => {
     });
   });
 
-  it("still asks after a reload restores a move that was kept automatically", async () => {
+  it("'Back to editing' keeps the move, which Reset to original location (in the picker) undoes", async () => {
     const user = userEvent.setup();
-    const first = renderTrusted();
-    await user.click(screen.getByRole("button", { name: "Stub: nudge pin" }));
-    await user.click(screen.getByRole("button", { name: "Stub: move on" }));
-    expect(JSON.parse(sessionStorage.getItem(draftKey(LOO_ID)) ?? "null")).toMatchObject({
-      form: { location: NUDGED },
-      locationUnconfirmed: true,
-    });
-    first.unmount();
-
     renderTrusted();
-    expect(screen.getByTestId("picker-location")).toHaveTextContent(`${NUDGED.lat},${NUDGED.lng}`);
+    await user.click(screen.getByRole("button", { name: "Stub: nudge pin" }));
     await user.click(saveButton());
-    expect(await locationDialog()).toHaveAccessibleDescription("You moved the pin 22 m north.");
+    await user.click(await screen.findByRole("button", { name: "Back to editing" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
     expect(fetchMock).not.toHaveBeenCalled();
+    expect(screen.getByTestId("picker-location")).toHaveTextContent(`${NUDGED.lat},${NUDGED.lng}`);
   });
 
-  it("asks for a pending move Save kept, too", async () => {
+  it("a signed-in user's move over 50 m: the sheet says a moderator checks it", async () => {
     const user = userEvent.setup();
-    renderTrusted();
-    await user.click(screen.getByRole("button", { name: "Stub: nudge pin" }));
-    await user.click(saveButton());
-    expect(await locationDialog()).toBeVisible();
-  });
-
-  it("'No, keep the old location' saves the other changes without the move", async () => {
-    const user = userEvent.setup();
-    fetchMock.mockResolvedValue(jsonResponse(200, makeLoo({ name: "Renamed" })));
+    fetchMock.mockResolvedValue(jsonResponse(202, { queued: true, id: "pending-move" }));
     renderTrusted();
     await changeName(user, "Renamed");
-    await user.click(screen.getByRole("button", { name: "Stub: nudge pin" }));
-    expect(saveButton()).toHaveTextContent("Save 2 changes");
-    await user.click(saveButton());
-    await user.click(
-      within(await locationDialog()).getByRole("button", { name: "No, keep the old location" }),
-    );
-
-    expect(await screen.findByRole("dialog", { name: "Check your changes" })).toBeVisible();
-    expect(reviewLines()).toEqual(["Name: High Street toilets → changes to Renamed"]);
-    await user.click(confirmButton());
-    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
-    expect(request().body).toEqual({ name: "Renamed", baseUpdatedAt: BASE_UPDATED_AT });
-    expect(screen.getByTestId("picker-location")).toHaveTextContent("51.501234567,-0.141234567");
-  });
-
-  it("'No, keep the old location' with nothing else changed goes back to the form", async () => {
-    const user = userEvent.setup();
-    renderTrusted();
-    await user.click(screen.getByRole("button", { name: "Stub: nudge pin" }));
-    await user.click(saveButton());
-    await user.click(
-      within(await locationDialog()).getByRole("button", { name: "No, keep the old location" }),
-    );
-
-    expect(screen.queryByRole("alertdialog")).toBeNull();
-    expect(screen.queryByRole("dialog")).toBeNull();
-    expect(saveButton()).toHaveTextContent("No changes to save");
-    expect(saveButton()).toBeDisabled();
-    expect(screen.getByTestId("picker-location")).toHaveTextContent("51.501234567,-0.141234567");
-    expect(fetchMock).not.toHaveBeenCalled();
-    await waitFor(() => expect(document.activeElement?.id).toBe("field-location"));
-  });
-
-  it("doesn't ask about a move confirmed with 'Use this location'", async () => {
-    const user = userEvent.setup();
-    renderTrusted();
     await user.click(screen.getByRole("button", { name: "Stub: move pin far" }));
     await user.click(saveButton());
-    expect(await screen.findByRole("dialog", { name: "Check your changes" })).toBeVisible();
-    expect(screen.queryByRole("alertdialog")).toBeNull();
+
+    const sheet = await screen.findByRole("dialog", { name: "Check your changes" });
+    expect(reviewLines()).toContainEqual(expect.stringMatching(/^Location: Moved \d+(\.\d)? km/));
+    expect(within(sheet).queryByText("Your change will go live straight away.")).toBeNull();
+    // The name change waits too: the server queues the whole edit with the move.
+    expect(
+      within(sheet).getByText(
+        "A moderator will check your changes, including the new location, before they appear on the map.",
+      ),
+    ).toBeInTheDocument();
+    expect(within(sheet).getByRole("button", { name: "Send for review" })).toBeInTheDocument();
+    expect(within(sheet).queryByRole("button", { name: "Confirm and save" })).toBeNull();
   });
 
-  it("isn't shown to anonymous users (the review sheet lists the move instead)", async () => {
+  it("isn't different for anonymous users: the review sheet lists the move", async () => {
     const user = userEvent.setup();
     renderEdit(makeLoo(), false);
     await user.click(screen.getByRole("button", { name: "Stub: nudge pin" }));
     await user.click(screen.getByRole("button", { name: "Stub: move on" }));
     await user.click(saveButton());
     expect(await screen.findByRole("dialog", { name: "Check your changes" })).toBeVisible();
+    expect(reviewLines()).toEqual(["Location: Moved 22 m north"]);
     expect(screen.queryByRole("alertdialog")).toBeNull();
+  });
+
+  it("doesn't keep a 'never confirmed' flag in the draft any more", async () => {
+    const user = userEvent.setup();
+    renderTrusted();
+    await user.click(screen.getByRole("button", { name: "Stub: nudge pin" }));
+    await user.click(screen.getByRole("button", { name: "Stub: move on" }));
+    const stored = JSON.parse(sessionStorage.getItem(draftKey(LOO_ID)) ?? "null");
+    expect(stored).toMatchObject({ form: { location: NUDGED } });
+    expect(stored).not.toHaveProperty("locationUnconfirmed");
   });
 });
 
@@ -1378,8 +1381,8 @@ describe("LooForm review sheet", () => {
       within(reviewSheet()).getByRole("heading", { name: "Check the new toilet" }),
     ).toBeVisible();
     expect(reviewLines()).toEqual([
+      // No location line: the pin is where the toilet is, with nothing more to say.
       "Name: Brand new toilet",
-      "Location: Placed on the map",
       "Wheelchair accessible: Yes",
     ]);
   });
@@ -1447,6 +1450,14 @@ describe("LooForm save notice", () => {
     renderEdit(makeLoo(), true, { canWriteDirectly: true });
     await changeName(user, "Renamed");
     expect(screen.getAllByText(LIVE_STRAIGHT_AWAY)).toHaveLength(1);
+  });
+
+  it("says nothing once a big move is kept: the line under the map says a moderator checks it", async () => {
+    const user = userEvent.setup();
+    renderEdit(makeLoo(), true, { canWriteDirectly: true });
+    await user.click(screen.getByRole("button", { name: "Stub: move pin far" }));
+    expect(screen.queryByText(LIVE_STRAIGHT_AWAY)).toBeNull();
+    expect(screen.queryByText(MODERATOR_WILL_CHECK)).toBeNull();
   });
 });
 
@@ -1576,6 +1587,86 @@ describe("LooForm action bar and the on-screen keyboard", () => {
   });
 });
 
+describe("LooForm: report a problem from the edit form", () => {
+  const reportLink = () => screen.getByRole("link", { name: "Report a problem" });
+
+  it("links an active toilet's edit form to its report page, below the last question", () => {
+    renderEdit();
+    const link = reportLink();
+    expect(link).toHaveAttribute("href", `/loos/${LOO_ID}/remove`);
+    expect(link.closest("p")).toHaveTextContent(
+      "Has it closed, or is it a duplicate? Report a problem",
+    );
+    // After the notes question, before the sticky Save bar.
+    const notes = notesInput();
+    const bar = document.querySelector("[data-action-bar]") as HTMLElement;
+    expect(notes.compareDocumentPosition(link) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(link.compareDocumentPosition(bar) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.queryByRole("link", { name: "Restore it" })).toBeNull();
+  });
+
+  it("offers Restore it instead for a toilet that is already removed", () => {
+    renderEdit(makeLoo({ active: false, removalReason: "Demolished" }));
+    const link = screen.getByRole("link", { name: "Restore it" });
+    expect(link).toHaveAttribute("href", `/loos/${LOO_ID}?restore=1`);
+    expect(link.closest("p")).toHaveTextContent("This toilet is marked as removed. Restore it");
+    expect(screen.queryByRole("link", { name: "Report a problem" })).toBeNull();
+  });
+
+  it("shows the same link to someone who isn't signed in", () => {
+    renderEdit(makeLoo(), false);
+    expect(reportLink()).toHaveAttribute("href", `/loos/${LOO_ID}/remove`);
+  });
+
+  it("is never on the add form", () => {
+    renderAdd();
+    expect(screen.queryByRole("link", { name: "Report a problem" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "Restore it" })).toBeNull();
+    expect(screen.queryByText(/Has it closed/)).toBeNull();
+  });
+
+  it("goes straight there while nothing has changed", async () => {
+    const user = userEvent.setup();
+    renderEdit();
+    await user.click(reportLink());
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(locationStub.href).toBe(`/loos/${LOO_ID}/remove`);
+  });
+
+  it("asks once about unsaved changes, like the form's other links", async () => {
+    const user = userEvent.setup();
+    renderEdit();
+    await changeName(user, "Renamed");
+
+    await user.click(reportLink());
+    const dialog = screen.getByRole("alertdialog", { name: "Discard your changes?" });
+    expect(locationStub.href).toBe(START_HREF);
+    await user.click(within(dialog).getByRole("button", { name: "Keep editing" }));
+    expect(nameInput()).toHaveValue("Renamed");
+    expect(sessionStorage.getItem(draftKey(LOO_ID))).not.toBeNull();
+    expect(locationStub.href).toBe(START_HREF);
+
+    await user.click(reportLink());
+    await user.click(screen.getByRole("button", { name: "Discard changes" }));
+    expect(locationStub.href).toBe(`/loos/${LOO_ID}/remove`);
+    // Leaving through the dialog doesn't also raise the browser's own prompt.
+    const unload = new Event("beforeunload", { cancelable: true });
+    window.dispatchEvent(unload);
+    expect(unload.defaultPrevented).toBe(false);
+  });
+
+  it("leaves a new-tab click to the browser", async () => {
+    const user = userEvent.setup();
+    renderEdit();
+    await changeName(user, "Renamed");
+    const click = new MouseEvent("click", { bubbles: true, cancelable: true, metaKey: true });
+    reportLink().dispatchEvent(click);
+    expect(click.defaultPrevented).toBe(false);
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(nameInput()).toHaveValue("Renamed");
+  });
+});
+
 describe("LooForm unsaved changes", () => {
   it("Cancel is a plain link back to the toilet while nothing has changed", async () => {
     const user = userEvent.setup();
@@ -1611,6 +1702,17 @@ describe("LooForm unsaved changes", () => {
     await user.click(screen.getByRole("button", { name: "Discard changes" }));
     expect(locationStub.href).toBe(`/loos/${LOO_ID}`);
     expect(sessionStorage.getItem(draftKey(LOO_ID))).toBeNull();
+  });
+
+  it("Cancel leaves a new-tab click to the browser, even with changes", async () => {
+    const user = userEvent.setup();
+    renderEdit();
+    await changeName(user, "Renamed");
+    const click = new MouseEvent("click", { bubbles: true, cancelable: true, metaKey: true });
+    screen.getByRole("link", { name: "Cancel" }).dispatchEvent(click);
+    expect(click.defaultPrevented).toBe(false);
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(nameInput()).toHaveValue("Renamed");
   });
 
   it("warns on beforeunload only while there are unsaved changes", async () => {
@@ -1955,9 +2057,7 @@ describe("LooForm (add)", () => {
     await user.type(nameInput(), "Brand new toilet");
     await user.click(saveButton());
     const dialog = await screen.findByRole("alertdialog", { name: "Is the pin on the toilet?" });
-    expect(dialog).toHaveAccessibleDescription(
-      "The pin is at your approximate location, which is only accurate to about 120 m.",
-    );
+    expect(dialog).toHaveAccessibleDescription("The pin is only at your approximate location.");
   });
 
   it("'Yes, it's on the toilet' keeps the pin where the map opened and carries on", async () => {
