@@ -109,6 +109,7 @@ interface RateLimiter {
   }>;
 }
 
+import type { Context } from "hono";
 import type { FeedbackService } from "./services/feedback/feedback.service";
 import type { LooService } from "./services/loo";
 import type { PendingChangeService } from "./services/pending-change/pending-change.service";
@@ -130,3 +131,9 @@ export type AppVariables = {
   /** State-changing requests behind `writeModeGate` only: the write kill switch's mode. */
   writeMode?: WriteMode;
 };
+
+/** The Hono env of the app's routes and middleware: bindings and request variables. */
+export type AppEnv = { Bindings: Env; Variables: AppVariables };
+
+/** The request context of the app's routes and middleware. */
+export type AppContext = Context<AppEnv>;

@@ -1,7 +1,9 @@
 # Authentication
 
 Auth0 issues every token. Both workers verify them with `packages/auth` (`@toiletmap/auth`).
-Server paths below are under `apps/toiletmap-server/`.
+Server paths below are under `apps/toiletmap-server/`. The rules for direct writes and
+admin access are in `src/auth/access.ts`, under a "Who can do what" table; the Auth0 lookups
+and their caches are in `src/auth/auth0-lookups.ts`.
 
 ## Tokens
 
@@ -53,9 +55,9 @@ requests are not affected.
 ## Admin access
 
 Every `/admin` page needs `access:admin` in the token **and** confirmed now by the Auth0
-Management API (`requireAdminRole` in `src/middleware/require-admin-role.ts`). The user must
-also not be blocked. Answers are cached per user for 60 s, and during an Auth0 outage the last
-good answer is used for `PERMISSION_GRACE_MS`. Otherwise the page is a 403. When Auth0
+Management API (`checkAdminAccess`, applied by `requireAdminRole`). The user must also not be
+blocked. Answers are cached per user for 60 s, and during an Auth0 outage the last good answer
+is used for `PERMISSION_GRACE_MS`. Otherwise the page is a 403. When Auth0
 confirms the user is not an admin, or is blocked, the page says "Admin access required" and
 the session is cleared. When Auth0 could not be asked (no Management credentials) or did not
 answer, the page says admin access could not be checked and what to do, and the session is

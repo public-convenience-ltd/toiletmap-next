@@ -21,13 +21,13 @@ import {
   print,
   visit,
 } from "graphql";
-import { type Context, Hono, type MiddlewareHandler } from "hono";
+import { Hono, type MiddlewareHandler } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { edgeCache } from "../../middleware/cache";
 import { rateLimiters } from "../../middleware/cloudflare-rate-limit";
-import { createPrismaClient, type PrismaClientInstance } from "../../prisma";
-import type { AppVariables, Env } from "../../types";
+import { createPrismaClient, getDatabaseUrl, type PrismaClientInstance } from "../../prisma";
+import type { AppContext, AppVariables, Env } from "../../types";
 import {
   fnv1a32,
   LEGACY_GRAPHQL_EDGE_TTL_SECONDS,
@@ -38,8 +38,6 @@ import { getLegacySchema } from "./executable-schema";
 import { LEGACY_GRAPHQL_LIMITS, validateLegacyDocument } from "./limits";
 import { isWideLegacyQuery, legacyGraphqlCacheKey } from "./request-shape";
 import { type LegacyGraphqlContext, queryResolvers } from "./resolvers";
-
-type AppContext = Context<{ Bindings: Env; Variables: AppVariables }>;
 
 export { isLegacyGraphqlPath, LEGACY_GRAPHQL_PATH } from "./path";
 
@@ -365,8 +363,7 @@ const handleLegacyGraphql = async (c: AppContext): Promise<Response> => {
     broadGeohashReads: 0,
     getPrisma: () => {
       if (!prisma) {
-        const connectionString =
-          c.env.HYPERDRIVE?.connectionString ?? c.env.TEST_HYPERDRIVE?.connectionString;
+        const connectionString = getDatabaseUrl(c.env);
         if (!connectionString) throw new Error("No database connection string available");
         prisma = createPrismaClient(connectionString);
       }

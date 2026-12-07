@@ -1,12 +1,12 @@
 import { Hono } from "hono";
 import { admin } from "./admin";
+import { tokenClaimsAdmin } from "./auth/access";
 import { optionalAuth } from "./auth/middleware";
 import { openApiDocument } from "./docs/openapi";
 import { swaggerUiPage } from "./docs/swagger-ui";
 import { rateLimiters } from "./middleware/cloudflare-rate-limit";
 import { requireSameOriginForCookieAuth } from "./middleware/csrf";
 import { requestLogger } from "./middleware/request-logger";
-import { hasAdminRole } from "./middleware/require-admin-role";
 import { parseAllowedOrigins, securityHeaders } from "./middleware/security-headers";
 import { services } from "./middleware/services";
 import { areasRouter } from "./routes/areas";
@@ -93,7 +93,7 @@ export const createApp = (env: Env) => {
   // Root endpoint with user info (for backward compatibility)
   app.get("/", optionalAuth, async (c) => {
     const user = c.get("user");
-    const isAdmin = hasAdminRole(user);
+    const isAdmin = tokenClaimsAdmin(user);
 
     // Overall status from the same cached database check as /health/ready
     // (at most one query per isolate every few seconds, not one per request).

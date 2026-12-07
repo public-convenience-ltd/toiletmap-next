@@ -11,13 +11,13 @@
  */
 import { Hono } from "hono";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { __adminRoleTestUtils } from "../../src/auth/auth0-lookups";
 import {
   MAX_IDS_PER_REQUEST,
   MAX_SEARCH_OFFSET,
   MAX_SEARCH_PAGE,
 } from "../../src/common/constants";
 import { normalisedCacheKey } from "../../src/middleware/cache";
-import { __adminRoleTestUtils } from "../../src/middleware/require-admin-role";
 import { LOO_WRITE_BODY_MAX_BYTES, loosRouter } from "../../src/routes/loos";
 import { Auth0ManagementClient } from "../../src/services/auth0/management";
 import type { LooService } from "../../src/services/loo/loo.service";

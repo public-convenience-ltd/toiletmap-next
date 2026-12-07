@@ -1,10 +1,7 @@
-import type { Context } from "hono";
 import type { Prisma } from "../prisma";
-import type { AppVariables, Env, RequestUser } from "../types";
+import type { AppContext, RequestUser } from "../types";
 import { logger } from "../utils/logger";
 import { DailyCapCountError, type DailyCapResult } from "./loo/loo.service";
-
-type AppContext = Context<{ Variables: AppVariables; Bindings: Env }>;
 
 /**
  * Per-account daily caps (audit H4 / B11): one account may remove toilets
