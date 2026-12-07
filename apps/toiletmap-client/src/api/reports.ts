@@ -11,6 +11,7 @@
  * open of the toilet fetches the new version.
  */
 import { describeIssues } from "../components/LooForm/issues";
+import { isRecord } from "../lib/guards";
 import { getApiUrl } from "./config";
 import { evictLooDetail, type LooDetail } from "./loos";
 import { applyLocalMutation, type CompressedLoo, isCompressedLoo } from "./mapCache";
@@ -92,9 +93,6 @@ export type VerifyOutcome =
   /** 503 `read_only`: editing is paused by the server's write kill switch. */
   | { kind: "paused" }
   | { kind: "error"; message: string };
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  !!value && typeof value === "object" && !Array.isArray(value);
 
 const messageFrom = (body: unknown, fallback: string): string =>
   isRecord(body) && typeof body.message === "string" && body.message.trim()

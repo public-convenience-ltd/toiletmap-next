@@ -5,24 +5,25 @@ export function locationPicker(page: Page) {
   return {
     /** The picker's Leaflet map (locked preview or moving). */
     map: page.locator('[aria-roledescription="map"]'),
-    movePin: page.getByRole("button", { name: "Move pin", exact: true }),
+    changeLocation: page.getByRole("button", { name: "Change location", exact: true }),
     useLocation: page.getByRole("button", { name: "Use this location" }),
-    cancel: page.getByRole("button", { name: "Cancel", exact: true }).first(),
+    cancel: page.getByRole("button", { name: "Cancel move", exact: true }),
     reset: page.getByRole("button", { name: "Reset to original location" }),
-    /** The picker's own "Zoom in" (next to the notice), not Leaflet's + control. */
-    zoomIn: page.locator("button").filter({ hasText: /^Zoom in$/ }),
-    zoomNotice: page.getByText("Zoom in closer to place the pin accurately"),
+    /** The picker's own button below zoom 17 (not Leaflet's + control, titled "Zoom in"). */
+    zoomIn: page.getByRole("button", { name: "Zoom in to place the pin", exact: true }),
     coordsToggle: page.getByText("Enter coordinates", { exact: true }),
     coords: page.getByRole("textbox", { name: "Latitude, longitude" }),
     showOnMap: page.getByRole("button", { name: "Show on map" }),
     /**
-     * "Moved 23 m north-east" (aria-hidden; the status region announces it). Anchored at both
-     * ends: the line under the map and the announcement start with the same words.
+     * The one line under the map (LocationPicker/line.ts): what to do, how far the pin moved
+     * ("Moved 23 m north-east."), a big move, a rough fix or a geolocation error. Absent when
+     * there is nothing to say.
      */
-    chip: page.getByText(/^Moved [\d.]+ k?m [a-z-]+$/),
-    /** The line under the map saying what the pin is doing ("Pin placed…", "Locked again."). */
-    strip: page.locator("[id$='-strip']"),
-    bigMoveWarning: page.getByText("That's a big move — are you sure this is the same toilet?"),
+    line: page.locator("#location-line"),
+    /** A move over 50 m, for someone whose changes go live: the line's one sentence. */
+    bigMoveLine: page
+      .locator("#location-line")
+      .getByText(/^Moved [\d.]+ k?m [a-z-]+, so a moderator will check it before it goes live\.$/),
     addInstead: page.getByRole("link", { name: "Add as a new toilet instead" }),
     /** The duplicate prompt ("There's already a toilet 8 m away: …"). */
     duplicatePrompt: page.getByRole("group", { name: /^There's already a toilet \d+ m away/ }),
@@ -33,17 +34,18 @@ export function locationPicker(page: Page) {
 
 /**
  * Types "lat, lng" into the picker's "Enter coordinates" box and confirms it with
- * "Use this location" (the add form opens in move mode; the edit form needs "Move pin"
- * first, which the coordinate box does not: "Show on map" starts moving by itself).
+ * "Use this location" (the add form opens in move mode; the edit form needs "Change location"
+ * first, which the coordinate box does not: "Show on map" starts moving by itself). Focus stays
+ * in the box after Enter.
  */
 export async function enterCoordinates(page: Page, target: { lat: number; lng: number }) {
   const picker = locationPicker(page);
   if (!(await picker.coords.isVisible())) await picker.coordsToggle.click();
   await picker.coords.fill(`${target.lat}, ${target.lng}`);
   await picker.coords.press("Enter");
-  await expect(picker.useLocation).toBeFocused();
-  await page.keyboard.press("Enter");
-  await expect(picker.movePin).toBeVisible();
+  await expect(picker.coords).toBeFocused();
+  await picker.useLocation.click();
+  await expect(picker.changeLocation).toBeVisible();
 }
 
 /** Locators for the LooForm island (/loos/:id/edit and /loos/add). */
@@ -104,7 +106,7 @@ export async function openEditForm(page: Page, id: string) {
   const form = looForm(page);
   await expect(form.heading).toHaveText("Edit toilet");
   await expect(form.pin).toBeVisible();
-  await expect(form.picker.movePin).toBeVisible();
+  await expect(form.picker.changeLocation).toBeVisible();
   return form;
 }
 

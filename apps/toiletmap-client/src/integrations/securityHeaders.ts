@@ -1,9 +1,9 @@
 /**
  * Build step: writes the security headers for static assets into dist/client/_headers
- * (src/utils/staticSecurityHeaders.ts), so /about, /posts, /cms and the rest get the same
+ * (src/server/csp/staticSecurityHeaders.ts), so /about, /posts, /cms and the rest get the same
  * headers as the pages the worker renders (src/middleware.ts).
  *
- * script-src allows the site's own inline scripts (src/utils/inlineScripts.ts), as the
+ * script-src allows the site's own inline scripts (src/server/csp/inlineScripts.ts), as the
  * worker's policy does. The build fails if a prerendered page has an inline script that
  * isn't one of them (raw HTML in a Markdown post, say): the policy would block it, and
  * allowing it would allow it on every static page.
@@ -15,9 +15,9 @@ import { readdir, readFile, writeFile } from "node:fs/promises";
 import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { AstroIntegration } from "astro";
-import { knownInlineScriptHashes } from "../utils/inlineScripts";
-import { inlineScripts, scriptHash } from "../utils/securityHeaders";
-import { withStaticSecurityHeaders } from "../utils/staticSecurityHeaders";
+import { knownInlineScriptHashes } from "../server/csp/inlineScripts";
+import { inlineScripts, scriptHash } from "../server/csp/securityHeaders";
+import { withStaticSecurityHeaders } from "../server/csp/staticSecurityHeaders";
 
 async function* htmlFiles(dir: string): AsyncGenerator<string> {
   for (const entry of await readdir(dir, { withFileTypes: true })) {
@@ -70,7 +70,7 @@ export default function securityHeaders(): AstroIntegration {
           throw new Error(
             [
               "Prerendered pages have inline scripts the Content Security Policy doesn't allow.",
-              "Move the code into a component script, or (for a script the site really ships) add it to src/utils/inlineScripts.ts. Markdown posts and pages must not contain <script> elements.",
+              "Move the code into a component script, or (for a script the site really ships) add it to src/server/csp/inlineScripts.ts. Markdown posts and pages must not contain <script> elements.",
               ...unknown.map(({ file, excerpt }) => `  ${file}: ${excerpt}`),
             ].join("\n"),
           );
