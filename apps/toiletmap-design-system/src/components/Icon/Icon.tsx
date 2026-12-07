@@ -36,7 +36,8 @@ export type IconName =
   | "patreon"
   | "info"
   | "warning"
-  | "success";
+  | "success"
+  | "wrench";
 
 export interface IconProps {
   icon: IconName;

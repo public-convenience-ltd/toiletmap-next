@@ -65,7 +65,7 @@
   pointer-events: auto;
 }
 
-/* Search bar (centred, up to 520px) with the developer buttons beside it. */
+/* Search bar (centred, up to 520px) with the developer tools button beside it. */
 .map-chrome-top {
   top: var(--space-s, 12px);
   left: calc(var(--safe-left, 0px) + var(--space-s, 12px));
@@ -96,20 +96,13 @@
   gap: var(--space-2xs, 8px);
 }
 
-/* Wide enough for the bar to stay centred with the buttons pinned to the right edge. */
+/* Wide enough for the bar to stay centred with the button pinned to the right edge. */
 @media (min-width: 768px) {
   .map-chrome-utilities {
     position: absolute;
     top: 0;
     right: 0;
   }
-}
-
-.settings-btn,
-.dev-tools-btn {
-  min-width: var(--tap-min, 36px);
-  min-height: var(--tap-min, 36px);
-  box-shadow: var(--shadow-2);
 }
 
 /*
