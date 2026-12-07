@@ -65,12 +65,25 @@ token.
 `isConfirmedAdmin` makes the same check for admin extras on public routes (contributor names
 in reports, skipping the heavy-read limit, admin-only write fields).
 
-Grant or remove `access:admin` in the Auth0 dashboard (User Management, Users, the user,
-Permissions, API `https://www.toiletmap.org.uk/api`). If it comes from a role, remove the role
-on the Roles tab instead. To stop someone editing, block the user there. Either takes effect
-within 60 s. The server's Management API client (`src/services/auth0/management.ts`) is
-read-only: it calls only `GET /api/v2/users/{id}` and `GET /api/v2/users/{id}/permissions`, so
-its M2M application needs only the `read:users` scope.
+There is no user administration page. Admin access and blocking are managed in the Auth0
+dashboard, and the server only reads them:
+
+- **Grant admin**: User Management → Users → the user → **Permissions** → Assign permissions →
+  API `https://www.toiletmap.org.uk/api` → `access:admin`.
+- **Revoke admin**: delete that permission there. If the Permissions tab shows it as inherited
+  from a role, remove that role on the user's **Roles** tab instead. The server reads both
+  direct and role-granted permissions, so anyone holding a role with `access:admin` is an
+  admin.
+- **Stop someone editing**: block the user. Their writes are then queued for moderation, and
+  a blocked admin loses `/admin`.
+
+A revoke or block takes effect within 60 s, when the cached answer expires. A grant takes
+effect when the user next signs in, because `access:admin` must also be in their token.
+
+The Management API client (`Auth0ManagementClient`, `src/services/auth0/management.ts`) is
+read-only. It calls only `GET /api/v2/users/{id}` (block status) and
+`GET /api/v2/users/{id}/permissions`, so its machine-to-machine application needs only the
+`read:users` scope. Grant it nothing else, in particular not `update:users`.
 
 ## Website sign-in
 
@@ -93,7 +106,7 @@ values in `apps/toiletmap-client/wrangler.jsonc`. Secrets are set with `wrangler
 | `AUTH0_SCOPE` | both | Does not include `access:admin`. |
 | `AUTH0_PROFILE_KEY` | server | Top-level claim whose `nickname` is the contributor name. Production: `https://toiletmap.org.uk/profile`. |
 | `AUTH0_PERMISSIONS_KEY` | server | Set in `wrangler.jsonc` but not read by the code. |
-| `AUTH0_MANAGEMENT_CLIENT_ID`, `AUTH0_MANAGEMENT_CLIENT_SECRET` | server | Secrets. Required outside development; see [write safety](write-safety.md#who-writes-directly). |
+| `AUTH0_MANAGEMENT_CLIENT_ID`, `AUTH0_MANAGEMENT_CLIENT_SECRET` | server | Secrets. The Management API app for block-status and permission lookups (`read:users` only, see [admin access](#admin-access)). Required outside development; see [write safety](write-safety.md#who-writes-directly). |
 | `AUTH0_MANAGEMENT_AUDIENCE` | server | Optional. Defaults to `<issuer>api/v2/`. |
 | `AUTH0_REDIRECT_URI` | server | Fallback only. |
 
