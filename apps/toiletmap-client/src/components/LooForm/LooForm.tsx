@@ -510,6 +510,17 @@ export default function LooForm({
     else navigate(href);
   };
 
+  /**
+   * A plain click on a link in the form goes through `leaveTo` (so unsaved changes are asked
+   * about once, by the form, not again by the browser). A modified click (new tab or window)
+   * is left to the browser: the form stays open.
+   */
+  const followInFormLink = (href: string) => (e: MouseEvent) => {
+    if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    e.preventDefault();
+    leaveTo(href);
+  };
+
   const clearError = (key: LooFormField) =>
     setFormErrors((fe) => (fe[key] ? { ...fe, [key]: undefined } : fe));
 
@@ -771,6 +782,21 @@ export default function LooForm({
   const cancelHref = mode === "edit" && looId ? `/loos/${encodeURIComponent(looId)}` : "/";
   const fallbackPath =
     mode === "edit" && looId ? `/loos/${encodeURIComponent(looId)}/edit` : "/loos/add";
+  // Edit only: a way to report the toilet gone (or ask to restore it, if it already is).
+  const reportLink =
+    mode !== "edit" || !looId
+      ? null
+      : base.initial?.active === false
+        ? {
+            lead: "This toilet is marked as removed.",
+            label: "Restore it",
+            href: `/loos/${encodeURIComponent(looId)}?restore=1`,
+          }
+        : {
+            lead: "Has it closed, or is it a duplicate?",
+            label: "Report a problem",
+            href: `/loos/${encodeURIComponent(looId)}/remove`,
+          };
 
   if (outcome) {
     const toiletHref = mode === "edit" && looId ? `/loos/${encodeURIComponent(looId)}` : null;
@@ -1239,6 +1265,17 @@ export default function LooForm({
           {fieldError("notes")}
         </Question>
       </div>
+
+      {/* The legacy edit page's "Remove the toilet" entry point: someone who opened Edit to
+          say it has gone doesn't have to back out to find "Report a problem". */}
+      {reportLink && (
+        <p class={styles.reportProblem}>
+          {reportLink.lead}{" "}
+          <a href={reportLink.href} onClick={followInFormLink(reportLink.href)}>
+            {reportLink.label}
+          </a>
+        </p>
+      )}
 
       <div
         class={[styles.actionBar, actionBarHidden && styles.actionBarHidden]

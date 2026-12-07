@@ -304,6 +304,18 @@
   font-weight: 600;
 }
 
+/* Edit only: the quiet "Report a problem" / "Restore it" line under the last question. */
+.reportProblem {
+  margin: var(--space-m) 0 0;
+  font-size: var(--text--1);
+  color: var(--color-text-muted);
+}
+
+.reportProblem a {
+  position: relative;
+  font-weight: 600;
+}
+
 /* ── Errors and banners ──────────────────────────────────── */
 
 .errorList {
@@ -342,8 +354,9 @@
     padding-block: 10px;
   }
 
-  /* A 44px-tall hit area around the inline link, without making the notice any taller. */
-  .saveNotice a::after {
+  /* A 44px-tall hit area around the inline link, without making the line any taller. */
+  .saveNotice a::after,
+  .reportProblem a::after {
     content: "";
     position: absolute;
     top: 50%;
