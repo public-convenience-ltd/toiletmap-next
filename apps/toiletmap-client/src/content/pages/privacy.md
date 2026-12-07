@@ -21,6 +21,8 @@ The content of feedback submitted via the site feedback mechanism will be review
 
 Should you choose to provide an email address with your feedback it will be stored against your comments and Public Convenience Ltd. may choose to contact you to follow up on the feedback you gave. There is no obligation to respond to or engage in a dialogue stemming from such contact.
 
+When you send feedback, we use your IP address briefly to limit how many messages can be sent. We don't store it with your message.
+
 A contributor’s full email address will never be disclosed or shared and is only visible to Public Convenience Ltd.
 
-If you'd like to know what we've stored about you, or ask us to forget you, or to let us know about something you'd like changed please drop us a line at [gbtoiletmap@gmail.com](mailto:gbtoiletmap@gmail.com). If you'd like to exercise any of your rights under the GDPR that's the address to use.
+If you'd like to know what we've stored about you, or ask us to forget you, or to let us know about something you'd like changed please drop us a line at [gbtoiletmap@gmail.com](mailto:gbtoiletmap@gmail.com). If you'd like to exercise any of your rights under the GDPR that's the address to use. Please email us for these requests rather than using the feedback form.

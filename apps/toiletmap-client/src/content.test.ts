@@ -61,7 +61,6 @@ const LEGACY_PAGES = ["about", "contact", "privacy", "app", "app/privacy"];
 /** Server-rendered or generated routes content may link to. */
 const ROUTES = [
   /^\/$/,
-  /^\/feedback$/,
   /^\/explorer$/,
   /^\/posts$/,
   /^\/posts\/rss\.xml$/,
@@ -141,7 +140,7 @@ describe("content collections", () => {
   });
 
   it("gives each page with its own route a route file (the catch-all route skips them)", () => {
-    expect(PAGES_WITH_OWN_ROUTE).toEqual(["app"]);
+    expect(PAGES_WITH_OWN_ROUTE).toEqual(["app", "contact"]);
     for (const id of PAGES_WITH_OWN_ROUTE) {
       expect(pages.map((page) => page.id)).toContain(id);
       expect(existsSync(join(root, "src/pages", `${id}.astro`)), id).toBe(true);
@@ -170,7 +169,9 @@ describe("content collections", () => {
     const policy = pages.find((page) => page.id === "app/privacy");
     expect(policy?.frontmatter.heading).toBe("Privacy Policy - Toilet Map");
     for (const text of [
-      "Last updated: 5 December 2025",
+      "Last updated: 7 December 2026",
+      // The app's feedback form stores the message, and an email address if one is given.
+      "your message, and your email address if you give one",
       'Toilet Map (the "App", "we", "us", or "our") is committed to protecting your privacy.',
       "**Location (ACCESS_FINE_LOCATION / ACCESS_COARSE_LOCATION):** Required to determine your position and retrieve nearby toilet information.",
       "Toilet Map is not directed at children under 13.",
