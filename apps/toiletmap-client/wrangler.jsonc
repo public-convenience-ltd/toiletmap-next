@@ -79,12 +79,14 @@
       }
     }
   },
-	"observability": {
+  // Invocation logs are off: Cloudflare would record each request's full URL, and query
+  // strings hold search terms, coordinates and sign-in codes.
+  "observability": {
     "enabled": true,
     "logs": {
       "enabled": true,
       "head_sampling_rate": 1,
-      "invocation_logs": true,
+      "invocation_logs": false,
       "persist": true
     }
   }
