@@ -11,6 +11,7 @@ import pg from "pg";
 import { describe, expect, it } from "vitest";
 import worker from "../../src/index";
 import { __adminRoleTestUtils } from "../../src/middleware/require-admin-role";
+import { toPublicLoo } from "../../src/services/loo/mappers";
 import { looEtag } from "../../src/utils/http-cache";
 import { getPrismaClient, getTestContext } from "./setup";
 import { cleanupManager } from "./utils/cleanup";
@@ -347,7 +348,7 @@ describe("GET /api/loos/:id revalidation", () => {
     const response = await callApi(`/api/loos/${loo.id}`);
     expect(response.status).toBe(200);
     expect(response.headers.get("Cache-Control")).toBe("private, max-age=0, must-revalidate");
-    expect(response.headers.get("ETag")).toBe(looEtag(loo));
+    expect(response.headers.get("ETag")).toBe(looEtag(toPublicLoo(loo)));
     expect(response.headers.get("ETag")).toMatch(
       new RegExp(`^W/"loo-${loo.id}-${Date.parse(loo.updatedAt ?? "")}-[0-9a-f]{8}"$`),
     );

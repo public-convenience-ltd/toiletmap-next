@@ -393,8 +393,8 @@ describe("the sub is never published", () => {
       texts.push(await response.text());
     }
     // Sanity: each response is about this loo (history entries carry its
-    // notes rather than its id).
-    for (const text of texts.slice(1)) expect(text).toMatch(new RegExp(`${id}|Second`));
+    // notes, or for the public the changed field's name, rather than its id).
+    for (const text of texts.slice(1)) expect(text).toMatch(new RegExp(`${id}|Second|"notes"`));
     for (const text of texts) {
       expect(text).not.toContain(sub);
       expect(text).not.toContain("updated_by_sub");

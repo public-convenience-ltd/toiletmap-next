@@ -33,7 +33,7 @@ import type {
   LooMutationBase,
   StateChangeResult,
 } from "../../services/loo/loo.service";
-import { toCompressedLoo, toSearchLoo } from "../../services/loo/mappers";
+import { toCompressedLoo, toPublicLoo } from "../../services/loo/mappers";
 import type { WriteActor } from "../../services/loo/persistence";
 import type { LooResponse } from "../../services/loo/types";
 import {
@@ -200,16 +200,35 @@ const CONFLICT_MESSAGE = "This toilet was changed by someone else while you were
 
 const stripMutationBase = ({ areaId: _areaId, ...loo }: LooMutationBase): LooResponse => loo;
 
-const conflictResponse = (c: AppContext, current: LooResponse) =>
-  c.json({ message: CONFLICT_MESSAGE, error: "conflict", current }, 409);
+/**
+ * The loo as this caller may see it: confirmed admins get `removalReason`, everyone
+ * else gets {@link toPublicLoo}.
+ */
+const looForCaller = async (c: AppContext, loo: LooResponse) =>
+  (await isConfirmedAdmin(c, c.get("user"))) ? loo : toPublicLoo(loo);
+
+const conflictResponse = async (c: AppContext, current: LooResponse | null) =>
+  c.json(
+    {
+      message: CONFLICT_MESSAGE,
+      error: "conflict",
+      current: current && (await looForCaller(c, current)),
+    },
+    409,
+  );
 
 /**
  * Body of a successful authenticated create/update: the loo plus its map tuple
  * (`null` when it is no longer on the map), so the client can patch its map
  * cache straight away instead of re-downloading the dump.
  */
-const savedLooResponse = (c: AppContext, loo: LooResponse, status: 200 | 201) =>
-  c.json({ ...loo, compressed: toCompressedLoo(loo) }, status);
+const savedLooResponse = async (
+  c: AppContext,
+  loo: LooResponse,
+  status: 200 | 201,
+  extra: { detailsIgnored?: true } = {},
+) =>
+  c.json({ ...(await looForCaller(c, loo)), compressed: toCompressedLoo(loo), ...extra }, status);
 
 /** Bounded retries when a concurrent write lands between our read and our update. */
 const MAX_UPDATE_ATTEMPTS = 3;
@@ -304,7 +323,7 @@ const queueForModeration = async (
 };
 
 /** Maps a refused or completed report/restore to its HTTP response. */
-const stateChangeResponse = (c: AppContext, result: StateChangeResult) => {
+const stateChangeResponse = async (c: AppContext, result: StateChangeResult) => {
   switch (result.status) {
     case "updated":
       return savedLooResponse(c, result.loo, 200);
@@ -317,7 +336,7 @@ const stateChangeResponse = (c: AppContext, result: StateChangeResult) => {
         {
           message: "This toilet has already been removed from the map.",
           error: "already_removed",
-          current: result.current,
+          current: await looForCaller(c, result.current),
         },
         409,
       );
@@ -326,7 +345,7 @@ const stateChangeResponse = (c: AppContext, result: StateChangeResult) => {
         {
           message: "This toilet is already on the map.",
           error: "not_removed",
-          current: result.current,
+          current: await looForCaller(c, result.current),
         },
         409,
       );
@@ -395,13 +414,12 @@ loosRouter.get(
       return c.json({ data: loos, count: loos.length });
     }
 
-    if (summary) {
-      const loos = await looService.getWithinGeohashSummary(geohash, active);
-      c.set("resultCount", loos.length);
-      return c.json({ data: loos, count: loos.length });
-    }
-
-    const loos = await looService.getWithinGeohash(geohash, active);
+    // Cached for everyone, so never carries admin-only fields.
+    const loos = (
+      summary
+        ? await looService.getWithinGeohashSummary(geohash, active)
+        : await looService.getWithinGeohash(geohash, active)
+    ).map(toPublicLoo);
     c.set("resultCount", loos.length);
     return c.json({ data: loos, count: loos.length });
   },
@@ -443,7 +461,9 @@ loosRouter.get(
     const cached = await edgeCache.match(c, key, DUMP_CACHE_CONTROL);
     if (cached) return cached;
 
-    const data = rich ? await looService.getAll() : await looService.getAllCompressed();
+    const data = rich
+      ? (await looService.getAll()).map(toPublicLoo)
+      : await looService.getAllCompressed();
     const response = c.json({ data, count: data.length, cursor: version.cursor }, 200, headers);
     edgeCache.put(c, key, response, DUMP_EDGE_TTL_SECONDS);
     return response;
@@ -460,10 +480,9 @@ loosRouter.get(
   async (c) => {
     const { lat, lng, radius, includeInactive, exclude } = c.req.valid("query");
     const looService = c.get("looService");
-    const loos = await looService.getByProximity(lat, lng, radius, {
-      includeInactive,
-      excludeId: exclude,
-    });
+    const loos = (
+      await looService.getByProximity(lat, lng, radius, { includeInactive, excludeId: exclude })
+    ).map(toPublicLoo);
     return c.json({ data: loos, count: loos.length });
   },
 );
@@ -495,7 +514,7 @@ loosRouter.get(
     const hasMore = offset + data.length < total;
 
     return c.json({
-      data: data.map(toSearchLoo),
+      data: data.map(toPublicLoo),
       count: data.length,
       total,
       page: params.page,
@@ -554,9 +573,10 @@ loosRouter.get(
     const looService = c.get("looService");
     const reports = await looService.getReports(id, {
       hydrate,
-      // Auth0 must still grant access:admin (and not block the user): the
-      // token's claim alone would outlive a revocation by up to 24 h.
-      includeContributors: await isConfirmedAdmin(c, c.get("user")),
+      // Contributors and values are for admins only. Auth0 must still grant
+      // access:admin (and not block the user): the token's claim alone would
+      // outlive a revocation by up to 24 h.
+      admin: await isConfirmedAdmin(c, c.get("user")),
     });
     return c.json({ data: reports, count: reports.length });
   },
@@ -570,8 +590,10 @@ loosRouter.get(
     const { id } = c.req.valid("param");
 
     const looService = c.get("looService");
-    const dto = await looService.getById(id);
-    if (!dto) return notFound(c, "Loo not found");
+    const loo = await looService.getById(id);
+    if (!loo) return notFound(c, "Loo not found");
+    // Private cache, so an admin may get `removalReason`; the ETag hashes the body sent.
+    const dto = await looForCaller(c, loo);
 
     // Always revalidate; an unchanged record costs a 304 with no body.
     const etag = looEtag(dto);
@@ -587,7 +609,8 @@ loosRouter.get(
 loosRouter.get("/", validate("query", idsQuerySchema, "Invalid ids query parameter"), async (c) => {
   const { ids } = c.req.valid("query");
   const looService = c.get("looService");
-  const loos = await looService.getByIds(ids);
+  const admin = await isConfirmedAdmin(c, c.get("user"));
+  const loos = (await looService.getByIds(ids)).map((loo) => (admin ? loo : toPublicLoo(loo)));
   return c.json({ data: loos, count: loos.length }, 200, {
     "Cache-Control": LOO_IDS_CACHE_CONTROL,
   });
@@ -786,10 +809,7 @@ loosRouter.put(
       }
     }
 
-    return c.json(
-      { message: CONFLICT_MESSAGE, error: "conflict", current: await looService.getById(id) },
-      409,
-    );
+    return conflictResponse(c, await looService.getById(id));
   },
 );
 
@@ -881,10 +901,7 @@ loosRouter.post(
       // moderator and no field to store it in, so it is not kept. Say so
       // rather than drop it silently.
       if (result.status === "updated" && details) {
-        return c.json(
-          { ...result.loo, compressed: toCompressedLoo(result.loo), detailsIgnored: true },
-          200,
-        );
+        return savedLooResponse(c, result.loo, 200, { detailsIgnored: true });
       }
       return stateChangeResponse(c, result);
     }

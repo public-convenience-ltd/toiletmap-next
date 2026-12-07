@@ -95,13 +95,15 @@ describe("POST /api/loos/:id/report", () => {
       const body = await readJson<SavedLooBody>(response);
       expect(body.active).toBe(false);
       expect(body.removalCategory).toBe("permanently_closed");
-      expect(body.removalReason).toBe("Demolished last spring");
+      // Stored, but only admins read it back.
+      expect(body).not.toHaveProperty("removalReason");
       expect(body.duplicateOf).toBeNull();
       expect(body.compressed).toBeNull();
 
       const row = await prisma.toilets.findUnique({ where: { id: loo.id } });
       expect(row?.active).toBe(false);
       expect(row?.removal_category).toBe("permanently_closed");
+      expect(row?.removal_reason).toBe("Demolished last spring");
       expect(row?.contributors.at(-1)).toBe("integration-tester");
     });
 
@@ -115,7 +117,8 @@ describe("POST /api/loos/:id/report", () => {
       expect(response.status).toBe(200);
       const body = await readJson<SavedLooBody>(response);
       expect(body.removalCategory).toBe("not_public");
-      expect(body.removalReason).toBe("Reported as not open to the public.");
+      const row = await getPrismaClient().toilets.findUnique({ where: { id: loo.id } });
+      expect(row?.removal_reason).toBe("Reported as not open to the public.");
     });
 
     it("drops the loo from the dump and lists it under /updates deleted", async () => {
@@ -157,7 +160,7 @@ describe("POST /api/loos/:id/report", () => {
       const loo = await fixtures.loos.create();
       await post(`/api/loos/${loo.id}/report`, { reason: "not_public" }, trustedHeaders());
 
-      const response = await callApi(`/api/loos/${loo.id}/reports`);
+      const response = await callApi(`/api/loos/${loo.id}/reports`, { headers: adminHeaders() });
       const body = await readJson<ListBody<{ diff: Record<string, unknown> | null }>>(response);
       const last = body.data.at(-1);
       expect(last?.diff).toMatchObject({
@@ -377,8 +380,8 @@ describe("POST /api/loos/:id/report", () => {
         trustedHeaders(),
       );
       expect(response.status).toBe(200);
-      const body = await readJson<SavedLooBody>(response);
-      expect(body.removalReason).toBe("Turned into a cafe");
+      const row = await getPrismaClient().toilets.findUnique({ where: { id: loo.id } });
+      expect(row?.removal_reason).toBe("Turned into a cafe");
     });
   });
 
@@ -478,20 +481,19 @@ describe("POST /api/loos/:id/restore", () => {
     expect(body.active).toBe(true);
     expect(body.removalCategory).toBeNull();
     expect(body.duplicateOf).toBeNull();
-    expect(body.removalReason).toBeNull();
+    expect(body).not.toHaveProperty("removalReason");
     expect(body.compressed).toEqual([loo.id, loo.geohash, expect.any(Number)]);
 
     const dump = await readJson<DumpBody>(await callApi("/api/loos/dump"));
     expect(dump.data.some(([id]) => id === loo.id)).toBe(true);
 
     // The removal stays in the audit history.
-    const history = await readJson<ListBody<{ diff: Record<string, unknown> | null }>>(
+    const history = await readJson<ListBody<{ changedFields: string[] }>>(
       await callApi(`/api/loos/${loo.id}/reports`),
     );
-    expect(history.data.at(-1)?.diff).toMatchObject({
-      active: { previous: false, current: true },
-      removalCategory: { previous: "duplicate", current: null },
-    });
+    expect(history.data.at(-1)?.changedFields).toEqual(
+      expect.arrayContaining(["active", "removalCategory"]),
+    );
   });
 
   it("says a trusted restore does not keep details, and stores nothing from them", async () => {
@@ -505,7 +507,7 @@ describe("POST /api/loos/:id/restore", () => {
     const body = await readJson<SavedLooBody & { detailsIgnored?: boolean }>(response);
     expect(body.detailsIgnored).toBe(true);
     expect(body.active).toBe(true);
-    expect(body.removalReason).toBeNull();
+    expect(body).not.toHaveProperty("removalReason");
     const row = await getPrismaClient().toilets.findUnique({ where: { id: loo.id } });
     expect(row?.removal_reason).toBeNull();
     expect(row?.notes ?? "").not.toContain("Reopened after the refit");
