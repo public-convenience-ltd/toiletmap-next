@@ -597,12 +597,10 @@ export default function LooForm({
       switch (action.kind) {
         case "queued":
           clearDraft(storageKey);
-          // "You suggested a change" marker (C5). A new toilet has no id yet, so its marker
-          // is keyed by the pending change instead: toiletmap-pending:new:<pendingId>.
+          // The toilet's "You suggested a change" notice (ToiletDetailsPanel reads it). A new
+          // toilet has no page yet, so nothing is stored for it.
           if (mode === "edit" && looId) {
             rememberPendingChange(looId, "edit", action.pendingId ?? null);
-          } else if (mode === "add" && action.pendingId) {
-            rememberPendingChange(`new:${action.pendingId}`, "create", action.pendingId);
           }
           setReviewOpen(false);
           setOutcome("queued");
