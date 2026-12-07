@@ -120,6 +120,9 @@ the [cutover checklist](../../../../docs/runbooks/cutover-checklist.md).
   `startedAt` with no `finishedAt`. Cron runs are not retried: press the button after fixing
   the cause.
 - A good run logs "Dataset export published" with `rowCount`, `sizes` and `duration`.
+- The retention step (`src/services/retention.ts`) runs in the same cron. If it fails, it
+  logs "Retention failed" and the cron event shows an exception, but the export is
+  unaffected.
 - Past cron runs: the worker's Settings, Triggers, Cron Events in the Cloudflare dashboard.
 - Daily check: `date` in `latest/manifest.json`:
 
