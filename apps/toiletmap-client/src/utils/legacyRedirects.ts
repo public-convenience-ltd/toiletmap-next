@@ -5,8 +5,8 @@
  *
  * Paths the new site serves natively need no redirect: /, /loos/:id, /loos/:id/edit,
  * /loos/:id/remove, /loos/add, /posts, /posts/:slug, /about, /contact, /privacy, /app,
- * /app/privacy, /dataset (Phase 6), /explorer and the API under /api (the proxy, and the
- * Phase 6.2 legacy GraphQL endpoint).
+ * /app/privacy, /dataset, /explorer and the API under /api (the proxy, and the legacy GraphQL
+ * endpoint).
  *
  * Each redirect is a route (src/pages/map/[...path].ts and friends) calling
  * legacyRedirectResponse, rather than middleware: a route always matches, while middleware
@@ -18,7 +18,7 @@ import { loginHref, safeReturnTo } from "./returnTo";
 /** The legacy map's default zoom (its MapState), for /map/:lng/:lat links without one. */
 export const LEGACY_MAP_ZOOM = 16;
 
-/** The dataset page (Phase 6): the downloads. */
+/** The dataset page (src/pages/dataset.astro): the open data downloads. */
 export const DATASET_PATH = "/dataset";
 
 /** The explorer page (src/pages/explorer/index.astro), which replaces the legacy explorer. */

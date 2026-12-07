@@ -55,7 +55,7 @@ const LEGACY_POST_SLUGS = [
   "our-2024-toilet-roll-of-honour",
 ];
 
-/** The legacy site's text pages (header, footer and app links), except /dataset (Phase 6). */
+/** The legacy site's text pages (header, footer and app links), except /dataset (its own page). */
 const LEGACY_PAGES = ["about", "contact", "privacy", "app", "app/privacy"];
 
 /** Server-rendered or generated routes content may link to. */
@@ -181,7 +181,7 @@ describe("content collections", () => {
     expect(policy?.body.match(/^## /gm)).toHaveLength(10);
   });
 
-  it("leaves /dataset to its own page (Phase 6) and links to no legacy-only routes", () => {
+  it("leaves /dataset to its own page and links to no legacy-only routes", () => {
     expect(pages.find((page) => page.id === "dataset")).toBeUndefined();
     for (const entry of [...posts, ...pages]) {
       expect(entry.body, entry.file).not.toMatch(/\]\(\/(?:explorer\/|map|login|dataset)\b/);

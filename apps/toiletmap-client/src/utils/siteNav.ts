@@ -11,7 +11,7 @@ export interface SiteNavOptions {
   signInHref: string;
 }
 
-/** The blog lives at /posts (Phase 5 decision); "Blog" is the label people know. */
+/** The blog lives at /posts; "Blog" is the label people know. */
 export const BLOG_PATH = "/posts";
 
 export function siteNavLinks({ isAuthenticated, signInHref }: SiteNavOptions): NavLink[] {

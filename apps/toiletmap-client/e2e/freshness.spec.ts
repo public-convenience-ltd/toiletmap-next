@@ -22,7 +22,7 @@ import {
 } from "./support/map";
 
 /**
- * Phase 2 freshness: an edit is visible straight away to the person who made
+ * Freshness: an edit is visible straight away to the person who made
  * it, reaches other tabs with a warm IndexedDB cache on their next sync
  * (`/api/loos/updates?since=<server cursor>`), the cached map keeps working
  * when the network does not, and Back/Forward follow the details panel.

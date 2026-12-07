@@ -139,7 +139,7 @@
   --toilet-gutter: var(--space-l);
 
   /*
-   * Viewport and touch (shared contract P2). The page sets
+   * Viewport and touch: safe-area insets. The page sets
    * viewport-fit=cover, so content can sit under notches and home
    * indicators: anything pinned to a screen edge pads by these.
    */
