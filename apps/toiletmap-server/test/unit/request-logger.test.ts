@@ -139,12 +139,10 @@ describe("logger backstop", () => {
         sub: SUB,
         path: "/api/loos",
       });
-      logger.child({ userId: SUB }).info("Child line", { status: 200 });
     });
 
-    const [warn, child] = lines.map((line) => JSON.parse(line));
+    const [warn] = lines.map((line) => JSON.parse(line));
     expect(warn.context).toEqual({ path: "/api/loos" });
-    expect(child.context).toEqual({ status: 200 });
     for (const value of PERSONAL) expect(lines.join("\n")).not.toContain(value);
     expect(PERSONAL_DATA_KEYS.has("ip")).toBe(true);
   });

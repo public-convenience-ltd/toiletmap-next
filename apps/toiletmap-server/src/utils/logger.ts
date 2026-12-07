@@ -156,13 +156,6 @@ class Logger {
   }
 
   /**
-   * Log a debug message
-   */
-  debug(message: string, context?: LogContext): void {
-    this.log("debug", message, context);
-  }
-
-  /**
    * Log an info message
    */
   info(message: string, context?: LogContext): void {
@@ -195,20 +188,6 @@ class Logger {
         stack: error.stack,
       },
     });
-  }
-
-  /**
-   * Create a child logger with additional context
-   */
-  child(additionalContext: LogContext): Logger {
-    const childLogger = new Logger(this.config);
-    const originalLog = childLogger.log.bind(childLogger);
-
-    childLogger.log = (level: LogLevel, message: string, context?: LogContext) => {
-      originalLog(level, message, { ...additionalContext, ...context });
-    };
-
-    return childLogger;
   }
 }
 

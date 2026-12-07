@@ -35,7 +35,6 @@ export {
   formatTime,
   is24h,
   isOpenNow,
-  isTwentyFourHours,
   summariseOpeningTimes,
   validateDay,
   validateOpeningTimes,

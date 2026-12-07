@@ -12,7 +12,6 @@ import {
   isOpen24Every,
   isOpenNow,
   isOvernight,
-  isTwentyFourHours,
   isValidTime,
   londonClock,
   normaliseOpeningTimes,
@@ -52,7 +51,7 @@ describe("is24h / isClosedDay / isOvernight", () => {
     expect(is24h(["00:00", "00:00"])).toBe(true);
     expect(is24h(["12:00", "12:00"])).toBe(true);
     expect(is24h(["24:00", "24:00"])).toBe(true);
-    expect(isTwentyFourHours(["07:30", "07:30"])).toBe(true);
+    expect(is24h(["07:30", "07:30"])).toBe(true);
   });
 
   it("treats 00:00–24:00 (midnight to midnight) as 24 hours", () => {
