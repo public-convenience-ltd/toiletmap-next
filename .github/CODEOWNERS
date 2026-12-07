@@ -1,0 +1,4 @@
+# Pull requests that touch these paths ask the owner for a review. The review is only
+# required if the main branch ruleset turns on "Require review from Code Owners".
+/apps/toiletmap-server/supabase/migrations/ @ob6160
+/.github/workflows/ @ob6160

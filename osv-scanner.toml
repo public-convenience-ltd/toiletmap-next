@@ -1,0 +1,31 @@
+# Advisories the "Dependency Scan (OSV)" job accepts (.github/workflows/security-scans.yml).
+# Prefer a fix. Add an entry only when the advisory cannot reach production or has no
+# installable fix yet. Each entry needs a reason and an effectiveUntil date.
+
+# cross-spawn 7.0.6: three Windows-only command and argument injection advisories.
+# Only the prisma CLI uses it (via @prisma/dev), never a worker bundle; CI runs on Linux.
+# The fix (7.1.1) was published on 2026-11-28, so the 14-day minimumReleaseAge
+# allows it from 2026-12-13. Take it then and delete these entries.
+[[IgnoredVulns]]
+id = "GHSA-ghv9-86vm-4v8m"
+effectiveUntil = 2026-12-20
+reason = "cross-spawn, Windows only, prisma CLI only. Fix 7.1.1 is installable from 2026-12-13."
+
+[[IgnoredVulns]]
+id = "GHSA-m6qr-m48x-3xhh"
+effectiveUntil = 2026-12-20
+reason = "cross-spawn, Windows only, prisma CLI only. Fix 7.1.1 is installable from 2026-12-13."
+
+[[IgnoredVulns]]
+id = "GHSA-w3gc-668g-rf8f"
+effectiveUntil = 2026-12-20
+reason = "cross-spawn, Windows only, prisma CLI only. Fix 7.1.1 is installable from 2026-12-13."
+
+# ws 8.21.0 and 8.22.0: a peer that floods pings can exhaust memory (DoS).
+# Only local dev and tests use them (miniflare, @cloudflare/vite-plugin, happy-dom);
+# the workers do not ship ws. miniflare and @cloudflare/vite-plugin pin ws exactly,
+# so the fix (8.23.0, installable now) needs a pnpm override.
+[[IgnoredVulns]]
+id = "GHSA-37g9-w4hg-h9qr"
+effectiveUntil = 2027-01-07
+reason = "ws ping-flood DoS in local dev and test tooling only. The fix needs a pnpm override."

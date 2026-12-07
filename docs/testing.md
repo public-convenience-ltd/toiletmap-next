@@ -78,3 +78,4 @@ Browser tests (Playwright) run against the full local stack:
 Format)`, `Type Check` and `Integration Tests` (the server's `pnpm test`: unit, then
 integration). The other jobs (client checks, Playwright,
 Flutter, Knip, workflow lint, Cloudflare build, docs) run too but are not required.
+The [security scans](deployment.md#security-scans) (gitleaks, OSV) are not required either.
