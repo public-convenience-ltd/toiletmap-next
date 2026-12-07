@@ -7,6 +7,8 @@ import { Hono } from "hono";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   __moderationAlertTestUtils,
+  adminOriginFromEnv,
+  exportAlertText,
   feedbackAlertText,
   MODERATION_ALERT_INTERVAL_MS,
   moderationAlertText,
@@ -123,6 +125,55 @@ describe("feedback alert text", () => {
     );
     expect(feedbackAlertText(2, ORIGIN)).toBe(
       `*2 feedback messages in the last 24 hours.* <${ORIGIN}/admin/feedback|Read them>`,
+    );
+  });
+});
+
+describe("adminOriginFromEnv", () => {
+  it.each([
+    // The production and development values in wrangler.jsonc.
+    [
+      "https://toiletmap-server.gbtoiletmap.workers.dev/admin/callback",
+      "https://toiletmap-server.gbtoiletmap.workers.dev",
+    ],
+    ["http://localhost:8787/admin/callback", "http://localhost:8787"],
+  ])("takes the origin of %s", (redirectUri, origin) => {
+    expect(adminOriginFromEnv({ AUTH0_REDIRECT_URI: redirectUri })).toBe(origin);
+  });
+
+  it.each([
+    // The preview value in wrangler.jsonc.
+    "https://*-toiletmap-server.gbtoiletmap.workers.dev/admin/callback",
+    "https://user:password@api.example/admin/callback",
+    "ftp://api.example/admin/callback",
+    "javascript:alert(1)",
+    "api.example/admin/callback",
+    "",
+  ])("has no origin for %j", (redirectUri) => {
+    expect(adminOriginFromEnv({ AUTH0_REDIRECT_URI: redirectUri })).toBeNull();
+  });
+
+  it("has no origin when the variable is missing", () => {
+    expect(adminOriginFromEnv({} as Env)).toBeNull();
+  });
+});
+
+describe("export alert text", () => {
+  it("says the run failed or was refused, and links to the dataset panel", () => {
+    expect(exportAlertText("failed", ORIGIN)).toBe(
+      `*The daily dataset export failed.* The previous files are still published. <${ORIGIN}/admin/loos|Check the dataset panel>`,
+    );
+    expect(exportAlertText("refused", ORIGIN)).toBe(
+      `*The daily dataset export was refused.* Its row count looked wrong, so the previous files are still published. <${ORIGIN}/admin/loos|Check the dataset panel>`,
+    );
+  });
+
+  it("has no link when the admin's origin is not known", () => {
+    expect(exportAlertText("failed", null)).toBe(
+      "*The daily dataset export failed.* The previous files are still published.",
+    );
+    expect(exportAlertText("refused", null)).toBe(
+      "*The daily dataset export was refused.* Its row count looked wrong, so the previous files are still published.",
     );
   });
 });

@@ -10,7 +10,7 @@
  * the only dynamic text is a toilet id inside a link (URL-encoded), which is
  * why nothing here needs Slack escaping. Keep it that way.
  */
-import type { AppContext } from "../types";
+import type { AppContext, Env } from "../types";
 import { logger } from "../utils/logger";
 import { runInBackground } from "../utils/run-in-background";
 import type { PendingQueueSummary } from "./pending-change/pending-change.service";
@@ -18,7 +18,7 @@ import type { PendingQueueSummary } from "./pending-change/pending-change.servic
 export type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;
 
 /** Names the alert in the log lines, never in Slack. */
-type AlertName = "queue" | "feedback" | "removal" | "daily-cap";
+type AlertName = "queue" | "feedback" | "removal" | "daily-cap" | "export";
 
 const errorName = (error: unknown): string =>
   error instanceof Error ? error.name : "UnknownError";
@@ -68,14 +68,34 @@ const plural = (count: number, one: string, many: string): string => (count === 
 const slackMessage = (headline: string, ...rest: string[]): string =>
   [`*${headline}*`, ...rest.filter((part) => part !== "")].join(" ");
 
-/** A Slack link to an admin page on `origin`. */
-const adminLink = (origin: string, path: string, label: string): string =>
-  `<${origin}${path}|${label}>`;
+/** A Slack link to an admin page on `origin`, or nothing when the origin is not known. */
+const adminLink = (origin: string | null, path: string, label: string): string =>
+  origin ? `<${origin}${path}|${label}>` : "";
 
 const looPath = (looId: string): string => `/admin/loos/${encodeURIComponent(looId)}`;
 
 /** The origin of the request that raised the alert: the server's own, where /admin lives. */
 const requestOrigin = (c: AppContext): string => new URL(c.req.url).origin;
+
+/**
+ * The admin's origin when there is no request (the cron): that of
+ * `AUTH0_REDIRECT_URI`, which in production is the server's own. Null when
+ * that is not a plain http(s) URL (preview's has a `*` in it); the message
+ * then goes out without a link.
+ */
+export const adminOriginFromEnv = (env: Pick<Env, "AUTH0_REDIRECT_URI">): string | null => {
+  try {
+    const url = new URL(env.AUTH0_REDIRECT_URI);
+    const plain =
+      (url.protocol === "https:" || url.protocol === "http:") &&
+      /^[a-z0-9.-]+$/.test(url.hostname) &&
+      url.username === "" &&
+      url.password === "";
+    return plain ? url.origin : null;
+  } catch {
+    return null;
+  }
+};
 
 const HOUR_SECONDS = 60 * 60;
 const DAY_SECONDS = 24 * HOUR_SECONDS;
@@ -133,6 +153,21 @@ export const dailyCapAlertText = (cap: number, origin: string, looId: string): s
     `An account reached its daily limit of ${cap} removals and moves.`,
     `Its change to ${adminLink(origin, looPath(looId), "this toilet")} was queued.`,
     adminLink(origin, "/admin/pending", "Review the queue"),
+  );
+
+/**
+ * The export alert, for a scheduled run that published nothing. Only the row
+ * count check refuses a run. The "Public dataset" panel is on /admin/loos.
+ */
+export const exportAlertText = (status: "failed" | "refused", origin: string | null): string =>
+  slackMessage(
+    status === "failed"
+      ? "The daily dataset export failed."
+      : "The daily dataset export was refused.",
+    status === "failed"
+      ? "The previous files are still published."
+      : "Its row count looked wrong, so the previous files are still published.",
+    adminLink(origin, "/admin/loos", "Check the dataset panel"),
   );
 
 /** Counts that always alert when reached: 1, 5, 10, 25, 50, 100, 250, 500, 1000, ... */
@@ -335,6 +370,27 @@ export const scheduleDailyCapAlert = (
       fetchImpl,
     }),
   );
+
+/**
+ * When the scheduled dataset export failed or refused to publish: posts
+ * {@link exportAlertText}. Not throttled (the cron runs once a day). Awaited
+ * by the cron, and never throws, so it cannot replace the export's own error.
+ * Does nothing unless `MODERATION_SLACK_WEBHOOK` is set.
+ */
+export const sendExportAlert = async (
+  env: Env,
+  status: "failed" | "refused",
+  fetchImpl?: FetchLike,
+): Promise<void> => {
+  try {
+    const webhookUrl = env.MODERATION_SLACK_WEBHOOK?.trim();
+    if (!webhookUrl) return;
+    const text = exportAlertText(status, adminOriginFromEnv(env));
+    await sendSlackText({ webhookUrl, alert: "export", text, fetchImpl });
+  } catch (error) {
+    logger.warn("Slack alert skipped", { alert: "export", errorName: errorName(error) });
+  }
+};
 
 export const __moderationAlertTestUtils = {
   reset: () => {
