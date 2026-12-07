@@ -311,9 +311,11 @@
   color: var(--color-text-muted);
 }
 
+/* One line, so the lead text wraps before the link and the touch hit area below stays on it. */
 .reportProblem a {
   position: relative;
   font-weight: 600;
+  white-space: nowrap;
 }
 
 /* ── Errors and banners ──────────────────────────────────── */

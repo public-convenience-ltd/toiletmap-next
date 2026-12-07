@@ -1669,6 +1669,17 @@ describe("LooForm unsaved changes", () => {
     expect(sessionStorage.getItem(draftKey(LOO_ID))).toBeNull();
   });
 
+  it("Cancel leaves a new-tab click to the browser, even with changes", async () => {
+    const user = userEvent.setup();
+    renderEdit();
+    await changeName(user, "Renamed");
+    const click = new MouseEvent("click", { bubbles: true, cancelable: true, metaKey: true });
+    screen.getByRole("link", { name: "Cancel" }).dispatchEvent(click);
+    expect(click.defaultPrevented).toBe(false);
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(nameInput()).toHaveValue("Renamed");
+  });
+
   it("warns on beforeunload only while there are unsaved changes", async () => {
     const user = userEvent.setup();
     const addSpy = vi.spyOn(window, "addEventListener");

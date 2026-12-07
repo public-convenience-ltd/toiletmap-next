@@ -217,6 +217,10 @@ const applySavedLocally = async (body: LooDetail) => {
   }
 };
 
+/** A click the browser opens in a new tab or window (or not at all): the form stays open. */
+const opensElsewhere = (e: MouseEvent) =>
+  e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey;
+
 /**
  * Focus a field from the error summary: the control a widget marks as its first invalid one
  * (`data-first-invalid-for`, e.g. the opening-hours time input, which sits outside the group
@@ -516,7 +520,7 @@ export default function LooForm({
    * is left to the browser: the form stays open.
    */
   const followInFormLink = (href: string) => (e: MouseEvent) => {
-    if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    if (opensElsewhere(e)) return;
     e.preventDefault();
     leaveTo(href);
   };
@@ -1289,7 +1293,7 @@ export default function LooForm({
             class={styles.cancelButton}
             href={cancelHref}
             onClick={(e: MouseEvent) => {
-              if (!dirty) return;
+              if (!dirty || opensElsewhere(e)) return;
               e.preventDefault();
               setDiscardTarget(cancelHref);
             }}
