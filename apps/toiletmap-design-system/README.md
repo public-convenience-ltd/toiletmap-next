@@ -1,7 +1,9 @@
 # toiletmap-design-system
 
 Shared Preact components and two CSS entry points for the Toilet Map. The client uses the
-components and both stylesheets; the server's admin uses the tokens.
+components and both stylesheets. The server's admin links `stylesheet.css` and copies some
+components' markup in Hono JSX (`apps/toiletmap-server/src/admin/components/ds.tsx`); its test
+`test/unit/admin-ds.test.ts` fails if a copy uses a class this package no longer defines.
 
 | Import | What |
 | --- | --- |
