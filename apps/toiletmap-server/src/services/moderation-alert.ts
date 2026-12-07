@@ -1,23 +1,46 @@
+/**
+ * Every Slack message the server sends. They all go to the incoming webhook
+ * in the optional secret `MODERATION_SLACK_WEBHOOK` (unset: nothing is sent),
+ * as Slack mrkdwn in `text`: a bold sentence that says what happened, an
+ * optional plain one, then a link into the admin. The list is in
+ * docs/write-safety.md, "Alerts".
+ *
+ * Messages hold counts and admin links only: never submission text, names,
+ * emails, IPs, subs, removal reasons or pending payloads. Apart from numbers,
+ * the only dynamic text is a toilet id inside a link (URL-encoded), which is
+ * why nothing here needs Slack escaping. Keep it that way.
+ */
 import type { AppContext } from "../types";
 import { logger } from "../utils/logger";
 import { runInBackground } from "../utils/run-in-background";
+import type { PendingQueueSummary } from "./pending-change/pending-change.service";
 
-type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;
+export type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;
 
-/** The whole alert body: a count, never submission text, IPs or ids. */
-export const moderationAlertText = (count: number): string =>
-  `${count} ${count === 1 ? "change" : "changes"} awaiting review`;
+/** Names the alert in the log lines, never in Slack. */
+type AlertName = "queue" | "feedback" | "removal" | "daily-cap";
+
+const errorName = (error: unknown): string =>
+  error instanceof Error ? error.name : "UnknownError";
+
+/** A post that takes longer than this is abandoned. */
+const SLACK_TIMEOUT_MS = 10_000;
 
 /**
- * Posts `text` to a Slack incoming webhook. Failures are logged and
- * swallowed: an alert must never affect the request that triggered it.
+ * Posts `text` to the Slack incoming webhook: the one place that does.
+ * Failures are logged and swallowed, because an alert must never affect what
+ * triggered it. The log line has the HTTP status or the error's name, never
+ * its message: a malformed secret makes `fetch` throw "Invalid URL: <the
+ * secret>".
  */
 export const sendSlackText = async ({
   webhookUrl,
+  alert,
   text,
   fetchImpl = fetch,
 }: {
   webhookUrl: string;
+  alert: AlertName;
   text: string;
   fetchImpl?: FetchLike;
 }): Promise<boolean> => {
@@ -26,32 +49,93 @@ export const sendSlackText = async ({
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ text }),
+      signal: AbortSignal.timeout(SLACK_TIMEOUT_MS),
     });
     if (!response.ok) {
-      logger.warn("Moderation alert webhook failed", { status: response.status });
+      logger.warn("Slack alert failed", { alert, status: response.status });
       return false;
     }
     return true;
   } catch (error) {
-    logger.warn("Moderation alert webhook failed", {
-      errorMessage: error instanceof Error ? error.message : String(error),
-    });
+    logger.warn("Slack alert failed", { alert, errorName: errorName(error) });
     return false;
   }
 };
 
-/** Posts the counts-only queue alert (see {@link moderationAlertText}). */
-export const sendModerationAlert = ({
-  webhookUrl,
-  count,
-  fetchImpl,
-}: {
-  webhookUrl: string;
-  count: number;
-  fetchImpl?: FetchLike;
-}): Promise<boolean> => sendSlackText({ webhookUrl, text: moderationAlertText(count), fetchImpl });
+const plural = (count: number, one: string, many: string): string => (count === 1 ? one : many);
 
-/** Queue sizes that always alert when reached: 1, 5, 10, 25, 50, 100, 250, 500, 1000, ... */
+/** The one message format: a bold sentence, then whichever other parts there are. */
+const slackMessage = (headline: string, ...rest: string[]): string =>
+  [`*${headline}*`, ...rest.filter((part) => part !== "")].join(" ");
+
+/** A Slack link to an admin page on `origin`. */
+const adminLink = (origin: string, path: string, label: string): string =>
+  `<${origin}${path}|${label}>`;
+
+const looPath = (looId: string): string => `/admin/loos/${encodeURIComponent(looId)}`;
+
+/** The origin of the request that raised the alert: the server's own, where /admin lives. */
+const requestOrigin = (c: AppContext): string => new URL(c.req.url).origin;
+
+const HOUR_SECONDS = 60 * 60;
+const DAY_SECONDS = 24 * HOUR_SECONDS;
+
+/** How long something has waited: "less than an hour", "N hours" or "N days", rounded down. */
+export const waitPhrase = (seconds: number): string => {
+  if (seconds < HOUR_SECONDS) return "less than an hour";
+  if (seconds < DAY_SECONDS) {
+    const hours = Math.floor(seconds / HOUR_SECONDS);
+    return `${hours} ${plural(hours, "hour", "hours")}`;
+  }
+  const days = Math.floor(seconds / DAY_SECONDS);
+  return `${days} ${plural(days, "day", "days")}`;
+};
+
+/** The queue alert: how many changes are waiting and for how long. */
+export const moderationAlertText = (
+  { count, oldestAgeSeconds }: PendingQueueSummary,
+  origin: string,
+): string =>
+  slackMessage(
+    `${count} ${plural(count, "change is", "changes are")} waiting for review.`,
+    oldestAgeSeconds === null
+      ? ""
+      : `${plural(count, "It has", "The oldest has")} waited ${waitPhrase(oldestAgeSeconds)}.`,
+    adminLink(origin, "/admin/pending", plural(count, "Review it", "Review them")),
+  );
+
+/** The window the feedback alert counts over. */
+const FEEDBACK_ALERT_WINDOW_HOURS = 24;
+
+/**
+ * The feedback alert: a count, so a spammer cannot use the channel as a
+ * megaphone. Moderators read the messages in the admin inbox.
+ */
+export const feedbackAlertText = (count: number, origin: string): string =>
+  slackMessage(
+    `${count} feedback ${plural(count, "message", "messages")} in the last ${FEEDBACK_ALERT_WINDOW_HOURS} hours.`,
+    adminLink(origin, "/admin/feedback", plural(count, "Read it", "Read them")),
+  );
+
+/** The window the removal alert counts over. */
+export const REMOVAL_ALERT_WINDOW_HOURS = 24;
+
+/** The removal alert: a count and the admin page of the toilet removed last. */
+export const removalAlertText = (count: number, origin: string, looId: string): string =>
+  slackMessage(
+    `${count} ${plural(count, "toilet was", "toilets were")} removed from the map in the last ${REMOVAL_ALERT_WINDOW_HOURS} hours.`,
+    adminLink(origin, looPath(looId), plural(count, "See it", "See the latest")),
+  );
+
+/** The daily-cap alert: the cap and the toilet. Moderators see the submitter in /admin/pending. */
+export const dailyCapAlertText = (cap: number, origin: string, looId: string): string =>
+  slackMessage(
+    `An account reached its daily limit of ${cap} removals and moves.`,
+    `Its change to ${adminLink(origin, looPath(looId), "this toilet")} was queued.`,
+    adminLink(origin, "/admin/pending", "Review the queue"),
+  );
+
+/** Counts that always alert when reached: 1, 5, 10, 25, 50, 100, 250, 500, 1000, ... */
 export const isModerationAlertThreshold = (count: number): boolean => {
   if (!Number.isInteger(count) || count < 1) return false;
   if (count === 1) return true;
@@ -65,11 +149,14 @@ export const isModerationAlertThreshold = (count: number): boolean => {
   return false;
 };
 
-/** Between thresholds, at most one alert per isolate in this window. */
+/** Between thresholds, at most one alert of a kind per isolate in this window. */
 export const MODERATION_ALERT_INTERVAL_MS = 10 * 60 * 1000;
 
+const intervalElapsed = (lastSentAt: number | null, now: number): boolean =>
+  lastSentAt === null || now - lastSentAt >= MODERATION_ALERT_INTERVAL_MS;
+
 /**
- * Whether to post for a queue of `count`: always when it reaches a
+ * Whether to post for a count of `count`: always when it reaches a
  * threshold, otherwise only if this isolate has not posted within
  * {@link MODERATION_ALERT_INTERVAL_MS}. Pure; the caller keeps `lastSentAt`.
  */
@@ -80,7 +167,7 @@ export const shouldSendModerationAlert = (
 ): boolean => {
   if (count < 1) return false;
   if (isModerationAlertThreshold(count)) return true;
-  return lastSentAt === null || now - lastSentAt >= MODERATION_ALERT_INTERVAL_MS;
+  return intervalElapsed(lastSentAt, now);
 };
 
 /*
@@ -92,149 +179,166 @@ export const shouldSendModerationAlert = (
  * submissions can step over a threshold (both count 6, say); the next
  * window catches up.
  */
-let lastAlertSentAt: number | null = null;
+type Windows = Map<string, number>;
+
+/** When this isolate last posted each counted alert (queue, feedback, removal). */
+const countedWindows: Windows = new Map();
+
+/** When this isolate last posted a daily-cap alert, per account (by sub, never posted or logged). */
+const capWindows: Windows = new Map();
+const MAX_WINDOW_ENTRIES = 1000;
 
 /**
- * After a change is queued, counts the pending queue and posts the alert in
- * the background (`waitUntil`), so the submitter's response is not delayed.
- * Throttled by {@link shouldSendModerationAlert}. Does nothing unless
+ * Posts `text` if the window `key` allows it. With a `count` the rule is
+ * {@link shouldSendModerationAlert}; without one, only the interval. Claims
+ * the window before the request, so concurrent tasks do not all post, and
+ * gives it back if the post fails.
+ */
+const postThrottled = async ({
+  windows,
+  key,
+  count,
+  at,
+  ...message
+}: {
+  windows: Windows;
+  key: string;
+  count?: number;
+  at: number;
+  webhookUrl: string;
+  alert: AlertName;
+  text: string;
+  fetchImpl?: FetchLike;
+}): Promise<void> => {
+  const previous = windows.get(key) ?? null;
+  const due =
+    count === undefined
+      ? intervalElapsed(previous, at)
+      : shouldSendModerationAlert(count, previous, at);
+  if (!due) return;
+  if (windows.size >= MAX_WINDOW_ENTRIES) windows.clear();
+  windows.set(key, at);
+  const sent = await sendSlackText(message);
+  if (sent || windows.get(key) !== at) return;
+  if (previous === null) windows.delete(key);
+  else windows.set(key, previous);
+};
+
+/**
+ * Runs an alert's work after the response (`waitUntil`), so the caller's
+ * response is not delayed. Logs, never throws. Does nothing unless
  * `MODERATION_SLACK_WEBHOOK` is set.
  */
-export const scheduleModerationAlert = (
+const inBackground = (
   c: AppContext,
-  fetchImpl?: FetchLike,
-  now: () => number = Date.now,
+  alert: AlertName,
+  task: (webhookUrl: string) => Promise<void>,
 ): void => {
   const webhookUrl = c.env.MODERATION_SLACK_WEBHOOK?.trim();
   if (!webhookUrl) return;
-
-  const task = (async () => {
-    try {
-      const count = await c.get("pendingChangeService").countPending();
-      const at = now();
-      if (!shouldSendModerationAlert(count, lastAlertSentAt, at)) return;
-      // Claim the window before the request so concurrent tasks do not all post.
-      const previous = lastAlertSentAt;
-      lastAlertSentAt = at;
-      const sent = await sendModerationAlert({ webhookUrl, count, fetchImpl });
-      if (!sent && lastAlertSentAt === at) lastAlertSentAt = previous;
-    } catch (error) {
-      logger.warn("Moderation alert skipped", {
-        errorMessage: error instanceof Error ? error.message : String(error),
-      });
-    }
-  })();
-
-  runInBackground(c, task);
-};
-
-/** The admin page of a toilet, on the server's own origin (where /admin lives). */
-const adminLooLink = (c: AppContext, looId: string): string =>
-  `${new URL(c.req.url).origin}/admin/loos/${encodeURIComponent(looId)}`;
-
-/** The window the removal alert counts over. */
-export const REMOVAL_ALERT_WINDOW_HOURS = 24;
-
-/**
- * The removal alert: a count and the toilet's admin link, never the reason,
- * the details, or who removed it.
- */
-export const removalAlertText = (count: number, link: string): string =>
-  `${count} ${count === 1 ? "toilet" : "toilets"} removed from the map in the last ` +
-  `${REMOVAL_ALERT_WINDOW_HOURS} hours. Latest direct removal: ${link}`;
-
-/**
- * The daily-cap alert: the cap and the toilet's admin link, never the
- * account's name, email or sub (moderators see the submitter in
- * /admin/pending).
- */
-export const dailyCapAlertText = (cap: number, link: string): string =>
-  `An account reached its daily limit of ${cap} removals and moves; its change to ${link} ` +
-  "was queued for review (see /admin/pending).";
-
-/** Removal alerts have their own throttle window (same rule as the queue alert). */
-let lastRemovalAlertAt: number | null = null;
-
-/** Per account (by sub, never posted): when this isolate last posted a cap alert. */
-const lastCapAlertAt = new Map<string, number>();
-const MAX_CAP_ALERT_ENTRIES = 1000;
-
-/** Runs `task` after the response (`waitUntil`) and logs, never throws. */
-const runLoggedInBackground = (c: AppContext, label: string, task: () => Promise<void>): void => {
   runInBackground(
     c,
-    task().catch((error: unknown) => {
-      logger.warn(label, {
-        errorMessage: error instanceof Error ? error.message : String(error),
-      });
+    task(webhookUrl).catch((error: unknown) => {
+      logger.warn("Slack alert skipped", { alert, errorName: errorName(error) });
     }),
   );
 };
 
+/** After a change is queued: posts {@link moderationAlertText}, throttled on the queue's size. */
+export const scheduleModerationAlert = (
+  c: AppContext,
+  fetchImpl?: FetchLike,
+  now: () => number = Date.now,
+): void =>
+  inBackground(c, "queue", async (webhookUrl) => {
+    const summary = await c.get("pendingChangeService").queueSummary();
+    await postThrottled({
+      windows: countedWindows,
+      key: "queue",
+      count: summary.count,
+      at: now(),
+      webhookUrl,
+      alert: "queue",
+      text: moderationAlertText(summary, requestOrigin(c)),
+      fetchImpl,
+    });
+  });
+
 /**
- * After a direct removal (a trusted report), counts the removals in the last
- * {@link REMOVAL_ALERT_WINDOW_HOURS} hours and posts {@link removalAlertText}
- * in the background. Throttled like the queue alert: always at 1, 5, 10, 25,
- * ... removals, otherwise at most once per isolate every
- * {@link MODERATION_ALERT_INTERVAL_MS}. Does nothing unless
- * `MODERATION_SLACK_WEBHOOK` is set.
+ * After feedback is stored: posts {@link feedbackAlertText}, throttled on the
+ * number of messages in the last {@link FEEDBACK_ALERT_WINDOW_HOURS} hours.
+ */
+export const scheduleFeedbackNotification = (
+  c: AppContext,
+  fetchImpl?: FetchLike,
+  now: () => number = Date.now,
+): void =>
+  inBackground(c, "feedback", async (webhookUrl) => {
+    const since = new Date(now() - FEEDBACK_ALERT_WINDOW_HOURS * HOUR_SECONDS * 1000);
+    const count = await c.get("feedbackService").countSince(since);
+    await postThrottled({
+      windows: countedWindows,
+      key: "feedback",
+      count,
+      at: now(),
+      webhookUrl,
+      alert: "feedback",
+      text: feedbackAlertText(count, requestOrigin(c)),
+      fetchImpl,
+    });
+  });
+
+/**
+ * After a direct removal (a trusted report): posts {@link removalAlertText},
+ * throttled on the number of removals in the last
+ * {@link REMOVAL_ALERT_WINDOW_HOURS} hours.
  */
 export const scheduleRemovalAlert = (
   c: AppContext,
   looId: string,
   fetchImpl?: FetchLike,
   now: () => number = Date.now,
-): void => {
-  const webhookUrl = c.env.MODERATION_SLACK_WEBHOOK?.trim();
-  if (!webhookUrl) return;
-  const link = adminLooLink(c, looId);
-
-  runLoggedInBackground(c, "Removal alert skipped", async () => {
+): void =>
+  inBackground(c, "removal", async (webhookUrl) => {
     const count = await c.get("looService").countRecentRemovals(REMOVAL_ALERT_WINDOW_HOURS);
-    const at = now();
-    if (!shouldSendModerationAlert(count, lastRemovalAlertAt, at)) return;
-    const previous = lastRemovalAlertAt;
-    lastRemovalAlertAt = at;
-    const sent = await sendSlackText({
+    await postThrottled({
+      windows: countedWindows,
+      key: "removal",
+      count,
+      at: now(),
       webhookUrl,
-      text: removalAlertText(count, link),
+      alert: "removal",
+      text: removalAlertText(count, requestOrigin(c), looId),
       fetchImpl,
     });
-    if (!sent && lastRemovalAlertAt === at) lastRemovalAlertAt = previous;
   });
-};
 
 /**
  * When an account's removal or move is queued because it reached its daily
- * cap, posts {@link dailyCapAlertText} in the background: at most once per
- * account per isolate every {@link MODERATION_ALERT_INTERVAL_MS}. Does
- * nothing unless `MODERATION_SLACK_WEBHOOK` is set.
+ * cap: posts {@link dailyCapAlertText}, at most once per account per isolate
+ * every {@link MODERATION_ALERT_INTERVAL_MS}.
  */
 export const scheduleDailyCapAlert = (
   c: AppContext,
   { sub, looId, cap }: { sub: string; looId: string; cap: number },
   fetchImpl?: FetchLike,
   now: () => number = Date.now,
-): void => {
-  const webhookUrl = c.env.MODERATION_SLACK_WEBHOOK?.trim();
-  if (!webhookUrl) return;
-  const at = now();
-  const last = lastCapAlertAt.get(sub);
-  if (last !== undefined && at - last < MODERATION_ALERT_INTERVAL_MS) return;
-  if (lastCapAlertAt.size >= MAX_CAP_ALERT_ENTRIES) lastCapAlertAt.clear();
-  lastCapAlertAt.set(sub, at);
-  const link = adminLooLink(c, looId);
-
-  runLoggedInBackground(c, "Daily cap alert skipped", async () => {
-    const sent = await sendSlackText({ webhookUrl, text: dailyCapAlertText(cap, link), fetchImpl });
-    if (!sent && lastCapAlertAt.get(sub) === at) lastCapAlertAt.delete(sub);
-  });
-};
+): void =>
+  inBackground(c, "daily-cap", async (webhookUrl) =>
+    postThrottled({
+      windows: capWindows,
+      key: sub,
+      at: now(),
+      webhookUrl,
+      alert: "daily-cap",
+      text: dailyCapAlertText(cap, requestOrigin(c), looId),
+      fetchImpl,
+    }),
+  );
 
 export const __moderationAlertTestUtils = {
   reset: () => {
-    lastAlertSentAt = null;
-    lastRemovalAlertAt = null;
-    lastCapAlertAt.clear();
+    countedWindows.clear();
+    capWindows.clear();
   },
 };

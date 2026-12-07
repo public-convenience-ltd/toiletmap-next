@@ -1,0 +1,278 @@
+/**
+ * The Slack messages (src/services/moderation-alert.ts): their text, what the
+ * sender logs, and the throttle the alerts share. The queue alert's throttle
+ * is covered in report-restore.test.ts.
+ */
+import { Hono } from "hono";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  __moderationAlertTestUtils,
+  feedbackAlertText,
+  MODERATION_ALERT_INTERVAL_MS,
+  moderationAlertText,
+  scheduleDailyCapAlert,
+  scheduleFeedbackNotification,
+  scheduleModerationAlert,
+  sendSlackText,
+  waitPhrase,
+} from "../../src/services/moderation-alert";
+import type { AppContext, AppVariables, Env } from "../../src/types";
+
+const ORIGIN = "https://api.example";
+const WEBHOOK = "https://hooks.example/abc";
+const LOO_ID = "0123456789abcdef01234567";
+
+const HOUR = 60 * 60;
+const DAY = 24 * HOUR;
+
+type FetchMock = ReturnType<typeof vi.fn<(url: string, init?: RequestInit) => Promise<Response>>>;
+
+const okFetch = (): FetchMock => vi.fn(async () => new Response("ok"));
+
+const posted = (fetchImpl: FetchMock): string[] =>
+  fetchImpl.mock.calls.map(([, init]) => (JSON.parse(String(init?.body)) as { text: string }).text);
+
+/** Every console line written from now on, as text. */
+const captureLogs = (): string[] => {
+  const lines: string[] = [];
+  for (const method of ["log", "info", "warn", "error", "debug"] as const) {
+    vi.spyOn(console, method).mockImplementation((...args: unknown[]) => {
+      lines.push(
+        args.map((arg) => (typeof arg === "string" ? arg : JSON.stringify(arg))).join(" "),
+      );
+    });
+  }
+  return lines;
+};
+
+/** Runs `schedule` inside a request to https://api.example and waits for its background work. */
+const inRequest = async (
+  schedule: (c: AppContext) => void,
+  services: Partial<AppVariables> = {},
+  env: Partial<Env> = { MODERATION_SLACK_WEBHOOK: WEBHOOK },
+) => {
+  const tasks: Promise<unknown>[] = [];
+  const app = new Hono<{ Variables: AppVariables; Bindings: Env }>();
+  app.get("/", (c) => {
+    for (const [name, service] of Object.entries(services)) {
+      c.set(name as keyof AppVariables, service as never);
+    }
+    schedule(c);
+    return c.text("ok");
+  });
+  const response = await app.request(
+    `${ORIGIN}/`,
+    {},
+    env as Env,
+    {
+      waitUntil: (task: Promise<unknown>) => tasks.push(task),
+      passThroughOnException: () => undefined,
+      props: undefined,
+    } as unknown as ExecutionContext,
+  );
+  expect(response.status).toBe(200);
+  await Promise.all(tasks);
+  return tasks;
+};
+
+beforeEach(() => __moderationAlertTestUtils.reset());
+afterEach(() => vi.restoreAllMocks());
+
+describe("waitPhrase", () => {
+  it.each([
+    [0, "less than an hour"],
+    [HOUR - 1, "less than an hour"],
+    [HOUR, "1 hour"],
+    [2 * HOUR - 1, "1 hour"],
+    [2 * HOUR, "2 hours"],
+    [DAY - 1, "23 hours"],
+    [DAY, "1 day"],
+    [2 * DAY - 1, "1 day"],
+    [2 * DAY, "2 days"],
+    [14 * DAY + 5 * HOUR, "14 days"],
+  ])("%d seconds is %s", (seconds, phrase) => {
+    expect(waitPhrase(seconds)).toBe(phrase);
+  });
+
+  it("treats a negative age (a clock that disagrees) as no wait", () => {
+    expect(waitPhrase(-30)).toBe("less than an hour");
+  });
+});
+
+describe("queue alert text", () => {
+  it("says how long the oldest change has waited", () => {
+    expect(moderationAlertText({ count: 3, oldestAgeSeconds: 2 * DAY }, ORIGIN)).toBe(
+      `*3 changes are waiting for review.* The oldest has waited 2 days. <${ORIGIN}/admin/pending|Review them>`,
+    );
+    expect(moderationAlertText({ count: 1, oldestAgeSeconds: 5 * HOUR }, ORIGIN)).toBe(
+      `*1 change is waiting for review.* It has waited 5 hours. <${ORIGIN}/admin/pending|Review it>`,
+    );
+  });
+
+  it("leaves the wait out when it is not known", () => {
+    expect(moderationAlertText({ count: 2, oldestAgeSeconds: null }, ORIGIN)).toBe(
+      `*2 changes are waiting for review.* <${ORIGIN}/admin/pending|Review them>`,
+    );
+  });
+});
+
+describe("feedback alert text", () => {
+  it("is a count and a link to the inbox", () => {
+    expect(feedbackAlertText(1, ORIGIN)).toBe(
+      `*1 feedback message in the last 24 hours.* <${ORIGIN}/admin/feedback|Read it>`,
+    );
+    expect(feedbackAlertText(2, ORIGIN)).toBe(
+      `*2 feedback messages in the last 24 hours.* <${ORIGIN}/admin/feedback|Read them>`,
+    );
+  });
+});
+
+describe("sendSlackText logging", () => {
+  // A secret saved without its scheme: Workers' fetch throws "Invalid URL: <the secret>".
+  const SECRET = "hooks.slack.com/services/T0SECRET/B0SECRET/s3cr3tt0k3n";
+  const message = { webhookUrl: SECRET, alert: "queue", text: "*Hello.*" } as const;
+
+  it("logs the error's name, never its message or the webhook URL", async () => {
+    const lines = captureLogs();
+    const fetchImpl = vi.fn((url: string): Promise<Response> => {
+      throw new TypeError(`Invalid URL: ${url}`);
+    });
+
+    expect(await sendSlackText({ ...message, fetchImpl })).toBe(false);
+
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+    const output = lines.join("\n");
+    expect(output).toContain("Slack alert failed");
+    expect(output).toContain('"errorName":"TypeError"');
+    expect(output).toContain('"alert":"queue"');
+    expect(output).not.toContain("Invalid URL");
+    expect(output).not.toContain("SECRET");
+    expect(output).not.toContain("s3cr3tt0k3n");
+  });
+
+  it("logs the HTTP status, never the response body or the webhook URL", async () => {
+    const lines = captureLogs();
+    const fetchImpl = vi.fn(async () => new Response(`no_service for ${SECRET}`, { status: 404 }));
+
+    expect(await sendSlackText({ ...message, fetchImpl })).toBe(false);
+
+    const output = lines.join("\n");
+    expect(output).toContain("Slack alert failed");
+    expect(output).toContain('"status":404');
+    expect(output).not.toContain("no_service");
+    expect(output).not.toContain("SECRET");
+  });
+
+  it("logs nothing when the post succeeds", async () => {
+    const lines = captureLogs();
+    expect(await sendSlackText({ ...message, fetchImpl: okFetch() })).toBe(true);
+    expect(lines).toEqual([]);
+  });
+
+  it("logs only the error's name when an alert's count query fails", async () => {
+    const lines = captureLogs();
+    const fetchImpl = okFetch();
+    const tasks = await inRequest((c) => scheduleFeedbackNotification(c, fetchImpl), {
+      feedbackService: {
+        countSince: () => Promise.reject(new Error(`connect failed for ${SECRET}`)),
+      } as unknown as AppVariables["feedbackService"],
+    });
+
+    expect(tasks).toHaveLength(1);
+    expect(fetchImpl).not.toHaveBeenCalled();
+    const output = lines.join("\n");
+    expect(output).toContain("Slack alert skipped");
+    expect(output).toContain('"alert":"feedback"');
+    expect(output).toContain('"errorName":"Error"');
+    expect(output).not.toContain("SECRET");
+  });
+});
+
+describe("the shared throttle", () => {
+  const queueOf = (count: number) =>
+    ({
+      queueSummary: async () => ({ count, oldestAgeSeconds: 60 }),
+    }) as unknown as AppVariables["pendingChangeService"];
+  const feedbackOf = (count: number) =>
+    ({ countSince: async () => count }) as unknown as AppVariables["feedbackService"];
+
+  it("posts feedback through the same sender, with a link on the request's origin", async () => {
+    const fetchImpl = okFetch();
+    const since = vi.fn(async (_since: Date) => 2);
+    await inRequest((c) => scheduleFeedbackNotification(c, fetchImpl, () => 100 * DAY * 1000), {
+      feedbackService: { countSince: since } as unknown as AppVariables["feedbackService"],
+    });
+
+    expect(since).toHaveBeenCalledWith(new Date(99 * DAY * 1000));
+    expect(fetchImpl.mock.calls[0]?.[0]).toBe(WEBHOOK);
+    expect(posted(fetchImpl)).toEqual([feedbackAlertText(2, ORIGIN)]);
+  });
+
+  it("does nothing for feedback when MODERATION_SLACK_WEBHOOK is unset", async () => {
+    const fetchImpl = okFetch();
+    const countSince = vi.fn(async () => 2);
+    const tasks = await inRequest(
+      (c) => scheduleFeedbackNotification(c, fetchImpl),
+      { feedbackService: { countSince } as unknown as AppVariables["feedbackService"] },
+      {},
+    );
+    expect(tasks).toHaveLength(0);
+    expect(countSince).not.toHaveBeenCalled();
+    expect(fetchImpl).not.toHaveBeenCalled();
+  });
+
+  it("keeps a window per kind of alert", async () => {
+    const fetchImpl = okFetch();
+    const now = () => 1_000_000;
+    const services = { pendingChangeService: queueOf(2), feedbackService: feedbackOf(2) };
+
+    // Neither 2 is a threshold, so each kind posts once in the interval.
+    for (let round = 0; round < 3; round++) {
+      await inRequest((c) => {
+        scheduleModerationAlert(c, fetchImpl, now);
+        scheduleFeedbackNotification(c, fetchImpl, now);
+      }, services);
+    }
+    expect(posted(fetchImpl)).toEqual([
+      moderationAlertText({ count: 2, oldestAgeSeconds: 60 }, ORIGIN),
+      feedbackAlertText(2, ORIGIN),
+    ]);
+  });
+
+  it("posts the daily-cap alert once per account per interval", async () => {
+    const fetchImpl = okFetch();
+    let clock = 5_000_000;
+    const cap = (sub: string) =>
+      inRequest((c) =>
+        scheduleDailyCapAlert(c, { sub, looId: LOO_ID, cap: 100 }, fetchImpl, () => clock),
+      );
+
+    await cap("auth0|one");
+    await cap("auth0|one");
+    await cap("auth0|two");
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
+
+    clock += MODERATION_ALERT_INTERVAL_MS;
+    await cap("auth0|one");
+    expect(fetchImpl).toHaveBeenCalledTimes(3);
+    for (const text of posted(fetchImpl)) {
+      expect(text).toBe(
+        `*An account reached its daily limit of 100 removals and moves.* Its change to <${ORIGIN}/admin/loos/${LOO_ID}|this toilet> was queued. <${ORIGIN}/admin/pending|Review the queue>`,
+      );
+      expect(text).not.toContain("auth0|");
+    }
+  });
+
+  it("does not use up an account's window when the webhook fails", async () => {
+    const failing: FetchMock = vi.fn(async () => new Response("no", { status: 500 }));
+    const ok = okFetch();
+    const cap = (fetchImpl: FetchMock) =>
+      inRequest((c) =>
+        scheduleDailyCapAlert(c, { sub: "auth0|one", looId: LOO_ID, cap: 2 }, fetchImpl, () => 1),
+      );
+
+    await cap(failing);
+    await cap(ok);
+    expect(ok).toHaveBeenCalledTimes(1);
+  });
+});

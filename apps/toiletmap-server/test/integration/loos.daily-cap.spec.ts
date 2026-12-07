@@ -255,7 +255,7 @@ describe("removal and daily-cap alerts", () => {
     expect(texts).toHaveLength(1);
     expect(texts[0]).toMatch(
       new RegExp(
-        `^\\d+ toilets? removed from the map in the last 24 hours\\. Latest direct removal: https://integration\\.test/admin/loos/${loo.id}$`,
+        `^\\*\\d+ toilets? (was|were) removed from the map in the last 24 hours\\.\\* <https://integration\\.test/admin/loos/${loo.id}\\|See (it|the latest)>$`,
       ),
     );
     expect(texts[0]).not.toContain("Secret removal details");
@@ -279,11 +279,11 @@ describe("removal and daily-cap alerts", () => {
 
     const capAlert = texts.find((text) => text.includes("daily limit"));
     expect(capAlert).toBe(
-      `An account reached its daily limit of 2 removals and moves; its change to https://integration.test/admin/loos/${capped.loo.id} was queued for review (see /admin/pending).`,
+      `*An account reached its daily limit of 2 removals and moves.* Its change to <https://integration.test/admin/loos/${capped.loo.id}|this toilet> was queued. <https://integration.test/admin/pending|Review the queue>`,
     );
     // The queue alert is the usual counts-only one; no removal alert (nothing was removed).
     expect(texts.filter((text) => !text.includes("daily limit"))).toEqual([
-      expect.stringMatching(/^\d+ changes? awaiting review$/),
+      expect.stringMatching(/^\*\d+ changes? (is|are) waiting for review\.\* /),
     ]);
     for (const text of texts) expect(text).not.toContain(sub);
   });
