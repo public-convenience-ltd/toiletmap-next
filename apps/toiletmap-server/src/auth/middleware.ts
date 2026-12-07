@@ -1,27 +1,24 @@
 import { JwksUnavailableError } from "@toiletmap/auth";
-import type { Context } from "hono";
 import { createMiddleware } from "hono/factory";
-import type { AppVariables, Env } from "../types";
+import type { AppContext, AppEnv } from "../types";
 import { logger } from "../utils/logger";
 import { type AuthOptions, type AuthResult, authenticateRequest } from "./auth-context";
 
-type HonoBindings = { Bindings: Env; Variables: AppVariables };
-
-type UnauthorizedHandler = (c: Context<HonoBindings>) => Response | Promise<Response>;
+type UnauthorizedHandler = (c: AppContext) => Response | Promise<Response>;
 
 interface AuthMiddlewareOptions extends AuthOptions {
   unauthorizedResponse?: UnauthorizedHandler;
 }
 
-const defaultUnauthorized = (c: Context<HonoBindings>) => c.json({ message: "Unauthorized" }, 401);
+const defaultUnauthorized = (c: AppContext) => c.json({ message: "Unauthorized" }, 401);
 
-const handleUnauthorized = (c: Context<HonoBindings>, options?: AuthMiddlewareOptions) => {
+const handleUnauthorized = (c: AppContext, options?: AuthMiddlewareOptions) => {
   const handler = options?.unauthorizedResponse ?? defaultUnauthorized;
   return handler(c);
 };
 
 const createAuthMiddleware = (mode: "optional" | "required", options?: AuthMiddlewareOptions) =>
-  createMiddleware<HonoBindings>(async (c, next) => {
+  createMiddleware<AppEnv>(async (c, next) => {
     let result: AuthResult | null;
 
     try {

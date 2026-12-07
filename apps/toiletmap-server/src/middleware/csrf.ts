@@ -1,12 +1,9 @@
-import type { Context } from "hono";
 import { createMiddleware } from "hono/factory";
 import { hasBearerToken } from "../auth/auth-context";
 import { hasSessionCookie } from "../auth/session";
 import { isLegacyGraphqlPath } from "../routes/legacy-graphql/path";
-import type { AppVariables, Env } from "../types";
+import type { AppEnv } from "../types";
 import { logger } from "../utils/logger";
-
-type AppContext = Context<{ Bindings: Env; Variables: AppVariables }>;
 
 /** Methods that cannot change state. */
 const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
@@ -63,10 +60,7 @@ const FORBIDDEN_PAGE = `<!doctype html>
  *   proxy send no cookies);
  * - the legacy GraphQL endpoint, which never looks at the caller.
  */
-export const requireSameOriginForCookieAuth = createMiddleware<{
-  Bindings: Env;
-  Variables: AppVariables;
-}>(async (c: AppContext, next) => {
+export const requireSameOriginForCookieAuth = createMiddleware<AppEnv>(async (c, next) => {
   const path = c.req.path;
   if (
     SAFE_METHODS.has(c.req.method.toUpperCase()) ||

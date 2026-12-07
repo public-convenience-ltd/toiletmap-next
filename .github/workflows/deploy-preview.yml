@@ -53,12 +53,20 @@ jobs:
 
       # Secrets only in this step. `--env=""` on `secret put` stops wrangler appending
       # "-preview" to the --name.
+      #
+      # The Auth0 Management API credentials come from a separate Auth0 machine-to-machine
+      # app for previews with read:users only, never production's. The server needs them
+      # to confirm admin access and block status: without them /admin is closed and every
+      # signed-in change is queued for moderation. This workflow runs on push to this
+      # repository only (a fork's pushes run in the fork, without these secrets).
       - name: Deploy server preview
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           AUTH0_CLIENT_ID: ${{ secrets.AUTH0_CLIENT_ID }}
           AUTH0_CLIENT_SECRET: ${{ secrets.AUTH0_CLIENT_SECRET }}
+          AUTH0_MANAGEMENT_CLIENT_ID: ${{ secrets.PREVIEW_AUTH0_MANAGEMENT_CLIENT_ID }}
+          AUTH0_MANAGEMENT_CLIENT_SECRET: ${{ secrets.PREVIEW_AUTH0_MANAGEMENT_CLIENT_SECRET }}
         run: |
           set -euo pipefail
           BRANCH=$(echo "${GITHUB_REF_NAME}" | sed 's/[^a-zA-Z0-9-]/-/g' | tr '[:upper:]' '[:lower:]')
@@ -68,6 +76,16 @@ jobs:
             --var "PUBLIC_SITE_URL:https://${BRANCH}-toiletmap-client.gbtoiletmap.workers.dev"
           printf '%s' "$AUTH0_CLIENT_ID" | pnpm exec wrangler secret put AUTH0_CLIENT_ID --env="" --name "${BRANCH}-toiletmap-server"
           printf '%s' "$AUTH0_CLIENT_SECRET" | pnpm exec wrangler secret put AUTH0_CLIENT_SECRET --env="" --name "${BRANCH}-toiletmap-server"
+          if [ -n "$AUTH0_MANAGEMENT_CLIENT_ID" ] && [ -n "$AUTH0_MANAGEMENT_CLIENT_SECRET" ]; then
+            printf '%s' "$AUTH0_MANAGEMENT_CLIENT_ID" | pnpm exec wrangler secret put AUTH0_MANAGEMENT_CLIENT_ID --env="" --name "${BRANCH}-toiletmap-server"
+            printf '%s' "$AUTH0_MANAGEMENT_CLIENT_SECRET" | pnpm exec wrangler secret put AUTH0_MANAGEMENT_CLIENT_SECRET --env="" --name "${BRANCH}-toiletmap-server"
+          else
+            # Remove any set by an earlier deploy, so taking the GitHub secrets away cuts this
+            # preview off too. A secret that was never set makes delete fail, hence `|| true`.
+            pnpm exec wrangler secret delete AUTH0_MANAGEMENT_CLIENT_ID --env="" --name "${BRANCH}-toiletmap-server" || true
+            pnpm exec wrangler secret delete AUTH0_MANAGEMENT_CLIENT_SECRET --env="" --name "${BRANCH}-toiletmap-server" || true
+            echo "::warning::PREVIEW_AUTH0_MANAGEMENT_CLIENT_ID or PREVIEW_AUTH0_MANAGEMENT_CLIENT_SECRET is not set, so this preview has no Auth0 Management secrets. Without them /admin will not open and signed-in changes are queued for moderation. See docs/deployment.md."
+          fi
 
   deploy-client:
     name: Deploy Client Preview

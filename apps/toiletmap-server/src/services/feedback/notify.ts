@@ -1,9 +1,7 @@
-import type { Context } from "hono";
-import type { AppVariables, Env } from "../../types";
+import type { AppContext } from "../../types";
 import { logger } from "../../utils/logger";
+import { runInBackground } from "../../utils/run-in-background";
 import { shouldSendModerationAlert } from "../moderation-alert";
-
-type AppContext = Context<{ Variables: AppVariables; Bindings: Env }>;
 
 type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;
 
@@ -78,11 +76,7 @@ export const scheduleFeedbackNotification = (
     }
   })();
 
-  try {
-    c.executionCtx.waitUntil(task);
-  } catch {
-    // No ExecutionContext (e.g. some unit-test harnesses): let it run unattended.
-  }
+  runInBackground(c, task);
 };
 
 export const __feedbackAlertTestUtils = {

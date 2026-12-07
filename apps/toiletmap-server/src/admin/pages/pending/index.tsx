@@ -2,7 +2,6 @@
  * Handlers for the review queue: list, approve, reject. The page is view.tsx; labels and
  * value formatting are format.ts.
  */
-import type { Context } from "hono";
 import { generateLooId } from "../../../services/loo";
 import {
   clearRemovalOnReactivate,
@@ -19,12 +18,10 @@ import type {
   ReviewResult,
 } from "../../../services/pending-change/pending-change.service";
 import { getWriteMode } from "../../../services/write-mode";
-import type { AppVariables, Env } from "../../../types";
+import type { AppContext } from "../../../types";
 import { siteUrl } from "../../utils/site-url";
 import { asPayload, parseRemovePayload } from "./format";
 import { type NoticeCode, PendingPageView, pendingHref, REVIEWED_VERSION_FIELD } from "./view";
-
-type AdminContext = Context<{ Bindings: Env; Variables: AppVariables }>;
 
 const parsePage = (value: unknown) => {
   const page = typeof value === "string" ? Number.parseInt(value, 10) : Number.NaN;
@@ -43,7 +40,7 @@ const returnToFrom = (body: Record<string, unknown>): ReturnTo => ({
 });
 
 const redirectWithNotice = (
-  c: AdminContext,
+  c: AppContext,
   notice: NoticeCode,
   back: ReturnTo = { page: 1, order: "oldest" },
 ) => {
@@ -51,7 +48,7 @@ const redirectWithNotice = (
   return c.redirect(`${href}${href.includes("?") ? "&" : "?"}notice=${notice}`);
 };
 
-const formBody = async (c: AdminContext): Promise<Record<string, unknown>> => {
+const formBody = async (c: AppContext): Promise<Record<string, unknown>> => {
   try {
     return await c.req.parseBody();
   } catch {
@@ -60,10 +57,10 @@ const formBody = async (c: AdminContext): Promise<Record<string, unknown>> => {
 };
 
 /** Approve and reject while the write kill switch is read-only: nothing changes. */
-export const pendingReadOnly = async (c: AdminContext) =>
+export const pendingReadOnly = async (c: AppContext) =>
   redirectWithNotice(c, "read-only", returnToFrom(await formBody(c)));
 
-export const pendingList = async (c: AdminContext) => {
+export const pendingList = async (c: AppContext) => {
   const order = parseOrder(c.req.query("order"));
   const page = await c.get("pendingChangeService").listPending({
     page: parsePage(c.req.query("page")),
@@ -160,7 +157,7 @@ const stateChangeOutcome = (result: StateChangeResult): ReviewApplyOutcome<Notic
   }
 };
 
-export const pendingApprove = async (c: AdminContext) => {
+export const pendingApprove = async (c: AppContext) => {
   const id = c.req.param("id");
   if (!id) {
     return c.text("Invalid id", 400);
@@ -262,7 +259,7 @@ export const pendingApprove = async (c: AdminContext) => {
   return redirectWithNotice(c, result.detail ?? "approved", back);
 };
 
-export const pendingReject = async (c: AdminContext) => {
+export const pendingReject = async (c: AppContext) => {
   const id = c.req.param("id");
   if (!id) {
     return c.text("Invalid id", 400);
