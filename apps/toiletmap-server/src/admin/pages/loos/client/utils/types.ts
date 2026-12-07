@@ -14,6 +14,8 @@ export type ScriptState = {
   sortOrder: SortOrder;
   hasCustomSort: boolean;
   filters: Record<string, string>;
+  /** One area by its exact name (the Overview's "Areas needing attention" links); "" for any. */
+  area: string;
 };
 
 export type SearchResponse = {
@@ -22,11 +24,6 @@ export type SearchResponse = {
   page: number;
   pageSize: number;
   hasMore: boolean;
-};
-
-export type MetricsResponse = {
-  totals?: Record<string, number>;
-  areas?: Array<{ name: string | null; count: number }>;
 };
 
 export type PageConfig = {
@@ -38,13 +35,12 @@ export type PageConfig = {
     sortOrder?: SortOrder;
     hasCustomSort?: boolean;
     filters?: Record<string, string>;
+    area?: string;
   };
   filterMappings?: FilterMappings;
-  recentWindowDays?: number;
   currentPath?: string;
   api?: {
     search?: string;
-    metrics?: string;
   };
 };
 
