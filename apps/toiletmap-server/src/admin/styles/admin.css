@@ -22,7 +22,9 @@
   .admin-chips,
   .admin-pre,
   .admin-pairs,
-  .admin-fieldset
+  .admin-fieldset,
+  .admin-week,
+  .admin-meta
 ) {
   margin-block-start: 0;
 }
@@ -57,6 +59,9 @@
   --admin-chevron-size: 0.35rem;
   --admin-chevron-left: 1.15rem;
   --admin-chevron-right: 0.8rem;
+
+  /* The day's name in a week of opening hours ("Mon"). */
+  --admin-day-col: 2.5em;
 
   /* Dots: an area's colour, and a change on the history timeline. */
   --admin-dot: 0.6em;
@@ -261,6 +266,176 @@
   background: var(--color-frost-ice);
 }
 
+/* ------------------------------------------------- Review queue and feedback */
+
+/* One card per pending change or feedback message. */
+.admin-review__head {
+  display: grid;
+  justify-items: start;
+  gap: var(--space-3xs);
+}
+
+.admin-review__title {
+  margin: 0;
+  font-size: var(--text-1);
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+
+/* When, by whom, and links: one wrapping line of small text. */
+.admin-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3xs) var(--space-s);
+  margin-inline: 0;
+  margin-block-end: 0;
+  color: var(--color-text-muted);
+  font-size: var(--text--1);
+}
+
+.admin-meta strong {
+  color: var(--color-text);
+}
+
+.admin-review__body > * + * {
+  margin-block-start: var(--space-xs);
+}
+
+.admin-review__body > * {
+  margin-block-end: 0;
+}
+
+.admin-review__actions,
+.admin-feedback__actions {
+  padding-block-start: var(--space-s);
+  border-top: var(--admin-hairline) solid var(--admin-rule);
+}
+
+/* "Now" and "Proposed" side by side, one row per changed field. */
+.admin-compare {
+  width: 100%;
+  max-inline-size: var(--toilet-article-max-width);
+  border-collapse: collapse;
+  table-layout: fixed;
+}
+
+.admin-compare th,
+.admin-compare td {
+  padding: var(--space-2xs) var(--space-xs) var(--space-2xs) 0;
+  text-align: start;
+  vertical-align: top;
+  overflow-wrap: anywhere;
+}
+
+/* The field's name: a narrower first column. */
+.admin-compare :where(thead) td {
+  inline-size: 30%;
+}
+
+.admin-compare :where(thead) th {
+  color: var(--color-text-muted);
+  font-size: var(--text--1);
+  font-weight: 700;
+}
+
+.admin-compare :where(tbody) th {
+  font-weight: 700;
+}
+
+.admin-compare :where(tbody) tr {
+  border-top: var(--admin-hairline) solid var(--admin-rule);
+}
+
+.admin-compare__now {
+  color: var(--color-text-muted);
+}
+
+.admin-compare__proposed {
+  font-weight: 600;
+}
+
+/*
+ * On a phone the field's name takes a row of its own, above its two values, so "Now" and
+ * "Proposed" keep half the width each.
+ */
+@media (max-width: 599px) {
+  .admin-compare tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+
+  .admin-compare :where(thead) td {
+    display: none;
+  }
+
+  .admin-compare :where(tbody) th {
+    grid-column: 1 / -1;
+    padding-block-end: 0;
+  }
+
+  .admin-compare td {
+    padding-inline-end: var(--space-2xs);
+  }
+
+  /* Cards in the queue and inbox keep more of the width for their content. */
+  .admin-list > .admin-card {
+    padding-inline: var(--space-s);
+  }
+}
+
+/* Opening hours, one line per day. */
+.admin-week {
+  margin-inline: 0;
+  margin-block-end: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.admin-week li {
+  display: grid;
+  grid-template-columns: var(--admin-day-col) minmax(0, 1fr);
+  gap: 0 var(--space-3xs);
+}
+
+/* The proposed column is bold; its days are not, except the ones that change. */
+:where(.admin-compare__proposed .admin-week li) {
+  font-weight: 400;
+}
+
+.admin-week__changed {
+  font-weight: 700;
+}
+
+/* A destructive action behind a native disclosure: works without a script. */
+.admin-disclosure > summary {
+  list-style: none;
+}
+
+.admin-disclosure > summary::-webkit-details-marker {
+  display: none;
+}
+
+.admin-disclosure:where([open]) > summary {
+  margin-block-end: var(--space-xs);
+}
+
+.admin-disclosure__panel {
+  display: grid;
+  justify-items: start;
+  gap: var(--space-xs);
+  padding: var(--space-s);
+  border-radius: var(--radius-md);
+  background: var(--color-light-grey);
+}
+
+.admin-disclosure__panel > * {
+  margin: 0;
+}
+
+.admin-feedback__actions {
+  align-items: flex-start;
+}
+
 /* ------------------------------------------------------------------- Cards */
 
 .admin-card {
@@ -339,20 +514,6 @@
   grid-template-columns: minmax(0, 1fr);
 }
 
-/* One line of label: value pairs, e.g. under a feedback message. */
-.admin-dl--inline {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-3xs) var(--space-m);
-  font-size: var(--text--1);
-}
-
-.admin-dl--inline > div {
-  display: flex;
-  gap: var(--space-3xs);
-  min-width: 0;
-}
-
 .admin-dl dt {
   color: var(--color-text-muted);
   font-size: var(--text--1);
@@ -362,10 +523,6 @@
 .admin-dl dd {
   margin: 0;
   overflow-wrap: anywhere;
-}
-
-.admin-dl--inline dt::after {
-  content: ":";
 }
 
 /* ------------------------------------------------ Empty and loading states */

@@ -33,8 +33,10 @@ sub either.
    damage is still spreading or more accounts are involved, set `write_mode` to `queue` or
    `read-only` first ([kill-switch.md](kill-switch.md)).
 2. **Find the sub and `T`.** The sub is the Auth0 `user_id` (Auth0 dashboard, Users), such
-   as `auth0|...` or `google-oauth2|...`. `/admin/pending` shows only the contributor name;
-   to get the sub from it, run
+   as `auth0|...` or `google-oauth2|...`. The review queue never shows a submitter's sub
+   (`/admin/pending` shows only the contributor name), so look the account up in the Auth0
+   dashboard, or get
+   the sub from the name with
    `SELECT DISTINCT submitter_sub FROM pending_change WHERE submitted_by = '<name>'`. Pick `T`
    a little before the first bad change. To see the account's changes, run in the SQL editor:
 

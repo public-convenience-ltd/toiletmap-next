@@ -95,6 +95,10 @@ paths.
   It uses the design system's stylesheet and the Hono JSX copies of its components in
   `src/admin/components/ds.tsx`; page layout goes in `src/admin/styles/admin.css` (tokens, and fixed sizes only as named `:root` properties),
   never in a `<style>` block.
+- `/admin/pending` (oldest first) and `/admin/feedback` are lists of cards. Never render a
+  submitter's IP, Auth0 sub or `reviewed_by` there. Feedback is deleted from the list (a
+  `<details>` form posting `confirm=delete` to `POST /admin/feedback/:id/delete`); the old
+  `GET /admin/feedback/:id/delete` page only redirects to the list.
 - Developer-only things in the client (the map's "Developer tools" button, its Shift+D
   shortcut and `/dev/*` pages) all go through `src/utils/developerControls.ts`: dev builds and
   `development`/`preview`/`local` only. Production never renders or loads them.
