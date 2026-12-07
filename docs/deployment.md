@@ -84,7 +84,8 @@ GitHub (Settings, Secrets and variables, Actions):
 | Secret | Used by |
 | --- | --- |
 | `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID` | Deploys, the secrets check, previews and their teardown |
-| `SUPABASE_ACCESS_TOKEN`, `SUPABASE_PRODUCTION_DB_PASSWORD` | The production `migrate` job |
+| `SUPABASE_ACCESS_TOKEN` | Both migration workflows |
+| `SUPABASE_PRODUCTION_DB_PASSWORD` | The production `migrate` job |
 | `SUPABASE_STAGE_DB_PASSWORD` | Staging migrations |
 | `AUTH0_CLIENT_ID`, `AUTH0_CLIENT_SECRET` | Preview workers (set with `wrangler secret put`) |
 | `PREVIEW_AUTH0_MANAGEMENT_CLIENT_ID`, `PREVIEW_AUTH0_MANAGEMENT_CLIENT_SECRET` | Server previews only, as their `AUTH0_MANAGEMENT_*` secrets ([previews](#previews)) |
@@ -111,8 +112,8 @@ check that `/admin` still works, that a signed-in edit goes live, and that Worke
 "Failed to check whether user is blocked" errors.
 
 The production database password (role `toiletmap_web`) lives in the Hyperdrive config in
-Cloudflare, not in a secret. Rotate it there
-([database connection](architecture.md#database-connection)).
+Cloudflare, not in a secret. To rotate any of these, see the
+[credential rotation runbook](runbooks/credential-rotation.md).
 
 Both workers' production config binds the R2 bucket `toiletmap-exports`. Cloudflare rejects a
 deploy whose bucket does not exist, so the owner creates it once
@@ -144,7 +145,7 @@ worker is next deployed, so also revert the bad commit on `main`; the revert red
 the normal pipeline.
 
 **Database:** rolling back code does not undo migrations. Fix forward with a new migration.
-For data loss, use Supabase backups or point-in-time recovery.
+For data loss, see the [restore runbook](runbooks/restore.md).
 
 ## Switching to manual deploys
 

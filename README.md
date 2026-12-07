@@ -77,7 +77,7 @@ server's typechecks and a Wrangler dry-run deploy. More in [docs/testing.md](doc
 | Analytics | [apps/toiletmap-client/docs/analytics.md](apps/toiletmap-client/docs/analytics.md) |
 | Design system | [apps/toiletmap-design-system/README.md](apps/toiletmap-design-system/README.md) |
 | Mobile app | [apps/toiletmap-app/README.md](apps/toiletmap-app/README.md) |
-| Runbooks | [kill switch](docs/runbooks/kill-switch.md), [revert an account](docs/runbooks/revert-by-account.md), [erase a contributor](docs/runbooks/erase-contributor.md), [cutover checklist](docs/runbooks/cutover-checklist.md) |
+| Runbooks | [incidents](docs/runbooks/incident.md) (start here), [kill switch](docs/runbooks/kill-switch.md), [revert an account](docs/runbooks/revert-by-account.md), [erase a contributor](docs/runbooks/erase-contributor.md), [restore](docs/runbooks/restore.md), [rotate credentials](docs/runbooks/credential-rotation.md), [cutover and rollback](docs/runbooks/cutover-checklist.md) |
 
 ## Contributing
 

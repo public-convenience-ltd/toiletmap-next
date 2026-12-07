@@ -179,9 +179,9 @@ Facts that matter when you change them:
   transactions, so anything that must reach a trigger is set transaction-local. That is why
   `actor_sub` uses `set_config(..., true)`.
 - Each Hyperdrive config holds its own origin credentials. Production's points at the
-  production database and connects as `toiletmap_web`; preview's (`76495702…` in
-  `wrangler.jsonc`) points at the staging database. To rotate a password, update the
-  Hyperdrive config in Cloudflare. Neither config is in this repository.
+  production database and connects as `toiletmap_web` or a member login of it; preview's (`76495702…` in
+  `wrangler.jsonc`) points at the staging database. Neither config is in this repository.
+  To rotate the password: [credential rotation](runbooks/credential-rotation.md#toiletmap_web-database-login).
 - Query caching is turned off in both Hyperdrive configs, so every read sees the latest
   write. Keep it off: with caching on, the dataset version (the `/dump` ETag), the `/updates`
   cursor and the readiness check could be up to 60 s stale.
