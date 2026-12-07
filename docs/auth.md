@@ -1,9 +1,9 @@
 # Authentication
 
 Auth0 issues every token. Both workers verify them with `packages/auth` (`@toiletmap/auth`).
-Server paths below are under `apps/toiletmap-server/`. Every server access rule is in
-`src/auth/access.ts`, under a "Who can do what" table; the Auth0 lookups it uses and their
-caches are in `src/auth/auth0-lookups.ts`.
+Server paths below are under `apps/toiletmap-server/`. The rules for direct writes and
+admin access are in `src/auth/access.ts`, under a "Who can do what" table; the Auth0 lookups
+and their caches are in `src/auth/auth0-lookups.ts`.
 
 ## Tokens
 

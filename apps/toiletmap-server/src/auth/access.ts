@@ -6,8 +6,7 @@
  * | Anonymous                      | Yes       | Queued          | No (sign-in page)   |
  * | Signed in                      | Yes       | Direct          | No (403)            |
  * | Signed in, blocked in Auth0    | Yes       | Queued          | No (403)            |
- * | Signed in, block status        | Yes       | Queued          | No (403)            |
- * |   unconfirmed (see below)      |           |                 |                     |
+ * | Signed in, unconfirmed (below) | Yes       | Queued          | No (403)            |
  * | Machine-to-machine token       | Yes       | Queued          | No (403)            |
  * | M2M token with `access:admin`  | + extras  | Direct          | Yes (claim trusted) |
  * | Admin (see `checkAdminAccess`) | + extras  | Direct          | Yes                 |
@@ -44,8 +43,10 @@ const tokenPermissions = (user: RequestUser): string[] =>
   Array.isArray(user.permissions) ? user.permissions : [];
 
 /**
- * Whether the token claims `access:admin`. Never enough on its own: use
- * {@link isConfirmedAdmin} or `requireAdminRole` to grant anything.
+ * Whether the token claims `access:admin`. For a user this is never enough
+ * on its own: use {@link isConfirmedAdmin} or `requireAdminRole`. A
+ * machine-to-machine token has only its claims, so for one it is the whole
+ * answer. `GET /` shows it as a label only.
  */
 export const tokenClaimsAdmin = (user?: RequestUser | null): boolean => {
   if (!user) return false;
