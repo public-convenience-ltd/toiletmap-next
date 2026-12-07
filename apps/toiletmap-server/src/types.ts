@@ -152,3 +152,6 @@ export type AppEnv = { Bindings: Env; Variables: AppVariables };
 
 /** The request context of the app's routes and middleware. */
 export type AppContext = Context<AppEnv>;
+
+/** The `fetch` a service calls out with; tests pass a stub. */
+export type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;

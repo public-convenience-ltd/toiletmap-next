@@ -10,13 +10,11 @@
  * the only dynamic text is a toilet id inside a link (URL-encoded), which is
  * why nothing here needs Slack escaping. Keep it that way.
  */
-import type { AppContext, Env } from "../types";
+import type { AppContext, Env, FetchLike } from "../types";
 import { logger } from "../utils/logger";
 import { runInBackground } from "../utils/run-in-background";
 import { DAILY_ACTIVITY_HOURS, type DailyActivity } from "./insights/insights.service";
 import type { PendingQueueSummary } from "./pending-change/pending-change.service";
-
-export type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;
 
 /** Names the alert in the log lines, never in Slack. */
 type AlertName = "queue" | "feedback" | "removal" | "daily-cap" | "export" | "summary";

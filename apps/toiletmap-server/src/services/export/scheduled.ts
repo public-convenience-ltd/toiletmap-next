@@ -1,15 +1,10 @@
 import { createPrismaClient, getDatabaseUrl } from "../../prisma";
-import type { Env } from "../../types";
+import type { Env, FetchLike } from "../../types";
 import { getEnvironmentName } from "../../utils/environment";
 import { createLogger } from "../../utils/logger";
 import { InsightsService } from "../insights/insights.service";
 import { LooService } from "../loo";
-import {
-  type DailySummary,
-  type FetchLike,
-  sendDailySummary,
-  sendExportAlert,
-} from "../moderation-alert";
+import { type DailySummary, sendDailySummary, sendExportAlert } from "../moderation-alert";
 import { PendingChangeService } from "../pending-change/pending-change.service";
 import { type ExportOutcome, runDatasetExport } from "./export.service";
 
