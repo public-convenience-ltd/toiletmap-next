@@ -49,7 +49,8 @@ Notes:
 Workers bound to the same namespace id share counters, across the Cloudflare account. So
 previews have their own ids and never spend production's limits. All previews share the
 preview ids. The client uses 3000 (production) and 3001 (preview) for `CMS_OAUTH_RATE_LIMIT`.
-Never reuse an id in another environment: `test/unit/wrangler-config.test.ts` checks this.
+Never reuse an id in another environment. `test/unit/wrangler-config.test.ts` checks the
+server's ids; nothing checks the client's.
 
 Two effects of the split:
 

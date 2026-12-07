@@ -145,6 +145,32 @@ proxies exactly `/api` and `/api/` to it, with no cookies and no token. Code:
   mutation rejection. Recapture only while legacy is live, with the owner's agreement:
   `node test/fixtures/legacy-graphql/capture.mjs --dry-run`, then without `--dry-run`.
 
+## Admin
+
+`/admin` is server-rendered with `hono/jsx`; the routes are in `src/admin/index.tsx`. Who may
+open it: [admin access](../../docs/auth.md#admin-access).
+
+- **Islands.** Interactive parts are `hono/jsx/dom` islands (`*.client.tsx`).
+  `vite.config.client.ts` bundles them into `public/admin/`, served from `ASSETS`.
+- **Styling.** The admin looks like the site. `src/admin/styles.ts` imports the design
+  system's `stylesheet.css` and `src/admin/styles/admin.css` (page layout). The design
+  system's components are Preact, so `src/admin/components/ds.tsx` holds Hono JSX copies of
+  the ones the admin uses. `test/unit/admin-ds.test.ts` fails on a class the stylesheets do
+  not define. Icons and the logo are copied from the client at build time, so a change to
+  either redeploys the server. Pages have no `<style>` blocks, icon fonts or CDN assets.
+- **Links to the site.** The admin has no forms for toilets. `siteUrl()`
+  (`src/admin/utils/site-url.ts`) builds links to the site's add, edit, remove and restore
+  pages from the var `PUBLIC_SITE_URL`: `http://localhost:4321` in development, the branch's
+  own client in a preview (set by `deploy-preview.yml`) and the production client otherwise.
+  Without a valid value the links are hidden. The two workers keep separate sessions, so an
+  admin may need to sign in on the site too.
+- **Overview.** `/admin` opens on aggregate figures from `InsightsService`
+  (`src/services/insights/`): what needs doing, map health, recent activity and the areas
+  most likely to be out of date. It reads no per-person data, and
+  `test/integration/insights.spec.ts` checks none reaches the page. To find what one person
+  did, use the SQL in the [erase](../../docs/runbooks/erase-contributor.md) and
+  [revert](../../docs/runbooks/revert-by-account.md) runbooks.
+
 ## Dataset export
 
 A production-only cron publishes every active toilet as JSON and CSV to R2, in the legacy

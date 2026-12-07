@@ -184,7 +184,6 @@ GitHub secrets only affects each preview when it next deploys.
 
 What a preview lacks:
 
-- Admin tools that change Auth0: `read:users` cannot grant or remove `access:admin`.
 - No `SETTINGS` KV (always `open`), no R2 bucket and no cron.
 - No service binding: the preview client calls its server over `PUBLIC_API_URL`.
 - Its own Hyperdrive, which points at the staging database, not production

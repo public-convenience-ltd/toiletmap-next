@@ -17,7 +17,8 @@ unless Auth0 says they are blocked.
 | Signed in, not blocked | Applied (200 or 201) | Applied |
 | Signed in, blocked in Auth0 | Queued (202) | Applied, under the queued-write limit |
 | Signed in, block status unknown (Management API lookup failed) | Queued | Same as blocked |
-| Session whose access token fails to verify | Session cleared; treated as anonymous | Same as anonymous |
+| Server cookie session (the admin browser) whose access token fails to verify | Session cleared; treated as anonymous | Same as anonymous |
+| Bearer token that fails to verify (expired, wrong audience) | 401 | 401 |
 | Machine-to-machine token with `access:admin` | Applied | Applied |
 | Machine-to-machine token without `access:admin` | Queued | Applied, under the queued-write limit |
 | Anonymous | Queued | Applied, under the queued-write limit |

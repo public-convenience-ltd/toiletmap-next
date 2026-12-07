@@ -3,74 +3,112 @@
 How the parts of the Toilet Map fit together. Each section names the code it describes, so
 check there when in doubt.
 
-## System
+## In one minute
+
+The Toilet Map is two Cloudflare Workers and one Postgres database.
+
+- **`toiletmap-client`** (Astro and Preact, `apps/toiletmap-client`) is the website. It renders
+  the pages, signs people in, and forwards every `/api/*` request to the server through a
+  same-origin proxy. It also serves the downloadable dataset and the CMS.
+- **`toiletmap-server`** (Hono, `apps/toiletmap-server`) owns the data. It is the REST API,
+  the frozen legacy GraphQL endpoint, the `/admin` pages and the daily dataset export.
+- **Postgres with PostGIS** (hosted by Supabase) holds the toilets, their edit history and
+  the changes waiting for review. Only the server connects to it, through Hyperdrive
+  (Cloudflare's connection pool).
+- **Auth0** signs people in. Each worker has its own sign-in and its own session cookies.
 
 ```mermaid
 flowchart LR
-  browser["Browser"]
-  app["Flutter app and<br/>legacy GraphQL callers"]
-  admins["Admin browser"]
-  cron["Cron 00:17 UTC<br/>(production only)"]
-
-  subgraph client["toiletmap-client worker (Astro)"]
-    pages["Pages and islands"]
-    proxy["/api/* proxy"]
-    datasetRoute["/dataset/*"]
-    cms["/cms and /api/cms-oauth/*"]
-  end
-
-  subgraph server["toiletmap-server worker (Hono)"]
-    rest["/api/loos, /api/areas,<br/>/api/feedback, /api/geocode"]
-    graphql["/api/graphql (frozen)"]
-    adminUi["/admin"]
-    exportJob["scheduled(): dataset export"]
-  end
-
-  db[("Postgres + PostGIS<br/>(Supabase)")]
-  r2[("R2 EXPORTS")]
-  kv[("KV SETTINGS<br/>write_mode")]
-  auth0["Auth0"]
-  geocoders["postcodes.io<br/>Nominatim"]
-  slack["Slack webhook<br/>(optional)"]
-  github["GitHub OAuth"]
-  plausible["Plausible<br/>(optional)"]
-
-  browser --> pages
-  browser --> proxy
-  browser --> datasetRoute
-  browser --> cms
-  app -- "/api and /api/ (GraphQL), /api/feedback" --> proxy
-  proxy -- "service binding API<br/>(else PUBLIC_API_URL)" --> rest
-  proxy -- "/api, /api/ only" --> graphql
-  pages -- "SSR fetches" --> rest
-  admins --> adminUi
-  admins -- "admin islands: /api/loos" --> rest
-  cron --> exportJob
-
-  rest --> db
-  graphql --> db
-  adminUi --> db
-  exportJob --> db
-  exportJob -- write --> r2
-  datasetRoute -- read --> r2
-  rest -- "read write_mode" --> kv
-  adminUi -- "read write_mode" --> kv
-  server -- "JWKS, /userinfo,<br/>Management API" --> auth0
-  pages -- "sign-in (code flow)" --> auth0
-  rest --> geocoders
-  rest --> slack
-  cms --> github
-  pages -- "/js/p.js, /api/event" --> plausible
+  B["Browser"] --> C
+  F["Flutter app and<br/>legacy API callers"] --> C
+  A["Admin browser"] --> S
+  C["toiletmap-client worker<br/>pages, /api proxy, sign-in, /dataset, /cms"]
+  S["toiletmap-server worker<br/>REST API, legacy GraphQL, /admin, daily export"]
+  C -- "service binding" --> S
+  S --> H["Hyperdrive"] --> DB[("Postgres + PostGIS<br/>(Supabase)")]
+  S -- "writes" --> R2[("R2: dataset files")]
+  C -- "reads" --> R2
+  S -- "reads" --> KV[("KV: write_mode")]
+  C --> Auth0
+  S --> Auth0
 ```
 
-- The public site's browser never calls the server directly. It calls the client's
-  same-origin `/api/*` proxy (`apps/toiletmap-client/src/server/proxy.ts`). See
-  [client security](../apps/toiletmap-client/docs/security.md#api-proxy).
-- Admin pages are served by the server itself, so the admin browser calls it directly.
-- The server's database connection goes through Hyperdrive (see
-  [Database connection](#database-connection)).
-- The server has no `/auth/*` routes. Website sign-in lives in the client; admin sign-in is
-  `/admin/login`.
+Other services, none of them on the main path:
+
+| Service | Called by | For |
+| --- | --- | --- |
+| postcodes.io, Nominatim | server (`/api/geocode`) | Place and postcode search |
+| Slack webhook (optional) | server | "Changes are waiting for review" alerts, counts only |
+| GitHub OAuth | client (`/api/cms-oauth/*`) | Signing editors in to the CMS |
+| Plausible (optional, off unless `PLAUSIBLE_DOMAIN` is set) | client | Page-view analytics |
+
+Words used below: an **island** is a Preact component that runs in the browser on an
+otherwise server-rendered page. An **isolate** is one running copy of a worker; its memory
+is not shared with other copies and can vanish at any time. The **edge cache** is
+Cloudflare's shared HTTP cache (`caches.default`). The **kill switch** is the `write_mode`
+value in KV, which can hold or stop writes ([write safety](write-safety.md#kill-switch)).
+
+## How a request flows
+
+### Opening the map
+
+1. The client worker renders the page. The map is an island.
+2. The island shows the dataset it saved in IndexedDB on the last visit, if any. Otherwise it
+   fetches `GET /api/loos/dump` through the proxy: every active toilet as a small
+   `[id, geohash, filterMask]` tuple. The response has an ETag and is cached at the edge.
+3. It then asks `GET /api/loos/updates?since=<cursor>` for what changed, every
+   `POLL_INTERVAL_MS` and whenever the tab becomes visible again. The cursor always comes
+   from the server, which rewinds it by `SYNC_CURSOR_OVERLAP_SECONDS` so a slow transaction
+   is never missed.
+4. The whole dataset stays in the browser, so panning, clustering and filtering need no
+   requests. Tabs share updates over a `BroadcastChannel`.
+5. Clicking a toilet fetches `GET /api/loos/:id`, revalidated with its ETag.
+
+Code: `apps/toiletmap-client/src/api/mapCache.ts` and `src/components/LooMap/useMapData.ts`;
+the server side is `getAllCompressed` and `getUpdates` in
+`apps/toiletmap-server/src/services/loo/loo.service.ts`.
+
+### Saving a change
+
+1. The browser posts to the client's `/api/*` proxy
+   (`apps/toiletmap-client/src/server/proxy.ts`). The proxy refuses a cross-site request and
+   attaches the signed-in user's access token. See
+   [client security](../apps/toiletmap-client/docs/security.md#api-proxy).
+2. The server checks the kill switch, the rate limits, the input and the write guards.
+3. It decides: a signed-in user who is not blocked writes directly. Anyone else's change is
+   queued as a `pending_change` row and answered with 202.
+4. A direct write updates `toilets`. Database triggers add the history row and record who
+   wrote it. The response carries the toilet's new map tuple, which the browser patches into
+   its saved dataset, so the change shows at once.
+5. An admin approves or rejects queued changes at `/admin/pending`.
+
+The rules are in [write safety](write-safety.md).
+
+### Using the admin
+
+The admin browser talks to the server directly: `/admin` is served by the server, with its
+own sign-in (`/admin/login`) and cookies. Every page needs the `access:admin` permission,
+checked with Auth0 and not just read from the token ([admin access](auth.md#admin-access)).
+
+The server has no `/auth/*` routes. Website sign-in lives in the client.
+
+## Environments
+
+| | Development | Preview | Production |
+| --- | --- | --- | --- |
+| Runs | `pnpm dev` on your machine | Every pushed branch | `main` |
+| Site | `http://localhost:4321` | `<branch>-toiletmap-client.gbtoiletmap.workers.dev` | `toiletmap-client.gbtoiletmap.workers.dev` |
+| Server | `http://localhost:8787` | `<branch>-toiletmap-server.gbtoiletmap.workers.dev` | `toiletmap-server.gbtoiletmap.workers.dev` |
+| Database | Local Supabase | Staging | Production |
+| Auth0 | Local mock server | Production's tenant | Production's tenant |
+| Lacks | | Kill switch, dataset files, cron ([previews](deployment.md#previews)) | |
+
+`ENVIRONMENT` names the environment in each worker. The server treats anything other than
+`development` as public (`isPublicEnvironment` in `src/utils/environment.ts`).
+
+**Until the cutover**, production runs on the `workers.dev` hosts above, and the legacy site
+at www.toiletmap.org.uk still reads and writes the same production database. See the
+[cutover checklist](runbooks/cutover-checklist.md).
 
 ## Bindings
 
@@ -86,7 +124,7 @@ flowchart LR
 | `CMS_OAUTH_RATE_LIMIT` | client | production, preview | Per-IP limit on CMS sign-in. |
 
 Development binds the rate limiters with very high limits. Bindings and vars are set per
-environment in each `wrangler.jsonc`; the server sets none at the top level.
+environment in each `wrangler.jsonc`. At the top level the server sets only `assets`.
 
 ## Server request pipeline
 
@@ -121,6 +159,8 @@ them.
 | `GET /api/loos/proximity` | 60 s | Yes | None |
 | `GET /api/loos/:id` | `private`, revalidate | No | Per-record ETag; 304 |
 | `GET /api/loos?ids=` | `private`, 60 s | No | None |
+| `GET /api/loos/search` | `SEARCH_CACHE_SECONDS`, anonymous callers only | Same | None |
+| `GET /api/loos/statistics` | `STATISTICS_CACHE_SECONDS` | Yes | None |
 | `GET /api/graphql?query=` | 60 s on success | Yes, keyed by the parsed operation | None |
 | `GET /api/geocode` | `GEOCODE_CACHE_CONTROL` | Yes | None |
 
@@ -130,8 +170,10 @@ It only works on a custom domain: on `workers.dev` it stores nothing.
 
 In-isolate caches: JWKS for 10 minutes with a stale fallback (`packages/auth/src/verify.ts`),
 `/userinfo` answers (`src/auth/userinfo.ts`), Management API answers
-(`src/auth/auth0-lookups.ts`), `write_mode` (`src/services/write-mode.ts`) and the
-readiness check (`src/services/health/readiness.ts`).
+(`src/auth/auth0-lookups.ts`), the Management API token
+(`src/services/auth0/management.ts`), `write_mode` (`src/services/write-mode.ts`), geocoder
+results (`src/services/geocode/geocode.ts`) and the readiness check
+(`src/services/health/readiness.ts`). Each isolate has its own copy.
 
 ## Data model
 
@@ -174,7 +216,6 @@ Facts that matter when you change them:
 - Local `wrangler dev` connects as `toiletmap_web`, the least-privilege role the deployed
   workers use. `test/integration/db-grants.spec.ts` checks its grants. Tests connect as
   `postgres` (`test/integration/utils/env.ts`).
-- Override the local URL with `CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_TEST_HYPERDRIVE`.
 - Hyperdrive pools connections per transaction. Session state does not survive between
   transactions, so anything that must reach a trigger is set transaction-local. That is why
   `actor_sub` uses `set_config(..., true)`.
@@ -198,49 +239,38 @@ Migrations are SQL files in `supabase/migrations/`. Never use `prisma migrate`.
 
 ## Admin
 
-`/admin` is server-rendered with `hono/jsx`. Interactive parts are `hono/jsx/dom` islands
-(`*.client.tsx`), bundled by `vite.config.client.ts` into `public/admin/` and served from
-`ASSETS`. Every page needs a session with `access:admin`, confirmed live through the Auth0
-Management API (`src/auth/access.ts`). Local development without Management
-credentials trusts the token alone; see [admin access](auth.md#admin-access). The routes are
-in `src/admin/index.tsx`.
+`/admin` is server-rendered with `hono/jsx`; the routes are in `src/admin/index.tsx`. Every
+page needs a session with `access:admin`, confirmed live through the Auth0 Management API
+(`src/auth/access.ts`, [admin access](auth.md#admin-access)).
 
-The admin looks like the site. `src/admin/styles.ts` imports the design system's
-`stylesheet.css` and `src/admin/styles/admin.css` (the admin's page layout: design tokens,
-plus a few fixed sizes named once in its `:root`); Vite builds both into
-`public/admin/styles.css`. The design system's components are
-Preact, so `src/admin/components/ds.tsx` copies the markup of the ones the admin uses (Button,
-Badge, Tag, Notice, Icon, fields, Center, Stack) in Hono JSX, for pages and islands alike.
-`test/unit/admin-ds.test.ts` renders each copy, and reads every literal `class="..."` in the
-admin's source, and fails on a class the stylesheets do not define. Icons come from the site's
-sprite: the Vite build copies `apps/toiletmap-client/public/sprites/solid.svg` and the site's
-logo into `public/admin/`, and a change to either redeploys the server.
-Pages have no `<style>` blocks and use no icon font or CDN.
+The admin only reviews and reports. It has no forms for toilets: admins add, edit, remove
+and restore toilets on the public site, like everyone else, through links built from
+`PUBLIC_SITE_URL`. How the pages are built and styled is in the
+[server README](../apps/toiletmap-server/README.md#admin).
 
-The admin has no forms for toilets. Admins add, edit, remove and restore toilets on the public
-site, with the same flow as everyone else. The toilet page links to the site's
-`/loos/<id>/edit`, `/loos/<id>`, and `/loos/<id>/remove` or `/loos/<id>?restore=1`; the toilet
-list links to `/loos/add`. The links open in a new tab. `siteUrl()`
-(`src/admin/utils/site-url.ts`) builds them from the server var `PUBLIC_SITE_URL`, the site's
-origin: `http://localhost:4321` in development and the client's workers.dev URL in production
-until cutover (`wrangler.jsonc`). A preview server gets its own branch's client
-(`https://<branch>-toiletmap-client.gbtoiletmap.workers.dev`) from `deploy-preview.yml`, so it
-never links to the production site. When it is unset or not an http(s) URL, the links are
-hidden. The old `/admin/loos/create` and `/admin/loos/<id>/edit` URLs redirect to the site (to
-`/admin/loos` without the var). The two workers keep separate sessions, so an admin may need to
-sign in on the site too.
+## Security at a glance
 
-`/admin` opens on the Overview (`src/admin/pages/insights/`): what needs doing (changes waiting,
-feedback in the last 30 days), map health (shares of active toilets), activity in the last 30
-days against the 30 before (from `toilets.created_at`, `audit.record_version` and
-`pending_change.reviewed_at`) and the 10 areas with the most toilets that may be out of date
-(neither verified nor updated in 2 years), each linking to
-`/admin/loos?status=active&area=…&sortBy=updated_at&sortOrder=asc` (least recently updated first).
-`InsightsService` (`src/services/insights/`) runs five aggregate queries in one transaction;
-the audit one is bounded by the BRIN index on `ts`. It reads no per-person data, and
-`test/integration/insights.spec.ts` checks none reaches the page. There is no per-contributor
-view: to find what one person did, use the SQL in the
-[erase](runbooks/erase-contributor.md) and [revert](runbooks/revert-by-account.md) runbooks.
+- **Two origins, two sessions.** The site and the server each have their own Auth0 sign-in
+  and cookies ([auth](auth.md)).
+- **The server is a public origin.** Browsers reach it through the proxy, but anyone can
+  call it directly. Its own authentication, CSRF check and rate limits are the boundary,
+  not the proxy.
+- **Cross-site requests.** The proxy requires a same-origin `Origin` on writes
+  ([client security](../apps/toiletmap-client/docs/security.md#api-proxy)). The server
+  requires the same of any cookie-authenticated write (`src/middleware/csrf.ts`), and sends
+  CORS headers only to `ALLOWED_ORIGINS`, never with credentials.
+- **Who can write** and what is queued: [write safety](write-safety.md).
+- **Database role.** The workers connect as `toiletmap_web`, which can read and write
+  toilets but not delete them. `test/integration/db-grants.spec.ts` pins its grants.
+- **Personal data** lives in `toilets.contributors` and `updated_by_sub`, the snapshots in
+  `audit.record_version`, `pending_change` (`ip`, `submitted_by`, `submitter_sub`) and
+  `feedback.email`. Logs and Slack never carry it (`PERSONAL_DATA_KEYS` in
+  `src/utils/logger.ts`). To remove a person's data, use the
+  [erase runbook](runbooks/erase-contributor.md).
+- **Headers and CSP**: [client security](../apps/toiletmap-client/docs/security.md) for the
+  site; `src/middleware/security-headers.ts` for the server.
+- **Secrets** are Cloudflare and GitHub secrets, never in the repository
+  ([deployment](deployment.md)).
 
 ## Errors
 
