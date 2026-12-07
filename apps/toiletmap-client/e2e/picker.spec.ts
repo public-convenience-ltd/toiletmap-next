@@ -14,9 +14,10 @@ import { waitForMapToSettle } from "./support/map";
 
 /**
  * The location picker's guard rails, mostly driven without drags (by "Enter coordinates" and
- * buttons) so they also run on the phone projects: edit opens locked; Change location shows how
- * far and which way the pin moved; Reset goes back; a big move warns and blocks Save; below zoom 17
- * the button is "Zoom in"; and a pin on an existing toilet asks whether it is the same one.
+ * buttons) so they also run on the phone projects: edit opens locked; the line under the map says
+ * how far and which way the pin moved; Reset goes back; a big move warns and blocks Save; below
+ * zoom 17 the button is "Zoom in to place the pin"; and a pin on an existing toilet asks whether
+ * it is the same one.
  * The touch tests drive a real touch screen on the Pixel 7 project.
  */
 
@@ -32,12 +33,17 @@ async function showOnMap(page: Page, target: { lat: number; lng: number }) {
   if (!(await picker.coords.isVisible())) await picker.coordsToggle.click();
   await picker.coords.fill(`${target.lat}, ${target.lng}`);
   await picker.showOnMap.click();
-  await expect(picker.useLocation).toBeFocused();
+  // Focus stays on Show on map.
+  await expect(picker.showOnMap).toBeFocused();
+  await expect(picker.useLocation).toBeVisible();
 }
 
 test.describe("location picker guard rails", () => {
-  test("edit: locked → move → the chip shows the distance → reset", async ({ page, loos }) => {
-    const loo = await loos.create({}, "picker move chip");
+  test("edit: locked → move → the line gives the distance, once → reset", async ({
+    page,
+    loos,
+  }) => {
+    const loo = await loos.create({}, "picker move line");
     const origin = loo.location ?? { lat: 0, lng: 0 };
     const form = await openEditForm(page, loo.id);
     const picker = form.picker;
@@ -47,35 +53,43 @@ test.describe("location picker guard rails", () => {
     await expect(picker.reset).toHaveCount(0);
     await expect(picker.map).toHaveAttribute(
       "aria-label",
-      "Preview of where the toilet is. Choose Change location to move it.",
+      "Map of where the toilet is. Choose Change location to move it.",
     );
-    await expect(picker.strip).toHaveText("This is where the toilet is.");
+    // Nothing under the locked map: the pin and Change location say it.
+    await expect(picker.line).toHaveCount(0);
+    await expect(page.getByText("This is where the toilet is.")).toHaveCount(0);
     // No intro banner and no Locked pill.
     await expect(page.getByText(/^Locked$/)).toHaveCount(0);
     await expect(page.getByText(/choose Change location first/i)).toHaveCount(0);
 
     await picker.changeLocation.click();
     await expect(picker.useLocation).toBeVisible();
-    await expect(picker.map).toHaveAttribute("aria-label", /the pin stays in the centre/);
+    await expect(picker.map).toHaveAttribute(
+      "aria-label",
+      "Map with a pin in the centre. Use the arrow keys or drag to move the map.",
+    );
+    await expect(picker.map).toHaveAttribute("aria-describedby", "location-line");
+    await expect(picker.line).toHaveText("Move the map until the pin is on the toilet's entrance.");
 
     await showOnMap(page, north(origin, 0.0002));
-    await expect(picker.chip).toHaveText(/^Moved 2\d m north$/);
-    await expect(picker.bigMoveWarning).toHaveCount(0);
-    // The distance is said in one place, the chip; the strip says what to do.
-    await expect(picker.strip).toHaveText(
-      "Check the pin is on the toilet, then choose Use this location.",
+    // The distance is said in one place, the line under the map (nothing on the map).
+    await expect(picker.line).toHaveText(
+      /^Moved 2\d m north\. Check the pin is on the entrance\.$/,
     );
+    await expect(picker.map.locator("..").getByText(/Moved/)).toHaveCount(0);
+    await expect(picker.bigMoveLine).toHaveCount(0);
     await expect(page.getByText(/kept when you carry on with the form/)).toHaveCount(0);
     // The pending move already counts as a change (it isn't kept until it is checked).
     await expect(form.save).toHaveText("Save 1 change");
 
     await picker.useLocation.click();
     await expect(picker.changeLocation).toBeVisible();
-    await expect(picker.strip).toHaveText(/^Moved 2\d m north from the saved location\.$/);
+    await expect(picker.line).toHaveText(/^Moved 2\d m north\.$/);
     await expect(form.save).toHaveText("Save 1 change");
 
     await picker.reset.click();
     await expect(picker.reset).toHaveCount(0);
+    await expect(picker.line).toHaveCount(0);
     await expect(form.save).toBeDisabled();
     await expect(form.save).toHaveText("No changes to save");
   });
@@ -111,54 +125,62 @@ test.describe("location picker guard rails", () => {
     const form = await openEditForm(page, loo.id);
 
     await showOnMap(page, north(origin, 0.001));
-    await expect(form.picker.chip).toHaveText(/^Moved 1\d\d m north$/);
-    await expect(form.picker.bigMoveWarning).toBeVisible();
+    // One sentence (the e2e user's changes go live): the distance and what happens to it.
+    await expect(form.picker.bigMoveLine).toBeVisible();
+    await expect(form.picker.line).toHaveText(
+      /^Moved 1\d\d m north, so a moderator will check it before it goes live\.$/,
+    );
     await expect(form.picker.addInstead).toHaveAttribute(
       "href",
       /^\/loos\/add\?lat=[-\d.]+&lng=[-\d.]+&zoom=\d+$/,
     );
 
-    // One warning, in the strip's place: no second notice, no field error under the card.
-    await expect(form.picker.strip).toContainText(
-      "Moves over 50 m are checked by a moderator before they show on the map.",
-    );
+    // One message: no chip, no second notice, no question.
     await expect(
-      page.getByText(/from the saved spot/).and(page.locator(":not([role=status])")),
+      page.getByText(/^Moved 1\d\d m/).and(page.locator(":not([role=status])")),
     ).toHaveCount(1);
+    await expect(page.getByText(/saved spot|same toilet/)).toHaveCount(0);
+    // Nothing kept yet: Reset would do what Cancel move does.
+    await expect(form.picker.reset).toHaveCount(0);
 
-    // A big move is never kept by itself: Save says how to answer it, once (in the summary).
+    // A big move is never kept by itself: Save says how to answer it in the summary, and the
+    // line turns into the inline error (the same words; no second field error).
     await form.save.click();
     const summaryLink = page.getByRole("link", {
-      name: "Confirm the big move with “Use this location”, or cancel it.",
+      name: "Choose “Use this location” to keep the move, or “Cancel move”.",
     });
     await expect(summaryLink).toBeVisible();
-    await expect(
-      page.getByText("Confirm the big move with “Use this location”, or cancel it."),
-    ).toHaveCount(1);
+    await expect(page.locator("#error-location")).toHaveText(
+      /^Moved 1\d\d m north, so a moderator will check it before it goes live\.$/,
+    );
+    await expect(page.locator("#error-location")).toHaveCount(1);
     await expect(form.review).toBeHidden();
     // The summary link takes focus into the picker: to Use this location.
     await summaryLink.click();
     await expect(form.picker.useLocation).toBeFocused();
 
-    // Resetting while moving goes back to where it was and ends the move.
-    await form.picker.reset.click();
-    await expect(form.picker.bigMoveWarning).toHaveCount(0);
+    // Cancel move goes back to where it was and ends the move.
+    await form.picker.cancel.click();
+    await expect(form.picker.line).toHaveCount(0);
     await expect(form.picker.useLocation).toHaveCount(0);
     await expect(form.picker.changeLocation).toBeFocused();
     await expect(form.save).toBeDisabled();
   });
 
-  test("add: below zoom 17 the button is 'Zoom in', never a disabled button", async ({ page }) => {
+  test("add: below zoom 17 the button is 'Zoom in to place the pin', never a disabled button", async ({
+    page,
+  }) => {
     const target = randomFixtureLocation();
     await page.goto(`/loos/add?lat=${target.lat}&lng=${target.lng}&zoom=13`);
     const picker = locationPicker(page);
     await expect(picker.zoomIn).toBeEnabled();
     await expect(picker.useLocation).toHaveCount(0);
-    await expect(picker.zoomNotice).toBeVisible();
+    // The button is the message: the line still only says what to do.
+    await expect(picker.line).toHaveText("Move the map until the pin is on the toilet's entrance.");
 
     await picker.zoomIn.click();
     await expect(picker.useLocation).toBeEnabled();
-    await expect(picker.zoomNotice).toHaveCount(0);
+    await expect(picker.zoomIn).toHaveCount(0);
     // The same button ignores presses for half a second after "Zoom in" (no double-tap confirm).
     await page.waitForTimeout(600);
     await picker.useLocation.click();
@@ -398,7 +420,7 @@ test.describe("location picker on a touch screen (Pixel 7)", () => {
       { x: 0, y: -40 },
     );
     await waitForMapToSettle(picker.map);
-    await expect(picker.chip).toHaveText(/^Moved \d+ m south$/);
+    await expect(picker.line).toHaveText(/^Moved \d+ m south\.$/);
     await expect(form.save).toHaveText("Save 1 change");
 
     const put = nextSave(page, "PUT");
