@@ -207,9 +207,6 @@ export type UpdateExistingResult =
  * data mapping to `mappers.ts` to keep the core logic clean.
  */
 export class LooService {
-  private looCache = new Map<string, LooResponse>();
-  private readonly MAX_CACHE_SIZE = 100;
-
   constructor(private readonly prisma: PrismaClientInstance) {}
 
   // ===========================================================================
@@ -221,31 +218,12 @@ export class LooService {
    * Returns null if the loo does not exist.
    */
   async getById(id: string): Promise<LooResponse | null> {
-    const cached = this.looCache.get(id);
-    if (cached) {
-      return cached;
-    }
-
     const row = await this.prisma.toilets.findUnique({
       where: { id },
       include: { areas: areaSelection },
     });
 
-    if (!row) return null;
-
-    const loo = mapLoo(row);
-
-    // Simple LRU: delete if exists (to refresh order), then set
-    if (this.looCache.has(id)) {
-      this.looCache.delete(id);
-    } else if (this.looCache.size >= this.MAX_CACHE_SIZE) {
-      // Delete oldest (first) item
-      const firstKey = this.looCache.keys().next().value;
-      if (firstKey) this.looCache.delete(firstKey);
-    }
-
-    this.looCache.set(id, loo);
-    return loo;
+    return row ? mapLoo(row) : null;
   }
 
   /**
@@ -278,9 +256,9 @@ export class LooService {
   }
 
   /**
-   * Reads a loo fresh from the database (bypassing the per-request cache) for
-   * use as the comparison base of a mutation. Includes the raw `areaId`, which
-   * the public response omits. Pass a transaction client to read within it.
+   * Reads a loo for use as the comparison base of a mutation. Includes the raw
+   * `areaId`, which the public response omits. Pass a transaction client to
+   * read within it.
    */
   async getMutationBase(id: string, db: DbClient = this.prisma): Promise<LooMutationBase | null> {
     const row = await db.toilets.findUnique({
@@ -941,7 +919,6 @@ export class LooService {
       mutation,
       actor,
     });
-    this.looCache.delete(id);
   }
 
   /**
@@ -977,7 +954,6 @@ export class LooService {
         actor,
         expectedUpdatedAt: expected,
       });
-      this.looCache.delete(id);
 
       if (updatedCount > 0) return { status: "updated", loo: null };
 
@@ -1032,9 +1008,6 @@ export class LooService {
         mutation,
         actor,
       });
-
-      // Invalidate cache
-      this.looCache.delete(id);
 
       // 2. If no rows were updated, it means the loo doesn't exist.
       //    So we insert a new record instead.
@@ -1261,7 +1234,6 @@ export class LooService {
         RETURNING verified_at
       `);
     });
-    this.looCache.delete(id);
     const [row] = rows;
     if (row) return { status: "verified", verifiedAt: new Date(row.verified_at).toISOString() };
 
