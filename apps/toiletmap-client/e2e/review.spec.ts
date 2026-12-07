@@ -1,6 +1,13 @@
 import { e2eName, getLoo } from "./support/api";
 import { expect, authedTest as test } from "./support/fixtures";
-import { jsonBody, nextSave, openEditForm, QUESTIONS, waitForSaved } from "./support/form";
+import {
+  enterCoordinates,
+  jsonBody,
+  nextSave,
+  openEditForm,
+  QUESTIONS,
+  waitForSaved,
+} from "./support/form";
 
 /** Every save goes through a "Check your changes" sheet that lists exactly what changed. */
 test.describe("review sheet", () => {
@@ -68,6 +75,51 @@ test.describe("review sheet", () => {
       radar: false,
       babyChange: false,
     });
+  });
+
+  test("is the one confirmation for a move; a move over 50 m says a moderator checks it", async ({
+    page,
+    loos,
+  }) => {
+    const loo = await loos.create({}, "review move");
+    const origin = loo.location ?? { lat: 0, lng: 0 };
+    const form = await openEditForm(page, loo.id);
+    const newName = e2eName("review moved");
+    await form.name.fill(newName);
+
+    // A small move (about 22 m) and a new name: one Save press reaches the sheet.
+    await enterCoordinates(page, {
+      lat: Number((origin.lat + 0.0002).toFixed(6)),
+      lng: origin.lng,
+    });
+    await expect(form.save).toHaveText("Save 2 changes");
+    await form.save.click();
+    await expect(page.getByRole("alertdialog")).toHaveCount(0);
+    await expect(form.review).toBeVisible();
+    await expect(form.reviewItems.filter({ hasText: /^Location:/ })).toHaveText(
+      /^Location: Moved 2\d m north$/,
+    );
+    await expect(form.review.getByText("Your change will go live straight away.")).toBeVisible();
+    await form.backToEditing.click();
+
+    // A move over 50 m (about 220 m) with a new name: the sheet says a moderator checks both
+    // (the server queues the whole edit), not "live".
+    await form.picker.changeLocation.click();
+    await enterCoordinates(page, { lat: Number((origin.lat + 0.002).toFixed(6)), lng: origin.lng });
+    await form.save.click();
+    await expect(form.review).toBeVisible();
+    await expect(form.reviewItems.filter({ hasText: /^Location:/ })).toHaveText(
+      /^Location: Moved 2\d\d m north$/,
+    );
+    await expect(form.review.getByText("Your change will go live straight away.")).toHaveCount(0);
+    await expect(
+      form.review.getByText(
+        "A moderator will check your changes, including the new location, before they appear on the map.",
+      ),
+    ).toBeVisible();
+    await expect(form.review.getByRole("button", { name: "Send for review" })).toBeVisible();
+    await form.backToEditing.click();
+    expect((await getLoo(loo.id)).name).toBe(loo.name);
   });
 
   test("Cancel with unsaved changes asks before discarding them", async ({ page, loos }) => {

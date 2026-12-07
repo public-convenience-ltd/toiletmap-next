@@ -33,14 +33,13 @@ import {
 import { distanceMeters, isValidLatLng, type LatLng } from "./geometry";
 import { fieldErrorsFromIssues } from "./issues";
 import LocationPicker, {
-  type JumpKind,
-  type LocationChangeSource,
   type LocationPickerHandle,
   type PendingLocation,
   type PickerIssue,
   type PickerResolution,
 } from "./LocationPicker";
-import { describeMove, formatDistance } from "./LocationPicker/move";
+import { BIG_MOVE_ACTION, JUMP_ACTION } from "./LocationPicker/line";
+import { describeMove } from "./LocationPicker/move";
 import styles from "./LooForm.module.css";
 import {
   buildLooPatch,
@@ -51,7 +50,6 @@ import {
   type LooFormField,
   type LooFormMode,
   type LooFormState,
-  locationMoved,
   rebaseOnCurrent,
   type TriStateField,
 } from "./payload";
@@ -97,31 +95,23 @@ export const MESSAGES = {
   locationRequired: "Show where the toilet is on the map.",
   locationInvalid: "The location isn't valid. Move the pin again.",
   /** A move of more than 50 m is never kept without "Use this location". */
-  locationBigMove: "Confirm the big move with “Use this location”, or cancel it.",
-  /** Editing: a search moved the pin. */
-  locationJump: "Check the pin after your search, then choose “Use this location”.",
-  /** Editing: "Use my location" or typed coordinates moved the pin. */
-  locationJumpCheck: "Check the pin is on the toilet, then choose “Use this location”.",
-  locationZoom: "Zoom in on the map so the pin can be placed accurately.",
+  locationBigMove: BIG_MOVE_ACTION,
+  /** Editing: a search, "Use my location" or typed coordinates moved the pin. */
+  locationJump: JUMP_ACTION,
+  locationZoom: "Zoom in to place the pin.",
   /** The picker's "Is it the same toilet?" question is still open. */
   locationDuplicate: (name: string) => `Tell us if this is the same toilet as ${name}.`,
 } as const;
 
 /** The error summary's message for what stops the picker keeping the pin. */
-const locationIssueMessage = (resolution: {
-  issue: PickerIssue;
-  name?: string;
-  jump?: JumpKind;
-}): string => {
+const locationIssueMessage = (resolution: { issue: PickerIssue; name?: string }): string => {
   switch (resolution.issue) {
     case "zoom":
       return MESSAGES.locationZoom;
     case "bigMove":
       return MESSAGES.locationBigMove;
     case "jump":
-      return resolution.jump && resolution.jump !== "search"
-        ? MESSAGES.locationJumpCheck
-        : MESSAGES.locationJump;
+      return MESSAGES.locationJump;
     case "duplicate":
       return MESSAGES.locationDuplicate(resolution.name ?? "the toilet nearby");
   }
@@ -338,12 +328,6 @@ export default function LooForm({
       draftBase:
         restored && draft ? { form: draft.initialForm, updatedAt: draft.baseUpdatedAt } : null,
       pinSkipped: restored?.skipped.includes("location") ?? false,
-      // A restored location the user never confirmed (kept by carrying on, or still pending)
-      // is asked about again on Save, as it would have been before the reload.
-      locationUnconfirmed:
-        !!restored &&
-        !!draft?.locationUnconfirmed &&
-        locationMoved(initialForm.location, restored.form.location),
       // Kept in the draft: the page's own `?lat&lng`, else the one the restored draft began at.
       requestedView: requested
         ? { lat: requested.lat, lng: requested.lng }
@@ -388,10 +372,6 @@ export default function LooForm({
    */
   const [pinCheck, setPinCheck] = useState<{ accuracy?: number } | null>(null);
   const pinCheckOpen = pinCheck !== null;
-  /** "Save the new location?": the form to save, and how far the pin moved. */
-  const [locationCheck, setLocationCheck] = useState<{ form: LooFormState; moved: string } | null>(
-    null,
-  );
   /** Save is waiting for the picker to settle (a duplicate check can take a moment). */
   const [resolving, setResolving] = useState(false);
   // Remounts the controlled opening-hours widget when the baseline is replaced.
@@ -405,8 +385,6 @@ export default function LooForm({
   /** The form as it is now, including a location the picker kept since the last render. */
   const latestFormRef = useRef(form);
   latestFormRef.current = form;
-  /** The location was last kept automatically (moving on), not with "Use this location". */
-  const autoKeptRef = useRef(start.locationUnconfirmed);
   const errorSummaryRef = useRef<HTMLDivElement>(null);
   const alertsRef = useRef<HTMLDivElement>(null);
   const outcomeRef = useRef<HTMLDivElement>(null);
@@ -468,8 +446,6 @@ export default function LooForm({
     );
     saveDraft(storageKey, stored.initialForm, stored.form, stored.baseUpdatedAt, {
       requestedView: start.requestedView,
-      // Not confirmed with "Use this location": "Save the new location?" still has to ask.
-      locationUnconfirmed: draftPending || autoKeptRef.current,
     });
   };
 
@@ -529,9 +505,8 @@ export default function LooForm({
   const clearError = (key: LooFormField) =>
     setFormErrors((fe) => (fe[key] ? { ...fe, [key]: undefined } : fe));
 
-  const setLocation = (lat: number, lng: number, source?: LocationChangeSource) => {
+  const setLocation = (lat: number, lng: number) => {
     if (!isValidLatLng(lat, lng)) return;
-    autoKeptRef.current = source === "auto";
     latestFormRef.current = { ...latestFormRef.current, location: { lat, lng } };
     setForm((f) => ({ ...f, location: { lat, lng } }));
     setLocationIssue(null);
@@ -693,7 +668,10 @@ export default function LooForm({
     else save(next);
   };
 
-  /** Everything after the location is settled: nothing left to save, the location check, save. */
+  /**
+   * Everything after the location is settled: nothing left to save, or the review sheet (the one
+   * confirmation for a move: it lists "Location: Moved 23 m north-east").
+   */
   const continueSave = (next: LooFormState) => {
     const keys = buildLooPatch({
       initial: base.initial,
@@ -703,19 +681,6 @@ export default function LooForm({
     }).changedKeys;
     // The pin went back where it was and nothing else changed: there is nothing to send.
     if (mode === "edit" && keys.length === 0) return;
-    const saved = base.initialForm.location;
-    if (
-      trusted &&
-      mode === "edit" &&
-      autoKeptRef.current &&
-      saved &&
-      next.location &&
-      locationMoved(saved, next.location)
-    ) {
-      const move = describeMove(saved, next.location);
-      setLocationCheck({ form: next, moved: move.label.replace(/^Moved /, "") });
-      return;
-    }
     proceed(next);
   };
 
@@ -729,8 +694,8 @@ export default function LooForm({
       setResolving(true);
       try {
         // For Save: a jump to typed coordinates or the device's position is kept, and then
-        // checked like a dragged move ("Save the new location?"; the review sheet when signed
-        // out), rather than refused with an error after the bar said "Save 1 change".
+        // listed in the review sheet like a dragged move, rather than refused with an error
+        // after the bar said "Save 1 change".
         picker = await handle.resolve({ save: true });
       } finally {
         setResolving(false);
@@ -760,29 +725,6 @@ export default function LooForm({
     setPendingLocation(null);
     if (!validate(next, { kind: "ok", location: at, source: "confirmed" })) return;
     continueSave(next);
-  };
-
-  /** "No, keep the old location": undo only the move, and save anything else. */
-  const keepOldLocation = () => {
-    const check = locationCheck;
-    setLocationCheck(null);
-    if (!check) return;
-    const reverted = { ...check.form, location: base.initialForm.location };
-    autoKeptRef.current = false;
-    latestFormRef.current = reverted;
-    setForm(reverted);
-    const keys = buildLooPatch({
-      initial: base.initial,
-      initialForm: base.initialForm,
-      form: reverted,
-      mode,
-    }).changedKeys;
-    if (keys.length > 0) {
-      proceed(reverted);
-    } else {
-      // The move was the only change: back to the form, with nothing left to save.
-      setTimeout(() => document.getElementById(fieldId("location"))?.focus(), 0);
-    }
   };
 
   const loadLatestKeepingChanges = () => {
@@ -871,6 +813,11 @@ export default function LooForm({
   const describedBy = (field: LooFormField, hintId?: string) =>
     [hintId, formErrors[field] ? `error-${field}` : undefined].filter(Boolean).join(" ") ||
     undefined;
+  /**
+   * Save was blocked by the picker: its own line (or question, or Zoom in button) is the
+   * message in place, so the field error isn't shown as well.
+   */
+  const pickerIssueShown = locationIssue !== null;
   const fieldError = (field: LooFormField) =>
     formErrors[field] ? (
       <span id={`error-${field}`} class={styles.fieldError}>
@@ -901,15 +848,26 @@ export default function LooForm({
           ? "No changes to save"
           : `Save ${changeCount} change${changeCount === 1 ? "" : "s"}`;
 
+  // A move over 50 m is checked by a moderator even when the rest goes live (the server queues
+  // it): the review sheet says so instead of "Your change will go live straight away".
+  const savedLocation = base.initialForm.location;
+  const bigMoveToReview =
+    mode === "edit" &&
+    !!savedLocation &&
+    !!form.location &&
+    describeMove(savedLocation, form.location).big;
   // Says what a save will do: signed-in users' changes go live straight away (the server may
   // still queue one, e.g. from a user blocked in Auth0, and the queued screen then says so).
+  // After a kept big move it says nothing: the line under the map says a moderator checks it.
   const saveNotice =
     mode === "add"
       ? trusted
         ? ADDED_STRAIGHT_AWAY
         : ADD_MODERATOR_WILL_CHECK
       : trusted
-        ? LIVE_STRAIGHT_AWAY
+        ? bigMoveToReview
+          ? null
+          : LIVE_STRAIGHT_AWAY
         : MODERATOR_WILL_CHECK;
   // Why Save is disabled, for screen readers (the label already says "No changes to save").
   const saveHint =
@@ -922,27 +880,29 @@ export default function LooForm({
         Answer what you know. Anything you're not sure about can stay as “Don't know”.
       </p>
 
-      <div class={styles.saveNotice}>
-        <Notice tone="info" size="compact" announce="off">
-          <p>
-            {saveNotice}
-            {!isAuthenticated && (
-              <>
-                {" "}
-                <a
-                  href={loginHref(currentPath(fallbackPath))}
-                  onClick={() => {
-                    // Changes so far are kept as a draft and restored after signing in.
-                    allowUnloadRef.current = true;
-                  }}
-                >
-                  Sign in
-                </a>
-              </>
-            )}
-          </p>
-        </Notice>
-      </div>
+      {saveNotice && (
+        <div class={styles.saveNotice}>
+          <Notice tone="info" size="compact" announce="off">
+            <p>
+              {saveNotice}
+              {!isAuthenticated && (
+                <>
+                  {" "}
+                  <a
+                    href={loginHref(currentPath(fallbackPath))}
+                    onClick={() => {
+                      // Changes so far are kept as a draft and restored after signing in.
+                      allowUnloadRef.current = true;
+                    }}
+                  >
+                    Sign in
+                  </a>
+                </>
+              )}
+            </p>
+          </Notice>
+        </div>
+      )}
 
       {pendingSuggestion && (
         <div class={styles.restored}>
@@ -1146,15 +1106,15 @@ export default function LooForm({
           id="q-location"
           anchor="location"
           title="Where is it?"
-          // No hint: the picker gives the one instruction for its state (adding: "…on the
-          // toilet's entrance"; editing: the strip under the locked map and Move pin), so a
-          // hint here would only repeat it.
+          // No hint: the picker gives the one instruction for its state (the line under its
+          // map; editing opens on the map and its Change location button), so a hint here
+          // would only repeat it.
         >
           <div
             id={fieldId("location")}
             tabIndex={-1}
             class={styles.locationField}
-            aria-describedby={describedBy("location")}
+            aria-describedby={pickerIssueShown ? undefined : describedBy("location")}
           >
             <LocationPicker
               location={form.location}
@@ -1169,6 +1129,8 @@ export default function LooForm({
                 }
               }}
               controllerRef={pickerRef}
+              canWriteDirectly={trusted}
+              blockedIssue={locationIssue}
               mode={mode}
               apiUrl={apiUrl}
               excludeId={mode === "edit" ? looId : undefined}
@@ -1182,7 +1144,8 @@ export default function LooForm({
               onRestoreExisting={(id) => leaveTo(`/loos/${encodeURIComponent(id)}?restore=1`)}
             />
           </div>
-          {fieldError("location")}
+          {/* A blocked pin's message is in the picker (its line or question): not said twice. */}
+          {!pickerIssueShown && fieldError("location")}
         </Question>
 
         <Question
@@ -1324,6 +1287,7 @@ export default function LooForm({
         submitting={submitting}
         saved={leaving}
         canWriteDirectly={trusted}
+        moderatorChecksMove={bigMoveToReview}
         onBack={() => setReviewOpen(false)}
         onConfirm={() => save()}
       />
@@ -1365,37 +1329,9 @@ export default function LooForm({
       >
         <p>
           {pinCheck?.accuracy !== undefined
-            ? `The pin is at your approximate location, which is only accurate to about ${formatDistance(pinCheck.accuracy)}.`
+            ? "The pin is only at your approximate location."
             : "You haven't moved the map, so the pin is where the map opened."}
         </p>
-      </ConfirmDialog>
-
-      <ConfirmDialog
-        open={locationCheck !== null}
-        title="Save the new location?"
-        confirmLabel="Yes, save the new location"
-        cancelLabel="No, keep the old location"
-        onConfirm={() => {
-          const check = locationCheck;
-          setLocationCheck(null);
-          autoKeptRef.current = false;
-          if (!check) return;
-          // The move was the only change and this was its check: the review sheet would only
-          // ask the same question again. Other changes still go through the sheet.
-          const keys = buildLooPatch({
-            initial: base.initial,
-            initialForm: base.initialForm,
-            form: check.form,
-            mode,
-          }).changedKeys;
-          if (keys.length === 1 && keys[0] === "location") save(check.form);
-          else proceed(check.form);
-        }}
-        onCancel={keepOldLocation}
-        // Escape, the backdrop and × only close it: neither answer is assumed.
-        onDismiss={() => setLocationCheck(null)}
-      >
-        <p>You moved the pin {locationCheck?.moved}.</p>
       </ConfirmDialog>
     </form>
   );
