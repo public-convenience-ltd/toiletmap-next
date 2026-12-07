@@ -73,7 +73,6 @@ const setup = (overrides: Partial<DeveloperToolsProps> = {}) => {
   const props: DeveloperToolsProps = {
     map: map as unknown as L.Map,
     mapData: { count: 1234, status: "ok", lastSyncedAt: Date.now(), version: 1, refresh },
-    environment: "preview",
     developer: {
       environment: "preview",
       serverUrl: "https://branch-toiletmap-server.example.dev/",
@@ -216,25 +215,15 @@ describe("DeveloperTools panel", () => {
     expect(dialog.textContent).not.toMatch(/@/);
   });
 
-  it("falls back to the page's environment when it sent no developer data", async () => {
-    setup({ developer: undefined, environment: "development" });
+  it("says when the page's data has no ENVIRONMENT or server URL", async () => {
+    setup({ developer: { environment: "", serverUrl: "", signedIn: false } });
     const dialog = await openPanel();
     const environment = within(dialog).getByRole("region", { name: "Environment" });
-    expect(environment).toHaveTextContent("Deploymentdevelopment");
-    expect(environment).toHaveTextContent("Signed inUnknown");
+    expect(environment).toHaveTextContent("DeploymentNot set");
+    expect(environment).toHaveTextContent("ServerUnknown");
+    expect(environment).toHaveTextContent("Signed inNo");
     // No server URL, so no links to its docs or admin.
     expect(within(dialog).queryByRole("link", { name: "Admin" })).toBeNull();
-  });
-
-  it("says when the page's data has no ENVIRONMENT, rather than the map's default", async () => {
-    setup({
-      developer: { environment: "", serverUrl: "", signedIn: false },
-      environment: "production",
-    });
-    const dialog = await openPanel();
-    expect(within(dialog).getByRole("region", { name: "Environment" })).toHaveTextContent(
-      "DeploymentNot set",
-    );
   });
 
   it("shows what is cached, and re-syncs on request", async () => {

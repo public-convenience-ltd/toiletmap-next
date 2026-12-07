@@ -11,7 +11,7 @@ import MapControlsPanel from "../MapControlsPanel";
 import ToiletDetailsPanel, { type PanelControl } from "../ToiletDetailsPanel";
 import { usePanelMode } from "../ToiletDetailsPanel/layout";
 import "./LooMap.css";
-import { type DeveloperInfo, showDeveloperControls } from "../../utils/developerControls";
+import type { DeveloperInfo } from "../../utils/developerControls";
 import { MAP_MAX_ZOOM } from "./clustering";
 import { filterLoos } from "./filterLoos";
 import MapMarkers from "./MapMarkers";
@@ -65,8 +65,9 @@ import {
 } from "./viewport";
 
 /**
- * The developer tools (their button, Shift+D shortcut and panel) are loaded only where they
- * show (see showDeveloperControls), so a production page never fetches their code.
+ * The developer tools (their button, Shift+D shortcut and panel) are loaded only when the page
+ * sends `developer` data (developerInfo, null wherever showDeveloperControls is false), so a
+ * production page never fetches their code.
  */
 const DeveloperTools = lazy(() => import("../DeveloperTools"));
 
@@ -95,11 +96,9 @@ interface LooMapProps {
   /** Passed to the details panel for its restore copy (see ToiletDetailsPanel). */
   canWriteDirectly?: boolean;
   /**
-   * The worker's ENVIRONMENT ("production", "preview", "development"), passed by the page.
-   * The developer tools only show outside production (and in `astro dev`).
+   * For the developer tools: from the page (developerInfo), absent in production. The tools
+   * show only when it is set.
    */
-  environment?: string;
-  /** For the developer tools: from the page (developerInfo), absent in production. */
   developer?: DeveloperInfo;
 }
 
@@ -107,7 +106,6 @@ export default function LooMap({
   apiUrl,
   initialToiletId,
   canWriteDirectly = false,
-  environment = "production",
   developer,
 }: LooMapProps) {
   const rootRef = useRef<HTMLDivElement>(null);
@@ -187,8 +185,6 @@ export default function LooMap({
   const handleResetFilters = () => {
     setActiveFilters(DEFAULT_FILTERS);
   };
-
-  const showDevControls = showDeveloperControls(environment, !!import.meta.env.DEV);
 
   useEffect(() => {
     if (!mapContainer.current || map.current) return;
@@ -719,7 +715,7 @@ export default function LooMap({
           onFindNearMe={handleFindNearMe}
           locationError={userLocation.error}
         />
-        {showDevControls && (
+        {developer && (
           <div className="map-chrome-utilities" data-map-control>
             <Suspense fallback={null}>
               <DeveloperTools
@@ -732,7 +728,6 @@ export default function LooMap({
                   version: mapData.version,
                   refresh: mapData.refresh,
                 }}
-                environment={environment}
                 developer={developer}
                 canWriteDirectly={canWriteDirectly}
               />

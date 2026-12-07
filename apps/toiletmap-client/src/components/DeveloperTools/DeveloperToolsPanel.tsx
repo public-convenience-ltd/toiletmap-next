@@ -39,8 +39,7 @@ interface DeveloperToolsPanelProps {
   onClose: () => void;
   map: L.Map | null;
   mapData: MapDataSummary;
-  environment: string;
-  developer?: DeveloperInfo;
+  developer: DeveloperInfo;
   canWriteDirectly: boolean;
 }
 
@@ -108,7 +107,6 @@ export default function DeveloperToolsPanel({
   onClose,
   map,
   mapData,
-  environment,
   developer,
   canWriteDirectly,
 }: DeveloperToolsPanelProps) {
@@ -174,9 +172,8 @@ export default function DeveloperToolsPanel({
     setMapMessage("");
   }, [open]);
 
-  // The page's own data wins when it is there, even when it says ENVIRONMENT is unset.
-  const env = developer ? developer.environment || "Not set" : environment || "Not set";
-  const serverUrl = developer?.serverUrl?.replace(/\/+$/, "") ?? "";
+  const env = developer.environment || "Not set";
+  const serverUrl = developer.serverUrl.replace(/\/+$/, "");
   const dataset = cache?.dataset ?? null;
 
   const copyLink = async () => {
@@ -223,7 +220,7 @@ export default function DeveloperToolsPanel({
               ],
               ["API", "/api on this site (proxy)"],
               ["Server", serverUrl || "Unknown"],
-              ["Signed in", developer ? yesNo(developer.signedIn) : "Unknown"],
+              ["Signed in", yesNo(developer.signedIn)],
               ["Edits go live", canWriteDirectly ? "Yes" : "No, queued for review"],
             ]}
           />

@@ -13,10 +13,8 @@ export interface DeveloperToolsProps {
   map: L.Map | null;
   /** What the map has loaded (from useMapData), and its "sync now". */
   mapData: MapDataSummary;
-  /** The page's ENVIRONMENT (LooMap's prop), used when the page sent no `developer` data. */
-  environment: string;
   /** From the server-rendered page (developerInfo). */
-  developer?: DeveloperInfo;
+  developer: DeveloperInfo;
   /** The page's guess at whether this person's changes go live (see utils/permissions). */
   canWriteDirectly: boolean;
 }
