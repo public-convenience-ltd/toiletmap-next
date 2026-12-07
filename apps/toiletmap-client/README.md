@@ -33,7 +33,7 @@ package's `pnpm dev` starts only `astro dev` on http://localhost:4321 and the mo
 | `src/components/` | Preact islands and Astro components, one folder per feature |
 | `src/layouts/` | `BaseLayout` (document and meta), `MapLayout`, `ContentLayout` |
 | `src/api/` | Browser data layer: API calls, the IndexedDB map cache |
-| `src/server/` | Worker-only code: the `/api/*` proxy, CSP and security headers, CMS OAuth, dataset, sitemap, Plausible, `constantTimeEquals`. Never import it from an island |
+| `src/server/` | Worker-only code: the `/api/*` proxy, CSP and security headers, CMS OAuth, dataset, sitemap, Plausible, `constantTimeEquals`. Never import it from an island (`boundary.test.ts` checks) |
 | `src/lib/` | Small helpers safe in the browser and the worker (`guards.ts`) |
 | `src/utils/` | Other page and worker helpers: sign-in, SEO, content, redirects |
 | `src/hooks/` | Preact hooks |
