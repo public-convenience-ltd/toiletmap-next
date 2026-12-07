@@ -1,5 +1,5 @@
 # Copy this file to .dev.vars (gitignored) for local development
-# This overrides wrangler.jsonc vars when running `wrangler dev`
+# It overrides wrangler.jsonc vars under `astro dev` (the Cloudflare adapter reads it)
 PUBLIC_API_URL=http://localhost:8787
 ENVIRONMENT=development
 
@@ -10,4 +10,4 @@ AUTH0_CLIENT_ID=toiletmap-client-dev
 AUTH0_CLIENT_SECRET=dev-secret
 AUTH0_SCOPE=openid profile email
 AUTH0_AUDIENCE=https://toiletmap.org.uk
-AUTH0_REDIRECT_URI=http://localhost:4321/auth/callback
+# No AUTH0_REDIRECT_URI: the callback URL comes from the request's origin

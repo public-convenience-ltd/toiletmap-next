@@ -38,7 +38,7 @@ Other services, none of them on the main path:
 | Service | Called by | For |
 | --- | --- | --- |
 | postcodes.io, Nominatim | server (`/api/geocode`) | Place and postcode search |
-| Slack webhook (optional) | server | "Changes are waiting for review" alerts, counts only |
+| Slack webhook (optional) | server | Moderation alerts and a daily summary, counts only ([alerts](write-safety.md#alerts)) |
 | GitHub OAuth | client (`/api/cms-oauth/*`) | Signing editors in to the CMS |
 | Plausible (optional, off unless `PLAUSIBLE_DOMAIN` is set) | client | Page-view analytics |
 
@@ -120,6 +120,7 @@ at www.toiletmap.org.uk still reads and writes the same production database. See
 | `EXPORTS` (R2) | both | production only | Dataset files. The server writes, the client reads. |
 | `ASSETS` | both | all | Static files. Server: the built admin islands in `public/admin/`. |
 | `RATE_LIMIT_*` | server | all | See [rate limiting](../apps/toiletmap-server/docs/operations/rate-limiting.md). |
+| `LEGACY_GRAPHQL_USAGE` (Analytics Engine) | server | production only | Legacy GraphQL request counts ([server README](../apps/toiletmap-server/README.md#legacy-graphql-compatibility-endpoint)). |
 | `API` (service) | client | production only | The server. Elsewhere the client uses `PUBLIC_API_URL`. |
 | `CMS_OAUTH_RATE_LIMIT` | client | production, preview | Per-IP limit on CMS sign-in. |
 
@@ -171,7 +172,8 @@ It is per Cloudflare location and works on `workers.dev` too, directly and throu
 service binding. Routes that use `cacheResponse` answer with `X-Edge-Cache: hit` or `miss`
 (`EDGE_CACHE_HEADER`), so two requests for one URL show whether it is storing anything.
 
-In-isolate caches: JWKS for 10 minutes with a stale fallback (`packages/auth/src/verify.ts`),
+In-isolate caches: JWKS for `JWKS_TTL_MS` (10 minutes) with a stale fallback
+(`packages/auth/src/verify.ts`),
 `/userinfo` answers (`src/auth/userinfo.ts`), Management API answers
 (`src/auth/auth0-lookups.ts`), the Management API token
 (`src/services/auth0/management.ts`), `write_mode` (`src/services/write-mode.ts`), geocoder
@@ -196,8 +198,9 @@ Facts that matter when you change them:
 - **Location**: `geography` is the source. `geohash` and `location` (GeoJSON) are generated
   columns. Triggers `loo_area_trigger_insert` and `_update` set `area_id` from the area that
   contains the point.
-- **Geohash queries** are case-sensitive prefix matches. The shortest prefix is
-  `MIN_GEOHASH_PREFIX_LENGTH`.
+- **Geohash queries** are case-sensitive prefix matches. The REST route lower-cases the prefix
+  first (`geohashParamSchema`); legacy GraphQL passes it through unchanged. The shortest REST
+  prefix is `MIN_GEOHASH_PREFIX_LENGTH`.
 - **Proximity** uses `ST_DistanceSphere` (`src/services/loo/sql.ts`). There is no GIST index.
 - **Removal** is a soft delete: `active = false`, with `removal_category`, `removal_reason` and
   `duplicate_of`. Most queries filter on `active`.
@@ -227,8 +230,11 @@ Facts that matter when you change them:
   `actor_sub` uses `set_config(..., true)`.
 - Each Hyperdrive config holds its own origin credentials. Production's points at the
   production database and connects as `toiletmap_web`; preview's (`76495702…` in
-  `wrangler.jsonc`) points at the staging database. To rotate a password, update the
-  Hyperdrive config in Cloudflare. Neither config is in this repository.
+  `wrangler.jsonc`) points at the staging database. To rotate the password, change it in
+  Postgres first (`ALTER ROLE toiletmap_web WITH PASSWORD ...`), then update the Hyperdrive
+  config in Cloudflare. Until the cutover the legacy site connects as the same role
+  ([kill switch](runbooks/kill-switch.md)), so it needs the new password too. Neither config
+  is in this repository.
 - Query caching is turned off in both Hyperdrive configs, so every read sees the latest
   write. Keep it off: with caching on, the dataset version (the `/dump` ETag), the `/updates`
   cursor and the readiness check could be up to 60 s stale.
@@ -249,9 +255,8 @@ Migrations are SQL files in `supabase/migrations/`. Never use `prisma migrate`.
 page needs a session with `access:admin`, confirmed live through the Auth0 Management API
 (`src/auth/access.ts`, [admin access](auth.md#admin-access)).
 
-The admin only reviews and reports. It has no forms for toilets: admins add, edit, remove
-and restore toilets on the public site, like everyone else, through links built from
-`PUBLIC_SITE_URL`. How the pages are built and styled is in the
+The admin only reviews and reports; admins change toilets on the public site. How the pages
+are built, styled and linked to the site is in the
 [server README](../apps/toiletmap-server/README.md#admin).
 
 ## Security at a glance

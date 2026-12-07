@@ -9,7 +9,7 @@ or in the browser at **`/cms`** (Sveltia CMS), which commits the same files thro
 | --- | --- | --- |
 | Text pages | `src/content/pages/<id>.md` | `/<id>`: `/about`, `/contact`, `/privacy`, `/app`, `/app/privacy` |
 | Blog posts | `src/content/posts/<slug>.md` | `/posts/<slug>` (the legacy site's slugs) |
-| Blog index | (generated) | `/posts`, then `/posts/page/2`, ... once there are more than 20 posts |
+| Blog index | (generated) | `/posts`, then `/posts/page/2`, ... once there are more than `POSTS_PER_PAGE` (20) posts |
 | RSS | (generated) | `/posts/rss.xml` |
 | Images and files | `public/images/uploads/` | `/images/uploads/<file>` (the legacy URLs) |
 | PDFs from the About page | `public/*.pdf` | `/Toilet.Map.Volunteer.Help.Guide.pdf`, `/GBPTM.Toilet.Checklist.pdf` |
@@ -68,7 +68,7 @@ dependency.
   - Publishing an entry squash-merges its pull request (`squash_merges: true`), and the
     merge deploys the site (`.github/workflows/deploy-production.yml`).
   - The branch rules still apply. GitHub refuses the merge until the pull request's
-    required checks (Biome, Type Check, Integration Tests) pass, unless the editor can
+    [required checks](../../../docs/testing.md#ci) pass, unless the editor can
     bypass the rules. If publishing fails straight after saving, wait for the checks.
   - Sveltia supports this with the GitHub backend.
 - **Search engines:** `/cms` is noindex in three ways: the page's robots meta tag,
@@ -84,7 +84,8 @@ Editors sign in with GitHub. Our own worker runs the OAuth flow, so no third-par
 authenticator is involved:
 
 1. The CMS opens a popup at `/api/cms-oauth/auth`. The worker stores a random `state` in a
-   10-minute httpOnly cookie, then redirects to GitHub.
+   httpOnly cookie that lasts `CMS_OAUTH_STATE_MAX_AGE` (10 minutes), then redirects to
+   GitHub.
    - It always asks for scope `public_repo`, because the repository is public.
    - Sveltia asks for `public_repo,user`, but the worker ignores that. The public profile
      Sveltia reads needs no scope, and a `repo` token would reach every private repository

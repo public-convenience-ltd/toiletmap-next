@@ -90,10 +90,11 @@ paths.
 - Server specs are flat: `test/integration/<area>.spec.ts`.
 - The edge cache (`caches.default`) is per Cloudflare location and best effort. It does work
   on `workers.dev`; `X-Edge-Cache: hit` or `miss` on a response shows what it did.
-- Geohash prefix queries are case-sensitive.
+- Geohash prefix matches are case-sensitive. The REST route lower-cases the prefix first;
+  legacy GraphQL does not.
 - Admin pages live in `apps/toiletmap-server/src/admin/`; the route list is `index.tsx`.
-  The admin has no toilet forms: admins add and edit toilets on the site, through links built
-  from the server var `PUBLIC_SITE_URL` (see [architecture](docs/architecture.md#admin)).
+  The admin has no toilet forms: it links to the site through `PUBLIC_SITE_URL` (see the
+  [server README](apps/toiletmap-server/README.md#admin)).
   It uses the design system's stylesheet and the Hono JSX copies of its components in
   `src/admin/components/ds.tsx`; page layout goes in `src/admin/styles/admin.css` (tokens, and fixed sizes only as named `:root` properties),
   never in a `<style>` block.

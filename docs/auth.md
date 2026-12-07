@@ -56,7 +56,8 @@ requests are not affected.
 
 Every `/admin` page needs `access:admin` in the token **and** confirmed now by the Auth0
 Management API (`checkAdminAccess`, applied by `requireAdminRole`). The user must also not be
-blocked. Answers are cached per user for 60 s, and during an Auth0 outage the last good answer
+blocked. Answers are cached per user for `MANAGEMENT_CACHE_TTL_MS` (60 s,
+`src/auth/auth0-lookups.ts`), and during an Auth0 outage the last good answer
 is used for `PERMISSION_GRACE_MS`. Otherwise the page is a 403. When Auth0
 confirms the user is not an admin, or is blocked, the page says "Admin access required" and
 the session is cleared. When Auth0 could not be asked (no Management credentials) or did not
@@ -84,7 +85,8 @@ dashboard, and the server only reads them:
 - **Stop someone editing**: block the user. Their writes are then queued for moderation, and
   a blocked admin loses `/admin`.
 
-A revoke or block takes effect within 60 s, when the cached answer expires. A grant takes
+A revoke or block takes effect within `MANAGEMENT_CACHE_TTL_MS` (60 s), when the cached answer
+expires. A grant takes
 effect when the user next signs in, because `access:admin` must also be in their token.
 
 The Management API client (`Auth0ManagementClient`, `src/services/auth0/management.ts`) is

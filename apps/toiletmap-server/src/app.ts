@@ -179,7 +179,8 @@ export const createApp = (env: Env) => {
   // looks at the caller, so its responses can be cached publicly.
   app.route(LEGACY_GRAPHQL_PATH, legacyGraphqlRouter);
 
-  // Provide optional auth context for API routes (writes still enforce auth per-route)
+  // Optional auth for API routes. Anonymous writes are not refused: each write
+  // route queues or applies them through decideWrite.
   app.use("/api/*", optionalAuth);
 
   app.route("/api/loos", loosRouter);

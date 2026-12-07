@@ -22,9 +22,10 @@ after a client-only deploy.
 | `deploy-client` | `pnpm build:production`, the built-asset check, then `wrangler deploy --env production` in `apps/toiletmap-client`. | After `migrate`, and after the server deploy succeeded or was skipped, when client code changed. |
 | `smoke` | `curl`s the client home page, the server's `/health/ready`, the proximity API through the client and the Flutter app's legacy GraphQL URL through the client. Retries each for up to about 3 minutes. Fails unless each returns 200 with the expected body shape and no GraphQL `errors`. Uses no secrets and no environment. | After either worker deployed. |
 
-**What counts as a change.** Server: anything under `apps/toiletmap-server/`. Client:
-anything under `apps/toiletmap-client/`, including Markdown content under its `src/` and
-`public/`. `packages/`, `apps/toiletmap-design-system/`, the root `package.json`,
+**What counts as a change.** Server: anything under `apps/toiletmap-server/`, and the
+client's `public/sprites/solid.svg` and `src/assets/logo.svg` (the admin build copies them).
+Client: anything under `apps/toiletmap-client/`, including Markdown content under its `src/`
+and `public/`. `packages/`, `apps/toiletmap-design-system/`, the root `package.json`,
 `pnpm-lock.yaml`, `pnpm-workspace.yaml` and the workflow itself deploy both. These deploy
 nothing (the migrate job still runs): `docs/`, `apps/*/docs/`, other Markdown,
 `apps/toiletmap-server/test/`, `apps/toiletmap-client/e2e/` and `*.test.ts(x)`. A manual run,
@@ -60,7 +61,8 @@ pnpm --filter toiletmap-client run deploy   # build:production, then deploy
 `pnpm prisma:generate` and `pnpm build:client` have run in `apps/toiletmap-server`, and it
 skips the secrets check. Neither runs migrations: run the workflow, or `supabase db push`,
 first. Always deploy the client with `pnpm run deploy`: a plain `pnpm build` has no `API`
-binding (see the [client README](../apps/toiletmap-client/README.md#deploy)).
+binding (see the [client README](../apps/toiletmap-client/README.md#deploy)). It skips the
+built-asset check (`pnpm check:assets`) that CI and the workflow run after the build.
 
 ### Migrations
 

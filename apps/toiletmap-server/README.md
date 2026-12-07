@@ -27,7 +27,7 @@ and a mock Auth0 on http://127.0.0.1:44555. Full steps:
 | `pnpm check` | `prisma:generate` and `build:client`, then both type checks and a dry-run deploy |
 | `pnpm auth:server` | The mock Auth0 alone |
 | `pnpm token:issue` | A bearer token from the running mock Auth0 |
-| `pnpm docs:generate` | Regenerates `docs/openapi.json` from `src/docs/openapi.ts` |
+| `pnpm docs:generate` | Regenerates `docs/openapi.json` from `src/docs/openapi.ts` (`test/unit/openapi-json.test.ts` fails while it is stale) |
 | `pnpm cf-typegen` | Regenerates `worker-configuration.d.ts` |
 | `pnpm run deploy` | `wrangler deploy --env production`. Normally CI does this ([deployment](../../docs/deployment.md)). |
 
@@ -43,7 +43,7 @@ The reference is Swagger UI at `/api/docs` on a running server, built from
 | Loos, write | `POST /api/loos`, `PUT /api/loos/:id`, `POST /api/loos/:id/report`, `/restore`, `/verify` |
 | Other | `GET /api/areas`, `POST /api/feedback`, `GET /api/geocode` |
 | Legacy | `GET`/`POST /api/graphql` (below) |
-| Admin | `/admin/*`, server-rendered; routes in `src/admin/index.tsx`. `/admin` is the Overview (aggregates only), `/admin/loos` the toilet list. No toilet forms: admins add and edit toilets on the site, linked through `PUBLIC_SITE_URL` ([architecture](../../docs/architecture.md#admin)) |
+| Admin | `/admin/*`, server-rendered; routes in `src/admin/index.tsx` ([below](#admin)) |
 
 Who may write, and when a write is queued: [docs/write-safety.md](../../docs/write-safety.md).
 Rate limits: [docs/operations/rate-limiting.md](docs/operations/rate-limiting.md).
@@ -182,7 +182,9 @@ open it: [admin access](../../docs/auth.md#admin-access).
   system's components are Preact, so `src/admin/components/ds.tsx` holds Hono JSX copies of
   the ones the admin uses. `test/unit/admin-ds.test.ts` fails on a class the stylesheets do
   not define. Icons and the logo are copied from the client at build time, so a change to
-  either redeploys the server. Pages have no `<style>` blocks, icon fonts or CDN assets.
+  either redeploys the server. Pages have no `<style>` blocks or icon fonts. The only
+  third-party loads are Open Sans from Google Fonts (`src/admin/components/Layout.tsx`) and
+  the OpenStreetMap embed on a toilet's page (`src/admin/pages/loos/detail.tsx`).
 - **Links to the site.** The admin has no forms for toilets. `siteUrl()`
   (`src/admin/utils/site-url.ts`) builds links to the site's add, edit, remove and restore
   pages from the var `PUBLIC_SITE_URL`: `http://localhost:4321` in development, the branch's
