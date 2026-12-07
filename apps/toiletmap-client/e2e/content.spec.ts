@@ -108,11 +108,15 @@ test.describe("blog", () => {
     await expect(page.getByRole("heading", { level: 1 })).toHaveText("Toilet Map Blog");
     const titles = page.locator(".post-list__title a");
     await expect(titles).toHaveText([
+      "Did you know the Toilet Map has an App?",
       "Loos in the News",
       "Gender Neutral Toilets on the Toilet Map",
       "Our 2024 (Toilet) Roll of Honour",
     ]);
-    await expect(titles.first()).toHaveAttribute("href", "/posts/loos-in-the-news");
+    await expect(titles.first()).toHaveAttribute(
+      "href",
+      "/posts/did-you-know-the-toilet-map-has-an-app",
+    );
     await expectNoHorizontalOverflow(page);
   });
 
