@@ -38,8 +38,6 @@ export interface ParseCoordinatesOptions {
   acceptAsTyped?: boolean;
 }
 
-export const COORDINATES_EXAMPLE = "51.5034, -0.1276";
-
 // The example is in the hint above the box, which stays on screen: not repeated here.
 const EMPTY_ERROR = "Enter a latitude and longitude.";
 const FORMAT_ERROR = "Enter the latitude, then the longitude, separated by a comma.";

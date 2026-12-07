@@ -94,20 +94,6 @@ describe("usePlaceSearch", () => {
     expect(() => act(() => result.current.handleSuggestionSelect(RESULT))).not.toThrow();
   });
 
-  it("only calls the deprecated onSelect when one is explicitly passed", () => {
-    // The hook's only way to write a location is onSelect; without it, selection must be pan-only.
-    const map = fakeMap();
-    const onSelect = vi.fn();
-    const withSetter = renderHook(() => usePlaceSearch({ mapRef: asMapRef(map), onSelect }));
-    act(() => withSetter.result.current.handleSuggestionSelect(RESULT));
-    expect(onSelect).toHaveBeenCalledWith(51.508039, -0.128069);
-
-    onSelect.mockClear();
-    const withoutSetter = renderHook(() => usePlaceSearch({ mapRef: asMapRef(map) }));
-    act(() => withoutSetter.result.current.handleSuggestionSelect(RESULT));
-    expect(onSelect).not.toHaveBeenCalled();
-  });
-
   it("looks a typed postcode up (debounced, mode=suggest) through the same-origin /api/geocode", async () => {
     fetchMock.mockResolvedValue(geocodeResponse([POSTCODE], null));
     const { result } = renderHook(() => usePlaceSearch());

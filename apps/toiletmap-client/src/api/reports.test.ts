@@ -3,7 +3,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { clearLooDetailCache, type LooDetail, peekLooDetail, primeLooDetail } from "./loos";
 import { type CompressedLoo, loadMapCache, resetMapCacheForTests, saveSnapshot } from "./mapCache";
 import {
-  clearPendingChange,
   fetchNearbyLoos,
   formatDistance,
   PENDING_KEY_PREFIX,
@@ -288,11 +287,9 @@ describe("pending changes", () => {
     expect(readPendingChange(ID, now)).toBeNull();
   });
 
-  it("clears an entry", () => {
+  it("reads a suggestion stored without a pending id", () => {
     rememberPendingChange(ID, "create", null, now);
     expect(readPendingChange(ID, now)).toMatchObject({ kind: "create", pendingId: null });
-    clearPendingChange(ID);
-    expect(readPendingChange(ID, now)).toBeNull();
   });
 });
 

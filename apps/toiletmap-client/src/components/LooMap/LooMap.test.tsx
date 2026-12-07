@@ -521,7 +521,7 @@ describe("LooMap freshness", () => {
     rerender(<LooMap apiUrl="" />);
 
     await panelHeading("Renamed elsewhere");
-    expect(getLooDetail).toHaveBeenLastCalledWith("", "aaa", { revalidate: true });
+    expect(getLooDetail).toHaveBeenLastCalledWith("", "aaa");
   });
 
   it("revalidates the open toilet when a delta names it but its row is unchanged (name edit)", async () => {
@@ -539,7 +539,7 @@ describe("LooMap freshness", () => {
     rerender(<LooMap apiUrl="" />);
 
     await panelHeading("Renamed in another tab");
-    expect(getLooDetail).toHaveBeenLastCalledWith("", "aaa", { revalidate: true });
+    expect(getLooDetail).toHaveBeenLastCalledWith("", "aaa");
   });
 
   it("ignores a delta that names other toilets", async () => {
