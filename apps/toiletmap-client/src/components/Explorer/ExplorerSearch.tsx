@@ -77,22 +77,7 @@ const SORT_CAPTIONS: Record<ExplorerSort, string> = {
 };
 
 function Features({ loo }: { loo: ExplorerLoo }) {
-  const present = EXPLORER_FEATURES.filter((feature) => {
-    switch (feature.key) {
-      case "accessible":
-        return loo.accessible;
-      case "free":
-        return loo.noPayment;
-      case "baby-change":
-        return loo.babyChange;
-      case "radar":
-        return loo.radar;
-      case "all-gender":
-        return loo.allGender;
-      default:
-        return false;
-    }
-  });
+  const present = EXPLORER_FEATURES.filter((feature) => loo[feature.api]);
   if (present.length === 0) return <span class={styles.muted}>None listed</span>;
   return (
     <ul class={styles.featureIcons}>

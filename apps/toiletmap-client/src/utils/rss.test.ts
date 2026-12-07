@@ -9,7 +9,7 @@ const post = (
   id: string,
   date: string,
   extra: Partial<{ title: string; description: string; author: string; draft: boolean }> = {},
-) => ({ id, data: { title: extra.title ?? id, date: new Date(date), ...extra } });
+) => ({ id, data: { title: extra.title ?? id, date: new Date(date), draft: false, ...extra } });
 
 describe("buildRss", () => {
   it("is an RSS 2.0 channel for the blog, with a self link", () => {
@@ -100,6 +100,7 @@ describe("buildRss with legacy-style posts", () => {
             title: "Roll of Honour",
             date: new Date("2024-12-23T14:32:00Z"),
             authors: [{ name: "Gail" }, { name: "Ollie" }],
+            draft: false,
           },
         },
       ],
