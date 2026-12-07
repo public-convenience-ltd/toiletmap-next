@@ -354,6 +354,15 @@ describe("pending queue pagination and count", () => {
     expect(beyond).toContain(`Page ${pageCount} of ${pageCount}`);
   });
 
+  it("shows page 1, oldest first, for a junk page or order", async () => {
+    await seedMany(1);
+    for (const query of ["?page=abc&order=random", "?page=0&order=NEWEST", "?page=-4&order="]) {
+      const html = await pendingPage(query);
+      expect(html, query).toMatch(/pending changes? · Page 1 of/);
+      expect(html, query).not.toContain('name="order" value="newest"');
+    }
+  });
+
   it("lists pages through the service with stable ordering", async () => {
     await seedMany(3);
     const service = new PendingChangeService(getPrismaClient());

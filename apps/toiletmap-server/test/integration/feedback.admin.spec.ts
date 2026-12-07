@@ -173,6 +173,15 @@ describe("admin feedback: list", () => {
     expect(first).not.toContain('name="page"');
     expect(rows).toHaveLength(26);
   });
+
+  it("shows page 1 for a junk page number", async () => {
+    for (const page of ["abc", "0", "-1", "%00", ""]) {
+      const response = await callApi(`/admin/feedback?page=${page}`, { headers: adminHeaders() });
+      expect(response.status, page).toBe(200);
+      // Page 1 has no hidden page field on its delete forms.
+      expect(await response.text(), page).not.toContain('name="page"');
+    }
+  });
 });
 
 describe("admin feedback: delete", () => {
@@ -252,6 +261,18 @@ describe("admin feedback: delete", () => {
     });
     expect(response.headers.get("location")).toBe("/admin/feedback?page=3&notice=deleted");
     expect(await exists(row.id)).toBe(false);
+  });
+
+  it("returns to page 1 when the form's page is junk", async () => {
+    for (const page of ["abc", "0", "-2", ""]) {
+      const row = await seed(tag());
+      const init = confirmForm("delete", page);
+      const response = await callApi(`/admin/feedback/${row.id}/delete`, {
+        ...init,
+        headers: { ...init.headers, ...adminHeaders() },
+      });
+      expect(response.headers.get("location"), page).toBe("/admin/feedback?notice=deleted");
+    }
   });
 
   it("treats malformed ids as not found", async () => {

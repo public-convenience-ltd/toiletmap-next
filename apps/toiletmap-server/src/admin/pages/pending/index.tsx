@@ -19,14 +19,10 @@ import type {
 } from "../../../services/pending-change/pending-change.service";
 import { getWriteMode } from "../../../services/write-mode";
 import type { AppContext } from "../../../types";
+import { pageNumber } from "../../utils/params";
 import { siteUrl } from "../../utils/site-url";
 import { asPayload, parseRemovePayload } from "./format";
 import { type NoticeCode, PendingPageView, pendingHref, REVIEWED_VERSION_FIELD } from "./view";
-
-const parsePage = (value: unknown) => {
-  const page = typeof value === "string" ? Number.parseInt(value, 10) : Number.NaN;
-  return Number.isFinite(page) && page > 0 ? page : 1;
-};
 
 /** Oldest first unless the newest are asked for: it is a queue. */
 const parseOrder = (value: unknown): PendingOrder => (value === "newest" ? "newest" : "oldest");
@@ -35,7 +31,7 @@ type ReturnTo = { page: number; order: PendingOrder };
 
 /** The queue page an approve or reject form came from (hidden fields), so it returns there. */
 const returnToFrom = (body: Record<string, unknown>): ReturnTo => ({
-  page: parsePage(body.page),
+  page: pageNumber.parse(body.page),
   order: parseOrder(body.order),
 });
 
@@ -63,7 +59,7 @@ export const pendingReadOnly = async (c: AppContext) =>
 export const pendingList = async (c: AppContext) => {
   const order = parseOrder(c.req.query("order"));
   const page = await c.get("pendingChangeService").listPending({
-    page: parsePage(c.req.query("page")),
+    page: pageNumber.parse(c.req.query("page")),
     order,
   });
 

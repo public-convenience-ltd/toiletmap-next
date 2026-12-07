@@ -4,6 +4,7 @@
  */
 import { parseFeedbackId } from "../../../services/feedback/feedback.service";
 import type { AppContext } from "../../../types";
+import { pageNumber } from "../../utils/params";
 import { siteUrl } from "../../utils/site-url";
 import {
   FEEDBACK_DELETE_CONFIRM_FIELD,
@@ -19,13 +20,9 @@ const redirectWithNotice = (c: AppContext, notice: NoticeCode, page = 1) => {
   return c.redirect(`${href}${href.includes("?") ? "&" : "?"}notice=${notice}`);
 };
 
-const parsePage = (value: unknown) => {
-  const page = typeof value === "string" ? Number.parseInt(value, 10) : Number.NaN;
-  return Number.isFinite(page) && page > 0 ? page : 1;
-};
-
 export const feedbackList = async (c: AppContext) => {
-  const result = await c.get("feedbackService").list({ page: parsePage(c.req.query("page")) });
+  const page = pageNumber.parse(c.req.query("page"));
+  const result = await c.get("feedbackService").list({ page });
   return c.html(
     FeedbackPageView({
       result,
@@ -47,7 +44,7 @@ export const feedbackDeleteRedirect = (c: AppContext) => {
 
 export const feedbackDelete = async (c: AppContext) => {
   const body = await c.req.parseBody();
-  const page = parsePage(body.page);
+  const page = pageNumber.parse(body.page);
   const id = parseFeedbackId(c.req.param("id"));
   if (id === null) return redirectWithNotice(c, "not-found", page);
 
