@@ -169,8 +169,9 @@ function restates(reason: string, category: unknown, label: string): boolean {
 
 /**
  * "Removed from the map: <category> — <reason>" for a removed toilet, or null when neither is
- * recorded (the generic {@link REMOVED_MESSAGE} is shown instead). The API sends the reason
- * to admins only, so everyone else sees the category alone.
+ * recorded (the generic {@link REMOVED_MESSAGE} is shown instead). Public reads leave the
+ * reason out (the website's GETs carry no token), so the panel normally shows the category
+ * alone.
  */
 export function removalSummary(toilet: LooDetail): string | null {
   const label = removalCategoryLabel(toilet.removalCategory);

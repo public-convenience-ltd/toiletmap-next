@@ -155,14 +155,13 @@ Facts that matter when you change them:
   `MIN_GEOHASH_PREFIX_LENGTH`.
 - **Proximity** uses `ST_DistanceSphere` (`src/services/loo/sql.ts`). There is no GIST index.
 - **Removal** is a soft delete: `active = false`, with `removal_category`, `removal_reason` and
-  `duplicate_of`. Most queries filter on `active`. `removal_reason` is free text, so only
-  admins read it (`toPublicLoo` in `src/services/loo/mappers.ts`).
+  `duplicate_of`. Most queries filter on `active`. `removal_reason` is admin-only (see
+  AGENTS.md).
 - **Opening times**: 7 entries, Monday first. `null` means unknown and `[]` closed. An equal
   pair, or `00:00`–`24:00`, means 24 hours. Overnight ranges are allowed.
   Rules: `packages/opening-hours`.
 - **History**: trigger `audit_i_u_d` writes `audit.record_version` with the full `record` and
-  `old_record`. Its `auth_uid` column is unused. `/api/loos/:id/reports` shows non-admins
-  only which fields changed.
+  `old_record`. Its `auth_uid` column is unused.
 - **Retention**: `scheduled()` also runs the purge in `src/services/retention.ts`, which
   clears old `pending_change.ip` values and deletes old rejected changes and feedback. History
   is kept.

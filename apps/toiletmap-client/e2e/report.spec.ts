@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { getLoo, stable } from "./support/api";
+import { getLoo, issueAccessToken, stable } from "./support/api";
 import { getPendingChangesForLoo } from "./support/db";
 import { authedTest, contributorTest, expect, test } from "./support/fixtures";
 import {
@@ -84,19 +84,23 @@ authedTest.describe("report a problem (trusted)", () => {
       expect(after).toMatchObject({
         active: false,
         removalCategory: "permanently_closed",
-        removalReason: "Knocked down in October",
         duplicateOf: null,
+      });
+      // The details are stored, but only admins can read them.
+      expect(after).not.toHaveProperty("removalReason");
+      expect(await getLoo(loo.id, await issueAccessToken())).toMatchObject({
+        removalReason: "Knocked down in October",
       });
       // This browser's map cache dropped the row on the 200, before any sync.
       expect(await mapCacheHas(page, loo.id)).toBe(false);
 
-      // Same session: the map no longer draws it, and its panel says why.
+      // Same session: the map no longer draws it, and its panel gives the category. Public
+      // reads leave out the details.
       await page.goto(`/loos/${loo.id}`);
       await expect(
-        page.getByText(
-          "Removed from the map: Permanently closed or demolished — Knocked down in October",
-        ),
+        page.getByText("Removed from the map: Permanently closed or demolished", { exact: true }),
       ).toBeVisible();
+      await expect(page.getByText(/Knocked down in October/)).toHaveCount(0);
       await expect(selectedMarker(page)).toHaveCount(0);
       // Even with the details open (as the panel opens), a removed toilet offers no verify /
       // edit / report.

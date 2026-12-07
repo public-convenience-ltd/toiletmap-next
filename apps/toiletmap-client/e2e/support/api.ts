@@ -146,9 +146,14 @@ async function serverFetch(url: string, init?: RequestInit): Promise<Response> {
   }
 }
 
-export async function getLoo(id: string): Promise<ApiLoo> {
+/** Reads a toilet. Pass an admin token to see admin-only fields such as `removalReason`. */
+export async function getLoo(id: string, token?: string): Promise<ApiLoo> {
   const res = await serverFetch(`${SERVER_URL}/api/loos/${id}`, {
-    headers: { accept: "application/json", "cache-control": "no-cache" },
+    headers: {
+      accept: "application/json",
+      "cache-control": "no-cache",
+      ...(token ? { authorization: `Bearer ${token}` } : {}),
+    },
   });
   if (!res.ok) throw new Error(`GET /api/loos/${id} failed: HTTP ${res.status}`);
   return (await res.json()) as ApiLoo;
