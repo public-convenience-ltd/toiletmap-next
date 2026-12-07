@@ -125,6 +125,48 @@ describe("review queue view", () => {
     expect(html).not.toContain("never-shown");
   });
 
+  it("never shows a submitter's sub, even when it is their recorded name", async () => {
+    const html = await queue([
+      {
+        row: row({ submitted_by: "auth0|never-shown", payload: { notes: "x" } }),
+        current: loo,
+      },
+    ]);
+    expect(html).toContain("Signed-in user (no name)");
+    expect(html).not.toContain("never-shown");
+  });
+
+  it("does not link a toilet that no longer exists", async () => {
+    const html = await queue([{ row: row({ payload: { notes: "x" } }) }]);
+    expect(html).toContain("Deleted toilet");
+    expect(html).toContain("This toilet no longer exists.");
+    expect(html).not.toContain(`/loos/${loo.id}`);
+  });
+
+  it("shows why a toilet was removed on a restore", async () => {
+    const html = await queue([
+      {
+        row: row({ type: "restore", payload: {} }),
+        current: {
+          ...loo,
+          active: false,
+          removalCategory: "permanently_closed",
+          removalReason: "Demolished <2024>",
+        },
+      },
+    ]);
+    expect(html).toContain("Removed (Permanently closed)");
+    expect(html).toContain(
+      '<dt>Removal reason</dt><dd><span class="admin-pre">Demolished &lt;2024&gt;</span></dd>',
+    );
+  });
+
+  it("names the two page navs differently", async () => {
+    const html = await queue([{ row: row({ payload: { notes: "x" } }), current: loo }]);
+    expect(html).toContain('aria-label="Review queue pages"');
+    expect(html).toContain('aria-label="Review queue pages, bottom"');
+  });
+
   it("disables the actions while editing is paused", async () => {
     const html = await queue([{ row: row({ payload: { notes: "x" } }), current: loo }], {
       readOnly: true,
@@ -173,13 +215,28 @@ describe("feedback view", () => {
     expect(html).toContain('href="mailto:reply@example.org"');
     expect(html).toContain("Reply by email");
     expect(html).toContain("1 day ago");
+    expect(html).toContain('</code><span class="visually-hidden"> (opens in a new tab)</span></a>');
+    expect(html).toContain('aria-label="Feedback pages"');
+    expect(html).toContain('aria-label="Feedback pages, bottom"');
+  });
+
+  it("tells each card's buttons apart for screen readers", async () => {
+    const html = await inbox([feedback({ id: 9, email: "a@b.org", created_at: null })]);
+    const suffix = '<span class="visually-hidden"> (message sent with number 9)</span>';
+    expect(html).toContain(`Reply by email${suffix}`);
+    expect(html).toContain(`Delete…${suffix}`);
+    expect(html).toContain(`Delete for good${suffix}`);
+    const dated = await inbox([feedback({ id: 10 })]);
+    expect(dated).toMatch(
+      /Delete for good<span class="visually-hidden"> \(message sent [^<]*2026[^<]*\)<\/span>/,
+    );
   });
 
   it("deletes from the list, behind a disclosure, with confirm=delete", async () => {
     const html = await inbox([feedback({ id: 42 })]);
     expect(html).toContain('id="feedback-42"');
     expect(html).toMatch(
-      /<details class="admin-disclosure"><summary class="button button--secondary">Delete…<\/summary>[\s\S]*<form method="post" action="\/admin\/feedback\/42\/delete"><input type="hidden" name="confirm" value="delete"\/><button type="submit" class="button button--destructive">Delete for good<\/button><\/form>/,
+      /<details class="admin-disclosure"><summary class="button button--secondary">Delete…<span class="visually-hidden">[^<]*<\/span><\/summary>[\s\S]*<form method="post" action="\/admin\/feedback\/42\/delete"><input type="hidden" name="confirm" value="delete"\/><button type="submit" class="button button--destructive">Delete for good<span class="visually-hidden">[^<]*<\/span><\/button><\/form>/,
     );
   });
 });

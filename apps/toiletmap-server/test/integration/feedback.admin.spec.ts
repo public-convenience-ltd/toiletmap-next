@@ -53,9 +53,10 @@ const seed = async (
 
 const tag = () => `fba-${randomBytes(6).toString("hex")}`;
 
-const confirmForm = (confirm?: string) => {
+const confirmForm = (confirm?: string, page?: string) => {
   const body = new URLSearchParams();
   if (confirm !== undefined) body.set("confirm", confirm);
+  if (page !== undefined) body.set("page", page);
   return {
     method: "POST",
     headers: { "content-type": "application/x-www-form-urlencoded" },
@@ -166,7 +167,10 @@ describe("admin feedback: list", () => {
     ).text();
     expect(second).toContain(`${prefix}-25`);
     expect(second).not.toContain(`${prefix}-00`);
-    expect(second).toContain('rel="prev" href="/admin/feedback?page=1"');
+    expect(second).toContain('rel="prev" href="/admin/feedback"');
+    // A delete from page 2 comes back to page 2.
+    expect(second).toContain('<input type="hidden" name="page" value="2"/>');
+    expect(first).not.toContain('name="page"');
     expect(rows).toHaveLength(26);
   });
 });
@@ -187,7 +191,7 @@ describe("admin feedback: delete", () => {
     )?.[0];
     expect(card).toBeDefined();
     expect(card).toContain(text);
-    expect(card).toContain('<summary class="button button--secondary">Delete…</summary>');
+    expect(card).toContain('<summary class="button button--secondary">Delete…<span');
     expect(card).toContain(
       `<form method="post" action="/admin/feedback/${row.id}/delete"><input type="hidden" name="confirm" value="delete"/>`,
     );
@@ -237,6 +241,17 @@ describe("admin feedback: delete", () => {
 
     const notice = await callApi("/admin/feedback?notice=deleted", { headers: adminHeaders() });
     expect(await notice.text()).toContain("Deleted.");
+  });
+
+  it("returns to the page the delete came from", async () => {
+    const row = await seed(tag());
+    const init = confirmForm("delete", "3");
+    const response = await callApi(`/admin/feedback/${row.id}/delete`, {
+      ...init,
+      headers: { ...init.headers, ...adminHeaders() },
+    });
+    expect(response.headers.get("location")).toBe("/admin/feedback?page=3&notice=deleted");
+    expect(await exists(row.id)).toBe(false);
   });
 
   it("treats malformed ids as not found", async () => {

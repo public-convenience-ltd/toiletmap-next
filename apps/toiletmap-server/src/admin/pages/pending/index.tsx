@@ -79,9 +79,26 @@ export const pendingList = async (c: AdminContext) => {
       if (duplicateOf) ids.add(duplicateOf);
     }
   }
+  const looService = c.get("looService");
   const loos = new Map(
-    (ids.size ? await c.get("looService").getByIds([...ids]) : []).map((loo) => [loo.id, loo]),
+    (ids.size ? await looService.getByIds([...ids]) : []).map((loo) => [loo.id, loo]),
   );
+
+  // The public response has no area id, so changes that set an area need it read separately:
+  // the toilet's area now (to skip an unchanged area) and the proposed area's name.
+  const areaLooIds = new Set<string>();
+  const areaIds = new Set<string>();
+  for (const row of page.rows) {
+    if (row.type !== "update" && row.type !== "create") continue;
+    const { areaId } = asPayload(row.payload);
+    if (areaId === undefined) continue;
+    if (row.loo_id) areaLooIds.add(row.loo_id);
+    if (typeof areaId === "string") areaIds.add(areaId);
+  }
+  const { looAreas, areaNames } =
+    areaLooIds.size || areaIds.size
+      ? await looService.getAreaContext([...areaLooIds], [...areaIds])
+      : { looAreas: new Map<string, string | null>(), areaNames: new Map<string, string | null>() };
 
   const items = page.rows.map((row) => {
     const duplicateOf = row.type === "remove" ? parseRemovePayload(row.payload)?.duplicateOf : null;
@@ -89,6 +106,11 @@ export const pendingList = async (c: AdminContext) => {
       row,
       current: row.loo_id ? loos.get(row.loo_id) : undefined,
       duplicate: duplicateOf ? loos.get(duplicateOf) : undefined,
+      areas: {
+        currentAreaId:
+          row.loo_id && looAreas.has(row.loo_id) ? looAreas.get(row.loo_id) : undefined,
+        areaNames,
+      },
     };
   });
 

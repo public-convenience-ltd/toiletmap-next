@@ -147,6 +147,25 @@ describe("pending format: what a change would do", () => {
     expect(changes[0]?.before).toBe("Camden");
   });
 
+  it("skips an area that has not changed, and names a proposed one", () => {
+    const camden = "c".repeat(24);
+    const islington = "d".repeat(24);
+    const areaNames = new Map([
+      [camden, "Camden"],
+      [islington, "Islington"],
+    ]);
+    const same = editChanges({ areaId: camden }, loo(), { currentAreaId: camden, areaNames });
+    expect(same.changes).toEqual([]);
+    expect(same.unchanged).toBe(1);
+    const moved = editChanges({ areaId: islington }, loo(), { currentAreaId: camden, areaNames });
+    expect(moved.changes.map(({ before, after }) => [before, after])).toEqual([
+      ["Camden", "Islington"],
+    ]);
+    expect(createValues({ areaId: islington }, { areaNames })[0]?.after).toBe("Islington");
+    // An unknown area keeps its id.
+    expect(createValues({ areaId: "e".repeat(24) }, { areaNames })[0]?.after).toBe("e".repeat(24));
+  });
+
   it("lists a new toilet's values, skipping empty ones", () => {
     const values = createValues({ name: "New loo", notes: "", accessible: null, radar: true });
     expect(values.map((value) => value.label)).toEqual(["Name", "RADAR key"]);

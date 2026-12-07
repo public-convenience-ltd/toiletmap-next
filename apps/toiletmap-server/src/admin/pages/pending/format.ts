@@ -179,6 +179,21 @@ export const CHANGE_KIND_LABELS: Record<ChangeKind, string> = {
   restore: "Restore",
 };
 
+/**
+ * What the queue knows about areas, which LooResponse leaves out. Without `currentAreaId` a
+ * submitted area always counts as a change.
+ */
+export type AreaContext = {
+  /** The toilet's area id now (null for none), when known. */
+  currentAreaId?: string | null;
+  /** Area names by id, to show a proposed area by name rather than by id. */
+  areaNames?: ReadonlyMap<string, string | null>;
+};
+
+/** A proposed value for display: an area id becomes the area's name when it is known. */
+const shownValue = (key: FieldKey, value: unknown, areas: AreaContext): unknown =>
+  key === "areaId" && typeof value === "string" ? (areas.areaNames?.get(value) ?? value) : value;
+
 /** The current value of a field on a toilet, for the "Now" column. */
 const currentValue = (current: LooResponse, key: FieldKey): unknown => {
   // LooResponse has no areaId; show the area's name instead.
@@ -195,23 +210,34 @@ export type FieldChange = { key: FieldKey; label: string; before: unknown; after
 export const editChanges = (
   payload: LooMutationAttributes,
   current: LooResponse,
+  areas: AreaContext = {},
 ): { changes: FieldChange[]; unchanged: number } => {
   const submitted = FIELD_ORDER.filter((key) => payload[key] !== undefined);
-  const diff = diffMutation(payload, current);
+  const base =
+    areas.currentAreaId === undefined ? current : { ...current, areaId: areas.currentAreaId };
+  const diff = diffMutation(payload, base);
   const changes = FIELD_ORDER.filter((key) => diff[key] !== undefined).map((key) => ({
     key,
     label: FIELD_LABELS[key],
     before: currentValue(current, key),
-    after: diff[key],
+    after: shownValue(key, diff[key], areas),
   }));
   return { changes, unchanged: submitted.length - changes.length };
 };
 
 /** The values a new toilet would get: every submitted field with a value, in display order. */
-export const createValues = (payload: LooMutationAttributes): FieldChange[] =>
+export const createValues = (
+  payload: LooMutationAttributes,
+  areas: AreaContext = {},
+): FieldChange[] =>
   FIELD_ORDER.filter(
     (key) => payload[key] !== undefined && payload[key] !== null && payload[key] !== "",
-  ).map((key) => ({ key, label: FIELD_LABELS[key], before: null, after: payload[key] }));
+  ).map((key) => ({
+    key,
+    label: FIELD_LABELS[key],
+    before: null,
+    after: shownValue(key, payload[key], areas),
+  }));
 
 /** "3 fields unchanged" (or null for none). */
 export const unchangedLabel = (count: number): string | null =>

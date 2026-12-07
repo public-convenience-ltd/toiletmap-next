@@ -10,16 +10,20 @@ import {
   FEEDBACK_DELETE_CONFIRM_FIELD,
   FEEDBACK_DELETE_CONFIRM_VALUE,
   FeedbackPageView,
+  feedbackHref,
   type NoticeCode,
 } from "./view";
 
 type AdminContext = Context<{ Bindings: Env; Variables: AppVariables }>;
 
-const redirectWithNotice = (c: AdminContext, notice: NoticeCode) =>
-  c.redirect(`/admin/feedback?notice=${notice}`);
+/** Back to the inbox page the form came from (the service clamps a page past the end). */
+const redirectWithNotice = (c: AdminContext, notice: NoticeCode, page = 1) => {
+  const href = feedbackHref(page);
+  return c.redirect(`${href}${href.includes("?") ? "&" : "?"}notice=${notice}`);
+};
 
-const parsePage = (value: string | undefined) => {
-  const page = Number.parseInt(value ?? "", 10);
+const parsePage = (value: unknown) => {
+  const page = typeof value === "string" ? Number.parseInt(value, 10) : Number.NaN;
   return Number.isFinite(page) && page > 0 ? page : 1;
 };
 
@@ -45,14 +49,15 @@ export const feedbackDeleteRedirect = (c: AdminContext) => {
 };
 
 export const feedbackDelete = async (c: AdminContext) => {
-  const id = parseFeedbackId(c.req.param("id"));
-  if (id === null) return redirectWithNotice(c, "not-found");
-
   const body = await c.req.parseBody();
+  const page = parsePage(body.page);
+  const id = parseFeedbackId(c.req.param("id"));
+  if (id === null) return redirectWithNotice(c, "not-found", page);
+
   if (body[FEEDBACK_DELETE_CONFIRM_FIELD] !== FEEDBACK_DELETE_CONFIRM_VALUE) {
-    return redirectWithNotice(c, "confirm-required");
+    return redirectWithNotice(c, "confirm-required", page);
   }
 
   const deleted = await c.get("feedbackService").delete(id);
-  return redirectWithNotice(c, deleted ? "deleted" : "not-found");
+  return redirectWithNotice(c, deleted ? "deleted" : "not-found", page);
 };

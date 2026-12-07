@@ -77,12 +77,12 @@ const statusOf = async (id: string) =>
 
 const looRow = (id: string) => getPrismaClient().toilets.findUnique({ where: { id } });
 
-const removeLoo = async (loo: LooResponse) => {
+const removeLoo = async (loo: LooResponse, details?: string) => {
   const response = await callApi(
     `/api/loos/${loo.id}/report`,
     jsonRequest(
       "POST",
-      { reason: "permanently_closed" },
+      { reason: "permanently_closed", ...(details ? { details } : {}) },
       { Authorization: `Bearer ${getTestContext().issueToken()}` },
     ),
   );
@@ -252,13 +252,17 @@ describe("moderating removal requests", () => {
 describe("moderating restore requests", () => {
   it("labels and approves a restore request", async () => {
     const loo = await fixtures.loos.create();
-    await removeLoo(loo);
+    await removeLoo(loo, "Demolished in 2024");
     const change = await seedPending("restore", loo.id, { details: "Reopened in May" });
 
     const html = await pendingPage();
     expect(html).toContain('<span class="tag">Restore</span>');
     expect(html).toContain("Reopened in May");
     expect(html).toContain("Removed (Permanently closed)");
+    // Why it was removed, which approving clears.
+    expect(html).toContain(
+      '<dt>Removal reason</dt><dd><span class="admin-pre">Demolished in 2024</span></dd>',
+    );
 
     const response = await approve(change.id, await renderedReviewedVersion(change.id));
     expect(noticeOf(response)).toBe("/admin/pending?notice=approved");

@@ -21,6 +21,7 @@ import {
 import { Layout } from "../../components/Layout";
 import { TimeAgo } from "../../components/TimeAgo";
 import {
+  type AreaContext,
   asPayload,
   CHANGE_KIND_LABELS,
   categoryLabel,
@@ -90,6 +91,8 @@ export type QueueItem = {
   current?: LooResponse;
   /** For a duplicate removal, the toilet it duplicates. */
   duplicate?: LooResponse;
+  /** The toilet's area id now, and area names, for a change that sets an area. */
+  areas?: AreaContext;
 };
 
 export type PendingViewProps = {
@@ -183,9 +186,9 @@ const MISSING_TOILET = "This toilet no longer exists. Approving rejects the chan
 
 /* ----------------------------------------------------------------- Bodies */
 
-const EditBody = ({ row, current }: QueueItem) => {
+const EditBody = ({ row, current, areas }: QueueItem) => {
   if (!current) return <Problem>{MISSING_TOILET}</Problem>;
-  const { changes, unchanged } = editChanges(asPayload(row.payload), current);
+  const { changes, unchanged } = editChanges(asPayload(row.payload), current, areas);
   if (changes.length === 0) {
     return <Muted>Every field already matches the toilet. Approving changes nothing.</Muted>;
   }
@@ -198,8 +201,8 @@ const EditBody = ({ row, current }: QueueItem) => {
   );
 };
 
-const CreateBody = ({ row }: QueueItem) => {
-  const values = createValues(asPayload(row.payload));
+const CreateBody = ({ row, areas }: QueueItem) => {
+  const values = createValues(asPayload(row.payload), areas);
   if (values.length === 0) return <Problem>This new toilet has no details. Reject it.</Problem>;
   return (
     <Pairs
@@ -217,9 +220,9 @@ const statusText = (loo: LooResponse) => {
   return category ? `Removed (${category})` : "Removed";
 };
 
-const RemovalBody = ({ row, current, duplicate }: QueueItem) => {
+const RemovalBody = ({ row, current, duplicate, areas }: QueueItem) => {
   // An edit that takes the toilet off the map is shown as the edit it is.
-  if (row.type === "update") return <EditBody row={row} current={current} />;
+  if (row.type === "update") return <EditBody row={row} current={current} areas={areas} />;
 
   const payload = parseRemovePayload(row.payload);
   if (!payload) return <Problem>This removal request is malformed. Reject it.</Problem>;
@@ -260,6 +263,15 @@ const RestoreBody = ({ row, current }: QueueItem) => {
             value: details ? <span class="admin-pre">{details}</span> : "None given",
           },
           ...(current ? [{ label: "Status", value: statusText(current) }] : []),
+          // Why it was removed: approving clears it.
+          ...(current?.removalReason
+            ? [
+                {
+                  label: "Removal reason",
+                  value: <span class="admin-pre">{current.removalReason}</span>,
+                },
+              ]
+            : []),
         ]}
       />
       {!current && <Problem>{MISSING_TOILET}</Problem>}
@@ -273,7 +285,20 @@ const RestoreBody = ({ row, current }: QueueItem) => {
 const toiletName = ({ row, current }: QueueItem) => {
   if (current?.name) return current.name;
   if (row.type === "create") return asPayload(row.payload).name || "Unnamed toilet";
-  return row.loo_id ? "Unnamed toilet" : "Unknown toilet";
+  if (current) return "Unnamed toilet";
+  return row.loo_id ? "Deleted toilet" : "Unknown toilet";
+};
+
+/**
+ * Who sent the change. A signed-in user with no nickname or name is recorded under their
+ * Auth0 sub (extractContributor falls back to it), which this page never shows.
+ */
+const submitterName = (row: PendingChangeRow) => {
+  if (!row.submitted_by) return "Anonymous";
+  if (row.submitter_sub && row.submitted_by === row.submitter_sub) {
+    return "Signed-in user (no name)";
+  }
+  return row.submitted_by;
 };
 
 const ReviewCard = ({ item, props }: { item: QueueItem; props: PendingViewProps }) => {
@@ -281,7 +306,9 @@ const ReviewCard = ({ item, props }: { item: QueueItem; props: PendingViewProps 
   const kind = changeKind(row);
   const kindLabel = CHANGE_KIND_LABELS[kind];
   const name = toiletName(item);
-  const siteHref = row.loo_id ? props.siteLink(`/loos/${row.loo_id}`) : null;
+  // Link to the toilet only while it exists.
+  const looId = current ? row.loo_id : null;
+  const siteHref = looId ? props.siteLink(`/loos/${looId}`) : null;
   const stale = changedSinceSubmission(row.base_updated_at, current?.updatedAt);
   const accessibleName = `${kindLabel.toLowerCase()}: ${name}`;
   const returnFields = (
@@ -296,12 +323,12 @@ const ReviewCard = ({ item, props }: { item: QueueItem; props: PendingViewProps 
       <div class="admin-review__head">
         <Tag>{kindLabel}</Tag>
         <h2 class="admin-review__title">
-          {row.loo_id ? <a href={`/admin/loos/${row.loo_id}`}>{name}</a> : name}
+          {looId ? <a href={`/admin/loos/${looId}`}>{name}</a> : name}
         </h2>
         <p class="admin-meta">
           <span>
             Sent <TimeAgo date={new Date(row.submitted_at)} now={props.now} /> by{" "}
-            <strong>{row.submitted_by ?? "Anonymous"}</strong>
+            <strong>{submitterName(row)}</strong>
           </span>
           {siteHref && (
             <a href={siteHref} target="_blank" rel="noopener">
@@ -347,8 +374,17 @@ const ReviewCard = ({ item, props }: { item: QueueItem; props: PendingViewProps 
 
 /* ------------------------------------------------------------------ Page */
 
-const QueueNav = ({ page, order }: { page: PendingPage; order: PendingOrder }) => (
-  <nav class="admin-pagination" aria-label="Review queue pages">
+const QueueNav = ({
+  page,
+  order,
+  label,
+}: {
+  page: PendingPage;
+  order: PendingOrder;
+  /** Each nav landmark needs its own name. */
+  label: string;
+}) => (
+  <nav class="admin-pagination" aria-label={label}>
     <p class="admin-muted">
       {page.total} pending {page.total === 1 ? "change" : "changes"} · Page {page.page} of{" "}
       {page.pageCount} ·{" "}
@@ -406,13 +442,13 @@ export const PendingPageView = (props: PendingViewProps) => {
           </div>
         ) : (
           <>
-            <QueueNav page={props.page} order={props.order} />
+            <QueueNav page={props.page} order={props.order} label="Review queue pages" />
             <ol class="admin-list">
               {props.items.map((item) => (
                 <ReviewCard item={item} props={props} />
               ))}
             </ol>
-            <QueueNav page={props.page} order={props.order} />
+            <QueueNav page={props.page} order={props.order} label="Review queue pages, bottom" />
           </>
         )}
       </>

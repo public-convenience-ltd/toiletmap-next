@@ -482,6 +482,30 @@ describe("Admin pending-change integrity", () => {
       expect(card).not.toContain(STALE_WARNING);
     });
 
+    it("names a proposed area and skips an unchanged one", async () => {
+      const area = await fixtures.areas.create({ name: `Queue Area ${Date.now()}` });
+      const existingLoo = await fixtures.loos.create({ notes: "Area check" });
+      const { area_id: currentAreaId } = await getPrismaClient().toilets.findUniqueOrThrow({
+        where: { id: existingLoo.id },
+        select: { area_id: true },
+      });
+      const same = await seedPendingUpdate(existingLoo.id, {
+        notes: "Area check",
+        areaId: currentAreaId,
+      });
+      const moved = await seedPendingUpdate(existingLoo.id, {
+        notes: "Area check",
+        areaId: area.id,
+      });
+
+      __adminRoleTestUtils.clearPermissionCache();
+      const html = await (await callApi("/admin/pending", { headers: adminHeaders() })).text();
+      expect(cardFor(html, same.id)).toContain("Every field already matches the toilet.");
+      const card = cardFor(html, moved.id);
+      expect(card).toContain(`<span class="admin-pre">${area.name}</span>`);
+      expect(card).not.toContain(area.id);
+    });
+
     it("lists the oldest change first by default, with a Newest first toggle", async () => {
       const older = await seedPendingCreate({ name: "Queue Oldest Loo" });
       const newer = await seedPendingCreate({ name: "Queue Newest Loo" });
@@ -526,6 +550,17 @@ describe("Admin pending-change integrity", () => {
         },
       });
       cleanupManager.trackPendingChange(record.id);
+      // A signed-in user with no name is recorded under their sub.
+      const unnamed = await getPrismaClient().pending_change.create({
+        data: {
+          type: "update",
+          loo_id: existingLoo.id,
+          payload: { notes: "Sent without a name" },
+          submitted_by: "auth0|unnamed-submitter-sub",
+          submitter_sub: "auth0|unnamed-submitter-sub",
+        },
+      });
+      cleanupManager.trackPendingChange(unnamed.id);
       const anonymous = await seedPendingUpdate(existingLoo.id, { notes: "Sent anonymously" });
 
       __adminRoleTestUtils.clearPermissionCache();
@@ -535,6 +570,8 @@ describe("Admin pending-change integrity", () => {
       expect(html).not.toContain("203.0.113.77");
       expect(html).not.toContain("127.0.0.1");
       expect(html).not.toContain("private-submitter-sub");
+      expect(html).toContain("Signed-in user (no name)");
+      expect(html).not.toContain("unnamed-submitter-sub");
       expect(html).not.toContain(">IP<");
       // The moderator's own sub is not shown either.
       expect(html).not.toContain("auth0|test-admin");

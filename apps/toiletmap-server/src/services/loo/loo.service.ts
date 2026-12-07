@@ -249,6 +249,35 @@ export class LooService {
   }
 
   /**
+   * Area ids for the review queue, which the public response omits: the area each toilet is in
+   * now (by toilet id), and the names of the given areas (by area id). Two small reads, and
+   * none for empty lists.
+   */
+  async getAreaContext(
+    looIds: string[],
+    areaIds: string[],
+  ): Promise<{ looAreas: Map<string, string | null>; areaNames: Map<string, string | null> }> {
+    const [loos, areas] = await Promise.all([
+      looIds.length
+        ? this.prisma.toilets.findMany({
+            where: { id: { in: looIds } },
+            select: { id: true, area_id: true },
+          })
+        : [],
+      areaIds.length
+        ? this.prisma.areas.findMany({
+            where: { id: { in: areaIds } },
+            select: { id: true, name: true },
+          })
+        : [],
+    ]);
+    return {
+      looAreas: new Map(loos.map((loo) => [loo.id, loo.area_id ?? null])),
+      areaNames: new Map(areas.map((area) => [area.id, area.name ?? null])),
+    };
+  }
+
+  /**
    * Reads a loo fresh from the database (bypassing the per-request cache) for
    * use as the comparison base of a mutation. Includes the raw `areaId`, which
    * the public response omits. Pass a transaction client to read within it.

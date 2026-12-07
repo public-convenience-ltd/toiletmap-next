@@ -7,9 +7,10 @@
  * `requireAdminRole`, and nothing else (logs, Slack) ever sees it.
  */
 import type { FeedbackPage, FeedbackRow } from "../../../services/feedback/feedback.service";
-import { Button, Notice, type NoticeTone, PageHeader } from "../../components/ds";
+import { Button, Notice, type NoticeTone, PageHeader, VisuallyHidden } from "../../components/ds";
 import { Layout } from "../../components/Layout";
 import { TimeAgo } from "../../components/TimeAgo";
+import { formatDateTime } from "../../utils/time";
 
 /** Form field and value the delete POST must carry. */
 export const FEEDBACK_DELETE_CONFIRM_FIELD = "confirm";
@@ -33,14 +34,24 @@ export type NoticeCode = keyof typeof NOTICES;
 const isNoticeCode = (code: string | undefined): code is NoticeCode =>
   code !== undefined && Object.hasOwn(NOTICES, code);
 
-const feedbackHref = (page: number) => `/admin/feedback?page=${page}`;
+/** The inbox's URL for a page. Page 1 adds nothing. */
+export const feedbackHref = (page: number) =>
+  page > 1 ? `/admin/feedback?page=${page}` : "/admin/feedback";
 
 /** A mailto: link that cannot add headers (cc, subject, body) to the message. */
 export const mailtoHref = (email: string) =>
   `mailto:${encodeURIComponent(email).replace(/%40/g, "@")}`;
 
-const Pagination = ({ page, pageCount, total }: FeedbackPage) => (
-  <nav class="admin-pagination" aria-label="Feedback pages">
+const Pagination = ({
+  page,
+  pageCount,
+  total,
+  label,
+}: FeedbackPage & {
+  /** Each nav landmark needs its own name. */
+  label: string;
+}) => (
+  <nav class="admin-pagination" aria-label={label}>
     <p class="admin-muted">
       {total} {total === 1 ? "message" : "messages"} · Page {page} of {pageCount} · Newest first
     </p>
@@ -63,15 +74,26 @@ const Pagination = ({ page, pageCount, total }: FeedbackPage) => (
 
 const FeedbackCard = ({
   row,
+  page,
   now,
   siteLink,
 }: {
   row: FeedbackRow;
+  /** The page the card is on, so a delete returns there. */
+  page: number;
   now: Date;
   siteLink: (path: string) => string | null;
 }) => {
   // Only a site path becomes a link; anything else (an app screen name) stays text.
   const routeHref = row.route.startsWith("/") ? siteLink(row.route) : null;
+  // Tells each card's buttons apart for screen readers.
+  const which = (
+    <VisuallyHidden>
+      {" "}
+      (message sent{" "}
+      {row.created_at ? formatDateTime(new Date(row.created_at)) : `with number ${row.id}`})
+    </VisuallyHidden>
+  );
   return (
     <li class="admin-card" id={`feedback-${row.id}`}>
       <p class="admin-pre">{row.feedback_text}</p>
@@ -90,6 +112,7 @@ const FeedbackCard = ({
             {routeHref ? (
               <a href={routeHref} target="_blank" rel="noopener">
                 <code>{row.route}</code>
+                <VisuallyHidden> (opens in a new tab)</VisuallyHidden>
               </a>
             ) : (
               <code>{row.route}</code>
@@ -101,11 +124,11 @@ const FeedbackCard = ({
       <div class="admin-actions admin-feedback__actions">
         {row.email && (
           <Button href={mailtoHref(row.email)} variant="secondary">
-            Reply by email
+            Reply by email{which}
           </Button>
         )}
         <details class="admin-disclosure">
-          <summary class="button button--secondary">Delete…</summary>
+          <summary class="button button--secondary">Delete…{which}</summary>
           <div class="admin-disclosure__panel">
             <p>
               This deletes the message{row.email ? " and the email address with it" : ""}. It cannot
@@ -117,8 +140,9 @@ const FeedbackCard = ({
                 name={FEEDBACK_DELETE_CONFIRM_FIELD}
                 value={FEEDBACK_DELETE_CONFIRM_VALUE}
               />
+              {page > 1 && <input type="hidden" name="page" value={String(page)} />}
               <Button type="submit" variant="destructive">
-                Delete for good
+                Delete for good{which}
               </Button>
             </form>
           </div>
@@ -152,13 +176,18 @@ export const FeedbackPageView = (props: {
           </div>
         ) : (
           <>
-            <Pagination {...props.result} />
+            <Pagination {...props.result} label="Feedback pages" />
             <ol class="admin-list">
               {props.result.rows.map((row) => (
-                <FeedbackCard row={row} now={props.now} siteLink={props.siteLink} />
+                <FeedbackCard
+                  row={row}
+                  page={props.result.page}
+                  now={props.now}
+                  siteLink={props.siteLink}
+                />
               ))}
             </ol>
-            <Pagination {...props.result} />
+            <Pagination {...props.result} label="Feedback pages, bottom" />
           </>
         )}
       </>
