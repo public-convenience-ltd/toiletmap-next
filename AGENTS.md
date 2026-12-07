@@ -88,7 +88,8 @@ paths.
 - The client pins `astro` to 7.4.7: later versions drop files
   `apps/toiletmap-client/src/server/csp/inlineScripts.ts` imports (see [client security](apps/toiletmap-client/docs/security.md#csp-in-one-page)).
 - Server specs are flat: `test/integration/<area>.spec.ts`.
-- The edge cache (`caches.default`) stores nothing on `workers.dev`.
+- The edge cache (`caches.default`) is per Cloudflare location and best effort. It does work
+  on `workers.dev`; `X-Edge-Cache: hit` or `miss` on a response shows what it did.
 - Geohash prefix queries are case-sensitive.
 - Admin pages live in `apps/toiletmap-server/src/admin/`; the route list is `index.tsx`.
   The admin has no toilet forms: admins add and edit toilets on the site, through links built

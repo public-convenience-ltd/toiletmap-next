@@ -22,8 +22,8 @@
  * key, so all isolates in a location share a budget) can refuse too; and the
  * route limits explicit searches per client IP. Identical queries in flight
  * share one upstream call and recent results are kept in memory. The route
- * also puts results in the edge cache, but that does nothing on workers.dev
- * (until the custom domain), so it isn't relied on.
+ * also puts results in the edge cache, which is per location and best effort,
+ * so it isn't relied on.
  */
 
 type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;

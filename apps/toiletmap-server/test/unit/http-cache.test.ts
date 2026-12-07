@@ -206,8 +206,8 @@ describe("edge cache middleware", () => {
     expect(await second.text()).toBe(await first.text());
   });
 
-  it("says miss every time when the cache stores nothing (workers.dev)", async () => {
-    // What `caches.default` does on workers.dev: put succeeds, match finds nothing.
+  it("says miss every time when the cache stores nothing", async () => {
+    // A cache that drops everything: put succeeds, match finds nothing.
     Object.defineProperty(globalThis, "caches", {
       configurable: true,
       writable: true,

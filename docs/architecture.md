@@ -166,7 +166,9 @@ them.
 
 Constants are in `src/utils/http-cache.ts`, `src/routes/loos/index.ts` and
 `src/routes/geocode/index.ts`. The edge cache is `caches.default` (`src/middleware/cache.ts`).
-It only works on a custom domain: on `workers.dev` it stores nothing.
+It is per Cloudflare location and works on `workers.dev` too, directly and through the
+service binding. Routes that use `cacheResponse` answer with `X-Edge-Cache: hit` or `miss`
+(`EDGE_CACHE_HEADER`), so two requests for one URL show whether it is storing anything.
 
 In-isolate caches: JWKS for 10 minutes with a stale fallback (`packages/auth/src/verify.ts`),
 `/userinfo` answers (`src/auth/userinfo.ts`), Management API answers
