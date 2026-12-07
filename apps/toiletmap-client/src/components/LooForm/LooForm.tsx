@@ -1,4 +1,5 @@
 import "leaflet/dist/leaflet.css";
+import { validateOpeningTimes } from "@toiletmap/opening-hours";
 import type { ComponentChildren } from "preact";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import {
@@ -10,7 +11,6 @@ import {
   TextArea,
   TriStateToggle,
   type TriStateValue,
-  validateOpeningTimes,
 } from "toiletmap-design-system";
 import type { LooDetail } from "../../api/loos";
 import { applyLocalMutation } from "../../api/mapCache";

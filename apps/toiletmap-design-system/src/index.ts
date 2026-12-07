@@ -29,16 +29,6 @@ export type {
   OpeningTimes,
 } from "./components/OpeningHoursInput/OpeningHoursInput";
 export { default as OpeningHoursInput } from "./components/OpeningHoursInput/OpeningHoursInput";
-export {
-  createDefaultOpeningTimes,
-  formatRange,
-  formatTime,
-  is24h,
-  isOpenNow,
-  summariseOpeningTimes,
-  validateDay,
-  validateOpeningTimes,
-} from "./components/OpeningHoursInput/openingTimes";
 export type { ProseProps } from "./components/Prose/Prose";
 export { default as Prose } from "./components/Prose/Prose";
 export type { SheetProps } from "./components/Sheet/Sheet";
