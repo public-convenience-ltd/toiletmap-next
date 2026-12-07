@@ -215,15 +215,30 @@ const schemas: Record<string, SchemaObject | ReferenceObject> = {
     type: "object",
     additionalProperties: schemaRef("ReportDiffEntry"),
   },
+  PublicReport: {
+    type: "object",
+    description: "A history entry as non-admins see it: which fields changed, not their values.",
+    required: ["id", "contributor", "createdAt", "changedFields"],
+    properties: {
+      id: { type: "string", example: "9234" },
+      contributor: { type: "null" },
+      createdAt: { type: "string", format: "date-time" },
+      changedFields: {
+        type: "array",
+        items: { type: "string" },
+        example: ["notes", "radar"],
+      },
+    },
+  },
   ReportSummary: {
     type: "object",
+    description: "A history entry with its changes, for admins.",
     required: ["id", "contributor", "createdAt", "diff"],
     properties: {
       id: { type: "string", example: "9234" },
       contributor: {
         anyOf: [{ type: "string", example: "jane.doe" }, { type: "null" }],
-        description:
-          "Contributor identifier. Null unless the caller provides an Auth0 admin token.",
+        description: "Contributor identifier.",
       },
       createdAt: { type: "string", format: "date-time" },
       diff: {
@@ -440,7 +455,11 @@ const schemas: Record<string, SchemaObject | ReferenceObject> = {
       notes: nullableString(),
       noPayment: nullableBoolean,
       paymentDetails: nullableString(),
-      removalReason: nullableString(),
+      removalReason: {
+        ...nullableString(),
+        description:
+          "Free text given when the loo was removed. Only confirmed admins get it, from `GET /api/loos/{id}`, `GET /api/loos?ids=` and write responses; other reads leave it out.",
+      },
       removalCategory: {
         type: ["string", "null"],
         enum: [...REMOVAL_CATEGORIES, null],
@@ -568,8 +587,7 @@ const schemas: Record<string, SchemaObject | ReferenceObject> = {
     properties: {
       data: {
         type: "array",
-        description:
-          "Matching loos. Each is a `Loo` without `removalReason` (the free text given when a loo was removed).",
+        description: "Matching loos. Each is a `Loo` without `removalReason`.",
         items: schemaRef("Loo"),
       },
       count: { type: "number", example: 50 },
@@ -710,8 +728,10 @@ const schemas: Record<string, SchemaObject | ReferenceObject> = {
       data: {
         type: "array",
         description:
-          "Summary report entries. Pass hydrate=true to receive full Report objects. Contributor fields are null unless the caller includes an Auth0 admin token.",
-        items: schemaRef("ReportSummary"),
+          "History entries, oldest first. Non-admins get `PublicReport` entries. Admins get `ReportSummary` entries, or full `Report` objects with hydrate=true.",
+        items: {
+          anyOf: [schemaRef("PublicReport"), schemaRef("ReportSummary"), schemaRef("Report")],
+        },
       },
       count: { type: "number", example: 2 },
     },
@@ -1537,21 +1557,21 @@ export const openApiDocument: OpenAPIObject = {
         tags: ["Loos"],
         summary: "List reports for a loo",
         description:
-          "Contributor identifiers are redacted unless the caller includes an Auth0 admin bearer token.",
+          "Anyone sees when the loo changed and which fields changed. Only confirmed admins (`access:admin`, checked with Auth0) see contributors and the old and new values.",
         parameters: [
           idPathParameter,
           {
             name: "hydrate",
             in: "query",
             required: false,
-            description: "Set to true to include full report snapshots instead of diffs.",
+            description:
+              "Admins only: set to true to include full report snapshots. Ignored for everyone else.",
             schema: { type: "boolean", default: false },
           },
         ],
         responses: {
           200: {
-            description:
-              "Reports associated with the loo. Returns diffs by default; full records when hydrate=true.",
+            description: "The loo's history.",
             content: jsonContent("ReportListResponse"),
           },
           400: {

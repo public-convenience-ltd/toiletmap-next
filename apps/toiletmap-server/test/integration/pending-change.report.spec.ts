@@ -244,7 +244,8 @@ describe("moderating removal requests", () => {
     const detail = await readJson<LooResponse>(await callApi(`/api/loos/${loo.id}`));
     expect(detail.active).toBe(false);
     expect(detail.removalCategory).toBe("permanently_closed");
-    expect(detail.removalReason).toBe("Gone");
+    const row = await getPrismaClient().toilets.findUnique({ where: { id: loo.id } });
+    expect(row?.removal_reason).toBe("Gone");
   });
 });
 

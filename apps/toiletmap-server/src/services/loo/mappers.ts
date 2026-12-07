@@ -333,16 +333,14 @@ export const mapAuditRecordToReport = ({
 };
 
 /**
- * A search result as `GET /loos/search` returns it: the loo without `removalReason`, the
- * free text a remover typed. Search pages through the whole dataset and the website's
- * /explorer lists it, so it leaves the notes out. Other public reads (`/:id`, `?ids=`,
- * `/geohash` with `active=false|any`, `/proximity?includeInactive=true`) still return
- * them: the toilet page shows a removed toilet's note. Whether to hide them there too is
- * an open decision.
+ * A loo as public REST reads return it: without `removalReason`, the free text a
+ * remover typed, which can name people or say more than the category. Only confirmed
+ * admins get it (`/:id`, `?ids=` and write responses check). `removalCategory` and
+ * `duplicateOf` stay public. The frozen legacy GraphQL endpoint still returns it.
  */
-export type SearchLooResponse = Omit<LooResponse, "removalReason">;
+export type PublicLoo<T extends LooResponse = LooResponse> = Omit<T, "removalReason">;
 
-export const toSearchLoo = ({
+export const toPublicLoo = <T extends LooResponse>({
   removalReason: _removalReason,
   ...loo
-}: LooResponse): SearchLooResponse => loo;
+}: T): PublicLoo<T> => loo;
