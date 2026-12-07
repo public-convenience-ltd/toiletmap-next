@@ -6,7 +6,7 @@ import type {
   SchemaObject,
 } from "openapi3-ts/oas31";
 import { MAX_SEARCH_OFFSET, MAX_SEARCH_PAGE, RECENT_WINDOW_DAYS } from "../common/constants";
-import { LOO_ID_LENGTH } from "../services/loo";
+import { LOO_ID_LENGTH, SYNC_CURSOR_MAX_AGE_DAYS } from "../services/loo";
 import { REMOVAL_CATEGORIES } from "../services/loo/types";
 import { openApiInfo, openApiServers, openApiTags } from "./config";
 
@@ -1043,7 +1043,7 @@ export const openApiDocument: OpenAPIObject = {
         tags: ["Feedback"],
         summary: "Send feedback to the Toilet Map team",
         description:
-          "Public and unauthenticated. Accepts JSON or a URL-encoded form with the same fields (the legacy website and the Flutter app use these shapes). `email` is optional; an empty string means none. Unknown fields are refused (400). Stored for the team; an excerpt of the text and the `route` (never the email or IP) may be posted to Slack. Rate limited per IP. When the server has a Turnstile secret configured, `turnstileToken` (or `cf-turnstile-response`) is required.",
+          "Public and unauthenticated. Accepts JSON or a URL-encoded form with the same fields (the legacy website and the Flutter app use these shapes). `email` is optional; an empty string means none. Unknown fields are refused (400). Stored for the team; Slack only gets a count of recent messages (never the text, `route`, email or IP). Rate limited per IP. When the server has a Turnstile secret configured, `turnstileToken` (or `cf-turnstile-response`) is required.",
         requestBody: {
           required: true,
           content: {
@@ -1324,8 +1324,7 @@ export const openApiDocument: OpenAPIObject = {
       get: {
         tags: ["Loos"],
         summary: "Fetch incremental updates",
-        description:
-          "Map changes since a sync cursor: loos created or updated (`upserted`) and loos that left the map (`deleted`). Pass the `cursor` from `/api/loos/dump` or the previous `/updates` response as `since`, and store the new `cursor` for next time. Never cached.",
+        description: `Map changes since a sync cursor: loos created or updated (\`upserted\`) and loos that left the map (\`deleted\`). Pass the \`cursor\` from \`/api/loos/dump\` or the previous \`/updates\` response as \`since\`, and store the new \`cursor\` for next time. A cursor more than ${SYNC_CURSOR_MAX_AGE_DAYS} days old, or one in the future, gets a 400: fetch \`/api/loos/dump\` again and continue from its cursor. Never cached.`,
         parameters: [
           {
             name: "since",
@@ -1343,7 +1342,7 @@ export const openApiDocument: OpenAPIObject = {
             content: jsonContent("UpdatesResponse"),
           },
           400: {
-            description: "Invalid timestamp.",
+            description: `\`since\` is not a timestamp, is more than ${SYNC_CURSOR_MAX_AGE_DAYS} days old or is in the future.`,
             content: jsonContent("ValidationErrorResponse"),
           },
         },

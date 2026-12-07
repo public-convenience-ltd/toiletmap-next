@@ -11,6 +11,13 @@ type TtlResolver = number | ((c: Context) => number);
  */
 const STORED_HEADERS = ["content-type", "etag", "last-modified"] as const;
 
+/**
+ * Response header on every {@link cacheResponse} route: `hit` when the answer
+ * came from the edge cache, `miss` when the handler ran. Never stored (it is
+ * not in {@link STORED_HEADERS}), so a hit cannot replay `miss`.
+ */
+export const EDGE_CACHE_HEADER = "X-Edge-Cache";
+
 /** The colo-local Cloudflare cache, or undefined outside Workers (tests may stub it). */
 const getEdgeCache = (): Cache | undefined =>
   typeof caches !== "undefined"
@@ -118,7 +125,9 @@ export const normalisedCacheKey = (
 
 /**
  * Middleware to cache responses using the Cloudflare Workers Cache API and to
- * send `Cache-Control: public, max-age=<ttl>`.
+ * send `Cache-Control: public, max-age=<ttl>`. Marks each response with
+ * {@link EDGE_CACHE_HEADER}, so two requests for one URL show whether the
+ * cache stores anything where the worker runs.
  *
  * The cache key comes from `key`, which should be built with
  * {@link normalisedCacheKey} from the validated parameters (so register this
@@ -138,9 +147,13 @@ export const cacheResponse = (ttl: TtlResolver, key: (c: Context) => string): Mi
     // The entry was stored with `public, max-age=<ttl>`, which is also what
     // browsers should get, so the stored Cache-Control is replayed as-is.
     const hit = await edgeCache.match(c, cacheKey);
-    if (hit) return hit;
+    if (hit) {
+      hit.headers.set(EDGE_CACHE_HEADER, "hit");
+      return hit;
+    }
 
     await next();
+    c.res.headers.set(EDGE_CACHE_HEADER, "miss");
 
     if (c.res.ok) {
       const maxAge = typeof ttl === "function" ? ttl(c) : ttl;

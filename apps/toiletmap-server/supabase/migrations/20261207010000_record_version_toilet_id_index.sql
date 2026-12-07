@@ -1,0 +1,37 @@
+-- Index audit history by toilet id.
+--
+-- A toilet's history is read by id (LooService.getReports and
+-- LooService.getAuditSnapshots: GET /api/loos/:id/reports, the admin toilet
+-- page and the legacy GraphQL `reportsForLoo`):
+--
+--   SELECT ... FROM audit.record_version
+--   WHERE record ->> 'id' = $1 ORDER BY ts, id
+--
+-- Without this index that query reads the whole table, which grows with every
+-- edit and every "still here" verify.
+--
+-- Not partial: `WHERE (record ->> 'id') IS NOT NULL` would only leave out
+-- DELETE and TRUNCATE rows (they have no `record`), and the apps deactivate
+-- toilets rather than delete them. On a local database full of test deletes
+-- the partial form was 9% smaller, not enough to justify the predicate.
+--
+-- Legacy-compatible: an index only (no column, constraint or trigger change).
+-- Legacy inserts into toilets (and so into audit.record_version via the audit
+-- trigger) work unchanged.
+--
+-- Deploy note: CREATE INDEX (not CONCURRENTLY, which cannot run inside the
+-- migration transaction) holds a SHARE lock on audit.record_version while it
+-- scans the table once, so toilet writes from both apps wait for that scan.
+-- Merge outside busy hours, or build it by hand first, outside a transaction:
+--
+--   CREATE INDEX CONCURRENTLY IF NOT EXISTS record_version_toilet_id_ts
+--     ON audit.record_version ((record ->> 'id'), ts);
+--
+-- and this migration becomes a no-op. If a concurrent build fails it leaves an
+-- INVALID index behind: drop it (rollback line below) before trying again.
+--
+-- Rollback:
+--   DROP INDEX IF EXISTS audit.record_version_toilet_id_ts;
+
+CREATE INDEX IF NOT EXISTS record_version_toilet_id_ts
+  ON audit.record_version ((record ->> 'id'), ts);

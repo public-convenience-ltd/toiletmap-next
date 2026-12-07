@@ -21,6 +21,11 @@ port = 54322
 # server_version;` on the remote database to check.
 major_version = 15
 
+[db.seed]
+# Local only, in this order: the local password for toiletmap_web, then the data.
+enabled = true
+sql_paths = ["./local-role.sql", "./seed.sql"]
+
 [studio]
 # Port to use for Supabase Studio.
 port = 54323

@@ -166,6 +166,9 @@ Facts that matter when you change them:
   `toiletmap.actor_sub`, which `src/services/loo/persistence.ts` sets with
   `set_config(..., true)` inside the write transaction. The column is left out of the Prisma
   model so no read can return it. Public contributor names are in `toilets.contributors`.
+- **Retention**: `scheduled()` clears `pending_change.ip` `PENDING_CHANGE_IP_DAYS` after a
+  change was sent (`src/services/retention.ts`). Nothing else expires: feedback, rejected
+  changes and history are kept.
 
 ## Database connection
 

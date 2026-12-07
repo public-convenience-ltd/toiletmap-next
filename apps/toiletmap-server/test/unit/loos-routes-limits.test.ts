@@ -20,10 +20,20 @@ import {
 import { normalisedCacheKey } from "../../src/middleware/cache";
 import { LOO_WRITE_BODY_MAX_BYTES, loosRouter } from "../../src/routes/loos";
 import { Auth0ManagementClient } from "../../src/services/auth0/management";
+import {
+  SYNC_CURSOR_FUTURE_ALLOWANCE_SECONDS,
+  SYNC_CURSOR_MAX_AGE_DAYS,
+} from "../../src/services/loo";
 import type { LooService } from "../../src/services/loo/loo.service";
 import type { AppVariables, Env, RequestUser } from "../../src/types";
 
 const LOO_ID = "0123456789abcdef01234567";
+
+/** How far an issued cursor trails the database clock (SYNC_CURSOR_OVERLAP_SECONDS). */
+const SYNC_CURSOR_OVERLAP_MS = 120_000;
+
+/** A `since` cursor `offsetMs` from now (negative: in the past). */
+const cursorAt = (offsetMs: number) => new Date(Date.now() + offsetMs).toISOString();
 
 const createFakeService = () => {
   const calls: Array<{ name: string; args: unknown[] }> = [];
@@ -122,7 +132,7 @@ describe("strict query schemas", () => {
     "/api/loos/search?search=abc&foo=bar",
     "/api/loos/metrics?bar=1",
     "/api/loos/statistics?x=1",
-    `/api/loos/updates?since=${encodeURIComponent("2026-01-01T00:00:00.000Z")}&x=1`,
+    `/api/loos/updates?since=${encodeURIComponent(cursorAt(-SYNC_CURSOR_OVERLAP_MS))}&x=1`,
     `/api/loos?ids=${LOO_ID}&x=1`,
     `/api/loos/${LOO_ID}/reports?x=1`,
   ])("refuses an unknown parameter: %s", async (path) => {
@@ -146,6 +156,61 @@ describe("strict query schemas", () => {
     ]) {
       expect((await request(service, path)).status, path).toBe(200);
     }
+  });
+});
+
+describe("GET /api/loos/updates cursor bounds", () => {
+  const DAY_MS = 24 * 60 * 60 * 1000;
+  const updates = (service: LooService, since: string) =>
+    request(service, `/api/loos/updates?since=${encodeURIComponent(since)}`);
+
+  it.each([
+    ["the cursor a dump just issued", -SYNC_CURSOR_OVERLAP_MS],
+    ["a tab reopened after four weeks", -(SYNC_CURSOR_MAX_AGE_DAYS - 2) * DAY_MS],
+    ["a clock slightly ahead of this one", (SYNC_CURSOR_FUTURE_ALLOWANCE_SECONDS - 60) * 1000],
+  ])("accepts %s", async (_label, offsetMs) => {
+    const { service, calls } = createFakeService();
+    const since = cursorAt(offsetMs);
+    const response = await updates(service, since);
+    expect(response.status).toBe(200);
+    expect(calls.map((call) => call.name)).toEqual(["getSyncCursor", "getUpdates"]);
+    expect(calls[1]?.args[0]).toEqual(new Date(since));
+  });
+
+  it.each([
+    ["one day past the limit", cursorAt(-(SYNC_CURSOR_MAX_AGE_DAYS + 1) * DAY_MS), "days old"],
+    ["the epoch", "1970-01-01T00:00:00Z", "days old"],
+    [
+      "well ahead of the clock",
+      cursorAt((SYNC_CURSOR_FUTURE_ALLOWANCE_SECONDS + 60) * 1000),
+      "in the future",
+    ],
+  ])(
+    "refuses a cursor %s, pointing at the dump, without a query",
+    async (_label, since, reason) => {
+      const { service, calls } = createFakeService();
+      const response = await updates(service, since);
+      // The site's map treats a 400 here as "start over from the dump".
+      expect(response.status).toBe(400);
+      const body = (await response.json()) as {
+        message: string;
+        issues: { since?: { _errors: string[] } };
+      };
+      expect(body.message).toBe("Invalid updates query");
+      expect(body.issues.since?._errors).toHaveLength(1);
+      expect(body.issues.since?._errors[0]).toContain(reason);
+      expect(body.issues.since?._errors[0]).toContain("Fetch /api/loos/dump again");
+      expect(calls).toHaveLength(0);
+    },
+  );
+
+  it("reports a value that is not a date once, as before", async () => {
+    const { service, calls } = createFakeService();
+    const response = await updates(service, "yesterday");
+    expect(response.status).toBe(400);
+    const body = (await response.json()) as { issues: { since?: { _errors: string[] } } };
+    expect(body.issues.since?._errors).toEqual(["Invalid ISO date string for 'since' parameter"]);
+    expect(calls).toHaveLength(0);
   });
 });
 

@@ -16,6 +16,7 @@ import {
 import { mapMutationToPrismaData } from "./mutation";
 import { insertLoo, setWriteActorSub, updateLoo, type WriteActor } from "./persistence";
 import {
+  buildAuditHistoryQuery,
   buildProximityQuery,
   buildSearchQueries,
   buildSelectByIdsQuery,
@@ -93,9 +94,26 @@ const exportSourceSelect = {
 /** One row of {@link LooService.getAllForExport}. */
 export type ExportSourceRow = Prisma.toiletsGetPayload<{ select: typeof exportSourceSelect }>;
 
+/** An `audit.record_version` row as `$queryRaw` returns it: int8 as bigint, jsonb parsed. */
+type AuditRow = Parameters<typeof mapAuditRecordToReport>[0];
+
 /** How far the sync cursor trails the database clock. See {@link LooService.getSyncCursor}. */
 const SYNC_CURSOR_OVERLAP_SECONDS = 120;
 const SYNC_CURSOR_OVERLAP = Prisma.raw(`interval '${SYNC_CURSOR_OVERLAP_SECONDS} seconds'`);
+
+/**
+ * Oldest `since` cursor `/api/loos/updates` accepts, in days. Past that the
+ * caller is told to fetch `/api/loos/dump` again (ETagged and cacheable): a
+ * delta that old is most of the table, computed fresh for every request.
+ */
+export const SYNC_CURSOR_MAX_AGE_DAYS = 30;
+
+/**
+ * How far ahead of this server's clock a `since` cursor may be, in seconds.
+ * Issued cursors trail the database clock by {@link SYNC_CURSOR_OVERLAP_SECONDS},
+ * so this only allows for the worker's and the database's clocks disagreeing.
+ */
+export const SYNC_CURSOR_FUTURE_ALLOWANCE_SECONDS = 300;
 
 /**
  * Fingerprint of the toilets table (see {@link LooService.getDatasetVersion})
@@ -690,11 +708,9 @@ export class LooService {
     options: { hydrate?: boolean; includeContributors?: boolean } = {},
   ): Promise<ReportResponse[] | ReportSummaryResponse[]> {
     const { hydrate = false, includeContributors = false } = options;
-    const reportRecords = await this.prisma.record_version.findMany({
-      where: { record: { path: ["id"], equals: id } },
-      select: { record: true, old_record: true, id: true },
-      orderBy: { ts: "asc" },
-    });
+    const reportRecords = await this.prisma.$queryRaw<AuditRow[]>(
+      buildAuditHistoryQuery(id, { oldRecord: true }),
+    );
 
     // Legacy system location rows are not user-contributed: the legacy app
     // records each location change as a separate row (see
@@ -736,11 +752,9 @@ export class LooService {
    * the system location rows that {@link getReports} leaves out.
    */
   async getAuditSnapshots(id: string): Promise<Array<{ id: string; record: unknown }>> {
-    const rows = await this.prisma.record_version.findMany({
-      where: { record: { path: ["id"], equals: id } },
-      select: { id: true, record: true },
-      orderBy: [{ ts: "asc" }, { id: "asc" }],
-    });
+    const rows = await this.prisma.$queryRaw<Pick<AuditRow, "id" | "record">[]>(
+      buildAuditHistoryQuery(id),
+    );
     return rows.map((row) => ({ id: row.id.toString(), record: row.record }));
   }
 

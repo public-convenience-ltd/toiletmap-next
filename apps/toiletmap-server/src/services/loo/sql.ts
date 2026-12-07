@@ -260,6 +260,22 @@ export const buildSelectByIdsQuery = (ids: readonly string[]) => {
   `;
 };
 
+/**
+ * One toilet's audit rows in recording order (`ts`, then `id`): `id` and
+ * `record`, plus `old_record` on request. The filter is `record ->> 'id' = $1`
+ * so that it matches the expression index record_version_toilet_id_ts;
+ * `record: { path: ["id"], equals }` in Prisma compiles to a different
+ * expression and reads the whole table. The plan is pinned by
+ * test/integration/loos.history.spec.ts.
+ */
+export const buildAuditHistoryQuery = (id: string, options: { oldRecord?: boolean } = {}) =>
+  Prisma.sql`
+    SELECT rv.id, rv.record${options.oldRecord ? Prisma.sql`, rv.old_record` : Prisma.empty}
+    FROM audit.record_version rv
+    WHERE rv.record ->> 'id' = ${id}
+    ORDER BY rv.ts ASC, rv.id ASC
+  `;
+
 export type ProximityOptions = {
   /** Include removed (inactive) loos. Defaults to active loos only. */
   includeInactive?: boolean;

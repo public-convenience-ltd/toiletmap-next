@@ -1607,7 +1607,7 @@
           "Feedback"
         ],
         "summary": "Send feedback to the Toilet Map team",
-        "description": "Public and unauthenticated. Accepts JSON or a URL-encoded form with the same fields (the legacy website and the Flutter app use these shapes). `email` is optional; an empty string means none. Unknown fields are refused (400). Stored for the team; an excerpt of the text and the `route` (never the email or IP) may be posted to Slack. Rate limited per IP. When the server has a Turnstile secret configured, `turnstileToken` (or `cf-turnstile-response`) is required.",
+        "description": "Public and unauthenticated. Accepts JSON or a URL-encoded form with the same fields (the legacy website and the Flutter app use these shapes). `email` is optional; an empty string means none. Unknown fields are refused (400). Stored for the team; Slack only gets a count of recent messages (never the text, `route`, email or IP). Rate limited per IP. When the server has a Turnstile secret configured, `turnstileToken` (or `cf-turnstile-response`) is required.",
         "requestBody": {
           "required": true,
           "content": {
@@ -2163,7 +2163,7 @@
           "Loos"
         ],
         "summary": "Fetch incremental updates",
-        "description": "Map changes since a sync cursor: loos created or updated (`upserted`) and loos that left the map (`deleted`). Pass the `cursor` from `/api/loos/dump` or the previous `/updates` response as `since`, and store the new `cursor` for next time. Never cached.",
+        "description": "Map changes since a sync cursor: loos created or updated (`upserted`) and loos that left the map (`deleted`). Pass the `cursor` from `/api/loos/dump` or the previous `/updates` response as `since`, and store the new `cursor` for next time. A cursor more than 30 days old, or one in the future, gets a 400: fetch `/api/loos/dump` again and continue from its cursor. Never cached.",
         "parameters": [
           {
             "name": "since",
@@ -2197,7 +2197,7 @@
             }
           },
           "400": {
-            "description": "Invalid timestamp.",
+            "description": "`since` is not a timestamp, is more than 30 days old or is in the future.",
             "content": {
               "application/json": {
                 "schema": {
