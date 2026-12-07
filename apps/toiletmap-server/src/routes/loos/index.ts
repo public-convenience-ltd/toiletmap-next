@@ -19,7 +19,7 @@ import {
   edgeCache,
   normalisedCacheKey,
 } from "../../middleware/cache";
-import { rateLimiters } from "../../middleware/cloudflare-rate-limit";
+import { checkRateLimit, clientIpKey, rateLimiters } from "../../middleware/cloudflare-rate-limit";
 import { writeModeGate } from "../../middleware/write-mode";
 import type { Prisma } from "../../prisma";
 import { generateLooId } from "../../services/loo";
@@ -97,25 +97,17 @@ loosRouter.use("*", writeModeGate());
  * The 1/min submission limit for writes that are queued for moderation:
  * anonymous callers by IP, signed-in callers (blocked, or block status
  * unknown) by user, so a blocked account cannot fill the queue faster than
- * an anonymous caller can. Anonymous verifies share it too.
+ * an anonymous caller can. Anonymous verifies share it too. Returns the 429,
+ * or null to carry on.
  */
-const queuedWriteRateLimitExceeded = async (c: AppContext): Promise<Response | null> => {
+const queuedWriteRateLimitExceeded = (c: AppContext): Promise<Response | null> => {
   const user = c.get("user");
-  const key = user
-    ? `anon-write:user:${user.sub}`
-    : `anon-write:${c.req.header("cf-connecting-ip") ?? "unknown"}`;
-  const { success } = await (c.env.RATE_LIMIT_ANON_WRITE?.limit({ key }) ??
-    Promise.resolve({ success: true }));
-  if (!success) {
-    return c.json(
-      {
-        message: "Too many submissions, please try again in a minute",
-        error: "rate_limit_exceeded",
-      },
-      429,
-    );
-  }
-  return null;
+  return checkRateLimit(c, {
+    binding: "RATE_LIMIT_ANON_WRITE",
+    key: user ? `anon-write:user:${user.sub}` : `anon-write:${clientIpKey(c)}`,
+    message: "Too many submissions, please try again in a minute",
+    name: "anon-write",
+  });
 };
 
 const signedInWriteLimiters = every(rateLimiters.write, rateLimiters.writeIp);

@@ -73,7 +73,8 @@ project on every push to `postgres-staging`, or by hand from any branch.
 The `smoke` job covers the basics. To check more by hand:
 
 - `GET /health/ready` answers 200 and `GET /health/live` 200.
-- Responses carry `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, a CSP and HSTS.
+- Responses carry `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, HSTS without
+  `preload` and a strict CSP (only `/api/docs` allows inline script).
 - The server's `ALLOWED_ORIGINS` lists exact origins only; wildcards are ignored.
 - Never test a write against production: it lands in the moderation queue or on the map.
 

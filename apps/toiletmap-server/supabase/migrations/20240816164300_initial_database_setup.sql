@@ -10,7 +10,9 @@ BEGIN
 END
 $$;
 
-ALTER ROLE toiletmap_web WITH PASSWORD 'toiletmap_web';
+-- No password is set here. Migrations run on every environment and this repository is
+-- public, so a password in a migration is a public password. A deployed database gets its
+-- password by hand; local development gets one from supabase/local-role.sql.
 ALTER ROLE toiletmap_web SET search_path = "\$user", public, extensions, audit;
 
 -- Enable postgis extension

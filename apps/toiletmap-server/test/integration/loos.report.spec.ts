@@ -453,6 +453,55 @@ describe("POST /api/loos/:id/report", () => {
       );
       expect(response.status).toBe(429);
       expect(limiter.limit).toHaveBeenCalledWith({ key: "anon-write:203.0.113.9" });
+      expect(await readJson<unknown>(response)).toEqual({
+        message: "Too many submissions, please try again in a minute",
+        error: "rate_limit_exceeded",
+      });
+    });
+
+    it("limits an IPv6 caller by its /64, whichever address in it they use", async () => {
+      const loo = await fixtures.loos.create();
+      const limiter = { limit: vi.fn(async () => ({ success: false })) };
+      for (const ip of ["2001:db8:1:2::1", "2001:db8:1:2:aaaa:bbbb:cccc:dddd"]) {
+        const response = await callApi(
+          `/api/loos/${loo.id}/report`,
+          jsonRequest("POST", { reason: "not_public" }, { "cf-connecting-ip": ip }),
+          { env: { RATE_LIMIT_ANON_WRITE: limiter } },
+        );
+        expect(response.status).toBe(429);
+      }
+      expect(limiter.limit.mock.calls).toEqual([
+        [{ key: "anon-write:2001:db8:1:2::/64" }],
+        [{ key: "anon-write:2001:db8:1:2::/64" }],
+      ]);
+    });
+
+    it("still stores the caller's full address with the queued change", async () => {
+      const loo = await fixtures.loos.create();
+      const response = await callApi(
+        `/api/loos/${loo.id}/report`,
+        jsonRequest("POST", { reason: "not_public" }, { "cf-connecting-ip": "2001:db8:1:2::1" }),
+      );
+      expect(response.status).toBe(202);
+      const row = await pendingRow((await readJson<QueuedBody>(response)).id);
+      expect(row?.ip).toBe("2001:db8:1:2::1");
+    });
+
+    it("fails open when the limiter binding throws: the report is still queued", async () => {
+      const loo = await fixtures.loos.create();
+      const limiter = {
+        limit: vi.fn(
+          (): Promise<{ success: boolean }> => Promise.reject(new Error("limiter unavailable")),
+        ),
+      };
+      const response = await callApi(
+        `/api/loos/${loo.id}/report`,
+        jsonRequest("POST", { reason: "not_public" }, { "cf-connecting-ip": "203.0.113.9" }),
+        { env: { RATE_LIMIT_ANON_WRITE: limiter } },
+      );
+      expect(response.status).toBe(202);
+      cleanupManager.trackPendingChange((await readJson<QueuedBody>(response)).id);
+      expect(limiter.limit).toHaveBeenCalledTimes(1);
     });
   });
 });

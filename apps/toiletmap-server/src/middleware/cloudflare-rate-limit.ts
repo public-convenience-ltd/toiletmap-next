@@ -1,126 +1,113 @@
 import type { Context, MiddlewareHandler } from "hono";
 import type { AppContext, AppVariables, Env } from "../types";
 import { logger } from "../utils/logger";
+import { rateLimitIpKey } from "../utils/rate-limit-ip";
 
-/**
- * Rate limiting configuration for Cloudflare Rate Limiting API
- */
-interface CloudflareRateLimitConfig {
-  binding:
-    | "RATE_LIMIT_READ"
-    | "RATE_LIMIT_WRITE"
-    | "RATE_LIMIT_ADMIN"
-    | "RATE_LIMIT_AUTH"
-    | "RATE_LIMIT_ANON_WRITE";
-  keyGenerator: (c: AppContext) => string;
+type RateLimitBinding =
+  | "RATE_LIMIT_READ"
+  | "RATE_LIMIT_WRITE"
+  | "RATE_LIMIT_ADMIN"
+  | "RATE_LIMIT_AUTH"
+  | "RATE_LIMIT_ANON_WRITE";
+
+/** One check against a Cloudflare rate limiting binding. */
+interface RateLimitCheck {
+  binding: RateLimitBinding;
+  /** The limiter key (see {@link clientIpKey} for per-IP keys). Never logged. */
+  key: string;
+  /** The 429's message. */
   message?: string;
+  /** The limiter's name in logs (default: the binding). */
   name?: string;
 }
 
-const missingBindingsLogged = new Set<CloudflareRateLimitConfig["binding"]>();
+const missingBindingsLogged = new Set<RateLimitBinding>();
 
 /**
- * Cloudflare Rate Limiting middleware
+ * Counts this request against a limiter: the 429 response when it is over the
+ * limit, otherwise null (carry on).
  *
- * Uses Cloudflare's native Rate Limiting API for datacenter-level rate limiting.
- * Rate limits are per Cloudflare location.
+ * Uses Cloudflare's native Rate Limiting API; counters are per Cloudflare
+ * location. Fails open: a missing binding (tests and some local setups) or a
+ * binding that throws lets the request through and is logged.
  *
- * The key (a client IP or an Auth0 sub) is never logged: the "Rate limit
- * exceeded" line names only the limiter, path and method.
+ * The key (a client IP prefix or an Auth0 sub) is never logged: the "Rate
+ * limit exceeded" line names only the limiter, path and method.
  *
  * @see https://developers.cloudflare.com/workers/runtime-apis/bindings/rate-limit/
- *
- * @example
- * ```ts
- * // IP-based limiting for public endpoints
- * app.use('/api/*', cloudflareRateLimit({
- *   binding: 'RATE_LIMIT_READ',
- *   keyGenerator: (c) => getClientIp(c)
- * }));
- *
- * // User-based limiting for authenticated endpoints
- * app.use('/admin/*', cloudflareRateLimit({
- *   binding: 'RATE_LIMIT_ADMIN',
- *   keyGenerator: (c) => getUserIdOrIp(c)
- * }));
- * ```
  */
-const cloudflareRateLimit = (
-  config: CloudflareRateLimitConfig,
-): MiddlewareHandler<{ Bindings: Env; Variables: AppVariables }> => {
-  const {
+export const checkRateLimit = async (
+  c: AppContext,
+  {
     binding,
-    keyGenerator,
+    key,
     message = "Too many requests, please try again later",
     name = binding,
-  } = config;
+  }: RateLimitCheck,
+): Promise<Response | null> => {
+  const rateLimiter = c.env[binding];
 
-  return async (c, next) => {
-    const rateLimiter = c.env[binding];
-
-    if (!rateLimiter) {
-      // Fail open if binding is missing (tests and some local setups). Log once
-      // per binding per isolate rather than on every request.
-      if (!missingBindingsLogged.has(binding)) {
-        missingBindingsLogged.add(binding);
-        logger.error("Rate limiter binding not found", {
-          binding,
-          path: c.req.path,
-          method: c.req.method,
-        });
-      }
-      return next();
+  if (!rateLimiter) {
+    // Log once per binding per isolate rather than on every request.
+    if (!missingBindingsLogged.has(binding)) {
+      missingBindingsLogged.add(binding);
+      logger.error("Rate limiter binding not found", {
+        binding,
+        path: c.req.path,
+        method: c.req.method,
+      });
     }
+    return null;
+  }
 
-    const key = keyGenerator(c);
-
-    try {
-      const { success } = await rateLimiter.limit({ key });
-
-      if (!success) {
-        logger.warn("Rate limit exceeded", {
-          rateLimiter: name,
-          path: c.req.path,
-          method: c.req.method,
-        });
-        return c.json(
-          {
-            message,
-            error: "rate_limit_exceeded",
-          },
-          429,
-        );
-      }
-    } catch (error) {
-      if (error instanceof Error) {
-        logger.logError(error, {
-          rateLimiter: name,
-          path: c.req.path,
-          method: c.req.method,
-        });
-      } else {
-        logger.error("Rate limiting error", {
-          rateLimiter: name,
-          path: c.req.path,
-          method: c.req.method,
-          errorMessage: String(error),
-        });
-      }
-      // Fail open on error
-      return next();
+  try {
+    const { success } = await rateLimiter.limit({ key });
+    if (success) return null;
+  } catch (error) {
+    if (error instanceof Error) {
+      logger.logError(error, {
+        rateLimiter: name,
+        path: c.req.path,
+        method: c.req.method,
+      });
+    } else {
+      logger.error("Rate limiting error", {
+        rateLimiter: name,
+        path: c.req.path,
+        method: c.req.method,
+        errorMessage: String(error),
+      });
     }
+    return null;
+  }
 
-    await next();
-  };
+  logger.warn("Rate limit exceeded", {
+    rateLimiter: name,
+    path: c.req.path,
+    method: c.req.method,
+  });
+  return c.json({ message, error: "rate_limit_exceeded" }, 429);
 };
 
+/** {@link checkRateLimit} as middleware, with the key worked out per request. */
+const cloudflareRateLimit =
+  (
+    config: Omit<RateLimitCheck, "key"> & { keyGenerator: (c: AppContext) => string },
+  ): MiddlewareHandler<{ Bindings: Env; Variables: AppVariables }> =>
+  async (c, next) => {
+    const limited = await checkRateLimit(c, { ...config, key: config.keyGenerator(c) });
+    if (limited) return limited;
+    await next();
+  };
+
 /**
- * The client IP for rate-limit keys: `cf-connecting-ip`, which Cloudflare
- * sets on every request from the internet and the client worker's proxy sets
- * over the service binding. `X-Forwarded-For` is never used: the caller
- * controls it, so it would let anyone pick their own limiter key.
+ * The client's rate-limit key: `cf-connecting-ip` (which Cloudflare sets on
+ * every request from the internet and the client worker's proxy sets over the
+ * service binding), with IPv6 reduced to its /64 (see {@link rateLimitIpKey}).
+ * Every per-IP limiter key is built from this. `X-Forwarded-For` is never
+ * used: the caller controls it, so it would let anyone pick their own key.
  */
-export const getClientIp = (c: Context): string => c.req.header("cf-connecting-ip") || "unknown";
+export const clientIpKey = (c: Context): string => rateLimitIpKey(c.req.header("cf-connecting-ip"));
 
 /**
  * Get user ID from context, or fall back to IP
@@ -130,7 +117,7 @@ const getUserIdOrIp = (c: AppContext): string => {
   if (user?.sub) {
     return `user:${user.sub}`;
   }
-  return `ip:${getClientIp(c)}`;
+  return `ip:${clientIpKey(c)}`;
 };
 
 /**
@@ -140,7 +127,7 @@ export const rateLimiters = {
   /** Public read operations (400 req/min, IP-based) */
   read: cloudflareRateLimit({
     binding: "RATE_LIMIT_READ",
-    keyGenerator: (c) => `read:${getClientIp(c)}`,
+    keyGenerator: (c) => `read:${clientIpKey(c)}`,
     message: "Too many requests, please try again later",
     name: "read",
   }),
@@ -159,7 +146,7 @@ export const rateLimiters = {
    */
   writeIp: cloudflareRateLimit({
     binding: "RATE_LIMIT_WRITE",
-    keyGenerator: (c) => `write-ip:${getClientIp(c)}`,
+    keyGenerator: (c) => `write-ip:${clientIpKey(c)}`,
     message: "Too many requests, please slow down",
     name: "write-ip",
   }),
@@ -171,7 +158,7 @@ export const rateLimiters = {
    */
   feedback: cloudflareRateLimit({
     binding: "RATE_LIMIT_WRITE",
-    keyGenerator: (c) => `feedback:${getClientIp(c)}`,
+    keyGenerator: (c) => `feedback:${clientIpKey(c)}`,
     message: "Too many messages, please try again in a minute",
     name: "feedback",
   }),
@@ -183,7 +170,7 @@ export const rateLimiters = {
    */
   geocode: cloudflareRateLimit({
     binding: "RATE_LIMIT_WRITE",
-    keyGenerator: (c) => `geocode:${getClientIp(c)}`,
+    keyGenerator: (c) => `geocode:${clientIpKey(c)}`,
     message: "Too many place searches, please try again in a minute",
     name: "geocode",
   }),
@@ -198,15 +185,18 @@ export const rateLimiters = {
    */
   heavyRead: cloudflareRateLimit({
     binding: "RATE_LIMIT_WRITE",
-    keyGenerator: (c) => `heavy:${getClientIp(c)}`,
+    keyGenerator: (c) => `heavy:${clientIpKey(c)}`,
     message: "Too many large requests, please try again in a minute",
     name: "heavy-read",
   }),
 
-  /** Admin operations (60 req/min, user or IP-based) */
+  /**
+   * Every `/admin/*` request (60 req/min, IP-based: it is mounted before the
+   * admin's sign-in check, so there is never a user to key by).
+   */
   admin: cloudflareRateLimit({
     binding: "RATE_LIMIT_ADMIN",
-    keyGenerator: (c) => `admin:${getUserIdOrIp(c)}`,
+    keyGenerator: (c) => `admin:ip:${clientIpKey(c)}`,
     message: "Too many admin requests, please try again later",
     name: "admin",
   }),
@@ -214,16 +204,8 @@ export const rateLimiters = {
   /** Authentication attempts (5 req/min, IP-based) */
   auth: cloudflareRateLimit({
     binding: "RATE_LIMIT_AUTH",
-    keyGenerator: (c) => `auth:${getClientIp(c)}`,
+    keyGenerator: (c) => `auth:${clientIpKey(c)}`,
     message: "Too many authentication attempts, please try again later",
     name: "auth",
-  }),
-
-  /** Anonymous write operations (1 req/min, IP-based) */
-  anonWrite: cloudflareRateLimit({
-    binding: "RATE_LIMIT_ANON_WRITE",
-    keyGenerator: (c) => `anon-write:${getClientIp(c)}`,
-    message: "Too many submissions, please try again in a minute",
-    name: "anon-write",
   }),
 };
