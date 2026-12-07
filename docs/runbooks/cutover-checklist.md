@@ -220,4 +220,5 @@ After a quiet week:
 6. Raise the DNS TTLs. Consider HSTS `preload` only once every subdomain is HTTPS-only for
    good.
 7. Once Flutter testing no longer needs them, set `workers_dev: false` in `env.production` of
-   both `wrangler.jsonc` files.
+   both `wrangler.jsonc` files, and change the `workers.dev` URLs in `docs/runbooks` to
+   `www.` or `api.`.
