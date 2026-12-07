@@ -1,3 +1,4 @@
+import { createDefaultOpeningTimes } from "@toiletmap/opening-hours";
 import type { ComponentChildren } from "preact";
 import { useState } from "preact/hooks";
 import {
@@ -5,7 +6,6 @@ import {
   Button,
   Center,
   ConfirmDialog,
-  createDefaultOpeningTimes,
   Drawer,
   Icon,
   IconButton,

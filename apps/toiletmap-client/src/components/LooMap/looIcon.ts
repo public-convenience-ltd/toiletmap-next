@@ -14,7 +14,11 @@ export const PIN_PATH =
 const STAR_PATH =
   "M10 4L11.7634 7.57295L15.7063 8.1459L12.8532 10.9271L13.5267 14.8541L10 13L6.47329 14.8541L7.14683 10.9271L4.29366 8.1459L8.23664 7.57295L10 4Z";
 
-export const BRAND_PINK = "#ED3D63";
+/**
+ * The design system's --color-accent-pink, written out: the pin is an SVG string (a Leaflet div
+ * icon's html) with the colour in its fill and stroke attributes. Keep the two in step.
+ */
+export const BRAND_PINK = "#ED3D62";
 const MUTED_GREY = "#8A90A8";
 
 /** Pixel size [width, height] of each variant; the anchor is the pin's tip (bottom centre). */

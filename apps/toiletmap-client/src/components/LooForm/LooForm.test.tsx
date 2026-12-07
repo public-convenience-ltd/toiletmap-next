@@ -2195,7 +2195,7 @@ describe("LooForm (add)", () => {
     expect((await loadMapCache())?.data).toEqual([OTHER_ROW, compressed]);
   });
 
-  it("remembers a queued new toilet under a create marker", async () => {
+  it("stores no pending notice for a queued new toilet", async () => {
     const user = userEvent.setup();
     fetchMock.mockResolvedValue(jsonResponse(202, { queued: true, id: "pending-new" }));
     renderAdd(false);
@@ -2208,8 +2208,8 @@ describe("LooForm (add)", () => {
       await screen.findByText("Thanks — a moderator will review your suggestion"),
     ).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "View this toilet" })).toBeNull();
-    expect(
-      JSON.parse(localStorage.getItem("toiletmap-pending:new:pending-new") ?? "null"),
-    ).toMatchObject({ kind: "create", pendingId: "pending-new" });
+    expect(Object.keys(localStorage).filter((key) => key.startsWith("toiletmap-pending:"))).toEqual(
+      [],
+    );
   });
 });

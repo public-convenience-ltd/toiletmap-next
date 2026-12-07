@@ -275,7 +275,7 @@ const jsonLd = {
   /* Hero: navy, like the app's store card. */
   .app-hero {
     background-color: var(--color-primary-navy);
-    color: var(--color-white);
+    color: var(--color-base-white);
     padding-block: var(--space-l) 0;
     overflow: hidden;
     /* The shared navy focus ring would vanish on navy. --focus-ring is resolved on :root, so
@@ -302,7 +302,7 @@ const jsonLd = {
     inline-size: 4rem;
     block-size: 4rem;
     border-radius: var(--radius-lg);
-    background-color: var(--color-white);
+    background-color: var(--color-base-white);
   }
 
   .app-hero h1 {
@@ -314,9 +314,9 @@ const jsonLd = {
   .app-hero__intro {
     max-inline-size: 36rem;
     font-size: var(--text-1);
-    --color-text: var(--color-white);
+    --color-text: var(--color-base-white);
     --color-text-muted: var(--color-frost-ice);
-    --color-link: var(--color-white);
+    --color-link: var(--color-base-white);
     --color-light-grey: rgb(255 255 255 / 0.12);
     --color-neutral-grey: var(--color-frost-ice);
   }
@@ -370,15 +370,15 @@ const jsonLd = {
   /* On navy the design system's navy hover and focus fill would vanish: go white instead. */
   .app-hero :global(.button:not(:disabled):focus-visible) {
     color: var(--color-primary-navy);
-    background-color: var(--color-white);
-    border-color: var(--color-white);
+    background-color: var(--color-base-white);
+    border-color: var(--color-base-white);
   }
 
   @media (hover: hover) {
     .app-hero :global(.button:not(:disabled):hover) {
       color: var(--color-primary-navy);
-      background-color: var(--color-white);
-      border-color: var(--color-white);
+      background-color: var(--color-base-white);
+      border-color: var(--color-base-white);
     }
   }
 
@@ -392,9 +392,9 @@ const jsonLd = {
     display: block;
     inline-size: 100%;
     block-size: auto;
-    border: 6px solid var(--color-white);
+    border: 6px solid var(--color-base-white);
     border-radius: 28px;
-    background-color: var(--color-white);
+    background-color: var(--color-base-white);
     box-shadow: var(--shadow-2);
   }
 

@@ -4,8 +4,8 @@ import { jsonBody, looForm, nextSave, openEditForm, QUESTIONS, waitForSaved } fr
 import { detailsPanelHeading, expectDetailsExpanded } from "./support/map";
 
 /**
- * Signed-in editing (legacy cypress/e2e/{desktop,mobile}/edit.cy.ts), with the
- * Phase 0 guarantees: the form sends only what the user changed.
+ * Signed-in editing (legacy cypress/e2e/{desktop,mobile}/edit.cy.ts), and that the form sends
+ * only what the user changed.
  */
 
 const HOURS: OpeningTimes = [

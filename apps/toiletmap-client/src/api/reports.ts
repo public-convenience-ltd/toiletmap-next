@@ -273,7 +273,7 @@ export async function verifyLoo(apiUrl: string, id: string): Promise<VerifyOutco
 // "You suggested a change" (localStorage)
 // ---------------------------------------------------------------------------
 
-export type PendingKind = "edit" | "remove" | "restore" | "create";
+export type PendingKind = "edit" | "remove" | "restore";
 
 export interface PendingChange {
   kind: PendingKind;
@@ -286,7 +286,7 @@ export const PENDING_KEY_PREFIX = "toiletmap-pending:";
 /** Pending notices are forgotten after 30 days. */
 export const PENDING_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 
-const PENDING_KINDS = new Set<PendingKind>(["edit", "remove", "restore", "create"]);
+const PENDING_KINDS = new Set<PendingKind>(["edit", "remove", "restore"]);
 
 const storage = (): Storage | null => {
   try {
@@ -304,7 +304,7 @@ export function rememberPendingChange(
   pendingId: string | null,
   now: Date = new Date(),
 ): void {
-  // pendingId is always a string in storage (LooForm's reader requires one).
+  // A missing pendingId is stored as ""; readPendingChange turns it back into null.
   const entry = { kind, pendingId: pendingId ?? "", at: now.toISOString() };
   try {
     storage()?.setItem(`${PENDING_KEY_PREFIX}${looId}`, JSON.stringify(entry));

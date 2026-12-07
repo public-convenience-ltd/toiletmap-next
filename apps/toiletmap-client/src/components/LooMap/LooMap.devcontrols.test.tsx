@@ -1,6 +1,7 @@
 /**
  * The developer tools (button, Shift+D shortcut and panel, all in ../DeveloperTools) are
- * loaded only where they show, so a production page never fetches their code. The module's
+ * loaded only when the page sends `developer` data (never in production), so a production page
+ * never fetches their code. The module's
  * mock records when it is first imported: with a static import that would be as soon as
  * LooMap itself loads.
  *
@@ -72,9 +73,9 @@ afterEach(() => {
 });
 
 describe("LooMap developer tools", () => {
-  it("never loads them in a production build, and Shift+D does nothing", async () => {
+  it("never loads them without developer data, and Shift+D does nothing", async () => {
     vi.stubEnv("DEV", false);
-    render(<LooMap apiUrl="" environment="production" />);
+    render(<LooMap apiUrl="" />);
     fireEvent.keyDown(window, { key: "D", code: "KeyD", shiftKey: true });
     // Give any dynamic import a chance to start.
     await new Promise((resolve) => setTimeout(resolve, 20));
@@ -83,27 +84,18 @@ describe("LooMap developer tools", () => {
     expect(screen.queryByRole("dialog", { name: "Developer tools" })).not.toBeInTheDocument();
   });
 
-  it("never loads them when the environment is unknown", async () => {
-    vi.stubEnv("DEV", false);
-    render(<LooMap apiUrl="" environment="staging" />);
-    await new Promise((resolve) => setTimeout(resolve, 20));
-    expect(loaded).toEqual([]);
-    expect(screen.queryByRole("button", { name: "Developer tools" })).not.toBeInTheDocument();
-  });
-
-  it("loads them on preview, with what the page knows", async () => {
+  it("loads them when the page sends developer data, with what the page knows", async () => {
     vi.stubEnv("DEV", false);
     const developer = {
       environment: "preview",
       serverUrl: "https://x-toiletmap-server.example",
       signedIn: true,
     };
-    render(<LooMap apiUrl="" environment="preview" developer={developer} canWriteDirectly />);
+    render(<LooMap apiUrl="" developer={developer} canWriteDirectly />);
     expect(await screen.findByRole("button", { name: "Developer tools" })).toBeInTheDocument();
     expect(loaded).toEqual(["DeveloperTools"]);
     const props = received.props as DeveloperToolsProps;
     expect(props.developer).toEqual(developer);
-    expect(props.environment).toBe("preview");
     expect(props.canWriteDirectly).toBe(true);
     expect(props.mapData).toMatchObject({ count: 0, status: "ok", version: 1 });
     expect(typeof props.mapData.refresh).toBe("function");

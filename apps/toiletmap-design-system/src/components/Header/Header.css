@@ -1,5 +1,5 @@
 .header {
-  background: var(--color-white);
+  background: var(--color-base-white);
   /* viewport-fit=cover: keep the logo and menu clear of notches. */
   padding-block: calc(var(--space-xs) + var(--safe-top)) var(--space-xs);
   padding-inline: var(--safe-left) var(--safe-right);

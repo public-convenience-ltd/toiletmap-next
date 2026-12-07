@@ -1,9 +1,9 @@
+import type { DayHours, OpeningTimes } from "@toiletmap/opening-hours";
 import { render } from "preact";
 import { useState } from "preact/hooks";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import OpeningHoursInput from "./OpeningHoursInput";
-import type { DayHours, OpeningTimes } from "./openingTimes";
 
 let container: HTMLElement;
 

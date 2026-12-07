@@ -3,8 +3,8 @@
  *
  * Based on the legacy map's `useMapClusterRadius` (200px below zoom 8, 100px to 13, 60px at 14
  * to 16, 20px at 17, 0 at 18), with three changes measured against the production dataset
- * (about 16,000 toilets): 100px below zoom 8, 40px at 16 and a small radius at 18. The numbers
- * are in the pull request "tune map clustering by zoom".
+ * (about 16,000 toilets): 100px below zoom 8, 40px at 16 and a small radius at 18.
+ * clusterRadiusForZoom gives each radius and the reason for it.
  */
 
 /**

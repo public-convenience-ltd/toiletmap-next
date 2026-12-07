@@ -1,5 +1,5 @@
 /**
- * LooMap keeping the selected toilet in view (shared contract P1), the floating chrome
+ * LooMap keeping the selected toilet clear of the details panel, the floating chrome
  * (developer tools gating, zoom buttons) and "Find a toilet near me".
  */
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/preact";
@@ -643,18 +643,16 @@ describe("LooMap floating controls", () => {
     vi.unstubAllEnvs();
   });
 
-  it("hides the developer tools in production", () => {
+  it("hides the developer tools without developer data (production)", () => {
     render(<LooMap apiUrl="" />);
-    expect(screen.queryByRole("button", { name: "Developer tools" })).not.toBeInTheDocument();
-
-    render(<LooMap apiUrl="" environment="production" />);
     expect(screen.queryByRole("button", { name: "Developer tools" })).not.toBeInTheDocument();
   });
 
   it.each(["preview", "development"])(
     "shows one developer tools button in %s, beside the search bar",
     async (environment) => {
-      render(<LooMap apiUrl="" environment={environment} />);
+      const developer = { environment, serverUrl: "", signedIn: false };
+      render(<LooMap apiUrl="" developer={developer} />);
       // Loaded on demand (see LooMap.devcontrols.test.tsx).
       const button = await screen.findByRole("button", { name: "Developer tools" });
       expect(screen.queryByRole("button", { name: "Open settings" })).not.toBeInTheDocument();

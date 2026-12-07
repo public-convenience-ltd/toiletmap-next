@@ -20,7 +20,7 @@ import {
   validateDay,
   validateOpeningTimes,
   weekdaysAndWeekends,
-} from "./openingTimes";
+} from "@toiletmap/opening-hours";
 
 export type { DayHours, OpeningTimes };
 

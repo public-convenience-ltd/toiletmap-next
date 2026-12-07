@@ -174,7 +174,7 @@ test.describe("report a problem (anonymous)", () => {
     // Untouched until a moderator approves.
     expect(stable(await getLoo(loo.id))).toEqual(stable(before));
 
-    // The panel remembers the suggestion (C5 localStorage marker).
+    // The panel remembers the suggestion (its "You suggested a change" localStorage entry).
     await page.goto(`/loos/${loo.id}`);
     await expect(
       page.getByText("You suggested a change to this toilet — it's awaiting review."),

@@ -261,7 +261,7 @@ describe("verifyLoo", () => {
 describe("pending changes", () => {
   const now = new Date("2026-11-17T12:00:00.000Z");
 
-  it("stores the C5 shape and reads it back", () => {
+  it("stores a suggestion and reads it back", () => {
     rememberPendingChange(ID, "remove", "p1", now);
     expect(JSON.parse(localStorage.getItem(`${PENDING_KEY_PREFIX}${ID}`) ?? "null")).toEqual({
       kind: "remove",
@@ -288,8 +288,8 @@ describe("pending changes", () => {
   });
 
   it("reads a suggestion stored without a pending id", () => {
-    rememberPendingChange(ID, "create", null, now);
-    expect(readPendingChange(ID, now)).toMatchObject({ kind: "create", pendingId: null });
+    rememberPendingChange(ID, "edit", null, now);
+    expect(readPendingChange(ID, now)).toMatchObject({ kind: "edit", pendingId: null });
   });
 });
 

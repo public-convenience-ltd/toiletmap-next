@@ -88,8 +88,8 @@ test.describe("map", () => {
     await expect(detailsPanelHeading(page)).toHaveText(loo.name ?? "");
   });
 
-  // Found by the Phase 1 suite and fixed in Phase 4: the map now pans the selected marker
-  // clear of the details panel and the floating controls (LooMap revealSelected).
+  // The map pans the selected marker clear of the details panel and the floating controls
+  // (LooMap revealSelected).
   test("deep-linked toilet's marker is not hidden behind the map controls", async ({
     page,
     loos,
