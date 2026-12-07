@@ -3,6 +3,7 @@
 Moves www.toiletmap.org.uk from the legacy Next.js site on Vercel to the client worker, with
 the API and `/admin` on `api.toiletmap.org.uk`, then watches it for a week.
 
+**When:** moving the domain, and if the new site fails after the move.
 **Who:** the owner. Almost every step needs the registrar, the Cloudflare zone, Auth0, GitHub
 settings or Vercel. After the week's watch, cut this page down to the smoke tests.
 
@@ -203,7 +204,7 @@ cd apps/toiletmap-server && pnpm exec wrangler tail toiletmap-server --env produ
 | CSP reports | `[csp]` lines in client logs | Fix the cause before enforcing |
 | 429s | Worker analytics | The limits in `apps/toiletmap-server/wrangler.jsonc` |
 | 00:17 UTC export | "Dataset export published"; the date on `/dataset` | [Dataset export](../../apps/toiletmap-server/docs/operations/dataset-export.md#monitoring-and-failures) |
-| Vercel certificate | The date from step 8 above | Rollback is impossible after it lapses |
+| Vercel certificate | The date noted in [DNS to Cloudflare](#weeks-before-dns-to-cloudflare) | Rollback is impossible after it lapses |
 
 After a quiet week:
 
