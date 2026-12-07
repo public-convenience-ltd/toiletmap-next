@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { generateLooId, LOO_ID_LENGTH } from "../../src/services/loo";
+import { LOO_ID_LENGTH } from "../../src/common/constants";
+import { generateLooId } from "../../src/services/loo";
 import { getTestContext } from "./setup";
 import { cleanupManager } from "./utils/cleanup";
 import { createFixtureFactory } from "./utils/fixtures";
