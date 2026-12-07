@@ -90,3 +90,6 @@ paths.
 - The edge cache (`caches.default`) stores nothing on `workers.dev`.
 - Geohash prefix queries are case-sensitive.
 - Admin pages live in `apps/toiletmap-server/src/admin/`; the route list is `index.tsx`.
+- Developer-only things in the client (the map's "Developer tools" button, its Shift+D
+  shortcut and `/dev/*` pages) all go through `src/utils/developerControls.ts`: dev builds and
+  `development`/`preview`/`local` only. Production never renders or loads them.

@@ -60,7 +60,7 @@ package's `pnpm dev` starts only `astro dev` on http://localhost:4321 and the mo
 | `/js/p.js`, `/api/event` | Plausible, only when `PLAUSIBLE_DOMAIN` is set ([docs/analytics.md](docs/analytics.md)) |
 | `/api/csp-report` | CSP violation reports |
 | `/sitemap.xml`, `/robots.txt`, `/posts/rss.xml` | SEO |
-| `/dev/components` | Design-system kitchen sink, dev and preview only |
+| `/dev/components` | Design-system kitchen sink, dev and preview only ([developer tools](#developer-tools)) |
 | `/loo/*`, `/map/*`, `/explorer/*`, `/login`, `/api/auth/*`, `/api/admin`, `/api/decap-oauth/*` | Legacy URLs, 301-redirected ([docs/security.md](docs/security.md#legacy-url-redirects)) |
 
 Unknown paths get the 404 page; unhandled errors the prerendered 500 page.
@@ -82,6 +82,25 @@ reads them server-side through `cloudflare:workers`; islands get no env.
 | `API` | service binding | The server. Production only. |
 | `EXPORTS` | R2 | Dataset files, read-only. Production only. |
 | `CMS_OAUTH_RATE_LIMIT` | rate limit | Per-IP limit on CMS sign-in. Production and preview. |
+
+## Developer tools
+
+In `astro dev` and on `development`, `preview` and `local` deployments the map has a
+"Developer tools" button (a wrench, top right) that opens a panel. **Shift+D** opens and
+closes it too, unless you are typing in a field. It shows:
+
+- **Environment**: `ENVIRONMENT`, the build and commit, the server, whether you are signed in,
+  and whether your edits would go live. Never tokens or personal data.
+- **Data and cache**: toilets loaded, sync status and time, the `/updates` cursor, what is in
+  IndexedDB. Refresh, Re-sync now, and Clear cache and reload (asks first).
+- **Map**: zoom, centre, bounds, cluster radius and what is in view, updated as the map
+  moves. Copy a link to the view or the coordinates.
+- **Links**: `/dev/components`, the server's `/api/docs` and `/admin`.
+
+One rule decides all of this, `src/utils/developerControls.ts`. In production (and with an
+unknown `ENVIRONMENT`) there is no button, no shortcut, the panel's code is never fetched and
+`/dev/*` is a 404 (`src/developerTools.render.test.ts`). The code is in
+`src/components/DeveloperTools/`.
 
 ## Caching in the browser
 
