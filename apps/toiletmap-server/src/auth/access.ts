@@ -1,5 +1,5 @@
 /**
- * Who can do what. Every access decision on the server is made here.
+ * Who can do what: the server's rules for loo writes, admin extras and /admin.
  *
  * | Caller                         | Read      | Loo writes      | /admin              |
  * | ------------------------------ | --------- | --------------- | ------------------- |
@@ -9,7 +9,7 @@
  * | Signed in, block status        | Yes       | Queued          | No (403)            |
  * |   unconfirmed (see below)      |           |                 |                     |
  * | Machine-to-machine token       | Yes       | Queued          | No (403)            |
- * | M2M token with `access:admin`  | Yes       | Direct          | Yes (claim trusted) |
+ * | M2M token with `access:admin`  | + extras  | Direct          | Yes (claim trusted) |
  * | Admin (see `checkAdminAccess`) | + extras  | Direct          | Yes                 |
  *
  * - "Queued" means a pending change for a moderator (202). Verifying a loo is
@@ -25,6 +25,8 @@
  *   heavy-read limit, and admin-only write fields (`isConfirmedAdmin`).
  * - Local development without Management credentials trusts the token alone
  *   and counts nobody as blocked (`managementOptional`).
+ * - Signing in is checked in `auth-context.ts`: a session whose access token
+ *   fails to verify counts as anonymous.
  *
  * The Auth0 lookups and their caches are in `auth0-lookups.ts`.
  */
