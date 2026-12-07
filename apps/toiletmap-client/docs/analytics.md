@@ -29,7 +29,7 @@ set it to `""`.
 Everything goes through our own origin (a first-party proxy, as in Plausible's
 [proxy guide](https://plausible.io/docs/proxy/introduction)), so the browser never contacts
 plausible.io and ad blockers' third-party lists don't apply. The code is in
-[src/utils/plausible.ts](../src/utils/plausible.ts).
+[src/server/plausible.ts](../src/server/plausible.ts).
 
 - **Script tag.** [src/components/Analytics.astro](../src/components/Analytics.astro), in
   `<head>` of every page (`src/layouts/BaseLayout.astro`), renders
@@ -52,7 +52,7 @@ Not tracked:
 
 - `/cms`, `/dev/*`, `/auth/*`, `/admin`, and the contribution forms (`/loos/add`,
   `/loos/:id/edit`, `/loos/:id/remove`): pages where people sign in or enter data. The list
-  is `UNTRACKED_PATH_PATTERNS` in `src/utils/plausible.ts`.
+  is `UNTRACKED_PATH_PATTERNS` in `src/server/plausible.ts`.
 - Visitors whose browser sends **Global Privacy Control** (`Sec-GPC: 1`) or **Do Not Track**
   (`DNT: 1`): the script tag is left out of their pages, and `/api/event` drops (202, not
   forwarded) any event they send anyway, e.g. from a cached or prerendered page.

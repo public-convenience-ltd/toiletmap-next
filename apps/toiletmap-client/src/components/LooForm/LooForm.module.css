@@ -1,6 +1,15 @@
 /* ── Page shell ─────────────────────────────────────────── */
 
 .page {
+  /* The sticky Save bar's height (44px buttons, its padding and border) and a little room:
+     the location picker scrolls "Use this location" into view clear of it. */
+  --form-action-bar-height: calc(
+    44px +
+    var(--space-2xs) +
+    max(var(--space-2xs), var(--safe-bottom, 0px)) +
+    1px +
+    var(--space-xs)
+  );
   box-sizing: border-box;
   max-width: var(--toilet-form-max-width, 720px);
   margin: 0 auto;
@@ -295,6 +304,20 @@
   font-weight: 600;
 }
 
+/* Edit only: the quiet "Report a problem" / "Restore it" line under the last question. */
+.reportProblem {
+  margin: var(--space-m) 0 0;
+  font-size: var(--text--1);
+  color: var(--color-text-muted);
+}
+
+/* One line, so the lead text wraps before the link and the touch hit area below stays on it. */
+.reportProblem a {
+  position: relative;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
 /* ── Errors and banners ──────────────────────────────────── */
 
 .errorList {
@@ -333,8 +356,9 @@
     padding-block: 10px;
   }
 
-  /* A 44px-tall hit area around the inline link, without making the notice any taller. */
-  .saveNotice a::after {
+  /* A 44px-tall hit area around the inline link, without making the line any taller. */
+  .saveNotice a::after,
+  .reportProblem a::after {
     content: "";
     position: absolute;
     top: 50%;

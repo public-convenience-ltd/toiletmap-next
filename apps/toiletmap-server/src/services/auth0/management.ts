@@ -1,3 +1,16 @@
+/**
+ * A read-only client for the Auth0 Management API. The server makes two calls,
+ * both through `request()` with a cached client-credentials token:
+ *
+ * - `GET /api/v2/users/{id}`: the user's profile, or only its `blocked` field
+ *   (`isUserBlocked`, used by `canWriteDirectly` and the admin gate).
+ * - `GET /api/v2/users/{id}/permissions`: the user's current permissions (the
+ *   live `access:admin` check in `require-admin-role.ts`).
+ *
+ * So the machine-to-machine application behind `AUTH0_MANAGEMENT_CLIENT_ID`
+ * needs only the `read:users` scope. Admin access (`access:admin`) is granted
+ * and revoked in the Auth0 dashboard, never from this server.
+ */
 import type { Env } from "../../types";
 
 type Auth0ManagementClientConfig = {
@@ -5,7 +18,6 @@ type Auth0ManagementClientConfig = {
   clientId: string;
   clientSecret: string;
   audience?: string;
-  resourceServerIdentifier: string;
   fetchImpl?: typeof fetch;
 };
 
@@ -60,54 +72,6 @@ export class Auth0ManagementError extends Error {
   }
 }
 
-/** Collapses whitespace and drops control characters; the result is still raw text. */
-const sanitizeSearchTerm = (term: string) =>
-  Array.from(term, (char) => (char.charCodeAt(0) < 0x20 || char === "\u007f" ? " " : char))
-    .join("")
-    .replace(/\s+/g, " ")
-    .trim()
-    .slice(0, 200);
-
-/**
- * The query-string syntax characters (Lucene's, plus Elasticsearch's `=`),
- * each escaped with a backslash in a bare term. `<` and `>` cannot be escaped
- * there, so they are dropped.
- */
-const LUCENE_SPECIAL = /[+\-=&|!(){}[\]^"~*?:\\/]/g;
-
-const escapeLuceneTerm = (term: string) =>
-  term.replace(/[<>]/g, "").replace(LUCENE_SPECIAL, "\\$&");
-
-/** A Lucene phrase: only `"` and `\` need escaping inside the quotes. */
-const quoteLucenePhrase = (term: string) => `"${term.replace(/["\\]/g, "\\$&")}"`;
-
-/**
- * The Auth0 user search (Lucene, search engine v3) for `term`: a wildcard
- * match on email, name and nickname, or an exact user_id. Every character of
- * the admin's text is escaped, so it can only ever be matched, never parsed
- * as query syntax (field names, operators, ranges or groups).
- */
-export const buildSearchQuery = (term: string) => {
-  const sanitized = sanitizeSearchTerm(term);
-  if (!sanitized) {
-    return "";
-  }
-  const wildcard = sanitized
-    .split(" ")
-    .filter(Boolean)
-    .map(escapeLuceneTerm)
-    .filter(Boolean)
-    .map((segment) => `*${segment}*`)
-    .join(" ");
-  const exactId = `user_id:${quoteLucenePhrase(sanitized)}`;
-  if (!wildcard) {
-    return exactId;
-  }
-  return [`email:(${wildcard})`, `name:(${wildcard})`, `nickname:(${wildcard})`, exactId].join(
-    " OR ",
-  );
-};
-
 const defaultFetch: typeof fetch = (input, init) => fetch(input, init);
 
 export class Auth0ManagementClient {
@@ -115,7 +79,6 @@ export class Auth0ManagementClient {
   private readonly apiBaseUrl: string;
   private readonly audience: string;
   private readonly cacheKey: string;
-  private readonly resourceServerIdentifier: string;
   private readonly fetchImpl: typeof fetch;
 
   constructor(private readonly config: Auth0ManagementClientConfig) {
@@ -125,15 +88,11 @@ export class Auth0ManagementClient {
     if (!config.clientId || !config.clientSecret) {
       throw new Error("Auth0 management client credentials are required");
     }
-    if (!config.resourceServerIdentifier) {
-      throw new Error("Auth0 resource server identifier is required");
-    }
 
     this.issuerBaseUrl = config.issuerBaseUrl.replace(/\/+$/, "");
     this.apiBaseUrl = `${this.issuerBaseUrl}/api/v2/`;
     this.audience = config.audience ?? `${this.issuerBaseUrl}/api/v2/`;
     this.cacheKey = `${this.issuerBaseUrl}|${config.clientId}`;
-    this.resourceServerIdentifier = config.resourceServerIdentifier;
     this.fetchImpl = config.fetchImpl ?? defaultFetch;
   }
 
@@ -148,7 +107,6 @@ export class Auth0ManagementClient {
       clientId,
       clientSecret,
       audience: env.AUTH0_MANAGEMENT_AUDIENCE,
-      resourceServerIdentifier: env.AUTH0_AUDIENCE,
     });
   }
 
@@ -240,29 +198,6 @@ export class Auth0ManagementClient {
     return payload.access_token;
   }
 
-  async searchUsers(term: string, limit = 5): Promise<Auth0ManagementUser[]> {
-    const normalized = sanitizeSearchTerm(term);
-    if (!normalized) {
-      return [];
-    }
-    const query = buildSearchQuery(normalized);
-    if (!query) {
-      return [];
-    }
-    const params = new URLSearchParams({
-      q: query,
-      search_engine: "v3",
-      per_page: String(Math.max(1, Math.min(limit, 25))),
-      page: "0",
-      include_totals: "false",
-    });
-    const response = await this.request(`users?${params.toString()}`, {
-      method: "GET",
-    });
-    const results = (await response.json()) as Auth0ManagementUser[];
-    return Array.isArray(results) ? results : [];
-  }
-
   async getUser(userId: string): Promise<Auth0ManagementUser | null> {
     if (!userId) {
       return null;
@@ -304,44 +239,6 @@ export class Auth0ManagementClient {
     });
     const results = (await response.json()) as Auth0PermissionRecord[];
     return Array.isArray(results) ? results : [];
-  }
-
-  async addPermissions(userId: string, permissions: string[]): Promise<void> {
-    const payload = permissions
-      .filter((permission) => typeof permission === "string" && permission.trim())
-      .map((permission_name) => ({
-        permission_name,
-        resource_server_identifier: this.resourceServerIdentifier,
-      }));
-    if (!payload.length) {
-      return;
-    }
-    await this.request(`users/${encodeURIComponent(userId)}/permissions`, {
-      method: "POST",
-      headers: {
-        "content-type": "application/json",
-      },
-      body: JSON.stringify({ permissions: payload }),
-    });
-  }
-
-  async removePermissions(userId: string, permissions: string[]): Promise<void> {
-    const payload = permissions
-      .filter((permission) => typeof permission === "string" && permission.trim())
-      .map((permission_name) => ({
-        permission_name,
-        resource_server_identifier: this.resourceServerIdentifier,
-      }));
-    if (!payload.length) {
-      return;
-    }
-    await this.request(`users/${encodeURIComponent(userId)}/permissions`, {
-      method: "DELETE",
-      headers: {
-        "content-type": "application/json",
-      },
-      body: JSON.stringify({ permissions: payload }),
-    });
   }
 }
 

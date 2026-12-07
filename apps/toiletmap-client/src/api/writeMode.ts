@@ -5,9 +5,7 @@
  * `Retry-After` header, which the `/api/*` proxy passes through unchanged.
  * The forms show {@link EDITING_PAUSED_TITLE} instead of a server error.
  */
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  !!value && typeof value === "object" && !Array.isArray(value);
+import { isRecord } from "../lib/guards";
 
 /** Whether a write response means editing is paused (read-only mode). */
 export const isEditingPaused = (status: number, body: unknown): boolean =>

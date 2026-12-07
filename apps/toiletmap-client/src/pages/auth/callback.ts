@@ -1,6 +1,7 @@
 import { env } from "cloudflare:workers";
 import { authenticateToken } from "@toiletmap/auth";
 import type { APIContext, APIRoute } from "astro";
+import { constantTimeEquals } from "../../server/crypto";
 import {
   AUTH_ERROR_PATH,
   type AuthErrorInfo,
@@ -10,15 +11,6 @@ import {
 } from "../../utils/authError";
 import { RETURN_TO_COOKIE, safeReturnTo, sessionMaxAge } from "../../utils/returnTo";
 import { LEGACY_USER_INFO_COOKIE, SIGNED_IN_COOKIE, SIGNED_IN_VALUE } from "../../utils/session";
-
-const constantTimeEquals = (a: string, b: string): boolean => {
-  if (a.length !== b.length) return false;
-  let diff = 0;
-  for (let i = 0; i < a.length; i++) {
-    diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
-  }
-  return diff === 0;
-};
 
 const SESSION_COOKIE_OPTS = {
   httpOnly: true,

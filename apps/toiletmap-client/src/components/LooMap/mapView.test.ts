@@ -6,6 +6,7 @@ import {
   initialMapView,
   MAP_VIEW_STORAGE_KEY,
   mapViewFromSearch,
+  mapViewHref,
   readMapView,
   toMapView,
   withoutMapViewParams,
@@ -185,6 +186,18 @@ describe("addToiletHref", () => {
       lng: -2.2426,
       zoom: 15,
     });
+  });
+});
+
+describe("mapViewHref", () => {
+  it("opens the map at a view, read back by initialMapView", () => {
+    const href = mapViewHref({ lat: 51.5012345678, lng: -0.12, zoom: 15 });
+    expect(href).toBe("/?lat=51.501235&lng=-0.12&zoom=15");
+    expect(initialMapView(href.slice(1), null)).toEqual({ lat: 51.501235, lng: -0.12, zoom: 15 });
+  });
+
+  it("wraps a longitude past the antimeridian", () => {
+    expect(mapViewHref({ lat: 0, lng: -190, zoom: 3 })).toBe("/?lat=0&lng=170&zoom=3");
   });
 });
 

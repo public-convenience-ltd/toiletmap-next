@@ -3,14 +3,23 @@ import { env } from "cloudflare:workers";
 import LooMap from "../components/LooMap";
 import MapLayout from "../layouts/MapLayout.astro";
 
-import { BROWSER_API_URL } from "../utils/api";
+import { BROWSER_API_URL, getUpstreamApiUrl } from "../utils/api";
+import { developerInfo } from "../utils/developerControls";
 import { sessionCanWriteDirectly } from "../utils/permissions";
 import { siteJsonLd } from "../utils/seo";
+import { hasSignedInFlag } from "../utils/session";
 
 // Browser islands call the same-origin /api/* proxy.
 const apiUrl = BROWSER_API_URL;
 // Only for the copy ("goes live straight away" vs "a moderator will check"): the API decides.
 const canWriteDirectly = sessionCanWriteDirectly(Astro.cookies);
+// For the developer tools; null (and left off the page) in production.
+const developer = developerInfo({
+  environment: env.ENVIRONMENT,
+  isDevBuild: import.meta.env.DEV,
+  serverUrl: getUpstreamApiUrl(env, Astro.url),
+  signedIn: hasSignedInFlag(Astro.cookies),
+});
 ---
 
 <MapLayout canonical="/" jsonLd={siteJsonLd(Astro.site)}>
@@ -20,5 +29,6 @@ const canWriteDirectly = sessionCanWriteDirectly(Astro.cookies);
     apiUrl={apiUrl}
     canWriteDirectly={canWriteDirectly}
     environment={env.ENVIRONMENT}
+    developer={developer ?? undefined}
   />
 </MapLayout>
