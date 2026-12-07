@@ -16,11 +16,11 @@
 
 /**
  * Whether the CSPs are enforced (`Content-Security-Policy`) or only reported
- * (`Content-Security-Policy-Report-Only`). Report-only until a browser run shows zero
- * violations: e2e/csp.spec.ts for the site, and Sveltia CMS signed in for /cms. See
- * docs/security.md ("Turning on enforcement") for what still blocks it.
+ * (`Content-Security-Policy-Report-Only`). The site's is enforced (e2e/csp.spec.ts shows zero
+ * violations); set it back to `false` and deploy to roll back. The CMS's stays report-only
+ * until a clean signed-in Sveltia session. See docs/security.md ("Enforcement").
  */
-export const SITE_CSP_ENFORCED = false;
+export const SITE_CSP_ENFORCED = true;
 export const CMS_CSP_ENFORCED = false;
 
 export const CSP_HEADER = "Content-Security-Policy";
