@@ -1,4 +1,3 @@
-import type { Context } from "hono";
 import {
   type DatasetManifest,
   type ExportOutcome,
@@ -6,11 +5,9 @@ import {
   parseManifest,
   runDatasetExport,
 } from "../../../services/export";
-import type { AppVariables, Env } from "../../../types";
+import type { AppContext, Env } from "../../../types";
 import { getEnvironmentName } from "../../../utils/environment";
 import { createLogger } from "../../../utils/logger";
-
-type AdminContext = Context<{ Bindings: Env; Variables: AppVariables }>;
 
 /** Where the panel lives (the dataset explorer), and where the button returns to. */
 const PANEL_PATH = "/admin/loos";
@@ -127,8 +124,8 @@ export const DatasetExportPanel = ({
 };
 
 /** `waitUntil` where the runtime provides an execution context (not in `app.request` tests). */
-const keepAlive = (c: AdminContext, promise: Promise<unknown>) => {
-  let ctx: AdminContext["executionCtx"] | undefined;
+const keepAlive = (c: AppContext, promise: Promise<unknown>) => {
+  let ctx: AppContext["executionCtx"] | undefined;
   try {
     ctx = c.executionCtx;
   } catch {
@@ -143,7 +140,7 @@ const keepAlive = (c: AdminContext, promise: Promise<unknown>) => {
  * Admin-only (the admin router's requireAdminRole). The job's own guard
  * refuses a run within a few minutes of another starting or finishing.
  */
-export const datasetRegenerate = async (c: AdminContext) => {
+export const datasetRegenerate = async (c: AppContext) => {
   // Cookie-authenticated POST: refuse other sites' forms (SameSite=Lax alone
   // does not cover sibling subdomains).
   const origin = c.req.header("origin");

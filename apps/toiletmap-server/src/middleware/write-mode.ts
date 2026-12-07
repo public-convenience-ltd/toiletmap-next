@@ -1,8 +1,6 @@
-import type { Context, MiddlewareHandler } from "hono";
+import type { MiddlewareHandler } from "hono";
 import { getWriteMode, READ_ONLY_RETRY_AFTER_SECONDS, readOnlyBody } from "../services/write-mode";
-import type { AppVariables, Env } from "../types";
-
-type AppContext = Context<{ Variables: AppVariables; Bindings: Env }>;
+import type { AppContext, AppVariables, Env } from "../types";
 
 const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
 

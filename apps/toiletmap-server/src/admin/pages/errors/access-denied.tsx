@@ -1,7 +1,6 @@
-import type { Context } from "hono";
 import type { AdminDenialReason } from "../../../auth/access";
 import { ADMIN_PERMISSION } from "../../../common/permissions";
-import type { AppVariables, Env, RequestUser } from "../../../types";
+import type { AppContext, RequestUser } from "../../../types";
 import { Layout } from "../../components/Layout";
 
 type AccessDeniedProps = {
@@ -138,10 +137,7 @@ const AccessUnconfirmedPage = (props: AccessUnconfirmedProps) => {
  * blocked) gets "Admin access required"; when Auth0 could not be asked or did
  * not answer, the page says so instead, and the session is kept.
  */
-export const renderAdminDenied = (
-  c: Context<{ Bindings: Env; Variables: AppVariables }>,
-  reason: AdminDenialReason,
-) => {
+export const renderAdminDenied = (c: AppContext, reason: AdminDenialReason) => {
   if (reason === "not_admin") return renderAccessDenied(c);
   // A GET can be retried where it was, filters and all; a refused form post
   // goes back to the dashboard.
@@ -158,7 +154,5 @@ export const renderAdminDenied = (
   );
 };
 
-export const renderAccessDenied = (
-  c: Context<{ Bindings: Env; Variables: AppVariables }>,
-  user?: RequestUser,
-) => c.html(<AccessDeniedPage user={user ?? c.get("user")} />, 403);
+export const renderAccessDenied = (c: AppContext, user?: RequestUser) =>
+  c.html(<AccessDeniedPage user={user ?? c.get("user")} />, 403);

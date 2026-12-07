@@ -1,7 +1,4 @@
-import type { Context } from "hono";
-import type { AppVariables, Env } from "../../types";
-
-type AppContext = Context<{ Variables: AppVariables; Bindings: Env }>;
+import type { AppContext } from "../../types";
 
 export const badRequest = (c: AppContext, message: string, issues?: unknown) =>
   c.json(

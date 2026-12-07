@@ -1,12 +1,9 @@
-import type { Context } from "hono";
 import { createMiddleware } from "hono/factory";
 import { hasBearerToken } from "../auth/auth-context";
 import { hasSessionCookie } from "../auth/session";
 import { isLegacyGraphqlPath } from "../routes/legacy-graphql/path";
-import type { AppVariables, Env } from "../types";
+import type { AppContext, AppVariables, Env } from "../types";
 import { logger } from "../utils/logger";
-
-type AppContext = Context<{ Bindings: Env; Variables: AppVariables }>;
 
 /** Methods that cannot change state. */
 const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);

@@ -21,13 +21,13 @@ import {
   print,
   visit,
 } from "graphql";
-import { type Context, Hono, type MiddlewareHandler } from "hono";
+import { Hono, type MiddlewareHandler } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { edgeCache } from "../../middleware/cache";
 import { rateLimiters } from "../../middleware/cloudflare-rate-limit";
 import { createPrismaClient, getDatabaseUrl, type PrismaClientInstance } from "../../prisma";
-import type { AppVariables, Env } from "../../types";
+import type { AppContext, AppVariables, Env } from "../../types";
 import {
   fnv1a32,
   LEGACY_GRAPHQL_EDGE_TTL_SECONDS,
@@ -38,8 +38,6 @@ import { getLegacySchema } from "./executable-schema";
 import { LEGACY_GRAPHQL_LIMITS, validateLegacyDocument } from "./limits";
 import { isWideLegacyQuery, legacyGraphqlCacheKey } from "./request-shape";
 import { type LegacyGraphqlContext, queryResolvers } from "./resolvers";
-
-type AppContext = Context<{ Bindings: Env; Variables: AppVariables }>;
 
 export { isLegacyGraphqlPath, LEGACY_GRAPHQL_PATH } from "./path";
 

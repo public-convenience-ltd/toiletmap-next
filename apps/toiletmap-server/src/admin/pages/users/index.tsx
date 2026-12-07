@@ -1,4 +1,3 @@
-import type { Context } from "hono";
 import { extractContributor } from "../../../auth/contributor";
 import { RECENT_WINDOW_DAYS } from "../../../common/constants";
 import { createPrismaClient, getDatabaseUrl } from "../../../prisma";
@@ -8,12 +7,10 @@ import {
   type ContributorSuggestion,
   UserInsightsService,
 } from "../../../services/contributor";
-import type { AppVariables, Env, RequestUser } from "../../../types";
+import type { AppContext, RequestUser } from "../../../types";
 import { logger } from "../../../utils/logger";
 import { Badge, Button, CollapsibleCard } from "../../components/DesignSystem";
 import { Layout } from "../../components/Layout";
-
-type AdminContext = Context<{ Bindings: Env; Variables: AppVariables }>;
 
 const numberFormatter = new Intl.NumberFormat("en-GB");
 const dateFormatter = new Intl.DateTimeFormat("en-GB", {
@@ -120,7 +117,7 @@ const renderDiffValue = (value: unknown, variant: "previous" | "current") => (
   </span>
 );
 
-export const userStatistics = async (c: AdminContext) => {
+export const userStatistics = async (c: AppContext) => {
   const requestUser = c.get("user");
   const defaultHandle = extractContributor(requestUser, c.env.AUTH0_PROFILE_KEY) ?? "";
   const selectedHandleParam = (c.req.query("handle") ?? "").trim();
