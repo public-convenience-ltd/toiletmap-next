@@ -112,7 +112,7 @@ const structuredData = jsonLd ? serializeJsonLd(jsonLd) : null;
 		{structuredData && <script is:inline type="application/ld+json" set:html={structuredData} />}
 		<!-- Extra head content from the page, e.g. <meta slot="head" property="article:published_time" …>. -->
 		<slot name="head" />
-		{/* Plausible, only when PLAUSIBLE_DOMAIN is set (src/utils/plausible.ts). */}
+		{/* Plausible, only when PLAUSIBLE_DOMAIN is set (src/server/plausible.ts). */}
 		<Analytics />
 	</head>
 	<body class:list={[bodyClass]}>
