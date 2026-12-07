@@ -21,7 +21,7 @@
  * every failed sign-in logs one "[cms-oauth] …" line with its error code. Logs never hold a
  * token, a code, a state or an IP.
  */
-import { serializeJsonLd } from "./seo";
+import { serializeJsonLd } from "../utils/seo";
 
 export const CMS_OAUTH_PROVIDER = "github";
 export const CMS_OAUTH_BASE_PATH = "/api/cms-oauth";
