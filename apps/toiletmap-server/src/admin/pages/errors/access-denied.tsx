@@ -1,6 +1,6 @@
 import type { Context } from "hono";
+import type { AdminDenialReason } from "../../../auth/access";
 import { ADMIN_PERMISSION } from "../../../common/permissions";
-import type { AdminDenialReason } from "../../../middleware/require-admin-role";
 import type { AppVariables, Env, RequestUser } from "../../../types";
 import { Layout } from "../../components/Layout";
 

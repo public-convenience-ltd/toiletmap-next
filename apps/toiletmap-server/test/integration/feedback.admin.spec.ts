@@ -6,7 +6,7 @@
  */
 import { randomBytes } from "node:crypto";
 import { describe, expect, it } from "vitest";
-import { __adminRoleTestUtils } from "../../src/middleware/require-admin-role";
+import { __adminRoleTestUtils } from "../../src/auth/auth0-lookups";
 import { createPrismaClient } from "../../src/prisma";
 import { getPrismaClient } from "./setup";
 import { cleanupManager } from "./utils/cleanup";

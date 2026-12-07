@@ -1,4 +1,5 @@
 import type { Context } from "hono";
+import { extractContributor } from "../../../auth/contributor";
 import { RECENT_WINDOW_DAYS } from "../../../common/constants";
 import { createPrismaClient } from "../../../prisma";
 import {
@@ -8,7 +9,6 @@ import {
   UserInsightsService,
 } from "../../../services/contributor";
 import type { AppVariables, Env, RequestUser } from "../../../types";
-import { extractContributor } from "../../../utils/auth-utils";
 import { logger } from "../../../utils/logger";
 import { Badge, Button, CollapsibleCard } from "../../components/DesignSystem";
 import { Layout } from "../../components/Layout";

@@ -2,6 +2,8 @@ import type { Context, MiddlewareHandler } from "hono";
 import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { every } from "hono/combine";
+import { canWriteDirectly, isConfirmedAdmin } from "../../auth/access";
+import { extractContributor } from "../../auth/contributor";
 import { optionalAuth } from "../../auth/middleware";
 import {
   HEAVY_PROXIMITY_RADIUS,
@@ -18,7 +20,6 @@ import {
   normalisedCacheKey,
 } from "../../middleware/cache";
 import { rateLimiters } from "../../middleware/cloudflare-rate-limit";
-import { canWriteDirectly, isConfirmedAdmin } from "../../middleware/require-admin-role";
 import { writeModeGate } from "../../middleware/write-mode";
 import type { Prisma } from "../../prisma";
 import { generateLooId } from "../../services/loo";
@@ -47,7 +48,6 @@ import type {
 } from "../../services/pending-change/pending-change.service";
 import { parseAccountDailyCap, runUnderDailyCap } from "../../services/write-caps";
 import type { AppVariables, Env, RequestUser } from "../../types";
-import { extractContributor } from "../../utils/auth-utils";
 import {
   DUMP_CACHE_CONTROL,
   DUMP_EDGE_TTL_SECONDS,
