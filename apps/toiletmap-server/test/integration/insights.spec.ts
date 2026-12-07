@@ -10,7 +10,7 @@
 import { randomBytes } from "node:crypto";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { areaExplorerHref } from "../../src/admin/pages/insights";
-import { __adminRoleTestUtils } from "../../src/middleware/require-admin-role";
+import { __adminRoleTestUtils } from "../../src/auth/auth0-lookups";
 import { createPrismaClient, type PrismaClientInstance } from "../../src/prisma";
 import {
   AREAS_NEEDING_ATTENTION,
