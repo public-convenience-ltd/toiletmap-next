@@ -7,7 +7,7 @@ import {
   crossOriginOpenerPolicy,
   REMOTE_IMAGE_ORIGINS,
   SITE_CSP_ENFORCED,
-} from "../src/utils/securityHeaders";
+} from "../src/server/csp/securityHeaders";
 import { expect, authedTest as test } from "./support/fixtures";
 import { looForm, openEditForm } from "./support/form";
 import { detailsPanelHeading, waitForMap } from "./support/map";

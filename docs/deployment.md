@@ -102,6 +102,13 @@ and `GITHUB_OAUTH_CLIENT_SECRET` (set in production; they turn on CMS sign-in,
 [cms.md](../apps/toiletmap-client/docs/cms.md)). Plain vars live in each
 `wrangler.jsonc`; a deploy replaces any var set in the dashboard, so change vars in the file.
 
+The Management app behind `AUTH0_MANAGEMENT_CLIENT_ID` needs only the `read:users` scope
+([admin access](auth.md#admin-access)). To trim an older, wider grant: Auth0 dashboard →
+Applications → APIs → **Auth0 Management API** → **Machine to Machine Applications** → that
+app. Untick every permission except `read:users` (in particular `update:users`) and save. Then
+check that `/admin` still works, that a signed-in edit goes live, and that Workers Logs show no
+"Failed to check whether user is blocked" errors.
+
 The production database password (role `toiletmap_web`) lives in the Hyperdrive config in
 Cloudflare, not in a secret. Rotate it there
 ([database connection](architecture.md#database-connection)).

@@ -1,7 +1,7 @@
 ---
 import { env } from "cloudflare:workers";
 import ContentLayout from "../layouts/ContentLayout.astro";
-import { formatMegabytes, formatUkDateTime, readDatasetManifest } from "../utils/dataset";
+import { formatMegabytes, formatUkDateTime, readDatasetManifest } from "../server/dataset";
 import { DATASET_PATH } from "../utils/legacyRedirects";
 import { pageTitle } from "../utils/seo";
 

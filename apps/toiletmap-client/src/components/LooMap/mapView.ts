@@ -136,6 +136,16 @@ export function addToiletHref(view: MapView | null): string {
   return `/loos/add?${params.toString()}`;
 }
 
+/** The map opened at a view: `/?lat=51.5&lng=-0.12&zoom=13` (read by initialMapView). */
+export function mapViewHref(view: MapView): string {
+  const params = new URLSearchParams({
+    lat: String(Number(view.lat.toFixed(6))),
+    lng: String(Number(wrapLng(view.lng).toFixed(6))),
+    zoom: String(view.zoom),
+  });
+  return `/?${params.toString()}`;
+}
+
 function safeLocalStorage(): Storage | null {
   try {
     return typeof window === "undefined" ? null : window.localStorage;

@@ -1,12 +1,12 @@
 import { env } from "cloudflare:workers";
 import type { MiddlewareHandler } from "astro";
-import { knownInlineScriptHashes } from "./utils/inlineScripts";
-import { applySecurityHeaders } from "./utils/securityHeaders";
+import { knownInlineScriptHashes } from "./server/csp/inlineScripts";
+import { applySecurityHeaders } from "./server/csp/securityHeaders";
 
 /**
  * Security headers and the Content Security Policy for every response the worker renders
  * (pages, endpoints, the API proxy, redirects). script-src allows the inline scripts the site
- * ships (src/utils/inlineScripts.ts), never ones found in the response. Static assets never
+ * ships (src/server/csp/inlineScripts.ts), never ones found in the response. Static assets never
  * reach the worker: the build puts the same headers in _headers
  * (src/integrations/securityHeaders.ts). See docs/security.md.
  *

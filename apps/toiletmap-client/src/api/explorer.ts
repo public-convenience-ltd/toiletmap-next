@@ -9,6 +9,7 @@
  * fields ever reach the page: no contributors, removal reasons or pending changes.
  */
 import type { IconName } from "toiletmap-design-system";
+import { isRecord } from "../lib/guards";
 import { getApiUrl } from "./config";
 
 export const EXPLORER_PATH = "/explorer";
@@ -175,8 +176,6 @@ export interface ExplorerResults {
   page: number;
 }
 
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === "object" && value !== null && !Array.isArray(value);
 const stringOrNull = (value: unknown): string | null =>
   typeof value === "string" && value.trim() ? value : null;
 const count = (value: unknown): number =>

@@ -25,6 +25,10 @@
     visibility 0s 0.25s; /* delay visibility so exit animation plays */
 }
 
+.sheet:focus {
+  outline: none;
+}
+
 .sheet--visible {
   visibility: visible;
   transition:

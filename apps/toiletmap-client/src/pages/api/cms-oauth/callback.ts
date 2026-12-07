@@ -12,17 +12,17 @@ import {
   cmsOAuthConfig,
   cmsOAuthRateLimited,
   cmsOAuthRedirectUri,
-  constantTimeEquals,
   exchangeGitHubCode,
   logCmsOAuthFailure,
   randomToken,
-} from "../../../utils/cmsOAuth";
+} from "../../../server/cmsOAuth";
+import { constantTimeEquals } from "../../../server/crypto";
 
 /**
  * GET /api/cms-oauth/callback: GitHub's "Authorization callback URL". Checks the state
  * against the cookie set by /api/cms-oauth/auth (once: the cookie is cleared either way),
  * swaps the code for a token and hands it to the CMS window with postMessage pinned to this
- * site's origin. See src/utils/cmsOAuth.ts and docs/cms.md.
+ * site's origin. See src/server/cmsOAuth.ts and docs/cms.md.
  */
 export const prerender = false;
 

@@ -274,8 +274,8 @@ export interface ToastLayoutInput {
   /** Bottom edge of the top row of floating controls (the search bar), in viewport px. */
   searchBottom: number | null;
   /**
-   * Left edge of the right-hand column of floating buttons (zoom, the developer buttons), in
-   * viewport px; null when none is showing.
+   * Left edge of the right-hand column of floating buttons (zoom, the developer tools button),
+   * in viewport px; null when none is showing.
    */
   rightControlsLeft?: number | null;
   /** The viewport's width (the toast region is fixed to the viewport). */

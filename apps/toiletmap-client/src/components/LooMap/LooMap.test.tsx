@@ -90,9 +90,7 @@ vi.mock("./MapMarkers", () => ({
   },
 }));
 vi.mock("../MapControlsPanel", () => ({ default: () => null }));
-vi.mock("../SettingsPanel", () => ({ default: () => null }));
-vi.mock("../DevTools", () => ({ default: () => null }));
-vi.mock("../DevToolsButton", () => ({ default: () => null }));
+vi.mock("../DeveloperTools", () => ({ default: () => null }));
 
 const mapState = vi.hoisted(() => ({ current: null as unknown as MapDataState }));
 vi.mock("./useMapData", () => ({ useMapData: () => mapState.current }));

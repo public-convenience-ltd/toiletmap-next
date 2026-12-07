@@ -4,6 +4,8 @@
  * validation and response handling on the server (the form also works without JavaScript),
  * and the FeedbackForm island uses them in the browser.
  */
+
+import { isRecord } from "../lib/guards";
 import { getApiUrl } from "./config";
 
 /** The server's limits (the `feedback` table's column sizes). */
@@ -95,9 +97,6 @@ export const SERVER_MESSAGE =
  */
 export const VERIFICATION_MESSAGE =
   "We couldn't check that this message came from a person, so it wasn't sent. Please try again later. Your message is still here.";
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  !!value && typeof value === "object" && !Array.isArray(value);
 
 /** zod's `error.format()` shape: `{ text: { _errors: ["…"] } }`. */
 const hasIssue = (issues: unknown, field: string): boolean => {
