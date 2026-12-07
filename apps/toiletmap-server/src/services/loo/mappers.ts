@@ -300,6 +300,12 @@ const calculateReportDiff = (
 };
 
 /**
+ * Shown to admins in place of a contributor name that is an Auth0 sub: a
+ * signed-in user with no nickname or name is credited under their sub.
+ */
+export const UNNAMED_CONTRIBUTOR_LABEL = "Signed-in user (no name)";
+
+/**
  * Maps a raw audit record (record_version) to a ReportResponse.
  * Calculates the diff between the old and new record states.
  */

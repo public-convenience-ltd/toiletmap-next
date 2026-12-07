@@ -1,8 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  formatDate,
-  getOpeningLabel,
-} from "../../src/admin/pages/loos/client/utils/formatters";
+import { formatDate, getOpeningLabel } from "../../src/admin/pages/loos/client/utils/formatters";
 
 const week = (day: string[]) => Array.from({ length: 7 }, () => [...day]);
 
