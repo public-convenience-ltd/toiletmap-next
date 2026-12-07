@@ -53,6 +53,9 @@ paths.
 - **Dataset export columns are an allowlist** (`LooService.getAllForExport`). Never add
   private columns (`contributors`, `removal_reason`, pending-change data).
   `test/fixtures/dataset-export/` must stay byte-identical.
+- **Admin-only data stays admin-only**: public reads never return `removalReason`,
+  contributor names or history values (`toPublicLoo`, `LooService.getReports`). Retention
+  periods live in `src/services/retention.ts`; the privacy policy states the same ones.
 - **No personal data in logs or Slack**: no IPs, user agents, emails, subs, contributor names,
   query strings or geocode queries. The logger drops the keys in `PERSONAL_DATA_KEYS`
   (`src/utils/logger.ts`) as a backstop.
