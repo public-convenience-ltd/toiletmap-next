@@ -8,6 +8,7 @@
  * Nothing from a report is trusted or stored: it is truncated and logged, and the URLs keep
  * only their origin and path (no query strings, which can carry personal data).
  */
+import { isRecord } from "../../lib/guards";
 
 /** Reports bigger than this are dropped unread. */
 export const MAX_CSP_REPORT_BYTES = 16 * 1024;
@@ -66,9 +67,6 @@ function fromBody(body: Record<string, unknown>, legacy: boolean): CspViolation 
     sample: text(get("sample", "script-sample"), 60) || undefined,
   };
 }
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  !!value && typeof value === "object" && !Array.isArray(value);
 
 /** The violations in a parsed report body (either format); [] for anything else. */
 export function parseCspReports(payload: unknown): CspViolation[] {

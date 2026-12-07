@@ -1,6 +1,6 @@
 import type { APIContext } from "astro";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { ALL, POST } from "../pages/api/csp-report";
+import { ALL, POST } from "../../pages/api/csp-report";
 import {
   CSP_LOG_FULL_PER_WINDOW,
   CSP_LOG_MAX_PER_WINDOW,

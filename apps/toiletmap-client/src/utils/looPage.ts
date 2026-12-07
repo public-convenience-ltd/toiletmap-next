@@ -6,7 +6,7 @@
  * Nothing in this module may be imported by browser islands.
  */
 import type { LooDetail } from "../api/loos";
-import { type ApiEnv, fetchApi } from "./api";
+import { type ApiEnv, fetchApi } from "../server/proxy";
 
 export type LooLoad =
   | { kind: "found"; loo: LooDetail }

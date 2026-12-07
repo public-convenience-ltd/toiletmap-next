@@ -1,4 +1,5 @@
 import type { OpeningTimes, TriStateValue } from "toiletmap-design-system";
+import { isRecord } from "../../lib/guards";
 import { isValidLatLng, type LatLng } from "./geometry";
 import {
   changedFormFields,
@@ -85,9 +86,6 @@ export function clearDraft(key: string): void {
 }
 
 const TRI_VALUES = new Set<string>(["true", "false", ""]);
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  !!value && typeof value === "object" && !Array.isArray(value);
 
 const readLocation = (value: unknown): LatLng | null | undefined => {
   if (value === null) return null;

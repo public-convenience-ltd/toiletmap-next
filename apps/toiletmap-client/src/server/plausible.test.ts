@@ -1,7 +1,6 @@
 // @vitest-environment node
 import { existsSync, readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
-import { isAllowedApiPath } from "./api";
 import {
   getPlausibleDomain,
   isTrackedPath,
@@ -16,6 +15,7 @@ import {
   proxyPlausibleScript,
   type ScriptCache,
 } from "./plausible";
+import { isAllowedApiPath } from "./proxy";
 
 const ORIGIN = "https://www.toiletmap.org.uk";
 const ON = { PLAUSIBLE_DOMAIN: "toiletmap.org.uk" };

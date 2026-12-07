@@ -2,15 +2,15 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
+import { SHARE_BUTTON_SCRIPT } from "../../utils/shareButtonScript";
 import { knownInlineScriptHashes, knownInlineScripts } from "./inlineScripts";
 import { inlineScripts, scriptHash } from "./securityHeaders";
-import { SHARE_BUTTON_SCRIPT } from "./shareButtonScript";
 
 /**
  * The CSP allows exactly the inline scripts the site ships. The build's own check (every
  * prerendered page's inline scripts are among them) runs in src/integrations/securityHeaders.ts.
  */
-const astroRuntime = resolve(import.meta.dirname, "../../node_modules/astro/dist/runtime");
+const astroRuntime = resolve(import.meta.dirname, "../../../node_modules/astro/dist/runtime");
 
 describe("knownInlineScripts", () => {
   it("are Astro's island loaders and every client directive, plus the Share button", () => {

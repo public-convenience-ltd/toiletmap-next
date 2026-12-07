@@ -8,7 +8,6 @@ import {
   cmsNotConfiguredPage,
   cmsOAuthCallbackErrorDetail,
   cmsOAuthConfig,
-  constantTimeEquals,
   exchangeGitHubCode,
   GITHUB_TOKEN_URL,
   githubAuthorizeUrl,
@@ -65,18 +64,12 @@ describe("cmsOAuthConfig", () => {
   });
 });
 
-describe("randomToken / constantTimeEquals", () => {
+describe("randomToken", () => {
   it("makes long, unpredictable hex tokens", () => {
     const a = randomToken();
     expect(a).toMatch(/^[0-9a-f]{64}$/);
     expect(randomToken()).not.toBe(a);
     expect(randomToken(16)).toHaveLength(32);
-  });
-
-  it("compares exactly", () => {
-    expect(constantTimeEquals("abc", "abc")).toBe(true);
-    expect(constantTimeEquals("abc", "abd")).toBe(false);
-    expect(constantTimeEquals("abc", "abcd")).toBe(false);
   });
 });
 

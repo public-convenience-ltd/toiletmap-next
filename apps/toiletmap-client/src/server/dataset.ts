@@ -4,6 +4,7 @@
  * writes (see apps/toiletmap-server/src/services/export). The bucket is bound
  * in the production worker only.
  */
+import { isRecord } from "../lib/guards";
 
 /** The part of an R2 object this module reads. */
 export type DatasetObject = {
@@ -284,9 +285,6 @@ export type DatasetManifest = {
   files: DatasetManifestFile[];
   archives: string[];
 };
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === "object" && value !== null && !Array.isArray(value);
 
 const isManifestFile = (value: unknown): value is DatasetManifestFile =>
   isRecord(value) &&

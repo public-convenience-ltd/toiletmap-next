@@ -21,7 +21,7 @@
  * every failed sign-in logs one "[cms-oauth] …" line with its error code. Logs never hold a
  * token, a code, a state or an IP.
  */
-import { serializeJsonLd } from "./seo";
+import { serializeJsonLd } from "../utils/seo";
 
 export const CMS_OAUTH_PROVIDER = "github";
 export const CMS_OAUTH_BASE_PATH = "/api/cms-oauth";
@@ -177,14 +177,6 @@ export function randomToken(bytes = 32): string {
   return Array.from(crypto.getRandomValues(new Uint8Array(bytes)), (b) =>
     b.toString(16).padStart(2, "0"),
   ).join("");
-}
-
-/** Compares two strings in time that does not depend on where they first differ. */
-export function constantTimeEquals(a: string, b: string): boolean {
-  if (a.length !== b.length) return false;
-  let diff = 0;
-  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
-  return diff === 0;
 }
 
 /** Where GitHub sends the editor back to: always this site's own callback. */

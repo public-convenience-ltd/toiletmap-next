@@ -10,7 +10,7 @@ import {
   PROXY_MAX_BODY_BYTES,
   proxyApiRequest,
   proxyLegacyGraphqlRequest,
-} from "./api";
+} from "./proxy";
 
 const ORIGIN = "https://www.toiletmap.org.uk";
 

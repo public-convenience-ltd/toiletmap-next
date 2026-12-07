@@ -9,7 +9,7 @@
  *   (src/integrations/securityHeaders.ts, via staticHeadersRules).
  *
  * Both allow the same inline scripts: the hashes of the scripts the site itself ships
- * (src/utils/inlineScripts.ts), never of whatever a response happens to contain.
+ * (src/server/csp/inlineScripts.ts), never of whatever a response happens to contain.
  *
  * Worker-safe: no Node or Astro imports (the build integration and the e2e spec use it too).
  */
@@ -81,7 +81,7 @@ const GOOGLE_FONTS_CSS = "https://fonts.googleapis.com";
 const GOOGLE_FONTS_FILES = "https://fonts.gstatic.com";
 
 export interface SiteCspOptions {
-  /** `'sha256-…'` sources for the site's own inline scripts (src/utils/inlineScripts.ts). */
+  /** `'sha256-…'` sources for the site's own inline scripts (src/server/csp/inlineScripts.ts). */
   scriptHashes?: readonly string[];
   /** `astro dev`: also allow Vite's hot-reload WebSocket. */
   dev?: boolean;
@@ -323,7 +323,7 @@ export interface ApplyOptions {
   url: URL;
   /**
    * `'sha256-…'` sources script-src allows: the site's own inline scripts
-   * (knownInlineScriptHashes in src/utils/inlineScripts.ts). Never hashes of the response.
+   * (knownInlineScriptHashes in src/server/csp/inlineScripts.ts). Never hashes of the response.
    */
   scriptHashes: readonly string[];
   /** The worker's ENVIRONMENT var. */

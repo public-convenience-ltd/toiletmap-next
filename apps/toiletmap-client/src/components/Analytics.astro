@@ -1,11 +1,11 @@
 ---
 /**
- * Plausible Analytics script tag, served from our own origin (see src/utils/plausible.ts).
+ * Plausible Analytics script tag, served from our own origin (see src/server/plausible.ts).
  * Renders nothing unless PLAUSIBLE_DOMAIN is set, and nothing on untracked pages (CMS,
  * dev, sign-in, the contribution forms) or for visitors sending GPC / Do Not Track.
  */
 import { env } from "cloudflare:workers";
-import { plausibleScriptTag } from "../utils/plausible";
+import { plausibleScriptTag } from "../server/plausible";
 
 // A prerendered page has no visitor request to read headers from.
 const tag = plausibleScriptTag(

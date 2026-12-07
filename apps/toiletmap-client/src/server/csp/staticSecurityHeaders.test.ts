@@ -2,7 +2,7 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { unknownInlineScripts } from "../integrations/securityHeaders";
+import { unknownInlineScripts } from "../../integrations/securityHeaders";
 import {
   CMS_CSP_ENFORCED,
   CSP_HEADER,
@@ -132,7 +132,7 @@ describe("withStaticSecurityHeaders", () => {
 
   it("works with the real public/_headers", async () => {
     const { readFile } = await import("node:fs/promises");
-    const real = await readFile(join(import.meta.dirname, "../../public/_headers"), "utf8");
+    const real = await readFile(join(import.meta.dirname, "../../../public/_headers"), "utf8");
     const headers = headersFor(
       withStaticSecurityHeaders(real, { production: true, scriptHashes: [] }),
       "/cms/",

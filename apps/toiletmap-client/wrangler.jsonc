@@ -33,7 +33,7 @@
         "AUTH0_SCOPE": "openid profile email",
         "AUTH0_AUDIENCE": "https://www.toiletmap.org.uk/api"
       },
-      // Per-IP limit for the CMS's GitHub sign-in (/api/cms-oauth/*, src/utils/cmsOAuth.ts).
+      // Per-IP limit for the CMS's GitHub sign-in (/api/cms-oauth/*, src/server/cmsOAuth.ts).
       // Its own namespace, apart from production's (3000) and toiletmap-server's (1000-1004,
       // 2000-2004); namespace ids are per Cloudflare account. Without the binding (local dev)
       // sign-in is not limited.
@@ -59,7 +59,7 @@
       // toiletmap-server's daily export writes them. Production only: preview and
       // dev have no binding, and the /dataset page says downloads are live-site only.
       "r2_buckets": [{ "binding": "EXPORTS", "bucket_name": "toiletmap-exports" }],
-      // Per-IP limit for the CMS's GitHub sign-in (/api/cms-oauth/*, src/utils/cmsOAuth.ts):
+      // Per-IP limit for the CMS's GitHub sign-in (/api/cms-oauth/*, src/server/cmsOAuth.ts):
       // 20 requests a minute. Namespace 3000: toiletmap-server uses 1000-1004 and 2000-2004,
       // preview 3001.
       "ratelimits": [
