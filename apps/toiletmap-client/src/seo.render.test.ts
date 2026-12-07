@@ -225,6 +225,41 @@ describe("/loos/:id in the built worker (needs dist/ from `astro build`; skipped
   });
 });
 
+describe("/feedback in the built worker (needs dist/; skipped without it)", () => {
+  const canonical = (html: string) => html.match(/<link rel="canonical" href="([^"]+)">/)?.[1];
+
+  it.skipIf(!built)("a plain visit is a permanent redirect to the contact page", async () => {
+    for (const path of ["/feedback", "/feedback?loo=not%20an%20id", "/feedback?sent=0"]) {
+      const response = await fetchBuilt(path);
+      expect(response.status, path).toBe(301);
+      expect(new URL(response.headers.get("location") ?? "", SITE).pathname, path).toBe("/contact");
+    }
+    expect(apiCalls).toEqual([]);
+  });
+
+  it.skipIf(!built)(
+    "keeps the per-toilet and sent pages, noindex, with /contact as their canonical",
+    async () => {
+      const about = await fetchBuilt(`/feedback?loo=${ID}`);
+      expect(about.status).toBe(200);
+      const aboutHtml = await about.text();
+      expect(aboutHtml).toContain("Victoria Park");
+      expect(aboutHtml).toContain('content="noindex');
+      expect(canonical(aboutHtml)).toBe(`${SITE}/contact`);
+      // The details panel's button is "Edit" (it was "Suggest an edit" in an older design).
+      expect(aboutHtml).toContain("<strong>Edit</strong>");
+      expect(aboutHtml).not.toContain("Suggest an edit");
+
+      const sent = await fetchBuilt("/feedback?sent=1");
+      expect(sent.status).toBe(200);
+      const sentHtml = await sent.text();
+      expect(sentHtml).toContain("Thank you, your message has been sent");
+      expect(sentHtml).toContain('content="noindex');
+      expect(canonical(sentHtml)).toBe(`${SITE}/contact`);
+    },
+  );
+});
+
 describe("robots.txt, sitemap and RSS in the built worker (needs dist/; skipped without it)", () => {
   it.skipIf(!built)("robots.txt points at the sitemap in production", async () => {
     const response = await fetchBuilt("/robots.txt");
@@ -249,6 +284,9 @@ describe("robots.txt, sitemap and RSS in the built worker (needs dist/; skipped 
     const xml = await response.text();
     expect(xml).toContain(`<url><loc>${SITE}/</loc></url>`);
     expect(xml).toContain(`<url><loc>${SITE}/dataset</loc></url>`);
+    // The contact page holds the form; /feedback only handles it.
+    expect(xml).toContain(`<url><loc>${SITE}/contact</loc></url>`);
+    expect(xml).not.toContain(`${SITE}/feedback`);
     expect(xml).toContain(`<url><loc>${SITE}/loos/${ID}</loc></url>`);
     expect(apiCalls).toEqual(["/api/loos/dump"]);
   });

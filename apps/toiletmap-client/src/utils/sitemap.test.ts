@@ -35,6 +35,7 @@ describe("sitemapEntries", () => {
       pages: [
         { id: "privacy", data: { title: "Privacy" } },
         { id: "about", data: { title: "About" } },
+        { id: "contact", data: { title: "Contact us" } },
         { id: "app/privacy", data: { title: "App privacy" } },
       ],
       posts: [
@@ -47,11 +48,11 @@ describe("sitemapEntries", () => {
     expect(entries.map((entry) => entry.loc)).toEqual([
       `${SITE}/`,
       `${SITE}/posts`,
-      `${SITE}/feedback`,
       `${SITE}/dataset`,
       `${SITE}/explorer`,
       `${SITE}/about`,
       `${SITE}/app/privacy`,
+      `${SITE}/contact`,
       `${SITE}/privacy`,
       `${SITE}/posts/newer`,
       `${SITE}/posts/older`,

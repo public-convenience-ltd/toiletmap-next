@@ -1,16 +1,21 @@
 ---
 /**
- * /feedback: send the Toilet Map team a message (optionally with an email address for a
- * reply). `?loo=<id>` makes it about one toilet ("Report a problem → Something else"): the
- * page names the toilet and stores its path as the message's `route`.
+ * /feedback: the feedback form's handler. People write general messages on the contact page
+ * (src/pages/contact.astro), so a plain visit here is a 301 to /contact. This page is only:
  *
- * Progressive enhancement: the FeedbackForm island posts JSON to /api/feedback (through
- * the /api proxy). Without JavaScript the form posts here instead: this page validates,
- * sends it upstream itself and, on success, redirects to `?sent=1` (post/redirect/get), or
- * shows the form again with the errors and what was typed.
+ * - the form post without JavaScript (from /contact or from here): it validates, sends the
+ *   message upstream itself and, on success, redirects to `?sent=1` (post/redirect/get), or
+ *   shows the form again with the errors and what was typed;
+ * - `?sent=1`, the thank-you page after that post;
+ * - `?loo=<id>`, a message about one toilet ("Report a problem → Something else"): the page
+ *   names the toilet and stores its path as the message's `route`.
+ *
+ * With JavaScript the FeedbackForm island posts JSON to /api/feedback (through the /api
+ * proxy) instead. None of these versions is for search engines: their canonical is /contact.
  */
 import { env } from "cloudflare:workers";
 import {
+  CONTACT_PATH,
   FEEDBACK_LOO_PARAM,
   FEEDBACK_PATH,
   type FeedbackOutcome,
@@ -100,6 +105,8 @@ if (Astro.request.method === "POST") {
 } else {
   if (!isPlausibleLooId(looId)) looId = null;
   if (Astro.url.searchParams.get("sent") === "1") initial = { sent: true };
+  // A plain visit (old links, bookmarks): the form is on the contact page now.
+  else if (!looId) return Astro.redirect(CONTACT_PATH, 301);
 }
 
 // The toilet the message is about. Unknown ids are dropped; if the API is down, the message
@@ -112,9 +119,6 @@ if (looId) {
 }
 
 const failed = hasErrors(initial.errors ?? {}) || !!initial.submitError;
-// Only the plain page is for search engines; the sent page, error pages and the per-toilet
-// versions point their canonical at it.
-const noindex = Astro.request.method === "POST" || !!initial.sent || !!looId;
 // "Sign in" comes back to this form (about the same toilet), not to its "sent" state.
 const signInUrl = new URL(Astro.url);
 signInUrl.searchParams.delete("sent");
@@ -130,16 +134,16 @@ const title = initial.sent
   title={title}
   description="Tell the Toilet Map team about a problem, an idea or anything else. We read every message."
   heading="Send us feedback"
-  canonical={FEEDBACK_PATH}
-  noindex={noindex}
+  canonical={CONTACT_PATH}
+  noindex
   signInReturnTo={signInReturnTo}
 >
   {
     !initial.sent && (
       <p data-feedback-intro>
         Tell us about a problem with the site or the map, an idea, or anything else. If a
-        toilet's details are wrong, you can also fix them yourself: find it on the map and
-        choose <strong>Suggest an edit</strong>.
+        toilet's details are wrong, you can also fix them yourself: open it on the map and
+        choose <strong>Edit</strong>, or <strong>Report a problem</strong> if it has closed.
       </p>
     )
   }
