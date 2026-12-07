@@ -219,29 +219,31 @@ export const userStatistics = async (c: AdminContext) => {
           <Stack space="s">
             <form method="get" data-autosubmit="search" data-allow-empty="true">
               {selectedHandle && <input type="hidden" name="handle" value={selectedHandle} />}
-              <div class="admin-field admin-search">
+              <div class="admin-field">
                 <label class="admin-label" for="user-search">
                   Contributor name or handle
                 </label>
-                <InputField
-                  type="text"
-                  id="user-search"
-                  name="search"
-                  placeholder="e.g. Jess Cooper"
-                  value={searchTerm}
-                  autocomplete="off"
-                />
-                <Icon icon="magnifying-glass" class="admin-search__icon" />
-                {searchTerm && (
-                  <button
-                    type="button"
-                    class="admin-search__clear"
-                    data-clear-search
-                    aria-label="Clear search"
-                  >
-                    <Icon icon="xmark" />
-                  </button>
-                )}
+                <span class="admin-search">
+                  <InputField
+                    type="text"
+                    id="user-search"
+                    name="search"
+                    placeholder="e.g. Jess Cooper"
+                    value={searchTerm}
+                    autocomplete="off"
+                  />
+                  <Icon icon="magnifying-glass" class="admin-search__icon" />
+                  {searchTerm && (
+                    <button
+                      type="button"
+                      class="admin-search__clear"
+                      data-clear-search
+                      aria-label="Clear search"
+                    >
+                      <Icon icon="xmark" />
+                    </button>
+                  )}
+                </span>
               </div>
             </form>
 

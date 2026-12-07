@@ -365,7 +365,7 @@ export const looDetail = async (c: Context<{ Bindings: Env }>) => {
           <Stack space="m">
             {mapUrl && (
               <div class="admin-card admin-card--flush">
-                <iframe class="admin-map" src={mapUrl} title="Toilet location map" loading="lazy" />
+                <iframe class="admin-map" src={mapUrl} title="Toilet location map" />
               </div>
             )}
 

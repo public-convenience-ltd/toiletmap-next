@@ -62,29 +62,31 @@ export function LoosSearchControls({
   return (
     <section class="admin-filters" aria-label="Search and filters">
       <div class="admin-split admin-split--end">
-        <div class="admin-field admin-search admin-grow">
+        <div class="admin-field admin-grow">
           <label class="admin-label" for="loos-search">
             Search
           </label>
-          <InputField
-            id="loos-search"
-            type="text"
-            placeholder="Name, notes, geohash or area"
-            value={localSearch}
-            onInput={handleSearchInput}
-            autocomplete="off"
-          />
-          <Icon icon="magnifying-glass" class="admin-search__icon" />
-          {localSearch && (
-            <button
-              type="button"
-              class="admin-search__clear"
-              onClick={handleClearSearch}
-              aria-label="Clear search"
-            >
-              <Icon icon="xmark" />
-            </button>
-          )}
+          <span class="admin-search">
+            <InputField
+              id="loos-search"
+              type="text"
+              placeholder="Name, notes, geohash or area"
+              value={localSearch}
+              onInput={handleSearchInput}
+              autocomplete="off"
+            />
+            <Icon icon="magnifying-glass" class="admin-search__icon" />
+            {localSearch && (
+              <button
+                type="button"
+                class="admin-search__clear"
+                onClick={handleClearSearch}
+                aria-label="Clear search"
+              >
+                <Icon icon="xmark" />
+              </button>
+            )}
+          </span>
         </div>
         <Button variant="secondary" onClick={onRefresh} disabled={loading}>
           Refresh
