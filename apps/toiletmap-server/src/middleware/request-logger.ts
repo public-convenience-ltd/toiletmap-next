@@ -10,7 +10,7 @@ import { createLogger } from "../utils/logger";
  * timing and whether the caller was signed in.
  *
  * It never logs who the caller is: no IP address, user agent, Auth0 sub,
- * email or contributor name (L15). The request id ties the lines of one
+ * email or contributor name. The request id ties the lines of one
  * request together; nothing ties requests to a person.
  */
 export const requestLogger = (

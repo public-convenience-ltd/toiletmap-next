@@ -4,10 +4,11 @@
  * Provides JSON-formatted logs compatible with Cloudflare Workers logging
  * and log aggregation services.
  *
- * Logs never say who a caller is (L15): no IP address, user agent, search
- * term, email, Auth0 sub or contributor name. Call sites log non-identifying
- * fields instead (request id, route, status, `signedIn`). As a backstop, the
- * logger drops the top-level context fields in {@link PERSONAL_DATA_KEYS}.
+ * Logs never say who a caller is, so they hold no personal data: no IP
+ * address, user agent, search term, email, Auth0 sub or contributor name.
+ * Call sites log non-identifying fields instead (request id, route, status,
+ * `signedIn`). As a backstop, the logger drops the top-level context fields
+ * in {@link PERSONAL_DATA_KEYS}.
  */
 
 type LogLevel = "debug" | "info" | "warn" | "error";
