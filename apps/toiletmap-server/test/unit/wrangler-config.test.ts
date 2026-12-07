@@ -118,6 +118,27 @@ describe("admin site links (PUBLIC_SITE_URL)", () => {
   });
 });
 
+describe.each([
+  ["toiletmap-server", serverConfig],
+  ["toiletmap-client", clientConfig],
+])("%s logs", (_workerName, config) => {
+  // An invocation log holds the request's full URL. Query strings carry search
+  // terms, coordinates and sign-in codes, which must never reach the logs.
+  it("keeps Workers Logs on and Cloudflare's invocation logs off", () => {
+    const { observability } = config as {
+      observability?: { enabled?: boolean; logs?: { invocation_logs?: boolean } };
+    };
+    expect(observability?.enabled).toBe(true);
+    expect(observability?.logs?.invocation_logs).toBe(false);
+  });
+
+  it("does not turn them back on in any environment", () => {
+    for (const env of Object.values(config.env)) {
+      expect(env).not.toHaveProperty("observability");
+    }
+  });
+});
+
 describe("package scripts", () => {
   it.each(["apps/toiletmap-server/package.json", "apps/toiletmap-client/package.json"])(
     "%s has no script that uploads versions to the production script name",
