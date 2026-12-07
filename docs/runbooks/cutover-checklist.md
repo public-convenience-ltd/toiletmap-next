@@ -51,14 +51,22 @@ the cutover is complete.
 
 ## After DNS moves
 
-10. Set the repository variables `PRODUCTION_CLIENT_URL` and `PRODUCTION_SERVER_URL` to the
-    real domain, so the smoke check uses it.
+10. Set the repository variable `PRODUCTION_CLIENT_URL` to the real domain, so the smoke check
+    uses it (`PRODUCTION_SERVER_URL` too, once the server has its own hostname: step 12).
 11. Remove `https://toiletmap-client.gbtoiletmap.workers.dev` from the server's
     `ALLOWED_ORIGINS` in `env.production`. (Wildcards were never allowed: they are ignored.)
     In the same place, set `PUBLIC_SITE_URL` to `https://www.toiletmap.org.uk`, so the admin's
     add and edit links go to the real domain.
-12. Once Flutter testing no longer needs them, set `workers_dev: false` in `env.production` of
-    both `wrangler.jsonc` files.
+12. Once Flutter testing no longer needs it, set `workers_dev: false` in the client's
+    `env.production`. Keep it on for the server until the server has its own hostname: its
+    `wrangler.jsonc` has no route or custom domain, so `workers.dev` is its only address. When
+    it gets one, point these at it before turning `workers_dev` off:
+    - `AUTH0_REDIRECT_URI` in the server's `env.production` (and the Auth0 application's
+      callback URL). Its origin is also the admin link in cron Slack messages
+      (`adminOriginFromEnv`).
+    - `PUBLIC_API_URL` in the client's `env.production`.
+    - `openApiServers` in `apps/toiletmap-server/src/docs/config.ts`.
+    - The URL in the kill-switch runbook's [check](kill-switch.md#check-it-took-effect).
 13. Remove the legacy export cron (`0 0 * * *` → `/api/cron/daily_export` in the legacy
     repository's `vercel.json`). Delete the legacy Blob files under `exports/` once they are a
     couple of weeks stale.
