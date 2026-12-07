@@ -40,6 +40,9 @@ export type PendingPage = {
 };
 export type PendingChangeStatus = "pending" | "approved" | "rejected";
 
+/** `oldestAgeSeconds` is null when nothing is waiting. */
+export type PendingQueueSummary = { count: number; oldestAgeSeconds: number | null };
+
 export interface PendingChangeRow {
   id: string;
   type: PendingChangeType;
@@ -105,6 +108,24 @@ export class PendingChangeService {
   /** Number of changes awaiting review (indexed on status; cheap enough for every admin page). */
   countPending(): Promise<number> {
     return this.prisma.pending_change.count({ where: { status: "pending" } });
+  }
+
+  /**
+   * The queue's size and how long its oldest change has waited, for the Slack
+   * alerts. The age is worked out by the database, whose clock set
+   * `submitted_at`. Reads no other column.
+   */
+  async queueSummary(): Promise<PendingQueueSummary> {
+    const [row] = await this.prisma.$queryRaw<
+      Array<{ count: number; oldest_age_seconds: number | null }>
+    >`
+      SELECT
+        count(*)::int AS count,
+        floor(extract(epoch FROM now() - min(submitted_at)))::int AS oldest_age_seconds
+      FROM pending_change
+      WHERE status = 'pending'
+    `;
+    return { count: row?.count ?? 0, oldestAgeSeconds: row?.oldest_age_seconds ?? null };
   }
 
   /**

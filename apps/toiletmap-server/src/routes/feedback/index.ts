@@ -25,8 +25,8 @@ import {
   FEEDBACK_ROUTE_MAX_LENGTH,
   FEEDBACK_TEXT_MAX_LENGTH,
 } from "../../services/feedback/feedback.service";
-import { scheduleFeedbackNotification } from "../../services/feedback/notify";
 import { TURNSTILE_TOKEN_MAX_LENGTH, verifyTurnstile } from "../../services/feedback/turnstile";
+import { scheduleFeedbackNotification } from "../../services/moderation-alert";
 import type { AppVariables, Env } from "../../types";
 import { logger } from "../../utils/logger";
 
@@ -165,7 +165,7 @@ feedbackRouter.post(
       return c.json({ message: "Could not save your feedback. Please try again." }, 500);
     }
 
-    // Counts only (never the text), throttled: see services/feedback/notify.ts.
+    // Counts only (never the text), throttled: see services/moderation-alert.ts.
     scheduleFeedbackNotification(c);
 
     // 200, not 201: the Flutter app treats only 200 as success.

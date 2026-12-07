@@ -810,7 +810,9 @@ describe("moderation alerts", () => {
 
     expect(calls).toHaveLength(1);
     const text = (JSON.parse(calls[0]?.body ?? "{}") as { text: string }).text;
-    expect(text).toMatch(/^\d+ changes? awaiting review$/);
+    expect(text).toMatch(
+      /^\*\d+ changes? (is|are) waiting for review\.\* (It|The oldest) has waited (less than an hour|\d+ (hours?|days?))\. <https:\/\/integration\.test\/admin\/pending\|Review (it|them)>$/,
+    );
     expect(calls[0]?.body).not.toContain("Secret details");
     expect(calls[0]?.body).not.toContain("198.51.100.7");
     expect(calls[0]?.body).not.toContain(loo.id);
@@ -852,6 +854,6 @@ describe("moderation alerts", () => {
     expect(calls).toHaveLength(1);
     const text = (JSON.parse(calls[0]?.body ?? "{}") as { text: string }).text;
     expect(text).toContain("removed from the map");
-    expect(text).toContain(`/admin/loos/${loo.id}`);
+    expect(text).toContain(`<https://integration.test/admin/loos/${loo.id}|`);
   });
 });

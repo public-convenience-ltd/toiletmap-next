@@ -113,16 +113,19 @@ describe("isMove", () => {
 });
 
 describe("alert texts", () => {
-  const link = "https://api.example/admin/loos/0123456789abcdef01234567";
+  const origin = "https://api.example";
+  const id = "0123456789abcdef01234567";
   it("removal alert: a count and a link", () => {
-    expect(removalAlertText(1, link)).toBe(
-      `1 toilet removed from the map in the last 24 hours. Latest direct removal: ${link}`,
+    expect(removalAlertText(1, origin, id)).toBe(
+      `*1 toilet was removed from the map in the last 24 hours.* <${origin}/admin/loos/${id}|See it>`,
     );
-    expect(removalAlertText(3, link)).toMatch(/^3 toilets removed/);
+    expect(removalAlertText(3, origin, id)).toBe(
+      `*3 toilets were removed from the map in the last 24 hours.* <${origin}/admin/loos/${id}|See the latest>`,
+    );
   });
-  it("daily-cap alert: the cap and a link", () => {
-    expect(dailyCapAlertText(10, link)).toBe(
-      `An account reached its daily limit of 10 removals and moves; its change to ${link} was queued for review (see /admin/pending).`,
+  it("daily-cap alert: the cap and links to the toilet and the queue", () => {
+    expect(dailyCapAlertText(10, origin, id)).toBe(
+      `*An account reached its daily limit of 10 removals and moves.* Its change to <${origin}/admin/loos/${id}|this toilet> was queued. <${origin}/admin/pending|Review the queue>`,
     );
   });
 });

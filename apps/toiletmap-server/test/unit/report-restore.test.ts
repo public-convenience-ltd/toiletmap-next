@@ -13,7 +13,7 @@ import {
   MODERATION_ALERT_INTERVAL_MS,
   moderationAlertText,
   scheduleModerationAlert,
-  sendModerationAlert,
+  sendSlackText,
   shouldSendModerationAlert,
 } from "../../src/services/moderation-alert";
 import type { AppVariables, Env, RequestUser } from "../../src/types";
@@ -348,35 +348,42 @@ describe("isConfirmedAdmin", () => {
 describe("moderation alerts", () => {
   beforeEach(() => __moderationAlertTestUtils.reset());
 
-  it("says only how many changes are waiting", () => {
-    expect(moderationAlertText(1)).toBe("1 change awaiting review");
-    expect(moderationAlertText(3)).toBe("3 changes awaiting review");
+  /** What `runSchedule` posts for a queue of `count`: `app.request` serves http://localhost. */
+  const queueText = (count: number) =>
+    moderationAlertText({ count, oldestAgeSeconds: 60 }, "http://localhost");
+
+  it("says how many changes are waiting, for how long, and links to the queue", () => {
+    expect(queueText(1)).toBe(
+      "*1 change is waiting for review.* It has waited less than an hour. <http://localhost/admin/pending|Review it>",
+    );
+    expect(queueText(3)).toBe(
+      "*3 changes are waiting for review.* The oldest has waited less than an hour. <http://localhost/admin/pending|Review them>",
+    );
   });
 
-  it("posts the count as JSON to the webhook", async () => {
+  it("posts the text as JSON to the webhook", async () => {
     const fetchImpl = vi.fn(async () => new Response("ok"));
-    const sent = await sendModerationAlert({
+    const sent = await sendSlackText({
       webhookUrl: "https://hooks.example/abc",
-      count: 3,
+      alert: "queue",
+      text: queueText(3),
       fetchImpl,
     });
     expect(sent).toBe(true);
     expect(fetchImpl).toHaveBeenCalledWith("https://hooks.example/abc", {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ text: "3 changes awaiting review" }),
+      body: JSON.stringify({ text: queueText(3) }),
+      signal: expect.any(AbortSignal),
     });
   });
 
   it("swallows webhook failures", async () => {
+    const message = { webhookUrl: "https://x", alert: "queue", text: queueText(1) } as const;
     const failing = vi.fn(async () => new Response("no", { status: 500 }));
-    expect(
-      await sendModerationAlert({ webhookUrl: "https://x", count: 1, fetchImpl: failing }),
-    ).toBe(false);
+    expect(await sendSlackText({ ...message, fetchImpl: failing })).toBe(false);
     const throwing = vi.fn(() => Promise.reject(new Error("offline")));
-    expect(
-      await sendModerationAlert({ webhookUrl: "https://x", count: 1, fetchImpl: throwing }),
-    ).toBe(false);
+    expect(await sendSlackText({ ...message, fetchImpl: throwing })).toBe(false);
   });
 
   const runSchedule = async (
@@ -393,7 +400,9 @@ describe("moderation alerts", () => {
     const tasks: Promise<unknown>[] = [];
     const app = new Hono<{ Variables: AppVariables; Bindings: Env }>();
     app.get("/", (c) => {
-      c.set("pendingChangeService", { countPending } as AppVariables["pendingChangeService"]);
+      c.set("pendingChangeService", {
+        queueSummary: async () => ({ count: await countPending(), oldestAgeSeconds: 60 }),
+      } as AppVariables["pendingChangeService"]);
       scheduleModerationAlert(c, fetchImpl, now);
       return c.text("ok");
     });
@@ -426,9 +435,7 @@ describe("moderation alerts", () => {
     );
     expect(tasks).toHaveLength(1);
     expect(fetchImpl).toHaveBeenCalledTimes(1);
-    expect(fetchImpl.mock.calls[0]?.[1]?.body).toBe(
-      JSON.stringify({ text: "4 changes awaiting review" }),
-    );
+    expect(fetchImpl.mock.calls[0]?.[1]?.body).toBe(JSON.stringify({ text: queueText(4) }));
   });
 
   it("never rejects the background task when counting fails", async () => {
@@ -472,18 +479,13 @@ describe("moderation alerts", () => {
       clock += 1000;
       await runSchedule(env, async () => count, { now, fetchImpl });
     }
-    expect(posted()).toEqual([
-      "2 changes awaiting review",
-      "5 changes awaiting review",
-      "10 changes awaiting review",
-      "25 changes awaiting review",
-    ]);
+    expect(posted()).toEqual([2, 5, 10, 25].map(queueText));
 
     // After the interval the next change posts again, once.
     clock += MODERATION_ALERT_INTERVAL_MS;
     await runSchedule(env, async () => 31, { now, fetchImpl });
     await runSchedule(env, async () => 32, { now, fetchImpl });
-    expect(posted().at(-1)).toBe("31 changes awaiting review");
+    expect(posted().at(-1)).toBe(queueText(31));
     expect(fetchImpl).toHaveBeenCalledTimes(5);
   });
 

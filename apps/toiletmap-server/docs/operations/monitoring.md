@@ -45,6 +45,7 @@ Lines worth searching for:
 | "Failed to check whether user is blocked" | An Auth0 lookup failed; that user's writes are queued. |
 | "Could not read write_mode from SETTINGS" | KV is unreadable; the last known mode is used. |
 | "Dataset export refused" / "Dataset export failed" | See [dataset export](dataset-export.md#monitoring-and-failures). |
+| "Slack alert failed" | A Slack message was not delivered. Has the alert and the HTTP status or error name. See [alerts](../../../../docs/write-safety.md#alerts). |
 | "Legacy GraphQL request" | One per GraphQL call, with the operation name. |
 
 The client worker logs CSP reports as `[csp] ...` lines

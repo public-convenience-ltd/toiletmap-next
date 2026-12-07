@@ -343,6 +343,83 @@ describe("InsightsService: activity", () => {
   });
 });
 
+describe("InsightsService: daily activity", () => {
+  const HOUR = DAY / 24;
+  const daily = (now?: Date) => new InsightsService(getPrismaClient()).getDailyActivity({ now });
+
+  it("counts the 24 hours before a fixed time, by the Overview's definitions", async () => {
+    const now = new Date("2031-05-06T00:17:00.000Z");
+    const ago = (hours: number) => new Date(now.getTime() - hours * HOUR);
+    const area = await createArea(7.5, -37.5);
+    let step = 0;
+    const at = () => ({ lat: area.lat + ++step * 0.001, lng: area.lng });
+    const before = await daily(now);
+
+    // Toilets added: 2 in the window, 1 before it, 1 after `now`, 1 with no date.
+    for (const hours of [1, 23.9, 24.1, -1]) {
+      await insertToilet({ at: at(), createdAt: ago(hours) });
+    }
+    await insertToilet({ at: at(), createdAt: null });
+
+    const base = {
+      active: true,
+      updated_at: "2031-01-01T00:00:00+00:00",
+      verified_at: null,
+      contributors: ["Someone"],
+    };
+    const edited = { ...base, updated_at: "2031-02-01T00:00:00+00:00" };
+    await insertAuditUpdate(ago(2), base, edited);
+    await insertAuditUpdate(ago(23.9), base, edited);
+    await insertAuditUpdate(ago(24.1), base, edited); // too old
+    await insertAuditUpdate(ago(-1), base, edited); // after `now`
+    await insertAuditUpdate(ago(3), base, { ...edited, active: false });
+    await insertAuditUpdate(ago(4), { ...base, active: false }, edited);
+    await insertAuditUpdate(ago(30), base, { ...edited, active: false }); // too old
+    await insertAuditUpdate(ago(5), base, { ...base, verified_at: ago(5).toISOString() });
+    await insertAuditUpdate(ago(6), base, { ...base, verified_at: ago(6).toISOString() });
+    await insertAuditUpdate(ago(7), base, { ...base, verified_at: ago(7).toISOString() });
+    // A rewrite that changes neither (the erase runbook): counts as nothing.
+    await insertAuditUpdate(ago(8), base, { ...base, contributors: ["erased-1234"] });
+
+    // Reviews, by reviewed_at. Changes still waiting are not activity.
+    await insertPending({ status: "approved", submittedAt: ago(50), reviewedAt: ago(1) });
+    await insertPending({ status: "approved", submittedAt: ago(50), reviewedAt: ago(30) });
+    await insertPending({ status: "rejected", submittedAt: ago(9), reviewedAt: ago(2) });
+    await insertPending({ status: "rejected", submittedAt: ago(9), reviewedAt: ago(3) });
+    await insertPending({ status: "pending", submittedAt: ago(1) });
+
+    await insertFeedback(ago(1));
+    await insertFeedback(ago(23.9));
+    await insertFeedback(ago(24.1));
+
+    expect(delta(await daily(now), before)).toEqual({
+      added: 2,
+      edits: 2,
+      removals: 1,
+      restores: 1,
+      confirmations: 3,
+      approved: 1,
+      rejected: 2,
+      feedback: 2,
+    });
+  });
+
+  it("ends the window at the database's clock by default", async () => {
+    const ago = (hours: number) => new Date(Date.now() - hours * HOUR);
+    const before = await daily();
+
+    await insertPending({ status: "approved", submittedAt: ago(40), reviewedAt: ago(1) });
+    await insertPending({ status: "approved", submittedAt: ago(40), reviewedAt: ago(25) });
+    await insertFeedback(ago(2));
+    await insertFeedback(ago(26));
+    await insertFeedback(ago(-2)); // after the database's now()
+
+    const after = await daily();
+    expect(after.approved - before.approved).toBe(1);
+    expect(after.feedback - before.feedback).toBe(1);
+  });
+});
+
 describe("InsightsService: areas needing attention", () => {
   it("lists areas by active toilets that may be out of date, most first", async () => {
     const now = new Date();
