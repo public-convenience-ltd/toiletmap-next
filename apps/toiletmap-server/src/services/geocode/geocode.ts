@@ -181,8 +181,15 @@ export const mapPostcodeResult = (
   };
 };
 
-const describeError = (error: unknown): string =>
-  error instanceof Error ? `${error.name}: ${error.message}` : String(error);
+/**
+ * An error for a {@link GeocodeUpstreamError} message, which is logged. Ours
+ * are built from fixed text and status codes; anything else (a fetch error,
+ * whose message may quote the URL and so the search) is named only.
+ */
+const describeError = (error: unknown): string => {
+  if (error instanceof GeocodeUpstreamError) return error.message;
+  return error instanceof Error ? error.name : "unknown error";
+};
 
 export interface GeocoderOptions {
   fetchImpl?: FetchLike;

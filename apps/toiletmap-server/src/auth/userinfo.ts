@@ -89,14 +89,11 @@ export const fetchUserInfo = async (
     setCachedUserInfo(cacheKey, payload);
     return payload;
   } catch (error) {
-    if (error instanceof Error) {
-      logger.logError(error, { endpoint: "/userinfo" });
-    } else {
-      logger.error("Failed to fetch Auth0 userinfo", {
-        endpoint: "/userinfo",
-        errorMessage: String(error),
-      });
-    }
+    // The name only: a parse error quotes the body, which holds the profile.
+    logger.error("Failed to fetch Auth0 userinfo", {
+      endpoint: "/userinfo",
+      errorName: error instanceof Error ? error.name : "UnknownError",
+    });
     return null;
   }
 };

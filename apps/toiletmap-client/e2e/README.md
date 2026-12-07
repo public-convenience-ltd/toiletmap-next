@@ -81,10 +81,10 @@ reuses servers, uses 2 workers and 1 retry, records traces on retry, and stops t
 `e2e/.logs/auth.log`, `server.log` and `client.log`. Wrangler's own debug logs go to
 `e2e/.logs/wrangler/`. Nothing is written for reused servers.
 
-A server that exits mid-run is restarted with backoff, up to 5 times, and the restart is
-logged. Tests running during a restart can fail; in CI their retry normally passes. The mock
-Auth0 runs on its own because it makes new signing keys on every start: restarting it would
-sign every worker out.
+A server that exits mid-run is restarted with backoff, up to `MAX_RESTARTS` (5) times, and the
+restart is logged. Tests running during a restart can fail; in CI their retry normally passes.
+The mock Auth0 runs on its own because it makes new signing keys on every start: restarting it
+would sign every worker out.
 
 ## Projects
 
@@ -122,9 +122,10 @@ coordinates" box.
   `[e2e <run id>] ...` and placed in the Midlands, away from the default view.
 - The fixture deletes them after each test, with their `pending_change` and audit rows,
   through `apps/toiletmap-server/scripts/e2e-db.ts`.
-- The global setup sweeps `[e2e ...]` rows left by aborted runs older than an hour
-  (`db-sweep.spec.ts`). Several runs may share the database, so recent rows are kept. To
-  sweep by hand (`--all` also removes recent rows; only when no run is in progress):
+- The global setup sweeps `[e2e ...]` rows left by aborted runs older than
+  `E2E_SWEEP_MIN_AGE_MS` (an hour; `db-sweep.spec.ts`). Several runs may share the database,
+  so recent rows are kept. To sweep by hand (`--all` also removes recent rows; only when no
+  run is in progress):
 
   ```bash
   pnpm --filter toiletmap-server exec tsx scripts/e2e-db.ts sweep [--all]
@@ -149,7 +150,3 @@ checked once it is collapsed.
 **Headers, redirects and sign-in.** `csp.spec.ts` fails on any CSP violation on the main pages
 ([security](../docs/security.md#report-only)). `redirects.spec.ts` checks the legacy
 redirects. `sign-in.spec.ts` checks the return to the page and the error pages.
-
-## Known failures
-
-Known app bugs are `test.fixme` with the reason. Search the specs for `fixme`.

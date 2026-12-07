@@ -21,7 +21,8 @@ Code: `apps/toiletmap-server/src/services/write-mode.ts` (the setting) and
   and regenerating the dataset export.
 - To remove someone's `access:admin` during an incident, delete it in the Auth0 dashboard
   (User Management → Users → the user → Permissions, or the Roles tab if it comes from a
-  role), or block the user there. Either takes effect within 60 seconds.
+  role), or block the user there. Either takes effect within `MANAGEMENT_CACHE_TTL_MS`
+  (60 seconds).
 - The website shows "Editing is paused" on the forms and actions when the server answers
   `read_only`, keeping what was typed.
 - Spellings: `open`, `queue`, `read-only` (also `readonly`, `read_only`), any case. **Any other

@@ -334,6 +334,35 @@ describe("Admin Routes", () => {
     });
   });
 
+  it("tells browsers and shared caches to keep no admin response", async () => {
+    for (const path of ["/admin", "/admin/loos", "/admin/pending", "/admin/feedback"]) {
+      const res = await app.request(path, { headers: authenticatedHeaders() }, env);
+      expect(res.status, path).toBe(200);
+      expect(res.headers.get("Cache-Control"), path).toBe("no-store");
+    }
+    const denied = await app.request(
+      "/admin",
+      { headers: authenticatedHeaders({ permissions: [] }) },
+      env,
+    );
+    expect(denied.status).toBe(403);
+    expect(denied.headers.get("Cache-Control")).toBe("no-store");
+    for (const path of ["/admin", "/admin/login"]) {
+      const res = await app.request(path, {}, env);
+      expect(res.status, path).toBe(302);
+      expect(res.headers.get("Cache-Control"), path).toBe("no-store");
+    }
+  });
+
+  it("GET / (the caller's own profile) is never cached", async () => {
+    const res = await app.request("/", { headers: authenticatedHeaders() }, env);
+    expect(res.status).toBe(200);
+    expect(((await res.json()) as { user: { email: string } }).user.email).toBe(
+      "admin@example.com",
+    );
+    expect(res.headers.get("Cache-Control")).toBe("no-store");
+  });
+
   it("should show an access denied page when the user is authenticated without admin role", async () => {
     const res = await app.request(
       "/admin",

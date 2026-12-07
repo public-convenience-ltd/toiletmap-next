@@ -15,7 +15,6 @@ import {
   type FormattedExecutionResult,
   GraphQLError,
   type GraphQLFormattedError,
-  getOperationAST,
   parse,
 } from "graphql";
 import { Hono, type MiddlewareHandler } from "hono";
@@ -34,7 +33,13 @@ import { getLegacySchema } from "./executable-schema";
 import { LEGACY_GRAPHQL_LIMITS, validateLegacyDocument } from "./limits";
 import { isWideLegacyQuery, legacyGraphqlCacheKey } from "./request-shape";
 import { type LegacyGraphqlContext, queryResolvers } from "./resolvers";
-import { queryShapeHash, recordLegacyGraphqlUsage, rootFieldNames } from "./usage-counter";
+import {
+  definedOperationName,
+  knownRootFieldNames,
+  originLabel,
+  queryShapeHash,
+  recordLegacyGraphqlUsage,
+} from "./usage-counter";
 
 export { isLegacyGraphqlPath, LEGACY_GRAPHQL_PATH } from "./path";
 
@@ -219,15 +224,15 @@ const handleLegacyGraphql = async (c: AppContext): Promise<Response> => {
   let document: DocumentNode | undefined;
   let operationName: string | undefined;
 
-  /** What gets logged about each request: no IP, user agent or variables. */
+  /**
+   * What gets logged about each request: no IP, user agent or variables, and
+   * no free text (labels as the usage counter stores them).
+   */
   const usage = () => ({
-    operationName:
-      operationName ??
-      (document ? getOperationAST(document, undefined)?.name?.value : undefined) ??
-      null,
-    rootFields: document ? rootFieldNames(document, operationName) : [],
+    operationName: (document && definedOperationName(document, operationName)) || null,
+    rootFields: document ? knownRootFieldNames(document, operationName) : [],
     queryHash: document ? queryShapeHash(document) : null,
-    origin: c.req.header("origin") ?? null,
+    origin: originLabel(c.req.header("origin")),
   });
 
   /** Adds the request to the usage counter (after the response is built). */

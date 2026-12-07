@@ -123,7 +123,7 @@
         }
       ],
       // Production runtime database connection via Hyperdrive
-      // Provides connection pooling, caching, and optimized database access
+      // Pools connections; query caching is off (docs/architecture.md, "Database connection")
       "hyperdrive": [
         {
           "binding": "HYPERDRIVE",

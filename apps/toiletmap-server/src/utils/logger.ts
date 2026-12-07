@@ -26,11 +26,12 @@ interface LogContext {
   status?: number;
   /** Response time in milliseconds */
   duration?: number;
-  /** Error details */
+  /** Error details (see {@link errorForLog}) */
   error?: {
     name: string;
-    message: string;
+    message?: string;
     stack?: string;
+    code?: string;
   };
   /** Additional custom fields */
   [key: string]: unknown;
@@ -86,6 +87,31 @@ export const withoutPersonalData = (context?: LogContext): LogContext | undefine
     if (!PERSONAL_DATA_KEYS.has(key)) kept[key] = value;
   }
   return kept;
+};
+
+/**
+ * Whether `error` came from Prisma or its Postgres driver adapter. Their
+ * messages can quote the query's arguments (an IP address, a contributor
+ * name, a sub), so only the name and code are logged.
+ */
+const isDatabaseError = (error: Error): boolean =>
+  error.name.startsWith("PrismaClient") || error.name === "DriverAdapterError";
+
+/**
+ * An error as an unhandled-error log entry holds it: name, message and stack,
+ * except for database errors (name and Prisma `code` only).
+ */
+export const errorForLog = (error: unknown): NonNullable<LogContext["error"]> => {
+  if (!(error instanceof Error)) return { name: "UnknownError", message: String(error) };
+  if (isDatabaseError(error)) {
+    // `code` on request errors (P2002, say), `errorCode` on initialization errors.
+    const { code, errorCode } = error as { code?: unknown; errorCode?: unknown };
+    const prismaCode = [code, errorCode].find((value) => typeof value === "string") as
+      | string
+      | undefined;
+    return prismaCode ? { name: error.name, code: prismaCode } : { name: error.name };
+  }
+  return { name: error.name, message: error.message, stack: error.stack };
 };
 
 const LOG_LEVELS: Record<LogLevel, number> = {

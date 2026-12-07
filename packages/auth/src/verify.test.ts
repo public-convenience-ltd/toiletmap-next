@@ -6,6 +6,7 @@ import {
   JwksUnavailableError,
   matchesAudience,
   normalizeUser,
+  TokenVerificationError,
 } from "./verify";
 
 describe("matchesAudience", () => {
@@ -232,6 +233,56 @@ describe("authenticateToken", () => {
     await expect(authenticateToken(sign(validClaims()), env)).rejects.toBeInstanceOf(
       JwksUnavailableError,
     );
+  });
+
+  describe("never puts the token in an error", () => {
+    /** The error `authenticateToken` rejects `token` with. */
+    const rejection = async (token: string) => {
+      const error = await authenticateToken(token, env).then(
+        () => expect.fail("the token was accepted"),
+        (reason: unknown) => reason,
+      );
+      expect(error).toBeInstanceOf(TokenVerificationError);
+      expect(error).not.toHaveProperty("cause");
+      const { name, message, stack } = error as Error;
+      for (const text of [name, message, stack ?? ""]) {
+        expect(text).not.toContain(token);
+        // Nor any part of it (header, claims or signature).
+        for (const part of token.split(".").filter((p) => p.length > 8)) {
+          expect(text).not.toContain(part);
+        }
+      }
+      return error as Error;
+    };
+
+    it("an expired token", async () => {
+      const error = await rejection(sign({ ...validClaims(), exp: now() - 10 }));
+      expect(error.name).toBe("JwtTokenExpired");
+      expect(error.message).toBe("The token has expired");
+    });
+
+    it("a malformed token", async () => {
+      const error = await rejection("not-a-jwt-but-a-long-secret-looking-string");
+      expect(error.name).toBe("JwtTokenInvalid");
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    it("a token whose parts are not JSON", async () => {
+      const error = await rejection(
+        `${Buffer.from("{not json secret-header").toString("base64url")}.${Buffer.from("secret-payload").toString("base64url")}.c2lnbmF0dXJlLXNlY3JldA`,
+      );
+      expect(error.message).not.toMatch(/secret/);
+    });
+
+    it("a token signed with another key", async () => {
+      const error = await rejection(sign(validClaims(), { ...keyPair("key-1"), kid: "key-1" }));
+      expect(error.name).toBe("JwtTokenSignatureMismatched");
+    });
+
+    it("a token for another audience", async () => {
+      const error = await rejection(sign({ ...validClaims(), aud: "https://other.example" }));
+      expect(error.name).toBe("JwtTokenAudience");
+    });
   });
 });
 
