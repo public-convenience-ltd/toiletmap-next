@@ -77,7 +77,8 @@ dashboard, and the server only reads them:
 - **Stop someone editing**: block the user. Their writes are then queued for moderation, and
   a blocked admin loses `/admin`.
 
-A grant, revoke or block takes effect within 60 s, when the cached answer expires.
+A revoke or block takes effect within 60 s, when the cached answer expires. A grant takes
+effect when the user next signs in, because `access:admin` must also be in their token.
 
 The Management API client (`Auth0ManagementClient`, `src/services/auth0/management.ts`) is
 read-only. It calls only `GET /api/v2/users/{id}` (block status) and
