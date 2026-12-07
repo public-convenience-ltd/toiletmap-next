@@ -79,23 +79,24 @@ Before any record is proxied:
    pnpm exec wrangler r2 object get toiletmap-exports/latest/manifest.json --remote --pipe
    ```
 
-5. **Compare with the legacy export.** Download the legacy files from
-   https://www.toiletmap.org.uk/dataset and the new ones from
-   `https://toiletmap-client.gbtoiletmap.workers.dev/dataset/latest/toilets.{json,csv}`:
+5. **Compare with the legacy export.** The legacy files' URLs are on
+   https://www.toiletmap.org.uk/dataset (they change every day). The new ones are
+   `https://toiletmap-client.gbtoiletmap.workers.dev/dataset/latest/toilets.{json,csv}`.
+   The script takes URLs or downloaded files:
 
    ```bash
-   head -1 legacy.csv | cmp - <(head -1 new.csv)          # header identical
-   jq length legacy.json new.json                          # row counts
-   comm -3 <(jq -r '.[].id' legacy.json | sort) <(jq -r '.[].id' new.json | sort)   # id sets
-   jq -n --slurpfile a legacy.json --slurpfile b new.json '
-     ($a[0] | INDEX(.id)) as $old | $b[0][] | select($old[.id] != null and $old[.id] != .) |
-     .id as $id | {id: $id, fields: [keys[] as $k | select($old[$id][$k] != .[$k]) | $k]}'
+   NEW=https://toiletmap-client.gbtoiletmap.workers.dev/dataset/latest
+   pnpm --filter toiletmap-server dataset:compare \
+     --legacy-json '<legacy JSON URL>' --new-json "$NEW/toilets.json" \
+     --legacy-csv '<legacy CSV URL>' --new-csv "$NEW/toilets.csv"
    ```
 
-   Pass: identical headers and key order; ids and fields differ only for toilets changed
-   between the two runs; CSV cells differ only where formula neutralising applies
-   ([dataset export](../../apps/toiletmap-server/docs/operations/dataset-export.md#file-format)).
-   A missing column, a field differing on every row, or a large id difference blocks cutover.
+   Pass: exit 0. The script allows only CSV formula neutralising and rows edited between the
+   two runs (`updated_at` differs; up to 1%) ([dataset export](../../apps/toiletmap-server/docs/operations/dataset-export.md#file-format)).
+   Exit 1 with nothing but a few ids on one side also passes if those toilets were added or
+   removed between the runs. A missing column, a format difference, any other value
+   difference or a large id difference blocks cutover.
+
 6. **Legacy read-only.** The legacy site writes to the same tables as `toiletmap_web`. A
    SELECT-only role would see no rows (every RLS policy is `TO toiletmap_web`), so the legacy
    app needs a flag that refuses its writes and hides add, edit, remove and sign-in.
