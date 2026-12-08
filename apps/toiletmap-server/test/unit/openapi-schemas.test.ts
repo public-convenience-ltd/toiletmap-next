@@ -1,18 +1,24 @@
 /**
  * The OpenAPI document's request and response schemas are generated from the Zod schemas
- * (src/docs/components.ts). These tests keep it that way: each request body is documented
- * by the very schema its route validates with, no hand-written component shadows a
- * generated one, every `$ref` resolves, and the hand-written query parameters name exactly
- * what the routes' strict query schemas accept.
+ * (src/docs/components.ts). These tests keep it honest:
+ *
+ * - every `$ref` resolves, and no hand-written component shadows a generated one;
+ * - each loo route's validators are read from the router itself (`validate()` is mocked
+ *   to tag its middleware), so a route that validates a body with another schema, or
+ *   changes a query parameter's name, limits or default, fails here;
+ * - the constraints written by hand in `.meta()` (id patterns, the removal categories,
+ *   coordinate ranges) agree with what Zod accepts on sample values.
  */
 import type {
   OpenAPIObject,
   OperationObject,
   ParameterObject,
   ReferenceObject,
+  SchemaObject,
 } from "openapi3-ts/oas31";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { z } from "zod";
+import { LOO_ID_PATTERN } from "../../src/common/constants";
 import {
   generateComponentSchemas,
   requestComponents,
@@ -21,33 +27,140 @@ import {
 import { buildOpenApiDocument } from "../../src/docs/openapi";
 import { feedbackBodySchema } from "../../src/routes/feedback";
 import { geocodeQuerySchema } from "../../src/routes/geocode";
+import { loosRouter } from "../../src/routes/loos";
 import {
   createMutationSchema,
-  dumpQuerySchema,
-  geohashParamSchema,
-  geohashQuerySchema,
-  idsQuerySchema,
-  looIdParamSchema,
-  proximitySchema,
+  looIdSchema,
   reportSchema,
-  reportsQuerySchema,
-  restoreSchema,
-  searchQuerySchema,
-  statisticsQuerySchema,
-  updateMutationSchema,
   updatesQuerySchema,
 } from "../../src/routes/loos/schemas";
+import { REMOVAL_CATEGORIES } from "../../src/services/loo/types";
+
+type Target = "json" | "query" | "param";
+type Tagged = { validated?: { target: Target; schema: z.ZodType } };
+
+// Each validator middleware carries the schema it was given, so the test can read
+// which schema each route validates with.
+vi.mock("../../src/common/validator", () => ({
+  validate: (target: Target, schema: z.ZodType) =>
+    Object.assign(async (_c: unknown, next: () => Promise<void>) => next(), {
+      validated: { target, schema },
+    }),
+}));
 
 const document: OpenAPIObject = JSON.parse(JSON.stringify(buildOpenApiDocument()));
 const components = document.components?.schemas ?? {};
 
-const operation = (path: string, method: "get" | "post" | "put"): OperationObject => {
+type Method = "get" | "post" | "put";
+
+const operation = (path: string, method: Method): OperationObject => {
   const op = document.paths?.[path]?.[method];
   if (!op) throw new Error(`No ${method.toUpperCase()} ${path} in the document`);
   return op;
 };
 
 const refName = (ref: string) => ref.replace("#/components/schemas/", "");
+
+const property = (name: string, key: string) =>
+  ((components[name] as SchemaObject).properties?.[key] ?? {}) as SchemaObject;
+
+/** Every validator on the loo router, with its path as the document writes it. */
+const looValidators = loosRouter.routes.flatMap(({ method, path, handler }) => {
+  const validated = (handler as Tagged).validated;
+  if (!validated) return [];
+  const documentPath = `/api/loos${path === "/" ? "" : path}`.replace(/:(\w+)/g, "{$1}");
+  return [{ method: method.toLowerCase() as Method, path: documentPath, ...validated }];
+});
+
+/** Request values as a query string or path delivers them. */
+const wire = (value: unknown) => String(value);
+
+/**
+ * Sample values a documented parameter schema says are accepted (`ok: true`) or
+ * refused, from its numeric limits, lengths, enum and example.
+ */
+const samplesFor = (schema: SchemaObject, lenientEnum: boolean) => {
+  const samples: { value: string; ok: boolean; rule: string }[] = [];
+  const step = schema.type === "integer" ? 1 : 0.5;
+  const { minimum, maximum, exclusiveMinimum, minLength, maxLength } = schema;
+  if (typeof minimum === "number") {
+    samples.push({ value: wire(minimum), ok: true, rule: "minimum" });
+    samples.push({ value: wire(minimum - step), ok: false, rule: "minimum" });
+  }
+  if (typeof exclusiveMinimum === "number") {
+    samples.push({ value: wire(exclusiveMinimum), ok: false, rule: "exclusiveMinimum" });
+    samples.push({ value: wire(exclusiveMinimum + step), ok: true, rule: "exclusiveMinimum" });
+  }
+  if (typeof maximum === "number") {
+    samples.push({ value: wire(maximum), ok: true, rule: "maximum" });
+    samples.push({ value: wire(maximum + step), ok: false, rule: "maximum" });
+  }
+  if (schema.type === "integer") {
+    const low = minimum ?? (typeof exclusiveMinimum === "number" ? exclusiveMinimum + 1 : 0);
+    samples.push({ value: wire(low + 0.5), ok: false, rule: "integer" });
+  }
+  // "0" is a hex digit and a base32 geohash character, so only the length is wrong.
+  if (typeof minLength === "number") {
+    samples.push({ value: "0".repeat(minLength), ok: true, rule: "minLength" });
+    if (minLength > 0)
+      samples.push({ value: "0".repeat(minLength - 1), ok: false, rule: "minLength" });
+  }
+  if (typeof maxLength === "number") {
+    samples.push({ value: "0".repeat(maxLength), ok: true, rule: "maxLength" });
+    samples.push({ value: "0".repeat(maxLength + 1), ok: false, rule: "maxLength" });
+  }
+  for (const value of schema.enum ?? [])
+    samples.push({ value: wire(value), ok: true, rule: "enum" });
+  if (schema.enum && !lenientEnum) samples.push({ value: "not-listed", ok: false, rule: "enum" });
+  if (schema.type === "boolean") {
+    samples.push({ value: "true", ok: true, rule: "boolean" });
+    samples.push({ value: "false", ok: true, rule: "boolean" });
+    samples.push({ value: "maybe", ok: false, rule: "boolean" });
+  }
+  if (schema.example !== undefined) {
+    samples.push({ value: wire(schema.example), ok: true, rule: "example" });
+  }
+  return samples;
+};
+
+// Documented as accepting any value: absent, or anything not listed, means `true`.
+const LENIENT_ENUMS = new Set(["GET /api/loos/geohash/{geohash} active"]);
+
+/**
+ * The documented parameters in `location` are exactly the schema's keys, required
+ * exactly when the schema refuses their absence, and their limits, enum, example and
+ * default agree with what the schema accepts.
+ */
+const expectParametersMatch = (
+  where: string,
+  op: OperationObject,
+  location: "query" | "path",
+  schema: z.ZodObject,
+) => {
+  const documented = (op.parameters ?? []).filter(
+    (p): p is ParameterObject => "in" in p && p.in === location,
+  );
+  expect(documented.map((p) => p.name).sort(), where).toEqual(Object.keys(schema.shape).sort());
+  for (const parameter of documented) {
+    const field = schema.shape[parameter.name] as z.ZodType;
+    const label = `${where} ${parameter.name}`;
+    const absent = field.safeParse(undefined);
+    expect(parameter.required ?? false, `${label} required`).toBe(!absent.success);
+    const documentedSchema = (parameter.schema ?? {}) as SchemaObject;
+    for (const sample of samplesFor(documentedSchema, LENIENT_ENUMS.has(label))) {
+      expect(field.safeParse(sample.value).success, `${label} ${sample.rule} ${sample.value}`).toBe(
+        sample.ok,
+      );
+    }
+    // Leaving the parameter out behaves as sending its documented default.
+    if (documentedSchema.default !== undefined) {
+      expect(absent.success, `${label} default`).toBe(true);
+      expect(absent.data, `${label} default`).toEqual(
+        field.safeParse(wire(documentedSchema.default)).data,
+      );
+    }
+  }
+};
 
 describe("OpenAPI schemas", () => {
   it("resolves every $ref to a component", () => {
@@ -78,53 +191,144 @@ describe("OpenAPI schemas", () => {
     }
   });
 
-  it("documents each request body with the schema its route validates", () => {
-    const bodies: [string, "post" | "put", keyof typeof requestComponents, z.ZodType][] = [
-      ["/api/loos", "post", "CreateLooRequest", createMutationSchema],
-      ["/api/loos/{id}", "put", "UpdateLooRequest", updateMutationSchema],
-      ["/api/loos/{id}/report", "post", "ReportLooRequest", reportSchema],
-      ["/api/loos/{id}/restore", "post", "RestoreLooRequest", restoreSchema],
-      ["/api/feedback", "post", "FeedbackRequest", feedbackBodySchema],
-    ];
-    for (const [path, method, name, schema] of bodies) {
-      expect(requestComponents[name], name).toBe(schema);
+  it("documents each loo route's body with the schema the route validates", () => {
+    const bodies = looValidators.filter((v) => v.target === "json");
+    expect(bodies.length).toBeGreaterThan(0);
+    const documented = Object.entries(document.paths ?? {}).flatMap(([path, item]) =>
+      (["post", "put"] as const)
+        .filter((method) => path.startsWith("/api/loos") && item[method]?.requestBody)
+        .map((method) => `${method} ${path}`),
+    );
+    expect(bodies.map((v) => `${v.method} ${v.path}`).sort()).toEqual(documented.sort());
+    for (const { method, path, schema } of bodies) {
       const body = operation(path, method).requestBody;
       const content = body && "content" in body ? body.content : {};
       expect(Object.keys(content).length, `${method} ${path}`).toBeGreaterThan(0);
       for (const media of Object.values(content)) {
-        expect((media.schema as ReferenceObject).$ref, `${method} ${path}`).toBe(
-          `#/components/schemas/${name}`,
-        );
+        const name = refName((media.schema as ReferenceObject).$ref);
+        expect(requestComponents[name as keyof typeof requestComponents], name).toBe(schema);
       }
     }
   });
 
-  it("lists exactly the parameters each route's strict schema accepts", () => {
-    const routes: [string, "query" | "path", z.ZodObject][] = [
-      ["/api/loos", "query", idsQuerySchema],
-      ["/api/loos/updates", "query", updatesQuerySchema],
-      ["/api/loos/{id}", "path", looIdParamSchema],
-      ["/api/loos/{id}/reports", "path", looIdParamSchema],
-      ["/api/loos/{id}/reports", "query", reportsQuerySchema],
-      ["/api/loos/dump", "query", dumpQuerySchema],
-      ["/api/loos/geohash/{geohash}", "path", geohashParamSchema],
-      ["/api/loos/geohash/{geohash}", "query", geohashQuerySchema],
-      ["/api/loos/proximity", "query", proximitySchema],
-      ["/api/loos/search", "query", searchQuerySchema],
-      ["/api/loos/statistics", "query", statisticsQuerySchema],
-      ["/api/geocode", "query", geocodeQuerySchema],
-    ];
-    for (const [path, location, schema] of routes) {
-      const documented = (operation(path, "get").parameters ?? []).filter(
-        (p): p is ParameterObject => "in" in p && p.in === location,
+  it("documents the feedback body with the schema the route parses", () => {
+    // The feedback route parses with feedbackBodySchema itself rather than validate().
+    expect(requestComponents.FeedbackRequest).toBe(feedbackBodySchema);
+    const body = operation("/api/feedback", "post").requestBody;
+    const content = body && "content" in body ? body.content : {};
+    for (const media of Object.values(content)) {
+      expect((media.schema as ReferenceObject).$ref).toBe("#/components/schemas/FeedbackRequest");
+    }
+  });
+
+  it("documents each loo route's parameters as the route validates them", () => {
+    const parameters = looValidators.filter((v) => v.target !== "json");
+    expect(parameters.length).toBeGreaterThan(0);
+    for (const { method, path, target, schema } of parameters) {
+      const where = `${method.toUpperCase()} ${path}`;
+      expectParametersMatch(
+        where,
+        operation(path, method),
+        target === "param" ? "path" : "query",
+        schema as z.ZodObject,
       );
-      const where = `GET ${path} ${location}`;
-      expect(documented.map((p) => p.name).sort(), where).toEqual(Object.keys(schema.shape).sort());
-      for (const parameter of documented) {
-        // Required exactly when the schema refuses the parameter's absence.
-        const optional = schema.shape[parameter.name].safeParse(undefined).success;
-        expect(parameter.required ?? false, `${where} ${parameter.name}`).toBe(!optional);
+    }
+    // And no documented loo operation has path or query parameters that nothing validates.
+    for (const [path, item] of Object.entries(document.paths ?? {})) {
+      if (!path.startsWith("/api/loos")) continue;
+      for (const method of ["get", "post", "put"] as const) {
+        for (const parameter of item[method]?.parameters ?? []) {
+          const where = (parameter as ParameterObject).in;
+          if (where !== "path" && where !== "query") continue;
+          const location = where === "path" ? "param" : "query";
+          expect(
+            parameters.some((v) => v.method === method && v.path === path && v.target === location),
+            `${method.toUpperCase()} ${path} ${location}`,
+          ).toBe(true);
+        }
       }
     }
+  });
+
+  it("documents the geocode query as the route parses it", () => {
+    // The geocode route parses with geocodeQuerySchema itself rather than validate().
+    expectParametersMatch(
+      "GET /api/geocode",
+      operation("/api/geocode", "get"),
+      "query",
+      geocodeQuerySchema,
+    );
+  });
+});
+
+describe("OpenAPI constraints written by hand agree with Zod", () => {
+  const hex = "0123456789abcdef01234567";
+  // Surrounding whitespace is left out: looIdSchema trims it, the pattern describes the
+  // id itself. The parameter descriptions say ids are matched with case ignored.
+  const idSamples = [
+    hex,
+    hex.toUpperCase(),
+    "0123456789ABCdef01234567",
+    hex.slice(1),
+    `${hex}0`,
+    "g".repeat(24),
+    `${hex.slice(0, 23)}z`,
+    `0x${hex.slice(2)}`,
+    "",
+  ];
+  const matches = (schema: SchemaObject, value: string) =>
+    new RegExp(schema.pattern ?? "").test(value) &&
+    value.length >= (schema.minLength ?? 0) &&
+    value.length <= (schema.maxLength ?? Number.POSITIVE_INFINITY);
+
+  it("documents the id a caller may send as looIdSchema accepts it", () => {
+    const documented = operation("/api/loos/{id}", "get").parameters?.[0] as ParameterObject;
+    const schema = documented.schema as SchemaObject;
+    for (const value of idSamples) {
+      expect(looIdSchema.safeParse(value).success, value).toBe(matches(schema, value));
+    }
+  });
+
+  it("documents the id the server sends as the ids it stores", () => {
+    const schema = property("Loo", "id");
+    for (const value of idSamples) {
+      expect(matches(schema, value), value).toBe(LOO_ID_PATTERN.test(value));
+      const parsed = looIdSchema.safeParse(value);
+      if (parsed.success) expect(matches(schema, parsed.data), value).toBe(true);
+    }
+  });
+
+  it("lists the removal categories a report accepts", () => {
+    expect(property("Loo", "removalCategory").enum).toEqual([...REMOVAL_CATEGORIES, null]);
+    expect(property("ReportLooRequest", "reason").enum).toEqual([...REMOVAL_CATEGORIES]);
+    const reason = reportSchema.shape.reason;
+    for (const value of REMOVAL_CATEGORIES) {
+      expect(reason.safeParse(value).success, value).toBe(true);
+    }
+    for (const value of ["closed", "", null]) expect(reason.safeParse(value).success).toBe(false);
+  });
+
+  it("gives the coordinate ranges a write accepts", () => {
+    const location = createMutationSchema.shape.location;
+    for (const [axis, other] of [
+      ["lat", "lng"],
+      ["lng", "lat"],
+    ] as const) {
+      const { minimum, maximum } = property("Coordinates", axis);
+      expect(typeof minimum, axis).toBe("number");
+      expect(typeof maximum, axis).toBe("number");
+      const at = (value: number) => location.safeParse({ [axis]: value, [other]: 1 }).success;
+      expect(at(minimum as number), `${axis} ${minimum}`).toBe(true);
+      expect(at(maximum as number), `${axis} ${maximum}`).toBe(true);
+      expect(at((minimum as number) - 0.001), `${axis} below ${minimum}`).toBe(false);
+      expect(at((maximum as number) + 0.001), `${axis} above ${maximum}`).toBe(false);
+    }
+  });
+
+  it("accepts a `since` cursor in UTC with a trailing Z only, as documented", () => {
+    const since = updatesQuerySchema.shape.since;
+    const cursor = new Date(Date.now() - 60_000).toISOString();
+    expect(since.safeParse(cursor).success).toBe(true);
+    expect(since.safeParse(cursor.replace("Z", "+00:00")).success).toBe(false);
   });
 });

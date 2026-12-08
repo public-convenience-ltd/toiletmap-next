@@ -39,6 +39,8 @@ operations are written there. The request and response schemas, and some paramet
 generated (`src/docs/components.ts`) from the Zod schemas the routes validate with and
 `@toiletmap/api-contract`'s response schemas, so their descriptions and examples live on
 those schemas (`.describe()`, `.meta()`). Only bodies with no Zod schema are written by hand.
+`test/unit/openapi-schemas.test.ts` checks each route's documented body and parameters
+against the schemas it validates with.
 
 | Group | Routes |
 | --- | --- |
