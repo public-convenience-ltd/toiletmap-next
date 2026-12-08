@@ -9,13 +9,13 @@
  * - edge-cache keys come from the validated parameters, not the raw URL;
  * - heavy reads take the stricter `heavy:<ip>` limit, confirmed admins excepted.
  */
+import { MAX_SEARCH_OFFSET } from "@toiletmap/api-contract/limits";
 import { Hono } from "hono";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { __adminRoleTestUtils } from "../../src/auth/auth0-lookups";
 import {
   DEFAULT_PROXIMITY_RADIUS,
   MAX_IDS_PER_REQUEST,
-  MAX_SEARCH_OFFSET,
   MAX_SEARCH_PAGE,
 } from "../../src/common/constants";
 import { normalisedCacheKey } from "../../src/middleware/cache";

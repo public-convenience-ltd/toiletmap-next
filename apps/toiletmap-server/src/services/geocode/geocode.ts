@@ -27,6 +27,7 @@
  */
 
 import type { GeocodeResponse, GeocodeResult } from "@toiletmap/api-contract";
+import { FULL_POSTCODE_PATTERN, OUTCODE_PATTERN } from "@toiletmap/api-contract/limits";
 import { z } from "zod";
 import type { FetchLike } from "../../types";
 
@@ -47,8 +48,6 @@ export const POSTCODES_IO_URL = "https://api.postcodes.io";
 export const GEOCODER_USER_AGENT = "ToiletMap/1.0 (+https://www.toiletmap.org.uk)";
 export const GEOCODER_REFERER = "https://www.toiletmap.org.uk/";
 
-export const GEOCODE_QUERY_MIN_LENGTH = 2;
-export const GEOCODE_QUERY_MAX_LENGTH = 200;
 const RESULT_LIMIT = 5;
 
 const NOMINATIM_TIMEOUT_MS = 5000;
@@ -63,9 +62,6 @@ const NOMINATIM_MAX_WAIT_MS = NOMINATIM_INTERVAL_MS;
 
 const MEMORY_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
 const MEMORY_CACHE_MAX_ENTRIES = 500;
-
-const FULL_POSTCODE = /^[A-Z]{1,2}[0-9][A-Z0-9]?[0-9][A-Z]{2}$/;
-const OUTCODE = /^[A-Z]{1,2}[0-9][A-Z0-9]?$/;
 
 /** An upstream geocoder failed (HTTP error, timeout, unreadable body). */
 export class GeocodeUpstreamError extends Error {
@@ -96,8 +92,8 @@ export const classifyPostcode = (
   query: string,
 ): { type: "postcode" | "outcode"; code: string } | null => {
   const compact = query.replace(/\s+/g, "").toUpperCase();
-  if (FULL_POSTCODE.test(compact)) return { type: "postcode", code: compact };
-  if (OUTCODE.test(compact)) return { type: "outcode", code: compact };
+  if (FULL_POSTCODE_PATTERN.test(compact)) return { type: "postcode", code: compact };
+  if (OUTCODE_PATTERN.test(compact)) return { type: "outcode", code: compact };
   return null;
 };
 

@@ -1,5 +1,6 @@
+import type { LooSearchSort } from "@toiletmap/api-contract/limits";
 import { Prisma } from "../../prisma";
-import type { LooSearchParams, LooSearchSort } from "./types";
+import type { LooSearchParams } from "./types";
 
 // Centralised SQL fragments for read-heavy loo operations.
 

@@ -1,3 +1,11 @@
+import {
+  DATASET_ARCHIVE_PREFIX,
+  DATASET_FILES,
+  DATASET_LATEST_MANIFEST_KEY,
+  DATASET_LATEST_PREFIX,
+  DATASET_MANIFEST_CONTENT_TYPE,
+  DATASET_MANIFEST_NAME,
+} from "@toiletmap/api-contract";
 import { logger as defaultLogger } from "../../utils/logger";
 import {
   type ExportSourceRecord,
@@ -7,15 +15,9 @@ import {
   toExportToilet,
 } from "./format";
 import {
-  ARCHIVE_PREFIX,
   archivePrefix,
-  DATA_FILES,
   DATASET_LICENCE,
   type DatasetManifest,
-  LATEST_MANIFEST_KEY,
-  LATEST_PREFIX,
-  MANIFEST_CONTENT_TYPE,
-  MANIFEST_NAME,
   type ManifestFile,
   type ManifestHeader,
   parseManifestHeader,
@@ -108,7 +110,7 @@ const listArchiveDates = async (bucket: ExportBucket): Promise<string[]> => {
   const dates: string[] = [];
   let cursor: string | undefined;
   do {
-    const page = await bucket.list({ prefix: ARCHIVE_PREFIX, delimiter: "/", cursor });
+    const page = await bucket.list({ prefix: DATASET_ARCHIVE_PREFIX, delimiter: "/", cursor });
     for (const prefix of page.delimitedPrefixes) {
       const match = ARCHIVE_DATE.exec(prefix);
       if (match?.[1]) dates.push(match[1]);
@@ -248,7 +250,7 @@ export const runDatasetExport = async (options: ExportOptions): Promise<ExportOu
       };
       try {
         await bucket.put(RUN_STATE_KEY, JSON.stringify(state), {
-          httpMetadata: { contentType: MANIFEST_CONTENT_TYPE },
+          httpMetadata: { contentType: DATASET_MANIFEST_CONTENT_TYPE },
         });
       } catch (error) {
         log.warn("Dataset export could not record its run state", {
@@ -261,7 +263,7 @@ export const runDatasetExport = async (options: ExportOptions): Promise<ExportOu
 
   try {
     const [previous, state] = await Promise.all([
-      readText(bucket, LATEST_MANIFEST_KEY).then((text) => parseManifestHeader(text, log)),
+      readText(bucket, DATASET_LATEST_MANIFEST_KEY).then((text) => parseManifestHeader(text, log)),
       readText(bucket, RUN_STATE_KEY).then(parseRunState),
     ]);
 
@@ -273,7 +275,7 @@ export const runDatasetExport = async (options: ExportOptions): Promise<ExportOu
 
     const runState: RunState = { startedAt: startedAt.toISOString(), trigger };
     await bucket.put(RUN_STATE_KEY, JSON.stringify(runState), {
-      httpMetadata: { contentType: MANIFEST_CONTENT_TYPE },
+      httpMetadata: { contentType: DATASET_MANIFEST_CONTENT_TYPE },
     });
     stateWritten = true;
 
@@ -292,7 +294,7 @@ export const runDatasetExport = async (options: ExportOptions): Promise<ExportOu
 
     const generatedAt = startedAt.toISOString();
     const date = utcDate(startedAt);
-    const bodies: Record<(typeof DATA_FILES)[number]["format"], Uint8Array<ArrayBuffer>> = {
+    const bodies: Record<(typeof DATASET_FILES)[number]["format"], Uint8Array<ArrayBuffer>> = {
       json: encodeJson(toilets),
       csv: encodeCsv(toilets),
     };
@@ -300,10 +302,10 @@ export const runDatasetExport = async (options: ExportOptions): Promise<ExportOu
     toilets = null;
 
     const files: ManifestFile[] = await Promise.all(
-      DATA_FILES.map(async (file) => ({
+      DATASET_FILES.map(async (file) => ({
         name: file.name,
         format: file.format,
-        key: `${LATEST_PREFIX}${file.name}`,
+        key: `${DATASET_LATEST_PREFIX}${file.name}`,
         archiveKey: `${archivePrefix(date)}${file.name}`,
         contentType: file.contentType,
         size: bodies[file.format].byteLength,
@@ -335,15 +337,15 @@ export const runDatasetExport = async (options: ExportOptions): Promise<ExportOu
       });
     const putManifest = (key: string) =>
       bucket.put(key, manifestBody, {
-        httpMetadata: { contentType: MANIFEST_CONTENT_TYPE },
+        httpMetadata: { contentType: DATASET_MANIFEST_CONTENT_TYPE },
         customMetadata: { generatedAt, date },
       });
 
     // Data first, manifests after the files they describe, latest manifest last.
     await Promise.all(files.map((file) => putFile(file.archiveKey, file)));
-    await putManifest(`${archivePrefix(date)}${MANIFEST_NAME}`);
+    await putManifest(`${archivePrefix(date)}${DATASET_MANIFEST_NAME}`);
     await Promise.all(files.map((file) => putFile(file.key, file)));
-    await putManifest(LATEST_MANIFEST_KEY);
+    await putManifest(DATASET_LATEST_MANIFEST_KEY);
 
     const durationMs = now().getTime() - startedAt.getTime();
     log.info("Dataset export published", {

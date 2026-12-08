@@ -58,7 +58,8 @@ Rate limits: [docs/operations/rate-limiting.md](docs/operations/rate-limiting.md
 
 ### API input limits
 
-These apply to every caller. Constants are in `src/common/constants.ts`.
+These apply to every caller. Constants are in `src/common/constants.ts`, or in
+`packages/api-contract/src/limits.ts` when the site uses them too (`MAX_SEARCH_OFFSET`).
 
 - Unknown query parameters on `GET /api/loos*` are a 400, so a cache-buster such as `?_=123`
   is refused. An unknown body field on `POST /api/feedback` is a 400 too.

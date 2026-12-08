@@ -1,5 +1,6 @@
 import {
   type AdminArea,
+  type CompressedLoo,
   type Coordinates,
   type LooCommon,
   LooCommonSchema,
@@ -11,36 +12,19 @@ import { z } from "zod";
 import { jsonValueSchema, type OpeningTimes, openingTimesFromDbSchema } from "../../common/schemas";
 
 // The response shapes both workers need live in @toiletmap/api-contract.
-export type { Coordinates, LooCommon, LooResponse, NearbyLooResponse, RemovalCategory };
+export type {
+  CompressedLoo,
+  Coordinates,
+  LooCommon,
+  LooResponse,
+  NearbyLooResponse,
+  RemovalCategory,
+};
 export type AdminGeo = AdminArea;
 export { REMOVAL_CATEGORIES } from "@toiletmap/api-contract/limits";
 
 const nullableBoolean = z.boolean().nullable();
 const nullableString = z.string().nullable();
-
-/** A loo on the map: `[id, geohash, filterMask]` (see genLooFilterBitmask in ./mappers). */
-export const CompressedLooSchema = z
-  .tuple([
-    z.string().describe("ID"),
-    z.string().describe("Geohash"),
-    z.number().describe("Filter Mask"),
-  ])
-  .meta({ example: ["0123456789abcdef01234567", "gcpvj", 3] });
-export type CompressedLoo = z.infer<typeof CompressedLooSchema>;
-
-export const LooSearchSortOptions = [
-  "updated-desc",
-  "updated-asc",
-  "created-desc",
-  "created-asc",
-  "verified-desc",
-  "verified-asc",
-  "name-asc",
-  "name-desc",
-] as const;
-
-const LooSearchSortSchema = z.enum(LooSearchSortOptions);
-export type LooSearchSort = z.infer<typeof LooSearchSortSchema>;
 
 // LooSearchParams is now imported from routes/loos/schemas to ensure type consistency
 // This is re-exported here for convenience and backwards compatibility

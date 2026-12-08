@@ -1,8 +1,12 @@
 import {
   LOO_NAME_MAX_LENGTH,
+  LOO_SEARCH_SORTS,
   LOO_TEXT_MAX_LENGTH,
+  MAX_SEARCH_OFFSET,
   REMOVAL_CATEGORIES,
   REPORT_DETAILS_MAX_LENGTH,
+  SEARCH_AREA_TYPE_MAX_LENGTH,
+  SEARCH_TEXT_MAX_LENGTH,
 } from "@toiletmap/api-contract/limits";
 import { z } from "zod";
 import {
@@ -16,7 +20,6 @@ import {
   MAX_IDS_PER_REQUEST,
   MAX_PROXIMITY_RADIUS,
   MAX_SEARCH_LIMIT,
-  MAX_SEARCH_OFFSET,
   MAX_SEARCH_PAGE,
   MIN_GEOHASH_PREFIX_LENGTH,
   MIN_SEARCH_LIMIT,
@@ -35,7 +38,6 @@ import {
   triStateFilterSchema,
 } from "../../common/schemas";
 import { SYNC_CURSOR_FUTURE_ALLOWANCE_SECONDS, SYNC_CURSOR_MAX_AGE_DAYS } from "../../services/loo";
-import { LooSearchSortOptions } from "../../services/loo/types";
 
 const LOO_ID_MESSAGE = `must be a ${LOO_ID_LENGTH} character hexadecimal id`;
 
@@ -325,16 +327,16 @@ const ALL_OR_UNKNOWN = "Omit to include all values, or use `unknown` for records
 
 const searchQueryShape = z
   .object({
-    search: optionalTrimmedFilter(200).describe(
+    search: optionalTrimmedFilter(SEARCH_TEXT_MAX_LENGTH).describe(
       "Keyword search across id, name, geohash, and notes.",
     ),
-    areaName: optionalTrimmedFilter(200).describe(
+    areaName: optionalTrimmedFilter(SEARCH_TEXT_MAX_LENGTH).describe(
       "Matches administrative area name (case-insensitive).",
     ),
-    area: optionalTrimmedFilter(200).describe(
+    area: optionalTrimmedFilter(SEARCH_TEXT_MAX_LENGTH).describe(
       "One administrative area by its exact name (case-insensitive). `areaName` matches any part of a name.",
     ),
-    areaType: optionalTrimmedFilter(100).describe(
+    areaType: optionalTrimmedFilter(SEARCH_AREA_TYPE_MAX_LENGTH).describe(
       "Matches administrative area type (case-insensitive).",
     ),
     active: triStateFilterSchema.describe(
@@ -360,7 +362,7 @@ const searchQueryShape = z
       "Filter by whether the record has a known location. Use `any` to include all values.",
     ),
     sort: z
-      .preprocess(normalizeOptionalOption, z.enum(LooSearchSortOptions).default("updated-desc"))
+      .preprocess(normalizeOptionalOption, z.enum(LOO_SEARCH_SORTS).default("updated-desc"))
       .default("updated-desc")
       .describe("Sort order for results."),
     limit: createNumberParam(MIN_SEARCH_LIMIT, MAX_SEARCH_LIMIT, DEFAULT_SEARCH_LIMIT).describe(

@@ -2,36 +2,30 @@
  * URL and API parameter builders for Loos List client components
  */
 
+import { API_SORTS, SORT_COLUMNS } from "../../constants";
 import type { FilterMappings, ScriptState, SortOrder } from "./types";
+
+type SortColumn = (typeof SORT_COLUMNS)[number];
+
+const isSortColumn = (column: string): column is SortColumn =>
+  (SORT_COLUMNS as readonly string[]).includes(column);
 
 /**
  * Sanitize sort column to allowed values
  */
-const sanitizeSortColumn = (column: string): string => {
-  const allowed = ["name", "updated_at", "verified_at", "created_at"];
-  return allowed.indexOf(column) >= 0 ? column : "updated_at";
-};
+const sanitizeSortColumn = (column: string): SortColumn =>
+  isSortColumn(column) ? column : "updated_at";
 
 /**
  * Map UI sort column and order to API sort parameter
  */
-const mapSortToApiSort = (column: string, order: SortOrder): string => {
-  if (column === "name") {
-    return order === "asc" ? "name-asc" : "name-desc";
-  }
-  if (column === "created_at") {
-    return order === "asc" ? "created-asc" : "created-desc";
-  }
-  if (column === "verified_at") {
-    return order === "asc" ? "verified-asc" : "verified-desc";
-  }
-  return order === "asc" ? "updated-asc" : "updated-desc";
-};
+const mapSortToApiSort = (column: SortColumn, order: SortOrder): string =>
+  order === "asc" ? API_SORTS[column].asc : API_SORTS[column].desc;
 
 /**
  * Get the effective sort column and order (respecting custom sort flag)
  */
-const getEffectiveSort = (state: ScriptState): { column: string; order: SortOrder } => {
+const getEffectiveSort = (state: ScriptState): { column: SortColumn; order: SortOrder } => {
   if (state.hasCustomSort) {
     return {
       column: sanitizeSortColumn(state.sortBy),

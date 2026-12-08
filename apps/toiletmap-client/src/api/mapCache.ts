@@ -15,11 +15,12 @@
  *   tabs over `BroadcastChannel('toiletmap-loos')` and to listeners in this
  *   tab directly; listeners compare `rev` to skip changes they already have.
  */
+import type { CompressedLoo } from "@toiletmap/api-contract";
 import { del, get, update } from "idb-keyval";
 import { MAP_CACHE_KEY } from "./constants";
 
-/** `[id, geohash, filterMask]` — the tuple shape served by `/api/loos/dump`. */
-export type CompressedLoo = [string, string, number];
+/** `[id, geohash, filterMask]`, the tuple `/api/loos/dump` serves. */
+export type { CompressedLoo };
 
 export const MAP_CACHE_SCHEMA_VERSION = 2;
 export const MAP_CACHE_CHANNEL = "toiletmap-loos";

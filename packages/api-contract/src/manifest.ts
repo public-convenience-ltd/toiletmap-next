@@ -8,6 +8,20 @@ import { z } from "zod";
  * reader survives a field or a file added later.
  */
 
+/** Where the files live in the bucket: `latest/<file>` and `archive/<date>/<file>`. */
+export const DATASET_LATEST_PREFIX = "latest/";
+export const DATASET_ARCHIVE_PREFIX = "archive/";
+
+export const DATASET_MANIFEST_NAME = "manifest.json";
+export const DATASET_MANIFEST_CONTENT_TYPE = "application/json; charset=utf-8";
+export const DATASET_LATEST_MANIFEST_KEY = `${DATASET_LATEST_PREFIX}${DATASET_MANIFEST_NAME}`;
+
+/** The data files the export writes, each listed in the manifest, and served with the manifest. */
+export const DATASET_FILES = [
+  { name: "toilets.json", format: "json", contentType: "application/json; charset=utf-8" },
+  { name: "toilets.csv", format: "csv", contentType: "text/csv; charset=utf-8" },
+] as const;
+
 /** One published file. */
 export const DatasetManifestFileSchema = z.object({
   /** e.g. `toilets.csv`. */

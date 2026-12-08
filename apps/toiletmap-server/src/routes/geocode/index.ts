@@ -16,6 +16,7 @@
  */
 
 import type { GeocodeResponse } from "@toiletmap/api-contract";
+import { GEOCODE_QUERY_MAX_LENGTH, GEOCODE_QUERY_MIN_LENGTH } from "@toiletmap/api-contract/limits";
 import { Hono } from "hono";
 import { z } from "zod";
 import type { ErrorResponse } from "../../common/responses";
@@ -23,8 +24,6 @@ import { edgeCache } from "../../middleware/cache";
 import { rateLimiters } from "../../middleware/cloudflare-rate-limit";
 import {
   createGeocoder,
-  GEOCODE_QUERY_MAX_LENGTH,
-  GEOCODE_QUERY_MIN_LENGTH,
   GeocodeBusyError,
   type GeocodeMode,
   type Geocoder,
