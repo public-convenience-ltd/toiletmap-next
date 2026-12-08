@@ -155,6 +155,32 @@ describe.each(Object.entries(errorPages))("error page %s", (_path, source) => {
   });
 });
 
+describe("a post's summary (postSummary) is written only as escaped text", () => {
+  // Astro escapes {expressions} in text and attributes; only set:html writes raw HTML.
+  const postPage = read("../pages/posts/[...slug].astro");
+  const postList = read("../components/PostList/PostList.astro");
+
+  it("on the post page: the meta description and JSON-LD, through ContentLayout", () => {
+    expect(postPage).toContain("const summary = postSummary(post);");
+    expect(postPage).toMatch(/<ContentLayout[^>]*\bdescription=\{summary\}/s);
+    expect(postPage).toContain("...(summary ? { description: summary } : {}),");
+    expect(postPage).toMatch(/<ContentLayout[^>]*\bjsonLd=\{jsonLd\}/s);
+    expect(postPage.match(/set:html=\{[^}]*\}/g)).toEqual(["set:html={SHARE_BUTTON_SCRIPT}"]);
+    expect(contentLayout).toContain("<BaseLayout {...meta}>");
+    expect(contentLayout).not.toContain("set:html");
+    // In BaseLayout the description is only ever an attribute value; JSON-LD is tested above.
+    expect(base.match(/\{description\}/g)).toHaveLength(3);
+    expect(base.match(/content=\{description\}/g)).toHaveLength(3);
+    expect(base.match(/set:html=\{[^}]*\}/g)).toEqual(["set:html={structuredData}"]);
+  });
+
+  it("in the blog list", () => {
+    expect(postList).toContain("const summary = postSummary(post, 200);");
+    expect(postList).toContain('{summary && <p class="post-list__summary">{summary}</p>}');
+    expect(postList).not.toContain("set:html");
+  });
+});
+
 describe("/dataset", () => {
   it("is a text page: ContentLayout (site chrome, scrolls), not a map page", () => {
     expect(datasetPage).toMatch(/<ContentLayout[\s>]/);
