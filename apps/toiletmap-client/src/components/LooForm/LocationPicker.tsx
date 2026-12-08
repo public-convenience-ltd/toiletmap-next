@@ -6,7 +6,7 @@ import { fetchNearbyLoos } from "../../api/nearby";
 import { usePlaceSearch } from "../../hooks/usePlaceSearch";
 import { useStateRef } from "../../hooks/useStateRef";
 import { BRAND_PINK, getIconString, makeIcon, PIN_PATH } from "../LooMap/looIcon";
-import { addToiletHref, type MapView } from "../LooMap/mapView";
+import type { MapView } from "../LooMap/mapView";
 import PlaceSearchAttribution from "../PlaceSearchAttribution";
 import { distanceMeters, type LatLng } from "./geometry";
 import { assessCandidate, candidateIssue, MIN_CONFIRM_ZOOM } from "./LocationPicker/candidate";
@@ -26,6 +26,7 @@ import {
   lineFor,
   ZOOM_IN_LABEL,
 } from "./LocationPicker/line";
+import MoveActions from "./LocationPicker/MoveActions";
 import { describeMove, NOT_MOVED_METERS } from "./LocationPicker/move";
 import {
   DUPLICATE_RADIUS_METERS,
@@ -1571,44 +1572,6 @@ export default function LocationPicker({
   const showKey = moving && nearbyCount > 0;
   const describedBy = line ? LINE_ID : undefined;
 
-  const actions = moving && (
-    <div class={styles.actions} ref={actionsRef}>
-      {/* While the duplicate question is open, its answers take the place of this button. */}
-      {!prompt && (
-        <Button
-          htmlElement="button"
-          type="button"
-          // Adding, it is optional (carrying on with the form keeps the pin), so it doesn't
-          // look like a step everyone must take; it is the answer when something blocks.
-          variant={addFlow && !zoomTooFar && liveIssue === null ? "secondary" : "primary"}
-          data-focus="confirm"
-          onClick={zoomTooFar ? zoomIn : confirm}
-          disabled={checking}
-        >
-          {zoomTooFar ? ZOOM_IN_LABEL : checking ? "Checking…" : "Use this location"}
-        </Button>
-      )}
-      {hasLocation && (
-        <Button htmlElement="button" type="button" variant="secondary" onClick={cancelMoving}>
-          Cancel move
-        </Button>
-      )}
-      {showReset && (
-        <button type="button" class={styles.linkButton} onClick={resetToOriginal}>
-          Reset to original location
-        </button>
-      )}
-      {move?.big && view && (
-        <a
-          class={styles.link}
-          href={addToiletHref({ lat: view.centre.lat, lng: view.centre.lng, zoom: view.zoom })}
-        >
-          Add as a new toilet instead
-        </a>
-      )}
-    </div>
-  );
-
   return (
     <div
       class={styles.root}
@@ -1783,7 +1746,7 @@ export default function LocationPicker({
         {announcement.text && <span key={announcement.n}>{announcement.text}</span>}
       </div>
 
-      {(line || (moving && prompt) || actions || (!moving && showReset)) && (
+      {(line || moving || showReset) && (
         <div class={styles.panel}>
           {line && <LocationLine line={line} busy={moving && inMotion} />}
 
@@ -1798,7 +1761,24 @@ export default function LocationPicker({
             />
           )}
 
-          {actions}
+          {moving && (
+            <MoveActions
+              actionsRef={actionsRef}
+              addFlow={addFlow}
+              zoomTooFar={zoomTooFar}
+              liveIssue={liveIssue}
+              checking={checking}
+              promptOpen={!!prompt}
+              hasLocation={hasLocation}
+              showReset={showReset}
+              move={move}
+              view={view}
+              zoomIn={zoomIn}
+              confirm={confirm}
+              cancelMoving={cancelMoving}
+              resetToOriginal={resetToOriginal}
+            />
+          )}
 
           {!moving && showReset && (
             <div class={styles.actions}>
