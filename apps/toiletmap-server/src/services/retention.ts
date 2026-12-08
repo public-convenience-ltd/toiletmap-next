@@ -1,6 +1,6 @@
 import type { PrismaClientInstance } from "../prisma";
 import type { Env } from "../types";
-import { logger } from "../utils/logger";
+import { errorForLog, logger } from "../utils/logger";
 import { withPrisma } from "../with-prisma";
 
 /**
@@ -37,9 +37,7 @@ export const runRetention = async (env: Env, now: Date): Promise<number> => {
       return ipsCleared;
     });
   } catch (error) {
-    logger.error("Retention failed", {
-      errorMessage: error instanceof Error ? error.message : String(error),
-    });
+    logger.error("Retention failed", { error: errorForLog(error) });
     throw error;
   }
 };

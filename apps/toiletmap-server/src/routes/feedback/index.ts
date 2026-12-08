@@ -28,7 +28,7 @@ import {
 import { TURNSTILE_TOKEN_MAX_LENGTH, verifyTurnstile } from "../../services/feedback/turnstile";
 import { scheduleFeedbackNotification } from "../../services/moderation-alert";
 import type { AppVariables, Env } from "../../types";
-import { logger } from "../../utils/logger";
+import { errorForLog, logger } from "../../utils/logger";
 
 /** Generous for 5000 four-byte characters, percent-encoded. */
 const FEEDBACK_BODY_MAX_BYTES = 128 * 1024;
@@ -172,13 +172,7 @@ feedbackRouter.post(
       await c.get("feedbackService").create({ text, email, route });
     } catch (error) {
       // Name and code only: Prisma messages can echo the submitted values.
-      logger.error("Storing feedback failed", {
-        errorName: error instanceof Error ? error.name : "UnknownError",
-        errorCode:
-          typeof error === "object" && error !== null && "code" in error
-            ? String((error as { code: unknown }).code)
-            : undefined,
-      });
+      logger.error("Storing feedback failed", { error: errorForLog(error, { message: false }) });
       return c.json({ message: "Could not save your feedback. Please try again." }, 500);
     }
 

@@ -1,6 +1,6 @@
 import { authenticateToken, JwksUnavailableError } from "@toiletmap/auth";
 import type { AppContext, AuthSource, RequestUser } from "../types";
-import { logger } from "../utils/logger";
+import { errorForLog, logger } from "../utils/logger";
 import { clearSessionCookies, getSession, type SessionData } from "./session";
 import { fetchUserInfo } from "./userinfo";
 
@@ -53,11 +53,6 @@ const mergeProfile = (user: RequestUser, profile: Record<string, string>): Reque
   },
 });
 
-/** The error's name only: a message about a token may quote the token. */
-const errorName = (error: unknown) => ({
-  errorName: error instanceof Error ? error.name : "UnknownError",
-});
-
 /**
  * The profile claims (name, nickname, email) of the session's id_token, once
  * verified (signature, issuer, audience = AUTH0_CLIENT_ID, expiry) and only
@@ -77,7 +72,10 @@ const profileFromIdToken = async (
     }
     return pickProfile(claims);
   } catch (error) {
-    logger.warn("Session id_token could not be verified; ignoring its profile", errorName(error));
+    // The name only: a message about a token may quote the token.
+    logger.warn("Session id_token could not be verified; ignoring its profile", {
+      error: errorForLog(error, { message: false }),
+    });
     return null;
   }
 };
@@ -127,7 +125,9 @@ const authenticateWithSession = async (
     user = await authenticateToken(session.accessToken, c.env, c.env.AUTH0_AUDIENCE);
   } catch (error) {
     if (error instanceof JwksUnavailableError) throw error;
-    logger.warn("Session access token verification failed, clearing session", errorName(error));
+    logger.warn("Session access token verification failed, clearing session", {
+      error: errorForLog(error, { message: false }),
+    });
     clearSessionCookies(c);
     return null;
   }

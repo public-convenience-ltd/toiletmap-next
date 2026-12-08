@@ -33,6 +33,9 @@ The logger is `src/utils/logger.ts`:
   path, status, duration and `signedIn`. Never the query string. `/health*` is not logged.
 - Logs never identify a person: no IP, user agent, email, sub, contributor name or search
   term. The logger drops the keys in `PERSONAL_DATA_KEYS` as a backstop.
+- A caught error is under `error`, reduced by `errorForLog`: a database error to its name and
+  code, a Zod error to its issue paths and codes, and an error whose message may quote a
+  token, a response body or a secret to its name. Others keep their message and stack.
 
 Lines worth searching for:
 

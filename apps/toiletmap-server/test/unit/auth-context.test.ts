@@ -142,7 +142,7 @@ describe("a rejected token is never logged", () => {
       expect((await app().request("/optional", { headers }, env)).status).toBe(401);
     });
     expect(output).toContain("Authentication failed");
-    expect(output).toContain('"errorName"');
+    expect(output).toContain('"error":{"name"');
     expectNoTrace(output, token);
   });
 

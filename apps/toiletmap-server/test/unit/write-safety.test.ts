@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { Prisma } from "../../src/prisma";
 import { isMove } from "../../src/routes/loos/write-guards";
 import { LooService } from "../../src/services/loo/loo.service";
 import { dailyCapAlertText, removalAlertText } from "../../src/services/moderation-alert";
@@ -14,6 +15,7 @@ import {
   WRITE_MODE_CACHE_MS,
 } from "../../src/services/write-mode";
 import type { RequestUser } from "../../src/types";
+import { logger } from "../../src/utils/logger";
 
 const store = (value: string | null) => {
   const get = vi.fn(async () => value);
@@ -148,6 +150,25 @@ describe("runUnderDailyCap", () => {
     const write = vi.fn(async () => "written");
     expect(await runUnderDailyCap(contextWith(tx), user, write)).toEqual({ overCap: true });
     expect(write).not.toHaveBeenCalled();
+  });
+
+  it("logs a failed count by the database error's name and code, never the sub it quotes", async () => {
+    const failure = new Prisma.PrismaClientKnownRequestError(
+      `Query failed for contributor ${user.sub}`,
+      { code: "P1001", clientVersion: "test" },
+    );
+    const tx = {
+      $executeRaw: vi.fn(async () => 1),
+      $queryRaw: vi.fn(() => Promise.reject(failure)),
+    };
+    const error = vi.spyOn(logger, "error").mockImplementation(() => undefined);
+    expect(await runUnderDailyCap(contextWith(tx), user, vi.fn())).toEqual({ overCap: true });
+    expect(error).toHaveBeenCalledWith(
+      "Could not count the account's recent removals and moves; queueing",
+      { error: { name: "PrismaClientKnownRequestError", code: "P1001" } },
+    );
+    expect(JSON.stringify(error.mock.calls)).not.toContain(user.sub);
+    error.mockRestore();
   });
 
   it("queues the change when the lock cannot be taken", async () => {
