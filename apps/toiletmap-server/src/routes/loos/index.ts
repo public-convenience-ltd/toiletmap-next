@@ -57,6 +57,13 @@ import {
   UPDATES_CACHE_CONTROL,
 } from "../../utils/http-cache";
 import { badRequest, notFound } from "../shared/route-helpers";
+import {
+  CONFLICT_MESSAGE,
+  type ConflictResponse,
+  type RestoredLooResponse,
+  type SavedLooResponse,
+  type StateConflictResponse,
+} from "./responses";
 import type { MetricsQuery, SearchQuery } from "./schemas";
 import {
   createMutationSchema,
@@ -185,10 +192,8 @@ const cacheForAnonymous =
 const validated = (c: Context, target: "query" | "param"): Record<string, CacheKeyValue> =>
   (c.req.valid as (target: "query" | "param") => Record<string, CacheKeyValue>)(target);
 
-const CONFLICT_MESSAGE = "This toilet was changed by someone else while you were editing.";
-
 const conflictResponse = (c: AppContext, current: LooResponse) =>
-  c.json({ message: CONFLICT_MESSAGE, error: "conflict", current }, 409);
+  c.json({ message: CONFLICT_MESSAGE, error: "conflict", current } satisfies ConflictResponse, 409);
 
 /**
  * Body of a successful authenticated create/update: the loo plus its map tuple
@@ -196,7 +201,7 @@ const conflictResponse = (c: AppContext, current: LooResponse) =>
  * cache straight away instead of re-downloading the dump.
  */
 const savedLooResponse = (c: AppContext, loo: LooResponse, status: 200 | 201) =>
-  c.json({ ...loo, compressed: toCompressedLoo(loo) }, status);
+  c.json({ ...loo, compressed: toCompressedLoo(loo) } satisfies SavedLooResponse, status);
 
 /** Bounded retries when a concurrent write lands between our read and our update. */
 const MAX_UPDATE_ATTEMPTS = 3;
@@ -305,7 +310,7 @@ const stateChangeResponse = (c: AppContext, result: StateChangeResult) => {
           message: "This toilet has already been removed from the map.",
           error: "already_removed",
           current: result.current,
-        },
+        } satisfies StateConflictResponse,
         409,
       );
     case "not_removed":
@@ -314,7 +319,7 @@ const stateChangeResponse = (c: AppContext, result: StateChangeResult) => {
           message: "This toilet is already on the map.",
           error: "not_removed",
           current: result.current,
-        },
+        } satisfies StateConflictResponse,
         409,
       );
     case "invalid_duplicate":
@@ -861,7 +866,11 @@ loosRouter.post(
       // rather than drop it silently.
       if (result.status === "updated" && details) {
         return c.json(
-          { ...result.loo, compressed: toCompressedLoo(result.loo), detailsIgnored: true },
+          {
+            ...result.loo,
+            compressed: toCompressedLoo(result.loo),
+            detailsIgnored: true,
+          } satisfies RestoredLooResponse,
           200,
         );
       }
