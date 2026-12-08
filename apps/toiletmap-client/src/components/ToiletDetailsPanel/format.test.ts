@@ -182,7 +182,7 @@ describe("getFeatures", () => {
       ["Men", "person", true],
       ["Accessible", "wheelchair-move", true],
       ["RADAR key", "key", true],
-      ["All gender", "toilet", false],
+      ["Gender neutral", "toilet", false],
       ["Children", "child", null],
       ["Baby changing", "baby", true],
       ["Urinal only", "toilet", false],

@@ -27,9 +27,20 @@ export interface ReviewItem {
 }
 
 /**
- * Every field, in the order the form asks the questions: the review sheet's order. Each is
- * named as the form names it ({@link FIELD_LABELS}).
+ * Fields the review sheet names in full, where the form's short label would be unclear on a
+ * line of its own ("Free: Yes"). Every other field is named as the form names it.
  */
+const FULL_NAMES: Partial<Record<LooPayloadKey, string>> = {
+  accessible: "Wheelchair accessible",
+  radar: "Needs a RADAR key",
+  noPayment: "Free to use",
+  automatic: "Automatic toilet",
+};
+
+/** The review sheet's name for a field. */
+const reviewLabel = (field: LooPayloadKey): string => FULL_NAMES[field] ?? FIELD_LABELS[field];
+
+/** Every field, in the order the form asks the questions: the review sheet's order. */
 const FIELD_ORDER = Object.keys({
   name: true,
   location: true,
@@ -125,7 +136,7 @@ export function describeChanges({
   const items: ReviewItem[] = [];
   for (const field of FIELD_ORDER) {
     if (!(field in payload)) continue;
-    const label = FIELD_LABELS[field];
+    const label = reviewLabel(field);
 
     if (field === "location") {
       // Adding, the pin is where the toilet is: there is nothing to say about it here.

@@ -61,14 +61,14 @@ describe("describeChanges (edit)", () => {
   it("describes yes/no answers as Yes, No or Don't know", () => {
     expect(items((f) => ({ ...f, accessible: "", radar: "true", urinalOnly: "false" }))).toEqual([
       { field: "urinalOnly", label: "Urinal only", from: "Don't know", to: "No" },
-      { field: "accessible", label: "Accessible", from: "Yes", to: "Don't know" },
-      { field: "radar", label: "RADAR key", from: "Don't know", to: "Yes" },
+      { field: "accessible", label: "Wheelchair accessible", from: "Yes", to: "Don't know" },
+      { field: "radar", label: "Needs a RADAR key", from: "Don't know", to: "Yes" },
     ]);
   });
 
   it("includes payment details cleared by making the toilet free", () => {
     expect(items((f) => ({ ...f, noPayment: "true" }))).toEqual([
-      { field: "noPayment", label: "Free", from: "No", to: "Yes" },
+      { field: "noPayment", label: "Free to use", from: "No", to: "Yes" },
       { field: "paymentDetails", label: "Payment details", from: "50p", to: "Nothing" },
     ]);
   });
@@ -108,7 +108,7 @@ describe("describeChanges (add)", () => {
     expect(result).toEqual([
       { field: "name", label: "Name", to: "New toilet" },
       { field: "women", label: "Women", to: "Yes" },
-      { field: "noPayment", label: "Free", to: "No" },
+      { field: "noPayment", label: "Free to use", to: "No" },
       { field: "paymentDetails", label: "Payment details", to: "20p" },
     ]);
   });

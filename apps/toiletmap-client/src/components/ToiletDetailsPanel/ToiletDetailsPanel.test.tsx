@@ -348,7 +348,7 @@ describe("ToiletDetailsPanel", () => {
           ["Men", "person", "Available", "check"],
           ["Accessible", "wheelchair-move", "Available", "check"],
           ["RADAR key", "key", "Available", "check"],
-          ["All gender", "toilet", "Unavailable", "xmark"],
+          ["Gender neutral", "toilet", "Unavailable", "xmark"],
           ["Children", "child", "Unknown", "question"],
           ["Baby changing", "baby", "Unavailable", "xmark"],
           ["Urinal only", "toilet", "Unavailable", "xmark"],

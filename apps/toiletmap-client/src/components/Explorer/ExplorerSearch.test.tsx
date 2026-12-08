@@ -163,7 +163,7 @@ describe("ExplorerSearch — first render", () => {
       within(key)
         .getAllByRole("listitem")
         .map((item) => item.textContent),
-    ).toEqual(["Accessible", "Free", "Baby changing", "RADAR key", "All gender"]);
+    ).toEqual(["Accessible", "Free", "Baby changing", "RADAR key", "Gender neutral"]);
   });
 
   it("keeps crawlers off the page links", () => {

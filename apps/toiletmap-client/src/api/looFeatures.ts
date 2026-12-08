@@ -1,5 +1,11 @@
 import type { LooDetail } from "./loos";
 
+/** A toilet's yes / no / unknown features: every nullable-boolean field but `active`. */
+type LooFeatureKey = Exclude<
+  { [K in keyof LooDetail]-?: LooDetail[K] extends boolean | null ? K : never }[keyof LooDetail],
+  "active"
+>;
+
 /**
  * What the site calls each of a toilet's features, in sentence case. The map's filters, the
  * details panel, the add/edit form, the review sheet, the explorer and a toilet page's
@@ -9,7 +15,7 @@ import type { LooDetail } from "./loos";
 export const FEATURE_LABELS = {
   women: "Women",
   men: "Men",
-  allGender: "All gender",
+  allGender: "Gender neutral",
   children: "Children",
   accessible: "Accessible",
   radar: "RADAR key",
@@ -18,4 +24,22 @@ export const FEATURE_LABELS = {
   automatic: "Automatic",
   attended: "Attended",
   noPayment: "Free",
-} as const satisfies Partial<Record<keyof LooDetail, string>>;
+} as const satisfies Record<LooFeatureKey, string>;
+
+/**
+ * The features named in full, for a toilet page's schema.org amenities, where a bare
+ * "Accessible" or "Men" would be unclear to a machine. The price is not an amenity there
+ * (`isAccessibleForFree`), so it has none.
+ */
+export const FEATURE_DESCRIPTIONS = {
+  accessible: "Wheelchair accessible",
+  radar: "RADAR key",
+  babyChange: "Baby changing",
+  allGender: "Gender-neutral toilets",
+  men: "Men's toilets",
+  women: "Women's toilets",
+  children: "Children's toilets",
+  automatic: "Automatic",
+  attended: "Attended",
+  urinalOnly: "Urinal only",
+} as const satisfies Record<Exclude<LooFeatureKey, "noPayment">, string>;

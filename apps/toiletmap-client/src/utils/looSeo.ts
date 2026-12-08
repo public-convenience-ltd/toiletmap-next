@@ -8,7 +8,7 @@ import {
   normaliseOpeningTimes,
   summariseOpeningTimes,
 } from "@toiletmap/opening-hours";
-import { FEATURE_LABELS } from "../api/looFeatures";
+import { FEATURE_DESCRIPTIONS, FEATURE_LABELS } from "../api/looFeatures";
 import type { LooDetail } from "../api/loos";
 import { absoluteUrl, pageTitle, SITE_NAME, truncate } from "./seo";
 
@@ -26,9 +26,22 @@ export function looAreaName(loo: Pick<LooDetail, "area">): string | null {
   return null;
 }
 
+type Amenity = keyof typeof FEATURE_DESCRIPTIONS;
+
 /**
- * Facilities with a known yes or no, as schema.org amenity names. Unknown (null) facilities
- * are left out rather than reported as missing.
+ * A label as it reads in the description's list ("Public toilet in Hackney: accessible, RADAR
+ * key, gender-neutral"): lower case unless it starts with an acronym. "Gender neutral" there
+ * describes the toilet, so it takes a hyphen as a compound adjective.
+ */
+function midSentence(key: Amenity): string {
+  if (key === "allGender") return "gender-neutral";
+  const label: string = FEATURE_LABELS[key];
+  return /^[A-Z]{2}/.test(label) ? label : label.charAt(0).toLowerCase() + label.slice(1);
+}
+
+/**
+ * Facilities with a known yes or no: the description's short labels, and the schema.org
+ * amenity names in full. Unknown (null) facilities are left out rather than reported as missing.
  */
 const AMENITIES = (
   [
@@ -42,13 +55,8 @@ const AMENITIES = (
     "automatic",
     "attended",
     "urinalOnly",
-  ] as const
-).map((key) => ({ key, name: FEATURE_LABELS[key], summary: midSentence(FEATURE_LABELS[key]) }));
-
-/** A label as it reads inside a sentence: "Baby changing" → "baby changing", "RADAR key" kept. */
-function midSentence(label: string): string {
-  return /^[A-Z]{2}/.test(label) ? label : label.charAt(0).toLowerCase() + label.slice(1);
-}
+  ] as const satisfies readonly Amenity[]
+).map((key) => ({ key, name: FEATURE_DESCRIPTIONS[key], summary: midSentence(key) }));
 
 /** "Victoria Park, Hackney" style title for the page (without the site name). */
 function looHeading(loo: LooDetail): string {

@@ -58,7 +58,7 @@ describe("ExplorerOverview", () => {
       "Free75% (9,000)",
       "Baby changing25% (3,000)",
       "RADAR key10% (1,200)",
-      "All gender<1% (5)",
+      "Gender neutral<1% (5)",
       "Checked in the last year20% (2,400)",
     ]);
     for (const track of list.querySelectorAll("[aria-hidden='true']")) {

@@ -34,8 +34,8 @@ test.describe("review sheet", () => {
     const items = form.reviewItems;
     await expect(items).toHaveCount(3);
     await expect(items.nth(0)).toHaveText(`Name: ${loo.name} → changes to ${newName}`);
-    await expect(items.filter({ hasText: /^Accessible:/ })).toHaveText(
-      "Accessible: Yes → changes to No",
+    await expect(items.filter({ hasText: /^Wheelchair accessible:/ })).toHaveText(
+      "Wheelchair accessible: Yes → changes to No",
     );
     await expect(items.filter({ hasText: /^Notes:/ })).toHaveText(
       "Notes: Round the back → changes to By the car park entrance",

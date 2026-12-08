@@ -257,7 +257,7 @@ describe("MapControlsPanel", () => {
     expect(labels).toEqual([
       "Accessible",
       "Baby changing",
-      "All gender",
+      "Gender neutral",
       "Free",
       "RADAR key",
       "Automatic",
