@@ -48,7 +48,6 @@ const createFakeService = () => {
     getWithinGeohashCompressed: record("getWithinGeohashCompressed", []),
     getByProximity: record("getByProximity", []),
     search: record("search", { data: [], total: 0 }),
-    getSearchMetrics: record("getSearchMetrics", {}),
     getByIds: record("getByIds", []),
     getDatasetVersion: record("getDatasetVersion", {
       maxUpdatedAt: 1,
@@ -129,7 +128,6 @@ describe("strict query schemas", () => {
     "/api/loos/geohash/gcpvj?compressed=true&x=1",
     "/api/loos/proximity?lat=51.5&lng=-0.12&_=123",
     "/api/loos/search?search=abc&foo=bar",
-    "/api/loos/metrics?bar=1",
     "/api/loos/statistics?x=1",
     `/api/loos/updates?since=${encodeURIComponent(cursorAt(-SYNC_CURSOR_OVERLAP_MS))}&x=1`,
     `/api/loos?ids=${LOO_ID}&x=1`,
@@ -148,13 +146,22 @@ describe("strict query schemas", () => {
       `/api/loos/proximity?lat=51.5&lng=-0.12&radius=150&includeInactive=true&exclude=${LOO_ID}`,
       "/api/loos/proximity?lat=51.5&lng=-0.12&radius=100",
       "/api/loos/search?search=x&page=2&limit=50&sort=name-asc&active=true&accessible=false&noPayment=true&verified=true",
-      "/api/loos/metrics?search=x&sort=updated-desc&active=true&recentWindowDays=30",
       "/api/loos/search?area=Leeds&active=true&babyChange=true&radar=true&sort=verified-desc&limit=25",
       "/api/loos/statistics",
       `/api/loos?ids=${LOO_ID}&ids=${LOO_ID.replace("0", "f")}`,
     ]) {
       expect((await request(service, path)).status, path).toBe(200);
     }
+  });
+});
+
+describe("GET /api/loos/metrics (removed)", () => {
+  it("is read as a loo id and refused before any lookup", async () => {
+    const { service, calls } = createFakeService();
+    const response = await request(service, "/api/loos/metrics");
+    expect(response.status).toBe(400);
+    expect(await response.json()).toMatchObject({ message: "Invalid id path parameter" });
+    expect(calls).toHaveLength(0);
   });
 });
 
@@ -443,7 +450,6 @@ describe("heavy-read limiter", () => {
     "/api/loos/dump?rich=true",
     "/api/loos/search?limit=51",
     "/api/loos/search?limit=25&page=42",
-    "/api/loos/metrics",
     "/api/loos/proximity?lat=51.5&lng=-0.12&radius=5001",
     "/api/loos/geohash/gcpv",
   ])("limits %s per IP under heavy:", async (path) => {
@@ -476,13 +482,12 @@ describe("heavy-read limiter", () => {
   // A page of 200, as the admin dataset explorer can ask for.
   const HEAVY_SEARCH = "/api/loos/search?limit=200";
 
-  it("exempts admins (the dataset explorer pages through /search and /metrics)", async () => {
+  it("exempts admins (the dataset explorer pages through /search)", async () => {
     const { service } = createFakeService();
     const { limit, env: limiterEnv } = denying();
     // Local development without Management credentials trusts the token's claim.
     const env: Partial<Env> = { ...limiterEnv, ENVIRONMENT: "development" };
     expect((await request(service, HEAVY_SEARCH, { env, user: admin })).status).toBe(200);
-    expect((await request(service, "/api/loos/metrics", { env, user: admin })).status).toBe(200);
     expect(limit).not.toHaveBeenCalled();
 
     const signedIn = { sub: "auth0|someone", permissions: [] } as unknown as RequestUser;

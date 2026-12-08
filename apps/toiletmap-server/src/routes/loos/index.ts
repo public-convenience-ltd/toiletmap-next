@@ -64,7 +64,6 @@ import {
   type SavedLooResponse,
   type StateConflictResponse,
 } from "./responses";
-import type { MetricsQuery, SearchQuery } from "./schemas";
 import {
   createMutationSchema,
   dumpQuerySchema,
@@ -72,7 +71,6 @@ import {
   geohashQuerySchema,
   idsQuerySchema,
   looIdParamSchema,
-  metricsQuerySchema,
   proximitySchema,
   reportSchema,
   reportsQuerySchema,
@@ -489,21 +487,6 @@ loosRouter.get(
       pageSize: params.limit,
       hasMore,
     });
-  },
-);
-
-/** GET /loos/metrics */
-loosRouter.get(
-  "/metrics",
-  validate("query", metricsQuerySchema, "Invalid metrics query"),
-  heavyReadLimit(() => true),
-  async (c) => {
-    const looService = c.get("looService");
-    const { recentWindowDays, ...params } = c.req.valid("query") as MetricsQuery;
-    const metrics = await looService.getSearchMetrics(params as SearchQuery, {
-      recentWindowDays,
-    });
-    return c.json(metrics);
   },
 );
 

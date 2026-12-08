@@ -1,5 +1,3 @@
-export const RECENT_WINDOW_DAYS = 30;
-
 /**
  * The required length for loo IDs.
  * IDs are 24 characters (12 bytes in hex encoding).

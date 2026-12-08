@@ -5,7 +5,6 @@
 import type {
   AdminGeo,
   CompressedLoo,
-  LooMetricsResponse,
   LooResponse,
   NearbyLooResponse,
   ReportResponse,
@@ -14,7 +13,6 @@ import type {
 
 export type {
   CompressedLoo,
-  LooMetricsResponse,
   LooResponse,
   NearbyLooResponse,
   ReportResponse,

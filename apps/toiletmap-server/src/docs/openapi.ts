@@ -18,7 +18,6 @@ import {
   MAX_SEARCH_PAGE,
   MIN_GEOHASH_PREFIX_LENGTH,
   MIN_SEARCH_LIMIT,
-  RECENT_WINDOW_DAYS,
   SEARCH_CACHE_SECONDS,
 } from "../common/constants";
 import { geocodeQuerySchema } from "../routes/geocode";
@@ -233,57 +232,6 @@ const handWrittenSchemas: Record<string, SchemaObject | ReferenceObject> = {
       page: { type: "number", example: 1 },
       pageSize: { type: "number", example: 50 },
       hasMore: { type: "boolean", example: true },
-    },
-  },
-  LooMetricsResponse: {
-    type: "object",
-    required: ["recentWindowDays", "totals", "areas"],
-    properties: {
-      recentWindowDays: {
-        type: "number",
-        description: "Number of days considered when computing recent updates.",
-        example: 30,
-      },
-      totals: {
-        type: "object",
-        required: [
-          "filtered",
-          "active",
-          "verified",
-          "accessible",
-          "babyChange",
-          "radar",
-          "freeAccess",
-          "recent",
-        ],
-        properties: {
-          filtered: { type: "number", example: 128 },
-          active: { type: "number", example: 120 },
-          verified: { type: "number", example: 45 },
-          accessible: { type: "number", example: 80 },
-          babyChange: { type: "number", example: 30 },
-          radar: { type: "number", example: 22 },
-          freeAccess: { type: "number", example: 90 },
-          recent: {
-            type: "number",
-            description: "Records updated within the recentWindowDays timeframe.",
-            example: 12,
-          },
-        },
-      },
-      areas: {
-        type: "array",
-        description: "Top areas by record count for the current filters.",
-        items: {
-          type: "object",
-          required: ["name", "count"],
-          properties: {
-            areaId: nullableString(LOO_ID_LENGTH),
-            name: { type: "string", example: "City of London" },
-            count: { type: "number", example: 37 },
-          },
-        },
-      },
     },
   },
   ToiletCounts: {
@@ -1444,41 +1392,6 @@ export const buildOpenApiDocument = (): OpenAPIObject => {
             },
             400: {
               description: "Any query parameter.",
-              content: jsonContent("ValidationErrorResponse"),
-            },
-            429: rateLimited,
-          },
-        },
-      },
-      "/api/loos/metrics": {
-        get: {
-          tags: ["Loos"],
-          summary: "Retrieve aggregate metrics for filtered loos",
-          description:
-            "Returns counts and top-area information for the same query parameters accepted by `/api/loos/search`.",
-          parameters: [
-            ...searchFilterParameters,
-            {
-              name: "recentWindowDays",
-              in: "query" as const,
-              required: false,
-              description:
-                'Overrides the number of days considered when calculating the "recent" total (default 30, max 365).',
-              schema: {
-                type: "integer",
-                minimum: 1,
-                maximum: 365,
-                default: RECENT_WINDOW_DAYS,
-              },
-            },
-          ],
-          responses: {
-            200: {
-              description: "Aggregated metrics for the supplied filters.",
-              content: jsonContent("LooMetricsResponse"),
-            },
-            400: {
-              description: "Invalid query parameters.",
               content: jsonContent("ValidationErrorResponse"),
             },
             429: rateLimited,
