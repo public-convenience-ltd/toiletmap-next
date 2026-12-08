@@ -1,6 +1,5 @@
 import { Hono } from "hono";
 import { admin } from "./admin";
-import { tokenClaimsAdmin } from "./auth/access";
 import { optionalAuth } from "./auth/middleware";
 import { getOpenApiDocument } from "./docs/openapi";
 import { swaggerUiPage } from "./docs/swagger-ui";
@@ -28,7 +27,6 @@ import { loosRouter } from "./routes/loos";
 import { getDatabaseReadiness } from "./services/health/readiness";
 import type { AppVariables, Env } from "./types";
 import { isPublicEnvironment } from "./utils/environment";
-import { PERSONAL_CACHE_CONTROL } from "./utils/http-cache";
 import { createLogger, errorForLog } from "./utils/logger";
 
 /** The Swagger UI page: the one response with a permissive Content-Security-Policy. */
@@ -119,11 +117,9 @@ export const createApp = (env: Env) => {
   // Health check routes (no rate limiting on health checks)
   app.route("/health", healthRouter);
 
-  // Root endpoint with user info (for backward compatibility)
-  app.get("/", optionalAuth, async (c) => {
-    const user = c.get("user");
-    const isAdmin = tokenClaimsAdmin(user);
-
+  // Root endpoint: service status. It never looks at the caller, so it is
+  // the same for everyone.
+  app.get("/", async (c) => {
     // Overall status from the same cached database check as /health/ready
     // (at most one query per isolate every few seconds, not one per request).
     const database = await getDatabaseReadiness(c.env);
@@ -145,25 +141,16 @@ export const createApp = (env: Env) => {
       });
     }
 
-    // It names the caller: no browser or shared cache may keep it.
-    c.header("Cache-Control", PERSONAL_CACHE_CONTROL);
-    return c.json({
-      status: dbHealthy ? "ok" : "degraded",
-      service: "toiletmap-server",
-      timestamp: new Date().toISOString(),
-      user: user
-        ? {
-            sub: user.sub,
-            name: user.name,
-            nickname: user.nickname,
-            email: user.email,
-            isAdmin,
-          }
-        : null,
-      message: user
-        ? `Logged in as ${user.name || user.nickname || user.email || user.sub}${isAdmin ? " (Admin)" : ""}`
-        : "Not logged in. Visit /admin/login to authenticate.",
-    });
+    // A status, like /health/ready: never cached.
+    return c.json(
+      {
+        status: dbHealthy ? "ok" : "degraded",
+        service: "toiletmap-server",
+        timestamp: new Date().toISOString(),
+      },
+      200,
+      { "Cache-Control": "no-store" },
+    );
   });
 
   app.route("/admin", admin);

@@ -354,12 +354,26 @@ describe("Admin Routes", () => {
     }
   });
 
-  it("GET / (the caller's own profile) is never cached", async () => {
+  it("the access-denied page (the caller's own profile) is never cached", async () => {
+    const res = await app.request(
+      "/admin",
+      { headers: authenticatedHeaders({ permissions: [] }) },
+      env,
+    );
+    expect(res.status).toBe(403);
+    expect(await res.text()).toContain("You are currently signed in as <strong>admin@example.com");
+    expect(res.headers.get("Cache-Control")).toBe("no-store");
+  });
+
+  it("GET / names no one, even for a signed-in admin, and is never cached", async () => {
     const res = await app.request("/", { headers: authenticatedHeaders() }, env);
     expect(res.status).toBe(200);
-    expect(((await res.json()) as { user: { email: string } }).user.email).toBe(
-      "admin@example.com",
-    );
+    const body = (await res.json()) as Record<string, unknown>;
+    expect(Object.keys(body).sort()).toEqual(["service", "status", "timestamp"]);
+    const text = JSON.stringify(body);
+    for (const leak of ["auth0|test-user", "admin@example.com", "Test Admin", "Testy", "isAdmin"]) {
+      expect(text).not.toContain(leak);
+    }
     expect(res.headers.get("Cache-Control")).toBe("no-store");
   });
 

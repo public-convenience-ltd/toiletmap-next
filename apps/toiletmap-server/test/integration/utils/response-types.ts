@@ -105,12 +105,4 @@ export type ServiceInfoBody = {
   status: "ok" | "degraded";
   service: string;
   timestamp: string;
-  user: {
-    sub: string;
-    name?: string;
-    nickname?: string;
-    email?: string;
-    isAdmin: boolean;
-  } | null;
-  message: string;
 };

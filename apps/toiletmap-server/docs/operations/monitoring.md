@@ -6,7 +6,7 @@
 | --- | --- |
 | `GET /health/live` | Always 200 while the worker runs. No database call. |
 | `GET /health/ready` | 200 `ok`, or 503 `degraded` when the database check fails. `Cache-Control: no-store`. |
-| `GET /` | `status` from the same database check, plus who is signed in. |
+| `GET /` | `status` from the same database check. No auth; `Cache-Control: no-store`. |
 
 The database check is cached per isolate (`READINESS_CACHE_MS`, and a shorter
 `READINESS_FAILURE_CACHE_MS` after a failure; `src/services/health/readiness.ts`). Its error

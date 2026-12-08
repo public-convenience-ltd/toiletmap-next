@@ -118,7 +118,7 @@ const handWrittenSchemas: Record<string, SchemaObject | ReferenceObject> = {
   },
   HealthResponse: {
     type: "object",
-    required: ["status", "service", "timestamp", "user", "message"],
+    required: ["status", "service", "timestamp"],
     properties: {
       status: {
         type: "string",
@@ -127,25 +127,6 @@ const handWrittenSchemas: Record<string, SchemaObject | ReferenceObject> = {
       },
       service: { type: "string", example: "toiletmap-server" },
       timestamp: { type: "string", format: "date-time", example: "2025-01-21T12:00:00.000Z" },
-      user: {
-        description:
-          "The signed-in caller's own profile, or null. `isAdmin` reflects the token's claim only.",
-        anyOf: [
-          {
-            type: "object",
-            required: ["sub", "isAdmin"],
-            properties: {
-              sub: { type: "string" },
-              name: { type: "string" },
-              nickname: { type: "string" },
-              email: { type: "string" },
-              isAdmin: { type: "boolean" },
-            },
-          },
-          { type: "null" },
-        ],
-      },
-      message: { type: "string", example: "Not logged in. Visit /admin/login to authenticate." },
     },
   },
   ReadinessResponse: {
@@ -607,10 +588,12 @@ export const buildOpenApiDocument = (): OpenAPIObject => {
         get: {
           tags: ["Meta"],
           summary: "Service health check",
-          security: [{ bearerAuth: [] }, { cookieAuth: [] }, {}],
+          description:
+            "Service status from the same cached database check as `/health/ready`. Takes no credentials and is the same for every caller.",
           responses: {
             200: {
-              description: "Service is running, with the caller's sign-in state.",
+              description: "Service is running.",
+              headers: { "Cache-Control": cacheControlHeader("no-store") },
               content: jsonContent("HealthResponse"),
             },
           },
