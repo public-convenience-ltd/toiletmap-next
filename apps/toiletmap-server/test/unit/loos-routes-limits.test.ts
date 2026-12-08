@@ -210,6 +210,20 @@ describe("GET /api/loos/updates cursor bounds", () => {
     expect(body.issues.since?._errors).toEqual(["Invalid ISO date string for 'since' parameter"]);
     expect(calls).toHaveLength(0);
   });
+
+  it.each([
+    ["missing", "/api/loos/updates", "undefined"],
+    ["repeated", "/api/loos/updates?since=a&since=b", "array"],
+  ])("reports a %s since as not a string", async (_, path, received) => {
+    const { service, calls } = createFakeService();
+    const response = await request(service, path);
+    expect(response.status).toBe(400);
+    const body = (await response.json()) as { issues: { since?: { _errors: string[] } } };
+    expect(body.issues.since?._errors).toEqual([
+      `Invalid input: expected string, received ${received}`,
+    ]);
+    expect(calls).toHaveLength(0);
+  });
 });
 
 describe("ids and page caps", () => {

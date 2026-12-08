@@ -39,12 +39,7 @@ import type {
   ReportResponse,
   ReportSummaryResponse,
 } from "./types";
-import {
-  type RawLooRow,
-  RawLooRowSchema,
-  type RawNearbyLooRow,
-  RawNearbyLooRowSchema,
-} from "./types";
+import { RawLooRowSchema, RawNearbyLooRowSchema } from "./types";
 
 type DbClient = PrismaClientInstance | Prisma.TransactionClient;
 
@@ -308,9 +303,10 @@ export class LooService {
     if (!ids.length) return [];
 
     const query = buildSelectByIdsQuery(ids);
-    const rows = (await this.prisma.$queryRaw<RawLooRow[]>(query)) ?? [];
+    // Rows are unknown until RawLooRowSchema has parsed them.
+    const rows = (await this.prisma.$queryRaw<unknown[]>(query)) ?? [];
 
-    return rows.map((loo: RawLooRow) => {
+    return rows.map((loo) => {
       const validated = RawLooRowSchema.parse(loo);
       return mapLoo({
         ...rawLooToToilets(validated),
@@ -335,7 +331,7 @@ export class LooService {
       offset,
     });
 
-    const rows = (await this.prisma.$queryRaw<RawLooRow[]>(dataQuery)) ?? [];
+    const rows = (await this.prisma.$queryRaw<unknown[]>(dataQuery)) ?? [];
 
     const countRows =
       (await this.prisma.$queryRaw<Array<{ count: bigint | number | string }>>(countQuery)) ?? [];
@@ -343,7 +339,7 @@ export class LooService {
     const total =
       countRows.length > 0 && countRows[0]?.count !== undefined ? Number(countRows[0].count) : 0;
 
-    const data = rows.map((loo: RawLooRow) => {
+    const data = rows.map((loo) => {
       const validated = RawLooRowSchema.parse(loo);
       return mapLoo({
         ...rawLooToToilets(validated),
@@ -570,9 +566,9 @@ export class LooService {
     options: ProximityOptions = {},
   ): Promise<NearbyLooResponse[]> {
     const query = buildProximityQuery(lat, lng, radius, options);
-    const loos = (await this.prisma.$queryRaw<RawNearbyLooRow[]>(query)) ?? [];
+    const loos = (await this.prisma.$queryRaw<unknown[]>(query)) ?? [];
 
-    return loos.map((loo: RawNearbyLooRow) => {
+    return loos.map((loo) => {
       const validated = RawNearbyLooRowSchema.parse(loo);
       return mapNearbyLoo({
         ...rawLooToToilets(validated),

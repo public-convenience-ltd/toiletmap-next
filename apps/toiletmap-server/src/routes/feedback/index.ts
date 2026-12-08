@@ -148,7 +148,7 @@ feedbackRouter.post(
       return c.json(
         {
           message: "Invalid feedback",
-          issues: parsed.error.format(),
+          issues: z.formatError(parsed.error),
         } satisfies ValidationErrorResponse,
         400,
       );

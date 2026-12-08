@@ -509,9 +509,15 @@ const REFETCH_DUMP = "Fetch /api/loos/dump again and use its cursor";
  */
 export const updatesQuerySchema = z
   .object({
-    since: z
-      .string()
-      .datetime({ message: "Invalid ISO date string for 'since' parameter" })
+    // The message replaces only the format error, so a missing or repeated `since` keeps
+    // Zod's "expected string" message.
+    since: z.iso
+      .datetime({
+        error: (issue) =>
+          issue.code === "invalid_format"
+            ? "Invalid ISO date string for 'since' parameter"
+            : undefined,
+      })
       .refine((since) => !(Date.now() - Date.parse(since) > SYNC_CURSOR_MAX_AGE_MS), {
         message: `'since' is more than ${SYNC_CURSOR_MAX_AGE_DAYS} days old. ${REFETCH_DUMP}`,
       })

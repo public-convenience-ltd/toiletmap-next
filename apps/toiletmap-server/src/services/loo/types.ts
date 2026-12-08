@@ -86,7 +86,11 @@ export const ToiletsRecordSchema = z
   .object({
     id: z.string(),
     created_at: z.coerce.date().nullable(),
-    contributors: z.array(z.string()),
+    // The column allows null (no NOT NULL); a snapshot with null has no contributors.
+    contributors: z
+      .array(z.string())
+      .nullable()
+      .transform((list) => list ?? []),
     accessible: nullableBoolean,
     active: nullableBoolean,
     attended: nullableBoolean,
@@ -155,8 +159,6 @@ export type RawLooRow = z.infer<typeof RawLooRowSchema>;
 export const RawNearbyLooRowSchema = RawLooRowSchema.extend({
   distance: z.number().nonnegative(),
 });
-
-export type RawNearbyLooRow = z.infer<typeof RawNearbyLooRowSchema>;
 
 /**
  * A create or edit as the services apply it: what the mutation schema outputs, plus two

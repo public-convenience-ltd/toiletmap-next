@@ -82,9 +82,10 @@ export const DEFAULT_EXPLORER_QUERY: ExplorerQuery = {
 };
 
 /**
- * Trimmed, spaces collapsed, and cut to the API's limit. The limit counts UTF-16 code
- * units (as the API's `max(200)` and the input's `maxLength` do), not characters; a cut
- * never splits an emoji in half.
+ * Trimmed, spaces collapsed, and cut to the API's limit. The cut counts UTF-16 code units
+ * (as the input's `maxLength` does), so it never keeps more than the API allows: the API's
+ * `max` counts code points, and a string has at least as many code units as code points. A
+ * cut never splits an emoji in half.
  */
 export const cleanText = (value: string | null | undefined): string => {
   const cut = (value ?? "").trim().replace(/\s+/g, " ").slice(0, SEARCH_TEXT_MAX_LENGTH);
