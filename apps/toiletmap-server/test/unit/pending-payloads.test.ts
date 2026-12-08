@@ -58,8 +58,9 @@ describe("stored create and edit payloads", () => {
   };
   const cleared = { name: "Cleared", areaId: null, openingTimes: null, location: null };
 
-  // What src/routes/loos/index.ts queues, built from the same schemas and helpers. The writer's
-  // types (PendingPayloads) stop it storing anything the reader refuses; this checks values.
+  // What src/services/loo-write/write-pipeline.ts queues, built from the same schemas and
+  // helpers. The writer's types (PendingPayloads) stop it storing anything the reader refuses;
+  // this checks values.
   it("reads back what the API queues, unchanged and idempotently", () => {
     const payloads: unknown[] = [];
     for (const body of [messy, cleared]) {
