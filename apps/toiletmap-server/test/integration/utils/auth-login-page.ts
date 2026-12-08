@@ -2,7 +2,8 @@
  * The mock Auth0 server's login page: GET /authorize renders it, and a POST to
  * /authorize with an invalid form renders it again with the errors. Only local
  * development and Playwright see it; the integration tests use the token and
- * JWKS endpoints in auth-server.ts.
+ * JWKS endpoints in auth-server.ts. It loads nothing from other hosts (system
+ * fonts only).
  */
 
 export type AuthorizeParams = {
@@ -101,12 +102,6 @@ export const renderLoginPage = (
   <head>
     <meta charset="utf-8" />
     <title>Local Auth Server · Toilet Map Login</title>
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link
-      href="https://fonts.googleapis.com/css2?family=Open+Sans:wght@400;500;600;700&display=swap"
-      rel="stylesheet"
-    />
     <style>
       :root {
         --color-primary-navy: #0a165e;
@@ -119,7 +114,7 @@ export const renderLoginPage = (
 
       * {
         box-sizing: border-box;
-        font-family: 'Open Sans', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+        font-family: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
       }
 
       body {
