@@ -1,3 +1,4 @@
+import type { AreaListResponse } from "@toiletmap/api-contract";
 import { Hono } from "hono";
 import { listAreas } from "../../services/area.service";
 import type { AppVariables, Env } from "../../types";
@@ -13,5 +14,5 @@ areasRouter.get("/", async (c) => {
   return c.json({
     data: areas,
     count: areas.length,
-  });
+  } satisfies AreaListResponse);
 });

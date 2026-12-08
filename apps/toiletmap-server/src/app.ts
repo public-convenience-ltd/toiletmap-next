@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 import { admin } from "./admin";
 import { optionalAuth } from "./auth/middleware";
+import type { ErrorResponse } from "./common/responses";
 import { getOpenApiDocument } from "./docs/openapi";
 import { swaggerUiPage } from "./docs/swagger-ui";
 import { rateLimiters } from "./middleware/cloudflare-rate-limit";
@@ -16,7 +17,7 @@ import { services } from "./middleware/services";
 import { areasRouter } from "./routes/areas";
 import { feedbackRouter } from "./routes/feedback";
 import { geocodeRouter } from "./routes/geocode";
-import { healthRouter } from "./routes/health";
+import { type HealthResponse, healthRouter } from "./routes/health";
 import {
   isLegacyGraphqlPath,
   LEGACY_GRAPHQL_PATH,
@@ -147,7 +148,7 @@ export const createApp = (env: Env) => {
         status: dbHealthy ? "ok" : "degraded",
         service: "toiletmap-server",
         timestamp: new Date().toISOString(),
-      },
+      } satisfies HealthResponse,
       200,
       { "Cache-Control": "no-store" },
     );
@@ -182,7 +183,7 @@ export const createApp = (env: Env) => {
     c.json(
       {
         message: "Route not found",
-      },
+      } satisfies ErrorResponse,
       404,
     ),
   );
@@ -202,7 +203,7 @@ export const createApp = (env: Env) => {
         {
           message: "Internal Server Error",
           error: "An unexpected error occurred. Please try again later.",
-        },
+        } satisfies ErrorResponse,
         500,
       );
     }
@@ -213,7 +214,7 @@ export const createApp = (env: Env) => {
         message: "Internal Server Error",
         error: String(err),
         stack: err instanceof Error ? err.stack : undefined,
-      },
+      } satisfies ErrorResponse & { stack: string | undefined },
       500,
     );
   });

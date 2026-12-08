@@ -1,3 +1,4 @@
+import type { ErrorResponse } from "../common/responses";
 import type { Env } from "../types";
 import { logger } from "../utils/logger";
 
@@ -30,7 +31,7 @@ export const READ_ONLY_RETRY_AFTER_SECONDS = 300;
 export const readOnlyBody = {
   error: "read_only",
   message: "Editing the Toilet Map is paused for a short while. Please try again later.",
-} as const;
+} as const satisfies ErrorResponse;
 
 /** The part of a KV binding this module uses. */
 export type SettingsStore = Pick<KVNamespace, "get">;

@@ -1,4 +1,5 @@
 import type { Context, MiddlewareHandler } from "hono";
+import type { ErrorResponse } from "../common/responses";
 import type { AppContext, AppVariables, Env } from "../types";
 import { logger } from "../utils/logger";
 import { rateLimitIpKey } from "../utils/rate-limit-ip";
@@ -88,7 +89,7 @@ export const isOverRateLimit = async (
 
 /** The 429 for a request over a limit. */
 export const rateLimitResponse = (c: Context, message = DEFAULT_MESSAGE) =>
-  c.json({ message, error: "rate_limit_exceeded" }, 429);
+  c.json({ message, error: "rate_limit_exceeded" } satisfies ErrorResponse, 429);
 
 /**
  * Counts this request against a limiter ({@link isOverRateLimit}): the 429

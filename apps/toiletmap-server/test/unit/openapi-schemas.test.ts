@@ -2,7 +2,8 @@
  * The OpenAPI document's request and response schemas are generated from the Zod schemas
  * (src/docs/components.ts). These tests keep it honest:
  *
- * - every `$ref` resolves, and no hand-written component shadows a generated one;
+ * - every `$ref` resolves, and every component is generated except those in
+ *   HAND_WRITTEN_COMPONENTS (none today);
  * - each loo route's validators are read from the router itself (`validate()` is mocked
  *   to tag its middleware), so a route that validates a body with another schema, or
  *   changes a query parameter's name, limits or default, fails here;
@@ -35,6 +36,13 @@ import {
   updatesQuerySchema,
 } from "../../src/routes/loos/schemas";
 import { REMOVAL_CATEGORIES } from "../../src/services/loo/types";
+
+/**
+ * Components written by hand in src/docs/openapi.ts instead of generated from a Zod schema.
+ * None today: give a new body a Zod schema in src/docs/components.ts (and `satisfies` where
+ * a route builds it). Add a name here only with a comment saying why it cannot be generated.
+ */
+const HAND_WRITTEN_COMPONENTS: string[] = [];
 
 type Target = "json" | "query" | "param";
 type Tagged = { validated?: { target: Target; schema: z.ZodType } };
@@ -180,6 +188,15 @@ describe("OpenAPI schemas", () => {
       expect(ref, ref).toMatch(/^#\/components\/schemas\/[A-Za-z]+$/);
       expect(components, ref).toHaveProperty([refName(ref)]);
     }
+  });
+
+  it("writes no component by hand beyond HAND_WRITTEN_COMPONENTS", () => {
+    const generated = new Set([
+      ...Object.keys(requestComponents),
+      ...Object.keys(responseComponents),
+    ]);
+    const handWritten = Object.keys(components).filter((name) => !generated.has(name));
+    expect(handWritten.sort()).toEqual([...HAND_WRITTEN_COMPONENTS].sort());
   });
 
   it("serves each generated component as generated, with no hand-written copy", () => {

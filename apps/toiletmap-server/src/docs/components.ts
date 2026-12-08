@@ -1,19 +1,43 @@
 import {
   AdminAreaSchema,
+  AreaListResponseSchema,
+  AreaStatisticsSchema,
   CoordinatesSchema,
   DayOpeningHoursSchema,
+  GeocodeResponseSchema,
+  GeocodeResultSchema,
+  LooListResponseSchema,
   LooResponseSchema,
+  LooSearchResponseSchema,
+  listOf,
   NearbyLooResponseSchema,
   OpeningTimesSchema,
+  QueuedChangeResponseSchema,
+  SearchLooResponseSchema,
+  StatisticsResponseSchema,
+  ToiletCountsSchema,
 } from "@toiletmap/api-contract";
 import type { SchemaObject } from "openapi3-ts/oas31";
 import { z } from "zod";
-import { feedbackBodySchema } from "../routes/feedback";
+import { MAX_DIRECT_MOVE_METRES } from "../common/constants";
+import { ErrorResponseSchema, ValidationErrorResponseSchema } from "../common/responses";
+import { FeedbackResponseSchema, feedbackBodySchema } from "../routes/feedback";
 import {
+  HealthResponseSchema,
+  LivenessResponseSchema,
+  ReadinessResponseSchema,
+} from "../routes/health";
+import {
+  CompressedLooListResponseSchema,
   ConflictResponseSchema,
+  DumpResponseSchema,
+  ReportListResponseSchema,
   RestoredLooResponseSchema,
+  RichDumpResponseSchema,
   SavedLooResponseSchema,
   StateConflictResponseSchema,
+  UpdatesResponseSchema,
+  VerifyResponseSchema,
 } from "../routes/loos/responses";
 import {
   baseMutationSchema,
@@ -29,14 +53,15 @@ import {
   ReportDiffSchema,
   ReportResponseSchema,
   ReportSummaryResponseSchema,
-  SearchLooResponseSchema,
 } from "../services/loo/types";
+import { DAILY_CAP_WINDOW_HOURS, DEFAULT_ACCOUNT_DAILY_CAP } from "../services/write-caps";
 
 /*
  * The OpenAPI component schemas generated from the Zod schemas the server validates
  * requests with and describes responses with, so each shape has one definition.
- * Descriptions and examples live on those schemas (`.describe()`, `.meta()`).
- * Components with no Zod schema behind them stay hand-written in ./openapi.ts.
+ * Descriptions and examples live on those schemas (`.describe()`, `.meta()`), except
+ * prose that names a server-only limit for a schema in @toiletmap/api-contract, which is
+ * added here. Components with no Zod schema behind them stay hand-written in ./openapi.ts.
  */
 
 /** The OpenAPI week: seven days, without the `null` for unknown hours. */
@@ -51,6 +76,16 @@ const NearbyLooDocsSchema = z.intersection(
   LooResponseSchema,
   NearbyLooResponseSchema.pick({ distance: true, active: true }),
 );
+
+/** `GET /api/loos/proximity`'s list, with `NearbyLoo` items. */
+const NearbyLooListDocsSchema = listOf(NearbyLooDocsSchema);
+
+/** The queued-write body with the reasons spelt out, using the server's limits. */
+const QueuedChangeDocsSchema = QueuedChangeResponseSchema.extend({
+  reason: QueuedChangeResponseSchema.shape.reason.describe(
+    `Why a write from a caller who could otherwise write directly was queued: \`large_move\` when a non-admin moves a loo more than ${MAX_DIRECT_MOVE_METRES} m; \`daily_cap\` when the account has already made its daily allowance of removals and moves (default ${DEFAULT_ACCOUNT_DAILY_CAP} in any ${DAILY_CAP_WINDOW_HOURS} hours; admins exempt); \`queue_mode\` while the write kill switch queues every non-admin write.`,
+  ),
+});
 
 /** Request bodies, documented as what a caller may send (each schema's input side). */
 export const requestComponents = {
@@ -83,6 +118,28 @@ export const responseComponents = {
   ReportDiff: ReportDiffSchema,
   ReportSummary: ReportSummaryResponseSchema,
   Report: ReportResponseSchema,
+  ErrorResponse: ErrorResponseSchema,
+  ValidationErrorResponse: ValidationErrorResponseSchema,
+  LivenessResponse: LivenessResponseSchema,
+  HealthResponse: HealthResponseSchema,
+  ReadinessResponse: ReadinessResponseSchema,
+  VerifyResponse: VerifyResponseSchema,
+  QueuedChangeResponse: QueuedChangeDocsSchema,
+  AreaListResponse: AreaListResponseSchema,
+  LooListResponse: LooListResponseSchema,
+  LooSearchResponse: LooSearchResponseSchema,
+  ToiletCounts: ToiletCountsSchema,
+  AreaStatistics: AreaStatisticsSchema,
+  StatisticsResponse: StatisticsResponseSchema,
+  NearbyLooListResponse: NearbyLooListDocsSchema,
+  ReportListResponse: ReportListResponseSchema,
+  CompressedLooListResponse: CompressedLooListResponseSchema,
+  DumpResponse: DumpResponseSchema,
+  RichDumpResponse: RichDumpResponseSchema,
+  UpdatesResponse: UpdatesResponseSchema,
+  FeedbackResponse: FeedbackResponseSchema,
+  GeocodeResult: GeocodeResultSchema,
+  GeocodeResponse: GeocodeResponseSchema,
 } satisfies Record<string, z.ZodType>;
 
 type Io = "input" | "output";

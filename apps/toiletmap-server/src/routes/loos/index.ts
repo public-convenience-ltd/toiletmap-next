@@ -1,3 +1,10 @@
+import type {
+  LooListResponse,
+  LooSearchResponse,
+  NearbyLooListResponse,
+  QueuedChangeResponse,
+  StatisticsResponse,
+} from "@toiletmap/api-contract";
 import type { Context, MiddlewareHandler } from "hono";
 import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
@@ -10,6 +17,7 @@ import {
   MIN_GEOHASH_PREFIX_LENGTH,
   SEARCH_CACHE_SECONDS,
 } from "../../common/constants";
+import type { ErrorResponse, ValidationErrorResponse } from "../../common/responses";
 import { validate } from "../../common/validator";
 import {
   type CacheKeyValue,
@@ -57,10 +65,16 @@ import {
 import { badRequest, notFound } from "../shared/route-helpers";
 import {
   CONFLICT_MESSAGE,
+  type CompressedLooListResponse,
   type ConflictResponse,
+  type DumpResponse,
+  type ReportListResponse,
   type RestoredLooResponse,
+  type RichDumpResponse,
   type SavedLooResponse,
   type StateConflictResponse,
+  type UpdatesResponse,
+  type VerifyResponse,
 } from "./responses";
 import {
   createMutationSchema,
@@ -119,7 +133,11 @@ export const LOO_WRITE_BODY_MAX_BYTES = 64 * 1024;
 
 const writeBodyLimit = bodyLimit({
   maxSize: LOO_WRITE_BODY_MAX_BYTES,
-  onError: (c) => c.json({ message: "Request body is too large", error: "payload_too_large" }, 413),
+  onError: (c) =>
+    c.json(
+      { message: "Request body is too large", error: "payload_too_large" } satisfies ErrorResponse,
+      413,
+    ),
 });
 
 /**
@@ -220,11 +238,15 @@ const savedLooResponse = (c: AppContext, loo: LooResponse, status: 200 | 201) =>
   c.json({ ...loo, compressed: toCompressedLoo(loo) } satisfies SavedLooResponse, status);
 
 /** A non-admin write refused by a write guard (see write-guards.ts). */
-const refuseWrite = (c: AppContext, refusal: WriteRefusal) => c.json(refusal, 400);
+const refuseWrite = (c: AppContext, refusal: WriteRefusal) =>
+  c.json(refusal satisfies ValidationErrorResponse, 400);
 
 /** A change queued for moderation; `reason` only when the caller could have written directly. */
 const queuedResponse = (c: AppContext, { id, reason }: { id: string; reason?: QueueReason }) =>
-  c.json(reason ? { queued: true, id, reason } : { queued: true, id }, 202);
+  c.json(
+    (reason ? { queued: true, id, reason } : { queued: true, id }) satisfies QueuedChangeResponse,
+    202,
+  );
 
 /** Maps a refused or completed report/restore to its HTTP response. */
 const stateChangeResponse = (c: AppContext, result: StateChangeResult) => {
@@ -280,7 +302,9 @@ loosRouter.get(
     const looService = c.get("looService");
     const cursor = await looService.getSyncCursor();
     const updates = await looService.getUpdates(new Date(since));
-    return c.json({ ...updates, cursor }, 200, { "Cache-Control": UPDATES_CACHE_CONTROL });
+    return c.json({ ...updates, cursor } satisfies UpdatesResponse, 200, {
+      "Cache-Control": UPDATES_CACHE_CONTROL,
+    });
   },
 );
 
@@ -318,12 +342,12 @@ loosRouter.get(
     if (compressed) {
       const loos = await looService.getWithinGeohashCompressed(geohash, active);
       c.set("resultCount", loos.length);
-      return c.json({ data: loos, count: loos.length });
+      return c.json({ data: loos, count: loos.length } satisfies CompressedLooListResponse);
     }
 
     const loos = await looService.getWithinGeohash(geohash, active);
     c.set("resultCount", loos.length);
-    return c.json({ data: loos, count: loos.length });
+    return c.json({ data: loos, count: loos.length } satisfies LooListResponse);
   },
 );
 
@@ -363,8 +387,15 @@ loosRouter.get(
     const cached = await edgeCache.match(c, key, DUMP_CACHE_CONTROL);
     if (cached) return cached;
 
-    const data = rich ? await looService.getAll() : await looService.getAllCompressed();
-    const response = c.json({ data, count: data.length, cursor: version.cursor }, 200, headers);
+    const withCursor = <Item>(data: Item[]) => ({
+      data,
+      count: data.length,
+      cursor: version.cursor,
+    });
+    const body = rich
+      ? (withCursor(await looService.getAll()) satisfies RichDumpResponse)
+      : (withCursor(await looService.getAllCompressed()) satisfies DumpResponse);
+    const response = c.json(body, 200, headers);
     edgeCache.put(c, key, response, DUMP_EDGE_TTL_SECONDS);
     return response;
   },
@@ -384,7 +415,7 @@ loosRouter.get(
       includeInactive,
       excludeId: exclude,
     });
-    return c.json({ data: loos, count: loos.length });
+    return c.json({ data: loos, count: loos.length } satisfies NearbyLooListResponse);
   },
 );
 
@@ -421,7 +452,7 @@ loosRouter.get(
       page: params.page,
       pageSize: params.limit,
       hasMore,
-    });
+    } satisfies LooSearchResponse);
   },
 );
 
@@ -443,7 +474,7 @@ loosRouter.get(
   cacheResponse(STATISTICS_CACHE_SECONDS, (c) => normalisedCacheKey(c, "loos/statistics", {})),
   async (c) => {
     const looService = c.get("looService");
-    return c.json(await looService.getStatistics());
+    return c.json((await looService.getStatistics()) satisfies StatisticsResponse);
   },
 );
 
@@ -462,7 +493,11 @@ loosRouter.get(
     const reports = await looService.getReports(id, { hydrate, includeContributors });
     // Contributor names are personal: no cache may keep that copy.
     const headers = includeContributors ? { "Cache-Control": PERSONAL_CACHE_CONTROL } : undefined;
-    return c.json({ data: reports, count: reports.length }, 200, headers);
+    return c.json(
+      { data: reports, count: reports.length } satisfies ReportListResponse,
+      200,
+      headers,
+    );
   },
 );
 
@@ -492,7 +527,7 @@ loosRouter.get("/", validate("query", idsQuerySchema, "Invalid ids query paramet
   const { ids } = c.req.valid("query");
   const looService = c.get("looService");
   const loos = await looService.getByIds(ids);
-  return c.json({ data: loos, count: loos.length }, 200, {
+  return c.json({ data: loos, count: loos.length } satisfies LooListResponse, 200, {
     "Cache-Control": LOO_IDS_CACHE_CONTROL,
   });
 });
@@ -513,7 +548,10 @@ loosRouter.post(
       case "queued":
         return queuedResponse(c, result);
       case "id_taken":
-        return c.json({ message: `Loo with id ${result.id} already exists` }, 409);
+        return c.json(
+          { message: `Loo with id ${result.id} already exists` } satisfies ErrorResponse,
+          409,
+        );
       case "created":
         return savedLooResponse(c, result.loo, 201);
       default:
@@ -556,7 +594,7 @@ loosRouter.put(
       case "conflict":
         return conflictResponse(c, result.current);
       case "unchanged":
-        return c.json({ queued: false, unchanged: true }, 200);
+        return c.json({ queued: false, unchanged: true } satisfies QueuedChangeResponse, 200);
       case "created":
         return savedLooResponse(c, result.loo, 201);
       case "saved":
@@ -656,11 +694,14 @@ loosRouter.post(
         return notFound(c, "Loo not found");
       case "removed":
         return c.json(
-          { message: "This toilet has been removed from the map.", error: "removed" },
+          {
+            message: "This toilet has been removed from the map.",
+            error: "removed",
+          } satisfies ErrorResponse,
           409,
         );
       case "verified":
-        return c.json({ id, verifiedAt: result.verifiedAt }, 200);
+        return c.json({ id, verifiedAt: result.verifiedAt } satisfies VerifyResponse, 200);
       default:
         return result satisfies never;
     }

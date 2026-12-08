@@ -53,14 +53,6 @@ const legacyGraphqlResponses = {
   429: { description: "Rate limited (shared with the other public reads)." },
 };
 
-const syncCursorSchema: SchemaObject = {
-  type: "string",
-  format: "date-time",
-  description:
-    "Server sync cursor: the database clock minus 120 seconds, read before the data was queried. Pass it back unchanged as `since` to `/api/loos/updates`; never substitute the client clock. The overlap means a row can be delivered twice, so apply updates idempotently.",
-  example: "2026-11-17T09:58:00.000Z",
-};
-
 const etagHeader = (description: string) => ({
   description,
   schema: { type: "string" as const },
@@ -77,284 +69,6 @@ const ifNoneMatchParameter = {
   required: false,
   description: "An ETag from an earlier response. A match returns 304 with no body.",
   schema: { type: "string" as const },
-};
-
-const nullableString = (maxLength?: number): SchemaObject => ({
-  type: ["string", "null"],
-  ...(maxLength ? { maxLength } : {}),
-});
-
-/**
- * Components with no Zod schema behind them: the envelopes and bodies the routes build
- * by hand. Everything else is generated (./components.ts) and referenced from here.
- */
-const handWrittenSchemas: Record<string, SchemaObject | ReferenceObject> = {
-  ErrorResponse: {
-    type: "object",
-    required: ["message"],
-    properties: {
-      message: { type: "string", example: "Route not found" },
-    },
-  },
-  ValidationErrorResponse: {
-    allOf: [
-      schemaRef("ErrorResponse"),
-      {
-        type: "object",
-        properties: {
-          issues: {},
-        },
-      },
-    ],
-  },
-  LivenessResponse: {
-    type: "object",
-    required: ["status", "service", "timestamp"],
-    properties: {
-      status: { type: "string", enum: ["ok"] },
-      service: { type: "string", example: "toiletmap-server" },
-      timestamp: { type: "string", format: "date-time", example: "2025-01-21T12:00:00.000Z" },
-    },
-  },
-  HealthResponse: {
-    type: "object",
-    required: ["status", "service", "timestamp"],
-    properties: {
-      status: {
-        type: "string",
-        enum: ["ok", "degraded"],
-        description: "`degraded` when the database check fails.",
-      },
-      service: { type: "string", example: "toiletmap-server" },
-      timestamp: { type: "string", format: "date-time", example: "2025-01-21T12:00:00.000Z" },
-    },
-  },
-  ReadinessResponse: {
-    type: "object",
-    required: ["status", "service", "timestamp", "checks"],
-    properties: {
-      status: { type: "string", enum: ["ok", "degraded"] },
-      service: { type: "string", example: "toiletmap-server" },
-      timestamp: { type: "string", format: "date-time", example: "2025-01-21T12:00:00.000Z" },
-      checks: {
-        type: "array",
-        items: {
-          type: "object",
-          required: ["name", "status"],
-          properties: {
-            name: { type: "string", example: "database" },
-            status: { type: "string", enum: ["ok", "error"] },
-            message: { type: "string" },
-            responseTime: { type: "number", description: "Milliseconds." },
-          },
-        },
-      },
-    },
-  },
-  VerifyResponse: {
-    type: "object",
-    required: ["id", "verifiedAt"],
-    properties: {
-      id: { type: "string", example: "0123456789abcdef01234567" },
-      verifiedAt: { type: "string", format: "date-time" },
-    },
-  },
-  QueuedChangeResponse: {
-    type: "object",
-    required: ["queued"],
-    properties: {
-      queued: { type: "boolean" },
-      id: { type: "string", format: "uuid", description: "Pending change id (when queued)." },
-      unchanged: {
-        type: "boolean",
-        description: "True when the submission matched the current record and nothing was queued.",
-      },
-      reason: {
-        type: "string",
-        enum: ["large_move", "daily_cap", "queue_mode"],
-        description: `Why a write from a caller who could otherwise write directly was queued: \`large_move\` when a non-admin moves a loo more than ${MAX_DIRECT_MOVE_METRES} m; \`daily_cap\` when the account has already made its daily allowance of removals and moves (default ${DEFAULT_ACCOUNT_DAILY_CAP} in any ${DAILY_CAP_WINDOW_HOURS} hours; admins exempt); \`queue_mode\` while the write kill switch queues every non-admin write.`,
-      },
-    },
-  },
-  AreaListResponse: {
-    type: "object",
-    required: ["data", "count"],
-    properties: {
-      data: {
-        type: "array",
-        items: schemaRef("AdminArea"),
-      },
-      count: { type: "number", example: 1 },
-    },
-  },
-  LooListResponse: {
-    type: "object",
-    required: ["data", "count"],
-    properties: {
-      data: {
-        type: "array",
-        items: schemaRef("Loo"),
-      },
-      count: { type: "number", example: 2 },
-    },
-  },
-  LooSearchResponse: {
-    type: "object",
-    required: ["data", "count", "total", "page", "pageSize", "hasMore"],
-    properties: {
-      data: {
-        type: "array",
-        description:
-          "Matching loos. Each is a `Loo` without `removalReason` (the free text given when a loo was removed).",
-        items: schemaRef("SearchLoo"),
-      },
-      count: { type: "number", example: 50 },
-      total: { type: "number", example: 2500 },
-      page: { type: "number", example: 1 },
-      pageSize: { type: "number", example: 50 },
-      hasMore: { type: "boolean", example: true },
-    },
-  },
-  ToiletCounts: {
-    type: "object",
-    required: [
-      "active",
-      "removed",
-      "accessible",
-      "noPayment",
-      "babyChange",
-      "radar",
-      "allGender",
-      "verifiedRecently",
-    ],
-    properties: {
-      active: { type: "number", description: "On the map.", example: 11800 },
-      removed: { type: "number", description: "Removed from the map.", example: 3900 },
-      accessible: { type: "number", description: "Active and accessible.", example: 6200 },
-      noPayment: { type: "number", description: "Active and free to use.", example: 9100 },
-      babyChange: { type: "number", description: "Active with baby changing.", example: 5200 },
-      radar: { type: "number", description: "Active and needing a RADAR key.", example: 2900 },
-      allGender: {
-        type: "number",
-        description: "Active with gender-neutral toilets.",
-        example: 1400,
-      },
-      verifiedRecently: {
-        type: "number",
-        description: "Active and verified within `verifiedWindowDays`.",
-        example: 2100,
-      },
-    },
-  },
-  AreaStatistics: {
-    allOf: [
-      schemaRef("ToiletCounts"),
-      {
-        type: "object",
-        required: ["name", "type"],
-        properties: {
-          name: nullableString(),
-          type: nullableString(),
-        },
-      },
-    ],
-  },
-  StatisticsResponse: {
-    type: "object",
-    required: ["generatedAt", "verifiedWindowDays", "totals", "areas", "unassigned"],
-    properties: {
-      generatedAt: { type: "string", format: "date-time" },
-      verifiedWindowDays: { type: "number", example: 365 },
-      totals: schemaRef("ToiletCounts"),
-      areas: {
-        type: "array",
-        description: "Every area, including those with no toilets, ordered by name.",
-        items: schemaRef("AreaStatistics"),
-      },
-      unassigned: {
-        ...schemaRef("ToiletCounts"),
-        description: "Toilets in no known area.",
-      },
-    },
-  },
-  NearbyLooListResponse: {
-    type: "object",
-    required: ["data", "count"],
-    properties: {
-      data: {
-        type: "array",
-        items: schemaRef("NearbyLoo"),
-      },
-      count: { type: "number", example: 2 },
-    },
-  },
-  ReportListResponse: {
-    type: "object",
-    required: ["data", "count"],
-    properties: {
-      data: {
-        type: "array",
-        description:
-          "Summary report entries. Pass hydrate=true to receive full Report objects. Contributor fields are null unless the caller is a confirmed admin.",
-        items: schemaRef("ReportSummary"),
-      },
-      count: { type: "number", example: 2 },
-    },
-  },
-  CompressedLooListResponse: {
-    type: "object",
-    required: ["data", "count"],
-    properties: {
-      data: {
-        type: "array",
-        items: schemaRef("CompressedLoo"),
-      },
-      count: { type: "number", example: 2 },
-    },
-  },
-  DumpResponse: {
-    type: "object",
-    required: ["data", "count", "cursor"],
-    properties: {
-      data: {
-        type: "array",
-        items: schemaRef("CompressedLoo"),
-      },
-      count: { type: "number", example: 2 },
-      cursor: syncCursorSchema,
-    },
-  },
-  RichDumpResponse: {
-    type: "object",
-    required: ["data", "count", "cursor"],
-    properties: {
-      data: {
-        type: "array",
-        items: schemaRef("Loo"),
-      },
-      count: { type: "number", example: 2 },
-      cursor: syncCursorSchema,
-    },
-  },
-  UpdatesResponse: {
-    type: "object",
-    required: ["upserted", "deleted", "cursor"],
-    properties: {
-      upserted: {
-        type: "array",
-        items: schemaRef("CompressedLoo"),
-        description: "Loos on the map that were created or updated after `since`.",
-      },
-      deleted: {
-        type: "array",
-        items: { type: "string" },
-        description:
-          "IDs of loos that left the map (deactivated or without a location) after `since`.",
-        example: ["0123456789abcdef01234567", "89abcdef0123456701234567"],
-      },
-      cursor: syncCursorSchema,
-    },
-  },
 };
 
 /**
@@ -534,16 +248,6 @@ const searchFilterParameters: ParameterObject[] = [
   },
 ];
 
-/** The generated components and the hand-written ones, which must not share a name. */
-const componentSchemas = () => {
-  const generated = generateComponentSchemas();
-  for (const name of Object.keys(handWrittenSchemas)) {
-    if (name in generated)
-      throw new Error(`OpenAPI component ${name} is generated: remove it here`);
-  }
-  return { ...generated, ...handWrittenSchemas };
-};
-
 /**
  * The whole document. Generating the component schemas takes a few milliseconds, so the
  * Worker builds it on the first request for it (getOpenApiDocument), not at start-up.
@@ -581,7 +285,8 @@ export const buildOpenApiDocument = (): OpenAPIObject => {
             "Session cookie issued via `/admin/login`: the Auth0 access-token JWT, the session's only credential. The `id_token` cookie only supplies profile claims (name, email). A request other than GET, HEAD or OPTIONS that carries the session cookie must be same-origin, or it gets 403 `csrf`.",
         },
       },
-      schemas: componentSchemas(),
+      // Every component is generated (./components.ts); none is written by hand here.
+      schemas: generateComponentSchemas(),
     },
     paths: {
       "/": {
@@ -645,18 +350,7 @@ export const buildOpenApiDocument = (): OpenAPIObject => {
           responses: {
             200: {
               description: "Stored. (200, not 201, for compatibility with the Flutter app.)",
-              content: {
-                "application/json": {
-                  schema: {
-                    type: "object",
-                    required: ["ok", "message"],
-                    properties: {
-                      ok: { type: "boolean", const: true },
-                      message: { type: "string", example: "Thank you for your feedback." },
-                    },
-                  },
-                },
-              },
+              content: jsonContent("FeedbackResponse"),
             },
             400: {
               description:
@@ -712,43 +406,7 @@ export const buildOpenApiDocument = (): OpenAPIObject => {
           responses: {
             200: {
               description: "Up to five results, best first. An empty list means nothing matched.",
-              content: {
-                "application/json": {
-                  schema: {
-                    type: "object",
-                    required: ["results", "attribution"],
-                    properties: {
-                      results: {
-                        type: "array",
-                        items: {
-                          type: "object",
-                          required: ["label", "lat", "lng", "kind"],
-                          properties: {
-                            label: { type: "string", example: "SW1A 1AA, Westminster" },
-                            lat: { type: "number", example: 51.501009 },
-                            lng: { type: "number", example: -0.141588 },
-                            bbox: {
-                              type: "array",
-                              description: "The result's extent as [west, south, east, north].",
-                              items: { type: "number" },
-                              minItems: 4,
-                              maxItems: 4,
-                            },
-                            kind: { type: "string", enum: ["postcode", "place"] },
-                          },
-                        },
-                      },
-                      attribution: {
-                        type: ["string", "null"],
-                        description:
-                          "Attribution to show with the results, or null when none is needed.",
-                        example:
-                          "Data © OpenStreetMap contributors, ODbL 1.0. https://osm.org/copyright",
-                      },
-                    },
-                  },
-                },
-              },
+              content: jsonContent("GeocodeResponse"),
             },
             400: {
               description: "Missing, too short or too long `q`, or an unknown `mode`.",

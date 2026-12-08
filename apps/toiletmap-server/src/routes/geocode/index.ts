@@ -15,8 +15,10 @@
  * mode and the normalised query.
  */
 
+import type { GeocodeResponse } from "@toiletmap/api-contract";
 import { Hono } from "hono";
 import { z } from "zod";
+import type { ErrorResponse } from "../../common/responses";
 import { edgeCache } from "../../middleware/cache";
 import { rateLimiters } from "../../middleware/cloudflare-rate-limit";
 import {
@@ -94,7 +96,10 @@ export const createGeocodeRouter = (geocoder: Geocoder = createGeocoder()) => {
     const parsed = geocodeQuerySchema.safeParse({ q: c.req.query("q"), mode: c.req.query("mode") });
     if (!parsed.success) {
       return c.json(
-        { message: parsed.error.issues[0]?.message ?? "Invalid search", error: "invalid_query" },
+        {
+          message: parsed.error.issues[0]?.message ?? "Invalid search",
+          error: "invalid_query",
+        } satisfies ErrorResponse,
         400,
         noStore,
       );
@@ -110,7 +115,9 @@ export const createGeocodeRouter = (geocoder: Geocoder = createGeocoder()) => {
         mode,
         allowNominatim: nominatimBudget(c),
       });
-      const response = c.json(body, 200, { "Cache-Control": GEOCODE_CACHE_CONTROL });
+      const response = c.json(body satisfies GeocodeResponse, 200, {
+        "Cache-Control": GEOCODE_CACHE_CONTROL,
+      });
       edgeCache.put(c, cacheKey, response, GEOCODE_CACHE_TTL_SECONDS);
       return response;
     } catch (error) {
@@ -119,7 +126,7 @@ export const createGeocodeRouter = (geocoder: Geocoder = createGeocoder()) => {
           {
             message: "Place search is busy. Please try again in a moment.",
             error: "geocoder_busy",
-          },
+          } satisfies ErrorResponse,
           503,
           { ...noStore, "Retry-After": "2" },
         );
@@ -131,7 +138,7 @@ export const createGeocodeRouter = (geocoder: Geocoder = createGeocoder()) => {
         {
           message: "Place search is unavailable. Please try again later.",
           error: "geocoder_unavailable",
-        },
+        } satisfies ErrorResponse,
         502,
         noStore,
       );

@@ -1058,6 +1058,619 @@
           "location"
         ]
       },
+      "ErrorResponse": {
+        "type": "object",
+        "properties": {
+          "message": {
+            "type": "string",
+            "example": "Route not found"
+          },
+          "error": {
+            "description": "A code for the error, when it has one (such as `rate_limit_exceeded`).",
+            "type": "string"
+          }
+        },
+        "required": [
+          "message"
+        ]
+      },
+      "ValidationErrorResponse": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/ErrorResponse"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "issues": {}
+            }
+          }
+        ]
+      },
+      "LivenessResponse": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "ok"
+            ]
+          },
+          "service": {
+            "type": "string",
+            "example": "toiletmap-server"
+          },
+          "timestamp": {
+            "type": "string",
+            "format": "date-time",
+            "example": "2025-01-21T12:00:00.000Z"
+          }
+        },
+        "required": [
+          "status",
+          "service",
+          "timestamp"
+        ]
+      },
+      "HealthResponse": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "ok",
+              "degraded"
+            ],
+            "description": "`degraded` when the database check fails."
+          },
+          "service": {
+            "type": "string",
+            "example": "toiletmap-server"
+          },
+          "timestamp": {
+            "type": "string",
+            "format": "date-time",
+            "example": "2025-01-21T12:00:00.000Z"
+          }
+        },
+        "required": [
+          "status",
+          "service",
+          "timestamp"
+        ]
+      },
+      "ReadinessResponse": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "ok",
+              "degraded"
+            ]
+          },
+          "service": {
+            "type": "string",
+            "example": "toiletmap-server"
+          },
+          "timestamp": {
+            "type": "string",
+            "format": "date-time",
+            "example": "2025-01-21T12:00:00.000Z"
+          },
+          "checks": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "example": "database"
+                },
+                "status": {
+                  "type": "string",
+                  "enum": [
+                    "ok",
+                    "error"
+                  ]
+                },
+                "message": {
+                  "type": "string"
+                },
+                "responseTime": {
+                  "description": "Milliseconds.",
+                  "type": "number"
+                }
+              },
+              "required": [
+                "name",
+                "status"
+              ]
+            }
+          }
+        },
+        "required": [
+          "status",
+          "service",
+          "timestamp",
+          "checks"
+        ]
+      },
+      "VerifyResponse": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "0123456789abcdef01234567"
+          },
+          "verifiedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "verifiedAt"
+        ]
+      },
+      "QueuedChangeResponse": {
+        "type": "object",
+        "properties": {
+          "queued": {
+            "type": "boolean"
+          },
+          "id": {
+            "description": "Pending change id (when queued).",
+            "type": "string",
+            "format": "uuid"
+          },
+          "unchanged": {
+            "description": "True when the submission matched the current record and nothing was queued.",
+            "type": "boolean"
+          },
+          "reason": {
+            "description": "Why a write from a caller who could otherwise write directly was queued: `large_move` when a non-admin moves a loo more than 50 m; `daily_cap` when the account has already made its daily allowance of removals and moves (default 100 in any 24 hours; admins exempt); `queue_mode` while the write kill switch queues every non-admin write.",
+            "type": "string",
+            "enum": [
+              "large_move",
+              "daily_cap",
+              "queue_mode"
+            ]
+          }
+        },
+        "required": [
+          "queued"
+        ]
+      },
+      "AreaListResponse": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AdminArea"
+            }
+          },
+          "count": {
+            "type": "number",
+            "example": 1
+          }
+        },
+        "required": [
+          "data",
+          "count"
+        ]
+      },
+      "LooListResponse": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Loo"
+            }
+          },
+          "count": {
+            "type": "number",
+            "example": 2
+          }
+        },
+        "required": [
+          "data",
+          "count"
+        ]
+      },
+      "LooSearchResponse": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SearchLoo"
+            },
+            "description": "Matching loos. Each is a `Loo` without `removalReason` (the free text given when a loo was removed)."
+          },
+          "count": {
+            "type": "number",
+            "example": 50
+          },
+          "total": {
+            "type": "number",
+            "example": 2500
+          },
+          "page": {
+            "type": "number",
+            "example": 1
+          },
+          "pageSize": {
+            "type": "number",
+            "example": 50
+          },
+          "hasMore": {
+            "type": "boolean",
+            "example": true
+          }
+        },
+        "required": [
+          "data",
+          "count",
+          "total",
+          "page",
+          "pageSize",
+          "hasMore"
+        ]
+      },
+      "ToiletCounts": {
+        "type": "object",
+        "properties": {
+          "active": {
+            "type": "number",
+            "description": "On the map.",
+            "example": 11800
+          },
+          "removed": {
+            "type": "number",
+            "description": "Removed from the map.",
+            "example": 3900
+          },
+          "accessible": {
+            "type": "number",
+            "description": "Active and accessible.",
+            "example": 6200
+          },
+          "noPayment": {
+            "type": "number",
+            "description": "Active and free to use.",
+            "example": 9100
+          },
+          "babyChange": {
+            "type": "number",
+            "description": "Active with baby changing.",
+            "example": 5200
+          },
+          "radar": {
+            "type": "number",
+            "description": "Active and needing a RADAR key.",
+            "example": 2900
+          },
+          "allGender": {
+            "type": "number",
+            "description": "Active with gender-neutral toilets.",
+            "example": 1400
+          },
+          "verifiedRecently": {
+            "type": "number",
+            "description": "Active and verified within `verifiedWindowDays`.",
+            "example": 2100
+          }
+        },
+        "required": [
+          "active",
+          "removed",
+          "accessible",
+          "noPayment",
+          "babyChange",
+          "radar",
+          "allGender",
+          "verifiedRecently"
+        ]
+      },
+      "AreaStatistics": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/ToiletCounts"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "type": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "name",
+              "type"
+            ]
+          }
+        ]
+      },
+      "StatisticsResponse": {
+        "type": "object",
+        "properties": {
+          "generatedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "verifiedWindowDays": {
+            "type": "number",
+            "example": 365
+          },
+          "totals": {
+            "$ref": "#/components/schemas/ToiletCounts"
+          },
+          "areas": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AreaStatistics"
+            },
+            "description": "Every area, including those with no toilets, ordered by name."
+          },
+          "unassigned": {
+            "description": "Toilets in no known area.",
+            "$ref": "#/components/schemas/ToiletCounts"
+          }
+        },
+        "required": [
+          "generatedAt",
+          "verifiedWindowDays",
+          "totals",
+          "areas",
+          "unassigned"
+        ]
+      },
+      "NearbyLooListResponse": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/NearbyLoo"
+            }
+          },
+          "count": {
+            "type": "number",
+            "example": 2
+          }
+        },
+        "required": [
+          "data",
+          "count"
+        ]
+      },
+      "ReportListResponse": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ReportSummary"
+            },
+            "description": "Summary report entries. Pass hydrate=true to receive full Report objects. Contributor fields are null unless the caller is a confirmed admin."
+          },
+          "count": {
+            "type": "number",
+            "example": 2
+          }
+        },
+        "required": [
+          "data",
+          "count"
+        ]
+      },
+      "CompressedLooListResponse": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CompressedLoo"
+            }
+          },
+          "count": {
+            "type": "number",
+            "example": 2
+          }
+        },
+        "required": [
+          "data",
+          "count"
+        ]
+      },
+      "DumpResponse": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CompressedLoo"
+            }
+          },
+          "count": {
+            "type": "number",
+            "example": 2
+          },
+          "cursor": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Server sync cursor: the database clock minus 120 seconds, read before the data was queried. Pass it back unchanged as `since` to `/api/loos/updates`; never substitute the client clock. The overlap means a row can be delivered twice, so apply updates idempotently.",
+            "example": "2026-11-17T09:58:00.000Z"
+          }
+        },
+        "required": [
+          "data",
+          "count",
+          "cursor"
+        ]
+      },
+      "RichDumpResponse": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Loo"
+            }
+          },
+          "count": {
+            "type": "number",
+            "example": 2
+          },
+          "cursor": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Server sync cursor: the database clock minus 120 seconds, read before the data was queried. Pass it back unchanged as `since` to `/api/loos/updates`; never substitute the client clock. The overlap means a row can be delivered twice, so apply updates idempotently.",
+            "example": "2026-11-17T09:58:00.000Z"
+          }
+        },
+        "required": [
+          "data",
+          "count",
+          "cursor"
+        ]
+      },
+      "UpdatesResponse": {
+        "type": "object",
+        "properties": {
+          "upserted": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CompressedLoo"
+            },
+            "description": "Loos on the map that were created or updated after `since`."
+          },
+          "deleted": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "IDs of loos that left the map (deactivated or without a location) after `since`.",
+            "example": [
+              "0123456789abcdef01234567",
+              "89abcdef0123456701234567"
+            ]
+          },
+          "cursor": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Server sync cursor: the database clock minus 120 seconds, read before the data was queried. Pass it back unchanged as `since` to `/api/loos/updates`; never substitute the client clock. The overlap means a row can be delivered twice, so apply updates idempotently.",
+            "example": "2026-11-17T09:58:00.000Z"
+          }
+        },
+        "required": [
+          "upserted",
+          "deleted",
+          "cursor"
+        ]
+      },
+      "FeedbackResponse": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "const": true
+          },
+          "message": {
+            "type": "string",
+            "example": "Thank you for your feedback."
+          }
+        },
+        "required": [
+          "ok",
+          "message"
+        ]
+      },
+      "GeocodeResult": {
+        "type": "object",
+        "properties": {
+          "label": {
+            "type": "string",
+            "example": "SW1A 1AA, Westminster"
+          },
+          "lat": {
+            "type": "number",
+            "example": 51.501009
+          },
+          "lng": {
+            "type": "number",
+            "example": -0.141588
+          },
+          "bbox": {
+            "description": "The result's extent as [west, south, east, north].",
+            "type": "array",
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "minItems": 4,
+            "maxItems": 4
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "postcode",
+              "place"
+            ]
+          }
+        },
+        "required": [
+          "label",
+          "lat",
+          "lng",
+          "kind"
+        ]
+      },
+      "GeocodeResponse": {
+        "type": "object",
+        "properties": {
+          "results": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/GeocodeResult"
+            }
+          },
+          "attribution": {
+            "description": "Attribution to show with the results, or null when none is needed.",
+            "example": "Data © OpenStreetMap contributors, ODbL 1.0. https://osm.org/copyright",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "results",
+          "attribution"
+        ]
+      },
       "LooMutation": {
         "type": "object",
         "properties": {
@@ -1704,525 +2317,6 @@
           "text"
         ],
         "additionalProperties": false
-      },
-      "ErrorResponse": {
-        "type": "object",
-        "required": [
-          "message"
-        ],
-        "properties": {
-          "message": {
-            "type": "string",
-            "example": "Route not found"
-          }
-        }
-      },
-      "ValidationErrorResponse": {
-        "allOf": [
-          {
-            "$ref": "#/components/schemas/ErrorResponse"
-          },
-          {
-            "type": "object",
-            "properties": {
-              "issues": {}
-            }
-          }
-        ]
-      },
-      "LivenessResponse": {
-        "type": "object",
-        "required": [
-          "status",
-          "service",
-          "timestamp"
-        ],
-        "properties": {
-          "status": {
-            "type": "string",
-            "enum": [
-              "ok"
-            ]
-          },
-          "service": {
-            "type": "string",
-            "example": "toiletmap-server"
-          },
-          "timestamp": {
-            "type": "string",
-            "format": "date-time",
-            "example": "2025-01-21T12:00:00.000Z"
-          }
-        }
-      },
-      "HealthResponse": {
-        "type": "object",
-        "required": [
-          "status",
-          "service",
-          "timestamp"
-        ],
-        "properties": {
-          "status": {
-            "type": "string",
-            "enum": [
-              "ok",
-              "degraded"
-            ],
-            "description": "`degraded` when the database check fails."
-          },
-          "service": {
-            "type": "string",
-            "example": "toiletmap-server"
-          },
-          "timestamp": {
-            "type": "string",
-            "format": "date-time",
-            "example": "2025-01-21T12:00:00.000Z"
-          }
-        }
-      },
-      "ReadinessResponse": {
-        "type": "object",
-        "required": [
-          "status",
-          "service",
-          "timestamp",
-          "checks"
-        ],
-        "properties": {
-          "status": {
-            "type": "string",
-            "enum": [
-              "ok",
-              "degraded"
-            ]
-          },
-          "service": {
-            "type": "string",
-            "example": "toiletmap-server"
-          },
-          "timestamp": {
-            "type": "string",
-            "format": "date-time",
-            "example": "2025-01-21T12:00:00.000Z"
-          },
-          "checks": {
-            "type": "array",
-            "items": {
-              "type": "object",
-              "required": [
-                "name",
-                "status"
-              ],
-              "properties": {
-                "name": {
-                  "type": "string",
-                  "example": "database"
-                },
-                "status": {
-                  "type": "string",
-                  "enum": [
-                    "ok",
-                    "error"
-                  ]
-                },
-                "message": {
-                  "type": "string"
-                },
-                "responseTime": {
-                  "type": "number",
-                  "description": "Milliseconds."
-                }
-              }
-            }
-          }
-        }
-      },
-      "VerifyResponse": {
-        "type": "object",
-        "required": [
-          "id",
-          "verifiedAt"
-        ],
-        "properties": {
-          "id": {
-            "type": "string",
-            "example": "0123456789abcdef01234567"
-          },
-          "verifiedAt": {
-            "type": "string",
-            "format": "date-time"
-          }
-        }
-      },
-      "QueuedChangeResponse": {
-        "type": "object",
-        "required": [
-          "queued"
-        ],
-        "properties": {
-          "queued": {
-            "type": "boolean"
-          },
-          "id": {
-            "type": "string",
-            "format": "uuid",
-            "description": "Pending change id (when queued)."
-          },
-          "unchanged": {
-            "type": "boolean",
-            "description": "True when the submission matched the current record and nothing was queued."
-          },
-          "reason": {
-            "type": "string",
-            "enum": [
-              "large_move",
-              "daily_cap",
-              "queue_mode"
-            ],
-            "description": "Why a write from a caller who could otherwise write directly was queued: `large_move` when a non-admin moves a loo more than 50 m; `daily_cap` when the account has already made its daily allowance of removals and moves (default 100 in any 24 hours; admins exempt); `queue_mode` while the write kill switch queues every non-admin write."
-          }
-        }
-      },
-      "AreaListResponse": {
-        "type": "object",
-        "required": [
-          "data",
-          "count"
-        ],
-        "properties": {
-          "data": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/AdminArea"
-            }
-          },
-          "count": {
-            "type": "number",
-            "example": 1
-          }
-        }
-      },
-      "LooListResponse": {
-        "type": "object",
-        "required": [
-          "data",
-          "count"
-        ],
-        "properties": {
-          "data": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/Loo"
-            }
-          },
-          "count": {
-            "type": "number",
-            "example": 2
-          }
-        }
-      },
-      "LooSearchResponse": {
-        "type": "object",
-        "required": [
-          "data",
-          "count",
-          "total",
-          "page",
-          "pageSize",
-          "hasMore"
-        ],
-        "properties": {
-          "data": {
-            "type": "array",
-            "description": "Matching loos. Each is a `Loo` without `removalReason` (the free text given when a loo was removed).",
-            "items": {
-              "$ref": "#/components/schemas/SearchLoo"
-            }
-          },
-          "count": {
-            "type": "number",
-            "example": 50
-          },
-          "total": {
-            "type": "number",
-            "example": 2500
-          },
-          "page": {
-            "type": "number",
-            "example": 1
-          },
-          "pageSize": {
-            "type": "number",
-            "example": 50
-          },
-          "hasMore": {
-            "type": "boolean",
-            "example": true
-          }
-        }
-      },
-      "ToiletCounts": {
-        "type": "object",
-        "required": [
-          "active",
-          "removed",
-          "accessible",
-          "noPayment",
-          "babyChange",
-          "radar",
-          "allGender",
-          "verifiedRecently"
-        ],
-        "properties": {
-          "active": {
-            "type": "number",
-            "description": "On the map.",
-            "example": 11800
-          },
-          "removed": {
-            "type": "number",
-            "description": "Removed from the map.",
-            "example": 3900
-          },
-          "accessible": {
-            "type": "number",
-            "description": "Active and accessible.",
-            "example": 6200
-          },
-          "noPayment": {
-            "type": "number",
-            "description": "Active and free to use.",
-            "example": 9100
-          },
-          "babyChange": {
-            "type": "number",
-            "description": "Active with baby changing.",
-            "example": 5200
-          },
-          "radar": {
-            "type": "number",
-            "description": "Active and needing a RADAR key.",
-            "example": 2900
-          },
-          "allGender": {
-            "type": "number",
-            "description": "Active with gender-neutral toilets.",
-            "example": 1400
-          },
-          "verifiedRecently": {
-            "type": "number",
-            "description": "Active and verified within `verifiedWindowDays`.",
-            "example": 2100
-          }
-        }
-      },
-      "AreaStatistics": {
-        "allOf": [
-          {
-            "$ref": "#/components/schemas/ToiletCounts"
-          },
-          {
-            "type": "object",
-            "required": [
-              "name",
-              "type"
-            ],
-            "properties": {
-              "name": {
-                "type": [
-                  "string",
-                  "null"
-                ]
-              },
-              "type": {
-                "type": [
-                  "string",
-                  "null"
-                ]
-              }
-            }
-          }
-        ]
-      },
-      "StatisticsResponse": {
-        "type": "object",
-        "required": [
-          "generatedAt",
-          "verifiedWindowDays",
-          "totals",
-          "areas",
-          "unassigned"
-        ],
-        "properties": {
-          "generatedAt": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "verifiedWindowDays": {
-            "type": "number",
-            "example": 365
-          },
-          "totals": {
-            "$ref": "#/components/schemas/ToiletCounts"
-          },
-          "areas": {
-            "type": "array",
-            "description": "Every area, including those with no toilets, ordered by name.",
-            "items": {
-              "$ref": "#/components/schemas/AreaStatistics"
-            }
-          },
-          "unassigned": {
-            "$ref": "#/components/schemas/ToiletCounts",
-            "description": "Toilets in no known area."
-          }
-        }
-      },
-      "NearbyLooListResponse": {
-        "type": "object",
-        "required": [
-          "data",
-          "count"
-        ],
-        "properties": {
-          "data": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/NearbyLoo"
-            }
-          },
-          "count": {
-            "type": "number",
-            "example": 2
-          }
-        }
-      },
-      "ReportListResponse": {
-        "type": "object",
-        "required": [
-          "data",
-          "count"
-        ],
-        "properties": {
-          "data": {
-            "type": "array",
-            "description": "Summary report entries. Pass hydrate=true to receive full Report objects. Contributor fields are null unless the caller is a confirmed admin.",
-            "items": {
-              "$ref": "#/components/schemas/ReportSummary"
-            }
-          },
-          "count": {
-            "type": "number",
-            "example": 2
-          }
-        }
-      },
-      "CompressedLooListResponse": {
-        "type": "object",
-        "required": [
-          "data",
-          "count"
-        ],
-        "properties": {
-          "data": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/CompressedLoo"
-            }
-          },
-          "count": {
-            "type": "number",
-            "example": 2
-          }
-        }
-      },
-      "DumpResponse": {
-        "type": "object",
-        "required": [
-          "data",
-          "count",
-          "cursor"
-        ],
-        "properties": {
-          "data": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/CompressedLoo"
-            }
-          },
-          "count": {
-            "type": "number",
-            "example": 2
-          },
-          "cursor": {
-            "type": "string",
-            "format": "date-time",
-            "description": "Server sync cursor: the database clock minus 120 seconds, read before the data was queried. Pass it back unchanged as `since` to `/api/loos/updates`; never substitute the client clock. The overlap means a row can be delivered twice, so apply updates idempotently.",
-            "example": "2026-11-17T09:58:00.000Z"
-          }
-        }
-      },
-      "RichDumpResponse": {
-        "type": "object",
-        "required": [
-          "data",
-          "count",
-          "cursor"
-        ],
-        "properties": {
-          "data": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/Loo"
-            }
-          },
-          "count": {
-            "type": "number",
-            "example": 2
-          },
-          "cursor": {
-            "type": "string",
-            "format": "date-time",
-            "description": "Server sync cursor: the database clock minus 120 seconds, read before the data was queried. Pass it back unchanged as `since` to `/api/loos/updates`; never substitute the client clock. The overlap means a row can be delivered twice, so apply updates idempotently.",
-            "example": "2026-11-17T09:58:00.000Z"
-          }
-        }
-      },
-      "UpdatesResponse": {
-        "type": "object",
-        "required": [
-          "upserted",
-          "deleted",
-          "cursor"
-        ],
-        "properties": {
-          "upserted": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/CompressedLoo"
-            },
-            "description": "Loos on the map that were created or updated after `since`."
-          },
-          "deleted": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            },
-            "description": "IDs of loos that left the map (deactivated or without a location) after `since`.",
-            "example": [
-              "0123456789abcdef01234567",
-              "89abcdef0123456701234567"
-            ]
-          },
-          "cursor": {
-            "type": "string",
-            "format": "date-time",
-            "description": "Server sync cursor: the database clock minus 120 seconds, read before the data was queried. Pass it back unchanged as `since` to `/api/loos/updates`; never substitute the client clock. The overlap means a row can be delivered twice, so apply updates idempotently.",
-            "example": "2026-11-17T09:58:00.000Z"
-          }
-        }
       }
     }
   },
@@ -2355,21 +2449,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "required": [
-                    "ok",
-                    "message"
-                  ],
-                  "properties": {
-                    "ok": {
-                      "type": "boolean",
-                      "const": true
-                    },
-                    "message": {
-                      "type": "string",
-                      "example": "Thank you for your feedback."
-                    }
-                  }
+                  "$ref": "#/components/schemas/FeedbackResponse"
                 }
               }
             }
@@ -2478,63 +2558,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "required": [
-                    "results",
-                    "attribution"
-                  ],
-                  "properties": {
-                    "results": {
-                      "type": "array",
-                      "items": {
-                        "type": "object",
-                        "required": [
-                          "label",
-                          "lat",
-                          "lng",
-                          "kind"
-                        ],
-                        "properties": {
-                          "label": {
-                            "type": "string",
-                            "example": "SW1A 1AA, Westminster"
-                          },
-                          "lat": {
-                            "type": "number",
-                            "example": 51.501009
-                          },
-                          "lng": {
-                            "type": "number",
-                            "example": -0.141588
-                          },
-                          "bbox": {
-                            "type": "array",
-                            "description": "The result's extent as [west, south, east, north].",
-                            "items": {
-                              "type": "number"
-                            },
-                            "minItems": 4,
-                            "maxItems": 4
-                          },
-                          "kind": {
-                            "type": "string",
-                            "enum": [
-                              "postcode",
-                              "place"
-                            ]
-                          }
-                        }
-                      }
-                    },
-                    "attribution": {
-                      "type": [
-                        "string",
-                        "null"
-                      ],
-                      "description": "Attribution to show with the results, or null when none is needed.",
-                      "example": "Data © OpenStreetMap contributors, ODbL 1.0. https://osm.org/copyright"
-                    }
-                  }
+                  "$ref": "#/components/schemas/GeocodeResponse"
                 }
               }
             }
