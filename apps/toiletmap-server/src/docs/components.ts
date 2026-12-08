@@ -61,7 +61,8 @@ import { DAILY_CAP_WINDOW_HOURS, DEFAULT_ACCOUNT_DAILY_CAP } from "../services/w
  * requests with and describes responses with, so each shape has one definition.
  * Descriptions and examples live on those schemas (`.describe()`, `.meta()`), except
  * prose that names a server-only limit for a schema in @toiletmap/api-contract, which is
- * added here. Components with no Zod schema behind them stay hand-written in ./openapi.ts.
+ * added here. Every component comes from here: ./openapi.ts writes none by hand
+ * (test/unit/openapi-schemas.test.ts, HAND_WRITTEN_COMPONENTS).
  */
 
 /** The OpenAPI week: seven days, without the `null` for unknown hours. */

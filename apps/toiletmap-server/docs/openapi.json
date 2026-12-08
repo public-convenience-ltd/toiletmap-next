@@ -1066,7 +1066,7 @@
             "example": "Route not found"
           },
           "error": {
-            "description": "A code for the error, when it has one (such as `rate_limit_exceeded`).",
+            "description": "On most errors a short machine-readable code (such as `rate_limit_exceeded`); on an unexpected error (500), a sentence.",
             "type": "string"
           }
         },
@@ -1462,7 +1462,14 @@
           "data": {
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/ReportSummary"
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/ReportSummary"
+                },
+                {
+                  "$ref": "#/components/schemas/Report"
+                }
+              ]
             },
             "description": "Summary report entries. Pass hydrate=true to receive full Report objects. Contributor fields are null unless the caller is a confirmed admin."
           },
