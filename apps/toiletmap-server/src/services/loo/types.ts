@@ -4,7 +4,6 @@ import {
   type LooCommon,
   LooCommonSchema,
   type LooResponse,
-  LooResponseSchema,
   type NearbyLooResponse,
 } from "@toiletmap/api-contract";
 import type { RemovalCategory } from "@toiletmap/api-contract/limits";
@@ -28,12 +27,6 @@ export const CompressedLooSchema = z
   ])
   .meta({ example: ["0123456789abcdef01234567", "gcpvj", 3] });
 export type CompressedLoo = z.infer<typeof CompressedLooSchema>;
-
-/** A search result as `GET /loos/search` returns it (see toSearchLoo in ./mappers). */
-export const SearchLooResponseSchema = LooResponseSchema.omit({ removalReason: true }).describe(
-  "A loo as search returns it: a `Loo` without `removalReason` (the free text given when a loo was removed).",
-);
-export type SearchLooResponse = z.infer<typeof SearchLooResponseSchema>;
 
 export const LooSearchSortOptions = [
   "updated-desc",

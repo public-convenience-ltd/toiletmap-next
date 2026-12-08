@@ -1,3 +1,4 @@
+import type { SearchLooResponse } from "@toiletmap/api-contract";
 import { openingTimesSchema } from "../../common/schemas";
 import type { areas, record_version, toilets } from "../../generated/prisma/client";
 import type {
@@ -9,7 +10,6 @@ import type {
   NearbyLooResponse,
   RawLooRow,
   ReportResponse,
-  SearchLooResponse,
 } from "./types";
 import { ToiletsRecordSchema } from "./types";
 
@@ -349,7 +349,7 @@ export const mapAuditRecordToReport = ({
  * /explorer lists it, so it leaves the notes out. Other public reads (`/:id`, `?ids=`,
  * `/geohash` with `active=false|any`, `/proximity?includeInactive=true`) still return
  * them: the toilet page shows a removed toilet's note. Whether to hide them there too is
- * an open decision. The shape is SearchLooResponseSchema (./types).
+ * an open decision. The shape is `SearchLooResponseSchema` (@toiletmap/api-contract).
  */
 export const toSearchLoo = ({
   removalReason: _removalReason,

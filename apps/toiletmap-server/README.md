@@ -36,11 +36,12 @@ and a mock Auth0 on http://127.0.0.1:44555. Full steps:
 The reference is Swagger UI at `/api/docs` on a running server, built from
 `src/docs/openapi.ts` (also saved as [docs/openapi.json](docs/openapi.json)). Paths and
 operations are written there. The request and response schemas, and some parameters, are
-generated (`src/docs/components.ts`) from the Zod schemas the routes validate with and
-`@toiletmap/api-contract`'s response schemas, so their descriptions and examples live on
-those schemas (`.describe()`, `.meta()`). Only bodies with no Zod schema are written by hand.
-`test/unit/openapi-schemas.test.ts` checks each route's documented body and parameters
-against the schemas it validates with.
+generated (`src/docs/components.ts`) from the Zod schemas the routes validate with and the
+response schemas each body is checked against with `satisfies` (in `@toiletmap/api-contract`
+when the site reads it), so their descriptions and examples live on those schemas
+(`.describe()`, `.meta()`). No component is written by hand.
+`test/unit/openapi-schemas.test.ts` fails on one (`HAND_WRITTEN_COMPONENTS`), and checks each
+route's documented body and parameters against the schemas it validates with.
 
 | Group | Routes |
 | --- | --- |
@@ -182,7 +183,9 @@ proxies exactly `/api` and `/api/` to it, with no cookies and no token. Code:
 open it: [admin access](../../docs/auth.md#admin-access).
 
 - **Islands.** Interactive parts are `hono/jsx/dom` islands (`*.client.tsx`).
-  `vite.config.client.ts` bundles them into `public/admin/`, served from `ASSETS`.
+  `vite.config.client.ts` bundles them into `public/admin/`, served from `ASSETS`. They
+  import no Zod, directly or through another module: `test/unit/admin-island-imports.test.ts`
+  fails if they do.
 - **Styling.** The admin looks like the site. `src/admin/styles.ts` imports the design
   system's `fonts.css` (Open Sans, built into `public/admin/fonts/` with its licence,
   `open-sans-LICENSE.txt`), its `stylesheet.css` and `src/admin/styles/admin.css` (page

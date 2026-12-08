@@ -2,12 +2,13 @@
  * The OpenAPI document's request and response schemas are generated from the Zod schemas
  * (src/docs/components.ts). These tests keep it honest:
  *
- * - every `$ref` resolves, and no hand-written component shadows a generated one;
+ * - every `$ref` resolves, and every component is generated except those in
+ *   HAND_WRITTEN_COMPONENTS (none today);
  * - each loo route's validators are read from the router itself (`validate()` is mocked
  *   to tag its middleware), so a route that validates a body with another schema, or
  *   changes a query parameter's name, limits or default, fails here;
  * - the constraints written by hand in `.meta()` (id patterns, the removal categories,
- *   coordinate ranges) agree with what Zod accepts on sample values.
+ *   coordinate ranges) and the `?ids=` patterns agree with what Zod accepts on sample values.
  */
 import type {
   OpenAPIObject,
@@ -30,11 +31,19 @@ import { geocodeQuerySchema } from "../../src/routes/geocode";
 import { loosRouter } from "../../src/routes/loos";
 import {
   createMutationSchema,
+  idsQuerySchema,
   looIdSchema,
   reportSchema,
   updatesQuerySchema,
 } from "../../src/routes/loos/schemas";
 import { REMOVAL_CATEGORIES } from "../../src/services/loo/types";
+
+/**
+ * Components written by hand in src/docs/openapi.ts instead of generated from a Zod schema.
+ * None today: give a new body a Zod schema in src/docs/components.ts (and `satisfies` where
+ * a route builds it). Add a name here only with a comment saying why it cannot be generated.
+ */
+const HAND_WRITTEN_COMPONENTS: string[] = [];
 
 type Target = "json" | "query" | "param";
 type Tagged = { validated?: { target: Target; schema: z.ZodType } };
@@ -182,6 +191,15 @@ describe("OpenAPI schemas", () => {
     }
   });
 
+  it("writes no component by hand beyond HAND_WRITTEN_COMPONENTS", () => {
+    const generated = new Set([
+      ...Object.keys(requestComponents),
+      ...Object.keys(responseComponents),
+    ]);
+    const handWritten = Object.keys(components).filter((name) => !generated.has(name));
+    expect(handWritten.sort()).toEqual([...HAND_WRITTEN_COMPONENTS].sort());
+  });
+
   it("serves each generated component as generated, with no hand-written copy", () => {
     const generated = generateComponentSchemas();
     const names = new Set([...Object.keys(requestComponents), ...Object.keys(responseComponents)]);
@@ -295,6 +313,52 @@ describe("OpenAPI constraints written by hand agree with Zod", () => {
       expect(matches(schema, value), value).toBe(LOO_ID_PATTERN.test(value));
       const parsed = looIdSchema.safeParse(value);
       if (parsed.success) expect(matches(schema, parsed.data), value).toBe(true);
+    }
+  });
+
+  it("documents the ?ids= values idsQuerySchema accepts", () => {
+    const ids = operation("/api/loos", "get").parameters?.find(
+      (p): p is ParameterObject => "name" in p && p.name === "ids",
+    );
+    const [single, repeated] = ((ids?.schema as SchemaObject | undefined)?.oneOf ??
+      []) as SchemaObject[];
+    const value = new RegExp(single?.pattern ?? "");
+    const repeatedValue = new RegExp((repeated?.items as SchemaObject | undefined)?.pattern ?? "");
+    const other = "89ABCDEF0123456701234567";
+    for (const ids of [
+      hex,
+      `${hex},${other}`,
+      `${hex}, ${other}`,
+      `${hex},${other},`,
+      `,${hex}`,
+      ` ${hex} `,
+      `${hex},,${other}`,
+      `${hex},${hex}`,
+      `${hex}\t,\n${other}`,
+      `${hex};${other}`,
+      `${hex} ${other}`,
+      `${hex}${other}`,
+      `${hex},xyz`,
+      hex.slice(1),
+      "",
+      ",",
+      " , ",
+    ]) {
+      expect(idsQuerySchema.safeParse({ ids }).success, JSON.stringify(ids)).toBe(value.test(ids));
+    }
+    // Repeated: each value matches the repeated-value pattern, and one holds at least one id.
+    for (const ids of [
+      [hex, other],
+      [` ${hex}`, other],
+      [`${hex},${other}`, hex],
+      [hex, ""],
+      [hex, ","],
+      ["", ""],
+      [hex, `${other};`],
+      [hex, "xyz"],
+    ]) {
+      const documented = ids.every((v) => repeatedValue.test(v)) && ids.some((v) => value.test(v));
+      expect(idsQuerySchema.safeParse({ ids }).success, JSON.stringify(ids)).toBe(documented);
     }
   });
 

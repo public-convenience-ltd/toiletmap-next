@@ -303,8 +303,9 @@ prerendered. The map, forms and panels are Preact islands (`client:load`, `clien
 Islands get no env: the worker reads env server-side through `cloudflare:workers`. See the
 [client README](../apps/toiletmap-client/README.md).
 
-The REST response shapes (a toilet, the dataset manifest) and the limits both sides enforce
-are in `packages/api-contract`. Its schemas drop fields they do not know, because the two
+The REST response shapes the site reads (a toilet, the lists, search, statistics, place
+search and queued-write bodies, the dataset manifest) and the limits both sides enforce are
+in `packages/api-contract`. Its schemas drop fields they do not know, because the two
 workers deploy separately; the server's integration tests check that `GET /api/loos/:id`
 and the proximity search send exactly the contract (other endpoints are not checked). The
 site's worker parses with them (`src/server/loadLoo.ts`,

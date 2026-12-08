@@ -2,6 +2,7 @@ import { createMiddleware } from "hono/factory";
 import { hasBearerToken } from "../auth/auth-context";
 import { hasSessionCookie } from "../auth/session";
 import { SAFE_METHODS } from "../common/constants";
+import type { ErrorResponse } from "../common/responses";
 import { isLegacyGraphqlPath } from "../routes/legacy-graphql/path";
 import { originLabel } from "../routes/legacy-graphql/usage-counter";
 import type { AppEnv } from "../types";
@@ -89,7 +90,10 @@ export const requireSameOriginForCookieAuth = createMiddleware<AppEnv>(async (c,
     return c.html(FORBIDDEN_PAGE, 403);
   }
   return c.json(
-    { message: "Forbidden: cross-origin request with session cookies", error: "csrf" },
+    {
+      message: "Forbidden: cross-origin request with session cookies",
+      error: "csrf",
+    } satisfies ErrorResponse,
     403,
   );
 });

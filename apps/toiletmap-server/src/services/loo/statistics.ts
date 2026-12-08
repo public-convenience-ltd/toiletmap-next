@@ -1,3 +1,4 @@
+import type { StatisticsResponse, ToiletCounts } from "@toiletmap/api-contract";
 import { Prisma, type PrismaClientInstance } from "../../prisma";
 
 /**
@@ -9,35 +10,13 @@ import { Prisma, type PrismaClientInstance } from "../../prisma";
 /** "Checked recently" means a `verified_at` within this many days. */
 export const VERIFIED_WINDOW_DAYS = 365;
 
-/** Counts for one group of toilets. Feature counts cover active toilets only. */
-export type ToiletCounts = {
-  /** On the map (`active = true`). */
-  active: number;
-  /** Removed from the map (`active = false`). */
-  removed: number;
-  accessible: number;
-  noPayment: number;
-  babyChange: number;
-  radar: number;
-  allGender: number;
-  /** Active toilets verified within {@link VERIFIED_WINDOW_DAYS}. */
-  verifiedRecently: number;
-};
-
-export type AreaStatistics = ToiletCounts & {
-  name: string | null;
-  type: string | null;
-};
-
-export type DatasetStatistics = {
-  generatedAt: string;
-  verifiedWindowDays: number;
-  totals: ToiletCounts;
-  /** Every area, including those with no toilets, ordered by name. */
-  areas: AreaStatistics[];
-  /** Toilets in no known area (the totals minus every area). */
-  unassigned: ToiletCounts;
-};
+/*
+ * The response is `StatisticsResponseSchema` (@toiletmap/api-contract). Counts cover one
+ * group of toilets: `active` and `removed` by `active`, the feature counts and
+ * `verifiedRecently` (within {@link VERIFIED_WINDOW_DAYS}) active toilets only. `areas`
+ * lists every area, including those with no toilets, ordered by name; `unassigned` is
+ * the totals minus every area.
+ */
 
 const COUNT_KEYS = [
   "active",
@@ -92,7 +71,7 @@ const toCounts = (row: RawCounts | undefined): ToiletCounts => ({
 export const getDatasetStatistics = async (
   prisma: PrismaClientInstance,
   now: Date = new Date(),
-): Promise<DatasetStatistics> => {
+): Promise<StatisticsResponse> => {
   const since = new Date(now.getTime() - VERIFIED_WINDOW_DAYS * 24 * 60 * 60 * 1000);
   const [totalRows, areaRows] = await prisma.$transaction([
     prisma.$queryRaw<RawCounts[]>(Prisma.sql`

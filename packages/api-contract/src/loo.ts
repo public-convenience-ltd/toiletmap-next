@@ -166,3 +166,9 @@ export const NearbyLooResponseSchema = LooResponseSchema.extend({
   ),
 });
 export type NearbyLooResponse = z.infer<typeof NearbyLooResponseSchema>;
+
+/** A toilet from `GET /api/loos/search`: a {@link LooResponseSchema} without `removalReason`. */
+export const SearchLooResponseSchema = LooResponseSchema.omit({ removalReason: true }).describe(
+  "A loo as search returns it: a `Loo` without `removalReason` (the free text given when a loo was removed).",
+);
+export type SearchLooResponse = z.infer<typeof SearchLooResponseSchema>;
