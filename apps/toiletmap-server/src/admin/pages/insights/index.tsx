@@ -314,7 +314,9 @@ export const insightsOverview = async (c: AdminContext) => {
   try {
     overview = await c.get("insightsService").getOverview(now);
   } catch (error) {
-    logger.error("Failed to load the admin overview", { error: errorForLog(error) });
+    logger.error("Failed to load the admin overview", {
+      error: errorForLog(error, { message: false }),
+    });
   }
   return c.html(<OverviewView overview={overview} now={now} />, overview ? 200 : 503);
 };

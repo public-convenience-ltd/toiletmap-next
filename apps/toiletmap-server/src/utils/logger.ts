@@ -30,7 +30,11 @@ interface LoggedError {
   code?: string;
   message?: string;
   stack?: string;
-  /** A Zod error's issues: where and how the parse failed, never the input. */
+  /**
+   * A Zod error's issues: where and how the parse failed. A path is schema keys and array
+   * indexes, except under a record, map or catchall, where it holds the input's key (see
+   * {@link errorForLog}).
+   */
   issues?: { path: string; code: string }[];
 }
 
@@ -86,7 +90,12 @@ const isDatabaseError = (error: Error): boolean =>
  *
  * - a database error: its name and Prisma `code` only;
  * - a Zod error: its name and each issue's path and code only (its message
- *   quotes input key names and its issues can quote input values);
+ *   quotes input key names and its issues can quote input values). A path is
+ *   schema keys and array indexes, except under a record, map or catchall,
+ *   where it holds the input's key. The throwing `.parse` calls that reach a
+ *   record today (`ToiletsRecordSchema` and `RawLooRowSchema`, through
+ *   `jsonValueSchema`) read JSON from the database, which that schema always
+ *   accepts;
  * - any other error: name, message and stack;
  * - a thrown non-error: `UnknownError` and the value as text.
  *
