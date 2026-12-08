@@ -108,3 +108,26 @@ class _SettingScreenState extends State<SettingScreen> {
     );
   }
 }
+
+/// Opens the filter screen and waits for it to close. Calls
+/// [onFiltersChanged] if the user changed the filters, so the caller can
+/// fetch its toilets again (the API applies the filters).
+Future<void> openFilters(
+  BuildContext context,
+  VoidCallback onFiltersChanged,
+) async {
+  final result = await Navigator.push(
+    context,
+    MaterialPageRoute<String>(builder: (context) => const SettingScreen()),
+  );
+
+  // When a BuildContext is used from a StatefulWidget, the mounted property
+  // must be checked after an asynchronous gap.
+  if (!context.mounted) return;
+
+  if ((result != null && result == 'true') ||
+      MapUtil.instance.changedFilters == true) {
+    MapUtil.instance.changedFilters = false;
+    onFiltersChanged();
+  }
+}

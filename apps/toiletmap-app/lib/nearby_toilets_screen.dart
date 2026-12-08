@@ -9,7 +9,6 @@ import 'model/loo.dart';
 import 'model/osm_data.dart';
 import 'settings_screen.dart';
 import 'util/logging.dart' as logging;
-import 'util/map_util.dart';
 
 class NearbyToiletsScreen extends StatefulWidget {
   const NearbyToiletsScreen({required Key key, required this.title})
@@ -78,7 +77,11 @@ class _NearbyToiletsScreenState extends State<NearbyToiletsScreen> {
             // ),
             onPressed: () {
               logging.log.info("Opening filter");
-              _navigateAndDisplaySelection(context);
+              openFilters(context, () {
+                setState(() {
+                  nearbyToilets = <Loo>[];
+                });
+              });
               /*
                 Navigator.push(
                   context,
@@ -142,33 +145,5 @@ class _NearbyToiletsScreenState extends State<NearbyToiletsScreen> {
         child: ((showMap) ? Icon(Icons.view_list) : Icon(Icons.map)),
       ),
     );
-  }
-
-  // A method that launches the SelectionScreen and awaits the result from
-  // Navigator.pop.
-  Future<void> _navigateAndDisplaySelection(BuildContext context) async {
-    // Navigator.push returns a Future that completes after calling
-    // Navigator.pop on the Selection Screen.
-    final result = await Navigator.push(
-      context,
-      MaterialPageRoute<String>(builder: (context) => const SettingScreen()),
-    );
-
-    // When a BuildContext is used from a StatefulWidget, the mounted property
-    // must be checked after an asynchronous gap.
-    if (!context.mounted) return;
-
-    // After the Selection Screen returns a result, hide any previous snackbars
-    // and show the new result.
-    if ((result != null && result == 'true') ||
-        MapUtil.instance.changedFilters == true) {
-      MapUtil.instance.changedFilters = false;
-
-      setState(() {
-        nearbyToilets = <Loo>[];
-        // no need to use filteredList because it is going to go back to the API
-        //filteredList = List.where((loo) => loo.hasRequiredFeature()).toList();
-      });
-    }
   }
 }

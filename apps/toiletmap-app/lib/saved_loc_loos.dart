@@ -78,7 +78,11 @@ class _SavedLocLoosState extends State<SavedLocLoos> {
             child: Column(children: [Icon(Icons.filter_list), Text("Filter")]),
             onPressed: () {
               logging.log.info("Opening filter");
-              _navigateAndDisplaySelection(context);
+              openFilters(context, () {
+                setState(() {
+                  theList = [];
+                });
+              });
               /*
                 Navigator.push(
                   context,
@@ -203,33 +207,5 @@ class _SavedLocLoosState extends State<SavedLocLoos> {
         child: ((showMap) ? Icon(Icons.view_list) : Icon(Icons.map)),
       ),
     );
-  }
-
-  // A method that launches the SelectionScreen and awaits the result from
-  // Navigator.pop.
-  Future<void> _navigateAndDisplaySelection(BuildContext context) async {
-    // Navigator.push returns a Future that completes after calling
-    // Navigator.pop on the Selection Screen.
-    final result = await Navigator.push(
-      context,
-      MaterialPageRoute<String>(builder: (context) => const SettingScreen()),
-    );
-
-    // When a BuildContext is used from a StatefulWidget, the mounted property
-    // must be checked after an asynchronous gap.
-    if (!context.mounted) return;
-
-    // After the Selection Screen returns a result, hide any previous snackbars
-    // and show the new result.
-    if ((result != null && result == 'true') ||
-        MapUtil.instance.changedFilters == true) {
-      MapUtil.instance.changedFilters = false;
-      
-      setState(() {
-        theList = [];
-        // no need to use filteredList because it is going to go back to the API
-        //filteredList = List.where((loo) => loo.hasRequiredFeature()).toList();
-      });
-    }
   }
 }
