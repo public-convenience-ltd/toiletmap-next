@@ -29,6 +29,7 @@ import {
 } from "./LocationPicker/line";
 import MoveActions from "./LocationPicker/MoveActions";
 import { describeMove, NOT_MOVED_METERS } from "./LocationPicker/move";
+import NearbyKey from "./LocationPicker/NearbyKey";
 import {
   DUPLICATE_RADIUS_METERS,
   findNearbyMatch,
@@ -1683,23 +1684,7 @@ export default function LocationPicker({
           tabIndex={moving ? 0 : -1}
         />
         {moving && <CentrePin hollow={pinHollow} />}
-        {showKey && (
-          // What the grey dots are (the duplicate question covers a toilet right by the pin).
-          <span class={styles.mapKey} aria-hidden="true">
-            {nearbyShown.active > 0 && (
-              <span class={styles.mapKeyItem}>
-                <span class={styles.mapKeyDot} />
-                Other toilets
-              </span>
-            )}
-            {nearbyShown.removed > 0 && (
-              <span class={styles.mapKeyItem}>
-                <span class={`${styles.mapKeyDot} ${styles.mapKeyDotRemoved}`} />
-                Removed
-              </span>
-            )}
-          </span>
-        )}
+        {showKey && <NearbyKey shown={nearbyShown} />}
         {!moving && (
           <>
             <div class={styles.mapActions}>
