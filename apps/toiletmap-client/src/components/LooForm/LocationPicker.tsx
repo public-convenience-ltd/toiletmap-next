@@ -4,6 +4,7 @@ import { useEffect, useId, useLayoutEffect, useRef, useState } from "preact/hook
 import { Button, InputField, Notice } from "toiletmap-design-system";
 import { fetchNearbyLoos } from "../../api/nearby";
 import { usePlaceSearch } from "../../hooks/usePlaceSearch";
+import { useStateRef } from "../../hooks/useStateRef";
 import { BRAND_PINK, getIconString, makeIcon, PIN_PATH } from "../LooMap/looIcon";
 import {
   addFormView,
@@ -427,15 +428,9 @@ export default function LocationPicker({
   const onIssueChangeRef = useRef(onIssueChange);
   onIssueChangeRef.current = onIssueChange;
 
-  const [phase, setPhase] = useState<Phase>(() =>
+  const [phase, setPhaseNow, phaseRef] = useStateRef<Phase>(() =>
     hasValidLocation(location) ? "locked" : "moving",
   );
-  const phaseRef = useRef(phase);
-  phaseRef.current = phase;
-  const setPhaseNow = (next: Phase) => {
-    phaseRef.current = next;
-    setPhase(next);
-  };
 
   // The map's zoom (for the hollow pin), and where the map last came to rest. The line under
   // the map follows where it rests, never the frames in between, so nothing ticks while the
@@ -452,33 +447,15 @@ export default function LocationPicker({
   const announce = (text: string) => setAnnouncementState((last) => ({ text, n: last.n + 1 }));
 
   /** A new toilet's pin has been placed (by panning, or a search / location / coordinates). */
-  const [placedBy, setPlacedByState] = useState<Placement | null>(null);
-  const placedByRef = useRef(placedBy);
-  placedByRef.current = placedBy;
-  const setPlacedBy = (next: Placement | null) => {
-    placedByRef.current = next;
-    setPlacedByState(next);
-  };
+  const [placedBy, setPlacedBy, placedByRef] = useStateRef<Placement | null>(null);
   /** Editing: the map jumped to a search result, the device's location or typed coordinates. */
-  const [jump, setJumpState] = useState<JumpKind | null>(null);
-  const jumpRef = useRef(jump);
-  jumpRef.current = jump;
-  const setJump = (next: JumpKind | null) => {
-    jumpRef.current = next;
-    setJumpState(next);
-  };
+  const [jump, setJump, jumpRef] = useStateRef<JumpKind | null>(null);
   /**
    * The map is at a "Use my location" fix worse than 50 m (its accuracy, in metres), until the
    * user pans or jumps elsewhere. Adding, the pin is not placed until then, whatever was kept
    * before.
    */
-  const [approximate, setApproximateState] = useState<number | null>(null);
-  const approximateRef = useRef(approximate);
-  approximateRef.current = approximate;
-  const setApproximate = (next: number | null) => {
-    approximateRef.current = next;
-    setApproximateState(next);
-  };
+  const [approximate, setApproximate, approximateRef] = useStateRef<number | null>(null);
   /** Where the duplicate check last came back clear (or was answered "a different toilet"). */
   const [checkedAt, setCheckedAt] = useState<LatLng | null>(null);
 
@@ -534,24 +511,12 @@ export default function LocationPicker({
 
   const [checking, setChecking] = useState(false);
   /** The duplicate question. `explicit`: asked after "Use this location", so "No" keeps the pin. */
-  const [prompt, setPromptState] = useState<{
+  const [prompt, setPrompt, promptRef] = useStateRef<{
     match: NearbyMatch;
     target: LatLng;
     explicit: boolean;
   } | null>(null);
-  const promptRef = useRef(prompt);
-  promptRef.current = prompt;
-  const setPrompt = (next: typeof prompt) => {
-    promptRef.current = next;
-    setPromptState(next);
-  };
-  const [geo, setGeoState] = useState<GeoState>({ kind: "idle" });
-  const geoRef = useRef(geo);
-  geoRef.current = geo;
-  const setGeo = (next: GeoState) => {
-    geoRef.current = next;
-    setGeoState(next);
-  };
+  const [geo, setGeo, geoRef] = useStateRef<GeoState>({ kind: "idle" });
 
   const [lockedMessage, setLockedMessage] = useState(false);
   const lockedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
