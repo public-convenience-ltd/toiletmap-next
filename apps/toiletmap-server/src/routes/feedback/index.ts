@@ -40,9 +40,9 @@ const emailFormat = z.email();
 /**
  * Strict: exactly the fields the Flutter app, the legacy website and this
  * site's form send (text, email, route) plus the Turnstile token. Anything
- * else is a 400.
+ * else is a 400. The descriptions feed the OpenAPI document (src/docs/).
  */
-const feedbackBodySchema = z
+export const feedbackBodySchema = z
   .object({
     text: z
       .string({ error: TEXT_REQUIRED })
@@ -51,7 +51,8 @@ const feedbackBodySchema = z
       .max(
         FEEDBACK_TEXT_MAX_LENGTH,
         `Feedback must be ${FEEDBACK_TEXT_MAX_LENGTH} characters or fewer`,
-      ),
+      )
+      .describe("The message (trimmed)."),
     /** Optional; "" (what the Flutter app sends when the field is empty) means none. */
     email: z
       .string()
@@ -61,7 +62,10 @@ const feedbackBodySchema = z
       .transform((value) => (value ? value : null))
       .refine((value) => value === null || emailFormat.safeParse(value).success, {
         message: "Enter a valid email address, or leave it blank",
-      }),
+      })
+      .describe(
+        "Optional reply address. Empty means none. Never logged or sent to Slack. Trimmed; anything else must be a valid email address.",
+      ),
     /** Page path or app/version string. Metadata, so it is trimmed to fit rather than rejected. */
     route: z
       .string()
@@ -70,10 +74,23 @@ const feedbackBodySchema = z
         Array.from((value ?? "").trim())
           .slice(0, FEEDBACK_ROUTE_MAX_LENGTH)
           .join(""),
+      )
+      .describe(
+        `Page path or app version the message was sent from. Longer values are truncated (to ${FEEDBACK_ROUTE_MAX_LENGTH} characters, after trimming).`,
       ),
-    turnstileToken: z.string().max(TURNSTILE_TOKEN_MAX_LENGTH).optional(),
+    turnstileToken: z
+      .string()
+      .max(TURNSTILE_TOKEN_MAX_LENGTH)
+      .optional()
+      .describe("Cloudflare Turnstile token; required only when the server enables Turnstile."),
     /** The field name Turnstile's widget adds to a plain HTML form. */
-    "cf-turnstile-response": z.string().max(TURNSTILE_TOKEN_MAX_LENGTH).optional(),
+    "cf-turnstile-response": z
+      .string()
+      .max(TURNSTILE_TOKEN_MAX_LENGTH)
+      .optional()
+      .describe(
+        "The Turnstile token under the field name Turnstile's widget adds to a plain HTML form. Used when `turnstileToken` is absent.",
+      ),
   })
   .strict();
 

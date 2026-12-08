@@ -2,7 +2,7 @@ import { Hono } from "hono";
 import { admin } from "./admin";
 import { tokenClaimsAdmin } from "./auth/access";
 import { optionalAuth } from "./auth/middleware";
-import { openApiDocument } from "./docs/openapi";
+import { getOpenApiDocument } from "./docs/openapi";
 import { swaggerUiPage } from "./docs/swagger-ui";
 import { rateLimiters } from "./middleware/cloudflare-rate-limit";
 import { requireSameOriginForCookieAuth } from "./middleware/csrf";
@@ -169,7 +169,7 @@ export const createApp = (env: Env) => {
   app.route("/admin", admin);
 
   // Documentation - Public
-  app.get("/api/docs/openapi.json", (c) => c.json(openApiDocument));
+  app.get("/api/docs/openapi.json", (c) => c.json(getOpenApiDocument()));
   app.get(API_DOCS_PATH, swaggerUiPage("/api/docs/openapi.json"));
 
   // Apply rate limiting to API routes

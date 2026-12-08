@@ -166,7 +166,7 @@
       "groupName": "Prisma"
     },
     {
-      "description": "Zod is in the server, the client's worker and @toiletmap/api-contract, which parse each other's output. Move it in one PR.",
+      "description": "Zod is in the server, the client's worker and @toiletmap/api-contract, which parse each other's output. Move it in one PR, and run `pnpm docs:generate` in apps/toiletmap-server: the OpenAPI document is generated with `z.toJSONSchema`, and `openapi-json.test.ts` fails until it is regenerated.",
       "matchPackageNames": [
         "zod"
       ],

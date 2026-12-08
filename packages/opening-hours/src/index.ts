@@ -45,7 +45,8 @@ export const TWENTY_FOUR_HOURS: [string, string] = ["00:00", "00:00"];
 /** The time zone every toilet's hours are expressed in. */
 export const TIME_ZONE = "Europe/London";
 
-const TIME_PATTERN = /^(([01][0-9]|2[0-3]):[0-5][0-9]|24:00)$/;
+/** "HH:mm", 00:00 to 24:00: what {@link isValidTime} accepts. */
+export const TIME_PATTERN = /^(([01][0-9]|2[0-3]):[0-5][0-9]|24:00)$/;
 const MINUTES_PER_DAY = 24 * 60;
 
 // ── Predicates ────────────────────────────────────────────────────────────────
