@@ -1,11 +1,17 @@
-import { LooResponseSchema } from "@toiletmap/api-contract";
+import { LooResponseSchema, listOf } from "@toiletmap/api-contract";
 import { z } from "zod";
-import { CompressedLooSchema } from "../../services/loo/types";
+import { SYNC_CURSOR_OVERLAP_SECONDS } from "../../services/loo";
+import {
+  CompressedLooSchema,
+  ReportResponseSchema,
+  ReportSummaryResponseSchema,
+} from "../../services/loo/types";
 
 /*
- * Bodies the loo routes (./index.ts) build around a toilet. Every place a route builds
- * one checks it against these types with `satisfies`, and the OpenAPI document
- * (src/docs/) is generated from them. Nothing parses with them.
+ * Bodies the loo routes (./index.ts) build; the lists, search page, statistics and queued
+ * bodies are in @toiletmap/api-contract. Every place a route builds one checks it against
+ * these types with `satisfies`, and the OpenAPI document (src/docs/) is generated from
+ * them. Nothing parses with them.
  */
 
 export const CONFLICT_MESSAGE = "This toilet was changed by someone else while you were editing.";
@@ -57,3 +63,57 @@ export const StateConflictResponseSchema = z.object({
   current: LooResponseSchema,
 });
 export type StateConflictResponse = z.infer<typeof StateConflictResponseSchema>;
+
+/** `POST /loos/:id/verify`. */
+export const VerifyResponseSchema = z.object({
+  id: z.string().meta({ example: "0123456789abcdef01234567" }),
+  verifiedAt: z.string().meta({ format: "date-time" }),
+});
+export type VerifyResponse = z.infer<typeof VerifyResponseSchema>;
+
+/** `GET /loos/geohash/:geohash?compressed=true`. */
+export const CompressedLooListResponseSchema = listOf(CompressedLooSchema);
+export type CompressedLooListResponse = z.infer<typeof CompressedLooListResponseSchema>;
+
+/**
+ * `GET /loos/:id/reports`: summaries, or full reports with `hydrate=true`. The summary is
+ * strict, so a full report (which has more keys) parses as the second member.
+ */
+export const ReportListResponseSchema = listOf(
+  z.union([ReportSummaryResponseSchema, ReportResponseSchema]),
+  {
+    description:
+      "Summary report entries. Pass hydrate=true to receive full Report objects. Contributor fields are null unless the caller is a confirmed admin.",
+  },
+);
+export type ReportListResponse = z.infer<typeof ReportListResponseSchema>;
+
+/** The `cursor` of `/loos/dump` and `/loos/updates` (LooService.getSyncCursor). */
+const SyncCursorSchema = z.string().meta({
+  format: "date-time",
+  description: `Server sync cursor: the database clock minus ${SYNC_CURSOR_OVERLAP_SECONDS} seconds, read before the data was queried. Pass it back unchanged as \`since\` to \`/api/loos/updates\`; never substitute the client clock. The overlap means a row can be delivered twice, so apply updates idempotently.`,
+  example: "2026-11-17T09:58:00.000Z",
+});
+
+/** `GET /loos/dump`: the compressed map. */
+export const DumpResponseSchema = listOf(CompressedLooSchema).extend({ cursor: SyncCursorSchema });
+export type DumpResponse = z.infer<typeof DumpResponseSchema>;
+
+/** `GET /loos/dump?rich=true`: every full record. */
+export const RichDumpResponseSchema = listOf(LooResponseSchema).extend({
+  cursor: SyncCursorSchema,
+});
+export type RichDumpResponse = z.infer<typeof RichDumpResponseSchema>;
+
+/** `GET /loos/updates`. */
+export const UpdatesResponseSchema = z.object({
+  upserted: z
+    .array(CompressedLooSchema)
+    .describe("Loos on the map that were created or updated after `since`."),
+  deleted: z.array(z.string()).meta({
+    description: "IDs of loos that left the map (deactivated or without a location) after `since`.",
+    example: ["0123456789abcdef01234567", "89abcdef0123456701234567"],
+  }),
+  cursor: SyncCursorSchema,
+});
+export type UpdatesResponse = z.infer<typeof UpdatesResponseSchema>;

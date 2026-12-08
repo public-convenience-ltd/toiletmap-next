@@ -4,7 +4,6 @@ import {
   type LooCommon,
   LooCommonSchema,
   type LooResponse,
-  LooResponseSchema,
   type NearbyLooResponse,
 } from "@toiletmap/api-contract";
 import type { RemovalCategory } from "@toiletmap/api-contract/limits";
@@ -28,12 +27,6 @@ export const CompressedLooSchema = z
   ])
   .meta({ example: ["0123456789abcdef01234567", "gcpvj", 3] });
 export type CompressedLoo = z.infer<typeof CompressedLooSchema>;
-
-/** A search result as `GET /loos/search` returns it (see toSearchLoo in ./mappers). */
-export const SearchLooResponseSchema = LooResponseSchema.omit({ removalReason: true }).describe(
-  "A loo as search returns it: a `Loo` without `removalReason` (the free text given when a loo was removed).",
-);
-export type SearchLooResponse = z.infer<typeof SearchLooResponseSchema>;
 
 export const LooSearchSortOptions = [
   "updated-desc",
@@ -108,25 +101,6 @@ export type ReportResponse = z.infer<typeof ReportResponseSchema>;
 
 // Re-export types for backwards compatibility
 export type { OpeningTimes };
-
-export type LooMetricsResponse = {
-  recentWindowDays: number;
-  totals: {
-    filtered: number;
-    active: number;
-    verified: number;
-    accessible: number;
-    babyChange: number;
-    radar: number;
-    freeAccess: number;
-    recent: number;
-  };
-  areas: Array<{
-    areaId: string | null;
-    name: string;
-    count: number;
-  }>;
-};
 
 // Schema for validating toilets database records from JSON audit fields
 // This matches the structure of the toilets table in Prisma

@@ -1,7 +1,8 @@
 import { JwksUnavailableError } from "@toiletmap/auth";
 import { createMiddleware } from "hono/factory";
+import type { ErrorResponse } from "../common/responses";
 import type { AppContext, AppEnv } from "../types";
-import { logger } from "../utils/logger";
+import { errorForLog, logger } from "../utils/logger";
 import { type AuthResult, authenticateRequest } from "./auth-context";
 
 type UnauthorizedHandler = (c: AppContext) => Response | Promise<Response>;
@@ -10,7 +11,8 @@ interface AuthMiddlewareOptions {
   unauthorizedResponse?: UnauthorizedHandler;
 }
 
-const defaultUnauthorized = (c: AppContext) => c.json({ message: "Unauthorized" }, 401);
+const defaultUnauthorized = (c: AppContext) =>
+  c.json({ message: "Unauthorized" } satisfies ErrorResponse, 401);
 
 const handleUnauthorized = (c: AppContext, options?: AuthMiddlewareOptions) => {
   const handler = options?.unauthorizedResponse ?? defaultUnauthorized;
@@ -31,7 +33,7 @@ const createAuthMiddleware = (mode: "optional" | "required", options?: AuthMiddl
         logger.error("Auth0 signing keys unavailable; treating the request as anonymous", {
           path: c.req.path,
           method: c.req.method,
-          errorMessage: error.message,
+          error: errorForLog(error),
         });
         return next();
       }
@@ -39,7 +41,7 @@ const createAuthMiddleware = (mode: "optional" | "required", options?: AuthMiddl
       logger.error("Authentication failed", {
         path: c.req.path,
         method: c.req.method,
-        errorName: error instanceof Error ? error.name : "UnknownError",
+        error: errorForLog(error, { message: false }),
       });
       return handleUnauthorized(c, options);
     }

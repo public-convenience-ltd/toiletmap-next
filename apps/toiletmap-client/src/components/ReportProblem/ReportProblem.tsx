@@ -4,11 +4,10 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { Button, Icon, Notice, TextArea } from "toiletmap-design-system";
 import { feedbackHref } from "../../api/feedback";
 import type { LooDetail } from "../../api/loos";
+import type { NearbyLoo } from "../../api/nearby";
 import {
   type ChangeOutcome,
-  fetchNearbyLoos,
-  formatDistance,
-  type NearbyLoo,
+  fetchDuplicateCandidates,
   type ReportReason,
   rememberPendingChange,
   reportLoo,
@@ -16,6 +15,7 @@ import {
 } from "../../api/reports";
 import { EDITING_PAUSED_MESSAGE, EDITING_PAUSED_TITLE } from "../../api/writeMode";
 import { currentPath, loginHref } from "../../utils/returnTo";
+import { formatDistance, NEARBY_LIST_DISTANCE } from "../LooForm/geometry";
 import { compassDirection } from "../ReviewChanges/describeChanges";
 import styles from "./ReportProblem.module.css";
 
@@ -114,7 +114,7 @@ function useFocusOnChange(key: unknown) {
 
 /** "23 m away" or, when both locations are known, "23 m north". */
 function describeNearby(from: LooDetail["location"], item: NearbyLoo): string {
-  const distance = formatDistance(item.distance);
+  const distance = formatDistance(item.distance, NEARBY_LIST_DISTANCE);
   if (!from || !item.location || !distance || item.distance < 1) return distance;
   return `${distance.replace(/ away$/, "")} ${compassDirection(from, item.location)}`;
 }
@@ -157,7 +157,7 @@ export default function ReportProblem({
     if (!location) return;
     setNearby({ status: "loading" });
     try {
-      const items = await fetchNearbyLoos(location, {
+      const items = await fetchDuplicateCandidates(location, {
         radius: DUPLICATE_RADIUS,
         excludeId: loo.id,
       });

@@ -28,7 +28,9 @@ export function isPublicEnvironment(env: Env): boolean {
  * @param env - Environment bindings
  * @returns 'production', 'preview', or 'development'
  */
-export function getEnvironmentName(env: Env): "production" | "preview" | "development" {
+export function getEnvironmentName(
+  env: Pick<Env, "ENVIRONMENT">,
+): "production" | "preview" | "development" {
   if (env.ENVIRONMENT === "production") {
     return "production";
   }

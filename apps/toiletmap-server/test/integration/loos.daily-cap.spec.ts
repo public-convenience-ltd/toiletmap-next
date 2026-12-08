@@ -1,5 +1,5 @@
 /**
- * Per-account daily caps (audit H4 / B11; src/services/write-caps.ts): an
+ * Per-account daily caps (src/services/write-caps.ts): an
  * account's removals (trusted reports) and moves (any location change of a
  * toilet that had one), counted together from the audit trail by Auth0 sub
  * over the last 24 hours. At the cap, the next one is queued (202, `reason:

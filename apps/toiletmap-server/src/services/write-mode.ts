@@ -1,5 +1,6 @@
+import type { ErrorResponse } from "../common/responses";
 import type { Env } from "../types";
-import { logger } from "../utils/logger";
+import { errorForLog, logger } from "../utils/logger";
 
 /**
  * The write kill switch, which lets an operator queue or pause every edit
@@ -30,7 +31,7 @@ export const READ_ONLY_RETRY_AFTER_SECONDS = 300;
 export const readOnlyBody = {
   error: "read_only",
   message: "Editing the Toilet Map is paused for a short while. Please try again later.",
-} as const;
+} as const satisfies ErrorResponse;
 
 /** The part of a KV binding this module uses. */
 export type SettingsStore = Pick<KVNamespace, "get">;
@@ -85,9 +86,7 @@ export const getWriteMode = async (
     cache = { store, mode, at };
     return mode;
   } catch (error) {
-    logger.error("Could not read write_mode from SETTINGS", {
-      errorMessage: error instanceof Error ? error.message : String(error),
-    });
+    logger.error("Could not read write_mode from SETTINGS", { error: errorForLog(error) });
     return cache && cache.store === store ? cache.mode : "open";
   }
 };

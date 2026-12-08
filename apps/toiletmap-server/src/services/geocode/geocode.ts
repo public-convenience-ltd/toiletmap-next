@@ -26,26 +26,17 @@
  * so it isn't relied on.
  */
 
+import type { GeocodeResponse, GeocodeResult } from "@toiletmap/api-contract";
 import { z } from "zod";
 import type { FetchLike } from "../../types";
 
-export type GeocodeKind = "postcode" | "place";
-
-export interface GeocodeResult {
-  /** Human-readable name, e.g. "SW1A 1AA, Westminster" or a Nominatim display name. */
-  label: string;
-  lat: number;
-  lng: number;
-  /** The result's extent as [west, south, east, north] (GeoJSON order), when known. */
-  bbox?: [number, number, number, number];
-  kind: GeocodeKind;
-}
-
-export interface GeocodeResponse {
-  results: GeocodeResult[];
-  /** Attribution the results require when shown (OpenStreetMap's for Nominatim), or null. */
-  attribution: string | null;
-}
+/*
+ * A result's `label` is a human-readable name ("SW1A 1AA, Westminster", or Nominatim's
+ * display name), and `bbox` its extent as [west, south, east, north] (GeoJSON order) when
+ * known. A response's `attribution` is what the results require when shown
+ * (OpenStreetMap's for Nominatim), or null. The shapes are `GeocodeResultSchema` and
+ * `GeocodeResponseSchema` in @toiletmap/api-contract.
+ */
 
 /** Nominatim's own licence string for its results. */
 export const OSM_ATTRIBUTION =

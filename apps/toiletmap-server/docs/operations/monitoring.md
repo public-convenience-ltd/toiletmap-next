@@ -6,7 +6,7 @@
 | --- | --- |
 | `GET /health/live` | Always 200 while the worker runs. No database call. |
 | `GET /health/ready` | 200 `ok`, or 503 `degraded` when the database check fails. `Cache-Control: no-store`. |
-| `GET /` | `status` from the same database check, plus who is signed in. |
+| `GET /` | `status` from the same database check. No auth; `Cache-Control: no-store`. |
 
 The database check is cached per isolate (`READINESS_CACHE_MS`, and a shorter
 `READINESS_FAILURE_CACHE_MS` after a failure; `src/services/health/readiness.ts`). Its error
@@ -26,13 +26,17 @@ pnpm exec wrangler tail toiletmap-server --env production
 
 The logger is `src/utils/logger.ts`:
 
-- The request logger and the error handler write JSON lines
-  (`{level, message, timestamp, service, context}`) at info level and above in production
-  and preview. The shared `logger` used by services writes `[time] LEVEL: message {context}`.
+- Every line is JSON (`{level, message, timestamp, service, context}`) in production and
+  preview, and `[time] LEVEL: message {context}` in development (`configureLogger`, from
+  `ENVIRONMENT`). The one exception is the token verifier in `packages/auth`: it writes its
+  own `console.warn` when a JWKS refetch fails.
 - Each request logs "Incoming request" and "Request completed" with a `requestId`, method,
   path, status, duration and `signedIn`. Never the query string. `/health*` is not logged.
 - Logs never identify a person: no IP, user agent, email, sub, contributor name or search
   term. The logger drops the keys in `PERSONAL_DATA_KEYS` as a backstop.
+- A caught error is under `error`, reduced by `errorForLog`: a database error to its name and
+  code, a Zod error to its issue paths and codes, and an error whose message may quote a
+  token, a response body or a secret to its name. Others keep their message and stack.
 
 Lines worth searching for:
 

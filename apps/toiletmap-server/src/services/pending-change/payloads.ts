@@ -1,7 +1,7 @@
 /**
  * What a queued change stores in `pending_change.payload`, by type, and how it is read back.
- * Writers (src/routes/loos/index.ts, through PendingChangeService.queue) are typed from these
- * schemas, so a writer cannot store what the reader would refuse. Unit tests:
+ * Writers (src/services/loo-write/write-pipeline.ts, through PendingChangeService.queue) are
+ * typed from these schemas, so a writer cannot store what the reader would refuse. Unit tests:
  * test/unit/pending-payloads.test.ts.
  *
  * Stored payloads are read with the CURRENT schemas. A row can wait in the queue across

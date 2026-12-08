@@ -23,7 +23,7 @@ and their caches are in `src/auth/auth0-lookups.ts`.
 
 | Middleware | No credentials | Used on |
 | --- | --- | --- |
-| `optionalAuth` | Carries on as anonymous | `/api/*`, `GET /` |
+| `optionalAuth` | Carries on as anonymous | `/api/*` |
 | `requireAdminAuth` | 302 to `/admin/login` | `/admin/*` |
 
 The resolver (`src/auth/auth-context.ts`) tries the bearer header first, then the session
@@ -123,7 +123,7 @@ values in `apps/toiletmap-client/wrangler.jsonc`. Secrets are set with `wrangler
 
 - `pnpm dev` (at the root, or in the server or the client) starts a mock Auth0 on
   http://127.0.0.1:44555 (`apps/toiletmap-server/test/integration/utils/auth-server.ts`), or
-  reuses one already running there. Its login page has
+  reuses one already running there. Its login page (`auth-login-page.ts` beside it) has
   "Continue as Test User" and lets you edit the claims. Keys are at
   `/.well-known/jwks.json` and change on every start, so restarting it signs everyone out.
 - `env.development` in the server's `wrangler.jsonc` already points at the mock. The client

@@ -25,7 +25,7 @@ Notes:
   into an edit budget.
 - The `admin` limiter runs before sign-in is checked, so it is keyed by IP.
 - **Heavy reads**: `/search` with `limit` over `HEAVY_SEARCH_LIMIT` or starting past row
-  `HEAVY_SEARCH_OFFSET`, `/metrics`, `/dump?rich=true`, geohash prefixes of
+  `HEAVY_SEARCH_OFFSET`, `/dump?rich=true`, geohash prefixes of
   `MIN_GEOHASH_PREFIX_LENGTH`, `/proximity` beyond `HEAVY_PROXIMITY_RADIUS`, and wide legacy
   GraphQL queries. Cache hits count too. Confirmed admins skip it on REST routes. The website
   (including `/explorer`, `EXPLORER_PAGE_SIZE` rows a page) and the Flutter app never reach it.

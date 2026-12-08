@@ -1,5 +1,6 @@
 import { zValidator } from "@hono/zod-validator";
 import type { ZodSchema } from "zod";
+import type { ValidationErrorResponse } from "./responses";
 
 export const validate = <T extends ZodSchema>(
   target: "json" | "query" | "param" | "form" | "header" | "cookie",
@@ -12,7 +13,7 @@ export const validate = <T extends ZodSchema>(
         {
           message,
           issues: (result as { error: { format: () => unknown } }).error.format(),
-        },
+        } satisfies ValidationErrorResponse,
         400,
       );
     }

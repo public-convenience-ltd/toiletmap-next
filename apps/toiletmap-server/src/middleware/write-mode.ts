@@ -1,8 +1,7 @@
 import type { MiddlewareHandler } from "hono";
+import { SAFE_METHODS } from "../common/constants";
 import { getWriteMode, READ_ONLY_RETRY_AFTER_SECONDS, readOnlyBody } from "../services/write-mode";
 import type { AppContext, AppVariables, Env } from "../types";
-
-const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
 
 /** The JSON refusal for a write in read-only mode: 503 with `Retry-After`. */
 export const readOnlyResponse = (c: AppContext) =>

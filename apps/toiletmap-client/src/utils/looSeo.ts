@@ -8,6 +8,7 @@ import {
   normaliseOpeningTimes,
   summariseOpeningTimes,
 } from "@toiletmap/opening-hours";
+import { FEATURE_DESCRIPTIONS, FEATURE_LABELS } from "../api/looFeatures";
 import type { LooDetail } from "../api/loos";
 import { absoluteUrl, pageTitle, SITE_NAME, truncate } from "./seo";
 
@@ -25,22 +26,37 @@ export function looAreaName(loo: Pick<LooDetail, "area">): string | null {
   return null;
 }
 
+type Amenity = keyof typeof FEATURE_DESCRIPTIONS;
+
 /**
- * Facilities with a known yes or no, as schema.org amenity names. Unknown (null) facilities
- * are left out rather than reported as missing.
+ * A label as it reads in the description's list ("Public toilet in Hackney: accessible, RADAR
+ * key, gender-neutral"): lower case unless it starts with an acronym. "Gender neutral" there
+ * describes the toilet, so it takes a hyphen as a compound adjective.
  */
-const AMENITIES: ReadonlyArray<{ key: keyof LooDetail; name: string; summary: string }> = [
-  { key: "accessible", name: "Wheelchair accessible", summary: "accessible" },
-  { key: "radar", name: "RADAR key", summary: "RADAR key" },
-  { key: "babyChange", name: "Baby changing", summary: "baby changing" },
-  { key: "allGender", name: "All-gender", summary: "all-gender" },
-  { key: "men", name: "Men's toilets", summary: "men" },
-  { key: "women", name: "Women's toilets", summary: "women" },
-  { key: "children", name: "Children's toilets", summary: "children" },
-  { key: "automatic", name: "Automatic", summary: "automatic" },
-  { key: "attended", name: "Attended", summary: "attended" },
-  { key: "urinalOnly", name: "Urinal only", summary: "urinal only" },
-];
+function midSentence(key: Amenity): string {
+  if (key === "allGender") return "gender-neutral";
+  const label: string = FEATURE_LABELS[key];
+  return /^[A-Z]{2}/.test(label) ? label : label.charAt(0).toLowerCase() + label.slice(1);
+}
+
+/**
+ * Facilities with a known yes or no: the description's short labels, and the schema.org
+ * amenity names in full. Unknown (null) facilities are left out rather than reported as missing.
+ */
+const AMENITIES = (
+  [
+    "accessible",
+    "radar",
+    "babyChange",
+    "allGender",
+    "men",
+    "women",
+    "children",
+    "automatic",
+    "attended",
+    "urinalOnly",
+  ] as const satisfies readonly Amenity[]
+).map((key) => ({ key, name: FEATURE_DESCRIPTIONS[key], summary: midSentence(key) }));
 
 /** "Victoria Park, Hackney" style title for the page (without the site name). */
 function looHeading(loo: LooDetail): string {
