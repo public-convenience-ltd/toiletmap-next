@@ -101,6 +101,17 @@ const readOnlyErrorResponse = {
   content: jsonContent("ErrorResponse"),
 };
 
+/*
+ * `?ids=` as idsQuerySchema (src/routes/loos/schemas.ts) reads it: each value is split on
+ * commas, each piece trimmed (spaces around an id) and empty pieces dropped (stray commas,
+ * an empty repeated value). One value must hold at least one id; a repeated value may hold
+ * none.
+ */
+const hexLooId = `[0-9a-fA-F]{${LOO_ID_LENGTH}}`;
+const looIdList = `${hexLooId}(?:\\s*,[\\s,]*${hexLooId})*`;
+const idsValuePattern = `^[\\s,]*${looIdList}[\\s,]*$`;
+const idsRepeatedValuePattern = `^[\\s,]*(?:${looIdList}[\\s,]*)?$`;
+
 const triStateFilterSchema = {
   type: "string",
   enum: ["true", "false", "unknown"],
@@ -505,17 +516,17 @@ export const buildOpenApiDocument = (): OpenAPIObject => {
               name: "ids",
               in: "query",
               required: true,
-              description: `Comma separated IDs (?ids=a,b) or repeat the parameter (?ids=a&ids=b). Duplicates are ignored; at most ${MAX_IDS_PER_REQUEST} distinct ids, each ${LOO_ID_LENGTH} characters.`,
+              description: `Comma separated IDs (?ids=a,b) or repeat the parameter (?ids=a&ids=b); a repeated value may also hold several. Spaces around an id, empty items and case are ignored, and so are duplicates. At least one and at most ${MAX_IDS_PER_REQUEST} distinct ids, each ${LOO_ID_LENGTH} hex characters.`,
               schema: {
                 oneOf: [
                   {
                     type: "string",
-                    pattern: `^([0-9a-fA-F]{${LOO_ID_LENGTH}})(,[0-9a-fA-F]{${LOO_ID_LENGTH}})*$`,
+                    pattern: idsValuePattern,
                     example: "0123456789abcdef01234567,89abcdef0123456701234567",
                   },
                   {
                     type: "array",
-                    items: idSchema,
+                    items: { type: "string", pattern: idsRepeatedValuePattern },
                     example: ["0123456789abcdef01234567", "89abcdef0123456701234567"],
                   },
                 ],

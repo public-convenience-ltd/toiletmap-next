@@ -2760,21 +2760,19 @@
             "name": "ids",
             "in": "query",
             "required": true,
-            "description": "Comma separated IDs (?ids=a,b) or repeat the parameter (?ids=a&ids=b). Duplicates are ignored; at most 100 distinct ids, each 24 characters.",
+            "description": "Comma separated IDs (?ids=a,b) or repeat the parameter (?ids=a&ids=b); a repeated value may also hold several. Spaces around an id, empty items and case are ignored, and so are duplicates. At least one and at most 100 distinct ids, each 24 hex characters.",
             "schema": {
               "oneOf": [
                 {
                   "type": "string",
-                  "pattern": "^([0-9a-fA-F]{24})(,[0-9a-fA-F]{24})*$",
+                  "pattern": "^[\\s,]*[0-9a-fA-F]{24}(?:\\s*,[\\s,]*[0-9a-fA-F]{24})*[\\s,]*$",
                   "example": "0123456789abcdef01234567,89abcdef0123456701234567"
                 },
                 {
                   "type": "array",
                   "items": {
                     "type": "string",
-                    "pattern": "^[0-9a-fA-F]{24}$",
-                    "minLength": 24,
-                    "maxLength": 24
+                    "pattern": "^[\\s,]*(?:[0-9a-fA-F]{24}(?:\\s*,[\\s,]*[0-9a-fA-F]{24})*[\\s,]*)?$"
                   },
                   "example": [
                     "0123456789abcdef01234567",
