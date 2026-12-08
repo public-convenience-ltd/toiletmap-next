@@ -6,8 +6,7 @@ import {
   runDatasetExport,
 } from "../../../services/export";
 import type { AppContext, Env } from "../../../types";
-import { getEnvironmentName } from "../../../utils/environment";
-import { createLogger } from "../../../utils/logger";
+import { logger } from "../../../utils/logger";
 import { runInBackground } from "../../../utils/run-in-background";
 import { Button, Notice } from "../../components/ds";
 import { findNotice, type NoticeTable } from "../../utils/notices";
@@ -134,7 +133,6 @@ export const datasetRegenerate = async (c: AppContext) => {
     return c.text("Cross-origin request refused", 403);
   }
 
-  const logger = createLogger(getEnvironmentName(c.env));
   logger.info("Dataset export requested from admin");
 
   const looService = c.get("looService");

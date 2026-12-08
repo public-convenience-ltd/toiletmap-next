@@ -6,7 +6,7 @@ import {
   DATASET_MANIFEST_CONTENT_TYPE,
   DATASET_MANIFEST_NAME,
 } from "@toiletmap/api-contract";
-import { logger as defaultLogger } from "../../utils/logger";
+import { logger as defaultLogger, errorForLog } from "../../utils/logger";
 import {
   type ExportSourceRecord,
   type ExportToilet,
@@ -253,9 +253,7 @@ export const runDatasetExport = async (options: ExportOptions): Promise<ExportOu
           httpMetadata: { contentType: DATASET_MANIFEST_CONTENT_TYPE },
         });
       } catch (error) {
-        log.warn("Dataset export could not record its run state", {
-          errorMessage: error instanceof Error ? error.message : String(error),
-        });
+        log.warn("Dataset export could not record its run state", { error: errorForLog(error) });
       }
     }
     return outcome;
@@ -358,7 +356,7 @@ export const runDatasetExport = async (options: ExportOptions): Promise<ExportOu
     return await finish({ status: "published", manifest, durationMs });
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
-    log.error("Dataset export failed", { trigger, errorMessage: message });
+    log.error("Dataset export failed", { trigger, error: errorForLog(error) });
     return finish({ status: "failed", message });
   }
 };

@@ -1,5 +1,5 @@
 /**
- * Write guards for non-admin POST/PUT /api/loos (audit M2, L3, B18, B19; see
+ * Write guards for non-admin POST/PUT /api/loos (see
  * src/routes/loos/write-guards.ts):
  * - `active`, `removalReason` and `location: null` are 400s (report/restore
  *   instead), whether the write would go live or be queued;

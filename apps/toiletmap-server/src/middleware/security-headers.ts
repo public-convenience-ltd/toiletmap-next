@@ -14,8 +14,6 @@ interface SecurityHeadersConfig {
 }
 
 const swaggerCdnHost = "https://cdn.jsdelivr.net";
-const googleFontsStylesHost = "https://fonts.googleapis.com";
-const googleFontsAssetsHost = "https://fonts.gstatic.com";
 const openStreetMapHost = "https://www.openstreetmap.org";
 
 /**
@@ -30,9 +28,9 @@ const HSTS_VALUE = "max-age=63072000; includeSubDomains";
  * changes, feedback), so nothing inline runs here: no inline script, no
  * `eval`, no inline styles (`style=""` included).
  *
- * What the admin loads: its stylesheet, island scripts, logo and icon sprite
- * from `/admin/*`, its API calls to `/api/*`, the Open Sans stylesheet and
- * font files from Google Fonts, and an OpenStreetMap embed on the toilet page.
+ * What the admin loads: its stylesheet, island scripts, Open Sans font files,
+ * logo and icon sprite from `/admin/*`, its API calls to `/api/*`, and an
+ * OpenStreetMap embed on the toilet page.
  * A page's JSON data block (`<script type="application/json">`) is not script,
  * so the policy does not affect it.
  *
@@ -48,9 +46,9 @@ export const strictContentSecurityPolicy = ({
   [
     "default-src 'self'",
     "script-src 'self'",
-    `style-src 'self' ${googleFontsStylesHost}`,
+    "style-src 'self'",
     "img-src 'self'",
-    `font-src ${googleFontsAssetsHost}`,
+    "font-src 'self'",
     "connect-src 'self'",
     `frame-src ${openStreetMapHost}`,
     "object-src 'none'",

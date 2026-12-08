@@ -1,8 +1,8 @@
 # toiletmap-design-system
 
-Shared Preact components and two CSS entry points for the Toilet Map. The client uses the
-components and both stylesheets. The server's admin links `stylesheet.css` and copies some
-components' markup in Hono JSX (`apps/toiletmap-server/src/admin/components/ds.tsx`); its test
+Shared Preact components and three CSS entry points for the Toilet Map. The client uses the
+components and the stylesheets. The server's admin builds `fonts.css` and `stylesheet.css`
+into its own stylesheet and copies some components' markup in Hono JSX (`apps/toiletmap-server/src/admin/components/ds.tsx`); its test
 `test/unit/admin-ds.test.ts` fails if a copy uses a class this package no longer defines.
 
 | Import | What |
@@ -10,6 +10,7 @@ components' markup in Hono JSX (`apps/toiletmap-server/src/admin/components/ds.t
 | `toiletmap-design-system` | Components and their types. `src/index.ts` is the full list. |
 | `toiletmap-design-system/tokens.css` | Design tokens: colours, spacing, radius, shadows, stacking |
 | `toiletmap-design-system/stylesheet.css` | Base styles, including link colour and `.prose` |
+| `toiletmap-design-system/fonts.css` | Open Sans `@font-face` rules (`@fontsource/open-sans`, SIL Open Font License). Import it from a script, not with `@import` in an Astro `<style>`, so the build finds the font files. Ship its `LICENSE` with them. |
 
 ```tsx
 import { Button, Notice, OpeningHoursInput } from "toiletmap-design-system";

@@ -1,6 +1,6 @@
 import type { Prisma } from "../prisma";
 import type { AppContext, RequestUser } from "../types";
-import { logger } from "../utils/logger";
+import { errorForLog, logger } from "../utils/logger";
 import { DailyCapCountError, type DailyCapResult } from "./loo/loo.service";
 
 /**
@@ -54,8 +54,10 @@ export const runUnderDailyCap = async <T>(
     return await c.get("looService").runUnderDailyCap(user.sub, DAILY_CAP_WINDOW_HOURS, cap, write);
   } catch (error) {
     if (!(error instanceof DailyCapCountError)) throw error;
+    // The count query's own error: this error's message repeats the query error's message,
+    // which can quote the query's arguments (the account's sub).
     logger.error("Could not count the account's recent removals and moves; queueing", {
-      errorMessage: error.message,
+      error: errorForLog(error.cause),
     });
     return { overCap: true };
   }

@@ -1,6 +1,7 @@
 import { createMiddleware } from "hono/factory";
 import { hasBearerToken } from "../auth/auth-context";
 import { hasSessionCookie } from "../auth/session";
+import { SAFE_METHODS } from "../common/constants";
 import type { ErrorResponse } from "../common/responses";
 import { isLegacyGraphqlPath } from "../routes/legacy-graphql/path";
 import { originLabel } from "../routes/legacy-graphql/usage-counter";
@@ -9,9 +10,6 @@ import { logger } from "../utils/logger";
 
 /** The values browsers send in `Sec-Fetch-Site`. */
 const FETCH_SITES = new Set(["same-origin", "same-site", "cross-site", "none"]);
-
-/** Methods that cannot change state. */
-const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
 
 const isProtectedPath = (path: string) =>
   path === "/admin" || path.startsWith("/admin/") || path === "/api" || path.startsWith("/api/");
