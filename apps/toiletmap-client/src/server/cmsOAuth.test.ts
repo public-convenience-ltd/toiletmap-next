@@ -296,7 +296,7 @@ describe("cmsAuthResultPage / cmsNotConfiguredPage", () => {
     expect(res.headers.get("retry-after")).toBeTruthy();
     expect(res.headers.get("cache-control")).toBe("no-store");
     const html = await res.text();
-    expect(html).toContain(`<h1>${CMS_NOT_CONFIGURED_TITLE.replace("'", "&#39;")}</h1>`);
+    expect(html).toContain(`<h1>${CMS_NOT_CONFIGURED_TITLE.replaceAll("'", "&#39;")}</h1>`);
     expect(html).toContain("GITHUB_OAUTH_CLIENT_ID");
     expect(html).toContain("GITHUB_OAUTH_CLIENT_SECRET");
     const script = html.match(/<script nonce="n">([\s\S]*?)<\/script>/)?.[1] ?? "";
