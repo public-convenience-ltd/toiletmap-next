@@ -10,7 +10,6 @@
  */
 import type { IconName } from "toiletmap-design-system";
 import { isRecord } from "../lib/guards";
-import { getApiUrl } from "./config";
 
 export const EXPLORER_PATH = "/explorer";
 
@@ -295,11 +294,10 @@ export async function readExplorerResponse<T>(
 
 /** The list for a query, from the browser (through the same-origin /api proxy). */
 export async function fetchExplorerResults(
-  baseUrl: string,
   query: ExplorerQuery,
   signal?: AbortSignal,
 ): Promise<ExplorerFetch<ExplorerResults>> {
-  const response = await fetch(getApiUrl(baseUrl, searchApiPath(query)), {
+  const response = await fetch(searchApiPath(query), {
     headers: { accept: "application/json" },
     signal,
   });

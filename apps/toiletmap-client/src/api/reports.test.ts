@@ -91,7 +91,7 @@ afterEach(() => {
 describe("reportLoo", () => {
   it("posts the report to the same-origin proxy with only the relevant fields", async () => {
     fetchMock.mockResolvedValue(jsonResponse(202, { queued: true, id: "p1" }));
-    await reportLoo("", ID, {
+    await reportLoo(ID, {
       reason: "permanently_closed",
       details: "   ",
       duplicateOf: OTHER,
@@ -108,7 +108,7 @@ describe("reportLoo", () => {
 
   it("sends duplicateOf and trimmed details for a duplicate", async () => {
     fetchMock.mockResolvedValue(jsonResponse(202, { queued: true, id: "p1" }));
-    await reportLoo("", ID, { reason: "duplicate", duplicateOf: OTHER, details: "  same one " });
+    await reportLoo(ID, { reason: "duplicate", duplicateOf: OTHER, details: "  same one " });
     expect(lastCall().body).toEqual({
       reason: "duplicate",
       duplicateOf: OTHER,
@@ -122,7 +122,7 @@ describe("reportLoo", () => {
     const removed = loo({ active: false, removalCategory: "permanently_closed" });
     fetchMock.mockResolvedValue(jsonResponse(200, { ...removed, compressed: null }));
 
-    const outcome = await reportLoo("", ID, { reason: "permanently_closed" });
+    const outcome = await reportLoo(ID, { reason: "permanently_closed" });
 
     expect(outcome).toEqual({ kind: "applied", loo: { ...removed, compressed: null } });
     const cache = await loadMapCache();
@@ -134,7 +134,7 @@ describe("reportLoo", () => {
   it("removes the cached row even when the 200 body lacks `compressed`", async () => {
     await saveSnapshot([ROW], "2026-11-17T09:00:00.000Z");
     fetchMock.mockResolvedValue(jsonResponse(200, loo({ active: false })));
-    await reportLoo("", ID, { reason: "does_not_exist" });
+    await reportLoo(ID, { reason: "does_not_exist" });
     expect((await loadMapCache())?.data).toEqual([]);
   });
 
@@ -142,7 +142,7 @@ describe("reportLoo", () => {
     await saveSnapshot([ROW], "2026-11-17T09:00:00.000Z");
     primeLooDetail(loo());
     fetchMock.mockResolvedValue(jsonResponse(202, { queued: true, id: "pending-1" }));
-    const outcome = await reportLoo("", ID, { reason: "not_public" });
+    const outcome = await reportLoo(ID, { reason: "not_public" });
     expect(outcome).toEqual({ kind: "queued", pendingId: "pending-1" });
     expect((await loadMapCache())?.data).toEqual([ROW]);
     expect(peekLooDetail(ID)).not.toBeNull();
@@ -162,7 +162,7 @@ describe("reportLoo", () => {
     [503, { error: "read_only", message: "Paused" }, { kind: "paused" }],
   ])("maps HTTP %i %j", async (status, body, expected) => {
     fetchMock.mockResolvedValue(jsonResponse(status, body));
-    expect(await reportLoo("", ID, { reason: "other", details: "x" })).toEqual(expected);
+    expect(await reportLoo(ID, { reason: "other", details: "x" })).toEqual(expected);
   });
 
   it("maps a 400 with issues to readable details", async () => {
@@ -172,7 +172,7 @@ describe("reportLoo", () => {
         issues: [{ path: ["details"], message: "Required for other" }],
       }),
     );
-    expect(await reportLoo("", ID, { reason: "other" })).toEqual({
+    expect(await reportLoo(ID, { reason: "other" })).toEqual({
       kind: "error",
       message: "Invalid report",
       details: ["details: Required for other"],
@@ -182,14 +182,14 @@ describe("reportLoo", () => {
   it("maps server errors, unexpected bodies and network failures to errors", async () => {
     vi.spyOn(console, "error").mockImplementation(() => undefined);
     fetchMock.mockResolvedValueOnce(jsonResponse(500, {}));
-    expect(await reportLoo("", ID, { reason: "other", details: "x" })).toMatchObject({
+    expect(await reportLoo(ID, { reason: "other", details: "x" })).toMatchObject({
       kind: "error",
       message: expect.stringContaining("error 500"),
     });
     fetchMock.mockResolvedValueOnce(jsonResponse(200, { id: "someone-else" }));
-    expect((await reportLoo("", ID, { reason: "other", details: "x" })).kind).toBe("error");
+    expect((await reportLoo(ID, { reason: "other", details: "x" })).kind).toBe("error");
     fetchMock.mockRejectedValueOnce(new TypeError("offline"));
-    expect(await reportLoo("", ID, { reason: "other", details: "x" })).toMatchObject({
+    expect(await reportLoo(ID, { reason: "other", details: "x" })).toMatchObject({
       kind: "error",
       message: expect.stringContaining("connection"),
     });
@@ -202,7 +202,7 @@ describe("restoreLoo", () => {
     primeLooDetail(loo({ active: false }));
     fetchMock.mockResolvedValue(jsonResponse(200, { ...loo(), compressed: ROW }));
 
-    const outcome = await restoreLoo("", ID, { details: "Still here", baseUpdatedAt: UPDATED_AT });
+    const outcome = await restoreLoo(ID, { details: "Still here", baseUpdatedAt: UPDATED_AT });
 
     expect(lastCall().url).toBe(`/api/loos/${ID}/restore`);
     expect(lastCall().body).toEqual({ details: "Still here", baseUpdatedAt: UPDATED_AT });
@@ -214,16 +214,16 @@ describe("restoreLoo", () => {
   it("does not touch the map when the 200 has no usable row", async () => {
     await saveSnapshot([OTHER_ROW], "2026-11-17T09:00:00.000Z");
     fetchMock.mockResolvedValue(jsonResponse(200, { ...loo(), compressed: ["other", "x", 1] }));
-    await restoreLoo("", ID);
+    await restoreLoo(ID);
     expect(lastCall().body).toEqual({});
     expect((await loadMapCache())?.data).toEqual([OTHER_ROW]);
   });
 
   it("maps 202 and 409 not_removed", async () => {
     fetchMock.mockResolvedValueOnce(jsonResponse(202, { queued: true, id: "p2" }));
-    expect(await restoreLoo("", ID)).toEqual({ kind: "queued", pendingId: "p2" });
+    expect(await restoreLoo(ID)).toEqual({ kind: "queued", pendingId: "p2" });
     fetchMock.mockResolvedValueOnce(jsonResponse(409, { error: "not_removed" }));
-    expect(await restoreLoo("", ID)).toEqual({ kind: "notRemoved" });
+    expect(await restoreLoo(ID)).toEqual({ kind: "notRemoved" });
   });
 });
 
@@ -233,7 +233,7 @@ describe("verifyLoo", () => {
     primeLooDetail(loo());
     fetchMock.mockResolvedValue(jsonResponse(200, { id: ID, verifiedAt: "2026-11-17T12:00:00Z" }));
 
-    expect(await verifyLoo("", ID)).toEqual({
+    expect(await verifyLoo(ID)).toEqual({
       kind: "verified",
       verifiedAt: "2026-11-17T12:00:00Z",
     });
@@ -255,7 +255,7 @@ describe("verifyLoo", () => {
     [500, {}, "error"],
   ])("maps HTTP %i %j", async (status, body, kind) => {
     fetchMock.mockResolvedValue(jsonResponse(status, body));
-    expect((await verifyLoo("", ID)).kind).toBe(kind);
+    expect((await verifyLoo(ID)).kind).toBe(kind);
   });
 });
 
@@ -312,11 +312,7 @@ describe("fetchNearbyLoos", () => {
         ],
       }),
     );
-    const items = await fetchNearbyLoos(
-      "",
-      { lat: 51.5, lng: -0.14 },
-      { radius: 100, excludeId: ID },
-    );
+    const items = await fetchNearbyLoos({ lat: 51.5, lng: -0.14 }, { radius: 100, excludeId: ID });
     const url = new URL(fetchMock.mock.calls[0][0] as string, "http://localhost");
     expect(url.pathname).toBe("/api/loos/proximity");
     expect(Object.fromEntries(url.searchParams)).toEqual({
@@ -339,7 +335,7 @@ describe("fetchNearbyLoos", () => {
 
   it("throws on an error response", async () => {
     fetchMock.mockResolvedValue(jsonResponse(500, {}));
-    await expect(fetchNearbyLoos("", { lat: 0, lng: 0 })).rejects.toThrow();
+    await expect(fetchNearbyLoos({ lat: 0, lng: 0 })).rejects.toThrow();
   });
 });
 

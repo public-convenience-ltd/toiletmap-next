@@ -10,7 +10,6 @@ import {
   FEEDBACK_TEXT_MAX_LENGTH,
 } from "@toiletmap/api-contract/limits";
 import { isRecord } from "../lib/guards";
-import { getApiUrl } from "./config";
 
 /** The server's limits (the `feedback` table's column sizes). */
 export { FEEDBACK_EMAIL_MAX_LENGTH, FEEDBACK_TEXT_MAX_LENGTH };
@@ -135,10 +134,10 @@ export async function feedbackOutcome(response: Response): Promise<FeedbackOutco
 }
 
 /** Sends feedback from the browser, through the same-origin /api proxy. */
-export async function sendFeedback(apiUrl: string, input: FeedbackInput): Promise<FeedbackOutcome> {
+export async function sendFeedback(input: FeedbackInput): Promise<FeedbackOutcome> {
   let response: Response;
   try {
-    response = await fetch(getApiUrl(apiUrl, "/api/feedback"), {
+    response = await fetch("/api/feedback", {
       method: "POST",
       credentials: "same-origin",
       headers: { accept: "application/json", "content-type": "application/json" },

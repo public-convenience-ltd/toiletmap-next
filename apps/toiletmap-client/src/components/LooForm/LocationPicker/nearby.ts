@@ -22,7 +22,6 @@ export interface NearbyMatch {
 }
 
 export function buildProximityUrl(
-  apiUrl: string,
   centre: LatLng,
   excludeId?: string | null,
   radius: number = NEARBY_RADIUS_METERS,
@@ -34,7 +33,7 @@ export function buildProximityUrl(
     includeInactive: "true",
   });
   if (excludeId) params.set("exclude", excludeId);
-  return `${apiUrl}/api/loos/proximity?${params.toString()}`;
+  return `/api/loos/proximity?${params.toString()}`;
 }
 
 /**

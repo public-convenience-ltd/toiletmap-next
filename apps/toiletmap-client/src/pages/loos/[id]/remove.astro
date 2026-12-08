@@ -8,7 +8,6 @@ import ReportProblem from "../../../components/ReportProblem/ReportProblem";
 import SiteChrome from "../../../components/SiteChrome/SiteChrome.astro";
 import BaseLayout from "../../../layouts/BaseLayout.astro";
 import { loadLoo, REPORT_PAGE_EXACT } from "../../../server/loadLoo";
-import { BROWSER_API_URL } from "../../../utils/api";
 import { notFoundResponse } from "../../../utils/looPage";
 import { looDisplayName } from "../../../utils/looSeo";
 import { sessionCanWriteDirectly } from "../../../utils/permissions";
@@ -17,7 +16,6 @@ import { hasSignedInFlag } from "../../../utils/session";
 
 const { id } = Astro.params;
 
-const apiUrl = BROWSER_API_URL;
 const isAuthenticated = hasSignedInFlag(Astro.cookies);
 // Only for the copy ("goes live straight away" vs "a moderator will check"): the API decides.
 const canWriteDirectly = sessionCanWriteDirectly(Astro.cookies);
@@ -44,7 +42,6 @@ const returnTo = `/loos/${encodeURIComponent(id ?? toilet.id)}/remove`;
       <ReportProblem
         client:only="preact"
         loo={toilet}
-        apiUrl={apiUrl}
         isAuthenticated={isAuthenticated}
         canWriteDirectly={canWriteDirectly}
       />

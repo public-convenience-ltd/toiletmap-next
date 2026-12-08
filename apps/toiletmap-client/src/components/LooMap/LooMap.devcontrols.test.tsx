@@ -75,7 +75,7 @@ afterEach(() => {
 describe("LooMap developer tools", () => {
   it("never loads them without developer data, and Shift+D does nothing", async () => {
     vi.stubEnv("DEV", false);
-    render(<LooMap apiUrl="" />);
+    render(<LooMap />);
     fireEvent.keyDown(window, { key: "D", code: "KeyD", shiftKey: true });
     // Give any dynamic import a chance to start.
     await new Promise((resolve) => setTimeout(resolve, 20));
@@ -91,7 +91,7 @@ describe("LooMap developer tools", () => {
       serverUrl: "https://x-toiletmap-server.example",
       signedIn: true,
     };
-    render(<LooMap apiUrl="" developer={developer} canWriteDirectly />);
+    render(<LooMap developer={developer} canWriteDirectly />);
     expect(await screen.findByRole("button", { name: "Developer tools" })).toBeInTheDocument();
     expect(loaded).toEqual(["DeveloperTools"]);
     const props = received.props as DeveloperToolsProps;

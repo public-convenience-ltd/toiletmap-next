@@ -42,8 +42,6 @@ export const RATE_LIMITED_MESSAGE =
 export const ERROR_MESSAGE = "The list isn't loading right now. Try again in a moment.";
 
 interface ExplorerSearchProps {
-  /** Base URL for the API: "" (the same-origin /api proxy). */
-  apiUrl: string;
   initialQuery: ExplorerQuery;
   /** The first list, loaded with the page; null when the page didn't try. */
   initialResults: ExplorerFetch<ExplorerResults> | null;
@@ -104,7 +102,6 @@ function DateCell({ value }: { value: string | null }) {
  * recent lists are kept in memory, so the API's rate limits are never hit by normal use.
  */
 export default function ExplorerSearch({
-  apiUrl,
   initialQuery,
   initialResults,
   areaNames,
@@ -167,7 +164,7 @@ export default function ExplorerSearch({
       kind: "loading",
       previous: current.kind === "ok" ? current.results : current.previous,
     }));
-    fetchExplorerResults(apiUrl, query, controller.signal)
+    fetchExplorerResults(query, controller.signal)
       .then((result) => {
         if (controller.signal.aborted) return;
         if (result.kind === "ok") {
@@ -194,7 +191,7 @@ export default function ExplorerSearch({
         }));
       });
     return () => controller.abort();
-  }, [apiUrl, query, retry]);
+  }, [query, retry]);
 
   useEffect(
     () => () => {

@@ -58,7 +58,7 @@ describe("useMapData", () => {
     fetchMock
       .mockResolvedValueOnce(json({ data: [A, B], cursor: SERVER_T0 }))
       .mockResolvedValueOnce(json({ upserted: [], deleted: [], cursor: SERVER_T0 }));
-    const { result } = renderHook(() => useMapData(""));
+    const { result } = renderHook(() => useMapData());
 
     await waitFor(() => expect(result.current.data).toEqual([A, B]));
     expect(result.current).toMatchObject({ loading: false, status: "ok" });
@@ -77,7 +77,7 @@ describe("useMapData", () => {
       .mockResolvedValueOnce(json({ data: [A, B], cursor: SERVER_T0 }))
       .mockResolvedValueOnce(json({ upserted: [C], deleted: ["a"], cursor: SERVER_T1 }));
     // Default 60s poll interval: only the immediate catch-up can deliver the delta in time.
-    const { result } = renderHook(() => useMapData(""));
+    const { result } = renderHook(() => useMapData());
 
     await waitFor(() => expect(result.current.data).toEqual([B, C]));
     expect(calls().map((u) => u.pathname)).toEqual(["/api/loos/dump", "/api/loos/updates"]);
@@ -92,7 +92,7 @@ describe("useMapData", () => {
     fetchMock
       .mockResolvedValueOnce(json({ data: [A, B], cursor: SERVER_T0 }))
       .mockRejectedValueOnce(new TypeError("Failed to fetch"));
-    const { result } = renderHook(() => useMapData(""));
+    const { result } = renderHook(() => useMapData());
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
     await waitFor(() => expect(result.current.data).toEqual([A, B]));
     expect(result.current.status).toBe("ok");
@@ -106,7 +106,7 @@ describe("useMapData", () => {
         resolveUpdates = r;
       }),
     );
-    const { result } = renderHook(() => useMapData(""));
+    const { result } = renderHook(() => useMapData());
 
     // Cached data is on screen before the network answers.
     await waitFor(() => expect(result.current.data).toEqual([A, B]));
@@ -131,7 +131,7 @@ describe("useMapData", () => {
       .mockResolvedValueOnce(json({ upserted: [], deleted: [], cursor: SERVER_T1 }))
       .mockResolvedValueOnce(json({ upserted: [B], deleted: [], cursor: SERVER_T2 }))
       .mockImplementation(async () => json({ upserted: [], deleted: [], cursor: SERVER_T2 }));
-    const { result } = renderHook(() => useMapData("", { pollIntervalMs: 20 }));
+    const { result } = renderHook(() => useMapData({ pollIntervalMs: 20 }));
 
     await waitFor(() => expect(result.current.data).toEqual([A, B]));
     const sinces = calls().map((u) => u.searchParams.get("since"));
@@ -143,7 +143,7 @@ describe("useMapData", () => {
     fetchMock.mockImplementation(async () =>
       json({ upserted: [A], deleted: [], cursor: SERVER_T1 }),
     );
-    const { result } = renderHook(() => useMapData("", { pollIntervalMs: 20 }));
+    const { result } = renderHook(() => useMapData({ pollIntervalMs: 20 }));
     await waitFor(() => expect(fetchMock.mock.calls.length).toBeGreaterThanOrEqual(3));
     expect(result.current.version).toBe(1);
   });
@@ -153,7 +153,7 @@ describe("useMapData", () => {
     fetchMock
       .mockResolvedValueOnce(json({ upserted: [A], deleted: [], cursor: SERVER_T1 }))
       .mockImplementation(async () => json({ upserted: [], deleted: [], cursor: SERVER_T2 }));
-    const { result } = renderHook(() => useMapData(""));
+    const { result } = renderHook(() => useMapData());
 
     await waitFor(() =>
       expect(result.current.lastChange).toEqual({ upserted: ["a"], deleted: [] }),
@@ -167,7 +167,7 @@ describe("useMapData", () => {
     fetchMock
       .mockResolvedValueOnce(json({ upserted: [C], deleted: ["a"], cursor: SERVER_T1 }))
       .mockImplementation(async () => json({ upserted: [], deleted: [], cursor: SERVER_T2 }));
-    const { result } = renderHook(() => useMapData(""));
+    const { result } = renderHook(() => useMapData());
 
     await waitFor(() => expect(result.current.data).toEqual([B, C]));
     expect(result.current.lastChange).toEqual({ upserted: ["c"], deleted: ["a"] });
@@ -183,7 +183,7 @@ describe("useMapData", () => {
     fetchMock.mockImplementation(async () =>
       json({ upserted: [], deleted: [], cursor: SERVER_T1 }),
     );
-    const { result } = renderHook(() => useMapData("", { pollIntervalMs: 20 }));
+    const { result } = renderHook(() => useMapData({ pollIntervalMs: 20 }));
     await waitFor(() => expect(fetchMock.mock.calls.length).toBeGreaterThanOrEqual(2));
     expect(result.current.lastChange).toBeNull();
   });
@@ -191,7 +191,7 @@ describe("useMapData", () => {
   it("keeps cached data and reports stale on a non-OK response", async () => {
     await saveSnapshot([A, B], SERVER_T0);
     fetchMock.mockImplementation(async () => json({ message: "boom" }, 503));
-    const { result } = renderHook(() => useMapData(""));
+    const { result } = renderHook(() => useMapData());
 
     await waitFor(() => expect(result.current.status).toBe("stale"));
     expect(result.current.data).toEqual([A, B]);
@@ -211,7 +211,7 @@ describe("useMapData", () => {
         await gate;
         return json({ upserted: [B], deleted: [], cursor: SERVER_T1 });
       });
-    const { result } = renderHook(() => useMapData("", { pollIntervalMs: 10, maxBackoffMs: 20 }));
+    const { result } = renderHook(() => useMapData({ pollIntervalMs: 10, maxBackoffMs: 20 }));
 
     await waitFor(() => expect(result.current.status).toBe("offline"));
     expect(result.current.data).toEqual([A]);
@@ -224,7 +224,7 @@ describe("useMapData", () => {
 
   it("without cache, a failing dump leaves an empty map with status stale (no throw)", async () => {
     fetchMock.mockImplementation(async () => new Response("nope", { status: 500 }));
-    const { result } = renderHook(() => useMapData(""));
+    const { result } = renderHook(() => useMapData());
     await waitFor(() => expect(result.current.status).toBe("stale"));
     expect(result.current).toMatchObject({ data: [], loading: false, lastSyncedAt: null });
   });
@@ -234,7 +234,7 @@ describe("useMapData", () => {
     fetchMock
       .mockResolvedValueOnce(json({ message: "Invalid updates query" }, 400))
       .mockResolvedValueOnce(json({ data: [B, C], cursor: SERVER_T1 }));
-    const { result } = renderHook(() => useMapData(""));
+    const { result } = renderHook(() => useMapData());
     await waitFor(() => expect(result.current.data).toEqual([B, C]));
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(3));
     expect(calls().map((u) => u.pathname)).toEqual([
@@ -264,7 +264,7 @@ describe("useMapData", () => {
       .mockResolvedValueOnce(json(tooOld, 400))
       .mockResolvedValueOnce(json({ data: [B, C], cursor: SERVER_T1 }))
       .mockResolvedValue(json({ upserted: [], deleted: [], cursor: SERVER_T2 }));
-    const { result } = renderHook(() => useMapData(""));
+    const { result } = renderHook(() => useMapData());
 
     // The dump replaces the old cache: never an error state.
     await waitFor(() => expect(result.current.data).toEqual([B, C]));
@@ -294,7 +294,7 @@ describe("useMapData", () => {
       return json({ upserted: [], deleted: [], cursor: SERVER_T1 });
     };
     fetchMock.mockImplementation((input: RequestInfo | URL) => Promise.resolve(respond(input)));
-    const { result } = renderHook(() => useMapData("", { pollIntervalMs: 10 }));
+    const { result } = renderHook(() => useMapData({ pollIntervalMs: 10 }));
 
     await waitFor(() => expect(result.current.data).toEqual([B, C]));
     await waitFor(() => expect(fetchMock.mock.calls.length).toBeGreaterThanOrEqual(8));
@@ -311,7 +311,7 @@ describe("useMapData", () => {
     fetchMock.mockImplementation(async () =>
       json({ upserted: [], deleted: [], cursor: SERVER_T1 }),
     );
-    renderHook(() => useMapData(""));
+    renderHook(() => useMapData());
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
 
     document.dispatchEvent(new Event("visibilitychange"));
@@ -325,7 +325,7 @@ describe("useMapData", () => {
       .mockRejectedValueOnce(new TypeError("Failed to fetch"))
       .mockImplementation(async () => json({ upserted: [B], deleted: [], cursor: SERVER_T1 }));
     // Default intervals: the backed-off retry would be 2 minutes away.
-    const { result } = renderHook(() => useMapData(""));
+    const { result } = renderHook(() => useMapData());
     await waitFor(() => expect(result.current.status).toBe("offline"));
     expect(fetchMock).toHaveBeenCalledTimes(1);
 
@@ -345,7 +345,7 @@ describe("useMapData", () => {
         }),
       )
       .mockImplementation(async () => json({ upserted: [], deleted: [], cursor: SERVER_T1 }));
-    const { result } = renderHook(() => useMapData(""));
+    const { result } = renderHook(() => useMapData());
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
 
     // The edit form saves A (moved) while the poll is in flight.
@@ -365,7 +365,7 @@ describe("useMapData", () => {
     fetchMock.mockImplementation(async () =>
       json({ upserted: [], deleted: [], cursor: SERVER_T1 }),
     );
-    const { result } = renderHook(() => useMapData(""));
+    const { result } = renderHook(() => useMapData());
     await waitFor(() => expect(result.current.status).toBe("ok"));
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
     const before = result.current.version;
@@ -380,7 +380,7 @@ describe("useMapData", () => {
     fetchMock.mockImplementation(async () =>
       json({ upserted: [], deleted: [], cursor: SERVER_T1 }),
     );
-    const { result } = renderHook(() => useMapData(""));
+    const { result } = renderHook(() => useMapData());
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
     await waitFor(() => expect(result.current.data).toEqual([A]));
 
@@ -402,7 +402,7 @@ describe("useMapData", () => {
   it("adopting another tab's sync clears a stale status and takes its sync time", async () => {
     await saveSnapshot([A], SERVER_T0);
     fetchMock.mockImplementation(async () => json({ message: "boom" }, 503));
-    const { result } = renderHook(() => useMapData(""));
+    const { result } = renderHook(() => useMapData());
     await waitFor(() => expect(result.current.status).toBe("stale"));
 
     const otherSyncedAt = 1_700_000_000_000;
@@ -425,7 +425,7 @@ describe("useMapData", () => {
   it("a local save in another tab does not count as a sync", async () => {
     await saveSnapshot([A], SERVER_T0);
     fetchMock.mockImplementation(async () => json({ message: "boom" }, 503));
-    const { result } = renderHook(() => useMapData(""));
+    const { result } = renderHook(() => useMapData());
     await waitFor(() => expect(result.current.status).toBe("stale"));
 
     await applyLocalMutation("b", B);
