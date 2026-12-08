@@ -24,7 +24,9 @@ import {
 import { geocodeQuerySchema } from "../routes/geocode";
 import { LEGACY_GRAPHQL_LIMITS } from "../routes/legacy-graphql/limits";
 import { looIdSchema, proximitySchema, updatesQuerySchema } from "../routes/loos/schemas";
+import { GEOCODE_QUERY_MAX_LENGTH, GEOCODE_QUERY_MIN_LENGTH } from "../services/geocode/geocode";
 import { LOO_ID_LENGTH, SYNC_CURSOR_MAX_AGE_DAYS } from "../services/loo";
+import { LooSearchSortOptions } from "../services/loo/types";
 import { DAILY_CAP_WINDOW_HOURS, DEFAULT_ACCOUNT_DAILY_CAP } from "../services/write-caps";
 import { generateComponentSchemas, parameterSchema } from "./components";
 import { openApiInfo, openApiServers, openApiTags } from "./config";
@@ -469,16 +471,7 @@ const booleanFilterSchema = {
 
 const sortFilterSchema = {
   type: "string",
-  enum: [
-    "updated-desc",
-    "updated-asc",
-    "created-desc",
-    "created-asc",
-    "verified-desc",
-    "verified-asc",
-    "name-asc",
-    "name-desc",
-  ],
+  enum: [...LooSearchSortOptions],
   default: "updated-desc",
 } satisfies SchemaObject;
 
@@ -769,7 +762,12 @@ export const buildOpenApiDocument = (): OpenAPIObject => {
               required: true,
               description:
                 "The place, address or postcode. Whitespace is collapsed and case ignored.",
-              schema: { type: "string", minLength: 2, maxLength: 200, example: "SW1A 1AA" },
+              schema: {
+                type: "string",
+                minLength: GEOCODE_QUERY_MIN_LENGTH,
+                maxLength: GEOCODE_QUERY_MAX_LENGTH,
+                example: "SW1A 1AA",
+              },
             },
             {
               name: "mode",
@@ -997,7 +995,7 @@ export const buildOpenApiDocument = (): OpenAPIObject => {
               in: "query",
               required: true,
               description:
-                "A `cursor` returned by `/api/loos/dump` or `/api/loos/updates` (ISO 8601). Do not send the client clock.",
+                "A `cursor` returned by `/api/loos/dump` or `/api/loos/updates` (ISO 8601 in UTC with a trailing `Z`; an offset such as `+00:00` is rejected). Do not send the client clock.",
               schema: parameterSchema(updatesQuerySchema.shape.since),
             },
           ],
@@ -1332,7 +1330,7 @@ export const buildOpenApiDocument = (): OpenAPIObject => {
               in: "query",
               required: false,
               description:
-                "Return summary data (more detailed than compressed, less than full). If true, returns Loo objects.",
+                "Accepted for compatibility and ignored: the response is the same as without it (Loo objects, or CompressedLoo tuples with `compressed=true`).",
               schema: {
                 type: "boolean",
                 default: false,

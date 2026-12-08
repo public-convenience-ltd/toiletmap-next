@@ -115,7 +115,6 @@
                 "pattern": "^(([01][0-9]|2[0-3]):[0-5][0-9]|24:00)$"
               }
             ],
-            "items": false,
             "minItems": 2,
             "maxItems": 2,
             "description": "A day with opening hours: [open, close] in HH:mm format, 00:00 to 24:00. An equal pair, or 00:00 to 24:00, means open 24 hours; a close before the open runs overnight.",
@@ -125,12 +124,8 @@
             ]
           },
           {
-            "minItems": 0,
             "maxItems": 0,
             "type": "array",
-            "items": {
-              "not": {}
-            },
             "description": "A closed day represented as an empty array",
             "example": []
           }
@@ -397,238 +392,32 @@
         ]
       },
       "NearbyLoo": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string",
-            "minLength": 24,
-            "maxLength": 24,
-            "pattern": "^[a-f0-9]{24}$",
-            "example": "0123456789abcdef01234567"
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/Loo"
           },
-          "name": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "area": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/AdminArea"
+          {
+            "type": "object",
+            "properties": {
+              "distance": {
+                "type": "number",
+                "minimum": 0,
+                "description": "Distance from the requested point in meters.",
+                "example": 73.2
+              },
+              "active": {
+                "description": "False for removed loos, which are only returned with `includeInactive=true`.",
+                "type": [
+                  "boolean",
+                  "null"
+                ]
+              }
             },
-            "description": "Administrative areas linked to the loo."
-          },
-          "createdAt": {
-            "format": "date-time",
-            "type": [
-              "string",
-              "null"
+            "required": [
+              "distance",
+              "active"
             ]
-          },
-          "updatedAt": {
-            "format": "date-time",
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "verifiedAt": {
-            "format": "date-time",
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "reports": {
-            "type": "array",
-            "items": {},
-            "description": "Always empty: a loo's history is at `GET /api/loos/{id}/reports`. Kept for compatibility."
-          },
-          "contributorsCount": {
-            "description": "Number of contributors recorded for the loo.",
-            "example": 4,
-            "type": "integer",
-            "minimum": 0
-          },
-          "geohash": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "accessible": {
-            "type": [
-              "boolean",
-              "null"
-            ]
-          },
-          "active": {
-            "description": "False for removed loos, which are only returned with `includeInactive=true`.",
-            "type": [
-              "boolean",
-              "null"
-            ]
-          },
-          "allGender": {
-            "type": [
-              "boolean",
-              "null"
-            ]
-          },
-          "attended": {
-            "type": [
-              "boolean",
-              "null"
-            ]
-          },
-          "automatic": {
-            "type": [
-              "boolean",
-              "null"
-            ]
-          },
-          "babyChange": {
-            "type": [
-              "boolean",
-              "null"
-            ]
-          },
-          "children": {
-            "type": [
-              "boolean",
-              "null"
-            ]
-          },
-          "men": {
-            "type": [
-              "boolean",
-              "null"
-            ]
-          },
-          "women": {
-            "type": [
-              "boolean",
-              "null"
-            ]
-          },
-          "urinalOnly": {
-            "type": [
-              "boolean",
-              "null"
-            ]
-          },
-          "notes": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "noPayment": {
-            "type": [
-              "boolean",
-              "null"
-            ]
-          },
-          "paymentDetails": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "removalReason": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "removalCategory": {
-            "enum": [
-              "permanently_closed",
-              "does_not_exist",
-              "not_public",
-              "duplicate",
-              "other",
-              null
-            ],
-            "description": "Why the loo was removed from the map. Null while it is active.",
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "duplicateOf": {
-            "maxLength": 24,
-            "description": "For a removed duplicate, the id of the loo it duplicates.",
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "radar": {
-            "type": [
-              "boolean",
-              "null"
-            ]
-          },
-          "openingTimes": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/OpeningTimes"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Opening hours for each day of the week, or null if completely unknown."
-          },
-          "location": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/Coordinates"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "distance": {
-            "type": "number",
-            "minimum": 0,
-            "description": "Distance from the requested point in meters.",
-            "example": 73.2
           }
-        },
-        "required": [
-          "id",
-          "name",
-          "area",
-          "createdAt",
-          "updatedAt",
-          "verifiedAt",
-          "reports",
-          "contributorsCount",
-          "geohash",
-          "accessible",
-          "active",
-          "allGender",
-          "attended",
-          "automatic",
-          "babyChange",
-          "children",
-          "men",
-          "women",
-          "urinalOnly",
-          "notes",
-          "noPayment",
-          "paymentDetails",
-          "removalReason",
-          "removalCategory",
-          "duplicateOf",
-          "radar",
-          "openingTimes",
-          "location",
-          "distance"
         ]
       },
       "SearchLoo": {
@@ -868,7 +657,6 @@
             "description": "Filter Mask"
           }
         ],
-        "items": false,
         "minItems": 3,
         "maxItems": 3,
         "example": [
@@ -878,486 +666,65 @@
         ]
       },
       "SavedLooResponse": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string",
-            "minLength": 24,
-            "maxLength": 24,
-            "pattern": "^[a-f0-9]{24}$",
-            "example": "0123456789abcdef01234567"
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/Loo"
           },
-          "name": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "area": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/AdminArea"
+          {
+            "type": "object",
+            "properties": {
+              "compressed": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/CompressedLoo"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "The loo's map tuple, exactly as `/api/loos/dump` will serve it, so clients can patch a cached map immediately. `null` when the loo is not on the map (inactive or without a location)."
+              }
             },
-            "description": "Administrative areas linked to the loo."
-          },
-          "createdAt": {
-            "format": "date-time",
-            "type": [
-              "string",
-              "null"
+            "required": [
+              "compressed"
             ]
-          },
-          "updatedAt": {
-            "format": "date-time",
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "verifiedAt": {
-            "format": "date-time",
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "reports": {
-            "type": "array",
-            "items": {},
-            "description": "Always empty: a loo's history is at `GET /api/loos/{id}/reports`. Kept for compatibility."
-          },
-          "contributorsCount": {
-            "description": "Number of contributors recorded for the loo.",
-            "example": 4,
-            "type": "integer",
-            "minimum": 0
-          },
-          "geohash": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "accessible": {
-            "type": [
-              "boolean",
-              "null"
-            ]
-          },
-          "active": {
-            "type": [
-              "boolean",
-              "null"
-            ]
-          },
-          "allGender": {
-            "type": [
-              "boolean",
-              "null"
-            ]
-          },
-          "attended": {
-            "type": [
-              "boolean",
-              "null"
-            ]
-          },
-          "automatic": {
-            "type": [
-              "boolean",
-              "null"
-            ]
-          },
-          "babyChange": {
-            "type": [
-              "boolean",
-              "null"
-            ]
-          },
-          "children": {
-            "type": [
-              "boolean",
-              "null"
-            ]
-          },
-          "men": {
-            "type": [
-              "boolean",
-              "null"
-            ]
-          },
-          "women": {
-            "type": [
-              "boolean",
-              "null"
-            ]
-          },
-          "urinalOnly": {
-            "type": [
-              "boolean",
-              "null"
-            ]
-          },
-          "notes": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "noPayment": {
-            "type": [
-              "boolean",
-              "null"
-            ]
-          },
-          "paymentDetails": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "removalReason": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "removalCategory": {
-            "enum": [
-              "permanently_closed",
-              "does_not_exist",
-              "not_public",
-              "duplicate",
-              "other",
-              null
-            ],
-            "description": "Why the loo was removed from the map. Null while it is active.",
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "duplicateOf": {
-            "maxLength": 24,
-            "description": "For a removed duplicate, the id of the loo it duplicates.",
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "radar": {
-            "type": [
-              "boolean",
-              "null"
-            ]
-          },
-          "openingTimes": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/OpeningTimes"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Opening hours for each day of the week, or null if completely unknown."
-          },
-          "location": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/Coordinates"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "compressed": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/CompressedLoo"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "The loo's map tuple, exactly as `/api/loos/dump` will serve it, so clients can patch a cached map immediately. `null` when the loo is not on the map (inactive or without a location)."
           }
-        },
-        "required": [
-          "id",
-          "name",
-          "area",
-          "createdAt",
-          "updatedAt",
-          "verifiedAt",
-          "reports",
-          "contributorsCount",
-          "geohash",
-          "accessible",
-          "active",
-          "allGender",
-          "attended",
-          "automatic",
-          "babyChange",
-          "children",
-          "men",
-          "women",
-          "urinalOnly",
-          "notes",
-          "noPayment",
-          "paymentDetails",
-          "removalReason",
-          "removalCategory",
-          "duplicateOf",
-          "radar",
-          "openingTimes",
-          "location",
-          "compressed"
         ]
       },
       "RestoredLooResponse": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string",
-            "minLength": 24,
-            "maxLength": 24,
-            "pattern": "^[a-f0-9]{24}$",
-            "example": "0123456789abcdef01234567"
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/Loo"
           },
-          "name": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "area": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/AdminArea"
+          {
+            "type": "object",
+            "properties": {
+              "compressed": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/CompressedLoo"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "The loo's map tuple, exactly as `/api/loos/dump` will serve it, so clients can patch a cached map immediately. `null` when the loo is not on the map (inactive or without a location)."
+              }
             },
-            "description": "Administrative areas linked to the loo."
-          },
-          "createdAt": {
-            "format": "date-time",
-            "type": [
-              "string",
-              "null"
+            "required": [
+              "compressed"
             ]
           },
-          "updatedAt": {
-            "format": "date-time",
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "verifiedAt": {
-            "format": "date-time",
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "reports": {
-            "type": "array",
-            "items": {},
-            "description": "Always empty: a loo's history is at `GET /api/loos/{id}/reports`. Kept for compatibility."
-          },
-          "contributorsCount": {
-            "description": "Number of contributors recorded for the loo.",
-            "example": 4,
-            "type": "integer",
-            "minimum": 0
-          },
-          "geohash": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "accessible": {
-            "type": [
-              "boolean",
-              "null"
-            ]
-          },
-          "active": {
-            "type": [
-              "boolean",
-              "null"
-            ]
-          },
-          "allGender": {
-            "type": [
-              "boolean",
-              "null"
-            ]
-          },
-          "attended": {
-            "type": [
-              "boolean",
-              "null"
-            ]
-          },
-          "automatic": {
-            "type": [
-              "boolean",
-              "null"
-            ]
-          },
-          "babyChange": {
-            "type": [
-              "boolean",
-              "null"
-            ]
-          },
-          "children": {
-            "type": [
-              "boolean",
-              "null"
-            ]
-          },
-          "men": {
-            "type": [
-              "boolean",
-              "null"
-            ]
-          },
-          "women": {
-            "type": [
-              "boolean",
-              "null"
-            ]
-          },
-          "urinalOnly": {
-            "type": [
-              "boolean",
-              "null"
-            ]
-          },
-          "notes": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "noPayment": {
-            "type": [
-              "boolean",
-              "null"
-            ]
-          },
-          "paymentDetails": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "removalReason": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "removalCategory": {
-            "enum": [
-              "permanently_closed",
-              "does_not_exist",
-              "not_public",
-              "duplicate",
-              "other",
-              null
-            ],
-            "description": "Why the loo was removed from the map. Null while it is active.",
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "duplicateOf": {
-            "maxLength": 24,
-            "description": "For a removed duplicate, the id of the loo it duplicates.",
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "radar": {
-            "type": [
-              "boolean",
-              "null"
-            ]
-          },
-          "openingTimes": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/OpeningTimes"
-              },
-              {
-                "type": "null"
+          {
+            "type": "object",
+            "properties": {
+              "detailsIgnored": {
+                "description": "Present when the request carried `details`. Direct restores do not store the note; only queued restores keep it for the moderator.",
+                "type": "boolean",
+                "const": true
               }
-            ],
-            "description": "Opening hours for each day of the week, or null if completely unknown."
-          },
-          "location": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/Coordinates"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "compressed": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/CompressedLoo"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "The loo's map tuple, exactly as `/api/loos/dump` will serve it, so clients can patch a cached map immediately. `null` when the loo is not on the map (inactive or without a location)."
-          },
-          "detailsIgnored": {
-            "description": "Present when the request carried `details`. Direct restores do not store the note; only queued restores keep it for the moderator.",
-            "type": "boolean",
-            "const": true
+            }
           }
-        },
-        "required": [
-          "id",
-          "name",
-          "area",
-          "createdAt",
-          "updatedAt",
-          "verifiedAt",
-          "reports",
-          "contributorsCount",
-          "geohash",
-          "accessible",
-          "active",
-          "allGender",
-          "attended",
-          "automatic",
-          "babyChange",
-          "children",
-          "men",
-          "women",
-          "urinalOnly",
-          "notes",
-          "noPayment",
-          "paymentDetails",
-          "removalReason",
-          "removalCategory",
-          "duplicateOf",
-          "radar",
-          "openingTimes",
-          "location",
-          "compressed"
         ]
       },
       "ConflictResponse": {
@@ -1372,7 +739,15 @@
             "const": "conflict"
           },
           "current": {
-            "$ref": "#/components/schemas/Loo"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Loo"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The loo as it is now. Null only from `PUT`, when the loo went away while the update was being retried."
           }
         },
         "required": [
@@ -3688,7 +3063,7 @@
             "name": "since",
             "in": "query",
             "required": true,
-            "description": "A `cursor` returned by `/api/loos/dump` or `/api/loos/updates` (ISO 8601). Do not send the client clock.",
+            "description": "A `cursor` returned by `/api/loos/dump` or `/api/loos/updates` (ISO 8601 in UTC with a trailing `Z`; an offset such as `+00:00` is rejected). Do not send the client clock.",
             "schema": {
               "type": "string",
               "format": "date-time"
@@ -4619,7 +3994,7 @@
             "name": "summary",
             "in": "query",
             "required": false,
-            "description": "Return summary data (more detailed than compressed, less than full). If true, returns Loo objects.",
+            "description": "Accepted for compatibility and ignored: the response is the same as without it (Loo objects, or CompressedLoo tuples with `compressed=true`).",
             "schema": {
               "type": "boolean",
               "default": false
