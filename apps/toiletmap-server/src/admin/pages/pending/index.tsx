@@ -11,17 +11,24 @@ import {
 } from "../../../services/loo/diff";
 import type { StateChangeResult } from "../../../services/loo/loo.service";
 import { ANONYMOUS_CONTRIBUTOR, type WriteActor } from "../../../services/loo/persistence";
-import type { LooMutationAttributes } from "../../../services/loo/types";
+import {
+  type PayloadIssue,
+  parseMutationPayload,
+  parseRemovePayload,
+  pendingPayloadIssues,
+  type ReadPayload,
+} from "../../../services/pending-change/payloads";
 import type {
+  PendingChangeRow,
   PendingOrder,
   ReviewApplyOutcome,
   ReviewResult,
 } from "../../../services/pending-change/pending-change.service";
 import { getWriteMode } from "../../../services/write-mode";
 import type { AppContext } from "../../../types";
+import { logger } from "../../../utils/logger";
 import { pageNumber } from "../../utils/params";
 import { siteUrl } from "../../utils/site-url";
-import { asPayload, parseRemovePayload } from "./format";
 import { type NoticeCode, PendingPageView, pendingHref, REVIEWED_VERSION_FIELD } from "./view";
 
 /** Oldest first unless the newest are asked for: it is a queue. */
@@ -68,8 +75,8 @@ export const pendingList = async (c: AppContext) => {
   for (const row of page.rows) {
     if (row.loo_id) ids.add(row.loo_id);
     if (row.type === "remove") {
-      const duplicateOf = parseRemovePayload(row.payload)?.duplicateOf;
-      if (duplicateOf) ids.add(duplicateOf);
+      const removal = parseRemovePayload(row.payload);
+      if (removal.ok && removal.fields.duplicateOf) ids.add(removal.fields.duplicateOf);
     }
   }
   const looService = c.get("looService");
@@ -83,7 +90,9 @@ export const pendingList = async (c: AppContext) => {
   const areaIds = new Set<string>();
   for (const row of page.rows) {
     if (row.type !== "update" && row.type !== "create") continue;
-    const { areaId } = asPayload(row.payload);
+    const payload = parseMutationPayload(row.payload);
+    if (!payload.ok) continue;
+    const { areaId } = payload.fields;
     if (areaId === undefined) continue;
     if (row.loo_id) areaLooIds.add(row.loo_id);
     if (typeof areaId === "string") areaIds.add(areaId);
@@ -94,7 +103,8 @@ export const pendingList = async (c: AppContext) => {
       : { looAreas: new Map<string, string | null>(), areaNames: new Map<string, string | null>() };
 
   const items = page.rows.map((row) => {
-    const duplicateOf = row.type === "remove" ? parseRemovePayload(row.payload)?.duplicateOf : null;
+    const removal = row.type === "remove" ? parseRemovePayload(row.payload) : null;
+    const duplicateOf = removal?.ok ? removal.fields.duplicateOf : null;
     return {
       row,
       current: row.loo_id ? loos.get(row.loo_id) : undefined,
@@ -132,6 +142,27 @@ class ApprovalConflictError extends Error {}
 
 /** Thrown to roll back (keep the change pending) when a removal's duplicate target is invalid. */
 class DuplicateInvalidError extends Error {}
+
+/**
+ * Thrown to roll back (keep the change pending, write nothing) when a change's stored payload
+ * no longer fits the current schema. If the reader is ever wrong about a row, the submitter's
+ * change is still in the queue; a moderator can reject it by hand. Carries only where the
+ * payload failed, never what it holds.
+ */
+class UnreadablePayloadError extends Error {
+  constructor(
+    readonly change: Pick<PendingChangeRow, "id" | "type">,
+    readonly issues: PayloadIssue[],
+  ) {
+    super("Unreadable pending change payload");
+  }
+}
+
+/** A stored payload's fields, or {@link UnreadablePayloadError} to roll the approval back. */
+const readOrRollBack = <T,>(change: PendingChangeRow, read: ReadPayload<T>): T => {
+  if (!read.ok) throw new UnreadablePayloadError(change, read.issues);
+  return read.fields;
+};
 
 /**
  * Maps a report/restore applied during approval to the recorded outcome. Conflicts and invalid
@@ -186,11 +217,13 @@ export const pendingApprove = async (c: AppContext) => {
           sub: change.submitter_sub ?? null,
         };
 
+        // A change the current schema cannot read is never applied or closed here, whatever
+        // else is true of it: it stays pending for a moderator to reject.
+        const issues = pendingPayloadIssues(change);
+        if (issues) throw new UnreadablePayloadError(change, issues);
+
         if (change.type === "create") {
-          const { active, ...rest } = asPayload(change.payload);
-          // Changes queued before `active` became boolean-only may carry null,
-          // which would hide the toilet without a decision. Never apply it.
-          const payload: LooMutationAttributes = active === null ? rest : { ...rest, active };
+          const payload = readOrRollBack(change, parseMutationPayload(change.payload));
           await looService.createInTransaction(tx, generateLooId(), payload, actor);
           return { status: "approved", detail: "approved" };
         }
@@ -211,8 +244,7 @@ export const pendingApprove = async (c: AppContext) => {
         }
 
         if (change.type === "remove") {
-          const removal = parseRemovePayload(change.payload);
-          if (!removal) return { status: "rejected", detail: "malformed" };
+          const removal = readOrRollBack(change, parseRemovePayload(change.payload));
           if (current.active !== true) return { status: "approved", detail: "approved-noop" };
           return stateChangeOutcome(await looService.report(change.loo_id, removal, actor, { tx }));
         }
@@ -222,8 +254,7 @@ export const pendingApprove = async (c: AppContext) => {
           return stateChangeOutcome(await looService.restore(change.loo_id, actor, { tx }));
         }
 
-        const { active, ...rest } = asPayload(change.payload);
-        const payload: LooMutationAttributes = active === null ? rest : { ...rest, active };
+        const payload = readOrRollBack(change, parseMutationPayload(change.payload));
 
         // Re-diff the stored payload against the current record, so fields
         // that already match (e.g. after an intervening edit) are not rewritten.
@@ -245,6 +276,14 @@ export const pendingApprove = async (c: AppContext) => {
     if (error instanceof DuplicateInvalidError) {
       return redirectWithNotice(c, "duplicate-invalid", back);
     }
+    if (error instanceof UnreadablePayloadError) {
+      logger.warn("Left a queued change pending: its payload could not be read", {
+        changeId: error.change.id,
+        type: error.change.type,
+        issues: error.issues,
+      });
+      return redirectWithNotice(c, "unreadable", back);
+    }
     throw error;
   }
 
@@ -262,11 +301,27 @@ export const pendingReject = async (c: AppContext) => {
   }
   const back = returnToFrom(await formBody(c));
   const user = c.get("user");
-  const result = await c.get("pendingChangeService").review(id, "rejected", user?.sub ?? "admin");
+  // Note where an unreadable change failed, so a rejected one leaves a trace in the logs.
+  const result = await c
+    .get("pendingChangeService")
+    .review(id, "rejected", user?.sub ?? "admin", (_tx, change) => {
+      const issues = pendingPayloadIssues(change);
+      return Promise.resolve({
+        status: "rejected" as const,
+        detail: issues && { type: change.type, issues },
+      });
+    });
 
   if (result.status === "not_found") return redirectWithNotice(c, "not-found", back);
   if (result.status === "already_reviewed") {
     return redirectWithNotice(c, "already-reviewed", back);
+  }
+  if (result.detail) {
+    logger.warn("Rejected a queued change whose payload could not be read", {
+      changeId: id,
+      type: result.detail.type,
+      issues: result.detail.issues,
+    });
   }
   return redirectWithNotice(c, "rejected", back);
 };

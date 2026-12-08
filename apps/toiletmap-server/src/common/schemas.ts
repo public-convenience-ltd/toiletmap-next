@@ -1,29 +1,17 @@
-import { isValidTime } from "@toiletmap/opening-hours";
+import { type OpeningTimes, OpeningTimesSchema } from "@toiletmap/api-contract";
 import { z } from "zod";
 
 /**
- * Unified opening times schema
- * Each day is either ["HH:mm", "HH:mm"] (open) or [] (closed)
- * Array has 7 elements: Monday (0) through Sunday (6)
- * If all opening times are unknown, the field is null
- * Accepts times from 00:00 to 24:00 (24:00 represents midnight)
+ * Opening times: seven days of `["HH:mm", "HH:mm"]` (open) or `[]` (closed), Monday
+ * first, or null when unknown. Defined in @toiletmap/api-contract.
  */
-const timeSchema = z.string().refine(isValidTime, "Time must be in HH:mm format (00:00-24:00)");
-
-// Any pair of valid times is allowed: an equal pair (or 00:00-24:00) is open
-// 24 hours, and a close earlier than the open runs overnight.
-const dayOpeningHoursSchema = z.union([
-  z.tuple([timeSchema, timeSchema]),
-  z.array(z.never()).length(0), // Empty array for closed days
-]);
-
-export const openingTimesSchema = z.array(dayOpeningHoursSchema).length(7).nullable();
+export const openingTimesSchema = OpeningTimesSchema;
 
 // Database records occasionally contain legacy or incomplete opening_times data.
 // This schema gracefully falls back to null instead of throwing so searches don't explode.
 export const openingTimesFromDbSchema = openingTimesSchema.catch(null);
 
-export type OpeningTimes = z.infer<typeof openingTimesSchema>;
+export type { OpeningTimes };
 
 export const nullableTrimmed = (max: number) =>
   z

@@ -17,6 +17,7 @@ import { applyLocalMutation, type CompressedLoo, isCompressedLoo } from "../../a
 import { readPendingChange, rememberPendingChange } from "../../api/reports";
 import { EDITING_PAUSED_MESSAGE, EDITING_PAUSED_TITLE } from "../../api/writeMode";
 import { useSoftKeyboardOpen } from "../../hooks/useSoftKeyboardOpen";
+import { isRecord } from "../../lib/guards";
 import { currentPath, loginHref } from "../../utils/returnTo";
 import { type MapView, mapViewFromSearch } from "../LooMap/mapView";
 import { describeChanges } from "../ReviewChanges/describeChanges";
@@ -187,12 +188,12 @@ const compressedFromSaveBody = (body: unknown, id: string): CompressedLoo | null
  * The detail itself is not cached here: the redirect is a full page load, which resets the
  * in-memory detail cache, and the toilet page's own fetch returns the saved version.
  */
-const applySavedLocally = async (body: LooDetail) => {
-  const compressed = compressedFromSaveBody(body, body.id);
+const applySavedLocally = async (body: unknown, id: string) => {
+  const compressed = compressedFromSaveBody(body, id);
   if (compressed === undefined) return;
-  const updatedAt = typeof body.updatedAt === "string" ? body.updatedAt : null;
+  const updatedAt = isRecord(body) && typeof body.updatedAt === "string" ? body.updatedAt : null;
   try {
-    await applyLocalMutation(body.id, compressed, updatedAt);
+    await applyLocalMutation(id, compressed, updatedAt);
   } catch (error) {
     console.error("Couldn't update the cached map data:", error);
   }
@@ -600,10 +601,9 @@ export default function LooForm({
           setOutcome("unchanged");
           return;
         case "saved":
-          // interpretSaveResponse only returns "saved" for a body with a valid id.
           clearDraft(storageKey);
           setLeaving(true);
-          await applySavedLocally(body as LooDetail);
+          await applySavedLocally(body, action.id);
           // The map confirms it in a toast: "added" says a new toilet is on the map.
           navigate(
             `/loos/${encodeURIComponent(action.id)}?saved=${mode === "add" ? "added" : "1"}`,

@@ -1,0 +1,25 @@
+{
+  "name": "@toiletmap/api-contract",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "description": "The REST API's response schemas (Zod) and the limits both workers share. `./limits` is zod-free, for browser code.",
+  "main": "./src/index.ts",
+  "exports": {
+    ".": "./src/index.ts",
+    "./limits": "./src/limits.ts"
+  },
+  "sideEffects": false,
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit -p ."
+  },
+  "dependencies": {
+    "@toiletmap/opening-hours": "workspace:*",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "typescript": "7.0.2",
+    "vitest": "^4.1.12"
+  }
+}

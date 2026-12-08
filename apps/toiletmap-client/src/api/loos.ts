@@ -1,34 +1,11 @@
+import type { LooResponse } from "@toiletmap/api-contract";
 import { getApiUrl } from "./config";
 
-export interface LooDetail {
-  id: string;
-  name: string | null;
-  location: { lat: number; lng: number } | null;
-  accessible: boolean | null;
-  allGender: boolean | null;
-  men: boolean | null;
-  women: boolean | null;
-  children: boolean | null;
-  babyChange: boolean | null;
-  radar: boolean | null;
-  automatic: boolean | null;
-  noPayment: boolean | null;
-  paymentDetails: string | null;
-  openingTimes: ([string, string] | [])[] | null;
-  updatedAt: string | null;
-  notes?: string | null;
-  active?: boolean | null;
-  removalReason?: string | null;
-  /** Why it was removed: permanently_closed | does_not_exist | not_public | duplicate | other. */
-  removalCategory?: string | null;
-  /** The toilet this one duplicates, when removed as a duplicate. */
-  duplicateOf?: string | null;
-  urinalOnly?: boolean | null;
-  attended?: boolean | null;
-  createdAt?: string | null;
-  verifiedAt?: string | null;
-  [key: string]: unknown;
-}
+/**
+ * A toilet as `GET /api/loos/:id` returns it. Browser code takes the type only: the
+ * schema lives with Zod, which never ships to the browser.
+ */
+export type LooDetail = LooResponse;
 
 // ---------------------------------------------------------------------------
 // In-memory detail cache (LRU) with ETag revalidation

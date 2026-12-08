@@ -5,12 +5,15 @@
  * and the FeedbackForm island uses them in the browser.
  */
 
+import {
+  FEEDBACK_EMAIL_MAX_LENGTH,
+  FEEDBACK_TEXT_MAX_LENGTH,
+} from "@toiletmap/api-contract/limits";
 import { isRecord } from "../lib/guards";
 import { getApiUrl } from "./config";
 
 /** The server's limits (the `feedback` table's column sizes). */
-export const FEEDBACK_TEXT_MAX_LENGTH = 5000;
-export const FEEDBACK_EMAIL_MAX_LENGTH = 255;
+export { FEEDBACK_EMAIL_MAX_LENGTH, FEEDBACK_TEXT_MAX_LENGTH };
 
 /** The feedback page, and its query parameter for "this is about toilet X". */
 export const FEEDBACK_PATH = "/feedback";

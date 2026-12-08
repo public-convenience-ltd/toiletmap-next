@@ -137,6 +137,9 @@ jobs:
       - name: Type check the shared auth package
         run: pnpm --filter @toiletmap/auth typecheck
 
+      - name: Type check the shared API contract package
+        run: pnpm --filter @toiletmap/api-contract typecheck
+
   integration-tests:
     name: Integration Tests
     runs-on: ubuntu-latest
@@ -183,6 +186,10 @@ jobs:
       # the server suite until they moved into the package.
       - name: Run shared auth package tests
         run: pnpm --filter @toiletmap/auth test
+
+      # The REST response schemas the server and the site share: no database needed.
+      - name: Run shared API contract package tests
+        run: pnpm --filter @toiletmap/api-contract test
 
       # Both server projects: unit (no database) and integration.
       - name: Run integration tests
@@ -365,11 +372,12 @@ jobs:
       - name: Setup pnpm
         uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
 
+      # No pnpm cache: this job installs no Node dependencies, so there is no
+      # store to save, and setup-node fails the job when it tries to on a cache miss.
       - name: Setup Node.js
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 24
-          cache: 'pnpm'
 
       - name: Setup Java
         uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4.9.1

@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import {
-  asPayload,
   categoryLabel,
   changedDays,
   changedSinceSubmission,
@@ -9,8 +8,7 @@ import {
   editChanges,
   FIELD_LABELS,
   formatValue,
-  parseRemovePayload,
-  parseRestorePayload,
+  issueSummary,
   unchangedLabel,
 } from "../../src/admin/pages/pending/format";
 import { formatDateTime, relativeTime } from "../../src/admin/utils/time";
@@ -120,6 +118,8 @@ describe("pending format: labels and kinds", () => {
     expect(changeKind({ type: "update", payload: { active: false } })).toBe("removal");
     expect(changeKind({ type: "remove", payload: { reason: "other" } })).toBe("removal");
     expect(changeKind({ type: "restore", payload: {} })).toBe("restore");
+    // An unreadable edit is listed as an edit, not as the removal it might be.
+    expect(changeKind({ type: "update", payload: { active: false, extra: 1 } })).toBe("edit");
   });
 
   it("counts unchanged fields in words", () => {
@@ -171,16 +171,14 @@ describe("pending format: what a change would do", () => {
     expect(values.map((value) => value.label)).toEqual(["Name", "RADAR key"]);
   });
 
-  it("reads removal and restore payloads, refusing malformed ones", () => {
-    expect(parseRemovePayload({ reason: "duplicate", duplicateOf: "c".repeat(24) })).toEqual({
-      reason: "duplicate",
-      duplicateOf: "c".repeat(24),
-    });
-    expect(parseRemovePayload({ reason: "because" })).toBeNull();
-    expect(parseRemovePayload({ reason: "duplicate", duplicateOf: "../x" })).toBeNull();
-    expect(parseRestorePayload({ details: "Reopened" })).toEqual({ details: "Reopened" });
-    expect(parseRestorePayload("nonsense")).toEqual({});
-    expect(asPayload(["not", "an", "object"])).toEqual({});
+  it("says where an unreadable payload failed, naming fields but never stored keys", () => {
+    expect(
+      issueSummary([
+        { path: "location.lat", code: "too_big" },
+        { path: "", code: "unrecognized_keys" },
+        { path: "", code: "unrecognized_keys" },
+      ]),
+    ).toBe("location.lat (too_big), the change (unrecognized_keys)");
   });
 
   it("knows when the toilet changed after the change was sent", () => {
