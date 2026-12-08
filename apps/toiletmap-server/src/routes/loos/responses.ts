@@ -1,5 +1,6 @@
 import { LooResponseSchema, listOf } from "@toiletmap/api-contract";
 import { z } from "zod";
+import { SYNC_CURSOR_OVERLAP_SECONDS } from "../../services/loo";
 import { CompressedLooSchema, ReportSummaryResponseSchema } from "../../services/loo/types";
 
 /*
@@ -80,8 +81,7 @@ export type ReportListResponse = z.infer<typeof ReportListResponseSchema>;
 /** The `cursor` of `/loos/dump` and `/loos/updates` (LooService.getSyncCursor). */
 const SyncCursorSchema = z.string().meta({
   format: "date-time",
-  description:
-    "Server sync cursor: the database clock minus 120 seconds, read before the data was queried. Pass it back unchanged as `since` to `/api/loos/updates`; never substitute the client clock. The overlap means a row can be delivered twice, so apply updates idempotently.",
+  description: `Server sync cursor: the database clock minus ${SYNC_CURSOR_OVERLAP_SECONDS} seconds, read before the data was queried. Pass it back unchanged as \`since\` to \`/api/loos/updates\`; never substitute the client clock. The overlap means a row can be delivered twice, so apply updates idempotently.`,
   example: "2026-11-17T09:58:00.000Z",
 });
 

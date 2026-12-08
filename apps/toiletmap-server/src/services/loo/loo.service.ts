@@ -109,7 +109,7 @@ const recordedSub = (record: unknown): string | null => {
 };
 
 /** How far the sync cursor trails the database clock. See {@link LooService.getSyncCursor}. */
-const SYNC_CURSOR_OVERLAP_SECONDS = 120;
+export const SYNC_CURSOR_OVERLAP_SECONDS = 120;
 const SYNC_CURSOR_OVERLAP = Prisma.raw(`interval '${SYNC_CURSOR_OVERLAP_SECONDS} seconds'`);
 
 /**

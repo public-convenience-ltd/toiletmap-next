@@ -290,8 +290,9 @@ const stateChangeResponse = (c: AppContext, result: StateChangeResult) => {
  *
  * Map changes since a cursor previously returned by `/dump` or `/updates`.
  * Clients must send back the server's cursor, never their own clock. The
- * returned cursor trails the database clock by 120s (read before the query),
- * so rows near the boundary can be delivered twice; apply idempotently.
+ * returned cursor trails the database clock by SYNC_CURSOR_OVERLAP_SECONDS
+ * (read before the query), so rows near the boundary can be delivered twice;
+ * apply idempotently.
  * Never cached, so mutations are visible immediately.
  */
 loosRouter.get(
