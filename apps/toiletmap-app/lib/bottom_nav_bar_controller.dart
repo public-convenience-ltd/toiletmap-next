@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
 
-import 'first_page.dart';
-import 'second_page.dart';
-import 'third_page.dart';
+import 'nearby_toilets_screen.dart';
+import 'saved_locations_screen.dart';
+import 'search_screen.dart';
 
 class BottomNavigationBarController extends StatefulWidget {
   const BottomNavigationBarController({super.key});
@@ -15,7 +15,10 @@ class BottomNavigationBarController extends StatefulWidget {
 class BottomNavigationBarControllerState
     extends State<BottomNavigationBarController> {
   final List<Widget> pages = [
-    FirstPage(key: PageStorageKey('Page1'), title: 'Nearby Toilets'),
+    NearbyToiletsScreen(
+      key: PageStorageKey('Page1'),
+      title: 'Nearby Toilets',
+    ),
     SavedLocationsScreen(
       key: PageStorageKey('Page3'),
       title: 'Saved Locations',

@@ -9,10 +9,10 @@ class FeedbackPage extends StatefulWidget {
   const FeedbackPage({super.key});
 
   @override
-  State<FeedbackPage> createState() => _FirstPageState();
+  State<FeedbackPage> createState() => _FeedbackPageState();
 }
 
-class _FirstPageState extends State<FeedbackPage> {
+class _FeedbackPageState extends State<FeedbackPage> {
   // Create a global key that uniquely identifies the Form widget
   // and allows validation of the form.
   //

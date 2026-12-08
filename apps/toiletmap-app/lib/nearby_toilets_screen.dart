@@ -11,16 +11,17 @@ import 'settings_screen.dart';
 import 'util/logging.dart' as logging;
 import 'util/map_util.dart';
 
-class FirstPage extends StatefulWidget {
-  const FirstPage({required Key key, required this.title}) : super(key: key);
+class NearbyToiletsScreen extends StatefulWidget {
+  const NearbyToiletsScreen({required Key key, required this.title})
+    : super(key: key);
 
   final String title;
 
   @override
-  State<FirstPage> createState() => _FirstPageState();
+  State<NearbyToiletsScreen> createState() => _NearbyToiletsScreenState();
 }
 
-class _FirstPageState extends State<FirstPage> {
+class _NearbyToiletsScreenState extends State<NearbyToiletsScreen> {
   late OsmData userLocation;
   //List<LatLng> points = [];
   //late MapController mapController;
