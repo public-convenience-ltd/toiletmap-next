@@ -144,8 +144,11 @@ export const pendingApprove = async (c: AppContext) => {
       return redirectWithNotice(c, "not-found", back);
     case "already_reviewed":
       return redirectWithNotice(c, "already-reviewed", back);
-    default:
+    case "approved":
+    case "rejected":
       return redirectWithNotice(c, result.detail ?? "approved", back);
+    default:
+      return result satisfies never;
   }
 };
 

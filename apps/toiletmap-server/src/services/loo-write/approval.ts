@@ -1,3 +1,10 @@
+/**
+ * Approving a queued change (POST /admin/pending/:id/approve): applies it as its submitter
+ * inside the review transaction, or rolls back and leaves it pending when the toilet changed
+ * since the moderator reviewed it, a removal's duplicate target is invalid, or the stored
+ * payload cannot be read. The admin page (src/admin/pages/pending/index.tsx) turns the result
+ * into a notice. docs/write-safety.md, "Moderation", is the specification.
+ */
 import { logger } from "../../utils/logger";
 import { generateLooId } from "../loo";
 import { isEmptyMutation, isStaleBase } from "../loo/diff";

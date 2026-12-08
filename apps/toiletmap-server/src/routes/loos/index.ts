@@ -29,6 +29,7 @@ import { toCompressedLoo, toSearchLoo } from "../../services/loo/mappers";
 import type { LooResponse } from "../../services/loo/types";
 import {
   createLoo,
+  type QueueReason,
   reportLoo,
   restoreLoo,
   updateLoo,
@@ -224,7 +225,7 @@ const savedLooResponse = (c: AppContext, loo: LooResponse, status: 200 | 201) =>
 const refuseWrite = (c: AppContext, refusal: WriteRefusal) => c.json(refusal, 400);
 
 /** A change queued for moderation; `reason` only when the caller could have written directly. */
-const queuedResponse = (c: AppContext, { id, reason }: { id: string; reason?: string }) =>
+const queuedResponse = (c: AppContext, { id, reason }: { id: string; reason?: QueueReason }) =>
   c.json(reason ? { queued: true, id, reason } : { queued: true, id }, 202);
 
 /** Maps a refused or completed report/restore to its HTTP response. */
@@ -259,6 +260,8 @@ const stateChangeResponse = (c: AppContext, result: StateChangeResult) => {
         _errors: [],
         duplicateOf: { _errors: [result.message] },
       });
+    default:
+      return result satisfies never;
   }
 };
 
@@ -530,6 +533,8 @@ loosRouter.post(
         return c.json({ message: `Loo with id ${result.id} already exists` }, 409);
       case "created":
         return savedLooResponse(c, result.loo, 201);
+      default:
+        return result satisfies never;
     }
   },
 );
@@ -573,6 +578,8 @@ loosRouter.put(
         return savedLooResponse(c, result.loo, 201);
       case "saved":
         return savedLooResponse(c, result.loo, 200);
+      default:
+        return result satisfies never;
     }
   },
 );
@@ -671,6 +678,8 @@ loosRouter.post(
         );
       case "verified":
         return c.json({ id, verifiedAt: result.verifiedAt }, 200);
+      default:
+        return result satisfies never;
     }
   },
 );

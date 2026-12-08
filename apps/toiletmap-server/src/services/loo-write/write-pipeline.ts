@@ -53,6 +53,10 @@ type RestoreBody = z.infer<typeof restoreSchema>;
  * One write as the pipeline sees it: the caller, the services, and the checks
  * that need the request, which the route binds to it. The pipeline calls each
  * check at its own point, so their order is the pipeline's.
+ *
+ * Its trust decisions (`canWriteDirectly`, `isConfirmedAdmin`, the queued-write
+ * limiter and the daily-cap runner) are bound to the request by `writeRequest(c)`
+ * in src/routes/loos/index.ts, the only place that should build one.
  */
 export type WriteRequest = {
   user: RequestUser | null | undefined;
@@ -91,7 +95,7 @@ export type WriteRequest = {
  * - `queue_mode`: the write kill switch is in queue mode (services/write-mode.ts).
  * Writes queued because the caller is anonymous or blocked carry no reason.
  */
-type QueueReason = "large_move" | "daily_cap" | "queue_mode";
+export type QueueReason = "large_move" | "daily_cap" | "queue_mode";
 
 /** Queued for moderation: 202. */
 type Queued = { status: "queued"; id: string; reason?: QueueReason };
