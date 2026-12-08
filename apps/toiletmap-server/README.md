@@ -27,14 +27,18 @@ and a mock Auth0 on http://127.0.0.1:44555. Full steps:
 | `pnpm check` | `prisma:generate` and `build:client`, then both type checks and a dry-run deploy |
 | `pnpm auth:server` | The mock Auth0 alone |
 | `pnpm token:issue` | A bearer token from the running mock Auth0 |
-| `pnpm docs:generate` | Regenerates `docs/openapi.json` from `src/docs/openapi.ts` (`test/unit/openapi-json.test.ts` fails while it is stale) |
+| `pnpm docs:generate` | Regenerates `docs/openapi.json` from `src/docs/` (`test/unit/openapi-json.test.ts` fails while it is stale, including after a change to a schema it documents) |
 | `pnpm cf-typegen` | Regenerates `worker-configuration.d.ts` |
 | `pnpm run deploy` | `wrangler deploy --env production`. Normally CI does this ([deployment](../../docs/deployment.md)). |
 
 ## API
 
 The reference is Swagger UI at `/api/docs` on a running server, built from
-`src/docs/openapi.ts` (also saved as [docs/openapi.json](docs/openapi.json)).
+`src/docs/openapi.ts` (also saved as [docs/openapi.json](docs/openapi.json)). Paths and
+operations are written there. The request and response schemas, and some parameters, are
+generated (`src/docs/components.ts`) from the Zod schemas the routes validate with and
+`@toiletmap/api-contract`'s response schemas, so their descriptions and examples live on
+those schemas (`.describe()`, `.meta()`). Only bodies with no Zod schema are written by hand.
 
 | Group | Routes |
 | --- | --- |
