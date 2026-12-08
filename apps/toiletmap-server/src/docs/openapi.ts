@@ -10,6 +10,7 @@ import {
   HEAVY_PROXIMITY_RADIUS,
   HEAVY_SEARCH_LIMIT,
   HEAVY_SEARCH_OFFSET,
+  LOO_ID_LENGTH,
   MAX_DIRECT_MOVE_METRES,
   MAX_GEOHASH_PREFIX_LENGTH,
   MAX_IDS_PER_REQUEST,
@@ -24,7 +25,7 @@ import { geocodeQuerySchema } from "../routes/geocode";
 import { LEGACY_GRAPHQL_LIMITS } from "../routes/legacy-graphql/limits";
 import { looIdSchema, proximitySchema, updatesQuerySchema } from "../routes/loos/schemas";
 import { GEOCODE_QUERY_MAX_LENGTH, GEOCODE_QUERY_MIN_LENGTH } from "../services/geocode/geocode";
-import { LOO_ID_LENGTH, SYNC_CURSOR_MAX_AGE_DAYS } from "../services/loo";
+import { SYNC_CURSOR_MAX_AGE_DAYS } from "../services/loo";
 import { LooSearchSortOptions } from "../services/loo/types";
 import { DAILY_CAP_WINDOW_HOURS, DEFAULT_ACCOUNT_DAILY_CAP } from "../services/write-caps";
 import { generateComponentSchemas, parameterSchema } from "./components";

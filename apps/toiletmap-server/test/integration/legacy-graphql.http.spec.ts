@@ -726,7 +726,7 @@ describe("legacy GraphQL: rate limiting, auth and logging", () => {
       expect(line).not.toContain("Dart/3.5");
     }
 
-    // No other route logs them either (L15).
+    // No other route logs them either: logs never say who a caller is.
     lines.length = 0;
     await callApi("/api/loos/000000000000000000000000", { headers: caller });
     expect(lines.some((line) => line.includes("Request completed"))).toBe(true);

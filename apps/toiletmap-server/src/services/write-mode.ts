@@ -1,6 +1,6 @@
 import type { ErrorResponse } from "../common/responses";
 import type { Env } from "../types";
-import { logger } from "../utils/logger";
+import { errorForLog, logger } from "../utils/logger";
 
 /**
  * The write kill switch, which lets an operator queue or pause every edit
@@ -86,9 +86,7 @@ export const getWriteMode = async (
     cache = { store, mode, at };
     return mode;
   } catch (error) {
-    logger.error("Could not read write_mode from SETTINGS", {
-      errorMessage: error instanceof Error ? error.message : String(error),
-    });
+    logger.error("Could not read write_mode from SETTINGS", { error: errorForLog(error) });
     return cache && cache.store === store ? cache.mode : "open";
   }
 };

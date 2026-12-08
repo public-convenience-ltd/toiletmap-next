@@ -66,7 +66,8 @@ describe("fetchUserInfo", () => {
   ])("is null for a body with %s, logging no claim", async (_label, body) => {
     const { result, logs } = await fetchWith(Response.json(body));
     expect(result).toBeNull();
-    expect(logs).toContain('Auth0 userinfo response missing "sub" claim');
+    // The line is JSON, so the message's quotes are escaped.
+    expect(logs).toContain(JSON.stringify('Auth0 userinfo response missing "sub" claim'));
     expect(logs).not.toContain("someone");
   });
 

@@ -32,7 +32,7 @@ import {
   normaliseQuery,
 } from "../../services/geocode/geocode";
 import type { AppContext, AppVariables, Env } from "../../types";
-import { logger } from "../../utils/logger";
+import { errorForLog, logger } from "../../utils/logger";
 
 export const GEOCODE_CACHE_TTL_SECONDS = 24 * 60 * 60;
 export const GEOCODE_CACHE_CONTROL = `public, max-age=${GEOCODE_CACHE_TTL_SECONDS}`;
@@ -79,9 +79,7 @@ const nominatimBudget = (c: AppContext) => async (): Promise<boolean> => {
     if (!success) logger.warn("Nominatim budget used up", { rateLimiter: NOMINATIM_BUDGET_KEY });
     return success;
   } catch (error) {
-    logger.warn("Nominatim budget check failed", {
-      errorMessage: error instanceof Error ? error.message : String(error),
-    });
+    logger.warn("Nominatim budget check failed", { error: errorForLog(error) });
     return true;
   }
 };
@@ -133,7 +131,7 @@ export const createGeocodeRouter = (geocoder: Geocoder = createGeocoder()) => {
       }
       if (!(error instanceof GeocodeUpstreamError)) throw error;
       // The query is not logged: people search for their own address.
-      logger.warn("Geocoding failed", { errorName: error.name, errorMessage: error.message });
+      logger.warn("Geocoding failed", { error: errorForLog(error) });
       return c.json(
         {
           message: "Place search is unavailable. Please try again later.",
