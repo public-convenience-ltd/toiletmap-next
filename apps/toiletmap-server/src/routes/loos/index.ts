@@ -2,7 +2,7 @@ import type { Context, MiddlewareHandler } from "hono";
 import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { every } from "hono/combine";
-import { isConfirmedAdmin } from "../../auth/access";
+import { canWriteDirectly, isConfirmedAdmin } from "../../auth/access";
 import {
   HEAVY_PROXIMITY_RADIUS,
   HEAVY_SEARCH_LIMIT,
@@ -17,16 +17,30 @@ import {
   edgeCache,
   normalisedCacheKey,
 } from "../../middleware/cache";
-import { rateLimiters } from "../../middleware/cloudflare-rate-limit";
+import {
+  clientIpKey,
+  isOverRateLimit,
+  rateLimiters,
+  rateLimitResponse,
+} from "../../middleware/cloudflare-rate-limit";
 import { writeModeGate } from "../../middleware/write-mode";
-import { toSearchLoo } from "../../services/loo/mappers";
+import type { StateChangeResult } from "../../services/loo/loo.service";
+import { toCompressedLoo, toSearchLoo } from "../../services/loo/mappers";
+import type { LooResponse } from "../../services/loo/types";
 import {
   createLoo,
   reportLoo,
   restoreLoo,
   updateLoo,
   verifyLoo,
+  type WriteRequest,
 } from "../../services/loo-write/write-pipeline";
+import {
+  scheduleDailyCapAlert,
+  scheduleModerationAlert,
+  scheduleRemovalAlert,
+} from "../../services/moderation-alert";
+import { runUnderDailyCap } from "../../services/write-caps";
 import type { AppContext, AppVariables, Env } from "../../types";
 import {
   DUMP_CACHE_CONTROL,
@@ -39,7 +53,14 @@ import {
   PERSONAL_CACHE_CONTROL,
   UPDATES_CACHE_CONTROL,
 } from "../../utils/http-cache";
-import { notFound } from "../shared/route-helpers";
+import { badRequest, notFound } from "../shared/route-helpers";
+import {
+  CONFLICT_MESSAGE,
+  type ConflictResponse,
+  type RestoredLooResponse,
+  type SavedLooResponse,
+  type StateConflictResponse,
+} from "./responses";
 import type { MetricsQuery, SearchQuery } from "./schemas";
 import {
   createMutationSchema,
@@ -58,10 +79,10 @@ import {
   updateMutationSchema,
   updatesQuerySchema,
 } from "./schemas";
+import type { WriteRefusal } from "./write-guards";
 
-// Mounted under app.ts's `/api/*` optionalAuth (the admin's in-process copy in
-// src/admin/pages/loos/detail.tsx under requireAuth), so `c.get("user")` is
-// already set for a signed-in caller.
+// Mounted under app.ts's `/api/*` optionalAuth, so `c.get("user")` is already
+// set for a signed-in caller.
 const loosRouter = new Hono<{ Variables: AppVariables; Bindings: Env }>();
 
 // The write kill switch (services/write-mode.ts): read-only refuses every
@@ -142,6 +163,104 @@ const cacheForAnonymous =
 /** Validated query and path parameters of the current request (registered validators only). */
 const validated = (c: Context, target: "query" | "param"): Record<string, CacheKeyValue> =>
   (c.req.valid as (target: "query" | "param") => Record<string, CacheKeyValue>)(target);
+
+/**
+ * The 1/min submission limit for writes that are queued for moderation:
+ * anonymous callers by IP, signed-in callers (blocked, or block status
+ * unknown) by user, so a blocked account cannot fill the queue faster than
+ * an anonymous caller can. Anonymous verifies share it too. True when the
+ * caller is over it (answered with {@link tooManySubmissions}).
+ */
+const queuedWriteRateLimitExceeded = (c: AppContext): Promise<boolean> => {
+  const user = c.get("user");
+  return isOverRateLimit(c, {
+    binding: "RATE_LIMIT_ANON_WRITE",
+    key: user ? `anon-write:user:${user.sub}` : `anon-write:${clientIpKey(c)}`,
+    name: "anon-write",
+  });
+};
+
+const tooManySubmissions = (c: AppContext) =>
+  rateLimitResponse(c, "Too many submissions, please try again in a minute");
+
+/**
+ * This request as the write pipeline (services/loo-write/write-pipeline.ts)
+ * takes it: the caller, the services, and the checks and alerts that need the
+ * request, bound to it.
+ */
+const writeRequest = (c: AppContext): WriteRequest => {
+  const user = c.get("user");
+  return {
+    user,
+    writeMode: c.get("writeMode"),
+    env: c.env,
+    ip: c.req.header("cf-connecting-ip") ?? null,
+    looService: c.get("looService"),
+    pendingChangeService: c.get("pendingChangeService"),
+    canWriteDirectly: () => canWriteDirectly(c, user),
+    isConfirmedAdmin: () => isConfirmedAdmin(c, user),
+    runUnderDailyCap: (account, write) => runUnderDailyCap(c, account, write),
+    queuedWriteLimited: () => queuedWriteRateLimitExceeded(c),
+    alerts: {
+      queued: () => scheduleModerationAlert(c),
+      dailyCap: (details) => scheduleDailyCapAlert(c, details),
+      removal: (looId) => scheduleRemovalAlert(c, looId),
+    },
+  };
+};
+
+const conflictResponse = (c: AppContext, current: LooResponse | null) =>
+  c.json({ message: CONFLICT_MESSAGE, error: "conflict", current } satisfies ConflictResponse, 409);
+
+/**
+ * Body of a successful authenticated create/update: the loo plus its map tuple
+ * (`null` when it is no longer on the map), so the client can patch its map
+ * cache straight away instead of re-downloading the dump.
+ */
+const savedLooResponse = (c: AppContext, loo: LooResponse, status: 200 | 201) =>
+  c.json({ ...loo, compressed: toCompressedLoo(loo) } satisfies SavedLooResponse, status);
+
+/** A non-admin write refused by a write guard (see write-guards.ts). */
+const refuseWrite = (c: AppContext, refusal: WriteRefusal) => c.json(refusal, 400);
+
+/** A change queued for moderation; `reason` only when the caller could have written directly. */
+const queuedResponse = (c: AppContext, { id, reason }: { id: string; reason?: string }) =>
+  c.json(reason ? { queued: true, id, reason } : { queued: true, id }, 202);
+
+/** Maps a refused or completed report/restore to its HTTP response. */
+const stateChangeResponse = (c: AppContext, result: StateChangeResult) => {
+  switch (result.status) {
+    case "updated":
+      return savedLooResponse(c, result.loo, 200);
+    case "not_found":
+      return notFound(c, "Loo not found");
+    case "conflict":
+      return conflictResponse(c, result.current);
+    case "already_removed":
+      return c.json(
+        {
+          message: "This toilet has already been removed from the map.",
+          error: "already_removed",
+          current: result.current,
+        } satisfies StateConflictResponse,
+        409,
+      );
+    case "not_removed":
+      return c.json(
+        {
+          message: "This toilet is already on the map.",
+          error: "not_removed",
+          current: result.current,
+        } satisfies StateConflictResponse,
+        409,
+      );
+    case "invalid_duplicate":
+      return badRequest(c, "Invalid report request body", {
+        _errors: [],
+        duplicateOf: { _errors: [result.message] },
+      });
+  }
+};
 
 /**
  * GET /loos/updates?since=<cursor>
@@ -398,7 +517,21 @@ loosRouter.post(
   authenticatedWriteRateLimit,
   writeBodyLimit,
   validate("json", createMutationSchema, "Invalid create request body"),
-  (c) => createLoo(c, c.req.valid("json")),
+  async (c) => {
+    const result = await createLoo(writeRequest(c), c.req.valid("json"));
+    switch (result.status) {
+      case "refused":
+        return refuseWrite(c, result.refusal);
+      case "rate_limited":
+        return tooManySubmissions(c);
+      case "queued":
+        return queuedResponse(c, result);
+      case "id_taken":
+        return c.json({ message: `Loo with id ${result.id} already exists` }, 409);
+      case "created":
+        return savedLooResponse(c, result.loo, 201);
+    }
+  },
 );
 
 /**
@@ -421,7 +554,27 @@ loosRouter.put(
   writeBodyLimit,
   validate("param", looIdParamSchema, "Invalid id path parameter"),
   validate("json", updateMutationSchema, "Invalid upsert request body"),
-  (c) => updateLoo(c, c.req.valid("param").id, c.req.valid("json")),
+  async (c) => {
+    const result = await updateLoo(writeRequest(c), c.req.valid("param").id, c.req.valid("json"));
+    switch (result.status) {
+      case "refused":
+        return refuseWrite(c, result.refusal);
+      case "rate_limited":
+        return tooManySubmissions(c);
+      case "queued":
+        return queuedResponse(c, result);
+      case "not_found":
+        return notFound(c, "Loo not found");
+      case "conflict":
+        return conflictResponse(c, result.current);
+      case "unchanged":
+        return c.json({ queued: false, unchanged: true }, 200);
+      case "created":
+        return savedLooResponse(c, result.loo, 201);
+      case "saved":
+        return savedLooResponse(c, result.loo, 200);
+    }
+  },
 );
 
 /**
@@ -439,7 +592,17 @@ loosRouter.post(
   writeBodyLimit,
   validate("param", looIdParamSchema, "Invalid id path parameter"),
   validate("json", reportSchema, "Invalid report request body"),
-  (c) => reportLoo(c, c.req.valid("param").id, c.req.valid("json")),
+  async (c) => {
+    const result = await reportLoo(writeRequest(c), c.req.valid("param").id, c.req.valid("json"));
+    switch (result.status) {
+      case "rate_limited":
+        return tooManySubmissions(c);
+      case "queued":
+        return queuedResponse(c, result);
+      default:
+        return stateChangeResponse(c, result);
+    }
+  },
 );
 
 /**
@@ -457,7 +620,26 @@ loosRouter.post(
   writeBodyLimit,
   validate("param", looIdParamSchema, "Invalid id path parameter"),
   validate("json", restoreSchema, "Invalid restore request body"),
-  (c) => restoreLoo(c, c.req.valid("param").id, c.req.valid("json")),
+  async (c) => {
+    const result = await restoreLoo(writeRequest(c), c.req.valid("param").id, c.req.valid("json"));
+    switch (result.status) {
+      case "rate_limited":
+        return tooManySubmissions(c);
+      case "queued":
+        return queuedResponse(c, result);
+      case "details_ignored":
+        return c.json(
+          {
+            ...result.loo,
+            compressed: toCompressedLoo(result.loo),
+            detailsIgnored: true,
+          } satisfies RestoredLooResponse,
+          200,
+        );
+      default:
+        return stateChangeResponse(c, result);
+    }
+  },
 );
 
 /**
@@ -474,7 +656,23 @@ loosRouter.post(
   authenticatedWriteRateLimit,
   writeBodyLimit,
   validate("param", looIdParamSchema, "Invalid id path parameter"),
-  (c) => verifyLoo(c, c.req.valid("param").id),
+  async (c) => {
+    const { id } = c.req.valid("param");
+    const result = await verifyLoo(writeRequest(c), id);
+    switch (result.status) {
+      case "rate_limited":
+        return tooManySubmissions(c);
+      case "not_found":
+        return notFound(c, "Loo not found");
+      case "removed":
+        return c.json(
+          { message: "This toilet has been removed from the map.", error: "removed" },
+          409,
+        );
+      case "verified":
+        return c.json({ id, verifiedAt: result.verifiedAt }, 200);
+    }
+  },
 );
 
 export { loosRouter };
