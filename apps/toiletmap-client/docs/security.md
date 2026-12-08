@@ -209,7 +209,7 @@ such as `/api/auth/me` and legacy-only static files are 404s.
 | `login_required` and similar; no state cookie; `invalid_grant` | 400 | "Your sign-in expired" |
 | State or nonce mismatch | 400 | "We stopped this sign-in" |
 | Missing code, other token failures | 400 | "We couldn't sign you in" |
-| An exception in the callback | 500 | "Something went wrong" |
+| An exception in the callback; a token response without both tokens | 500 | "Something went wrong" |
 
 Each page offers "Try signing in again" (keeping `returnTo`), "Back to the map" and "Send
 feedback". Auth0's `error_description` is shown only when the state matched.

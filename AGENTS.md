@@ -10,7 +10,8 @@ Context for AI coding agents working in this repository. Humans should start at 
 - `apps/toiletmap-client`: public site Cloudflare Worker (Astro and Preact).
 - `apps/toiletmap-design-system`: shared Preact components and CSS tokens.
 - `apps/toiletmap-app`: Flutter app. It reads the legacy GraphQL API.
-- `packages/auth`: Auth0 token verification for both workers.
+- `packages/auth`: Auth0 token verification, and the token-response schema
+  (`@toiletmap/auth/token-response`), for both workers.
 - `packages/opening-hours`: opening-times rules for the server, client and design system.
 - `packages/api-contract`: REST response schemas (Zod) and shared limits for both workers.
   Browser code imports only its types and the Zod-free `@toiletmap/api-contract/limits`.

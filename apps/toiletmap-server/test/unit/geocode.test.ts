@@ -13,6 +13,9 @@ import {
   GEOCODER_USER_AGENT,
   type GeocodeResponse,
   type GeocoderOptions,
+  GeocodeUpstreamError,
+  mapNominatimResults,
+  mapPostcodeResult,
   normaliseQuery,
   OSM_ATTRIBUTION,
   toBbox,
@@ -554,5 +557,153 @@ describe("geocode helpers", () => {
     expect(toBbox(["50", "95", "-1", "0"])).toBeUndefined();
     expect(toBbox(["a", "51", "-1", "0"])).toBeUndefined();
     expect(toBbox(undefined)).toBeUndefined();
+  });
+
+  it("accepts box edges given as numbers, and rejects boxes of the wrong length or range", () => {
+    expect(toBbox([50, 51, -1, 0.5])).toEqual([-1, 50, 0.5, 51]);
+    expect(toBbox(["-90", "90", "-180", "180"])).toEqual([-180, -90, 180, 90]);
+    // A point: south == north and west == east is a box, not a crossed one.
+    expect(toBbox(["51.5", "51.5", "-0.1", "-0.1"])).toEqual([-0.1, 51.5, -0.1, 51.5]);
+    expect(toBbox(["50", "51", "-1"])).toBeUndefined();
+    expect(toBbox(["50", "51", "-1", "0", "1"])).toBeUndefined();
+    expect(toBbox(["50", "51", "1", "0"])).toBeUndefined();
+    expect(toBbox(["-91", "51", "-1", "0"])).toBeUndefined();
+    expect(toBbox(["50", "51", "-181", "0"])).toBeUndefined();
+    expect(toBbox(["50", "51", "-1", "Infinity"])).toBeUndefined();
+    expect(toBbox(["50", "51", null, "0"])).toBeUndefined();
+    expect(toBbox("50,51,-1,0")).toBeUndefined();
+  });
+});
+
+describe("mapNominatimResults", () => {
+  const place = (overrides: Record<string, unknown> = {}) => ({
+    lat: "51.5",
+    lon: "-0.12",
+    display_name: "  Somewhere, London, United Kingdom  ",
+    ...overrides,
+  });
+
+  it("maps a place, trimming the label and leaving the country off", () => {
+    expect(
+      mapNominatimResults([place({ boundingbox: ["51.4", "51.6", "-0.2", "0"], osm_id: 7 })]),
+    ).toEqual([
+      {
+        label: "Somewhere, London",
+        lat: 51.5,
+        lng: -0.12,
+        bbox: [-0.2, 51.4, 0, 51.6],
+        kind: "place",
+      },
+    ]);
+  });
+
+  it("accepts coordinates given as numbers", () => {
+    expect(mapNominatimResults([place({ lat: 51.5, lon: -0.12 })])[0]).toMatchObject({
+      lat: 51.5,
+      lng: -0.12,
+    });
+  });
+
+  it("keeps a place whose box is unusable, without the box", () => {
+    const [result] = mapNominatimResults([place({ boundingbox: ["52", "51", "-1", "0"] })]);
+    expect(result).toEqual({ label: "Somewhere, London", lat: 51.5, lng: -0.12, kind: "place" });
+    expect(result).not.toHaveProperty("bbox");
+  });
+
+  it("drops unusable items and keeps the rest", () => {
+    const results = mapNominatimResults([
+      null,
+      "a string",
+      [],
+      place({ lat: "north" }),
+      place({ lat: "91" }),
+      place({ lon: "-181" }),
+      place({ lat: undefined }),
+      place({ display_name: "   " }),
+      place({ display_name: 42 }),
+      place({ display_name: "Kept" }),
+    ]);
+    expect(results.map((result) => result.label)).toEqual(["Kept"]);
+  });
+
+  it("stops at five results", () => {
+    const body = Array.from({ length: 8 }, (_, i) => place({ display_name: `Place ${i}` }));
+    expect(mapNominatimResults(body).map((result) => result.label)).toEqual([
+      "Place 0",
+      "Place 1",
+      "Place 2",
+      "Place 3",
+      "Place 4",
+    ]);
+  });
+
+  it.each([null, undefined, {}, "[]", 5])("throws an upstream error for %j", (body) => {
+    expect(() => mapNominatimResults(body)).toThrow(GeocodeUpstreamError);
+  });
+});
+
+describe("mapPostcodeResult", () => {
+  const result = (overrides: Record<string, unknown> = {}) => ({
+    postcode: "SW1A 1AA",
+    outcode: "SW1A",
+    latitude: 51.501009,
+    longitude: -0.141588,
+    admin_district: "Westminster",
+    ...overrides,
+  });
+
+  it("labels a postcode or outcode with its district", () => {
+    expect(mapPostcodeResult(result(), "postcode")).toEqual({
+      label: "SW1A 1AA, Westminster",
+      lat: 51.501009,
+      lng: -0.141588,
+      kind: "postcode",
+    });
+    expect(mapPostcodeResult(result(), "outcode")?.label).toBe("SW1A, Westminster");
+  });
+
+  it("reads only the field the lookup was for", () => {
+    expect(mapPostcodeResult(result({ postcode: 7 }), "outcode")?.label).toBe("SW1A, Westminster");
+    expect(mapPostcodeResult(result({ outcode: 7 }), "postcode")?.label).toBe(
+      "SW1A 1AA, Westminster",
+    );
+  });
+
+  it("uses an outcode's first named district", () => {
+    expect(
+      mapPostcodeResult(result({ admin_district: ["", 7, "Manchester", "Salford"] }), "outcode")
+        ?.label,
+    ).toBe("SW1A, Manchester");
+  });
+
+  it.each([
+    ["missing", undefined],
+    ["empty", ""],
+    ["a number", 7],
+    ["an empty list", []],
+    ["a list with no names", [null, ""]],
+  ])("labels with the code alone when the district is %s", (_label, district) => {
+    expect(mapPostcodeResult(result({ admin_district: district }), "postcode")?.label).toBe(
+      "SW1A 1AA",
+    );
+  });
+
+  it("accepts coordinates given as strings", () => {
+    expect(
+      mapPostcodeResult(result({ latitude: "51.5", longitude: "-0.1" }), "postcode"),
+    ).toMatchObject({ lat: 51.5, lng: -0.1 });
+  });
+
+  it.each([
+    ["no result", undefined],
+    ["a result that is not an object", "SW1A 1AA"],
+    ["no coordinates", result({ latitude: null, longitude: null })],
+    ["an out-of-range latitude", result({ latitude: 91 })],
+    ["an out-of-range longitude", result({ longitude: "181" })],
+    ["no code", result({ postcode: undefined })],
+    ["an empty code", result({ postcode: "" })],
+    ["a code that is not a string", result({ postcode: 1 })],
+  ])("is null for %s", (_label, body) => {
+    expect(mapPostcodeResult(body, "postcode")).toBeNull();
   });
 });
