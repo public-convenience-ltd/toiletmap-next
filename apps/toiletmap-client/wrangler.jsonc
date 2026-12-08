@@ -12,7 +12,7 @@
   },
   // AUTH0_REDIRECT_URI is derived from request origin at runtime (no var needed)
   // AUTH0_CLIENT_ID and AUTH0_CLIENT_SECRET are Cloudflare secrets — set via `wrangler secret put`
-  // For local dev, override all vars via .dev.vars (see .dev.vars.example)
+  // Local development uses env.development below; `.dev.vars` overrides it.
   "vars": {
     "ENVIRONMENT": "production",
     "PUBLIC_API_URL": "https://toiletmap-server.gbtoiletmap.workers.dev",
@@ -21,6 +21,22 @@
     "AUTH0_AUDIENCE": "https://www.toiletmap.org.uk/api"
   },
   "env": {
+    // Local development: `pnpm dev` runs `astro dev` with CLOUDFLARE_ENV=development.
+    // Never deployed. The local server and the mock Auth0 that `pnpm dev` starts
+    // (apps/toiletmap-server/scripts/start-auth-server.ts); the client id and secret
+    // are the server's development ones, so on localhost, where both workers share
+    // cookies, either worker accepts the other's id_token.
+    "development": {
+      "vars": {
+        "ENVIRONMENT": "development",
+        "PUBLIC_API_URL": "http://localhost:8787",
+        "AUTH0_ISSUER_BASE_URL": "http://127.0.0.1:44555/",
+        "AUTH0_CLIENT_ID": "test_client_id",
+        "AUTH0_CLIENT_SECRET": "test_client_secret",
+        "AUTH0_SCOPE": "openid profile email",
+        "AUTH0_AUDIENCE": "https://toiletmap.org.uk"
+      }
+    },
     "preview": {
       "name": "toiletmap-client",
       "workers_dev": true,

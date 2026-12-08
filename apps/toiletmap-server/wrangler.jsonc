@@ -27,9 +27,9 @@
           "localConnectionString": "postgresql://toiletmap_web:toiletmap_web@localhost:54322/postgres"
         }
       ],
-      // Test auth server configuration for local development
-      // This allows development without Auth0 credentials
-      // Override these in .dev.vars or .env to test against production Auth0
+      // The mock Auth0 that `pnpm dev` starts (scripts/start-auth-server.ts), so local
+      // development needs no Auth0 credentials. The client's env.development uses the
+      // same client id. To use a real Auth0 tenant, override these in .dev.vars.
       "vars": {
         "AUTH0_REDIRECT_URI": "http://localhost:8787/admin/callback",
         "AUTH0_ISSUER_BASE_URL": "http://127.0.0.1:44555/",
