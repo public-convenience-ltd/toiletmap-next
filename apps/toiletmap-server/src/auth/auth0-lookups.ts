@@ -13,7 +13,7 @@
  */
 import { Auth0ManagementClient, hasAuth0ManagementConfig } from "../services/auth0/management";
 import type { Env } from "../types";
-import { logger } from "../utils/logger";
+import { errorForLog, logger } from "../utils/logger";
 
 /** How long one Management API answer about a user (permissions, block status) is reused. */
 const MANAGEMENT_CACHE_TTL_MS = 60 * 1000; // 60 seconds
@@ -90,9 +90,7 @@ export const getManagementClient = (env: Env): Auth0ManagementClient | null => {
     }
     return client;
   } catch (error) {
-    logger.error("Failed to initialize Auth0 management client", {
-      errorMessage: error instanceof Error ? error.message : String(error),
-    });
+    logger.error("Failed to initialize Auth0 management client", { error: errorForLog(error) });
     return null;
   }
 };
@@ -142,7 +140,7 @@ const refreshPermissions = async (
     const fallback = readCache(lastGoodPermissions, userId) ?? null;
     logger.warn("Failed to refresh user permissions", {
       usingLastGoodAnswer: fallback !== null,
-      errorMessage: error instanceof Error ? error.message : String(error),
+      error: errorForLog(error),
     });
     return fallback;
   }
@@ -202,7 +200,7 @@ const lookUpBlocked = async (env: Env, userId: string): Promise<boolean | null> 
   } catch (error) {
     writeCache(blockedCache, userId, null, FAILED_LOOKUP_CACHE_TTL_MS);
     logger.error("Failed to check whether user is blocked; queueing their change", {
-      errorMessage: error instanceof Error ? error.message : String(error),
+      error: errorForLog(error),
     });
     return null;
   }

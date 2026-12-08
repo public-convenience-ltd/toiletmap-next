@@ -113,14 +113,10 @@ describe("siteContentSecurityPolicy", () => {
     expect(policy["script-src"]).not.toContain("'unsafe-eval'");
   });
 
-  it("covers Leaflet, OSM tiles, Google Fonts, the same-origin API and framing", () => {
+  it("covers Leaflet, OSM tiles, self-hosted fonts, the same-origin API and framing", () => {
     const policy = directives(siteContentSecurityPolicy());
     expect(policy["default-src"]).toEqual(["'self'"]);
-    expect(policy["style-src"]).toEqual([
-      "'self'",
-      "'unsafe-inline'",
-      "https://fonts.googleapis.com",
-    ]);
+    expect(policy["style-src"]).toEqual(["'self'", "'unsafe-inline'"]);
     expect(policy["img-src"]).toEqual([
       "'self'",
       "data:",
@@ -130,7 +126,8 @@ describe("siteContentSecurityPolicy", () => {
       "https://avatars.githubusercontent.com",
       "https://upload.wikimedia.org",
     ]);
-    expect(policy["font-src"]).toEqual(["'self'", "data:", "https://fonts.gstatic.com"]);
+    // Open Sans comes from this origin (toiletmap-design-system/fonts.css), not Google Fonts.
+    expect(policy["font-src"]).toEqual(["'self'", "data:"]);
     expect(policy["connect-src"]).toEqual(["'self'"]);
     expect(policy["object-src"]).toEqual(["'none'"]);
     expect(policy["base-uri"]).toEqual(["'self'"]);

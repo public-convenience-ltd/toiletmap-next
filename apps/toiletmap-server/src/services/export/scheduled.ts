@@ -1,6 +1,5 @@
 import type { Env, FetchLike } from "../../types";
-import { getEnvironmentName } from "../../utils/environment";
-import { createLogger } from "../../utils/logger";
+import { logger } from "../../utils/logger";
 import { withPrisma } from "../../with-prisma";
 import { InsightsService } from "../insights/insights.service";
 import { LooService } from "../loo";
@@ -11,7 +10,7 @@ import { type ExportOutcome, runDatasetExport } from "./export.service";
 /** The production cron (wrangler.jsonc `env.production.triggers.crons`). */
 export const DATASET_EXPORT_CRON = "17 0 * * *";
 
-type Logger = ReturnType<typeof createLogger>;
+type Logger = typeof logger;
 
 /** What a scheduled run reaches outside the isolate. Tests replace these. */
 type ScheduledOverrides = {
@@ -48,7 +47,6 @@ export const handleScheduled = async (
     fetchImpl,
   }: ScheduledOverrides = {},
 ): Promise<ExportOutcome> => {
-  const logger = createLogger(getEnvironmentName(env));
   logger.info("Scheduled run started", { cron: controller.cron });
 
   // The summary's export line, unless the export gets as far as an outcome.

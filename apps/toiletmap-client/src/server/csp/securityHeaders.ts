@@ -77,8 +77,6 @@ export const REMOTE_IMAGE_ORIGINS = [
   "https://avatars.githubusercontent.com",
   "https://upload.wikimedia.org",
 ] as const;
-const GOOGLE_FONTS_CSS = "https://fonts.googleapis.com";
-const GOOGLE_FONTS_FILES = "https://fonts.gstatic.com";
 
 export interface SiteCspOptions {
   /** `'sha256-…'` sources for the site's own inline scripts (src/server/csp/inlineScripts.ts). */
@@ -100,6 +98,7 @@ export interface SiteCspOptions {
  *   'unsafe-inline' off.
  * - img-src: OSM tiles, data: (Leaflet's and the design system's inline images), blob: and
  *   the remote image hosts blog posts use (REMOTE_IMAGE_ORIGINS).
+ * - font-src 'self' data:: Open Sans is served from /_astro/ (toiletmap-design-system/fonts.css).
  * - connect-src 'self': the API proxy (/api/*, including /api/geocode and the legacy
  *   GraphQL /api?query=), Plausible's /api/event and the CMS status check are all
  *   same-origin. Auth0 sign-in is a top-level navigation, which CSP doesn't govern.
@@ -113,9 +112,9 @@ export function siteContentSecurityPolicy({
   const directives = [
     "default-src 'self'",
     ["script-src 'self'", ...uniqueSorted(scriptHashes)].join(" "),
-    `style-src 'self' 'unsafe-inline' ${GOOGLE_FONTS_CSS}`,
+    "style-src 'self' 'unsafe-inline'",
     ["img-src 'self' data: blob:", OSM_TILE_ORIGIN, ...REMOTE_IMAGE_ORIGINS].join(" "),
-    `font-src 'self' data: ${GOOGLE_FONTS_FILES}`,
+    "font-src 'self' data:",
     dev ? "connect-src 'self' ws: wss:" : "connect-src 'self'",
     "worker-src 'self' blob:",
     "object-src 'none'",

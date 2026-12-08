@@ -49,6 +49,11 @@ describe("BaseLayout.astro", () => {
     expect(base).not.toMatch(/font-awesome/i);
   });
 
+  it("serves Open Sans from this origin, not Google Fonts", () => {
+    expect(base).toContain('import "toiletmap-design-system/fonts.css";');
+    expect(base).not.toMatch(/fonts\.(googleapis|gstatic)\.com/);
+  });
+
   it("puts each page's body class on <body>", () => {
     expect(base).toContain("<body class:list={[bodyClass]}>");
   });

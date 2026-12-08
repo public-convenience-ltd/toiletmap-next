@@ -76,9 +76,9 @@ describe("the strict Content-Security-Policy (the default)", () => {
     expect(Object.fromEntries(parsePolicy(strictContentSecurityPolicy()))).toEqual({
       "default-src": ["'self'"],
       "script-src": ["'self'"],
-      "style-src": ["'self'", "https://fonts.googleapis.com"],
+      "style-src": ["'self'"],
       "img-src": ["'self'"],
-      "font-src": ["https://fonts.gstatic.com"],
+      "font-src": ["'self'"],
       "connect-src": ["'self'"],
       "frame-src": ["https://www.openstreetmap.org"],
       "object-src": ["'none'"],

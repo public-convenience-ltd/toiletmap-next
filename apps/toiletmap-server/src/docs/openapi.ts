@@ -2,6 +2,7 @@ import type { MediaTypeObject, OpenAPIObject, ReferenceObject } from "openapi3-t
 import {
   HEAVY_SEARCH_LIMIT,
   HEAVY_SEARCH_OFFSET,
+  LOO_ID_LENGTH,
   MAX_DIRECT_MOVE_METRES,
   MAX_IDS_PER_REQUEST,
   SEARCH_CACHE_SECONDS,
@@ -19,7 +20,7 @@ import {
   searchQuerySchema,
   updatesQuerySchema,
 } from "../routes/loos/schemas";
-import { LOO_ID_LENGTH, SYNC_CURSOR_MAX_AGE_DAYS } from "../services/loo";
+import { SYNC_CURSOR_MAX_AGE_DAYS } from "../services/loo";
 import { DAILY_CAP_WINDOW_HOURS, DEFAULT_ACCOUNT_DAILY_CAP } from "../services/write-caps";
 import { generateComponentSchemas, parametersFrom } from "./components";
 import { openApiInfo, openApiServers, openApiTags } from "./config";

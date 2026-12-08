@@ -49,7 +49,7 @@ const REJECTED = {
 
 const app = () => {
   const hono = new Hono<{ Bindings: Env; Variables: AppVariables }>();
-  hono.use("*", requestLogger("production"));
+  hono.use("*", requestLogger);
   hono.get("/required", requireAdminAuth, (c) => c.text("ok"));
   hono.get("/optional", optionalAuth, (c) => c.text(c.get("user") ? "user" : "anonymous"));
   return hono;
@@ -142,7 +142,7 @@ describe("a rejected token is never logged", () => {
       expect((await app().request("/optional", { headers }, env)).status).toBe(401);
     });
     expect(output).toContain("Authentication failed");
-    expect(output).toContain('"errorName"');
+    expect(output).toMatch(/"error":\{"name":"[A-Za-z]+"\}/);
     expectNoTrace(output, token);
   });
 
@@ -156,6 +156,7 @@ describe("a rejected token is never logged", () => {
       expect(await response.text()).toBe("anonymous");
     });
     expect(output).toContain("Session access token verification failed");
+    expect(output).toMatch(/"error":\{"name":"[A-Za-z]+"\}/);
     expectNoTrace(output, token);
   });
 
@@ -170,6 +171,7 @@ describe("a rejected token is never logged", () => {
       expect(await response.text()).toBe("user");
     });
     expect(output).toContain("Session id_token could not be verified");
+    expect(output).toMatch(/"error":\{"name":"[A-Za-z]+"\}/);
     expectNoTrace(output, idToken);
   });
 });

@@ -11,16 +11,13 @@
  * why nothing here needs Slack escaping. Keep it that way.
  */
 import type { AppContext, Env, FetchLike } from "../types";
-import { logger } from "../utils/logger";
+import { errorForLog, logger } from "../utils/logger";
 import { runInBackground } from "../utils/run-in-background";
 import { DAILY_ACTIVITY_HOURS, type DailyActivity } from "./insights/insights.service";
 import type { PendingQueueSummary } from "./pending-change/pending-change.service";
 
 /** Names the alert in the log lines, never in Slack. */
 type AlertName = "queue" | "feedback" | "removal" | "daily-cap" | "export" | "summary";
-
-const errorName = (error: unknown): string =>
-  error instanceof Error ? error.name : "UnknownError";
 
 /** A post that takes longer than this is abandoned. */
 const SLACK_TIMEOUT_MS = 10_000;
@@ -56,7 +53,7 @@ export const sendSlackText = async ({
     }
     return true;
   } catch (error) {
-    logger.warn("Slack alert failed", { alert, errorName: errorName(error) });
+    logger.warn("Slack alert failed", { alert, error: errorForLog(error, { message: false }) });
     return false;
   }
 };
@@ -336,7 +333,7 @@ const inBackground = (
   runInBackground(
     c,
     task(webhookUrl).catch((error: unknown) => {
-      logger.warn("Slack alert skipped", { alert, errorName: errorName(error) });
+      logger.warn("Slack alert skipped", { alert, error: errorForLog(error, { message: false }) });
     }),
   );
 };
@@ -450,7 +447,10 @@ export const sendExportAlert = async (
     const text = exportAlertText(status, adminOriginFromEnv(env));
     await sendSlackText({ webhookUrl, alert: "export", text, fetchImpl });
   } catch (error) {
-    logger.warn("Slack alert skipped", { alert: "export", errorName: errorName(error) });
+    logger.warn("Slack alert skipped", {
+      alert: "export",
+      error: errorForLog(error, { message: false }),
+    });
   }
 };
 
@@ -473,7 +473,10 @@ export const sendDailySummary = async (
     if (text === null) return;
     await sendSlackText({ webhookUrl, alert: "summary", text, fetchImpl });
   } catch (error) {
-    logger.warn("Slack alert skipped", { alert: "summary", errorName: errorName(error) });
+    logger.warn("Slack alert skipped", {
+      alert: "summary",
+      error: errorForLog(error, { message: false }),
+    });
   }
 };
 

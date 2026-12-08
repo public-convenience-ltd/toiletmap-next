@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { logger } from "../utils/logger";
+import { errorForLog, logger } from "../utils/logger";
 
 const USERINFO_CACHE_TTL_MS = 2 * 60 * 1000; // 2 minutes
 
@@ -101,7 +101,7 @@ export const fetchUserInfo = async (
     // The name only: a parse error quotes the body, which holds the profile.
     logger.error("Failed to fetch Auth0 userinfo", {
       endpoint: "/userinfo",
-      errorName: error instanceof Error ? error.name : "UnknownError",
+      error: errorForLog(error, { message: false }),
     });
     return null;
   }
