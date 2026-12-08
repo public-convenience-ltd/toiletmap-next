@@ -234,6 +234,38 @@ describe("inline script hashes", () => {
     ]);
   });
 
+  it("ends each script where the HTML parser does", () => {
+    const scripts = [
+      "<script>a()</script >",
+      "<script>b()</script\t\n bar>",
+      "<script>c()</script\n>",
+      '<script>d()</script data-x="1">',
+      "<script>e()</script/>",
+      "<script>f()</SCRIPT>",
+      "<script>g('</scripts>', '</script-x>')</script>",
+    ].join("\n");
+    expect(inlineScripts(scripts)).toEqual([
+      "a()",
+      "b()",
+      "c()",
+      "d()",
+      "e()",
+      "f()",
+      "g('</scripts>', '</script-x>')",
+    ]);
+  });
+
+  it("starts each script where the HTML parser does", () => {
+    const scripts = [
+      "<script-x>not()</script-x>",
+      '<script data-x="a>b">a()</script>',
+      "<script\ntype='module'>b()</script>",
+      '<script/src="/x.js"></script>',
+      '<script/type="application/json">{}</script>',
+    ].join("\n");
+    expect(inlineScripts(scripts)).toEqual(["a()", "b()"]);
+  });
+
   it("hashes exactly as browsers do (SHA-256 of the text, CRLF read as LF)", async () => {
     expect(await scriptHash("alert(1)")).toBe(nodeHash("alert(1)"));
     expect(await scriptHash("a()\r\nb()\rc()")).toBe(nodeHash("a()\nb()\nc()"));

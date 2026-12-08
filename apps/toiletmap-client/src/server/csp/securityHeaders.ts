@@ -283,9 +283,16 @@ const EXECUTABLE_SCRIPT_TYPES = new Set([
   "speculationrules",
 ]);
 
-const SCRIPT_ELEMENT = /<script\b([^>]*)>([\s\S]*?)<\/script\s*>/gi;
-const SRC_ATTRIBUTE = /(?:^|\s)src\s*=/i;
-const TYPE_ATTRIBUTE = /(?:^|\s)type\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))/i;
+/**
+ * A script element, split where the HTML parser splits it. The start tag is `<script` then
+ * whitespace, `/` or `>` (`<script-x>` is another element), and a quoted attribute value may
+ * hold a `>`. The text ends at the first `</script` followed by whitespace, `/` or `>`, and that
+ * end tag runs to the next `>`: `</script >`, `</SCRIPT\n x>` and `</script/>` all close it.
+ */
+const SCRIPT_ELEMENT =
+  /<script(?=[\t\n\f\r />])((?:[^>"']|"[^"]*"|'[^']*')*)>([\s\S]*?)<\/script(?:[\t\n\f\r /][^>]*)?>/gi;
+const SRC_ATTRIBUTE = /(?:^|[\s/])src\s*=/i;
+const TYPE_ATTRIBUTE = /(?:^|[\s/])type\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))/i;
 
 /** The text of each inline script in `html` that a browser would run. */
 export function inlineScripts(html: string): string[] {
