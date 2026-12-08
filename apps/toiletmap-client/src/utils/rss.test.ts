@@ -57,7 +57,7 @@ describe("buildRss", () => {
       ],
     });
     expect(xml).toContain(
-      "<description>Tea &amp; &quot;cake&quot; ipt&gt;alert(1) 3 &lt; 5 script src=x</description>",
+      "<description>Tea &amp; &quot;cake&quot; script&gt;alert(1) 3 &lt; 5 script src=x</description>",
     );
     expect(xml).not.toMatch(/<script/i);
   });

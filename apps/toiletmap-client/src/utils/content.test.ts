@@ -76,16 +76,32 @@ describe("markdownToText / markdownExcerpt / postSummary", () => {
 
   it("drops HTML so that nothing tag-like is left, but keeps a `<` that starts no tag", () => {
     expect(markdownToText("A <b>bold</b> <span\nclass='x'>move</span>.")).toBe("A bold move.");
-    expect(markdownToText("Hi <scr<script>ipt>alert(1)</script>")).toBe("Hi ipt>alert(1)");
-    expect(markdownToText("Hi <<b>script>alert(1)<</b>/script>")).toBe("Hi alert(1)");
+    expect(markdownToText("Hi <scr<script>ipt>alert(1)</script>")).toBe("Hi script>alert(1)");
+    expect(markdownToText("Hi <<b>script>alert(1)<</b>/script>")).toBe(
+      "Hi script>alert(1)/script>",
+    );
     expect(markdownToText("Hi <**script**>alert(1)")).toBe("Hi alert(1)");
     expect(markdownToText("Hi <script src=x")).toBe("Hi script src=x");
     expect(markdownToText("Hi <<script src=x")).toBe("Hi script src=x");
-    expect(markdownToText("A <!-- x > y --> B <!-- z --!> C <!-- open <b>")).toBe("A  B  C ");
-    expect(markdownToText("3 < 5 and 7 > 6, <3")).toBe("3 < 5 and 7 > 6, <3");
     for (const body of ["<scr<script>ipt>", "<<b>script>", "a <script", "<!-<!---->-->"]) {
       expect(markdownToText(body)).not.toMatch(/<[a-z!/?]/i);
     }
+  });
+
+  it("drops comments, and only the opener of one left unclosed", () => {
+    expect(markdownToText("A <!-- x > y --> B <!-- z --!> C")).toBe("A  B  C");
+    expect(markdownToText("<!-->x <!--->y <!---->z")).toBe("x y z");
+    expect(markdownToText("Text <!-- unclosed\n\nnext paragraph")).toBe(
+      "Text  unclosed\n\nnext paragraph",
+    );
+  });
+
+  it("keeps a `<` that can't start a tag, and drops one that could", () => {
+    expect(markdownToText("3 < 5 and 7 > 6, <3, a <= b, <- back")).toBe(
+      "3 < 5 and 7 > 6, <3, a <= b, <- back",
+    );
+    // The price of leaving no tag opener behind.
+    expect(markdownToText("a<b, x <y, </3, <<EOF")).toBe("ab, x y, /3, EOF");
   });
 
   it("summarises the opening paragraphs to a meta-description length", () => {
