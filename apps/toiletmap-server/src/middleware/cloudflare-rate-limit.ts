@@ -178,8 +178,8 @@ export const rateLimiters = {
   }),
 
   /**
-   * Heavy public reads (`/api/loos/dump?rich=true`, `/search`, `/metrics`,
-   * wide proximity searches, 4-character geohash prefixes and wide legacy
+   * Heavy public reads (`/api/loos/dump?rich=true`, `/search`, wide
+   * proximity searches, 4-character geohash prefixes and wide legacy
    * GraphQL queries): the write binding (20 req/min) under its own per-IP
    * key, on top of the read limiter. Cache hits count too. Admins skip it on
    * the REST routes (the dataset explorer pages through `/search`); the

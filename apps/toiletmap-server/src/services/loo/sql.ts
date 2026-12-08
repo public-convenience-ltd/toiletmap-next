@@ -204,15 +204,8 @@ const extractSearchFilters = (params: LooSearchParams): SearchFilterParams => ({
   hasLocation: params.hasLocation,
 });
 
-export const createSearchWhereBuilder = (params: LooSearchParams) => {
-  const filterParams = extractSearchFilters(params);
-  const baseConditions = buildSearchFilterConditions(filterParams);
-
-  return (extra?: Prisma.Sql | Prisma.Sql[]) => {
-    const extras = extra ? (Array.isArray(extra) ? extra : [extra]) : [];
-    return buildWhereClauseFromConditions([...baseConditions, ...extras]);
-  };
-};
+const buildSearchWhereClause = (params: LooSearchParams) =>
+  buildWhereClauseFromConditions(buildSearchFilterConditions(extractSearchFilters(params)));
 
 type BuildSearchQueryArgs = {
   params: LooSearchParams;
@@ -225,10 +218,9 @@ type BuildSearchQueryArgs = {
  * Returns both the data query and the count query.
  */
 export const buildSearchQueries = ({ params, limit, offset }: BuildSearchQueryArgs) => {
-  const buildWhere = createSearchWhereBuilder(params);
   const orderExpression = SORT_ORDER_SQL[params.sort] ?? SORT_ORDER_SQL["updated-desc"];
   const orderSql = Prisma.sql`ORDER BY ${Prisma.join([orderExpression, Prisma.sql`loo.id ASC`])}`;
-  const whereClause = buildWhere();
+  const whereClause = buildSearchWhereClause(params);
 
   const dataQuery = Prisma.sql`
     ${buildSelectClause()}

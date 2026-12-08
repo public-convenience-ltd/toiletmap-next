@@ -18,7 +18,6 @@ import {
   MAX_SEARCH_PAGE,
   MIN_GEOHASH_PREFIX_LENGTH,
   PROXIMITY_COORDINATE_DECIMALS,
-  RECENT_WINDOW_DAYS,
 } from "../../common/constants";
 import {
   booleanField,
@@ -334,10 +333,6 @@ export const searchQuerySchema = searchQueryShape.superRefine((value, ctx) => {
   }
 });
 
-export const metricsQuerySchema = searchQueryShape.extend({
-  recentWindowDays: createNumberParam(1, 365, RECENT_WINDOW_DAYS),
-});
-
 /** GET /loos/statistics takes no parameters (so none can vary its cache key). */
 export const statisticsQuerySchema = z.object({}).strict();
 
@@ -429,7 +424,6 @@ export const idsQuerySchema = z
   .strict();
 
 export type SearchQuery = z.infer<typeof searchQuerySchema>;
-export type MetricsQuery = z.infer<typeof metricsQuerySchema>;
 
 const SYNC_CURSOR_MAX_AGE_MS = SYNC_CURSOR_MAX_AGE_DAYS * 24 * 60 * 60 * 1000;
 const SYNC_CURSOR_FUTURE_ALLOWANCE_MS = SYNC_CURSOR_FUTURE_ALLOWANCE_SECONDS * 1000;

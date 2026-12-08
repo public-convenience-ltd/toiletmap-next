@@ -1,35 +1,60 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { getTestContext } from "./setup";
 import { cleanupManager } from "./utils/cleanup";
 import type { QueuedBody } from "./utils/response-types";
 import { sessionCookie, TEST_ORIGIN } from "./utils/session";
 import { callApi, jsonRequest, readJson } from "./utils/test-client";
 
-type RootBody = {
-  user: { sub: string; name?: string; nickname?: string; email?: string } | null;
+/** A create body the route refuses (400) after its rate limiters: nothing is written. */
+const INVALID_CREATE = { openingTimes: [["invalid"]] };
+const USER_WRITE_KEY = "write:user:";
+
+/**
+ * Who the API (optional auth on `/api/*`) thinks the caller is: the account a
+ * create is rate-limited under. A signed-in create passes the per-user write
+ * limiter, whose key names the account; an anonymous one never reaches the
+ * write limiters at all (null).
+ */
+const whoAmI = async (headers: Record<string, string>, env = {}) => {
+  const limit = vi.fn(async (_options: { key: string }) => ({ success: true }));
+  const response = await callApi(
+    "/api/loos",
+    jsonRequest("POST", INVALID_CREATE, { Origin: TEST_ORIGIN, ...headers }),
+    { env: { ...env, RATE_LIMIT_WRITE: { limit } } },
+  );
+  expect(response.status).toBe(400);
+  if (limit.mock.calls.length === 0) return { response, sub: null };
+  const key = limit.mock.calls
+    .map(([options]) => options.key)
+    .find((candidate) => candidate.startsWith(USER_WRITE_KEY));
+  expect(key, "a signed-in create is limited under its account").toBeDefined();
+  return { response, sub: key?.slice(USER_WRITE_KEY.length) ?? null };
 };
 
-/** Who the server thinks the caller is, per the root endpoint (optional auth). */
-const whoAmI = async (headers: Record<string, string>, env = {}) => {
-  const response = await callApi("/", { headers }, { env });
-  expect(response.status).toBe(200);
-  return { response, user: (await readJson<RootBody>(response)).user };
+/**
+ * The admin's access-denied page, which greets a signed-in non-admin by the
+ * session's profile ("Hi <name, else nickname>", "signed in as <email>").
+ */
+const deniedPage = async (cookie: string) => {
+  const response = await callApi("/admin", { headers: { Cookie: cookie } });
+  expect(response.status).toBe(403);
+  return response.text();
 };
 
 describe("Authentication via Cookies", () => {
   it("authenticates a session by its access token", async () => {
     const { issueToken } = getTestContext();
-    const { user } = await whoAmI({ Cookie: `access_token=${issueToken()}` });
-    expect(user?.sub).toBe("auth0|integration-test-user");
+    const { sub } = await whoAmI({ Cookie: `access_token=${issueToken()}` });
+    expect(sub).toBe("auth0|integration-test-user");
   });
 
   it("does not accept an id_token as a credential (the access token failed)", async () => {
     const { issueToken } = getTestContext();
     const idToken = issueToken({ aud: process.env.AUTH0_CLIENT_ID });
-    const { response, user } = await whoAmI({
+    const { response, sub } = await whoAmI({
       Cookie: `id_token=${idToken}; access_token=not-a-token`,
     });
-    expect(user).toBeNull();
+    expect(sub).toBeNull();
     // The broken session is cleared.
     expect(response.headers.get("set-cookie")).toContain("access_token=;");
   });
@@ -37,11 +62,12 @@ describe("Authentication via Cookies", () => {
   it("does not accept an id_token sent as the access token", async () => {
     const { issueToken } = getTestContext();
     const idToken = issueToken({ aud: process.env.AUTH0_CLIENT_ID });
-    const { user } = await whoAmI({ Cookie: `access_token=${idToken}` });
-    expect(user).toBeNull();
+    const { sub } = await whoAmI({ Cookie: `access_token=${idToken}` });
+    expect(sub).toBeNull();
   });
 
   it("takes the profile from the verified id_token and ignores a user_info cookie", async () => {
+    const { issueToken } = getTestContext();
     const sub = "auth0|profile-user";
     const cookie = sessionCookie({
       sub,
@@ -50,13 +76,29 @@ describe("Authentication via Cookies", () => {
     const forged = Buffer.from(
       JSON.stringify({ sub, name: "Someone Else", nickname: "spoofed" }),
     ).toString("base64");
-    const { user } = await whoAmI({ Cookie: `${cookie}; user_info=${forged}` });
-    expect(user).toMatchObject({
+    expect((await whoAmI({ Cookie: `${cookie}; user_info=${forged}` })).sub).toBe(sub);
+
+    const page = await deniedPage(`${cookie}; user_info=${forged}`);
+    expect(page).toContain("Hi Łukasz Ŵyn,");
+    expect(page).toContain("signed in as <strong>lukasz@example.com</strong>");
+
+    // The page shows the nickname only when there is no name, so neither token carries one.
+    const accessToken = issueToken({ sub, name: "" });
+    const idToken = issueToken({
       sub,
-      name: "Łukasz Ŵyn",
+      name: "",
       nickname: "łukasz",
-      email: "lukasz@example.com",
+      aud: process.env.AUTH0_CLIENT_ID,
     });
+    const nicknamePage = await deniedPage(
+      `id_token=${idToken}; access_token=${accessToken}; user_info=${forged}`,
+    );
+    expect(nicknamePage).toContain("Hi łukasz,");
+
+    for (const text of [page, nicknamePage]) {
+      expect(text).not.toContain("Someone Else");
+      expect(text).not.toContain("spoofed");
+    }
   });
 
   it("ignores the profile of an id_token that belongs to someone else", async () => {
@@ -67,9 +109,11 @@ describe("Authentication via Cookies", () => {
       name: "Other User",
       aud: process.env.AUTH0_CLIENT_ID,
     });
-    const { user } = await whoAmI({ Cookie: `access_token=${accessToken}; id_token=${idToken}` });
-    expect(user?.sub).toBe("auth0|real-user");
-    expect(user?.name).not.toBe("Other User");
+    const cookie = `access_token=${accessToken}; id_token=${idToken}`;
+    expect((await whoAmI({ Cookie: cookie })).sub).toBe("auth0|real-user");
+    const page = await deniedPage(cookie);
+    expect(page).toContain("signed in as <strong>");
+    expect(page).not.toContain("Other User");
   });
 
   it("refuses an access token whose audience is a delimited string", async () => {
@@ -79,8 +123,8 @@ describe("Authentication via Cookies", () => {
       `${apiAudience},https://example.auth0.com/userinfo`,
       `${apiAudience} https://example.auth0.com/userinfo`,
     ]) {
-      const { user } = await whoAmI({ Cookie: `access_token=${issueToken({ aud })}` });
-      expect(user).toBeNull();
+      const { sub } = await whoAmI({ Cookie: `access_token=${issueToken({ aud })}` });
+      expect(sub).toBeNull();
     }
   });
 
@@ -88,8 +132,8 @@ describe("Authentication via Cookies", () => {
     const { issueToken } = getTestContext();
     const apiAudience = process.env.AUTH0_AUDIENCE as string;
     const accessToken = issueToken({ aud: [apiAudience, "https://example.auth0.com/userinfo"] });
-    const { user } = await whoAmI({ Cookie: `access_token=${accessToken}` });
-    expect(user?.sub).toBe("auth0|integration-test-user");
+    const { sub } = await whoAmI({ Cookie: `access_token=${accessToken}` });
+    expect(sub).toBe("auth0|integration-test-user");
   });
 
   it("refuses every token when no audience is configured", async () => {
@@ -127,8 +171,8 @@ describe("Auth0 signing keys unavailable", () => {
 
   it("treats a bearer token as anonymous on optional-auth routes", async () => {
     const { issueToken } = getTestContext();
-    const { user } = await whoAmI({ Authorization: `Bearer ${issueToken()}` }, OUTAGE_ENV);
-    expect(user).toBeNull();
+    const { sub } = await whoAmI({ Authorization: `Bearer ${issueToken()}` }, OUTAGE_ENV);
+    expect(sub).toBeNull();
   });
 
   it("queues a write instead of refusing it or applying it", async () => {

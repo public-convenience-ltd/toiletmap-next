@@ -109,25 +109,6 @@ export type ReportResponse = z.infer<typeof ReportResponseSchema>;
 // Re-export types for backwards compatibility
 export type { OpeningTimes };
 
-export type LooMetricsResponse = {
-  recentWindowDays: number;
-  totals: {
-    filtered: number;
-    active: number;
-    verified: number;
-    accessible: number;
-    babyChange: number;
-    radar: number;
-    freeAccess: number;
-    recent: number;
-  };
-  areas: Array<{
-    areaId: string | null;
-    name: string;
-    count: number;
-  }>;
-};
-
 // Schema for validating toilets database records from JSON audit fields
 // This matches the structure of the toilets table in Prisma
 export const ToiletsRecordSchema = z
