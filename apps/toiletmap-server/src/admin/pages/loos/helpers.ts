@@ -1,8 +1,7 @@
+import { SEARCH_TEXT_MAX_LENGTH } from "@toiletmap/api-contract/limits";
 import { z } from "zod";
 import { pageNumber } from "../../utils/params";
-import { PAGE_SIZE_OPTIONS } from "./constants";
-
-const SORT_COLUMNS = ["name", "updated_at", "verified_at", "created_at"] as const;
+import { PAGE_SIZE_OPTIONS, SORT_COLUMNS } from "./constants";
 
 /** The explorer's URL parameters. A missing or unknown value takes the default. */
 const loosListParams = z.object({
@@ -11,7 +10,7 @@ const loosListParams = z.object({
   area: z
     .string()
     .trim()
-    .transform((area) => area.slice(0, 200))
+    .transform((area) => area.slice(0, SEARCH_TEXT_MAX_LENGTH))
     .catch(""),
   page: pageNumber,
   pageSize: z

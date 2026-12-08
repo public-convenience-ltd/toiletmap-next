@@ -1,7 +1,7 @@
+import { DATASET_LATEST_MANIFEST_KEY } from "@toiletmap/api-contract";
 import {
   type DatasetManifest,
   type ExportOutcome,
-  LATEST_MANIFEST_KEY,
   parseManifest,
   runDatasetExport,
 } from "../../../services/export";
@@ -64,7 +64,7 @@ export type DatasetExportStatus =
 export const loadDatasetExportStatus = async (env: Env): Promise<DatasetExportStatus> => {
   if (!env.EXPORTS) return { configured: false };
   try {
-    const object = await env.EXPORTS.get(LATEST_MANIFEST_KEY);
+    const object = await env.EXPORTS.get(DATASET_LATEST_MANIFEST_KEY);
     return { configured: true, manifest: parseManifest(object ? await object.text() : null) };
   } catch {
     return { configured: true, manifest: null, error: true };

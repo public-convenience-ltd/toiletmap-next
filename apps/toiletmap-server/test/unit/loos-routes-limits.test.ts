@@ -9,13 +9,13 @@
  * - edge-cache keys come from the validated parameters, not the raw URL;
  * - heavy reads take the stricter `heavy:<ip>` limit, confirmed admins excepted.
  */
+import { MAX_SEARCH_OFFSET } from "@toiletmap/api-contract/limits";
 import { Hono } from "hono";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { __adminRoleTestUtils } from "../../src/auth/auth0-lookups";
 import {
   DEFAULT_PROXIMITY_RADIUS,
   MAX_IDS_PER_REQUEST,
-  MAX_SEARCH_OFFSET,
   MAX_SEARCH_PAGE,
 } from "../../src/common/constants";
 import { normalisedCacheKey } from "../../src/middleware/cache";
@@ -208,6 +208,20 @@ describe("GET /api/loos/updates cursor bounds", () => {
     expect(response.status).toBe(400);
     const body = (await response.json()) as { issues: { since?: { _errors: string[] } } };
     expect(body.issues.since?._errors).toEqual(["Invalid ISO date string for 'since' parameter"]);
+    expect(calls).toHaveLength(0);
+  });
+
+  it.each([
+    ["missing", "/api/loos/updates", "undefined"],
+    ["repeated", "/api/loos/updates?since=a&since=b", "array"],
+  ])("reports a %s since as not a string", async (_, path, received) => {
+    const { service, calls } = createFakeService();
+    const response = await request(service, path);
+    expect(response.status).toBe(400);
+    const body = (await response.json()) as { issues: { since?: { _errors: string[] } } };
+    expect(body.issues.since?._errors).toEqual([
+      `Invalid input: expected string, received ${received}`,
+    ]);
     expect(calls).toHaveLength(0);
   });
 });

@@ -1,8 +1,13 @@
+import { OpeningTimesSchema } from "@toiletmap/api-contract";
 import {
   LOO_NAME_MAX_LENGTH,
+  LOO_SEARCH_SORTS,
   LOO_TEXT_MAX_LENGTH,
+  MAX_SEARCH_OFFSET,
   REMOVAL_CATEGORIES,
   REPORT_DETAILS_MAX_LENGTH,
+  SEARCH_AREA_TYPE_MAX_LENGTH,
+  SEARCH_TEXT_MAX_LENGTH,
 } from "@toiletmap/api-contract/limits";
 import { z } from "zod";
 import {
@@ -16,7 +21,6 @@ import {
   MAX_IDS_PER_REQUEST,
   MAX_PROXIMITY_RADIUS,
   MAX_SEARCH_LIMIT,
-  MAX_SEARCH_OFFSET,
   MAX_SEARCH_PAGE,
   MIN_GEOHASH_PREFIX_LENGTH,
   MIN_SEARCH_LIMIT,
@@ -28,7 +32,6 @@ import {
   createNumberParam,
   normalizeOptionalOption,
   nullableTrimmed,
-  openingTimesSchema,
   optionalTrimmedFilter,
   QUERY_NUMBER_FORMAT,
   QUERY_WHOLE_NUMBER_FORMAT,
@@ -36,7 +39,6 @@ import {
   triStateFilterSchema,
 } from "../../common/schemas";
 import { SYNC_CURSOR_FUTURE_ALLOWANCE_SECONDS, SYNC_CURSOR_MAX_AGE_DAYS } from "../../services/loo";
-import { LooSearchSortOptions } from "../../services/loo/types";
 
 const LOO_ID_MESSAGE = `must be a ${LOO_ID_LENGTH} character hexadecimal id`;
 
@@ -201,7 +203,7 @@ export const baseMutationSchema = z
     removalReason: nullableTrimmed(LOO_TEXT_MAX_LENGTH).describe(
       `Admins only (anyone else gets 400 \`admin_only_fields\`). ${TRIMMED_TO_NULL}`,
     ),
-    openingTimes: openingTimesSchema.optional(),
+    openingTimes: OpeningTimesSchema.optional(),
     // allow clearing with null (admins only) and omit with undefined
     location: mutationCoordinatesSchema
       .nullable()
@@ -326,16 +328,16 @@ const ALL_OR_UNKNOWN = "Omit to include all values, or use `unknown` for records
 
 const searchQueryShape = z
   .object({
-    search: optionalTrimmedFilter(200).describe(
+    search: optionalTrimmedFilter(SEARCH_TEXT_MAX_LENGTH).describe(
       "Keyword search across id, name, geohash, and notes.",
     ),
-    areaName: optionalTrimmedFilter(200).describe(
+    areaName: optionalTrimmedFilter(SEARCH_TEXT_MAX_LENGTH).describe(
       "Matches administrative area name (case-insensitive).",
     ),
-    area: optionalTrimmedFilter(200).describe(
+    area: optionalTrimmedFilter(SEARCH_TEXT_MAX_LENGTH).describe(
       "One administrative area by its exact name (case-insensitive). `areaName` matches any part of a name.",
     ),
-    areaType: optionalTrimmedFilter(100).describe(
+    areaType: optionalTrimmedFilter(SEARCH_AREA_TYPE_MAX_LENGTH).describe(
       "Matches administrative area type (case-insensitive).",
     ),
     active: triStateFilterSchema.describe(
@@ -361,7 +363,7 @@ const searchQueryShape = z
       "Filter by whether the record has a known location. Use `any` to include all values.",
     ),
     sort: z
-      .preprocess(normalizeOptionalOption, z.enum(LooSearchSortOptions).default("updated-desc"))
+      .preprocess(normalizeOptionalOption, z.enum(LOO_SEARCH_SORTS).default("updated-desc"))
       .default("updated-desc")
       .describe("Sort order for results."),
     limit: createNumberParam(MIN_SEARCH_LIMIT, MAX_SEARCH_LIMIT, DEFAULT_SEARCH_LIMIT).describe(
@@ -508,9 +510,15 @@ const REFETCH_DUMP = "Fetch /api/loos/dump again and use its cursor";
  */
 export const updatesQuerySchema = z
   .object({
-    since: z
-      .string()
-      .datetime({ message: "Invalid ISO date string for 'since' parameter" })
+    // The message replaces only the format error, so a missing or repeated `since` keeps
+    // Zod's "expected string" message.
+    since: z.iso
+      .datetime({
+        error: (issue) =>
+          issue.code === "invalid_format"
+            ? "Invalid ISO date string for 'since' parameter"
+            : undefined,
+      })
       .refine((since) => !(Date.now() - Date.parse(since) > SYNC_CURSOR_MAX_AGE_MS), {
         message: `'since' is more than ${SYNC_CURSOR_MAX_AGE_DAYS} days old. ${REFETCH_DUMP}`,
       })

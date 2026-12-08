@@ -33,6 +33,8 @@ export {
 export {
   type AdminArea,
   AdminAreaSchema,
+  type CompressedLoo,
+  CompressedLooSchema,
   type Coordinates,
   CoordinatesSchema,
   DayOpeningHoursSchema,
@@ -48,6 +50,12 @@ export {
   SearchLooResponseSchema,
 } from "./loo";
 export {
+  DATASET_ARCHIVE_PREFIX,
+  DATASET_FILES,
+  DATASET_LATEST_MANIFEST_KEY,
+  DATASET_LATEST_PREFIX,
+  DATASET_MANIFEST_CONTENT_TYPE,
+  DATASET_MANIFEST_NAME,
   type DatasetManifest,
   type DatasetManifestFile,
   DatasetManifestFileSchema,

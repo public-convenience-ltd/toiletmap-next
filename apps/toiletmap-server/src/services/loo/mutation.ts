@@ -1,4 +1,4 @@
-import { openingTimesSchema } from "../../common/schemas";
+import { OpeningTimesSchema } from "@toiletmap/api-contract";
 import type { Prisma } from "../../generated/prisma/client";
 import type { LooMutationAttributes } from "./types";
 
@@ -61,7 +61,7 @@ export function mapMutationToPrismaData(
 
   if (mutation.openingTimes !== undefined) {
     // Preserve explicit null semantics on JSON, validate with schema
-    const validated = openingTimesSchema.parse(mutation.openingTimes ?? null);
+    const validated = OpeningTimesSchema.parse(mutation.openingTimes ?? null);
     data.opening_times = validated as Prisma.InputJsonValue;
   }
 

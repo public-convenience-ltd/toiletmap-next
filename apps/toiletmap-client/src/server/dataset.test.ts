@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { DATASET_FILES } from "@toiletmap/api-contract";
 import { beforeEach, describe, expect, it } from "vitest";
 import { FakeDatasetBucket } from "../test/r2-fake";
 import {
@@ -218,6 +219,32 @@ describe("serveDatasetFile", () => {
     const missing = await serve("archive/2020-01-01/toilets.csv");
     expect(missing.status).toBe(404);
     expect(missing.headers.get("cache-control")).toBe("no-store");
+  });
+
+  it("serves exactly the three published files, so adding one to DATASET_FILES is a choice made here too", async () => {
+    const names = new Set([
+      ...DATASET_FILES.map((file) => file.name),
+      "toilets.json",
+      "toilets.csv",
+      "manifest.json",
+      "run.json",
+      "toilets.geojson",
+    ]);
+    const served: string[] = [];
+    for (const prefix of ["latest/", "archive/2026-11-17/"]) {
+      for (const name of names) {
+        bucket.put(`${prefix}${name}`, "x");
+        if ((await serve(`${prefix}${name}`)).status === 200) served.push(`${prefix}${name}`);
+      }
+    }
+    expect(served.sort()).toEqual([
+      "archive/2026-11-17/manifest.json",
+      "archive/2026-11-17/toilets.csv",
+      "archive/2026-11-17/toilets.json",
+      "latest/manifest.json",
+      "latest/toilets.csv",
+      "latest/toilets.json",
+    ]);
   });
 
   it("refuses other methods", async () => {

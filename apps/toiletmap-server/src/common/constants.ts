@@ -1,3 +1,5 @@
+import { MAX_SEARCH_OFFSET } from "@toiletmap/api-contract/limits";
+
 /**
  * The required length for loo IDs.
  * IDs are 24 characters (12 bytes in hex encoding).
@@ -23,14 +25,6 @@ export const DEFAULT_PROXIMITY_RADIUS = 1000;
  * Maximum proximity radius in meters for nearby loo searches
  */
 export const MAX_PROXIMITY_RADIUS = 50000;
-
-/**
- * Largest row offset (`(page - 1) * limit`) the search endpoint accepts. The
- * whole dataset, inactive loos included, is a few tens of thousands of rows,
- * so every page the admin explorer offers fits even at 10 per page; it only
- * stops absurd offsets.
- */
-export const MAX_SEARCH_OFFSET = 100_000;
 
 /** Highest `page` the search endpoint accepts (reachable only at `limit=1`). */
 export const MAX_SEARCH_PAGE = MAX_SEARCH_OFFSET + 1;
