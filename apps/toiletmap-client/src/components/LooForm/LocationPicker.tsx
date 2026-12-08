@@ -6,32 +6,16 @@ import { fetchNearbyLoos } from "../../api/nearby";
 import { usePlaceSearch } from "../../hooks/usePlaceSearch";
 import { useStateRef } from "../../hooks/useStateRef";
 import { BRAND_PINK, getIconString, makeIcon, PIN_PATH } from "../LooMap/looIcon";
-import {
-  addFormView,
-  addToiletHref,
-  DEFAULT_MAP_VIEW,
-  type MapView,
-  mapViewFromSearch,
-  PIN_PLACE_ZOOM,
-  readMapView,
-  toMapView,
-  wrapLng,
-} from "../LooMap/mapView";
+import { addToiletHref, type MapView } from "../LooMap/mapView";
 import PlaceSearchAttribution from "../PlaceSearchAttribution";
-import {
-  distanceMeters,
-  formatDistance,
-  isValidLatLng,
-  type LatLng,
-  PICKER_DISTANCE,
-} from "./geometry";
+import { distanceMeters, formatDistance, type LatLng, PICKER_DISTANCE } from "./geometry";
+import { assessCandidate, candidateIssue, MIN_CONFIRM_ZOOM } from "./LocationPicker/candidate";
 import { formatCoordinates, isNullIsland, parseCoordinates } from "./LocationPicker/coordinates";
 import styles from "./LocationPicker/LocationPicker.module.css";
 import {
   bigMoveText,
-  GEO_BLOCKED,
   GEO_FAILED,
-  GEO_UNAVAILABLE,
+  geolocationErrorMessage,
   type JumpKind,
   jumpAddAnnouncement,
   type Line,
@@ -39,21 +23,39 @@ import {
   lineFor,
   ZOOM_IN_LABEL,
 } from "./LocationPicker/line";
-import { describeMove, type MoveSummary, NOT_MOVED_METERS } from "./LocationPicker/move";
+import { describeMove, NOT_MOVED_METERS } from "./LocationPicker/move";
 import {
   DUPLICATE_RADIUS_METERS,
   findNearbyMatch,
+  matchName,
   NEARBY_MIN_ZOOM,
   NEARBY_RADIUS_METERS,
   type NearbyMatch,
   type PlacedNearbyLoo,
   pickerNearbyQuery,
   placedNearbyLoos,
+  questionText,
 } from "./LocationPicker/nearby";
+import type {
+  LocationChangeSource,
+  LocationPickerHandle,
+  PendingLocation,
+  PickerIssue,
+  PickerResolution,
+  ResolveOptions,
+} from "./LocationPicker/types";
+import {
+  hasValidLocation,
+  metersPerPixel,
+  resolveStartView,
+  round6,
+  toLatLng,
+} from "./LocationPicker/view";
 import { shouldOfferLocationReset } from "./pinActions";
 
 /** The picker never keeps a location from further out than this: the pin must be accurate. */
-export const MIN_CONFIRM_ZOOM = PIN_PLACE_ZOOM;
+export { MIN_CONFIRM_ZOOM };
+
 /** Zoom used for the locked preview of a placed pin. */
 const PLACED_ZOOM = 17;
 /** Zoom "Use my location" and "Enter coordinates" go to (at least). */
@@ -132,68 +134,19 @@ type MoveSource =
   /** Putting the exact centre back after a zoom (Leaflet rounds it to a pixel). */
   | "restore";
 
+export type {
+  LocationChangeSource,
+  LocationPickerHandle,
+  PendingLocation,
+  PickerIssue,
+  PickerResolution,
+  ResolveOptions,
+} from "./LocationPicker/types";
 /** A jump the picker made for the user: search, "Use my location" or typed coordinates. */
 export type { JumpKind };
 
 /** How a new toilet's pin was placed (add flow). */
 type Placement = "pan" | JumpKind;
-
-/** Why the picker can't keep the pin where it is without the user answering something. */
-export type PickerIssue = "zoom" | "bigMove" | "jump" | "duplicate";
-
-/** How a location reached the form: confirmed, kept automatically on moving on, or reset. */
-export type LocationChangeSource = "confirmed" | "auto" | "reset";
-
-/** The spot the pin is on while moving, not yet kept. */
-export interface PendingLocation {
-  location: LatLng;
-  /** True when moving on (or saving) would keep it with no question asked. */
-  keepable: boolean;
-  issue: PickerIssue | null;
-  /**
-   * The duplicate check has been done for this spot (no match, or the user said it's a
-   * different toilet), or it doesn't need one. Only a checked spot may be put in a draft: a
-   * restored draft's location is not checked again.
-   */
-  checked: boolean;
-}
-
-export type PickerResolution =
-  /** The form's location is settled: `location` is what it is now (null: no pin at all). */
-  | { kind: "ok"; location: LatLng | null; source: LocationChangeSource | null }
-  /**
-   * The pin can't be kept yet: the user has to answer `issue` (`name`: the possible duplicate;
-   * `jump`: what moved the map, for a jump while editing).
-   */
-  | { kind: "blocked"; issue: PickerIssue; name?: string; jump?: JumpKind }
-  /**
-   * A new toilet whose pin isn't placed: the map is where it opened, or (`accuracy`, in metres)
-   * at a rough "Use my location" fix.
-   */
-  | { kind: "unplaced"; accuracy?: number };
-
-export interface ResolveOptions {
-  /** Resolving for Save, which checks a kept move itself (see LocationPickerHandle.resolve). */
-  save?: boolean;
-}
-
-/** What the form can ask of the picker (LooForm holds it in a ref). */
-export interface LocationPickerHandle {
-  /**
-   * Keep a pending move if it is safe to, or say what blocks it. Moving on to another question
-   * resolves without options. Save passes `save: true`: a jump to typed coordinates or the
-   * device's position is then kept too (the review sheet lists it, as it does a dragged move),
-   * where moving on leaves it for "Use this location". A search
-   * jump, a big move, too little zoom and a duplicate question still block.
-   */
-  resolve: (options?: ResolveOptions) => Promise<PickerResolution>;
-  /** "Yes, it's on the toilet": keep a never-moved pin where the map opened. */
-  placeHere: () => LatLng | null;
-  /** Put focus on the map, moving if needed ("Move the map"). */
-  focusMap: () => void;
-  /** Take the user to (or fix) what blocks keeping the pin: the error summary's link. */
-  fixIssue: (issue: PickerIssue) => void;
-}
 
 export interface LocationPickerProps {
   /** Current pin position, or null when no pin has been placed yet. */
@@ -241,26 +194,6 @@ export interface LocationPickerProps {
   blockedIssue?: PickerIssue | null;
 }
 
-const round6 = (n: number) => Number(n.toFixed(6));
-/** A map centre as data: Leaflet doesn't wrap it, so on another copy of the world it reads 185. */
-const toLatLng = (value: { lat: number; lng: number }): LatLng => ({
-  lat: value.lat,
-  lng: wrapLng(value.lng),
-});
-const hasValidLocation = (value: LatLng | null | undefined): value is LatLng =>
-  !!value && isValidLatLng(value.lat, value.lng);
-
-function resolveStartView(mode: "add" | "edit", initialView?: MapView | null): MapView {
-  const given = initialView ? toMapView(initialView.lat, initialView.lng, initialView.zoom) : null;
-  const fromUrl =
-    !given && mode === "add" && typeof window !== "undefined"
-      ? mapViewFromSearch(window.location.search)
-      : null;
-  // The opening view is never a placed pin, wherever it came from (the "Add a toilet here"
-  // link carries the live map view): it only decides where the user starts looking.
-  return addFormView(given ?? fromUrl ?? readMapView() ?? DEFAULT_MAP_VIEW);
-}
-
 function setInteractive(map: L.Map, on: boolean, el: HTMLElement | null) {
   for (const name of INTERACTION_HANDLERS) {
     const handler = map[name] as L.Handler | undefined;
@@ -283,77 +216,8 @@ const isDesktopPointer = () => {
   }
 };
 
-const geolocationErrorMessage = (error: GeolocationPositionError | { code?: number }) =>
-  error.code === 1 ? GEO_BLOCKED : GEO_UNAVAILABLE;
-
-/** Metres per screen pixel at `zoom` (Web Mercator), at latitude `lat`. */
-const metersPerPixel = (lat: number, zoom: number) =>
-  (156_543.034 * Math.cos((lat * Math.PI) / 180)) / 2 ** zoom;
 /** A zoom that shifts the centre by no more than this many pixels only rounded it. */
 const ZOOM_ROUNDING_PX = 2;
-
-/** The name a duplicate question uses for the toilet it asks about. */
-const matchName = (match: NearbyMatch) =>
-  match.kind === "active" ? (match.loo.name ?? "an unnamed toilet") : "the removed toilet nearby";
-
-/** The duplicate question, as text (the same words as on screen, for the announcement). */
-const questionText = (match: NearbyMatch) =>
-  match.kind === "active"
-    ? `There's already a toilet ${formatDistance(match.distance, PICKER_DISTANCE)} away: ${matchName(match)}. Is it the same one?`
-    : `A removed toilet was recorded ${formatDistance(match.distance, PICKER_DISTANCE)} away. Is this the same toilet, back again?`;
-
-type Candidate =
-  /** The centre is where the form's location already is: nothing new to keep. */
-  | { kind: "same" }
-  /** A new toilet whose pin hasn't been placed: the map is where it opened. */
-  | { kind: "unplaced" }
-  /** A new spot, kept when moving on unless `issue` says why not. */
-  | { kind: "move"; move: MoveSummary | null; issue: PickerIssue | null };
-
-/** What stops keeping the pin for `candidate` at `zoom` (an unplaced pin can still be blocked). */
-const candidateIssue = (candidate: Candidate, zoom: number, promptOpen: boolean) =>
-  candidate.kind === "move"
-    ? candidate.issue
-    : candidate.kind === "unplaced"
-      ? zoom < MIN_CONFIRM_ZOOM
-        ? "zoom"
-        : promptOpen
-          ? "duplicate"
-          : null
-      : null;
-
-/** What keeping the pin at `at` would mean (pure, so render and async code agree). */
-function assessCandidate(args: {
-  at: LatLng;
-  zoom: number;
-  current: LatLng | null;
-  original: LatLng | null;
-  placed: boolean;
-  jump: boolean;
-  promptOpen: boolean;
-  /** Adding: the map is at a rough device fix, which never places the pin by itself. */
-  approximate?: boolean;
-}): Candidate {
-  const { at, zoom, current, original, placed, jump, promptOpen, approximate = false } = args;
-  if (current && distanceMeters(current, at) <= NOT_MOVED_METERS) return { kind: "same" };
-  // A rough fix leaves the pin not placed, even where an earlier spot was kept: keeping it
-  // would put the toilet wherever the device guessed.
-  if (!original && (approximate || (!current && !placed))) return { kind: "unplaced" };
-  const move = original ? describeMove(original, at) : null;
-  // Back at the saved location is always safe to keep, at any zoom.
-  const issue: PickerIssue | null = move?.unmoved
-    ? null
-    : zoom < MIN_CONFIRM_ZOOM
-      ? "zoom"
-      : move?.big
-        ? "bigMove"
-        : promptOpen
-          ? "duplicate"
-          : original && jump && !move?.unmoved
-            ? "jump"
-            : null;
-  return { kind: "move", move, issue };
-}
 
 /**
  * Where the toilet is. The pin is the centre of the map: move the map until it is on the toilet

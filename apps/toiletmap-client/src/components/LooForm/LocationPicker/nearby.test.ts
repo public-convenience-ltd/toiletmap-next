@@ -3,9 +3,11 @@ import { proximityUrl, readNearbyLoos } from "../../../api/nearby";
 import {
   DUPLICATE_RADIUS_METERS,
   findNearbyMatch,
+  matchName,
   type PlacedNearbyLoo,
   pickerNearbyQuery,
   placedNearbyLoos,
+  questionText,
 } from "./nearby";
 
 /** What the picker reads from a lookup's body. */
@@ -143,5 +145,22 @@ describe("findNearbyMatch when moving an existing toilet", () => {
     const gone = [loo("gone", 10, false)];
     expect(findNearbyMatch(at(9), gone, null, undefined, { includeRemoved: false })).toBeNull();
     expect(findNearbyMatch(at(9), gone)).toMatchObject({ kind: "removed" });
+  });
+});
+
+describe("the duplicate question's words", () => {
+  it("names an active toilet (or says it has no name), and the removed one", () => {
+    const named = { kind: "active" as const, loo: loo("Station toilets", 12), distance: 12 };
+    const unnamed = { ...named, loo: { ...named.loo, name: null } };
+    const removed = { kind: "removed" as const, loo: loo("gone", 8, false), distance: 8 };
+    expect(matchName(named)).toBe("Station toilets");
+    expect(matchName(unnamed)).toBe("an unnamed toilet");
+    expect(matchName(removed)).toBe("the removed toilet nearby");
+    expect(questionText(named)).toBe(
+      "There's already a toilet 12 m away: Station toilets. Is it the same one?",
+    );
+    expect(questionText(removed)).toBe(
+      "A removed toilet was recorded 8 m away. Is this the same toilet, back again?",
+    );
   });
 });
