@@ -126,13 +126,21 @@ export function postAuthorNames(post: PostLike): string | undefined {
 /**
  * `text` without HTML: comments (`<!-->` is an empty one; a `<!--` with no end before the next
  * `<!--` loses only itself), tags (a `<` inside one starts another), then every `<` left before a
- * letter, `!`, `/` or `?`, so that no tag can start in what remains. Each step is one pass. A
- * `<` that can't start a tag stays ("3 < 5", "<3", "<="); one that could goes ("a<b" gives "ab").
+ * letter, `!`, `/` or `?`, so that no tag can start in what remains. A `<` that can't start a
+ * tag stays ("3 < 5", "<3", "<="); one that could goes ("a<b" gives "ab").
  */
 function withoutHtml(text: string): string {
-  return text
-    .replace(/<!--(?:-?>|(?:(?!<!--)[\s\S])*?--!?>)|<!--|<[a-z!/?][^<>]*>/gi, "")
-    .replace(/(?<!<)<+(?=[a-z!/?])/gi, "");
+  let previous: string;
+  let result = text;
+  // A second pass never changes anything, as no tag can start after the first. Repeating until
+  // nothing changes is the form code scanning recognises as complete.
+  do {
+    previous = result;
+    result = result
+      .replace(/<!--(?:-?>|(?:(?!<!--)[\s\S])*?--!?>)|<!--|<[a-z!/?][^<>]*>/gi, "")
+      .replace(/(?<!<)<+(?=[a-z!/?])/gi, "");
+  } while (result !== previous);
+  return result;
 }
 
 /**
