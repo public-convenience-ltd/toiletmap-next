@@ -26,9 +26,9 @@ pnpm exec wrangler tail toiletmap-server --env production
 
 The logger is `src/utils/logger.ts`:
 
-- The request logger and the error handler write JSON lines
-  (`{level, message, timestamp, service, context}`) at info level and above in production
-  and preview. The shared `logger` used by services writes `[time] LEVEL: message {context}`.
+- Every line is JSON (`{level, message, timestamp, service, context}`) in production and
+  preview, and `[time] LEVEL: message {context}` in development (`configureLogger`, from
+  `ENVIRONMENT`).
 - Each request logs "Incoming request" and "Request completed" with a `requestId`, method,
   path, status, duration and `signedIn`. Never the query string. `/health*` is not logged.
 - Logs never identify a person: no IP, user agent, email, sub, contributor name or search

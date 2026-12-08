@@ -13,7 +13,7 @@ import { checkRateLimit, rateLimiters } from "../../src/middleware/cloudflare-ra
 import { requestLogger } from "../../src/middleware/request-logger";
 import { Prisma } from "../../src/prisma";
 import type { AppVariables, Env, RequestUser } from "../../src/types";
-import { createLogger, errorForLog, PERSONAL_DATA_KEYS } from "../../src/utils/logger";
+import { configureLogger, errorForLog, logger, PERSONAL_DATA_KEYS } from "../../src/utils/logger";
 
 const IP = "203.0.113.77";
 const USER_AGENT = "Dart/3.5 (dart:io) secret-agent";
@@ -46,8 +46,9 @@ const user = {
 } as unknown as RequestUser;
 
 const appWith = (env: "production" | "development", signedIn: boolean) => {
+  configureLogger({ ENVIRONMENT: env });
   const app = new Hono<{ Bindings: Env; Variables: AppVariables }>();
-  app.use("*", requestLogger(env));
+  app.use("*", requestLogger);
   app.use("*", async (c, next) => {
     if (signedIn) c.set("user", user);
     await next();
@@ -125,17 +126,18 @@ describe("request logger", () => {
   });
 });
 
-describe("unhandled errors", () => {
-  const prismaErrors = () => [
-    new Prisma.PrismaClientKnownRequestError(
-      `Unique constraint failed: ip ${IP}, contributor ${HANDLE}`,
-      { code: "P2002", clientVersion: "test" },
-    ),
-    new Prisma.PrismaClientValidationError(`Argument \`sub\`: "${SUB}" is invalid`, {
-      clientVersion: "test",
-    }),
-  ];
+/** Database errors whose messages quote query arguments. */
+const prismaErrors = () => [
+  new Prisma.PrismaClientKnownRequestError(
+    `Unique constraint failed: ip ${IP}, contributor ${HANDLE}`,
+    { code: "P2002", clientVersion: "test" },
+  ),
+  new Prisma.PrismaClientValidationError(`Argument \`sub\`: "${SUB}" is invalid`, {
+    clientVersion: "test",
+  }),
+];
 
+describe("unhandled errors", () => {
   it("logs a database error by name and code, never its message", () => {
     expect(errorForLog(prismaErrors()[0])).toEqual({
       name: "PrismaClientKnownRequestError",
@@ -226,29 +228,92 @@ describe("unhandled errors", () => {
   });
 });
 
-describe("logger backstop", () => {
-  it("drops identifying fields that a call site passes by mistake", async () => {
-    const lines = await captureLogs(() => {
-      const logger = createLogger("production");
-      logger.warn("Something happened", {
-        ip: IP,
-        clientIp: IP,
-        userAgent: USER_AGENT,
-        email: EMAIL,
-        searchTerm: SEARCH,
-        query: SEARCH,
-        contributor: HANDLE,
-        handle: HANDLE,
-        userId: SUB,
-        sub: SUB,
-        path: "/api/loos",
+describe("logger format", () => {
+  it.each([
+    ["production", "json"],
+    ["preview", "json"],
+    ["development", "text"],
+    [undefined, "text"],
+  ] as const)("ENVIRONMENT %s: every line is %s", async (environment, format) => {
+    const lines = await captureLogs(async () => {
+      const env = {
+        ENVIRONMENT: environment,
+        ALLOWED_ORIGINS: "",
+        AUTH0_ISSUER_BASE_URL: "https://tenant.example/",
+        TEST_HYPERDRIVE: { connectionString: "postgres://test@localhost:1/none" },
+      } as unknown as Env;
+      const app = createApp(env);
+      app.get("/__test/service-log", (c) => {
+        // A line from a service, written with the shared logger.
+        logger.warn("Something happened", { reason: "test" });
+        return c.text("ok");
       });
+      await app.request("/__test/service-log", {}, env);
     });
 
-    const [warn] = lines.map((line) => JSON.parse(line));
-    expect(warn.context).toEqual({ path: "/api/loos" });
+    // "Incoming request", the service's line and "Request completed".
+    expect(lines).toHaveLength(3);
+    for (const line of lines) {
+      if (format === "json") {
+        expect(JSON.parse(line)).toMatchObject({ service: "toiletmap-api" });
+      } else {
+        expect(line).toMatch(/^\[\d{4}-\d\d-\d\dT[^\]]+\] (INFO|WARN|ERROR): /);
+      }
+    }
+    expect(lines.join("\n")).toContain("Something happened");
+  });
+
+  it("is JSON until an entry point sets the environment", async () => {
+    vi.resetModules();
+    const fresh = await import("../../src/utils/logger");
+    const lines = await captureLogs(() => fresh.logger.info("Started", { step: 1 }));
+    expect(JSON.parse(lines[0])).toMatchObject({
+      level: "info",
+      message: "Started",
+      service: "toiletmap-api",
+      context: { step: 1 },
+    });
+  });
+});
+
+describe("logger backstop", () => {
+  it.each(["production", "development"] as const)(
+    "drops identifying fields that a call site passes by mistake (%s format)",
+    async (environment) => {
+      configureLogger({ ENVIRONMENT: environment });
+      const lines = await captureLogs(() => {
+        logger.warn("Something happened", {
+          ip: IP,
+          clientIp: IP,
+          userAgent: USER_AGENT,
+          email: EMAIL,
+          searchTerm: SEARCH,
+          query: SEARCH,
+          contributor: HANDLE,
+          handle: HANDLE,
+          userId: SUB,
+          sub: SUB,
+          path: "/api/loos",
+        });
+      });
+
+      expect(lines).toHaveLength(1);
+      expect(lines[0]).toContain('{"path":"/api/loos"}');
+      for (const value of PERSONAL) expect(lines.join("\n")).not.toContain(value);
+      expect(PERSONAL_DATA_KEYS.has("ip")).toBe(true);
+    },
+  );
+
+  it("reduces an error passed as is with errorForLog", async () => {
+    configureLogger({ ENVIRONMENT: "production" });
+    const [error] = prismaErrors();
+    const lines = await captureLogs(() => {
+      logger.error("Something failed", { error });
+    });
+    expect(JSON.parse(lines[0]).context).toEqual({
+      error: { name: "PrismaClientKnownRequestError", code: "P2002" },
+    });
     for (const value of PERSONAL) expect(lines.join("\n")).not.toContain(value);
-    expect(PERSONAL_DATA_KEYS.has("ip")).toBe(true);
   });
 });
 

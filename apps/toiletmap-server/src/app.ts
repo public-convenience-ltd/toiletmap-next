@@ -27,7 +27,7 @@ import { loosRouter } from "./routes/loos";
 import { getDatabaseReadiness } from "./services/health/readiness";
 import type { AppVariables, Env } from "./types";
 import { isPublicEnvironment } from "./utils/environment";
-import { createLogger, errorForLog } from "./utils/logger";
+import { configureLogger, errorForLog, logger } from "./utils/logger";
 
 /** The Swagger UI page: the one response with a permissive Content-Security-Policy. */
 const API_DOCS_PATH = "/api/docs";
@@ -47,10 +47,9 @@ export const createApp = (env: Env) => {
 
   // Determine if we're in a public-facing environment (production or preview)
   const isPublic = isPublicEnvironment(env);
-  const environment = env.ENVIRONMENT || "development";
 
-  // Create logger for error handling
-  const logger = createLogger(environment);
+  // The log format follows ENVIRONMENT (JSON in production and preview).
+  configureLogger(env);
 
   // CORS: exact origins only, never with credentials. No first-party page
   // needs it (the client reaches the API through its same-origin proxy and
@@ -62,12 +61,11 @@ export const createApp = (env: Env) => {
 
   // Apply request logging globally (except for health checks). It never logs
   // who the caller is (no IP, user agent or account).
-  const requestLoggingMiddleware = requestLogger(environment);
   app.use("*", (c, next) => {
     if (c.req.path.startsWith("/health")) {
       return next();
     }
-    return requestLoggingMiddleware(c, next);
+    return requestLogger(c, next);
   });
 
   // Inject services (not for /health, which needs none and must stay cheap)

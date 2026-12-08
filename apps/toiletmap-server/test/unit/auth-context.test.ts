@@ -49,7 +49,7 @@ const REJECTED = {
 
 const app = () => {
   const hono = new Hono<{ Bindings: Env; Variables: AppVariables }>();
-  hono.use("*", requestLogger("production"));
+  hono.use("*", requestLogger);
   hono.get("/required", requireAdminAuth, (c) => c.text("ok"));
   hono.get("/optional", optionalAuth, (c) => c.text(c.get("user") ? "user" : "anonymous"));
   return hono;
