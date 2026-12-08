@@ -17,7 +17,7 @@ import {
   StatisticsResponseSchema,
   ToiletCountsSchema,
 } from "@toiletmap/api-contract";
-import type { SchemaObject } from "openapi3-ts/oas31";
+import type { ParameterObject, SchemaObject } from "openapi3-ts/oas31";
 import { z } from "zod";
 import { MAX_DIRECT_MOVE_METRES } from "../common/constants";
 import { ErrorResponseSchema, ValidationErrorResponseSchema } from "../common/responses";
@@ -228,7 +228,30 @@ export const generateComponentSchemas = (): Record<string, SchemaObject> => {
 };
 
 /** A single parameter's schema: what a caller may send. */
-export const parameterSchema = (schema: z.ZodType): SchemaObject =>
+const parameterSchema = (schema: z.ZodType): SchemaObject =>
   asSchemaObject(
     z.toJSONSchema(schema, { io: "input", unrepresentable: "throw", override: tidy("input") }),
   );
+
+/**
+ * The parameters a route validates with `schema` (a `z.object` of query or path values), in
+ * its key order. A field's description becomes its parameter's (and leaves the schema, so it
+ * is not shown twice), and a parameter is required when its field refuses to be absent.
+ * `handWritten` stands in for the fields whose JSON Schema would not say what is accepted.
+ */
+export const parametersFrom = (
+  schema: z.ZodObject,
+  location: "query" | "path",
+  handWritten: Record<string, ParameterObject> = {},
+): ParameterObject[] =>
+  Object.entries(schema.shape).map(([name, field]) => {
+    if (handWritten[name]) return handWritten[name];
+    const { description, ...json } = parameterSchema(field as z.ZodType);
+    return {
+      name,
+      in: location,
+      required: !(field as z.ZodType).safeParse(undefined).success,
+      ...(description === undefined ? {} : { description }),
+      schema: json,
+    };
+  });

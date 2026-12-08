@@ -35,13 +35,14 @@ and a mock Auth0 on http://127.0.0.1:44555. Full steps:
 
 The reference is Swagger UI at `/api/docs` on a running server, built from
 `src/docs/openapi.ts` (also saved as [docs/openapi.json](docs/openapi.json)). Paths and
-operations are written there. The request and response schemas, and some parameters, are
-generated (`src/docs/components.ts`) from the Zod schemas the routes validate with and the
-response schemas each body is checked against with `satisfies` (in `@toiletmap/api-contract`
-when the site reads it), so their descriptions and examples live on those schemas
-(`.describe()`, `.meta()`). No component is written by hand.
-`test/unit/openapi-schemas.test.ts` fails on one (`HAND_WRITTEN_COMPONENTS`), and checks each
-route's documented body and parameters against the schemas it validates with.
+operations are written there. The request and response schemas, and the query and path
+parameters, are generated (`src/docs/components.ts`) from the Zod schemas the routes validate
+with and the response schemas each body is checked against with `satisfies` (in
+`@toiletmap/api-contract` when the site reads it), so their descriptions and examples live on
+those schemas (`.describe()`, `.meta()`). No component is written by hand, and only the
+parameters JSON Schema cannot describe are. `test/unit/openapi-schemas.test.ts` fails on any
+other (`HAND_WRITTEN_COMPONENTS`, `HAND_WRITTEN_PARAMETERS`), and checks each route's
+documented body and parameters against the schemas it validates with.
 
 | Group | Routes |
 | --- | --- |
@@ -61,6 +62,10 @@ These apply to every caller. Constants are in `src/common/constants.ts`.
 
 - Unknown query parameters on `GET /api/loos*` are a 400, so a cache-buster such as `?_=123`
   is refused. An unknown body field on `POST /api/feedback` is a 400 too.
+- An empty query value (or only whitespace) counts as absent for the `/search` filters, the
+  `true`/`false` flags and the numbers: it takes the default, and a blank `lat` or `lng` is a
+  400. Numbers are written in decimal, with an optional sign, fraction and exponent
+  (`queryNumber` in `src/common/schemas.ts`); hexadecimal, binary and octal are refused.
 - Loo ids are 24 hex characters everywhere (`LOO_ID_PATTERN`); upper case is lower-cased.
 - Geohash prefixes are `MIN_GEOHASH_PREFIX_LENGTH` to `MAX_GEOHASH_PREFIX_LENGTH` base32
   characters.

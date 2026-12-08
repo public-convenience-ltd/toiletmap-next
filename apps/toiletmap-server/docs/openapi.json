@@ -2538,10 +2538,10 @@
             "required": true,
             "description": "The place, address or postcode. Whitespace is collapsed and case ignored.",
             "schema": {
-              "type": "string",
               "minLength": 2,
               "maxLength": 200,
-              "example": "SW1A 1AA"
+              "example": "SW1A 1AA",
+              "type": "string"
             }
           },
           {
@@ -3708,10 +3708,14 @@
             "name": "hydrate",
             "in": "query",
             "required": false,
-            "description": "Set to true to include full report snapshots instead of diffs.",
+            "description": "Set to true to include full report snapshots instead of diffs. `true` or `false`, case ignored; empty counts as `false`.",
             "schema": {
-              "type": "boolean",
-              "default": false
+              "default": "false",
+              "type": "string",
+              "enum": [
+                "true",
+                "false"
+              ]
             }
           }
         ],
@@ -3771,10 +3775,14 @@
             "name": "rich",
             "in": "query",
             "required": false,
-            "description": "Return full loo details instead of compressed tuples. WARNING: Large response size. Has its own ETag (`W/\"dump-rich-...\"`).",
+            "description": "Return full loo details instead of compressed tuples. WARNING: Large response size. Has its own ETag (`W/\"dump-rich-...\"`). `true` or `false`, case ignored; empty counts as `false`.",
             "schema": {
-              "type": "boolean",
-              "default": false
+              "default": "false",
+              "type": "string",
+              "enum": [
+                "true",
+                "false"
+              ]
             }
           },
           {
@@ -3860,9 +3868,9 @@
             "description": "Geohash prefix to match: 4-12 geohash (base32) characters. Upper case is accepted and lowercased before the (case-sensitive) prefix match. Prefixes of exactly 4 characters take the stricter heavy-read rate limit.",
             "schema": {
               "type": "string",
+              "pattern": "^[0-9bcdefghjkmnpqrstuvwxyzBCDEFGHJKMNPQRSTUVWXYZ]{4,12}$",
               "minLength": 4,
               "maxLength": 12,
-              "pattern": "^[0-9bcdefghjkmnpqrstuvwxyzBCDEFGHJKMNPQRSTUVWXYZ]{4,12}$",
               "example": "gcpvj"
             }
           },
@@ -3885,20 +3893,28 @@
             "name": "compressed",
             "in": "query",
             "required": false,
-            "description": "Return compressed data optimized for map rendering. If true, returns CompressedLoo objects.",
+            "description": "Return compressed data optimized for map rendering. If true, returns CompressedLoo objects. `true` or `false`, case ignored; empty counts as `false`.",
             "schema": {
-              "type": "boolean",
-              "default": false
+              "default": "false",
+              "type": "string",
+              "enum": [
+                "true",
+                "false"
+              ]
             }
           },
           {
             "name": "summary",
             "in": "query",
             "required": false,
-            "description": "Accepted for compatibility and ignored: the response is the same as without it (Loo objects, or CompressedLoo tuples with `compressed=true`).",
+            "description": "Accepted for compatibility and ignored: the response is the same as without it (Loo objects, or CompressedLoo tuples with `compressed=true`). `true` or `false`, case ignored; empty counts as `false`.",
             "schema": {
-              "type": "boolean",
-              "default": false
+              "default": "false",
+              "type": "string",
+              "enum": [
+                "true",
+                "false"
+              ]
             }
           }
         ],
@@ -3954,7 +3970,7 @@
             "name": "lat",
             "in": "query",
             "required": true,
-            "description": "Latitude in decimal degrees.",
+            "description": "Latitude in decimal degrees. Written in decimal, with an optional sign, fraction and exponent (`51.5`, `-0.12`, `.5`, `1e-7`); surrounding whitespace is ignored, and hexadecimal, binary and octal forms are refused. Empty counts as absent.",
             "schema": {
               "example": 51.5074,
               "type": "number",
@@ -3966,7 +3982,7 @@
             "name": "lng",
             "in": "query",
             "required": true,
-            "description": "Longitude in decimal degrees.",
+            "description": "Longitude in decimal degrees. Written in decimal, with an optional sign, fraction and exponent (`51.5`, `-0.12`, `.5`, `1e-7`); surrounding whitespace is ignored, and hexadecimal, binary and octal forms are refused. Empty counts as absent.",
             "schema": {
               "example": -0.1278,
               "type": "number",
@@ -3978,7 +3994,7 @@
             "name": "radius",
             "in": "query",
             "required": false,
-            "description": "Search radius in meters (default 1000). A radius over 5000 takes the stricter heavy-read rate limit.",
+            "description": "Search radius in meters (default 1000). A radius over 5000 takes the stricter heavy-read rate limit. A whole number, written in decimal; a fraction or exponent is allowed if the value is whole (`25`, `25.0`, `2.5e1`); surrounding whitespace is ignored, and hexadecimal, binary and octal forms are refused. Empty counts as absent.",
             "schema": {
               "default": 1000,
               "type": "integer",
@@ -3990,10 +4006,14 @@
             "name": "includeInactive",
             "in": "query",
             "required": false,
-            "description": "Also return removed (inactive) loos, flagged `active: false`. Default: active loos only.",
+            "description": "Also return removed (inactive) loos, flagged `active: false`. Default: active loos only. `true` or `false`, case ignored; empty counts as `false`.",
             "schema": {
-              "type": "boolean",
-              "default": false
+              "default": "false",
+              "type": "string",
+              "enum": [
+                "true",
+                "false"
+              ]
             }
           },
           {
@@ -4181,13 +4201,13 @@
             "required": false,
             "description": "Verification status. Use `any` to include all values.",
             "schema": {
-              "type": "string",
               "enum": [
                 "any",
                 "true",
                 "false"
               ],
-              "default": "any"
+              "default": "any",
+              "type": "string"
             }
           },
           {
@@ -4196,13 +4216,13 @@
             "required": false,
             "description": "Filter by whether the record has a known location. Use `any` to include all values.",
             "schema": {
-              "type": "string",
               "enum": [
                 "any",
                 "true",
                 "false"
               ],
-              "default": "any"
+              "default": "any",
+              "type": "string"
             }
           },
           {
@@ -4211,6 +4231,7 @@
             "required": false,
             "description": "Sort order for results.",
             "schema": {
+              "default": "updated-desc",
               "type": "string",
               "enum": [
                 "updated-desc",
@@ -4221,32 +4242,31 @@
                 "verified-asc",
                 "name-asc",
                 "name-desc"
-              ],
-              "default": "updated-desc"
+              ]
             }
           },
           {
             "name": "limit",
             "in": "query",
             "required": false,
-            "description": "Maximum results per page (1–200, default 50).",
+            "description": "Maximum results per page (1–200, default 50). A whole number, written in decimal; a fraction or exponent is allowed if the value is whole (`25`, `25.0`, `2.5e1`); surrounding whitespace is ignored, and hexadecimal, binary and octal forms are refused. Empty counts as absent.",
             "schema": {
+              "default": 50,
               "type": "integer",
               "minimum": 1,
-              "maximum": 200,
-              "default": 50
+              "maximum": 200
             }
           },
           {
             "name": "page",
             "in": "query",
             "required": false,
-            "description": "Page number (1-indexed, default 1). `(page - 1) * limit` must be at most 100000.",
+            "description": "Page number (1-indexed, default 1). `(page - 1) * limit` must be at most 100000. A whole number, written in decimal; a fraction or exponent is allowed if the value is whole (`25`, `25.0`, `2.5e1`); surrounding whitespace is ignored, and hexadecimal, binary and octal forms are refused. Empty counts as absent.",
             "schema": {
+              "default": 1,
               "type": "integer",
               "minimum": 1,
-              "maximum": 100001,
-              "default": 1
+              "maximum": 100001
             }
           }
         ],
