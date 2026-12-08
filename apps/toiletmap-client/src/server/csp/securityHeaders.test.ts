@@ -255,15 +255,42 @@ describe("inline script hashes", () => {
     ]);
   });
 
-  it("starts each script where the HTML parser does", () => {
-    const scripts = [
-      "<script-x>not()</script-x>",
-      '<script data-x="a>b">a()</script>',
-      "<script\ntype='module'>b()</script>",
-      '<script/src="/x.js"></script>',
-      '<script/type="application/json">{}</script>',
-    ].join("\n");
-    expect(inlineScripts(scripts)).toEqual(["a()", "b()"]);
+  it("reads src and type as attributes, the way the HTML parser does", () => {
+    const one = (html: string) => inlineScripts(html).length;
+    // A quote opens a value only straight after `=`.
+    expect(inlineScripts(`<script a"b>a()</script><p title="x">t</p><script>b()</script>`)).toEqual(
+      ["a()", "b()"],
+    );
+    expect(one(`<script ">a()</script>`)).toBe(1);
+    expect(one(`<script data-x=it's>a()</script>`)).toBe(1);
+    // src= or type= inside another attribute's value is not that attribute.
+    expect(one(`<script data-x=" src=1">a()</script>`)).toBe(1);
+    expect(one(`<script data-x="/src=1">a()</script>`)).toBe(1);
+    expect(one(`<script x=/src=y>a()</script>`)).toBe(1);
+    expect(one(`<script data-x=" type=text/plain">a()</script>`)).toBe(1);
+    expect(one(`<script data-x="/type=text/plain">a()</script>`)).toBe(1);
+    expect(one(`<script data-src="x" xsrc="y">a()</script>`)).toBe(1);
+    // ...but these are: after a `/`, straight after a quoted value, or with no value.
+    expect(one(`<script/src="/x.js">a()</script>`)).toBe(0);
+    expect(one(`<script x="1"src="/x.js">a()</script>`)).toBe(0);
+    expect(one(`<script src>a()</script>`)).toBe(0);
+    expect(one(`<script/type="application/json">{}</script>`)).toBe(0);
+    expect(one(`<script x="1"type="application/json">{}</script>`)).toBe(0);
+    // The first of two attributes with one name counts.
+    expect(one(`<script type="application/json" type="module">{}</script>`)).toBe(0);
+    expect(one(`<script type = module >a()</script>`)).toBe(1);
+  });
+
+  it("reports a script whose start tag it can't read exactly", () => {
+    // A `>` in a quoted value ends the tag early here: the text is wrong, so it is unknown.
+    expect(inlineScripts(`<script data-x="a>b">a()</script>`)).toEqual([`b">a()`]);
+    expect(inlineScripts(`<script data-x="a>b" src="/x.js">a()</script>`)).toEqual([
+      `b" src="/x.js">a()`,
+    ]);
+    // A start tag that only looks like a script's.
+    expect(inlineScripts("<script-x>a()</script-x><script>b()</script>")).toEqual([
+      "a()</script-x><script>b()",
+    ]);
   });
 
   it("hashes exactly as browsers do (SHA-256 of the text, CRLF read as LF)", async () => {
