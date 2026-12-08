@@ -1,0 +1,160 @@
+/**
+ * Branches of the write pipeline and approval (src/services/loo-write) that the HTTP
+ * specs do not exercise. Most need a concurrent edit to land mid-request: a PUT whose
+ * guarded update keeps losing, and an approval whose write conflicts or finds the toilet
+ * gone inside the review transaction. An approved edit without a toilet id only needs a
+ * seeded row, but no spec seeds one. Fake services, no database.
+ */
+import { describe, expect, it, vi } from "vitest";
+import type { LooMutationBase, LooService } from "../../src/services/loo/loo.service";
+import { approvePendingChange } from "../../src/services/loo-write/approval";
+import { updateLoo, type WriteRequest } from "../../src/services/loo-write/write-pipeline";
+import type {
+  PendingChangeRow,
+  PendingChangeService,
+} from "../../src/services/pending-change/pending-change.service";
+import type { RequestUser } from "../../src/types";
+
+const LOO_ID = "0123456789abcdef01234567";
+
+const base = (updatedAt: string): LooMutationBase =>
+  ({
+    id: LOO_ID,
+    name: "Old name",
+    updatedAt,
+    active: true,
+    location: { lat: 51.5, lng: -0.1 },
+    areaId: null,
+    removalCategory: null,
+    removalReason: null,
+    duplicateOf: null,
+  }) as unknown as LooMutationBase;
+
+const writeRequest = (looService: Partial<LooService>): WriteRequest => ({
+  user: { sub: "auth0|writer", nickname: "writer" } as RequestUser,
+  writeMode: "open",
+  env: {} as WriteRequest["env"],
+  ip: null,
+  looService: looService as LooService,
+  pendingChangeService: {} as PendingChangeService,
+  canWriteDirectly: async () => true,
+  isConfirmedAdmin: async () => false,
+  runUnderDailyCap: () => Promise.reject(new Error("not a move")),
+  queuedWriteLimited: async () => false,
+  alerts: { queued: vi.fn(), dailyCap: vi.fn(), removal: vi.fn() },
+});
+
+describe("updateLoo (direct)", () => {
+  it("gives up after three lost updates with a 409 that can carry current: null", async () => {
+    const looService = {
+      getMutationBase: vi.fn(async () => base("2026-01-01T00:00:00.000Z")),
+      updateExisting: vi.fn(async () => ({ status: "conflict" as const })),
+      getById: vi.fn(async () => null),
+    };
+    const result = await updateLoo(writeRequest(looService), LOO_ID, { name: "New name" });
+
+    expect(result).toEqual({ status: "conflict", current: null });
+    expect(looService.updateExisting).toHaveBeenCalledTimes(3);
+  });
+
+  it("answers a lost update with the toilet re-read when the caller sent a base version", async () => {
+    // The re-read has the same version as the one the caller loaded, so only the re-read
+    // branch can answer with it: a later attempt would find nothing stale.
+    const loaded = "2026-01-01T00:00:00.000Z";
+    const reread = { ...base(loaded), name: "Changed elsewhere" } as LooMutationBase;
+    const looService = {
+      getMutationBase: vi.fn().mockResolvedValueOnce(base(loaded)).mockResolvedValue(reread),
+      updateExisting: vi.fn(async () => ({ status: "conflict" as const })),
+      getById: vi.fn(async () => null),
+    };
+    const result = await updateLoo(writeRequest(looService), LOO_ID, {
+      name: "New name",
+      baseUpdatedAt: loaded,
+    });
+
+    expect(result).toMatchObject({
+      status: "conflict",
+      current: { name: "Changed elsewhere", updatedAt: loaded },
+    });
+    expect(result.status === "conflict" && result.current).not.toHaveProperty("areaId");
+    expect(looService.updateExisting).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("approvePendingChange", () => {
+  const row = (fields: Partial<PendingChangeRow>): PendingChangeRow =>
+    ({
+      id: "00000000-0000-4000-8000-000000000000",
+      type: "update",
+      loo_id: LOO_ID,
+      payload: { notes: "Edited" },
+      submitted_by: null,
+      submitter_sub: null,
+      ...fields,
+    }) as PendingChangeRow;
+
+  /** A review that claims `change` and runs `apply` on it, as the real one does in its transaction. */
+  const reviewing = (change: PendingChangeRow) =>
+    ({
+      review: async (
+        _id: string,
+        _decision: string,
+        _by: string,
+        apply: (tx: unknown, row: PendingChangeRow) => Promise<{ status: string; detail: unknown }>,
+      ) => {
+        const outcome = await apply({}, change);
+        return { status: outcome.status, detail: outcome.detail };
+      },
+    }) as unknown as PendingChangeService;
+
+  const approve = (change: PendingChangeRow, looService: Partial<LooService>) =>
+    approvePendingChange(
+      { looService: looService as LooService, pendingChangeService: reviewing(change) },
+      change.id,
+      "auth0|moderator",
+      undefined,
+    );
+
+  it("rejects an edit that has no toilet id", async () => {
+    expect(await approve(row({ loo_id: null }), {})).toEqual({
+      status: "rejected",
+      detail: "loo-missing",
+    });
+  });
+
+  it("leaves an edit pending when the toilet changes inside the transaction", async () => {
+    const looService = {
+      getMutationBase: vi.fn(async () => base("2026-01-01T00:00:00.000Z")),
+      updateExisting: vi.fn(async () => ({ status: "conflict" as const })),
+    };
+    expect(await approve(row({}), looService)).toEqual({ status: "conflict" });
+  });
+
+  it("rejects an edit whose toilet is gone by the time it is written", async () => {
+    const looService = {
+      getMutationBase: vi.fn(async () => base("2026-01-01T00:00:00.000Z")),
+      updateExisting: vi.fn(async () => ({ status: "not_found" as const })),
+    };
+    expect(await approve(row({}), looService)).toEqual({
+      status: "rejected",
+      detail: "loo-missing",
+    });
+  });
+
+  it("leaves a removal pending when the report conflicts inside the transaction", async () => {
+    const current = base("2026-01-01T00:00:00.000Z");
+    const looService = {
+      getMutationBase: vi.fn(async () => current),
+      report: vi.fn(async () => ({ status: "conflict" as const, current })),
+    };
+    const change = row({ type: "remove", payload: { reason: "not_public" } });
+    expect(await approve(change, looService)).toEqual({ status: "conflict" });
+  });
+
+  it("rethrows anything else, so the review rolls back and the error surfaces", async () => {
+    const looService = {
+      getMutationBase: vi.fn(() => Promise.reject(new Error("database unavailable"))),
+    };
+    await expect(approve(row({}), looService)).rejects.toThrow("database unavailable");
+  });
+});

@@ -2,9 +2,10 @@
 
 Who can change toilet data, what happens to their change, and the limits around it.
 
-Code: `canWriteDirectly` in `apps/toiletmap-server/src/auth/access.ts`,
-`decideWrite` and the write routes in `src/routes/loos/index.ts`, and
-`src/routes/loos/write-guards.ts`. Paths below are under `apps/toiletmap-server/`.
+Code: `canWriteDirectly` in `apps/toiletmap-server/src/auth/access.ts`, `decideWrite` and
+the write pipeline in `src/services/loo-write/write-pipeline.ts`, approval in
+`src/services/loo-write/approval.ts`, and `src/routes/loos/write-guards.ts`. The routes in
+`src/routes/loos/index.ts` call the pipeline. Paths below are under `apps/toiletmap-server/`.
 
 ## Who writes directly
 
@@ -69,7 +70,9 @@ flowchart TD
 verify is applied (200).
 
 `optionalAuth` has already run on `/api/*` (see the
-[pipeline](architecture.md#server-request-pipeline)), so the user is known at the gate.
+[pipeline](architecture.md#server-request-pipeline)), so the user is known at the gate. The
+route runs the steps down to `validate()`; the write pipeline runs the rest, including the
+queued-write limiter, which the route supplies.
 
 ## Rate limits on writes
 
