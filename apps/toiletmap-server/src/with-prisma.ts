@@ -1,7 +1,8 @@
 /**
- * A Prisma client for the environment's database, for code that has no request-scoped
- * services: the `services` middleware itself, and the cron steps. Built on `createPrismaClient`
- * and `getDatabaseUrl` (src/prisma.ts): a new client each call, never cached or pooled here.
+ * A Prisma client of the caller's own, for code that does not use the request's services:
+ * the `services` middleware that builds them, `/api/areas` (`listAreas` takes a client), and
+ * the cron steps. Built on `createPrismaClient` and `getDatabaseUrl` (src/prisma.ts): a new
+ * client each call, never cached or pooled here.
  * Kept out of prisma.ts so a test's spy on `createPrismaClient` reaches these callers too.
  */
 import { createPrismaClient, getDatabaseUrl, type PrismaClientInstance } from "./prisma";

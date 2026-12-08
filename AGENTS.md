@@ -61,8 +61,9 @@ paths.
 - **Writes** go through `decideWrite` and the write guards. Never add a path that bypasses
   them. See [docs/write-safety.md](docs/write-safety.md).
 - **Prisma**: get the Prisma client and the `Prisma` namespace from `src/prisma.ts`. It picks
-  the Workers or Node client. Code with no request services (cron steps) gets its own client
-  from `withPrisma` in `src/with-prisma.ts`. Type-only imports from `src/generated/prisma/client` are fine.
+  the Workers or Node client. Code that needs a client of its own (the `services` middleware,
+  `/api/areas`, cron steps) uses `prismaClientFor`, or `withPrisma` to disconnect afterwards,
+  from `src/with-prisma.ts`. Type-only imports from `src/generated/prisma/client` are fine.
   Never import from `node_modules/.prisma/`.
 - **Routes stay thin**: validate with `validate()` and Zod, call a service, return its result.
 - **Geocoding follows Nominatim's usage policy**: `mode=suggest` never reaches Nominatim,
