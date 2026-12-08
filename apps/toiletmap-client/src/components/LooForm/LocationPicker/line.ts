@@ -1,4 +1,5 @@
-import { formatDistance, type MoveSummary } from "./move";
+import { formatDistance, PICKER_DISTANCE } from "../geometry";
+import type { MoveSummary } from "./move";
 
 /**
  * The one line under the picker's map. Everything the picker says about where the pin is goes
@@ -87,7 +88,7 @@ export const bigMoveText = (move: MoveSummary, canWriteDirectly: boolean) =>
     : `${move.label}.`;
 
 const accuracy = (meters: number) =>
-  `Your location is only accurate to about ${formatDistance(meters)}`;
+  `Your location is only accurate to about ${formatDistance(meters, PICKER_DISTANCE)}`;
 
 /** Adding, at a rough fix: the pin is not placed. */
 export const approximateAddText = (meters: number) =>

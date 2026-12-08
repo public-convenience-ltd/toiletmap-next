@@ -1,5 +1,6 @@
 import { JwksUnavailableError } from "@toiletmap/auth";
 import { createMiddleware } from "hono/factory";
+import type { ErrorResponse } from "../common/responses";
 import type { AppContext, AppEnv } from "../types";
 import { errorForLog, logger } from "../utils/logger";
 import { type AuthResult, authenticateRequest } from "./auth-context";
@@ -10,7 +11,8 @@ interface AuthMiddlewareOptions {
   unauthorizedResponse?: UnauthorizedHandler;
 }
 
-const defaultUnauthorized = (c: AppContext) => c.json({ message: "Unauthorized" }, 401);
+const defaultUnauthorized = (c: AppContext) =>
+  c.json({ message: "Unauthorized" } satisfies ErrorResponse, 401);
 
 const handleUnauthorized = (c: AppContext, options?: AuthMiddlewareOptions) => {
   const handler = options?.unauthorizedResponse ?? defaultUnauthorized;

@@ -1,11 +1,11 @@
 import { clear } from "idb-keyval";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { onTheWire } from "../test/wire";
 import { clearLooDetailCache, type LooDetail, peekLooDetail, primeLooDetail } from "./loos";
 import { blankLoo } from "./loos.testutil";
 import { type CompressedLoo, loadMapCache, resetMapCacheForTests, saveSnapshot } from "./mapCache";
 import {
-  fetchNearbyLoos,
-  formatDistance,
+  fetchDuplicateCandidates,
   PENDING_KEY_PREFIX,
   PENDING_TTL_MS,
   readPendingChange,
@@ -259,6 +259,73 @@ describe("verifyLoo", () => {
   });
 });
 
+describe("the requests on the wire", () => {
+  it("report, restore and verify each send exactly this", async () => {
+    fetchMock.mockImplementation(async () => jsonResponse(202, { queued: true, id: "p1" }));
+    await reportLoo(ID, {
+      reason: "duplicate",
+      duplicateOf: OTHER,
+      details: " x ",
+      baseUpdatedAt: UPDATED_AT,
+    });
+    await restoreLoo(ID, { details: "back", baseUpdatedAt: UPDATED_AT });
+    await verifyLoo(ID);
+    const json = { accept: "application/json", "content-type": "application/json" };
+    expect(fetchMock.mock.calls.map(onTheWire)).toEqual([
+      {
+        url: `/api/loos/${ID}/report`,
+        method: "POST",
+        credentials: "same-origin",
+        headers: json,
+        body: `{"reason":"duplicate","details":"x","duplicateOf":"${OTHER}","baseUpdatedAt":"${UPDATED_AT}"}`,
+        signal: false,
+        otherOptions: [],
+      },
+      {
+        url: `/api/loos/${ID}/restore`,
+        method: "POST",
+        credentials: "same-origin",
+        headers: json,
+        body: `{"details":"back","baseUpdatedAt":"${UPDATED_AT}"}`,
+        signal: false,
+        otherOptions: [],
+      },
+      {
+        url: `/api/loos/${ID}/verify`,
+        method: "POST",
+        credentials: "same-origin",
+        headers: { accept: "application/json" },
+        body: null,
+        signal: false,
+        otherOptions: [],
+      },
+    ]);
+  });
+
+  it("the duplicate list's lookup sends the centre as given, unrounded", async () => {
+    fetchMock.mockResolvedValue(jsonResponse(200, { data: [] }));
+    await fetchDuplicateCandidates(
+      { lat: 51.5000001234, lng: -0.1400000009 },
+      { radius: 100, excludeId: ID },
+    );
+    expect(onTheWire(fetchMock.mock.calls[0])).toEqual({
+      url: `/api/loos/proximity?lat=51.5000001234&lng=-0.1400000009&radius=100&exclude=${ID}`,
+      method: "GET",
+      credentials: "same-origin",
+      headers: { accept: "application/json" },
+      body: null,
+      signal: false,
+      otherOptions: [],
+    });
+  });
+
+  it("encodes the toilet's id in the path", async () => {
+    fetchMock.mockImplementation(async () => jsonResponse(202, { queued: true, id: "p1" }));
+    await verifyLoo("a/b c");
+    expect(onTheWire(fetchMock.mock.calls[0]).url).toBe("/api/loos/a%2Fb%20c/verify");
+  });
+});
+
 describe("pending changes", () => {
   const now = new Date("2026-11-17T12:00:00.000Z");
 
@@ -294,7 +361,7 @@ describe("pending changes", () => {
   });
 });
 
-describe("fetchNearbyLoos", () => {
+describe("fetchDuplicateCandidates", () => {
   it("queries proximity and returns other active toilets, nearest first", async () => {
     fetchMock.mockResolvedValue(
       jsonResponse(200, {
@@ -312,7 +379,10 @@ describe("fetchNearbyLoos", () => {
         ],
       }),
     );
-    const items = await fetchNearbyLoos({ lat: 51.5, lng: -0.14 }, { radius: 100, excludeId: ID });
+    const items = await fetchDuplicateCandidates(
+      { lat: 51.5, lng: -0.14 },
+      { radius: 100, excludeId: ID },
+    );
     const url = new URL(fetchMock.mock.calls[0][0] as string, "http://localhost");
     expect(url.pathname).toBe("/api/loos/proximity");
     expect(Object.fromEntries(url.searchParams)).toEqual({
@@ -335,17 +405,11 @@ describe("fetchNearbyLoos", () => {
 
   it("throws on an error response", async () => {
     fetchMock.mockResolvedValue(jsonResponse(500, {}));
-    await expect(fetchNearbyLoos({ lat: 0, lng: 0 })).rejects.toThrow();
+    await expect(fetchDuplicateCandidates({ lat: 0, lng: 0 })).rejects.toThrow();
   });
 });
 
 describe("formatting", () => {
-  it("formats distances", () => {
-    expect(formatDistance(7.6)).toBe("8 m away");
-    expect(formatDistance(1234)).toBe("1.2 km away");
-    expect(formatDistance(Number.NaN)).toBe("");
-  });
-
   it("labels removal categories", () => {
     expect(removalCategoryLabel("duplicate")).toBe("Duplicate of another toilet");
     expect(removalCategoryLabel("nonsense")).toBeNull();

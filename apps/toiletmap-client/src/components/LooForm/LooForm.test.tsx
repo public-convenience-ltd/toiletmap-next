@@ -11,6 +11,7 @@ import {
   resetMapCacheForTests,
   saveSnapshot,
 } from "../../api/mapCache";
+import { onTheWire } from "../../test/wire";
 import { draftKey } from "./draft";
 import LooForm, {
   ADD_MODERATOR_WILL_CHECK,
@@ -1016,6 +1017,15 @@ describe("LooForm (edit)", () => {
     const headers = new Headers(init.headers);
     expect(headers.has("Authorization")).toBe(false);
     expect(headers.get("Content-Type")).toBe("application/json");
+    expect(onTheWire(fetchMock.mock.calls[0])).toEqual({
+      url: `/api/loos/${LOO_ID}`,
+      method: "PUT",
+      credentials: "same-origin",
+      headers: { "content-type": "application/json" },
+      body: `{"name":"Proxy check","baseUpdatedAt":"${BASE_UPDATED_AT}"}`,
+      signal: false,
+      otherOptions: [],
+    });
   });
 });
 
@@ -2147,6 +2157,28 @@ describe("LooForm (add)", () => {
     expect(url).toBe("/api/loos");
     expect(init.method).toBe("POST");
     expect(init.credentials).toBe("same-origin");
+    expect(onTheWire(fetchMock.mock.calls[0])).toEqual({
+      url: "/api/loos",
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        name: "Brand new toilet",
+        location: { lat: 51.5074, lng: -0.1278 },
+        accessible: true,
+        allGender: null,
+        men: null,
+        women: null,
+        children: null,
+        urinalOnly: null,
+        babyChange: null,
+        radar: null,
+        automatic: null,
+        noPayment: null,
+      }),
+      signal: false,
+      otherOptions: [],
+    });
     expect(body).not.toHaveProperty("baseUpdatedAt");
     expectNoForbiddenKeys(body);
     expect(body).toMatchObject({

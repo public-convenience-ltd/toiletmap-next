@@ -6,6 +6,7 @@
  * (src/routes/loos/index.ts) turn that into a response. docs/write-safety.md is
  * the specification.
  */
+import type { QueuedChangeResponse } from "@toiletmap/api-contract";
 import type { z } from "zod";
 import { extractContributor } from "../../auth/contributor";
 import type { Prisma } from "../../prisma";
@@ -95,7 +96,7 @@ export type WriteRequest = {
  * - `queue_mode`: the write kill switch is in queue mode (services/write-mode.ts).
  * Writes queued because the caller is anonymous or blocked carry no reason.
  */
-export type QueueReason = "large_move" | "daily_cap" | "queue_mode";
+export type QueueReason = NonNullable<QueuedChangeResponse["reason"]>;
 
 /** Queued for moderation: 202. */
 type Queued = { status: "queued"; id: string; reason?: QueueReason };

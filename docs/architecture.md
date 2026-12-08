@@ -287,7 +287,9 @@ are built, styled and linked to the site is in the
 ## Errors
 
 - `validate()` (`src/common/validator.ts`) answers 400 `{message, issues}`, where `issues` is
-  Zod's formatted error. This is the same in every environment.
+  Zod's formatted error. This is the same in every environment. The site reads `issues` in one
+  place, `apps/toiletmap-client/src/api/issues.ts`, which maps them onto form fields: change
+  it with the shape.
 - Anything thrown reaches `app.onError`: a 500 with a generic body, unless
   `ENVIRONMENT=development` (`src/utils/environment.ts`; unset counts as public). It logs
   "Unhandled error" with method, path, the error and `signedIn`.
@@ -301,8 +303,9 @@ prerendered. The map, forms and panels are Preact islands (`client:load`, `clien
 Islands get no env: the worker reads env server-side through `cloudflare:workers`. See the
 [client README](../apps/toiletmap-client/README.md).
 
-The REST response shapes (a toilet, the dataset manifest) and the limits both sides enforce
-are in `packages/api-contract`. Its schemas drop fields they do not know, because the two
+The REST response shapes the site reads (a toilet, the lists, search, statistics, place
+search and queued-write bodies, the dataset manifest) and the limits both sides enforce are
+in `packages/api-contract`. Its schemas drop fields they do not know, because the two
 workers deploy separately; the server's integration tests check that `GET /api/loos/:id`
 and the proximity search send exactly the contract (other endpoints are not checked). The
 site's worker parses with them (`src/server/loadLoo.ts`,

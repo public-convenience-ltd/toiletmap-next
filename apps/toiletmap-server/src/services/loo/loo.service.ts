@@ -1,3 +1,4 @@
+import type { StatisticsResponse } from "@toiletmap/api-contract";
 import {
   GEOHASH_CHARACTER_CLASS,
   MAX_SEARCH_LIMIT,
@@ -27,7 +28,7 @@ import {
   buildSelectByIdsQuery,
   type ProximityOptions,
 } from "./sql";
-import { type DatasetStatistics, getDatasetStatistics } from "./statistics";
+import { getDatasetStatistics } from "./statistics";
 import type {
   CompressedLoo,
   LooMutationAttributes,
@@ -108,7 +109,7 @@ const recordedSub = (record: unknown): string | null => {
 };
 
 /** How far the sync cursor trails the database clock. See {@link LooService.getSyncCursor}. */
-const SYNC_CURSOR_OVERLAP_SECONDS = 120;
+export const SYNC_CURSOR_OVERLAP_SECONDS = 120;
 const SYNC_CURSOR_OVERLAP = Prisma.raw(`interval '${SYNC_CURSOR_OVERLAP_SECONDS} seconds'`);
 
 /**
@@ -358,7 +359,7 @@ export class LooService {
    * Public headline and per-area counts for the website's explorer page (see
    * statistics.ts). Aggregates only.
    */
-  getStatistics(): Promise<DatasetStatistics> {
+  getStatistics(): Promise<StatisticsResponse> {
     return getDatasetStatistics(this.prisma);
   }
 
