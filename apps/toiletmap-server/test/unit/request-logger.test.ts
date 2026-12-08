@@ -240,4 +240,31 @@ describe("rate limiter logs", () => {
     expect(output).toContain("Rate limit exceeded");
     for (const value of PERSONAL) expect(output).not.toContain(value);
   });
+
+  it.each([
+    ["an error", new Error("limiter unavailable")],
+    ["a thrown string", "limiter unavailable"],
+  ])(
+    "logs a limiter that throws %s under one message, and lets the request through",
+    async (_label, thrown) => {
+      const lines = await captureLogs(async () => {
+        const app = new Hono<{ Bindings: Env; Variables: AppVariables }>();
+        app.use("*", rateLimiters.read);
+        app.get("/api/loos", (c) => c.text("ok"));
+        const broken = { limit: vi.fn().mockRejectedValue(thrown) };
+        const response = await app.request("/api/loos", { headers: callerHeaders }, {
+          RATE_LIMIT_READ: broken,
+        } as unknown as Env);
+        expect(response.status).toBe(200);
+      });
+
+      expect(lines).toHaveLength(1);
+      const [line] = lines;
+      expect(line).toContain("Rate limiting error");
+      expect(line).toContain('"rateLimiter":"read"');
+      expect(line).toContain('"path":"/api/loos"');
+      expect(line).toContain('"message":"limiter unavailable"');
+      for (const value of PERSONAL) expect(lines.join("\n")).not.toContain(value);
+    },
+  );
 });

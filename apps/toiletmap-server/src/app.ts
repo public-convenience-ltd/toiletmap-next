@@ -125,19 +125,8 @@ export const createApp = (env: Env) => {
     const database = await getDatabaseReadiness(c.env);
     const dbHealthy = database.ok;
     if (!database.ok) {
-      const { error } = database;
       logger.warn("Database health check failed on root endpoint", {
-        error:
-          error instanceof Error
-            ? {
-                name: error.name,
-                message: error.message,
-                stack: error.stack,
-              }
-            : {
-                name: "UnknownError",
-                message: String(error),
-              },
+        error: errorForLog(database.error),
       });
     }
 
