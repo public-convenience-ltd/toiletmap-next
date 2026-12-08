@@ -86,8 +86,8 @@ import type { WriteRefusal } from "./write-guards";
 const loosRouter = new Hono<{ Variables: AppVariables; Bindings: Env }>();
 
 // The write kill switch (services/write-mode.ts): read-only refuses every
-// POST/PUT here with a 503, whoever sends it; queue mode is applied by each
-// write route through decideWrite. Reads never consult it.
+// POST/PUT here with a 503, whoever sends it; queue mode is applied by the
+// write pipeline through decideWrite. Reads never consult it.
 loosRouter.use("*", writeModeGate());
 
 const signedInWriteLimiters = every(rateLimiters.write, rateLimiters.writeIp);
