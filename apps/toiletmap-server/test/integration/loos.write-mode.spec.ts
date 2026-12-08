@@ -1,5 +1,5 @@
 /**
- * The write kill switch (audit H4 / B12; src/services/write-mode.ts), driven
+ * The write kill switch (src/services/write-mode.ts), driven
  * through the SETTINGS KV namespace the way an operator would
  * (`wrangler kv key put write_mode ...`, docs/runbooks/kill-switch.md):
  * - no binding or no key: `open`, the normal trust rules;

@@ -392,7 +392,7 @@ describe("sendSlackText logging", () => {
     expect(fetchImpl).toHaveBeenCalledTimes(1);
     const output = lines.join("\n");
     expect(output).toContain("Slack alert failed");
-    expect(output).toContain('"errorName":"TypeError"');
+    expect(output).toContain('"error":{"name":"TypeError"}');
     expect(output).toContain('"alert":"queue"');
     expect(output).not.toContain("Invalid URL");
     expect(output).not.toContain("SECRET");
@@ -432,7 +432,7 @@ describe("sendSlackText logging", () => {
     const output = lines.join("\n");
     expect(output).toContain("Slack alert skipped");
     expect(output).toContain('"alert":"feedback"');
-    expect(output).toContain('"errorName":"Error"');
+    expect(output).toContain('"error":{"name":"Error"}');
     expect(output).not.toContain("SECRET");
   });
 });

@@ -3,7 +3,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
 /**
- * Text-level guards for the deploy workflows (S0, M8, M9, L19). actionlint and zizmor
+ * Text-level guards for the deploy workflows. actionlint and zizmor
  * (the "Workflow Lint" CI job) check syntax and general hardening; these pin down the
  * project-specific rules that a later edit could quietly undo.
  */

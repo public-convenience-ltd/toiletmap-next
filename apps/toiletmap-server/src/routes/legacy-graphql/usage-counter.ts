@@ -10,7 +10,7 @@
  */
 import { type DocumentNode, getOperationAST, Kind, print, visit } from "graphql";
 import { fnv1a32 } from "../../utils/http-cache";
-import { logger } from "../../utils/logger";
+import { errorForLog, logger } from "../../utils/logger";
 import { getLegacySchema } from "./executable-schema";
 
 const MAX_NAME_LENGTH = 64;
@@ -143,8 +143,6 @@ export const recordLegacyGraphqlUsage = (
   try {
     dataset.writeDataPoint(legacyGraphqlDataPoint(usage));
   } catch (error) {
-    logger.warn("Legacy GraphQL usage counter failed", {
-      errorMessage: error instanceof Error ? error.message : String(error),
-    });
+    logger.warn("Legacy GraphQL usage counter failed", { error: errorForLog(error) });
   }
 };

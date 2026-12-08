@@ -2,6 +2,7 @@ import { createApp } from "./app";
 import { handleScheduled } from "./services/export";
 import { runRetention } from "./services/retention";
 import type { Env } from "./types";
+import { configureLogger } from "./utils/logger";
 
 export default {
   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
@@ -17,6 +18,7 @@ export default {
    * failed, but never stops the other.
    */
   async scheduled(controller: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
+    configureLogger(env);
     const runs = [
       handleScheduled(controller, env),
       runRetention(env, new Date(controller.scheduledTime)),

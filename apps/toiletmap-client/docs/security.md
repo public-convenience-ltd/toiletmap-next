@@ -37,7 +37,7 @@ The API and `/admin` set their own headers
 previews, no `preload`), `X-Frame-Options: DENY`, `nosniff` and an enforced CSP. The policy is
 strict: `script-src 'self'`, no inline script or styles, `object-src 'none'`,
 `frame-ancestors 'none'`, and forms only to itself and the Auth0 sign-in. It allows just what
-the admin loads: its own `/admin/*` files, Google Fonts and an OpenStreetMap embed. Only the
+the admin loads: its own `/admin/*` files (Open Sans included) and an OpenStreetMap embed. Only the
 Swagger UI page (`/api/docs`) gets a looser policy, for its inline script and jsDelivr files.
 So an admin page must not use an inline `<script>`, `style=""` or `on...=""` attribute:
 `apps/toiletmap-server/test/admin/content-security-policy.spec.ts` checks.
@@ -72,9 +72,9 @@ Rules:
 ```
 default-src 'self';
 script-src 'self' <hashes from inlineScripts.ts>;
-style-src 'self' 'unsafe-inline' https://fonts.googleapis.com;
+style-src 'self' 'unsafe-inline';
 img-src 'self' data: blob: https://tile.openstreetmap.org <REMOTE_IMAGE_ORIGINS>;
-font-src 'self' data: https://fonts.gstatic.com;
+font-src 'self' data:;
 connect-src 'self';                 (astro dev adds ws: wss:)
 worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self';
 frame-ancestors 'none';
@@ -85,6 +85,9 @@ report-uri /api/csp-report; report-to csp
   response, so an injected `<script>` is blocked. Hashes were chosen over nonces because
   prerendered pages cannot carry a per-request nonce.
 - Styles need `'unsafe-inline'`: Leaflet, Preact and Astro set inline styles.
+- Fonts are this origin's: Open Sans comes from `toiletmap-design-system/fonts.css`
+  (`@fontsource/open-sans`), built into `/_astro/` with the immutable `/_astro/*` caching. Its
+  licence is copied to `/fonts/open-sans-LICENSE.txt` (`src/integrations/fontLicence.ts`).
 - Every connection is same-origin: the API proxy, Plausible's `/api/event` and the CMS
   status check. Auth0 sign-in and dataset downloads are navigations, which CSP does not
   govern.

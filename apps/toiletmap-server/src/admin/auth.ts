@@ -4,7 +4,7 @@ import type { Context } from "hono";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import { clearSessionCookies, setSessionCookies } from "../auth/session";
 import type { Env } from "../types";
-import { logger } from "../utils/logger";
+import { errorForLog, logger } from "../utils/logger";
 import { renderSignInError } from "./pages/errors/sign-in-error";
 
 const STATE_COOKIE_NAME = "auth_state";
@@ -34,9 +34,6 @@ const oauthErrorCode = async (response: Response): Promise<string> => {
     return "unknown";
   }
 };
-
-/** The error's name only: a message about a token may quote the token. */
-const errorName = (error: unknown) => (error instanceof Error ? error.name : "UnknownError");
 
 const generateRandomToken = () => {
   const bytes = crypto.getRandomValues(new Uint8Array(16));
@@ -149,7 +146,10 @@ export const callback = async (c: Context<{ Bindings: Env }>) => {
     try {
       idTokenUser = await authenticateToken(tokenData.id_token, c.env, c.env.AUTH0_CLIENT_ID);
     } catch (error) {
-      logger.error("Auth0 id_token verification failed", { errorName: errorName(error) });
+      // The name only: a message about a token may quote the token.
+      logger.error("Auth0 id_token verification failed", {
+        error: errorForLog(error, { message: false }),
+      });
       return renderSignInError(c, "Authentication failed", 401);
     }
 
@@ -172,7 +172,9 @@ export const callback = async (c: Context<{ Bindings: Env }>) => {
         c.env.AUTH0_AUDIENCE,
       );
     } catch (error) {
-      logger.error("Auth0 access token verification failed", { errorName: errorName(error) });
+      logger.error("Auth0 access token verification failed", {
+        error: errorForLog(error, { message: false }),
+      });
       return renderSignInError(c, "Authentication failed", 401);
     }
     if (accessTokenUser.sub !== idTokenUser.sub) {
@@ -193,7 +195,7 @@ export const callback = async (c: Context<{ Bindings: Env }>) => {
     return c.redirect("/admin");
   } catch (error) {
     // The name only: an unreadable token response's parse error quotes the body.
-    logger.error("Admin auth callback error", { errorName: errorName(error) });
+    logger.error("Admin auth callback error", { error: errorForLog(error, { message: false }) });
     return renderSignInError(c, "Authentication error", 500);
   }
 };
