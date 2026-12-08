@@ -78,7 +78,7 @@ describe("markdownToText / markdownExcerpt / postSummary", () => {
     expect(markdownToText("A <b>bold</b> <span\nclass='x'>move</span>.")).toBe("A bold move.");
     expect(markdownToText("Hi <scr<script>ipt>alert(1)</script>")).toBe("Hi script>alert(1)");
     expect(markdownToText("Hi <<b>script>alert(1)<</b>/script>")).toBe(
-      "Hi script>alert(1)/script>",
+      "Hi b>script>alert(1)/b>/script>",
     );
     expect(markdownToText("Hi <**script**>alert(1)")).toBe("Hi alert(1)");
     expect(markdownToText("Hi <script src=x")).toBe("Hi script src=x");

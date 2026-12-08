@@ -136,9 +136,10 @@ function withoutHtml(text: string): string {
   // nothing changes is the form code scanning recognises as complete.
   do {
     previous = result;
-    result = result
-      .replace(/<!--(?:-?>|(?:(?!<!--)[\s\S])*?--!?>)|<!--|<[a-z!/?][^<>]*>/gi, "")
-      .replace(/(?<!<)<+(?=[a-z!/?])/gi, "");
+    result = result.replace(
+      /<!--(?:-?>|(?:(?!<!--)[\s\S])*?--!?>)|<!--|<[a-z!/?][^<>]*>|(?<!<)<+(?=[a-z!/?])/gi,
+      "",
+    );
   } while (result !== previous);
   return result;
 }
