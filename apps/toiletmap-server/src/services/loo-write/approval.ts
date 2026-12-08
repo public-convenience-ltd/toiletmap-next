@@ -19,7 +19,7 @@ import type {
 import { planUpdate, updateFromBase } from "./update-steps";
 
 /** What an approval recorded, as the queue page's notice names it. */
-export type ApprovalDetail = "approved" | "approved-noop" | "loo-missing";
+type ApprovalDetail = "approved" | "approved-noop" | "loo-missing";
 
 /**
  * True when the record has changed since the moderator reviewed it, i.e. the preview they
