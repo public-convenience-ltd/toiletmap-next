@@ -5,10 +5,11 @@ import { Button, InputField } from "toiletmap-design-system";
 import { fetchNearbyLoos } from "../../api/nearby";
 import { usePlaceSearch } from "../../hooks/usePlaceSearch";
 import { useStateRef } from "../../hooks/useStateRef";
-import { BRAND_PINK, getIconString, makeIcon, PIN_PATH } from "../LooMap/looIcon";
+import { makeIcon } from "../LooMap/looIcon";
 import type { MapView } from "../LooMap/mapView";
 import PlaceSearchAttribution from "../PlaceSearchAttribution";
 import { distanceMeters, type LatLng } from "./geometry";
+import CentrePin from "./LocationPicker/CentrePin";
 import { assessCandidate, candidateIssue, MIN_CONFIRM_ZOOM } from "./LocationPicker/candidate";
 import { formatCoordinates, isNullIsland, parseCoordinates } from "./LocationPicker/coordinates";
 import DuplicatePrompt from "./LocationPicker/DuplicatePrompt";
@@ -97,9 +98,6 @@ const INTERACTION_HANDLERS = [
   "boxZoom",
   "keyboard",
 ] as const;
-
-/** The centre pin while the map is too far out to place it: an outline, not the solid pin. */
-const HOLLOW_PIN_SVG = `<svg viewBox="-1 -1 21 33" height="33" width="21" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false"><path d="${PIN_PATH}" fill="white" fill-opacity="0.85" stroke="${BRAND_PINK}" stroke-width="2" stroke-dasharray="3 2"/><circle cx="10" cy="10" r="4" fill="none" stroke="${BRAND_PINK}" stroke-width="1.5"/></svg>`;
 
 /** A crosshair: "Use my location" beside the search box. */
 const LocateIcon = () => (
@@ -1684,23 +1682,7 @@ export default function LocationPicker({
           aria-describedby={describedBy}
           tabIndex={moving ? 0 : -1}
         />
-        {moving && (
-          <>
-            <span
-              class={pinHollow ? `${styles.centrePin} ${styles.centrePinHollow}` : styles.centrePin}
-              aria-hidden="true"
-              data-hollow={pinHollow ? "true" : undefined}
-            >
-              <span
-                class={styles.centrePinIcon}
-                dangerouslySetInnerHTML={{
-                  __html: pinHollow ? HOLLOW_PIN_SVG : getIconString("default"),
-                }}
-              />
-            </span>
-            <span class={styles.centreDot} aria-hidden="true" />
-          </>
-        )}
+        {moving && <CentrePin hollow={pinHollow} />}
         {showKey && (
           // What the grey dots are (the duplicate question covers a toilet right by the pin).
           <span class={styles.mapKey} aria-hidden="true">
