@@ -587,7 +587,7 @@ describe("Admin Routes", () => {
     });
   });
 
-  it("should render loo detail page using shared API handlers", async () => {
+  it("should render loo detail page from the loo service", async () => {
     const { mockLoo, getById, getReports } = mockLooDetail();
 
     const res = await app.request(
@@ -619,6 +619,36 @@ describe("Admin Routes", () => {
       );
     });
 
+    it("hides contributor names when Auth0 no longer confirms the admin", async () => {
+      const { mockLoo, getById, getReports } = mockLooDetail();
+      // The admin router has let the request in; Auth0 revokes access:admin before the
+      // history is read.
+      getById.mockImplementation(async () => {
+        __adminRoleTestUtils.clearPermissionCache();
+        mockGetUserPermissions.mockResolvedValue([]);
+        return mockLoo;
+      });
+      // As LooService.getReports does: names only when asked to include them.
+      getReports.mockImplementation(async (_id, options) => [
+        {
+          id: "rep_1",
+          contributor: options?.includeContributors ? "Named Contributor" : null,
+          createdAt: new Date().toISOString(),
+          diff: null,
+        },
+      ]);
+
+      const res = await detail(mockLoo.id);
+      expect(res.status).toBe(200);
+      expect(getReports).toHaveBeenCalledWith(
+        mockLoo.id,
+        expect.objectContaining({ includeContributors: false }),
+      );
+      const text = await res.text();
+      expect(text).toContain("<strong>Hidden (admin only)</strong>");
+      expect(text).not.toContain("Named Contributor");
+    });
+
     it("reads the id trimmed and lowercased", async () => {
       const { mockLoo, getById } = mockLooDetail({ name: null });
       const res = await detail(`%20${mockLoo.id.toUpperCase()}`);
@@ -647,22 +677,54 @@ describe("Admin Routes", () => {
       expect(getById).not.toHaveBeenCalled();
     });
 
+    // These once reached other API routes through the in-process fetch (a whole dump, a
+    // search, the reports JSON read as a toilet). Now none is an id, so nothing is queried.
+    it.each([
+      "search",
+      "dump",
+      "1e1a6eb93a725687459ff4cf%2Freports",
+      "1e1a6eb93a725687459ff4cf%3Fx=1",
+    ])("treats %s as an invalid id, without a service call", async (id) => {
+      const { getById, getReports } = mockLooDetail();
+      const searchSpy = vi.spyOn(LooService.prototype, "search");
+      const res = await detail(id);
+      expect(await res.text()).toContain("Invalid loo id");
+      expect(getById).not.toHaveBeenCalled();
+      expect(getReports).not.toHaveBeenCalled();
+      expect(searchSpy).not.toHaveBeenCalled();
+    });
+
     it.each([
       ["the toilet", "getById"],
       ["its history", "getReports"],
     ] as const)(
-      "shows an error page, without the error's text, when %s cannot be read",
+      "shows an error page, and logs no database error text, when %s cannot be read",
       async (_label, method) => {
         const mocks = mockLooDetail();
-        mocks[method].mockRejectedValue(new Error("connection detail that stays in the logs"));
-        const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
+        // A database error's message can quote query arguments.
+        const failure = Object.assign(new Error("connection detail with a query argument"), {
+          name: "PrismaClientKnownRequestError",
+          code: "P1001",
+        });
+        mocks[method].mockRejectedValue(failure);
+        const logged: string[] = [];
+        vi.spyOn(console, "error").mockImplementation((...args: unknown[]) => {
+          logged.push(
+            args.map((arg) => (typeof arg === "string" ? arg : JSON.stringify(arg))).join(" "),
+          );
+        });
         const res = await detail(mocks.mockLoo.id);
         expect(res.status).toBe(200);
         const text = await res.text();
         expect(text).toContain("<title>Error loading loo - Toilet Map Admin</title>");
         expect(text).toContain("We could not retrieve the loo details.");
         expect(text).not.toContain("connection detail");
-        expect(logged).toHaveBeenCalled();
+
+        const entry = logged.join("\n");
+        expect(entry).toContain("Failed to load loo detail data in admin page");
+        expect(entry).toContain("PrismaClientKnownRequestError");
+        expect(entry).toContain("P1001");
+        expect(entry).not.toContain("connection detail");
       },
     );
   });

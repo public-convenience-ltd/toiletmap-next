@@ -2,7 +2,7 @@ import { isConfirmedAdmin } from "../../../auth/access";
 import { looIdSchema } from "../../../routes/loos/schemas";
 import type { LooResponse, ReportSummaryResponse } from "../../../services/loo/types";
 import type { AppContext } from "../../../types";
-import { logger } from "../../../utils/logger";
+import { errorForLog, logger } from "../../../utils/logger";
 import {
   Badge,
   Button,
@@ -118,14 +118,12 @@ export const looDetail = async (c: AppContext) => {
     const includeContributors = await isConfirmedAdmin(c, c.get("user"));
     reports = await looService.getReports(looId.data, { includeContributors });
   } catch (error) {
-    if (error instanceof Error) {
-      logger.logError(error, { looId: id });
-    } else {
-      logger.error("Failed to load loo detail data in admin page", {
-        looId: id,
-        errorMessage: String(error),
-      });
-    }
+    // errorForLog: a database error's message can quote query arguments, so only its name
+    // and code are logged.
+    logger.error("Failed to load loo detail data in admin page", {
+      looId: id,
+      error: errorForLog(error),
+    });
     return loadError(c);
   }
 
