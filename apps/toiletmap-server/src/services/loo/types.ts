@@ -6,10 +6,12 @@ import {
   LooCommonSchema,
   type LooResponse,
   type NearbyLooResponse,
+  type OpeningTimes,
 } from "@toiletmap/api-contract";
 import type { RemovalCategory } from "@toiletmap/api-contract/limits";
 import { z } from "zod";
-import { jsonValueSchema, type OpeningTimes, openingTimesFromDbSchema } from "../../common/schemas";
+import { jsonValueSchema, openingTimesFromDbSchema } from "../../common/schemas";
+import type { baseMutationSchema } from "../../routes/loos/schemas";
 
 // The response shapes both workers need live in @toiletmap/api-contract.
 export type {
@@ -18,6 +20,7 @@ export type {
   LooCommon,
   LooResponse,
   NearbyLooResponse,
+  OpeningTimes,
   RemovalCategory,
 };
 export type AdminGeo = AdminArea;
@@ -25,10 +28,6 @@ export { REMOVAL_CATEGORIES } from "@toiletmap/api-contract/limits";
 
 const nullableBoolean = z.boolean().nullable();
 const nullableString = z.string().nullable();
-
-// LooSearchParams is now imported from routes/loos/schemas to ensure type consistency
-// This is re-exported here for convenience and backwards compatibility
-export type { SearchQuery as LooSearchParams } from "../../routes/loos/schemas";
 
 /*
  * `GET /loos/:id/reports`. These schemas give the service its types and the OpenAPI
@@ -44,10 +43,8 @@ export const ReportDiffEntrySchema = z
     current: DiffValueSchema,
   })
   .strict();
-type _ReportDiffEntry = z.infer<typeof ReportDiffEntrySchema>;
 
 export const ReportDiffSchema = z.record(z.string(), ReportDiffEntrySchema);
-type _ReportDiff = z.infer<typeof ReportDiffSchema>;
 
 const reportId = z.string().meta({ example: "9234" });
 const reportContributor = z
@@ -83,9 +80,6 @@ export const ReportResponseSchema = z
   .extend(LooCommonSchema.shape);
 export type ReportResponse = z.infer<typeof ReportResponseSchema>;
 
-// Re-export types for backwards compatibility
-export type { OpeningTimes };
-
 // Schema for validating toilets database records from JSON audit fields
 // This matches the structure of the toilets table in Prisma
 export const ToiletsRecordSchema = z
@@ -120,8 +114,6 @@ export const ToiletsRecordSchema = z
     duplicate_of: nullableString,
   })
   .partial();
-
-type _ToiletsRecord = z.infer<typeof ToiletsRecordSchema>;
 
 // Schema for validating raw SQL query results (toilets with joined area fields)
 export const RawLooRowSchema = z.object({
@@ -166,31 +158,14 @@ export const RawNearbyLooRowSchema = RawLooRowSchema.extend({
 
 export type RawNearbyLooRow = z.infer<typeof RawNearbyLooRowSchema>;
 
-export type LooMutationAttributes = {
-  name?: string | null;
-  areaId?: string | null;
-  accessible?: boolean | null;
+/**
+ * A create or edit as the services apply it: what the mutation schema outputs, plus two
+ * fields only the report and restore flows set (no request body may carry them; the
+ * schema is strict and does not list them). `active` also allows null, as the column
+ * does, though a request may only send true or false.
+ */
+export type LooMutationAttributes = Omit<z.output<typeof baseMutationSchema>, "active"> & {
   active?: boolean | null;
-  allGender?: boolean | null;
-  attended?: boolean | null;
-  automatic?: boolean | null;
-  babyChange?: boolean | null;
-  children?: boolean | null;
-  men?: boolean | null;
-  women?: boolean | null;
-  urinalOnly?: boolean | null;
-  radar?: boolean | null;
-  notes?: string | null;
-  noPayment?: boolean | null;
-  paymentDetails?: string | null;
-  removalReason?: string | null;
-  /**
-   * Set only by the report/restore flows (never accepted from request bodies;
-   * the mutation schemas are strict and do not list it).
-   */
   removalCategory?: RemovalCategory | null;
-  /** Set only by the report/restore flows, like `removalCategory`. */
   duplicateOf?: string | null;
-  openingTimes?: OpeningTimes;
-  location?: Coordinates | null;
 };

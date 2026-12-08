@@ -5,6 +5,7 @@ import {
   MIN_SEARCH_LIMIT,
 } from "../../common/constants";
 import { Prisma, type PrismaClientInstance } from "../../prisma";
+import type { SearchQuery } from "../../routes/loos/schemas";
 import { isStaleBase, type LooDiffBase } from "./diff";
 import { isLegacyLocationSnapshot } from "./legacy-location-report";
 import {
@@ -33,7 +34,6 @@ import type {
   CompressedLoo,
   LooMutationAttributes,
   LooResponse,
-  LooSearchParams,
   NearbyLooResponse,
   RemovalCategory,
   ReportResponse,
@@ -324,7 +324,7 @@ export class LooService {
    * Searches for loos based on various criteria (text search, filters, etc.).
    * Supports pagination.
    */
-  async search(params: LooSearchParams): Promise<{ data: LooResponse[]; total: number }> {
+  async search(params: SearchQuery): Promise<{ data: LooResponse[]; total: number }> {
     const limit = Math.max(MIN_SEARCH_LIMIT, Math.min(params.limit, MAX_SEARCH_LIMIT));
     const page = Math.max(1, params.page);
     const offset = (page - 1) * limit;

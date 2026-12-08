@@ -1,3 +1,4 @@
+import { OpeningTimesSchema } from "@toiletmap/api-contract";
 import {
   LOO_NAME_MAX_LENGTH,
   LOO_SEARCH_SORTS,
@@ -31,7 +32,6 @@ import {
   createNumberParam,
   normalizeOptionalOption,
   nullableTrimmed,
-  openingTimesSchema,
   optionalTrimmedFilter,
   QUERY_NUMBER_FORMAT,
   queryNumber,
@@ -202,7 +202,7 @@ export const baseMutationSchema = z
     removalReason: nullableTrimmed(LOO_TEXT_MAX_LENGTH).describe(
       `Admins only (anyone else gets 400 \`admin_only_fields\`). ${TRIMMED_TO_NULL}`,
     ),
-    openingTimes: openingTimesSchema.optional(),
+    openingTimes: OpeningTimesSchema.optional(),
     // allow clearing with null (admins only) and omit with undefined
     location: mutationCoordinatesSchema
       .nullable()

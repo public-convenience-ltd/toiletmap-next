@@ -1,6 +1,6 @@
 import type { LooSearchSort } from "@toiletmap/api-contract/limits";
 import { Prisma } from "../../prisma";
-import type { LooSearchParams } from "./types";
+import type { SearchQuery } from "../../routes/loos/schemas";
 
 // Centralised SQL fragments for read-heavy loo operations.
 
@@ -117,7 +117,7 @@ const addNullableBooleanCondition = (
 };
 
 type SearchFilterParams = Pick<
-  LooSearchParams,
+  SearchQuery,
   | "search"
   | "areaName"
   | "area"
@@ -190,7 +190,7 @@ const buildSearchFilterConditions = (params: SearchFilterParams) => {
 const buildWhereClauseFromConditions = (conditions: Prisma.Sql[]) =>
   conditions.length ? Prisma.sql`WHERE ${Prisma.join(conditions, " AND ")}` : Prisma.sql``;
 
-const extractSearchFilters = (params: LooSearchParams): SearchFilterParams => ({
+const extractSearchFilters = (params: SearchQuery): SearchFilterParams => ({
   search: params.search,
   areaName: params.areaName,
   area: params.area,
@@ -205,11 +205,11 @@ const extractSearchFilters = (params: LooSearchParams): SearchFilterParams => ({
   hasLocation: params.hasLocation,
 });
 
-const buildSearchWhereClause = (params: LooSearchParams) =>
+const buildSearchWhereClause = (params: SearchQuery) =>
   buildWhereClauseFromConditions(buildSearchFilterConditions(extractSearchFilters(params)));
 
 type BuildSearchQueryArgs = {
-  params: LooSearchParams;
+  params: SearchQuery;
   limit: number;
   offset: number;
 };

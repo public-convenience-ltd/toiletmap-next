@@ -1,6 +1,6 @@
 import type { SearchLooResponse } from "@toiletmap/api-contract";
 import { FILTER_BITS } from "@toiletmap/api-contract/limits";
-import { openingTimesSchema } from "../../common/schemas";
+import { openingTimesFromDbSchema } from "../../common/schemas";
 import type { areas, record_version, toilets } from "../../generated/prisma/client";
 import type {
   AdminGeo,
@@ -103,7 +103,7 @@ const mapSharedLooFields = (source: Partial<toilets> | null | undefined): LooCom
   removalReason: source?.removal_reason ?? null,
   removalCategory: source?.removal_category ?? null,
   duplicateOf: source?.duplicate_of?.trim() ?? null,
-  openingTimes: openingTimesSchema.catch(null).parse(source?.opening_times ?? null),
+  openingTimes: openingTimesFromDbSchema.parse(source?.opening_times ?? null),
   radar: source?.radar ?? null,
   location: extractCoordinates(source?.location),
 });
