@@ -570,7 +570,7 @@ describe("LooForm (edit)", () => {
     });
   });
 
-  it("passes the picker its mode, the API origin and the toilet to exclude", () => {
+  it("passes the picker its mode, the original location and the toilet to exclude", () => {
     renderEdit();
     expect(pickerProps.last).toMatchObject({
       mode: "edit",

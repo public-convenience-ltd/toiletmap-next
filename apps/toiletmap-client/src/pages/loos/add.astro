@@ -8,8 +8,8 @@ import { sessionCanWriteDirectly } from "../../utils/permissions";
 import { pageTitle } from "../../utils/seo";
 import { hasSignedInFlag } from "../../utils/session";
 
-// LooForm calls the same-origin /api/* proxy, which attaches the access token
-// server-side; the token is never rendered into the page.
+// Only a signed-in flag goes to LooForm, never the access token: the island posts to the
+// same-origin /api/* proxy, which attaches the token server-side.
 const isAuthenticated = hasSignedInFlag(Astro.cookies);
 // Only for the copy ("goes live straight away" vs "a moderator will check"): the API decides.
 const canWriteDirectly = sessionCanWriteDirectly(Astro.cookies);
