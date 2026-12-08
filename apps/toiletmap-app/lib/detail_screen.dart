@@ -76,13 +76,9 @@ class _DetailScreenState extends State<DetailScreen> {
           routePoints![i],
         );
       }
-      //setState(() {
       logging.log.info("Calculated distance: $d m");
       distance = d;
-      //});
     } else {
-      // distance = Geolocator.distanceBetween(userLocation!.latitude,
-      //     userLocation!.longitude, loo.location.lat, loo.location.lng);
       route().then((value) {
         if (routePoints == null || const DeepCollectionEquality().equals(routePoints, value) == false) {
           setState(() {
@@ -109,8 +105,6 @@ class _DetailScreenState extends State<DetailScreen> {
       "DetailScreen build for loo ${loo.id} opening hours is $loo",
     );
 
-    //var bounds =
-    //    LatLngBounds(userLocation!.toLatLng(), loo.location.toLatLng());
     OsmData? loc;
     if (widget.foundLocation != null) {
       loc = widget.foundLocation;
@@ -175,10 +169,6 @@ class _DetailScreenState extends State<DetailScreen> {
                           ),
                         ],
                       ),
-                      /* SimpleAttributionWidget(
-                          source: Text('OpenStreetMap contributors'),
-                          alignment: Alignment.bottomRight,
-                        ), */
                       MarkerLayer(
                         markers: [
                           Marker(
@@ -232,11 +222,6 @@ class _DetailScreenState extends State<DetailScreen> {
                           children: [
                             ListTile(
                               title: Text("Features"),
-
-                              // subtitle: Text(
-                              //   loo.getFeatures(),
-                              //   style: Theme.of(context).textTheme.bodySmall,
-                              // ),
                             ),
                             loo.featuresToRichText(context),
                             SizedBox(height: 10),
@@ -253,7 +238,6 @@ class _DetailScreenState extends State<DetailScreen> {
                               ? Row(
                                   children: [
                                     IntrinsicWidth(
-                                      //flex: 1,
                                       child: Column(
                                         mainAxisAlignment:
                                             MainAxisAlignment.center,
@@ -274,7 +258,6 @@ class _DetailScreenState extends State<DetailScreen> {
                                     ),
                                     Spacer(),
                                     IntrinsicWidth(
-                                      //flex: 1,
                                       child: Column(
                                         mainAxisAlignment:
                                             MainAxisAlignment.center,
@@ -334,13 +317,6 @@ class _DetailScreenState extends State<DetailScreen> {
                       ),
                     ],
                   ),
-                  /*
-                    Text("${loo.getName()} ${loo.getNotes()}"),
-                    Text(loo.getFeatures()),
-                    Text("${placemark?.street}"),
-                    Text("${placemark?.postalCode}"),
-                    Text("${placemark?.country}"),
-                    */
                 ),
               ],
             ),

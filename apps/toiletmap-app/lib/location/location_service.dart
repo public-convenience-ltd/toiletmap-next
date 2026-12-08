@@ -19,22 +19,14 @@ class LocationService {
 
   static LocationService get instance => _instance ??= LocationService._();
 
-  // UserLocation lastLocation= UserLocation(latitude: 0.0, longitude: 0.0);
   OsmData lastLocation = OsmData(location: LatLng(0.0, 0.0));
   final StreamController<OsmData> _locationController =
       StreamController<OsmData>();
   Stream<OsmData> get locationStream => _locationController.stream;
   bool isRequesting = false;
 
-  // final LocationSettings locationSettings = LocationSettings(
-  //   accuracy: LocationAccuracy.high,
-  //   distanceFilter: 100,
-  // );
-
   Future<OsmData> locationPermissions() async {
-    //GeolocatorPlatform.instance.isLocationServiceEnabled().then((enabled) {
-      logging.log.info("LocationPermissions called... ");
-    //});
+    logging.log.info("LocationPermissions called... ");
 
     bool serviceEnabled;
     LocationPermission permission;

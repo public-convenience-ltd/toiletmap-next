@@ -22,26 +22,20 @@ class NearbyToiletsScreen extends StatefulWidget {
 
 class _NearbyToiletsScreenState extends State<NearbyToiletsScreen> {
   late OsmData userLocation;
-  //List<LatLng> points = [];
-  //late MapController mapController;
 
   List<Loo> nearbyToilets = <Loo>[];
-
-  //final List<Marker> _markers = <Marker>[];
 
   late bool showMap;
 
   @override
   void initState() {
     super.initState();
-    //mapController = MapController();
     showMap = true;
   }
 
   @override
   Widget build(BuildContext context) {
     userLocation = Provider.of<OsmData>(context, listen: true);
-    //userLocation = context.watch<OsmData>();
     logging.log.info("REBUILDING First Page User location is $userLocation");
     const String assetName = 'assets/logo.svg';
     final Widget svg = SvgPicture.asset(
@@ -58,23 +52,16 @@ class _NearbyToiletsScreenState extends State<NearbyToiletsScreen> {
         title: svg,
         actions: <Widget>[
           TextButton(
-            //backgroundColor: Theme.of(context).colorScheme.onPrimary,
             child: Column(children: [Icon(Icons.replay), Text("Reload")]),
-            //icon: Icon(Icons.replay),
             onPressed: () {
               setState(() {
                 nearbyToilets = <Loo>[];
                 logging.log.info("Refresh pressed");
-                //theList = [];
               });
             },
           ),
           TextButton(
             child: Column(children: [Icon(Icons.filter_list), Text("Filter")]),
-            // icon: Icon(
-            //   Icons.filter_list,
-            //   color: Theme.of(context).colorScheme.primary,
-            // ),
             onPressed: () {
               logging.log.info("Opening filter");
               openFilters(context, () {
@@ -82,22 +69,12 @@ class _NearbyToiletsScreenState extends State<NearbyToiletsScreen> {
                   nearbyToilets = <Loo>[];
                 });
               });
-              /*
-                Navigator.push(
-                  context,
-                  MaterialPageRoute(builder: (context) => SettingScreen()),
-                );
-                */
             },
           ),
           TextButton(
             child: Column(
               children: [Icon(Icons.feedback_outlined), Text("Feedback")],
             ),
-            // icon: Icon(
-            //   Icons.filter_list,
-            //   color: Theme.of(context).colorScheme.primary,
-            // ),
             onPressed: () async {
               logging.log.info("Opening Feedback Page");
               await Navigator.push(
@@ -115,14 +92,8 @@ class _NearbyToiletsScreenState extends State<NearbyToiletsScreen> {
         builder: (BuildContext context, AsyncSnapshot<OsmData> snapshot) {
           if (snapshot.hasData) {
             userLocation = snapshot.data!;
-            return homePage(
-              userLocation,
-              context,
-              showMap,
-              /*mapController,*/ false,
-            );
+            return homePage(userLocation, context, showMap, false);
           }
-          // return Center(child: Text("We need location permissions to display nearby locations.\nWe do not collect any user data.\nPlease wait while the data loads"));
           return SizedBox(
             height: MediaQuery.of(context).size.height / 1.3,
             child: Center(child: CircularProgressIndicator()),

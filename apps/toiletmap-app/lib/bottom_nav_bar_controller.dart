@@ -46,7 +46,6 @@ class BottomNavigationBarControllerState
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      //appBar: AppBar(title: svg),
       bottomNavigationBar: _bottomNavigationBar(_selectedIndex),
       body: PageStorage(bucket: bucket, child: pages[_selectedIndex]),
     );

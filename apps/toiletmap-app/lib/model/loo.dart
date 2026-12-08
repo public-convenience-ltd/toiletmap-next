@@ -2,8 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:geocoding/geocoding.dart';
 import 'package:geolocator/geolocator.dart';
-
-//import 'admin_geo.dart';
 import 'package:json_annotation/json_annotation.dart';
 import 'package:latlong2/latlong.dart';
 
@@ -156,7 +154,6 @@ class Loo {
   Widget featuresToRichText(BuildContext context) {
     List<String> features = getFeatureList();
     List<InlineSpan> children = [];
-    //String result = "| ";
     for (String feature in features) {
       InlineSpan icon = WidgetSpan(
         child: Icon(
@@ -169,14 +166,6 @@ class Loo {
         style: TextStyle(color: Theme.of(context).colorScheme.primary),
       );
       InlineSpan gap = TextSpan(text: " ");
-      // InlineSpan divider = TextSpan(
-      //   text: "|",
-      //   style: Theme.of(context).textTheme.bodySmall,
-      // );
-      // if (i < features.length - 1) {
-      //   space = space = gap;
-      // }
-      //result = "$result $feature |$space";
       children.add(icon);
       children.add(gap);
       children.add(text);
@@ -222,7 +211,6 @@ class Loo {
     for (String feature in filters.keys) {
       if (filters[feature]?.getIsOn() == true) {
         bool has = hasFeature(feature);
-        //logging.log.info("Loo $id has feature $feature: $has");
         if (has) {
           return true;
         }
@@ -244,8 +232,6 @@ class Loo {
   }
 
   int getDistance(LatLng location) {
-    // Logging.log.info(
-    //     "Get Distance from (${location.latitude}, ${location.longitude}) to (${this.location.lat}, ${this.location.lng})");
     return Geolocator.distanceBetween(
       location.latitude,
       location.longitude,
@@ -313,7 +299,6 @@ class Loo {
   }
 
   bool hasFeature(String feature) {
-    //logging.log.info("Checking for feature $feature");
     switch (feature) {
       case "accessible":
         return accessible == true;

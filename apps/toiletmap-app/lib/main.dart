@@ -25,22 +25,12 @@ class _ToiletAppState extends State<ToiletApp> {
   @override
   void initState() {
     super.initState();
-    //LocationService.instance;
     logging.log.info("ToiletApp initialized");
   }
 
   // This widget is the root of your application.
   @override
   Widget build(BuildContext context) {
-    // GeolocatorPlatform.instance.checkPermission().then((isPermission) {
-    //   if (isPermission == LocationPermission.denied ||
-    //       isPermission == LocationPermission.deniedForever) {
-
-    //         logging.log.info("permissions denied");
-    //   } else {
-    //     logging.log.info("Permissions allowed");
-    //   }
-    // });
     return StreamProvider<OsmData>(
       create: (context) => LocationService.instance.locationStream,
       initialData: LocationService.instance.lastLocation,
@@ -59,7 +49,6 @@ class _ToiletAppState extends State<ToiletApp> {
           "LocationService updateShouldNotify called $previous to $current with distance $distance",
         );
         return distance > MapUtil.instance.getSearchRadius();
-        //return true;
       },
       child: MaterialApp(
         title: 'Toilet Map',

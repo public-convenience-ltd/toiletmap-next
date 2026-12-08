@@ -16,7 +16,6 @@ Widget searchHomePage(
   OsmData searchLocation,
   BuildContext context,
   bool showMap,
-  //MapController mapController,
   List<Loo> theList,
 ) {
   if (showMap) {
@@ -30,7 +29,6 @@ Widget homePage(
   OsmData userLocation,
   BuildContext context,
   bool showMap,
-  //MapController? mapController,
   bool isFound,
 ) {
   return Stack(
@@ -55,19 +53,12 @@ Widget homePage(
             logging.log.info("Found ${nearbyToilets.length} toilets nearby");
             if (showMap) {
               logging.log.info("Showing map");
-              return makeMap(
-                nearbyToilets,
-                userLocation,
-                context,
-                //mapController,
-                isFound,
-              );
+              return makeMap(nearbyToilets, userLocation, context, isFound);
             } else {
               logging.log.info("Not showing map");
               return makeList(nearbyToilets, userLocation, context, isFound);
             }
           } else if (snapshot.hasError) {
-            //userLocation = LocationService().lastLocation;
             logging.log.severe("Error fetching toilets: ${snapshot.error}");
             return Text('Error: ${snapshot.error}');
           } else {
@@ -87,7 +78,6 @@ Widget makeMap(
   List<Loo> loos,
   OsmData userLocation,
   BuildContext context,
-  //MapController? mapController,
   bool isFound,
 ) {
   MapOptions options;
@@ -102,19 +92,14 @@ Widget makeMap(
             InteractiveFlag.doubleTapZoom |
             InteractiveFlag.drag,
       ),
-      //initialCenter: userLocation!.toLatLng(),
       initialZoom: 9.2,
       initialCenter: userLocation.location,
       onMapReady: () {
         logging.log.info("Map ready at ${userLocation.location}");
-        // Use `MapController` as needed
-        //mapController?.move(userLocation.location, 9.2);
       },
     );
   } else {
     List<LatLng> points = [];
-    //points.clear();
-    //_markers.clear();
     for (Loo loo in loos) {
       LatLng point = loo.location.toLatLng();
       points.add(point);
@@ -125,19 +110,8 @@ Widget makeMap(
             message: loo.getName(),
             child: InkWell(
               child: const Icon(Icons.location_on, size: 40),
-              //SvgPicture.string(svgString),
               onTap: () {
                 logging.log.info("Tapped on ${loo.getName()}");
-                // SnackBar snackBar = SnackBar(
-                //   content: Text(loo.getName()),
-                //   action: SnackBarAction(
-                //     label: 'Close',
-                //     onPressed: () {
-                //       // Some code to undo the change.
-                //     },
-                //   ),
-                // );
-                // ScaffoldMessenger.of(context).showSnackBar(snackBar);
                 Navigator.push(
                   context,
                   MaterialPageRoute(
@@ -160,11 +134,7 @@ Widget makeMap(
       logging.log.info("more than one point in points");
     }
     LatLngBounds bounds = LatLngBounds.fromPoints(points);
-    // mapController?.fitCamera(
-    //   CameraFit.bounds(bounds: bounds, padding: EdgeInsets.all(40)),
-    // );
     logging.log.info("Map bounds are $bounds");
-    //LatLng center = bounds.center;
     options = MapOptions(
       initialCenter: userLocation.location,
       interactionOptions: const InteractionOptions(
@@ -174,7 +144,6 @@ Widget makeMap(
             InteractiveFlag.doubleTapZoom |
             InteractiveFlag.drag,
       ),
-      //initialZoom: 9.2, //initialCenter: center,
       // Error when only one location
       initialCameraFit: CameraFit.bounds(
         bounds: bounds,
@@ -184,21 +153,7 @@ Widget makeMap(
         logging.log.info("Map event: $event");
       },
       onMapReady: () {
-        // Use `MapController` as needed
-        // if (bounds.longitudeWidth < 0.01) {
-        //   bounds = LatLngBounds(
-        //     LatLng(bounds.south, bounds.west - 0.01),
-        //     LatLng(bounds.north, bounds.east + 0.01),
-        //   );
-        // }
-
-        // mapController?.fitCamera(
-        //   CameraFit.bounds(bounds: bounds, padding: EdgeInsets.all(40)),
-        // );
-
-        //setState(() {
         logging.log.info("On Map ready at ${userLocation.location}");
-        //});
       },
     );
   }
@@ -223,31 +178,11 @@ Widget makeMap(
 
   if (loos.isNotEmpty) {
     children.add(makeClusterLayer(markers));
-    /*
-    if (isFound) {
-      children.add(
-        MarkerLayer(
-          markers: [
-            Marker(
-              point: userLocation.location,
-              child: const Icon(Icons.location_pin, size: 20, color: Color.fromRGBO(10, 22, 94, 0.7)),
-            ),
-          ],
-        ),
-      );
-    } */
   }
   logging.log.info("Map made with ${children.length} layers");
   logging.log.info("Map options are ${options.toString()}");
 
-  return //Positioned.fill(
-  //child:
-  FlutterMap(
-    //mapController: mapController,
-    options: options,
-    children: children,
-    //),
-  );
+  return FlutterMap(options: options, children: children);
 }
 
 MarkerClusterLayerWidget makeClusterLayer(List<Marker> allMarkers) {
@@ -304,7 +239,6 @@ Widget makeList(
           itemCount: nearbyToilets.length,
           itemBuilder: (context, index) {
             Loo loo = nearbyToilets[index];
-            //log.info(loo.getName());
             return Card(
               child: InkWell(
                 onTap: () {
@@ -323,42 +257,16 @@ Widget makeList(
                   children: [
                     ListTile(
                       title: Text(
-                        "${loo.getName()} (${loo.getDistance(userLocation.location)}m)",//\n${loo.getFeatures()}",
+                        "${loo.getName()} (${loo.getDistance(userLocation.location)}m)",
                         style: Theme.of(context).textTheme.titleMedium),
                         textColor: Theme.of(context).colorScheme.primary,
                       ),
-
-                      // subtitle: Text(
-                      //   loo.getFeatures(),
-                      //   style: Theme.of(context).textTheme.bodySmall,
-                      // ),
                     loo.featuresToRichText(context),
                     SizedBox(height: 10),
                   ],
                 ),
               ),
             );
-            /*
-            return Card(
-              child: ListTile(
-                title: Text(
-                  "${loo.getName()} (${loo.getDistance(userLocation.location)}m)\n${loo.getFeatures()}",
-                  style: Theme.of(context).textTheme.bodyMedium,
-                ),
-                onTap: () {
-                  Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                      builder: (context) => DetailScreen(
-                        loo: loo,
-                        foundLocation: ((isFound) ? userLocation : null),
-                      ),
-                    ),
-                  );
-                },
-              ),
-            );
-            */
           },
         ),
       ),

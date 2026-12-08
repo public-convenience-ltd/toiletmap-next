@@ -38,13 +38,11 @@ class SavedLocLoos extends StatefulWidget {
 class _SavedLocLoosState extends State<SavedLocLoos> {
   var currentItem = 0;
   List<Loo> theList = [];
-  //late MapController mapController;
   late bool showMap;
 
   @override
   void initState() {
     super.initState();
-    //mapController = MapController();
     showMap = true;
   }
 
@@ -61,18 +59,10 @@ class _SavedLocLoosState extends State<SavedLocLoos> {
       floatingActionButtonLocation: FloatingActionButtonLocation.endFloat,
       appBar: AppBar(
         backgroundColor: Theme.of(context).colorScheme.onPrimary,
-        foregroundColor: Theme.of(context)
-            .colorScheme
-            .primary, //backgroundColor: Theme.of(context).colorScheme.onPrimary,
+        foregroundColor: Theme.of(context).colorScheme.primary,
         // Here we take the value from the MyHomePage object that was created by
         // the App.build method, and use it to set our AppBar title.
         title: Text(widget.title),
-        /* title: SvgPicture.asset(
-          'assets/images/logo.svg',
-          semanticsLabel: 'Toilet Map Logo',
-          height: 40,
-          width: 40,
-        ), */
         actions: <Widget>[
           TextButton(
             child: Column(children: [Icon(Icons.filter_list), Text("Filter")]),
@@ -83,12 +73,6 @@ class _SavedLocLoosState extends State<SavedLocLoos> {
                   theList = [];
                 });
               });
-              /*
-                Navigator.push(
-                  context,
-                  MaterialPageRoute(builder: (context) => SettingScreen()),
-                );
-                */
             },
           ),
         ],
@@ -110,9 +94,6 @@ class _SavedLocLoosState extends State<SavedLocLoos> {
                       int distance = loo.getDistance(
                         widget.searchLocation.location,
                       );
-                      // logging.log.info(
-                      //   "distance to this loo is $distance returning ${distance < MapUtil.instance.getSearchRadius()}",
-                      // );
                       return distance < MapUtil.instance.getSearchRadius();
                     })
                     .toList(),
@@ -123,58 +104,15 @@ class _SavedLocLoosState extends State<SavedLocLoos> {
                     .compareTo(l2.getDistance(widget.searchLocation.location)),
               );
 
-              /* if (theList.isNotEmpty) {
-                setState(() {
-                  theList = theList;
-                });
-              } */
               if (theList.isEmpty) {
                 return const Center(
                   child: Text("No toilets found.  Try changing the filters."),
                 );
               }
-              /*
-              return Column(
-                children: [
-                  Expanded(
-                    child: ListView.builder(
-                      itemCount: theList.length,
-                      itemBuilder: (context, index) {
-                        Loo loo = theList[index];
-                        //log.info(loo.getName());
-                        return Card(
-                          child: ListTile(
-                            title: Text(
-                              "${loo.getName()} (${loo.getDistance(widget.searchLocation.location)}m)\n${loo.getFeatures()}",
-                            ),
-                            onTap: () {
-                              logging.log.info(
-                                "Tapped on loo: ${loo.getName()} with opening hours ${loo.getOpeningTimes()}",
-                              );
-                              Navigator.push(
-                                context,
-                                MaterialPageRoute(
-                                  builder: (context) => DetailScreen(
-                                    loo: loo,
-                                    foundLocation: widget.searchLocation,
-                                  ),
-                                ),
-                              );
-                            },
-                          ),
-                        );
-                      },
-                    ),
-                  ),
-                ],
-              );
-              */
-
               return searchHomePage(
                 widget.searchLocation,
                 context,
                 showMap,
-                /* mapController, */
                 theList,
               );
             } else if (snapshot.hasError) {

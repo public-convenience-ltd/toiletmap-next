@@ -25,14 +25,6 @@ class _FeedbackPageState extends State<FeedbackPage> {
   @override
   void initState() {
     super.initState();
-    // feedbackTextController.addListener(() {
-    //   final String text = feedbackTextController.text;
-    //   feedbackTextController.value = feedbackTextController.value.copyWith(
-    //     text: text,
-    //     selection: TextSelection(baseOffset: text.length, extentOffset: text.length),
-    //     composing: TextRange.empty,
-    //   );
-    // });
     emailAddressController.addListener(() {
       final String text = emailAddressController.text.trim();
       emailAddressController.value = feedbackTextController.value.copyWith(
@@ -67,19 +59,10 @@ class _FeedbackPageState extends State<FeedbackPage> {
       floatingActionButtonLocation: FloatingActionButtonLocation.endFloat,
       appBar: AppBar(
         backgroundColor: Theme.of(context).colorScheme.onPrimary,
-        foregroundColor: Theme.of(context)
-            .colorScheme
-            .primary, //backgroundColor: Theme.of(context).colorScheme.onPrimary,
+        foregroundColor: Theme.of(context).colorScheme.primary,
         // Here we take the value from the MyHomePage object that was created by
         // the App.build method, and use it to set our AppBar title.
         title: svg,
-
-        /* title: SvgPicture.asset(
-          'assets/images/logo.svg',
-          semanticsLabel: 'Toilet Map Logo',
-          height: 40,
-          width: 40,
-        ), */
       ),
       body: Form(
         key: _formKey,

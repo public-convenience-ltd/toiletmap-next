@@ -35,7 +35,6 @@ class _SearchScreen extends State<SearchScreen> {
   OsmData? searchLocation;
   String? locationLoos;
   MapController? mapController;
-  // final PopupController _popupController = PopupController();
   List<LatLng> points = [];
   final TextEditingController _searchController = TextEditingController();
   Timer? _debounce;
@@ -78,12 +77,10 @@ class _SearchScreen extends State<SearchScreen> {
       appBar: AppBar(
         backgroundColor: Theme.of(context).colorScheme.onPrimary,
         foregroundColor: Theme.of(context).colorScheme.primary,
-        //title: const Text('Map Screen'),
         title: svg,
         actions: <Widget>[
           TextButton(
             child: Column(children: [Icon(Icons.save), Text("Save")]),
-            //icon: const Icon(Icons.save),
             onPressed: () {
               if (searchLocation == null) {
                 ScaffoldMessenger.of(context).showSnackBar(
@@ -129,15 +126,12 @@ class _SearchScreen extends State<SearchScreen> {
         children: <Widget>[
           makeMap(bounds),
           SafeArea(child: Stack(children: <Widget>[makeSearchBox()])),
-          //SafeArea(
-          //    child: Stack(children: <Widget>[const _AsyncAutocomplete()])),
         ],
       ),
     );
   }
 
   Widget makeSearchBox() {
-    //var service = Services();
     return Column(
       children: [
         Padding(
@@ -242,7 +236,6 @@ class _SearchScreen extends State<SearchScreen> {
   Widget _buildListView() {
     return ListView.builder(
       shrinkWrap: true,
-      // physics: const NeverScrollableScrollPhysics(),
       itemCount: _options.length > 5 ? 5 : _options.length,
       itemBuilder: (context, index) {
         logging.log.info(
@@ -292,7 +285,6 @@ class _SearchScreen extends State<SearchScreen> {
               }
 
               _options.clear();
-              //setState(() {});
               () async {
                 logging.log.info("Fetching toilets for ${osmData.displayName}");
                 ResponseData response = await MapUtil.instance.fetchToilets(
@@ -304,19 +296,12 @@ class _SearchScreen extends State<SearchScreen> {
 
                 logging.log.info("Found ${foundLoos.length} toilets");
                 locationLoos = jsonEncode(response.data);
-                /* Navigator.pushReplacement(
-                context,
-                MaterialPageRoute(
-                  builder: (context) => SearchScreen(foundLoos, loos: foundLoos),
-                ),
-              ); */
 
                 setState(() {
                   loos.clear();
                   loos.addAll(foundLoos);
                   loos = loos;
                   makeMarkers(loos);
-                  //mapController?.move(center, 11);
                 });
                 if (foundLoos.isEmpty && context.mounted) {
                   ScaffoldMessenger.of(context).showSnackBar(
@@ -365,7 +350,6 @@ class _SearchScreen extends State<SearchScreen> {
           ),
           initialCenter: bounds.center,
         );
-        //mapController?.move(bounds.center, 10);
       } else {
         logging.log.info("loos length is ${loos.length}");
         options = MapOptions(
@@ -383,11 +367,9 @@ class _SearchScreen extends State<SearchScreen> {
             padding: EdgeInsets.all(20),
           ),
         );
-        //LatLng loc = ((userLocation != null) ? userLocation!.toLatLng() : bounds.center);
         mapController?.fitCamera(
           CameraFit.bounds(bounds: bounds, padding: EdgeInsets.all(20)),
         );
-        //Logging.log.info("Moved the map to ${bounds.center}");
       }
     }
     List<Widget> children = [
@@ -412,19 +394,6 @@ class _SearchScreen extends State<SearchScreen> {
       _markerClusterLayerWidget = makeClusterLayer();
       children.add(_markerClusterLayerWidget);
     }
-    /*
-    children.add(MarkerLayer(
-          markers: [
-            Marker(
-              point: searchLocation != null
-                  ? LatLng(searchLocation!.location.latitude,
-                      searchLocation!.location.longitude)
-                  : userLocation!.location,
-              child: const Icon(Icons.location_pin, size: 30, color: Color.fromRGBO(10, 22, 94, 0.7)),
-            ),
-          ],
-        ));
-        */
     return Positioned.fill(
       child: FlutterMap(
         mapController: mapController,
@@ -439,7 +408,6 @@ class _SearchScreen extends State<SearchScreen> {
 
     setState(() {
       points.clear();
-      //_markers.clear();
       for (Loo loo in loos) {
         LatLng point = LatLng(loo.location.lat, loo.location.lng);
         points.add(point);
@@ -459,7 +427,7 @@ class _SearchScreen extends State<SearchScreen> {
                 Icons.location_on,
                 color: Colors.red,
                 size: 40,
-              ), //SvgPicture.string(svgString),
+              ),
               onTap: () => setState(() {
                 logging.log.info("Tapped on ${loo.getName()}");
                 Navigator.push(
@@ -503,23 +471,6 @@ class _SearchScreen extends State<SearchScreen> {
           color: Colors.black12,
           borderStrokeWidth: 3,
         ),
-        /*
-
-        popupOptions: PopupOptions(
-            popupSnap: PopupSnap.markerTop,
-            popupController: _popupController,
-            popupBuilder: (_, marker) => Container(
-                  width: 200,
-                  height: 100,
-                  color: Colors.white,
-                  child: GestureDetector(
-                    onTap: () => logging.log.info('Popup tap!'),
-                    child: const Text(
-                      'Container popup for marker',
-                    ),
-                  ),
-                )),
-        */
         builder: (context, markers) {
           logging.log.info(
             "Cluster builder called with ${markers.length} markers",
@@ -541,8 +492,4 @@ class _SearchScreen extends State<SearchScreen> {
       ),
     );
   }
-
-  /* -------------------------------------------------------------- */
-
-  /* ---------------------------------------------------------------- */
 }
