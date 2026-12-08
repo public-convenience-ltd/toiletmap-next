@@ -7,6 +7,7 @@
  */
 import { Hono, type MiddlewareHandler } from "hono";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
 import { createApp } from "../../src/app";
 import { checkRateLimit, rateLimiters } from "../../src/middleware/cloudflare-rate-limit";
 import { requestLogger } from "../../src/middleware/request-logger";
@@ -148,6 +149,55 @@ describe("unhandled errors", () => {
     });
   });
 
+  /** A thrown Zod error with personal-looking input in several kinds of issue. */
+  const zodError = () => {
+    const schema = z
+      .object({
+        name: z.string().max(3),
+        email: z.email(),
+        role: z.enum(["admin", "user"]),
+        age: z.number(),
+        note: z.string().refine((value) => !value.includes("@"), {
+          message: "Note must not contain an address",
+        }),
+        tags: z.array(z.string()),
+      })
+      .strict();
+    const result = schema.safeParse({
+      name: HANDLE,
+      email: `${SUB} ${IP}`,
+      role: EMAIL,
+      age: SEARCH,
+      note: EMAIL,
+      tags: [USER_AGENT, 7],
+      [EMAIL]: IP,
+    });
+    if (result.success) throw new Error("expected the parse to fail");
+    return result.error;
+  };
+
+  it("logs a Zod error by name and issue paths and codes, never its message or input", () => {
+    const error = zodError();
+    // The message itself quotes input: that is what is being kept out.
+    expect(error.message).toContain(EMAIL);
+
+    const logged = errorForLog(error);
+    expect(logged).toEqual({
+      name: "ZodError",
+      issues: [
+        { path: "name", code: "too_big" },
+        { path: "email", code: "invalid_format" },
+        { path: "role", code: "invalid_value" },
+        { path: "age", code: "invalid_type" },
+        { path: "note", code: "custom" },
+        { path: "tags.1", code: "invalid_type" },
+        { path: "", code: "unrecognized_keys" },
+      ],
+    });
+    const text = JSON.stringify(logged);
+    for (const value of PERSONAL) expect(text).not.toContain(value);
+  });
+
   it("the app's error handler logs no query arguments", async () => {
     const env = {
       ENVIRONMENT: "production",
@@ -157,13 +207,13 @@ describe("unhandled errors", () => {
       TEST_HYPERDRIVE: { connectionString: "postgres://test@localhost:1/none" },
     } as unknown as Env;
     const app = createApp(env);
-    const errors = prismaErrors();
+    const errors = [...prismaErrors(), zodError()];
     app.get("/__test/:index", (c) => {
       throw errors[Number(c.req.param("index"))];
     });
 
     const lines = await captureLogs(async () => {
-      for (const index of [0, 1]) {
+      for (const index of [0, 1, 2]) {
         expect((await app.request(`/__test/${index}`, {}, env)).status).toBe(500);
       }
     });
@@ -171,6 +221,7 @@ describe("unhandled errors", () => {
     expect(output).toContain("Unhandled error");
     expect(output).toContain("P2002");
     expect(output).toContain("PrismaClientValidationError");
+    expect(output).toContain("unrecognized_keys");
     for (const value of PERSONAL) expect(output).not.toContain(value);
   });
 });

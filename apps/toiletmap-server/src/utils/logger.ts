@@ -11,6 +11,8 @@
  * in {@link PERSONAL_DATA_KEYS}.
  */
 
+import { z } from "zod";
+
 type LogLevel = "debug" | "info" | "warn" | "error";
 
 interface LogContext {
@@ -32,6 +34,8 @@ interface LogContext {
     message?: string;
     stack?: string;
     code?: string;
+    /** A Zod error's issues: where and how the parse failed, never the input. */
+    issues?: { path: string; code: string }[];
   };
   /** Additional custom fields */
   [key: string]: unknown;
@@ -99,9 +103,20 @@ const isDatabaseError = (error: Error): boolean =>
 
 /**
  * An error as an unhandled-error log entry holds it: name, message and stack,
- * except for database errors (name and Prisma `code` only).
+ * except for database errors (name and Prisma `code` only) and Zod errors
+ * (name and each issue's path and code only: the message quotes input key
+ * names, and issues can quote input values).
  */
 export const errorForLog = (error: unknown): NonNullable<LogContext["error"]> => {
+  if (error instanceof z.core.$ZodError) {
+    return {
+      name: error.name,
+      issues: error.issues.map((issue) => ({
+        path: issue.path.map(String).join("."),
+        code: issue.code,
+      })),
+    };
+  }
   if (!(error instanceof Error)) return { name: "UnknownError", message: String(error) };
   if (isDatabaseError(error)) {
     // `code` on request errors (P2002, say), `errorCode` on initialization errors.
