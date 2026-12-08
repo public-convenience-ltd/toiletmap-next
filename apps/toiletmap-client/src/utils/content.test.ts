@@ -74,6 +74,20 @@ describe("markdownToText / markdownExcerpt / postSummary", () => {
     expect(text).toContain("Heading");
   });
 
+  it("drops HTML so that nothing tag-like is left, but keeps a `<` that starts no tag", () => {
+    expect(markdownToText("A <b>bold</b> <span\nclass='x'>move</span>.")).toBe("A bold move.");
+    expect(markdownToText("Hi <scr<script>ipt>alert(1)</script>")).toBe("Hi ipt>alert(1)");
+    expect(markdownToText("Hi <<b>script>alert(1)<</b>/script>")).toBe("Hi alert(1)");
+    expect(markdownToText("Hi <**script**>alert(1)")).toBe("Hi alert(1)");
+    expect(markdownToText("Hi <script src=x")).toBe("Hi script src=x");
+    expect(markdownToText("Hi <<script src=x")).toBe("Hi script src=x");
+    expect(markdownToText("A <!-- x > y --> B <!-- z --!> C <!-- open <b>")).toBe("A  B  C ");
+    expect(markdownToText("3 < 5 and 7 > 6, <3")).toBe("3 < 5 and 7 > 6, <3");
+    for (const body of ["<scr<script>ipt>", "<<b>script>", "a <script", "<!-<!---->-->"]) {
+      expect(markdownToText(body)).not.toMatch(/<[a-z!/?]/i);
+    }
+  });
+
   it("summarises the opening paragraphs to a meta-description length", () => {
     const long = `${"Word ".repeat(60)}\n\nSecond paragraph.`;
     const excerpt = markdownExcerpt(long, 160) ?? "";

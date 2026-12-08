@@ -70,6 +70,8 @@ pnpm --filter @toiletmap/api-contract test
 
 The client's SSR render tests (`src/render.test.ts` and `src/*.render.test.ts`) need a build
 first: `pnpm --filter toiletmap-client build`. Without one they are skipped, not failed.
+Tests of a single `.astro` component are named `src/**/*.astro.test.ts`: they run in the
+`astro` Vitest project (`vitest.config.ts`), which renders with Astro's container API.
 
 Browser tests (Playwright) run against the full local stack:
 [apps/toiletmap-client/e2e/README.md](../apps/toiletmap-client/e2e/README.md).
