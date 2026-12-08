@@ -180,6 +180,8 @@ const expectParametersMatch = (
   for (const parameter of documented) {
     const field = schema.shape[parameter.name] as z.ZodType;
     const label = `${where} ${parameter.name}`;
+    // A field without `.describe()` would generate a parameter with no description.
+    expect(parameter.description?.trim(), `${label} description`).toBeTruthy();
     const absent = field.safeParse(undefined);
     expect(parameter.required ?? false, `${label} required`).toBe(!absent.success);
     const documentedSchema = (parameter.schema ?? {}) as SchemaObject;
