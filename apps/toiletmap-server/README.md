@@ -15,8 +15,7 @@ and a mock Auth0 on http://127.0.0.1:44555. Full steps:
 
 | Script | What it does |
 | --- | --- |
-| `pnpm dev` | Admin asset watcher, `wrangler dev --env development` and the mock Auth0 (reuses one already running) |
-| `pnpm dev:api` | The same without the mock Auth0 |
+| `pnpm dev` | The mock Auth0 (reuses one already running), the admin asset watcher (`dev:client`) and `wrangler dev --env development` (`dev:server`) |
 | `pnpm build` | Admin assets, Prisma client and worker bundle |
 | `pnpm prisma:generate` | Both Prisma clients (Workers and Node) |
 | `pnpm supabase:start` / `supabase:stop` / `supabase:reset` | Local database |
@@ -25,8 +24,8 @@ and a mock Auth0 on http://127.0.0.1:44555. Full steps:
 | `pnpm test:integration [file]` | Integration and admin tests (`test/integration/`, `test/admin/`); need the local database |
 | `pnpm typecheck`, `pnpm typecheck:test` | Type checks for `src/`, and for tests and scripts |
 | `pnpm check` | `prisma:generate` and `build:client`, then both type checks and a dry-run deploy |
-| `pnpm auth:server` | The mock Auth0 alone |
-| `pnpm token:issue` | A bearer token from the running mock Auth0 |
+| `pnpm auth:server` | The mock Auth0 alone ([local sign-in](../../docs/auth.md#local-development)) |
+| `pnpm token:issue` | A bearer token from the running mock Auth0 (`pnpm -s` keeps pnpm's banner out of `$(…)`) |
 | `pnpm docs:generate` | Regenerates `docs/openapi.json` from `src/docs/` (`test/unit/openapi-json.test.ts` fails while it is stale, including after a change to a schema it documents) |
 | `pnpm cf-typegen` | Regenerates `worker-configuration.d.ts` |
 | `pnpm run deploy` | `wrangler deploy --env production`. Normally CI does this ([deployment](../../docs/deployment.md)). |
