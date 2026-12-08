@@ -1168,10 +1168,10 @@ export default function LooForm({
           hint="Choose Yes, No or Don't know for each."
         >
           <div class={styles.triGrid}>
-            {tri("women", "Women")}
-            {tri("men", "Men")}
-            {tri("allGender", "All gender", "One toilet anyone can use")}
-            {tri("children", "Children")}
+            {tri("women", FIELD_LABELS.women)}
+            {tri("men", FIELD_LABELS.men)}
+            {tri("allGender", FIELD_LABELS.allGender, "One toilet anyone can use")}
+            {tri("children", FIELD_LABELS.children)}
           </div>
         </Question>
 
@@ -1181,8 +1181,8 @@ export default function LooForm({
             {tri("radar", "Does it need a RADAR key?", "RADAR keys open locked accessible toilets")}
           </div>
           <div class={`${styles.triGrid} ${styles.triGridAfter}`}>
-            {tri("babyChange", "Baby changing")}
-            {tri("urinalOnly", "Urinal only", "There are urinals but no cubicles")}
+            {tri("babyChange", FIELD_LABELS.babyChange)}
+            {tri("urinalOnly", FIELD_LABELS.urinalOnly, "There are urinals but no cubicles")}
           </div>
           <div class={styles.triStack}>
             {tri("automatic", "Is it an automatic (self-cleaning) toilet?")}

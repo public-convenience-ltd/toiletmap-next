@@ -176,31 +176,31 @@ describe("getFeatures", () => {
     urinalOnly: false,
   } satisfies LooDetail;
 
-  it("lists the legacy rows in order, with RADAR Key for an accessible toilet", () => {
+  it("lists the legacy rows in order, with RADAR key for an accessible toilet", () => {
     expect(getFeatures(base).map((f) => [f.label, f.icon, f.value])).toEqual([
       ["Women", "person-dress", true],
       ["Men", "person", true],
       ["Accessible", "wheelchair-move", true],
-      ["RADAR Key", "key", true],
-      ["Gender Neutral", "toilet", false],
+      ["RADAR key", "key", true],
+      ["All gender", "toilet", false],
       ["Children", "child", null],
-      ["Baby Changing", "baby", true],
-      ["Urinal Only", "toilet", false],
+      ["Baby changing", "baby", true],
+      ["Urinal only", "toilet", false],
       ["Automatic", "gear", false],
       ["Free", "sterling-sign", false],
     ]);
   });
 
-  it("leaves RADAR Key out unless the toilet is accessible", () => {
+  it("leaves RADAR key out unless the toilet is accessible", () => {
     const labels = (toilet: LooDetail) => getFeatures(toilet).map((f) => f.label);
-    expect(labels({ ...base, accessible: false })).not.toContain("RADAR Key");
-    expect(labels({ ...base, accessible: null })).not.toContain("RADAR Key");
+    expect(labels({ ...base, accessible: false })).not.toContain("RADAR key");
+    expect(labels({ ...base, accessible: null })).not.toContain("RADAR key");
   });
 
   it("treats a missing answer as unknown", () => {
     // Off the contract (the API always sends the field), as an older server might answer.
     const { urinalOnly: _omitted, ...older } = base;
-    const urinal = getFeatures(older as LooDetail).find((f) => f.label === "Urinal Only");
+    const urinal = getFeatures(older as LooDetail).find((f) => f.label === "Urinal only");
     expect(urinal?.value).toBeNull();
   });
 });

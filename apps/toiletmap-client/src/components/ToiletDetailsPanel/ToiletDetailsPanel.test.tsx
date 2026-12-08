@@ -347,19 +347,19 @@ describe("ToiletDetailsPanel", () => {
           ["Women", "person-dress", "Available", "check"],
           ["Men", "person", "Available", "check"],
           ["Accessible", "wheelchair-move", "Available", "check"],
-          ["RADAR Key", "key", "Available", "check"],
-          ["Gender Neutral", "toilet", "Unavailable", "xmark"],
+          ["RADAR key", "key", "Available", "check"],
+          ["All gender", "toilet", "Unavailable", "xmark"],
           ["Children", "child", "Unknown", "question"],
-          ["Baby Changing", "baby", "Unavailable", "xmark"],
-          ["Urinal Only", "toilet", "Unavailable", "xmark"],
+          ["Baby changing", "baby", "Unavailable", "xmark"],
+          ["Urinal only", "toilet", "Unavailable", "xmark"],
           ["Automatic", "gear", "Available", "check"],
           ["Free", "sterling-sign", "Unavailable", "xmark"],
         ]);
       });
 
-      it("shows RADAR Key only for an accessible toilet", () => {
+      it("shows RADAR key only for an accessible toilet", () => {
         renderExpanded({ toilet: { ...toilet, accessible: false, radar: true } });
-        expect(rows().map(([label]) => label)).not.toContain("RADAR Key");
+        expect(rows().map(([label]) => label)).not.toContain("RADAR key");
       });
 
       it("marks unknown answers (null or missing) with a question mark", () => {
@@ -369,7 +369,7 @@ describe("ToiletDetailsPanel", () => {
         renderExpanded({ toilet: { ...older, women: null } as LooDetail });
         const byLabel = Object.fromEntries(rows().map(([label, , name]) => [label, name]));
         expect(byLabel.Women).toBe("Unknown");
-        expect(byLabel["Urinal Only"]).toBe("Unknown");
+        expect(byLabel["Urinal only"]).toBe("Unknown");
       });
 
       it("colours the cross and question mark apart from the tick", () => {

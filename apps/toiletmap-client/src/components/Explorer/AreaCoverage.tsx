@@ -8,6 +8,7 @@ import {
   formatCount,
   formatShare,
 } from "../../api/explorer";
+import { FEATURE_LABELS } from "../../api/looFeatures";
 import styles from "./Explorer.module.css";
 import { windowLabel } from "./ExplorerOverview";
 import { TOILETS_ANCHOR } from "./ExplorerSearch";
@@ -45,9 +46,9 @@ const COLUMNS: Column[] = [
     value: (area) => area.active,
     text: (area) => formatCount(area.active),
   },
-  { key: "accessible", label: "Accessible", ...share("accessible") },
-  { key: "noPayment", label: "Free", ...share("noPayment") },
-  { key: "babyChange", label: "Baby change", ...share("babyChange") },
+  { key: "accessible", label: FEATURE_LABELS.accessible, ...share("accessible") },
+  { key: "noPayment", label: FEATURE_LABELS.noPayment, ...share("noPayment") },
+  { key: "babyChange", label: FEATURE_LABELS.babyChange, ...share("babyChange") },
   { key: "verified", label: "Checked", ...share("verifiedRecently") },
   {
     key: "removed",

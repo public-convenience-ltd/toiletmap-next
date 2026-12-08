@@ -163,7 +163,7 @@ describe("ExplorerSearch — first render", () => {
       within(key)
         .getAllByRole("listitem")
         .map((item) => item.textContent),
-    ).toEqual(["Accessible", "Free", "Baby change", "RADAR key", "All gender"]);
+    ).toEqual(["Accessible", "Free", "Baby changing", "RADAR key", "All gender"]);
   });
 
   it("keeps crawlers off the page links", () => {
@@ -183,7 +183,7 @@ describe("ExplorerSearch — filters", () => {
 
   it("filters by a feature, in place, and records it in the address bar", async () => {
     const user = setup();
-    await user.click(screen.getByRole("checkbox", { name: "Baby change" }));
+    await user.click(screen.getByRole("checkbox", { name: "Baby changing" }));
     expect(await screen.findByRole("link", { name: "Toilet 99" })).toBeInTheDocument();
     expect(requested()).toEqual([
       { active: "true", babyChange: "true", sort: "updated-desc", limit: "25", page: "1" },
@@ -191,7 +191,7 @@ describe("ExplorerSearch — filters", () => {
     expect(`${window.location.pathname}${window.location.search}`).toBe(
       "/explorer?feature=baby-change",
     );
-    expect(screen.getByRole("checkbox", { name: "Baby change" })).toBeChecked();
+    expect(screen.getByRole("checkbox", { name: "Baby changing" })).toBeChecked();
     expect(screen.getByRole("heading", { name: "1 toilet" })).toBeInTheDocument();
   });
 

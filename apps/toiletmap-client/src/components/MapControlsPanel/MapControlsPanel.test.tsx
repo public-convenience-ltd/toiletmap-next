@@ -256,10 +256,10 @@ describe("MapControlsPanel", () => {
       .map((b) => b.textContent);
     expect(labels).toEqual([
       "Accessible",
-      "Baby Change",
-      "All Gender",
+      "Baby changing",
+      "All gender",
       "Free",
-      "Radar Key",
+      "RADAR key",
       "Automatic",
     ]);
     // One chip per key, so no bitmask filter is left without a way to switch it on.

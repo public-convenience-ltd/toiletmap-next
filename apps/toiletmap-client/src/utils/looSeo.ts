@@ -8,6 +8,7 @@ import {
   normaliseOpeningTimes,
   summariseOpeningTimes,
 } from "@toiletmap/opening-hours";
+import { FEATURE_LABELS } from "../api/looFeatures";
 import type { LooDetail } from "../api/loos";
 import { absoluteUrl, pageTitle, SITE_NAME, truncate } from "./seo";
 
@@ -29,18 +30,25 @@ export function looAreaName(loo: Pick<LooDetail, "area">): string | null {
  * Facilities with a known yes or no, as schema.org amenity names. Unknown (null) facilities
  * are left out rather than reported as missing.
  */
-const AMENITIES: ReadonlyArray<{ key: keyof LooDetail; name: string; summary: string }> = [
-  { key: "accessible", name: "Wheelchair accessible", summary: "accessible" },
-  { key: "radar", name: "RADAR key", summary: "RADAR key" },
-  { key: "babyChange", name: "Baby changing", summary: "baby changing" },
-  { key: "allGender", name: "All-gender", summary: "all-gender" },
-  { key: "men", name: "Men's toilets", summary: "men" },
-  { key: "women", name: "Women's toilets", summary: "women" },
-  { key: "children", name: "Children's toilets", summary: "children" },
-  { key: "automatic", name: "Automatic", summary: "automatic" },
-  { key: "attended", name: "Attended", summary: "attended" },
-  { key: "urinalOnly", name: "Urinal only", summary: "urinal only" },
-];
+const AMENITIES = (
+  [
+    "accessible",
+    "radar",
+    "babyChange",
+    "allGender",
+    "men",
+    "women",
+    "children",
+    "automatic",
+    "attended",
+    "urinalOnly",
+  ] as const
+).map((key) => ({ key, name: FEATURE_LABELS[key], summary: midSentence(FEATURE_LABELS[key]) }));
+
+/** A label as it reads inside a sentence: "Baby changing" → "baby changing", "RADAR key" kept. */
+function midSentence(label: string): string {
+  return /^[A-Z]{2}/.test(label) ? label : label.charAt(0).toLowerCase() + label.slice(1);
+}
 
 /** "Victoria Park, Hackney" style title for the page (without the site name). */
 function looHeading(loo: LooDetail): string {

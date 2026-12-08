@@ -1295,7 +1295,7 @@ describe("LooForm review sheet", () => {
 
     expect(reviewLines()).toEqual([
       "Women: Yes → changes to Don't know",
-      "Wheelchair accessible: Yes → changes to No",
+      "Accessible: Yes → changes to No",
       "Opening hours: Every day 9am–5pm → changes to Open 24 hours, every day",
     ]);
     expect(within(reviewSheet()).getByText("You're changing 3 things:")).toBeInTheDocument();
@@ -1382,7 +1382,7 @@ describe("LooForm review sheet", () => {
     expect(reviewLines()).toEqual([
       // No location line: the pin is where the toilet is, with nothing more to say.
       "Name: Brand new toilet",
-      "Wheelchair accessible: Yes",
+      "Accessible: Yes",
     ]);
   });
 });

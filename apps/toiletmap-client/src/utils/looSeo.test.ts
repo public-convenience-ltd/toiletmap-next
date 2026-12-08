@@ -70,7 +70,7 @@ describe("looTitle / looDescription", () => {
     expect(text).toContain("free to use");
     expect(text).toContain("Opening hours: Mon–Fri 9am–5pm · Sat 10am–4pm · Sun closed.");
     // Unknown facilities are not claimed either way.
-    expect(text).not.toContain("all-gender");
+    expect(text).not.toContain("all gender");
     expect(text.length).toBeLessThanOrEqual(300);
   });
 
@@ -208,7 +208,7 @@ describe("looJsonLd", () => {
     expect(data.isAccessibleForFree).toBe(true);
     expect(data.amenityFeature).toContainEqual({
       "@type": "LocationFeatureSpecification",
-      name: "Wheelchair accessible",
+      name: "Accessible",
       value: true,
     });
     // A known "no" is stated; unknowns are left out.
@@ -218,8 +218,8 @@ describe("looJsonLd", () => {
       value: false,
     });
     const names = (data.amenityFeature as { name: string }[]).map((feature) => feature.name);
-    expect(names).not.toContain("All-gender");
-    expect(names).not.toContain("Children's toilets");
+    expect(names).not.toContain("All gender");
+    expect(names).not.toContain("Children");
     expect(data.openingHoursSpecification).toHaveLength(2);
   });
 

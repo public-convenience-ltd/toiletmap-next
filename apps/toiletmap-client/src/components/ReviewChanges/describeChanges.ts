@@ -8,6 +8,7 @@ import {
   describeMove as describeLocationMove,
 } from "../LooForm/LocationPicker/move";
 import {
+  FIELD_LABELS,
   type LooFormMode,
   type LooFormState,
   type LooPayload,
@@ -25,26 +26,27 @@ export interface ReviewItem {
   to: string;
 }
 
-/** Plain-language names, in the order the form asks the questions. */
-export const REVIEW_LABELS: Record<LooPayloadKey, string> = {
-  name: "Name",
-  location: "Location",
-  women: "Women",
-  men: "Men",
-  allGender: "All gender",
-  children: "Children",
-  urinalOnly: "Urinal only",
-  babyChange: "Baby changing",
-  accessible: "Wheelchair accessible",
-  radar: "Needs a RADAR key",
-  noPayment: "Free to use",
-  paymentDetails: "Payment details",
-  openingTimes: "Opening hours",
-  notes: "Notes",
-  automatic: "Automatic toilet",
-};
-
-const FIELD_ORDER = Object.keys(REVIEW_LABELS) as LooPayloadKey[];
+/**
+ * Every field, in the order the form asks the questions: the review sheet's order. Each is
+ * named as the form names it ({@link FIELD_LABELS}).
+ */
+const FIELD_ORDER = Object.keys({
+  name: true,
+  location: true,
+  women: true,
+  men: true,
+  allGender: true,
+  children: true,
+  urinalOnly: true,
+  babyChange: true,
+  accessible: true,
+  radar: true,
+  noPayment: true,
+  paymentDetails: true,
+  openingTimes: true,
+  notes: true,
+  automatic: true,
+} satisfies Record<LooPayloadKey, true>) as LooPayloadKey[];
 
 const TRI_FIELDS = new Set<string>(TRI_STATE_FIELDS);
 
@@ -123,7 +125,7 @@ export function describeChanges({
   const items: ReviewItem[] = [];
   for (const field of FIELD_ORDER) {
     if (!(field in payload)) continue;
-    const label = REVIEW_LABELS[field];
+    const label = FIELD_LABELS[field];
 
     if (field === "location") {
       // Adding, the pin is where the toilet is: there is nothing to say about it here.
