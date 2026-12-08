@@ -23,7 +23,7 @@ and their caches are in `src/auth/auth0-lookups.ts`.
 
 | Middleware | No credentials | Used on |
 | --- | --- | --- |
-| `optionalAuth` | Carries on as anonymous | `/api/*`, `GET /` |
+| `optionalAuth` | Carries on as anonymous | `/api/*` |
 | `requireAdminAuth` | 302 to `/admin/login` | `/admin/*` |
 
 The resolver (`src/auth/auth-context.ts`) tries the bearer header first, then the session

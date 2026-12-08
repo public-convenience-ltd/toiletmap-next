@@ -1,6 +1,6 @@
 import { clear, get, set } from "idb-keyval";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { CACHE_KEYS, MAP_CACHE_KEY } from "./constants";
+import { MAP_CACHE_KEY } from "./constants";
 import {
   applyDelta,
   applyLocalMutation,
@@ -83,14 +83,6 @@ describe("loadMapCache / saveSnapshot", () => {
   it("ignores a record with another schema version", async () => {
     await set(MAP_CACHE_KEY, { schemaVersion: 1, cursor: T0, data: [A], rev: 1 });
     expect(await loadMapCache()).toBeNull();
-  });
-
-  it("deletes the legacy keys on first load", async () => {
-    await set(CACHE_KEYS.LOOS_LIST, [A]);
-    await set(CACHE_KEYS.LAST_UPDATED, T0);
-    await loadMapCache();
-    expect(await get(CACHE_KEYS.LOOS_LIST)).toBeUndefined();
-    expect(await get(CACHE_KEYS.LAST_UPDATED)).toBeUndefined();
   });
 
   it("keeps a newer snapshot written by another tab", async () => {

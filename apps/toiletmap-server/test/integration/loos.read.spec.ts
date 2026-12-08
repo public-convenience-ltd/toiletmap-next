@@ -13,7 +13,6 @@ import type {
   CompressedLoo,
   ErrorBody,
   ListBody,
-  LooMetricsResponse,
   LooResponse,
   NearbyLooResponse,
   ReportResponse,
@@ -552,53 +551,6 @@ describe("Loo read endpoints", () => {
         headers: bearer(),
       });
       expect(response.status).toBe(400);
-    });
-  });
-
-  describe("GET /api/loos/metrics", () => {
-    it("summarises filtered counts", async () => {
-      const marker = `metrics-${Date.now()}`;
-      await fixtures.loos.create({
-        active: true,
-        accessible: true,
-        babyChange: true,
-        radar: true,
-        noPayment: true,
-        notes: marker,
-      });
-      await fixtures.loos.create({
-        active: false,
-        accessible: false,
-        babyChange: false,
-        radar: false,
-        noPayment: false,
-        notes: marker,
-      });
-
-      const response = await callApi(
-        `/api/loos/metrics?active=true&search=${encodeURIComponent(marker)}`,
-        { headers: bearer() },
-      );
-      expect(response.status).toBe(200);
-      const body = await readJson<LooMetricsResponse>(response);
-      expect(body.totals.filtered).toBe(1);
-      expect(body.totals.accessible).toBe(1);
-      expect(body.totals.babyChange).toBe(1);
-      expect(body.totals.radar).toBe(1);
-      expect(body.totals.freeAccess).toBe(1);
-      expect(Array.isArray(body.areas)).toBe(true);
-    });
-
-    it("respects the recentWindowDays override", async () => {
-      const response = await callApi("/api/loos/metrics?recentWindowDays=5", {
-        headers: bearer(),
-      });
-      if (response.status !== 200) {
-        console.error("DEBUG METRICS ERROR:", await response.text());
-      }
-      expect(response.status).toBe(200);
-      const body = await readJson<LooMetricsResponse>(response);
-      expect(body.recentWindowDays).toBe(5);
     });
   });
 });

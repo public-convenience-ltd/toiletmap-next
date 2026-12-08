@@ -24,9 +24,8 @@ export const DUMP_EDGE_TTL_SECONDS = 3600;
 export const UPDATES_CACHE_CONTROL = "no-store";
 
 /**
- * Responses that hold personal data (`GET /` with the caller's own profile,
- * reports with contributor names, `/admin` pages): no browser or shared
- * cache may keep a copy.
+ * Responses that hold personal data (reports with contributor names,
+ * `/admin` pages): no browser or shared cache may keep a copy.
  */
 export const PERSONAL_CACHE_CONTROL = "no-store";
 

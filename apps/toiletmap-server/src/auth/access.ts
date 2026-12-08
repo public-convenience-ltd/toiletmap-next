@@ -46,7 +46,7 @@ const tokenPermissions = (user: RequestUser): string[] =>
  * Whether the token claims `access:admin`. For a user this is never enough
  * on its own: use {@link isConfirmedAdmin} or `requireAdminRole`. A
  * machine-to-machine token has only its claims, so for one it is the whole
- * answer. `GET /` shows it as a label only.
+ * answer.
  */
 export const tokenClaimsAdmin = (user?: RequestUser | null): boolean => {
   if (!user) return false;

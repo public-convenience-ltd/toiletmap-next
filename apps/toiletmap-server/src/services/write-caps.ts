@@ -10,8 +10,8 @@ import { DailyCapCountError, type DailyCapResult } from "./loo/loo.service";
  * distance) at most {@link DEFAULT_ACCOUNT_DAILY_CAP} times in any
  * {@link DAILY_CAP_WINDOW_HOURS} hours, counted together. Past that, its
  * next removal or move is queued for moderation (202, `reason:
- * "daily_cap"`) instead of applied. Confirmed admins are exempt; the routes
- * check that before calling {@link runUnderDailyCap}.
+ * "daily_cap"`) instead of applied. Confirmed admins are exempt; the write
+ * pipeline (services/loo-write) checks that before calling {@link runUnderDailyCap}.
  *
  * Counted in the database from the audit trail by Auth0 sub (see
  * LooService.countRecentRemovalsAndMoves), so the cap holds across isolates

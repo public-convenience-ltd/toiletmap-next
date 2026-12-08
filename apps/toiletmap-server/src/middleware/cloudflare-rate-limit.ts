@@ -23,9 +23,11 @@ interface RateLimitCheck {
 
 const missingBindingsLogged = new Set<RateLimitBinding>();
 
+const DEFAULT_MESSAGE = "Too many requests, please try again later";
+
 /**
- * Counts this request against a limiter: the 429 response when it is over the
- * limit, otherwise null (carry on).
+ * Counts this request against a limiter: true when it is over the limit
+ * (logged), otherwise false (carry on). {@link checkRateLimit} adds the 429.
  *
  * Uses Cloudflare's native Rate Limiting API; counters are per Cloudflare
  * location. Fails open: a missing binding (tests and some local setups) or a
@@ -36,15 +38,10 @@ const missingBindingsLogged = new Set<RateLimitBinding>();
  *
  * @see https://developers.cloudflare.com/workers/runtime-apis/bindings/rate-limit/
  */
-export const checkRateLimit = async (
+export const isOverRateLimit = async (
   c: AppContext,
-  {
-    binding,
-    key,
-    message = "Too many requests, please try again later",
-    name = binding,
-  }: RateLimitCheck,
-): Promise<Response | null> => {
+  { binding, key, name = binding }: Omit<RateLimitCheck, "message">,
+): Promise<boolean> => {
   const rateLimiter = c.env[binding];
 
   if (!rateLimiter) {
@@ -57,12 +54,12 @@ export const checkRateLimit = async (
         method: c.req.method,
       });
     }
-    return null;
+    return false;
   }
 
   try {
     const { success } = await rateLimiter.limit({ key });
-    if (success) return null;
+    if (success) return false;
   } catch (error) {
     if (error instanceof Error) {
       logger.logError(error, {
@@ -78,7 +75,7 @@ export const checkRateLimit = async (
         errorMessage: String(error),
       });
     }
-    return null;
+    return false;
   }
 
   logger.warn("Rate limit exceeded", {
@@ -86,8 +83,22 @@ export const checkRateLimit = async (
     path: c.req.path,
     method: c.req.method,
   });
-  return c.json({ message, error: "rate_limit_exceeded" }, 429);
+  return true;
 };
+
+/** The 429 for a request over a limit. */
+export const rateLimitResponse = (c: Context, message = DEFAULT_MESSAGE) =>
+  c.json({ message, error: "rate_limit_exceeded" }, 429);
+
+/**
+ * Counts this request against a limiter ({@link isOverRateLimit}): the 429
+ * response when it is over the limit, otherwise null (carry on).
+ */
+export const checkRateLimit = async (
+  c: AppContext,
+  { message, ...check }: RateLimitCheck,
+): Promise<Response | null> =>
+  (await isOverRateLimit(c, check)) ? rateLimitResponse(c, message) : null;
 
 /** {@link checkRateLimit} as middleware, with the key worked out per request. */
 const cloudflareRateLimit =
@@ -178,8 +189,8 @@ export const rateLimiters = {
   }),
 
   /**
-   * Heavy public reads (`/api/loos/dump?rich=true`, `/search`, `/metrics`,
-   * wide proximity searches, 4-character geohash prefixes and wide legacy
+   * Heavy public reads (`/api/loos/dump?rich=true`, `/search`, wide
+   * proximity searches, 4-character geohash prefixes and wide legacy
    * GraphQL queries): the write binding (20 req/min) under its own per-IP
    * key, on top of the read limiter. Cache hits count too. Admins skip it on
    * the REST routes (the dataset explorer pages through `/search`); the
