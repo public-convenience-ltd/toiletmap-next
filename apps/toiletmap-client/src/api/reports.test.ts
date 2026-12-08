@@ -1,5 +1,6 @@
 import { clear } from "idb-keyval";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { onTheWire } from "../test/wire";
 import { clearLooDetailCache, type LooDetail, peekLooDetail, primeLooDetail } from "./loos";
 import { blankLoo } from "./loos.testutil";
 import { type CompressedLoo, loadMapCache, resetMapCacheForTests, saveSnapshot } from "./mapCache";
@@ -256,6 +257,50 @@ describe("verifyLoo", () => {
   ])("maps HTTP %i %j", async (status, body, kind) => {
     fetchMock.mockResolvedValue(jsonResponse(status, body));
     expect((await verifyLoo(ID)).kind).toBe(kind);
+  });
+});
+
+describe("the requests on the wire", () => {
+  it("report, restore and verify each send exactly this", async () => {
+    fetchMock.mockImplementation(async () => jsonResponse(202, { queued: true, id: "p1" }));
+    await reportLoo(ID, {
+      reason: "duplicate",
+      duplicateOf: OTHER,
+      details: " x ",
+      baseUpdatedAt: UPDATED_AT,
+    });
+    await restoreLoo(ID, { details: "back", baseUpdatedAt: UPDATED_AT });
+    await verifyLoo(ID);
+    const json = { accept: "application/json", "content-type": "application/json" };
+    expect(fetchMock.mock.calls.map(onTheWire)).toEqual([
+      {
+        url: `/api/loos/${ID}/report`,
+        method: "POST",
+        credentials: "same-origin",
+        headers: json,
+        body: `{"reason":"duplicate","details":"x","duplicateOf":"${OTHER}","baseUpdatedAt":"${UPDATED_AT}"}`,
+      },
+      {
+        url: `/api/loos/${ID}/restore`,
+        method: "POST",
+        credentials: "same-origin",
+        headers: json,
+        body: `{"details":"back","baseUpdatedAt":"${UPDATED_AT}"}`,
+      },
+      {
+        url: `/api/loos/${ID}/verify`,
+        method: "POST",
+        credentials: "same-origin",
+        headers: { accept: "application/json" },
+        body: null,
+      },
+    ]);
+  });
+
+  it("encodes the toilet's id in the path", async () => {
+    fetchMock.mockImplementation(async () => jsonResponse(202, { queued: true, id: "p1" }));
+    await verifyLoo("a/b c");
+    expect(onTheWire(fetchMock.mock.calls[0]).url).toBe("/api/loos/a%2Fb%20c/verify");
   });
 });
 

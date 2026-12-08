@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { clearLooDetailCache, type LooDetail } from "../../api/loos";
 import { blankLoo } from "../../api/loos.testutil";
 import { PENDING_KEY_PREFIX } from "../../api/reports";
+import { onTheWire } from "../../test/wire";
 import ReportProblem from "./ReportProblem";
 
 const ID = "0123456789abcdef01234567";
@@ -294,6 +295,13 @@ describe("ReportProblem — duplicates", () => {
     const proximity = new URL(fetchMock.mock.calls[0][0] as string, "http://localhost");
     expect(proximity.searchParams.get("radius")).toBe("100");
     expect(proximity.searchParams.get("exclude")).toBe(ID);
+    expect(onTheWire(fetchMock.mock.calls[0])).toEqual({
+      url: `/api/loos/proximity?lat=51.5&lng=-0.14&radius=100&exclude=${ID}`,
+      method: "GET",
+      credentials: "same-origin",
+      headers: { accept: "application/json" },
+      body: null,
+    });
 
     await user.click(screen.getByRole("button", { name: "Continue" }));
     // Inline, and in the error summary.

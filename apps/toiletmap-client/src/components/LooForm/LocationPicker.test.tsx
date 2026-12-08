@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import userEvent from "@testing-library/user-event";
 import { useState } from "preact/hooks";
 import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from "vitest";
+import { onTheWire } from "../../test/wire";
 import { MAP_VIEW_STORAGE_KEY } from "../LooMap/mapView";
 import type { LatLng } from "./geometry";
 import LocationPicker, {
@@ -1117,6 +1118,14 @@ describe("LocationPicker: nearby toilets", () => {
       radius: "150",
       includeInactive: "true",
       exclude: "abc123",
+    });
+    const call = fetchMock.mock.calls.find(([input]) => String(input).includes("/proximity"));
+    expect(onTheWire(call ?? [])).toEqual({
+      url: "/api/loos/proximity?lat=51.5&lng=-0.12&radius=150&includeInactive=true&exclude=abc123",
+      method: "GET",
+      credentials: "same-origin",
+      headers: { accept: "application/json" },
+      body: null,
     });
   });
 
