@@ -62,7 +62,7 @@ These apply to every caller. Constants are in `src/common/constants.ts`.
 
 - Unknown query parameters on `GET /api/loos*` are a 400, so a cache-buster such as `?_=123`
   is refused. An unknown body field on `POST /api/feedback` is a 400 too.
-- An empty query value (or only spaces) counts as absent for the `/search` filters, the
+- An empty query value (or only whitespace) counts as absent for the `/search` filters, the
   `true`/`false` flags and the numbers: it takes the default, and a blank `lat` or `lng` is a
   400. Numbers are written in decimal, with an optional sign, fraction and exponent
   (`queryNumber` in `src/common/schemas.ts`); hexadecimal, binary and octal are refused.

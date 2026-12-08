@@ -61,7 +61,7 @@ export const triStateFilterSchema = z
 
 const booleanOptions = ["true", "false", "any"] as const;
 /**
- * `true`, `false` or `any` (case and surrounding spaces ignored); absent or empty is `any`,
+ * `true`, `false` or `any` (case and surrounding whitespace ignored); absent or empty is `any`,
  * which applies no filter. The docs list `any` first (`.meta()`); the enum keeps its own
  * order because the 400 message lists the options in it.
  */
@@ -78,9 +78,14 @@ export const booleanFilterSchema = z
  */
 const DECIMAL_NUMBER = /^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i;
 
-/** {@link DECIMAL_NUMBER} for the API docs. */
-export const QUERY_NUMBER_FORMAT =
-  "Written in decimal, with an optional sign, fraction and exponent (`51.5`, `-0.12`, `.5`, `1e-7`); surrounding spaces are ignored, and hexadecimal, binary and octal forms are refused. Empty counts as absent.";
+const NUMBER_FORMAT_RULES =
+  "surrounding whitespace is ignored, and hexadecimal, binary and octal forms are refused. Empty counts as absent.";
+
+/** {@link DECIMAL_NUMBER} for the API docs, for a parameter that takes any number. */
+export const QUERY_NUMBER_FORMAT = `Written in decimal, with an optional sign, fraction and exponent (\`51.5\`, \`-0.12\`, \`.5\`, \`1e-7\`); ${NUMBER_FORMAT_RULES}`;
+
+/** {@link DECIMAL_NUMBER} for the API docs, for a parameter that takes a whole number. */
+export const QUERY_WHOLE_NUMBER_FORMAT = `A whole number, written in decimal; a fraction or exponent is allowed if the value is whole (\`25\`, \`25.0\`, \`2.5e1\`); ${NUMBER_FORMAT_RULES}`;
 
 /**
  * The one way a number query parameter is read, before `schema` checks it: empty (or only

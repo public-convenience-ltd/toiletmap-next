@@ -3970,7 +3970,7 @@
             "name": "lat",
             "in": "query",
             "required": true,
-            "description": "Latitude in decimal degrees. Written in decimal, with an optional sign, fraction and exponent (`51.5`, `-0.12`, `.5`, `1e-7`); surrounding spaces are ignored, and hexadecimal, binary and octal forms are refused. Empty counts as absent.",
+            "description": "Latitude in decimal degrees. Written in decimal, with an optional sign, fraction and exponent (`51.5`, `-0.12`, `.5`, `1e-7`); surrounding whitespace is ignored, and hexadecimal, binary and octal forms are refused. Empty counts as absent.",
             "schema": {
               "example": 51.5074,
               "type": "number",
@@ -3982,7 +3982,7 @@
             "name": "lng",
             "in": "query",
             "required": true,
-            "description": "Longitude in decimal degrees. Written in decimal, with an optional sign, fraction and exponent (`51.5`, `-0.12`, `.5`, `1e-7`); surrounding spaces are ignored, and hexadecimal, binary and octal forms are refused. Empty counts as absent.",
+            "description": "Longitude in decimal degrees. Written in decimal, with an optional sign, fraction and exponent (`51.5`, `-0.12`, `.5`, `1e-7`); surrounding whitespace is ignored, and hexadecimal, binary and octal forms are refused. Empty counts as absent.",
             "schema": {
               "example": -0.1278,
               "type": "number",
@@ -3994,7 +3994,7 @@
             "name": "radius",
             "in": "query",
             "required": false,
-            "description": "Search radius in meters (default 1000). A radius over 5000 takes the stricter heavy-read rate limit. Written in decimal, with an optional sign, fraction and exponent (`51.5`, `-0.12`, `.5`, `1e-7`); surrounding spaces are ignored, and hexadecimal, binary and octal forms are refused. Empty counts as absent.",
+            "description": "Search radius in meters (default 1000). A radius over 5000 takes the stricter heavy-read rate limit. A whole number, written in decimal; a fraction or exponent is allowed if the value is whole (`25`, `25.0`, `2.5e1`); surrounding whitespace is ignored, and hexadecimal, binary and octal forms are refused. Empty counts as absent.",
             "schema": {
               "default": 1000,
               "type": "integer",
@@ -4249,7 +4249,7 @@
             "name": "limit",
             "in": "query",
             "required": false,
-            "description": "Maximum results per page (1–200, default 50). Written in decimal, with an optional sign, fraction and exponent (`51.5`, `-0.12`, `.5`, `1e-7`); surrounding spaces are ignored, and hexadecimal, binary and octal forms are refused. Empty counts as absent.",
+            "description": "Maximum results per page (1–200, default 50). A whole number, written in decimal; a fraction or exponent is allowed if the value is whole (`25`, `25.0`, `2.5e1`); surrounding whitespace is ignored, and hexadecimal, binary and octal forms are refused. Empty counts as absent.",
             "schema": {
               "default": 50,
               "type": "integer",
@@ -4261,7 +4261,7 @@
             "name": "page",
             "in": "query",
             "required": false,
-            "description": "Page number (1-indexed, default 1). `(page - 1) * limit` must be at most 100000. Written in decimal, with an optional sign, fraction and exponent (`51.5`, `-0.12`, `.5`, `1e-7`); surrounding spaces are ignored, and hexadecimal, binary and octal forms are refused. Empty counts as absent.",
+            "description": "Page number (1-indexed, default 1). `(page - 1) * limit` must be at most 100000. A whole number, written in decimal; a fraction or exponent is allowed if the value is whole (`25`, `25.0`, `2.5e1`); surrounding whitespace is ignored, and hexadecimal, binary and octal forms are refused. Empty counts as absent.",
             "schema": {
               "default": 1,
               "type": "integer",
