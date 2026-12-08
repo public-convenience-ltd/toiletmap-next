@@ -6,15 +6,26 @@
  *
  * This walks the module graph from every entry of `vite.config.client.ts`: it parses each
  * module with Vite's own parser (so comments and spacing cannot hide an import), follows
- * every relative and workspace-package import that is not `import type`, and fails on
- * Zod, the schema entry, a computed specifier, or a third-party package not in
- * ZOD_FREE_PACKAGES. The test suite does not build the island, so this checks the
- * sources; `apps/toiletmap-client/src/apiContract.test.ts` is the site's equivalent.
+ * every relative and workspace-package import that is not `import type` (resolved in Vite's
+ * extension order), and fails on Zod, the schema entry, a computed specifier,
+ * `import.meta.glob`, or a third-party package not in ZOD_FREE_PACKAGES. The test suite
+ * does not build the island, so this reads source imports, not the built bundle;
+ * `apps/toiletmap-client/src/apiContract.test.ts` is the site's equivalent.
  */
-import { existsSync, readFileSync, statSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
+import { createRequire } from "node:module";
+import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { parseSync } from "vite";
-import { describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it } from "vitest";
 import clientConfig from "../../vite.config.client";
 
 const SERVER = resolve(import.meta.dirname, "../..");
@@ -23,8 +34,14 @@ const PACKAGES = resolve(SERVER, "../../packages");
 /** Third-party packages the island may load, each checked by hand to be Zod-free. */
 const ZOD_FREE_PACKAGES = new Set(["hono/jsx", "hono/jsx/dom"]);
 
-/** Imports Vite treats as assets, not modules. */
+/** Imports Vite treats as assets, not modules, when the file they name exists. */
 const ASSET = /\.(css|svg|png|jpe?g|webp|woff2?)$/;
+
+/** Vite's default `resolve.extensions`, in the order it tries them. */
+const EXTENSIONS = [".mjs", ".js", ".mts", ".ts", ".jsx", ".tsx", ".json"];
+
+/** Stands in for `import.meta.glob(...)`, which bundles whatever its patterns match. */
+const GLOB = "<import.meta.glob>";
 
 type Reference = { specifier: string; typeOnly: boolean };
 type Node = { type?: unknown; [key: string]: unknown };
@@ -75,6 +92,20 @@ const moduleReferences = (code: string, fileName: string): Reference[] => {
         }
         break;
       }
+      // `import.meta.glob`, `import.meta.globEager` and the like, called or not.
+      case "MemberExpression": {
+        const object = n.object as Node;
+        const property = n.property as Node;
+        const name = property.type === "Identifier" ? property.name : property.value;
+        const isImportMeta =
+          object.type === "MetaProperty" &&
+          (object.meta as Node).name === "import" &&
+          (object.property as Node).name === "meta";
+        if (isImportMeta && typeof name === "string" && name.startsWith("glob")) {
+          refs.push({ specifier: GLOB, typeOnly: false });
+        }
+        break;
+      }
     }
     for (const [key, value] of Object.entries(n)) if (key !== "parent") visit(value);
   };
@@ -87,8 +118,22 @@ const isFile = (path: string) => existsSync(path) && statSync(path).isFile();
 /** The source file a relative specifier names, as Vite resolves it. */
 const resolveRelative = (from: string, specifier: string): string | null => {
   const base = resolve(dirname(from), specifier);
-  const candidates = ["", ".ts", ".tsx", "/index.ts", "/index.tsx"].map((ext) => base + ext);
+  const candidates = [
+    base,
+    ...EXTENSIONS.map((ext) => base + ext),
+    ...EXTENSIONS.map((ext) => join(base, `index${ext}`)),
+  ];
   return candidates.find(isFile) ?? null;
+};
+
+/** Whether an asset specifier names a file that exists (a bare one through Node's resolution). */
+const assetExists = (specifier: string, from: string): boolean => {
+  if (specifier.startsWith(".")) return isFile(resolve(dirname(from), specifier));
+  try {
+    return isFile(createRequire(from).resolve(specifier));
+  } catch {
+    return false;
+  }
 };
 
 /** A workspace package's source file for `@toiletmap/<name>[/<sub>]`, from its `exports`. */
@@ -106,7 +151,9 @@ type Step = { next: string } | { offender: string } | null;
 /** What a value import leads to: another module to walk, an offender, or nothing. */
 const follow = (specifier: string, from: string): Step => {
   if (specifier === "<computed>") return { offender: "computed specifier" };
-  if (ASSET.test(specifier)) return null;
+  if (specifier === GLOB) return { offender: "import.meta.glob" };
+  // An asset-looking name that is not a file (`./x.css` for `x.css.ts`) is a module.
+  if (ASSET.test(specifier) && assetExists(specifier, from)) return null;
   if (/^zod(\/|$)/.test(specifier)) return { offender: "Zod" };
   if (specifier.startsWith(".")) {
     const next = resolveRelative(from, specifier);
@@ -135,6 +182,7 @@ const walk = (entries: string[]) => {
   for (let file = queue.shift(); file; file = queue.shift()) {
     if (seen.has(file)) continue;
     seen.add(file);
+    if (file.endsWith(".json")) continue; // Data: it imports nothing.
     for (const { specifier, typeOnly } of moduleReferences(readFileSync(file, "utf8"), file)) {
       if (typeOnly) continue;
       const step = follow(specifier, file);
@@ -187,7 +235,7 @@ describe("the island import scan", () => {
     'export type { LooResponse } from "@toiletmap/api-contract"',
     'import { LOO_TEXT_MAX_LENGTH } from "@toiletmap/api-contract/limits"',
     'import { useState } from "hono/jsx"',
-    'import "./styles.css"',
+    'import "../../../styles/admin.css"',
     'type Z = typeof import("zod")',
     '// import { z } from "zod"',
     'const text = "import { z } from \\"zod\\""',
@@ -199,6 +247,52 @@ describe("the island import scan", () => {
     const helpers = join(SERVER, "src/admin/pages/loos/helpers.ts");
     // helpers.ts is server code that imports Zod; reaching it from an entry must fail.
     expect(walk([helpers]).offenders).toContain("src/admin/pages/loos/helpers.ts: zod (Zod)");
+  });
+});
+
+describe("the island walk, on fixture modules", () => {
+  const dir = mkdtempSync(join(tmpdir(), "admin-island-imports-"));
+  afterAll(() => rmSync(dir, { recursive: true, force: true }));
+
+  /** Writes `files` into a fresh folder and walks from its `entry.ts`. */
+  const offendersOf = (name: string, files: Record<string, string>) => {
+    const root = join(dir, name);
+    for (const [file, code] of Object.entries(files)) {
+      mkdirSync(dirname(join(root, file)), { recursive: true });
+      writeFileSync(join(root, file), code);
+    }
+    return walk([join(root, "entry.ts")]).offenders.map((o) => o.slice(o.lastIndexOf("/") + 1));
+  };
+
+  it("flags import.meta.glob, which bundles the modules it matches", () => {
+    expect(
+      offendersOf("glob", {
+        "entry.ts": 'const m = import.meta.glob("./x.ts", { eager: true });',
+        "x.ts": 'export { z } from "zod";',
+      }),
+    ).toEqual(["entry.ts: <import.meta.glob> (import.meta.glob)"]);
+    expect(offendersOf("glob-eager", { "entry.ts": 'import.meta.globEager("./x.ts");' })).toEqual([
+      "entry.ts: <import.meta.glob> (import.meta.glob)",
+    ]);
+  });
+
+  it("follows an asset-looking import that names a module, not a file", () => {
+    expect(
+      offendersOf("css-module", {
+        "entry.ts": 'import { s } from "./x.css";',
+        "x.css.ts": 'import { z } from "zod";\nexport const s = z.string();',
+      }),
+    ).toEqual(["x.css.ts: zod (Zod)"]);
+  });
+
+  it("resolves an extensionless import as Vite does, .js before .ts", () => {
+    expect(
+      offendersOf("extensions", {
+        "entry.ts": 'import "./x";',
+        "x.js": 'import "zod";',
+        "x.ts": "export {};",
+      }),
+    ).toEqual(["x.js: zod (Zod)"]);
   });
 });
 
