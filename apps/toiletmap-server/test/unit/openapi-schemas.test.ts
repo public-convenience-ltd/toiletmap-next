@@ -150,23 +150,26 @@ const LENIENT_ENUMS = new Set(["GET /api/loos/geohash/{geohash} active"]);
 
 /**
  * The documented parameters in `location` are the ones generated from the schema, in its
- * key order, except those in HAND_WRITTEN_PARAMETERS. Every one is required exactly when
- * the schema refuses its absence, and its limits, enum, example and default agree with
- * what the schema accepts (which also checks what `.meta()` overrides).
+ * key order, except those in HAND_WRITTEN_PARAMETERS. Every one has a description, is
+ * required exactly when the schema refuses its absence, and its limits, enum, example and
+ * default agree with what the schema accepts (which also checks what `.meta()` overrides).
+ * Returns the HAND_WRITTEN_PARAMETERS labels it met.
  */
 const expectParametersMatch = (
   where: string,
   op: OperationObject,
   location: "query" | "path",
   schema: z.ZodObject,
-) => {
+): string[] => {
   const documented = (op.parameters ?? []).filter(
     (p): p is ParameterObject => "in" in p && p.in === location,
   );
   const generated = parametersFrom(schema, location);
+  const handWrittenLabels: string[] = [];
   const expected = generated.map((parameter) => {
     const label = `${where} ${parameter.name}`;
     if (!HAND_WRITTEN_PARAMETERS.has(label)) return parameter;
+    handWrittenLabels.push(label);
     const handWritten = documented.find((p) => p.name === parameter.name);
     expect(handWritten, `${label} is hand-written, so differs from the generated one`).not.toEqual(
       parameter,
@@ -203,6 +206,7 @@ const expectParametersMatch = (
       );
     }
   }
+  return handWrittenLabels;
 };
 
 describe("OpenAPI schemas", () => {
@@ -273,18 +277,31 @@ describe("OpenAPI schemas", () => {
     }
   });
 
-  it("documents each loo route's parameters as generated from the schema it validates with", () => {
-    const parameters = looValidators.filter((v) => v.target !== "json");
-    expect(parameters.length).toBeGreaterThan(0);
-    for (const { method, path, target, schema } of parameters) {
-      const where = `${method.toUpperCase()} ${path}`;
+  const parameterValidators = looValidators.filter((v) => v.target !== "json");
+
+  /** Checks every loo route's parameters; returns the hand-written labels met. */
+  const expectLooParametersMatch = () =>
+    parameterValidators.flatMap(({ method, path, target, schema }) =>
       expectParametersMatch(
-        where,
+        `${method.toUpperCase()} ${path}`,
         operation(path, method),
         target === "param" ? "path" : "query",
         schema as z.ZodObject,
-      );
-    }
+      ),
+    );
+
+  // The geocode route parses with geocodeQuerySchema itself rather than validate().
+  const expectGeocodeParametersMatch = () =>
+    expectParametersMatch(
+      "GET /api/geocode",
+      operation("/api/geocode", "get"),
+      "query",
+      geocodeQuerySchema,
+    );
+
+  it("documents each loo route's parameters as generated from the schema it validates with", () => {
+    expect(parameterValidators.length).toBeGreaterThan(0);
+    expectLooParametersMatch();
     // And no documented loo operation has path or query parameters that nothing validates.
     for (const [path, item] of Object.entries(document.paths ?? {})) {
       if (!path.startsWith("/api/loos")) continue;
@@ -294,7 +311,9 @@ describe("OpenAPI schemas", () => {
           if (where !== "path" && where !== "query") continue;
           const location = where === "path" ? "param" : "query";
           expect(
-            parameters.some((v) => v.method === method && v.path === path && v.target === location),
+            parameterValidators.some(
+              (v) => v.method === method && v.path === path && v.target === location,
+            ),
             `${method.toUpperCase()} ${path} ${location}`,
           ).toBe(true);
         }
@@ -303,13 +322,12 @@ describe("OpenAPI schemas", () => {
   });
 
   it("documents the geocode query as generated from the schema the route parses with", () => {
-    // The geocode route parses with geocodeQuerySchema itself rather than validate().
-    expectParametersMatch(
-      "GET /api/geocode",
-      operation("/api/geocode", "get"),
-      "query",
-      geocodeQuerySchema,
-    );
+    expectGeocodeParametersMatch();
+  });
+
+  it("lists only hand-written parameters that the routes have", () => {
+    const met = [...expectLooParametersMatch(), ...expectGeocodeParametersMatch()];
+    expect(met.sort()).toEqual([...HAND_WRITTEN_PARAMETERS].sort());
   });
 });
 
