@@ -2,22 +2,13 @@
  * Handlers for the review queue: list, approve, reject. The page is view.tsx; labels and
  * value formatting are format.ts.
  */
-import {
-  ApprovalConflictError,
-  type ApprovalDetail,
-  approvePendingChange,
-  DuplicateInvalidError,
-  UnreadablePayloadError,
-} from "../../../services/loo-write/approval";
+import { approvePendingChange } from "../../../services/loo-write/approval";
 import {
   parseMutationPayload,
   parseRemovePayload,
   pendingPayloadIssues,
 } from "../../../services/pending-change/payloads";
-import type {
-  PendingOrder,
-  ReviewResult,
-} from "../../../services/pending-change/pending-change.service";
+import type { PendingOrder } from "../../../services/pending-change/pending-change.service";
 import { getWriteMode } from "../../../services/write-mode";
 import type { AppContext } from "../../../types";
 import { logger } from "../../../utils/logger";
@@ -128,8 +119,6 @@ export const pendingApprove = async (c: AppContext) => {
     return c.text("Invalid id", 400);
   }
   const user = c.get("user");
-  const pendingChangeService = c.get("pendingChangeService");
-  const looService = c.get("looService");
 
   // The version the moderator reviewed. Absent (e.g. a scripted POST) means
   // no check; otherwise approval only applies to that exact version.
@@ -138,36 +127,26 @@ export const pendingApprove = async (c: AppContext) => {
   const reviewedField = body[REVIEWED_VERSION_FIELD];
   const reviewedUpdatedAt = typeof reviewedField === "string" ? reviewedField : undefined;
 
-  let result: ReviewResult<ApprovalDetail>;
-  try {
-    result = await approvePendingChange(
-      looService,
-      pendingChangeService,
-      id,
-      user?.sub ?? "admin",
-      reviewedUpdatedAt,
-    );
-  } catch (error) {
-    if (error instanceof ApprovalConflictError) return redirectWithNotice(c, "conflict", back);
-    if (error instanceof DuplicateInvalidError) {
+  const result = await approvePendingChange(
+    { looService: c.get("looService"), pendingChangeService: c.get("pendingChangeService") },
+    id,
+    user?.sub ?? "admin",
+    reviewedUpdatedAt,
+  );
+  switch (result.status) {
+    case "conflict":
+      return redirectWithNotice(c, "conflict", back);
+    case "duplicate_invalid":
       return redirectWithNotice(c, "duplicate-invalid", back);
-    }
-    if (error instanceof UnreadablePayloadError) {
-      logger.warn("Left a queued change pending: its payload could not be read", {
-        changeId: error.change.id,
-        type: error.change.type,
-        issues: error.issues,
-      });
+    case "unreadable":
       return redirectWithNotice(c, "unreadable", back);
-    }
-    throw error;
+    case "not_found":
+      return redirectWithNotice(c, "not-found", back);
+    case "already_reviewed":
+      return redirectWithNotice(c, "already-reviewed", back);
+    default:
+      return redirectWithNotice(c, result.detail ?? "approved", back);
   }
-
-  if (result.status === "not_found") return redirectWithNotice(c, "not-found", back);
-  if (result.status === "already_reviewed") {
-    return redirectWithNotice(c, "already-reviewed", back);
-  }
-  return redirectWithNotice(c, result.detail ?? "approved", back);
 };
 
 export const pendingReject = async (c: AppContext) => {
