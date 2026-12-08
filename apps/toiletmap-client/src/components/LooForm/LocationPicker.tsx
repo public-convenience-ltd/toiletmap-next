@@ -1,7 +1,7 @@
 import L from "leaflet";
 import type { RefObject } from "preact";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { Button, InputField, Notice } from "toiletmap-design-system";
+import { Button, InputField } from "toiletmap-design-system";
 import { fetchNearbyLoos } from "../../api/nearby";
 import { usePlaceSearch } from "../../hooks/usePlaceSearch";
 import { useStateRef } from "../../hooks/useStateRef";
@@ -12,7 +12,8 @@ import { distanceMeters, type LatLng } from "./geometry";
 import { assessCandidate, candidateIssue, MIN_CONFIRM_ZOOM } from "./LocationPicker/candidate";
 import { formatCoordinates, isNullIsland, parseCoordinates } from "./LocationPicker/coordinates";
 import DuplicatePrompt from "./LocationPicker/DuplicatePrompt";
-import { LINE_ID, LOCATION_ERROR_ID } from "./LocationPicker/ids";
+import { LINE_ID } from "./LocationPicker/ids";
+import LocationLine from "./LocationPicker/LocationLine";
 import styles from "./LocationPicker/LocationPicker.module.css";
 import {
   bigMoveText,
@@ -1570,42 +1571,6 @@ export default function LocationPicker({
   const showKey = moving && nearbyCount > 0;
   const describedBy = line ? LINE_ID : undefined;
 
-  /** The one line under the map: plain text, or a compact warning / error Notice. */
-  const renderLine = () => {
-    if (!line) return null;
-    // The inline error for a blocked Save carries the error id; a geolocation error is an alert.
-    const text =
-      line.tone === "error" && !line.alert ? (
-        <span id={LOCATION_ERROR_ID}>{line.text}</span>
-      ) : (
-        line.text
-      );
-    return (
-      <div
-        id={LINE_ID}
-        class={styles.line}
-        data-tone={line.tone}
-        // Mid-drag the line keeps its last text, dimmed, until the map stops.
-        data-busy={moving && inMotion ? "true" : undefined}
-      >
-        {line.tone === "plain" ? (
-          <p class={styles.lineText}>{text}</p>
-        ) : (
-          <Notice
-            // A new node for an alert: an existing one that only gains role=alert isn't
-            // reliably read out.
-            key={line.alert ? "alert" : line.tone}
-            tone={line.tone}
-            size="compact"
-            announce={line.alert ? "assertive" : "off"}
-          >
-            {text}
-          </Notice>
-        )}
-      </div>
-    );
-  };
-
   const actions = moving && (
     <div class={styles.actions} ref={actionsRef}>
       {/* While the duplicate question is open, its answers take the place of this button. */}
@@ -1820,7 +1785,7 @@ export default function LocationPicker({
 
       {(line || (moving && prompt) || actions || (!moving && showReset)) && (
         <div class={styles.panel}>
-          {renderLine()}
+          {line && <LocationLine line={line} busy={moving && inMotion} />}
 
           {moving && prompt && (
             <DuplicatePrompt
