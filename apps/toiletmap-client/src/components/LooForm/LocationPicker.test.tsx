@@ -1126,6 +1126,8 @@ describe("LocationPicker: nearby toilets", () => {
       credentials: "same-origin",
       headers: { accept: "application/json" },
       body: null,
+      signal: true,
+      otherOptions: [],
     });
   });
 

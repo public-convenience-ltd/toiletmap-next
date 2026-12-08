@@ -301,6 +301,8 @@ describe("ReportProblem — duplicates", () => {
       credentials: "same-origin",
       headers: { accept: "application/json" },
       body: null,
+      signal: false,
+      otherOptions: [],
     });
 
     await user.click(screen.getByRole("button", { name: "Continue" }));

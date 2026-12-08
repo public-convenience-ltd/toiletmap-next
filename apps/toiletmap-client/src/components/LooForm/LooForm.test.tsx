@@ -1023,6 +1023,8 @@ describe("LooForm (edit)", () => {
       credentials: "same-origin",
       headers: { "content-type": "application/json" },
       body: `{"name":"Proxy check","baseUpdatedAt":"${BASE_UPDATED_AT}"}`,
+      signal: false,
+      otherOptions: [],
     });
   });
 });
@@ -2174,6 +2176,8 @@ describe("LooForm (add)", () => {
         automatic: null,
         noPayment: null,
       }),
+      signal: false,
+      otherOptions: [],
     });
     expect(body).not.toHaveProperty("baseUpdatedAt");
     expectNoForbiddenKeys(body);

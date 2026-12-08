@@ -278,6 +278,8 @@ describe("the requests on the wire", () => {
         credentials: "same-origin",
         headers: json,
         body: `{"reason":"duplicate","details":"x","duplicateOf":"${OTHER}","baseUpdatedAt":"${UPDATED_AT}"}`,
+        signal: false,
+        otherOptions: [],
       },
       {
         url: `/api/loos/${ID}/restore`,
@@ -285,6 +287,8 @@ describe("the requests on the wire", () => {
         credentials: "same-origin",
         headers: json,
         body: `{"details":"back","baseUpdatedAt":"${UPDATED_AT}"}`,
+        signal: false,
+        otherOptions: [],
       },
       {
         url: `/api/loos/${ID}/verify`,
@@ -292,8 +296,27 @@ describe("the requests on the wire", () => {
         credentials: "same-origin",
         headers: { accept: "application/json" },
         body: null,
+        signal: false,
+        otherOptions: [],
       },
     ]);
+  });
+
+  it("the duplicate list's lookup sends the centre as given, unrounded", async () => {
+    fetchMock.mockResolvedValue(jsonResponse(200, { data: [] }));
+    await fetchDuplicateCandidates(
+      { lat: 51.5000001234, lng: -0.1400000009 },
+      { radius: 100, excludeId: ID },
+    );
+    expect(onTheWire(fetchMock.mock.calls[0])).toEqual({
+      url: `/api/loos/proximity?lat=51.5000001234&lng=-0.1400000009&radius=100&exclude=${ID}`,
+      method: "GET",
+      credentials: "same-origin",
+      headers: { accept: "application/json" },
+      body: null,
+      signal: false,
+      otherOptions: [],
+    });
   });
 
   it("encodes the toilet's id in the path", async () => {
