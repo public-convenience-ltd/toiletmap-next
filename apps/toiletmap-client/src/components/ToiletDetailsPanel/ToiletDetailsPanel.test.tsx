@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { clearLooDetailCache, type LooDetail, primeLooDetail } from "../../api/loos";
+import { blankLoo } from "../../api/loos.testutil";
 import { PENDING_KEY_PREFIX, PENDING_TTL_MS } from "../../api/reports";
 import ToiletDetailsPanel, {
   type PanelControl,
@@ -23,7 +24,7 @@ const ID = "0123456789abcdef01234567";
 const DUP = "fedcba9876543210fedcba98";
 
 const toilet: LooDetail = {
-  id: ID,
+  ...blankLoo(ID),
   name: "High Street toilets",
   location: { lat: 51.5, lng: -0.14 },
   accessible: true,
@@ -362,7 +363,10 @@ describe("ToiletDetailsPanel", () => {
       });
 
       it("marks unknown answers (null or missing) with a question mark", () => {
-        renderExpanded({ toilet: { ...toilet, women: null, urinalOnly: undefined } });
+        // A missing answer is off the contract (the API always sends the field), as an
+        // older server might answer.
+        const { urinalOnly: _omitted, ...older } = toilet;
+        renderExpanded({ toilet: { ...older, women: null } as LooDetail });
         const byLabel = Object.fromEntries(rows().map(([label, , name]) => [label, name]));
         expect(byLabel.Women).toBe("Unknown");
         expect(byLabel["Urinal Only"]).toBe("Unknown");

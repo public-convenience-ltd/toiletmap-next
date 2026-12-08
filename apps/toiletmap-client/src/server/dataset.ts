@@ -4,7 +4,8 @@
  * writes (see apps/toiletmap-server/src/services/export). The bucket is bound
  * in the production worker only.
  */
-import { isRecord } from "../lib/guards";
+import { DatasetManifestFileSchema, DatasetManifestSchema } from "@toiletmap/api-contract";
+import { z } from "zod";
 
 /** The part of an R2 object this module reads. */
 export type DatasetObject = {
@@ -269,30 +270,36 @@ export const serveDatasetFile = async ({
   return new Response(object.body, { status: 200, headers });
 };
 
-export type DatasetManifestFile = {
-  name: string;
-  format: string;
-  key: string;
-  archiveKey: string;
-  size: number;
-  sha256: string;
-};
+const ARCHIVE_DATE = /^\d{4}-\d{2}-\d{2}$/;
 
-export type DatasetManifest = {
-  generatedAt: string;
-  date: string;
-  rowCount: number;
-  files: DatasetManifestFile[];
-  archives: string[];
-};
+/**
+ * The parts of the shared manifest schema the /dataset page uses. A manifest
+ * without `archives` still lists the latest files, and archive entries that are
+ * not dates are dropped rather than costing the whole manifest.
+ */
+const PageManifestSchema = DatasetManifestSchema.pick({
+  generatedAt: true,
+  date: true,
+  rowCount: true,
+}).extend({
+  files: z.array(
+    DatasetManifestFileSchema.pick({
+      name: true,
+      format: true,
+      key: true,
+      size: true,
+      sha256: true,
+    }),
+  ),
+  archives: z
+    .array(z.unknown())
+    .catch([])
+    .transform((dates) =>
+      dates.filter((date): date is string => typeof date === "string" && ARCHIVE_DATE.test(date)),
+    ),
+});
 
-const isManifestFile = (value: unknown): value is DatasetManifestFile =>
-  isRecord(value) &&
-  typeof value.name === "string" &&
-  typeof value.format === "string" &&
-  typeof value.key === "string" &&
-  typeof value.size === "number" &&
-  typeof value.sha256 === "string";
+type DatasetManifest = z.infer<typeof PageManifestSchema>;
 
 export type DatasetManifestResult =
   /** No EXPORTS binding (dev and preview workers). */
@@ -316,31 +323,8 @@ export const readDatasetManifest = async (
     const object = await bucket.get(DATASET_MANIFEST_KEY);
     if (!object) return { status: "missing" };
     if (!hasBody(object)) return { status: "error" };
-    const value: unknown = JSON.parse(await object.text());
-    if (
-      isRecord(value) &&
-      typeof value.generatedAt === "string" &&
-      typeof value.date === "string" &&
-      typeof value.rowCount === "number" &&
-      Array.isArray(value.files) &&
-      value.files.every(isManifestFile)
-    ) {
-      return {
-        status: "ok",
-        manifest: {
-          generatedAt: value.generatedAt,
-          date: value.date,
-          rowCount: value.rowCount,
-          files: value.files,
-          archives: Array.isArray(value.archives)
-            ? value.archives.filter(
-                (date): date is string =>
-                  typeof date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(date),
-              )
-            : [],
-        },
-      };
-    }
+    const manifest = PageManifestSchema.safeParse(JSON.parse(await object.text()));
+    if (manifest.success) return { status: "ok", manifest: manifest.data };
   } catch {
     // The bucket failed or the JSON is broken.
   }

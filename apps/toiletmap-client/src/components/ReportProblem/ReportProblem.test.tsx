@@ -2,6 +2,7 @@ import { render, screen, waitFor, within } from "@testing-library/preact";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { clearLooDetailCache, type LooDetail } from "../../api/loos";
+import { blankLoo } from "../../api/loos.testutil";
 import { PENDING_KEY_PREFIX } from "../../api/reports";
 import ReportProblem from "./ReportProblem";
 
@@ -10,7 +11,7 @@ const DUP = "fedcba9876543210fedcba98";
 const UPDATED_AT = "2026-11-01T10:00:00.000Z";
 
 const loo: LooDetail = {
-  id: ID,
+  ...blankLoo(ID),
   name: "High Street toilets",
   location: { lat: 51.5, lng: -0.14 },
   accessible: null,

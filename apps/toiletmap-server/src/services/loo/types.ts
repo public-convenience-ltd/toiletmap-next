@@ -1,88 +1,22 @@
-import { z } from "zod";
 import {
-  jsonValueSchema,
-  type OpeningTimes,
-  openingTimesFromDbSchema,
-  openingTimesSchema,
-} from "../../common/schemas";
+  type AdminArea,
+  type Coordinates,
+  type LooCommon,
+  LooCommonSchema,
+  type LooResponse,
+  type NearbyLooResponse,
+} from "@toiletmap/api-contract";
+import type { RemovalCategory } from "@toiletmap/api-contract/limits";
+import { z } from "zod";
+import { jsonValueSchema, type OpeningTimes, openingTimesFromDbSchema } from "../../common/schemas";
 
-export const CoordinatesSchema = z
-  .object({
-    lat: z.number().finite(),
-    lng: z.number().finite(),
-  })
-  .strict();
-export type Coordinates = z.infer<typeof CoordinatesSchema>;
-
-const AdminGeoSchema = z
-  .object({
-    name: z.string().nullable(),
-    type: z.string().nullable(),
-  })
-  .strict();
-export type AdminGeo = z.infer<typeof AdminGeoSchema>;
+// The response shapes both workers need live in @toiletmap/api-contract.
+export type { Coordinates, LooCommon, LooResponse, NearbyLooResponse, RemovalCategory };
+export type AdminGeo = AdminArea;
+export { REMOVAL_CATEGORIES } from "@toiletmap/api-contract/limits";
 
 const nullableBoolean = z.boolean().nullable();
 const nullableString = z.string().nullable();
-
-/**
- * Why a toilet was removed from the map (`toilets.removal_category`).
- * Free-text details live in `removal_reason`.
- */
-export const REMOVAL_CATEGORIES = [
-  "permanently_closed",
-  "does_not_exist",
-  "not_public",
-  "duplicate",
-  "other",
-] as const;
-export type RemovalCategory = (typeof REMOVAL_CATEGORIES)[number];
-
-// Shared base for every outward-facing loo representation.
-const LooCommonSchema = z
-  .object({
-    geohash: nullableString,
-    accessible: nullableBoolean,
-    active: nullableBoolean,
-    allGender: nullableBoolean,
-    attended: nullableBoolean,
-    automatic: nullableBoolean,
-    babyChange: nullableBoolean,
-    children: nullableBoolean,
-    men: nullableBoolean,
-    women: nullableBoolean,
-    urinalOnly: nullableBoolean,
-    notes: nullableString,
-    noPayment: nullableBoolean,
-    paymentDetails: nullableString,
-    removalReason: nullableString,
-    removalCategory: nullableString,
-    duplicateOf: nullableString,
-    radar: nullableBoolean,
-    openingTimes: openingTimesSchema,
-    location: CoordinatesSchema.nullable(),
-  })
-  .strict();
-export type LooCommon = z.infer<typeof LooCommonSchema>;
-
-const LooResponseSchema = z
-  .object({
-    id: z.string(),
-    name: nullableString,
-    area: z.array(AdminGeoSchema),
-    createdAt: nullableString,
-    updatedAt: nullableString,
-    verifiedAt: nullableString,
-    reports: z.array(z.unknown()),
-    contributorsCount: z.number().int().nonnegative().default(0),
-  })
-  .merge(LooCommonSchema);
-export type LooResponse = z.infer<typeof LooResponseSchema>;
-
-const NearbyLooResponseSchema = LooResponseSchema.extend({
-  distance: z.number().nonnegative(),
-});
-export type NearbyLooResponse = z.infer<typeof NearbyLooResponseSchema>;
 
 export type CompressedLoo = [
   string, // id
@@ -137,7 +71,7 @@ const ReportResponseSchema = z
     verifiedAt: nullableString,
     diff: ReportDiffSchema.nullable(),
   })
-  .merge(LooCommonSchema);
+  .extend(LooCommonSchema.shape);
 export type ReportResponse = z.infer<typeof ReportResponseSchema>;
 
 // Re-export types for backwards compatibility

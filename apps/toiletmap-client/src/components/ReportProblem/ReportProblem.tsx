@@ -1,3 +1,4 @@
+import { REPORT_DETAILS_MAX_LENGTH } from "@toiletmap/api-contract/limits";
 import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Button, Icon, Notice, TextArea } from "toiletmap-design-system";
@@ -7,7 +8,6 @@ import {
   type ChangeOutcome,
   fetchNearbyLoos,
   formatDistance,
-  MAX_DETAILS_LENGTH,
   type NearbyLoo,
   type ReportReason,
   rememberPendingChange,
@@ -197,8 +197,8 @@ export default function ReportProblem({
     if (choice === "duplicate" && !duplicateOf) {
       next.duplicate = "Choose the toilet this one duplicates.";
     }
-    if (trimmed.length > MAX_DETAILS_LENGTH) {
-      next.details = `Keep the details to ${MAX_DETAILS_LENGTH} characters or fewer.`;
+    if (trimmed.length > REPORT_DETAILS_MAX_LENGTH) {
+      next.details = `Keep the details to ${REPORT_DETAILS_MAX_LENGTH} characters or fewer.`;
     }
     setErrors(next);
     const first = ERROR_ORDER.find((key) => next[key]);
@@ -723,7 +723,7 @@ export default function ReportProblem({
               class={styles.textarea}
               value={details}
               rows={4}
-              maxLength={MAX_DETAILS_LENGTH}
+              maxLength={REPORT_DETAILS_MAX_LENGTH}
               aria-invalid={errors.details ? true : undefined}
               aria-describedby={`${detailsHintId}${errors.details ? ` ${detailsErrorId}` : ""}`}
               onInput={(e) => setDetails((e.currentTarget as HTMLTextAreaElement).value)}

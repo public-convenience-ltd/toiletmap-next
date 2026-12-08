@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
 import type { LooDetail } from "../api/loos";
+import { blankLoo } from "../api/loos.testutil";
 import {
   looDescription,
   looDisplayName,
@@ -16,7 +17,7 @@ const SITE = "https://www.toiletmap.org.uk";
 const ID = "0123456789abcdef01234567";
 
 const loo = (overrides: Partial<LooDetail> = {}): LooDetail => ({
-  id: ID,
+  ...blankLoo(ID),
   name: "Victoria Park",
   location: { lat: 51.5362, lng: -0.0392 },
   accessible: true,
