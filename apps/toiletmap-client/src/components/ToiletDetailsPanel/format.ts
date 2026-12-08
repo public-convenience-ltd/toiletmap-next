@@ -1,5 +1,6 @@
 import { DAYS, TIME_ZONE } from "@toiletmap/opening-hours";
 import type { IconName } from "toiletmap-design-system";
+import { FEATURE_LABELS } from "../../api/looFeatures";
 import type { LooDetail } from "../../api/loos";
 import { removalCategoryLabel } from "../../api/reports";
 import { distanceMeters, formatDistance, type LatLng, PANEL_DISTANCE } from "../LooForm/geometry";
@@ -167,22 +168,22 @@ export interface Feature {
 const answer = (value: unknown): FeatureValue => (typeof value === "boolean" ? value : null);
 
 /**
- * The feature rows, as the legacy panel listed them: RADAR Key only for an accessible
- * toilet, and "Free" last (noPayment).
+ * The feature rows, in the legacy panel's order: RADAR key only for an accessible toilet,
+ * and free (noPayment) last.
  */
 export function getFeatures(toilet: LooDetail): Feature[] {
   return [
-    { label: "Women", icon: "person-dress", value: answer(toilet.women) },
-    { label: "Men", icon: "person", value: answer(toilet.men) },
-    { label: "Accessible", icon: "wheelchair-move", value: answer(toilet.accessible) },
+    { label: FEATURE_LABELS.women, icon: "person-dress", value: answer(toilet.women) },
+    { label: FEATURE_LABELS.men, icon: "person", value: answer(toilet.men) },
+    { label: FEATURE_LABELS.accessible, icon: "wheelchair-move", value: answer(toilet.accessible) },
     ...(toilet.accessible === true
-      ? [{ label: "RADAR Key", icon: "key" as const, value: answer(toilet.radar) }]
+      ? [{ label: FEATURE_LABELS.radar, icon: "key" as const, value: answer(toilet.radar) }]
       : []),
-    { label: "Gender Neutral", icon: "toilet", value: answer(toilet.allGender) },
-    { label: "Children", icon: "child", value: answer(toilet.children) },
-    { label: "Baby Changing", icon: "baby", value: answer(toilet.babyChange) },
-    { label: "Urinal Only", icon: "toilet", value: answer(toilet.urinalOnly) },
-    { label: "Automatic", icon: "gear", value: answer(toilet.automatic) },
-    { label: "Free", icon: "sterling-sign", value: answer(toilet.noPayment) },
+    { label: FEATURE_LABELS.allGender, icon: "toilet", value: answer(toilet.allGender) },
+    { label: FEATURE_LABELS.children, icon: "child", value: answer(toilet.children) },
+    { label: FEATURE_LABELS.babyChange, icon: "baby", value: answer(toilet.babyChange) },
+    { label: FEATURE_LABELS.urinalOnly, icon: "toilet", value: answer(toilet.urinalOnly) },
+    { label: FEATURE_LABELS.automatic, icon: "gear", value: answer(toilet.automatic) },
+    { label: FEATURE_LABELS.noPayment, icon: "sterling-sign", value: answer(toilet.noPayment) },
   ];
 }

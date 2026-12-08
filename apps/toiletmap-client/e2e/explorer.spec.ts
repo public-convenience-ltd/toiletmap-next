@@ -103,7 +103,7 @@ test.describe("explorer", () => {
     try {
       await page.goto("/explorer");
       await page.getByRole("searchbox", { name: "Search by name or notes" }).fill(loo.name ?? "");
-      await page.getByRole("checkbox", { name: "Baby change" }).check();
+      await page.getByRole("checkbox", { name: "Baby changing" }).check();
       await page.getByRole("button", { name: "Search" }).click();
       await expect(page).toHaveURL(/feature=baby-change/);
       await expect(page.locator("[data-explorer-summary]")).toHaveText("1 toilet");

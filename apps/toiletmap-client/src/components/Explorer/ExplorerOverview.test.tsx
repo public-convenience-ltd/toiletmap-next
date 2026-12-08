@@ -55,10 +55,10 @@ describe("ExplorerOverview", () => {
       .map((item) => item.textContent);
     expect(rows).toEqual([
       "Accessible50% (6,000)",
-      "Free to use75% (9,000)",
-      "Baby change25% (3,000)",
+      "Free75% (9,000)",
+      "Baby changing25% (3,000)",
       "RADAR key10% (1,200)",
-      "All gender<1% (5)",
+      "Gender neutral<1% (5)",
       "Checked in the last year20% (2,400)",
     ]);
     for (const track of list.querySelectorAll("[aria-hidden='true']")) {

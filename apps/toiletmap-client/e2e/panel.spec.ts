@@ -355,7 +355,7 @@ test.describe("details panel", () => {
 
     // Features (answers named for screen readers), Fee, Notes and the week, today marked.
     await expect(featureAnswer(details, "Accessible")).toHaveAccessibleName("Available");
-    await expect(featureAnswer(details, "Baby Changing")).toHaveAccessibleName("Unavailable");
+    await expect(featureAnswer(details, "Baby changing")).toHaveAccessibleName("Unavailable");
     await expect(featureAnswer(details, "Men")).toHaveAccessibleName("Unknown");
     await expect(featureAnswer(details, "Free")).toHaveAccessibleName("Unavailable");
     await expect(column(details, "Fee")).toContainText("20p");

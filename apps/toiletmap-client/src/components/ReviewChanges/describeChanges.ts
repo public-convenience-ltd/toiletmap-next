@@ -3,6 +3,7 @@ import type { OpeningTimes } from "toiletmap-design-system";
 import { bearingDegrees, type CompassPoint, compassPoint, type LatLng } from "../LooForm/geometry";
 import { describeMove as describeLocationMove } from "../LooForm/LocationPicker/move";
 import {
+  FIELD_LABELS,
   type LooFormMode,
   type LooFormState,
   type LooPayload,
@@ -20,26 +21,38 @@ export interface ReviewItem {
   to: string;
 }
 
-/** Plain-language names, in the order the form asks the questions. */
-export const REVIEW_LABELS: Record<LooPayloadKey, string> = {
-  name: "Name",
-  location: "Location",
-  women: "Women",
-  men: "Men",
-  allGender: "All gender",
-  children: "Children",
-  urinalOnly: "Urinal only",
-  babyChange: "Baby changing",
+/**
+ * Fields the review sheet names in full, where the form's short label would be unclear on a
+ * line of its own ("Free: Yes"). Every other field is named as the form names it.
+ */
+const FULL_NAMES: Partial<Record<LooPayloadKey, string>> = {
   accessible: "Wheelchair accessible",
   radar: "Needs a RADAR key",
   noPayment: "Free to use",
-  paymentDetails: "Payment details",
-  openingTimes: "Opening hours",
-  notes: "Notes",
   automatic: "Automatic toilet",
 };
 
-const FIELD_ORDER = Object.keys(REVIEW_LABELS) as LooPayloadKey[];
+/** The review sheet's name for a field. */
+const reviewLabel = (field: LooPayloadKey): string => FULL_NAMES[field] ?? FIELD_LABELS[field];
+
+/** Every field, in the order the form asks the questions: the review sheet's order. */
+const FIELD_ORDER = Object.keys({
+  name: true,
+  location: true,
+  women: true,
+  men: true,
+  allGender: true,
+  children: true,
+  urinalOnly: true,
+  babyChange: true,
+  accessible: true,
+  radar: true,
+  noPayment: true,
+  paymentDetails: true,
+  openingTimes: true,
+  notes: true,
+  automatic: true,
+} satisfies Record<LooPayloadKey, true>) as LooPayloadKey[];
 
 const TRI_FIELDS = new Set<string>(TRI_STATE_FIELDS);
 
@@ -118,7 +131,7 @@ export function describeChanges({
   const items: ReviewItem[] = [];
   for (const field of FIELD_ORDER) {
     if (!(field in payload)) continue;
-    const label = REVIEW_LABELS[field];
+    const label = reviewLabel(field);
 
     if (field === "location") {
       // Adding, the pin is where the toilet is: there is nothing to say about it here.
