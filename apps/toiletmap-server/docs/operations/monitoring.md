@@ -28,7 +28,8 @@ The logger is `src/utils/logger.ts`:
 
 - Every line is JSON (`{level, message, timestamp, service, context}`) in production and
   preview, and `[time] LEVEL: message {context}` in development (`configureLogger`, from
-  `ENVIRONMENT`).
+  `ENVIRONMENT`). The one exception is the token verifier in `packages/auth`: it writes its
+  own `console.warn` when a JWKS refetch fails.
 - Each request logs "Incoming request" and "Request completed" with a `requestId`, method,
   path, status, duration and `signedIn`. Never the query string. `/health*` is not logged.
 - Logs never identify a person: no IP, user agent, email, sub, contributor name or search
