@@ -54,10 +54,21 @@ export const geocodeQuerySchema = z.object({
           GEOCODE_QUERY_MAX_LENGTH,
           `Search for ${GEOCODE_QUERY_MAX_LENGTH} characters or fewer`,
         ),
-    ),
+    )
+    // For the API docs: the lengths are checked after normalising, which JSON Schema
+    // cannot follow through the transform.
+    .meta({
+      description: "The place, address or postcode. Whitespace is collapsed and case ignored.",
+      minLength: GEOCODE_QUERY_MIN_LENGTH,
+      maxLength: GEOCODE_QUERY_MAX_LENGTH,
+      example: "SW1A 1AA",
+    }),
   mode: z
     .enum(["search", "suggest"], { error: "mode must be search or suggest" })
-    .default("search"),
+    .default("search")
+    .describe(
+      "`search` (the default: an explicit search, which may use Nominatim) or `suggest` (typing: postcodes and outcodes only, an empty list for anything else).",
+    ),
 });
 
 const noStore = { "Cache-Control": "no-store" };

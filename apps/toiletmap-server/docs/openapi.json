@@ -2531,10 +2531,10 @@
             "required": true,
             "description": "The place, address or postcode. Whitespace is collapsed and case ignored.",
             "schema": {
-              "type": "string",
               "minLength": 2,
               "maxLength": 200,
-              "example": "SW1A 1AA"
+              "example": "SW1A 1AA",
+              "type": "string"
             }
           },
           {
@@ -3703,8 +3703,12 @@
             "required": false,
             "description": "Set to true to include full report snapshots instead of diffs.",
             "schema": {
-              "type": "boolean",
-              "default": false
+              "default": "false",
+              "type": "string",
+              "enum": [
+                "true",
+                "false"
+              ]
             }
           }
         ],
@@ -3766,8 +3770,12 @@
             "required": false,
             "description": "Return full loo details instead of compressed tuples. WARNING: Large response size. Has its own ETag (`W/\"dump-rich-...\"`).",
             "schema": {
-              "type": "boolean",
-              "default": false
+              "default": "false",
+              "type": "string",
+              "enum": [
+                "true",
+                "false"
+              ]
             }
           },
           {
@@ -3853,9 +3861,9 @@
             "description": "Geohash prefix to match: 4-12 geohash (base32) characters. Upper case is accepted and lowercased before the (case-sensitive) prefix match. Prefixes of exactly 4 characters take the stricter heavy-read rate limit.",
             "schema": {
               "type": "string",
+              "pattern": "^[0-9bcdefghjkmnpqrstuvwxyzBCDEFGHJKMNPQRSTUVWXYZ]{4,12}$",
               "minLength": 4,
               "maxLength": 12,
-              "pattern": "^[0-9bcdefghjkmnpqrstuvwxyzBCDEFGHJKMNPQRSTUVWXYZ]{4,12}$",
               "example": "gcpvj"
             }
           },
@@ -3880,8 +3888,12 @@
             "required": false,
             "description": "Return compressed data optimized for map rendering. If true, returns CompressedLoo objects.",
             "schema": {
-              "type": "boolean",
-              "default": false
+              "default": "false",
+              "type": "string",
+              "enum": [
+                "true",
+                "false"
+              ]
             }
           },
           {
@@ -3890,8 +3902,12 @@
             "required": false,
             "description": "Accepted for compatibility and ignored: the response is the same as without it (Loo objects, or CompressedLoo tuples with `compressed=true`).",
             "schema": {
-              "type": "boolean",
-              "default": false
+              "default": "false",
+              "type": "string",
+              "enum": [
+                "true",
+                "false"
+              ]
             }
           }
         ],
@@ -3985,8 +4001,12 @@
             "required": false,
             "description": "Also return removed (inactive) loos, flagged `active: false`. Default: active loos only.",
             "schema": {
-              "type": "boolean",
-              "default": false
+              "default": "false",
+              "type": "string",
+              "enum": [
+                "true",
+                "false"
+              ]
             }
           },
           {
@@ -4174,13 +4194,13 @@
             "required": false,
             "description": "Verification status. Use `any` to include all values.",
             "schema": {
-              "type": "string",
               "enum": [
                 "any",
                 "true",
                 "false"
               ],
-              "default": "any"
+              "default": "any",
+              "type": "string"
             }
           },
           {
@@ -4189,13 +4209,13 @@
             "required": false,
             "description": "Filter by whether the record has a known location. Use `any` to include all values.",
             "schema": {
-              "type": "string",
               "enum": [
                 "any",
                 "true",
                 "false"
               ],
-              "default": "any"
+              "default": "any",
+              "type": "string"
             }
           },
           {
@@ -4204,6 +4224,7 @@
             "required": false,
             "description": "Sort order for results.",
             "schema": {
+              "default": "updated-desc",
               "type": "string",
               "enum": [
                 "updated-desc",
@@ -4214,8 +4235,7 @@
                 "verified-asc",
                 "name-asc",
                 "name-desc"
-              ],
-              "default": "updated-desc"
+              ]
             }
           },
           {
@@ -4224,10 +4244,10 @@
             "required": false,
             "description": "Maximum results per page (1–200, default 50).",
             "schema": {
+              "default": 50,
               "type": "integer",
               "minimum": 1,
-              "maximum": 200,
-              "default": 50
+              "maximum": 200
             }
           },
           {
@@ -4236,10 +4256,10 @@
             "required": false,
             "description": "Page number (1-indexed, default 1). `(page - 1) * limit` must be at most 100000.",
             "schema": {
+              "default": 1,
               "type": "integer",
               "minimum": 1,
-              "maximum": 100001,
-              "default": 1
+              "maximum": 100001
             }
           }
         ],

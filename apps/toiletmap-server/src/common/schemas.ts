@@ -36,12 +36,6 @@ export const jsonValueSchema: z.ZodType<JsonValue> = z.lazy(() =>
   ]),
 );
 
-export const normalizeOptionalString = (value: unknown) => {
-  if (typeof value !== "string") return value;
-  const trimmed = value.trim();
-  return trimmed.length ? trimmed : undefined;
-};
-
 export const normalizeOptionalOption = (value: unknown) => {
   if (typeof value !== "string") return value;
   const trimmed = value.trim().toLowerCase();
@@ -66,30 +60,28 @@ export const triStateFilterSchema = z
   });
 
 const booleanOptions = ["true", "false", "any"] as const;
+/**
+ * `true`, `false` or `any` (case and surrounding spaces ignored); absent or empty is `any`,
+ * which applies no filter. The docs list `any` first (`.meta()`); the enum keeps its own
+ * order because the 400 message lists the options in it.
+ */
 export const booleanFilterSchema = z
-  .preprocess(normalizeOptionalOption, z.enum(booleanOptions).optional())
-  .transform((value) => {
-    if (!value || value === "any") return undefined;
-    return value === "true";
-  });
+  .preprocess(normalizeOptionalOption, z.enum(booleanOptions).default("any"))
+  .transform((value) => (value === "any" ? undefined : value === "true"))
+  .meta({ enum: ["any", "true", "false"] });
 
-export const createNumberParam = (min: number, max: number | null, fallback: number) =>
+/** An empty value (or only spaces) reads as absent. */
+const blankToUndefined = (value: unknown) =>
+  value === null || (typeof value === "string" && value.trim() === "") ? undefined : value;
+
+/** A whole-number query parameter from `min` to `max`; absent or empty is `fallback`. */
+export const createNumberParam = (min: number, max: number, fallback: number) =>
   z.preprocess(
-    (value) => {
-      if (
-        value === undefined ||
-        value === null ||
-        (typeof value === "string" && value.trim() === "")
-      ) {
-        return fallback;
-      }
-      return value;
-    },
+    blankToUndefined,
     z.coerce
       .number()
       .int()
       .min(min)
-      .refine((val) => (max === null ? true : val <= max), {
-        message: max === null ? `must be at least ${min}` : `must be between ${min} and ${max}`,
-      }),
+      .max(max, `must be between ${min} and ${max}`)
+      .default(fallback),
   );

@@ -5,10 +5,12 @@
  * - every `$ref` resolves, and every component is generated except those in
  *   HAND_WRITTEN_COMPONENTS (none today);
  * - each loo route's validators are read from the router itself (`validate()` is mocked
- *   to tag its middleware), so a route that validates a body with another schema, or
- *   changes a query parameter's name, limits or default, fails here;
- * - the constraints written by hand in `.meta()` (id patterns, the removal categories,
- *   coordinate ranges) and the `?ids=` patterns agree with what Zod accepts on sample values.
+ *   to tag its middleware), so a route that validates a body with another schema fails
+ *   here, and its query and path parameters must be the ones generated from the schema it
+ *   validates with, except those in HAND_WRITTEN_PARAMETERS;
+ * - the constraints written by hand (in `.meta()`: id and geohash patterns, the removal
+ *   categories, coordinate ranges, enum order; and the hand-written parameters) agree with
+ *   what Zod accepts on sample values.
  */
 import type {
   OpenAPIObject,
@@ -22,6 +24,7 @@ import type { z } from "zod";
 import { LOO_ID_PATTERN } from "../../src/common/constants";
 import {
   generateComponentSchemas,
+  parametersFrom,
   requestComponents,
   responseComponents,
 } from "../../src/docs/components";
@@ -31,6 +34,7 @@ import { geocodeQuerySchema } from "../../src/routes/geocode";
 import { loosRouter } from "../../src/routes/loos";
 import {
   createMutationSchema,
+  geohashParamSchema,
   idsQuerySchema,
   looIdSchema,
   reportSchema,
@@ -44,6 +48,20 @@ import { REMOVAL_CATEGORIES } from "../../src/services/loo/types";
  * a route builds it). Add a name here only with a comment saying why it cannot be generated.
  */
 const HAND_WRITTEN_COMPONENTS: string[] = [];
+
+/**
+ * Query and path parameters written by hand in src/docs/openapi.ts instead of generated from
+ * the schema their route validates with (`parametersFrom` in src/docs/components.ts), as
+ * `METHOD path name`. Each must differ from what would be generated, and is checked against
+ * the schema on sample values instead. Add one only with a comment saying why.
+ */
+const HAND_WRITTEN_PARAMETERS = new Set([
+  // A comma list or repeated values: the transform splits and trims, which only the
+  // documented patterns describe.
+  "GET /api/loos ids",
+  // Lenient: any value not listed means `true`, which an enum cannot say.
+  "GET /api/loos/geohash/{geohash} active",
+]);
 
 type Target = "json" | "query" | "param";
 type Tagged = { validated?: { target: Target; schema: z.ZodType } };
@@ -121,11 +139,6 @@ const samplesFor = (schema: SchemaObject, lenientEnum: boolean) => {
   for (const value of schema.enum ?? [])
     samples.push({ value: wire(value), ok: true, rule: "enum" });
   if (schema.enum && !lenientEnum) samples.push({ value: "not-listed", ok: false, rule: "enum" });
-  if (schema.type === "boolean") {
-    samples.push({ value: "true", ok: true, rule: "boolean" });
-    samples.push({ value: "false", ok: true, rule: "boolean" });
-    samples.push({ value: "maybe", ok: false, rule: "boolean" });
-  }
   if (schema.example !== undefined) {
     samples.push({ value: wire(schema.example), ok: true, rule: "example" });
   }
@@ -136,9 +149,10 @@ const samplesFor = (schema: SchemaObject, lenientEnum: boolean) => {
 const LENIENT_ENUMS = new Set(["GET /api/loos/geohash/{geohash} active"]);
 
 /**
- * The documented parameters in `location` are exactly the schema's keys, required
- * exactly when the schema refuses their absence, and their limits, enum, example and
- * default agree with what the schema accepts.
+ * The documented parameters in `location` are the ones generated from the schema, in its
+ * key order, except those in HAND_WRITTEN_PARAMETERS. Every one is required exactly when
+ * the schema refuses its absence, and its limits, enum, example and default agree with
+ * what the schema accepts (which also checks what `.meta()` overrides).
  */
 const expectParametersMatch = (
   where: string,
@@ -149,16 +163,36 @@ const expectParametersMatch = (
   const documented = (op.parameters ?? []).filter(
     (p): p is ParameterObject => "in" in p && p.in === location,
   );
-  expect(documented.map((p) => p.name).sort(), where).toEqual(Object.keys(schema.shape).sort());
+  const generated = parametersFrom(schema, location);
+  const expected = generated.map((parameter) => {
+    const label = `${where} ${parameter.name}`;
+    if (!HAND_WRITTEN_PARAMETERS.has(label)) return parameter;
+    const handWritten = documented.find((p) => p.name === parameter.name);
+    expect(handWritten, `${label} is hand-written, so differs from the generated one`).not.toEqual(
+      parameter,
+    );
+    return handWritten;
+  });
+  expect(documented, where).toEqual(expected);
   for (const parameter of documented) {
     const field = schema.shape[parameter.name] as z.ZodType;
     const label = `${where} ${parameter.name}`;
     const absent = field.safeParse(undefined);
     expect(parameter.required ?? false, `${label} required`).toBe(!absent.success);
     const documentedSchema = (parameter.schema ?? {}) as SchemaObject;
-    for (const sample of samplesFor(documentedSchema, LENIENT_ENUMS.has(label))) {
+    const lenient = LENIENT_ENUMS.has(label);
+    for (const sample of samplesFor(documentedSchema, lenient)) {
       expect(field.safeParse(sample.value).success, `${label} ${sample.rule} ${sample.value}`).toBe(
         sample.ok,
+      );
+    }
+    // A documented enum lists every value the schema accepts (in any order).
+    if (documentedSchema.enum && !lenient) {
+      const issue = field
+        .safeParse("not-listed")
+        .error?.issues.find((i) => i.code === "invalid_value");
+      expect([...documentedSchema.enum].map(String).sort(), `${label} enum`).toEqual(
+        (issue?.values ?? []).map(String).sort(),
       );
     }
     // Leaving the parameter out behaves as sending its documented default.
@@ -239,7 +273,7 @@ describe("OpenAPI schemas", () => {
     }
   });
 
-  it("documents each loo route's parameters as the route validates them", () => {
+  it("documents each loo route's parameters as generated from the schema it validates with", () => {
     const parameters = looValidators.filter((v) => v.target !== "json");
     expect(parameters.length).toBeGreaterThan(0);
     for (const { method, path, target, schema } of parameters) {
@@ -268,7 +302,7 @@ describe("OpenAPI schemas", () => {
     }
   });
 
-  it("documents the geocode query as the route parses it", () => {
+  it("documents the geocode query as generated from the schema the route parses with", () => {
     // The geocode route parses with geocodeQuerySchema itself rather than validate().
     expectParametersMatch(
       "GET /api/geocode",
@@ -304,6 +338,36 @@ describe("OpenAPI constraints written by hand agree with Zod", () => {
     const schema = documented.schema as SchemaObject;
     for (const value of idSamples) {
       expect(looIdSchema.safeParse(value).success, value).toBe(matches(schema, value));
+    }
+  });
+
+  it("documents the geohash prefixes geohashParamSchema accepts", () => {
+    const documented = operation("/api/loos/geohash/{geohash}", "get").parameters?.find(
+      (p): p is ParameterObject => "name" in p && p.name === "geohash",
+    );
+    const schema = documented?.schema as SchemaObject;
+    // Surrounding whitespace is left out, as for ids: the schema trims it.
+    for (const value of [
+      "gcpv",
+      "gcpvj",
+      "GCPVJ",
+      "GcPvJ",
+      "0123",
+      "gcpvjzzzzzzz",
+      "gcp",
+      "gcpvjzzzzzzzz",
+      "gcpa",
+      "gcpi",
+      "gcpl",
+      "gcpo",
+      "GCPA",
+      "gc%v",
+      "gc_v",
+      "",
+    ]) {
+      expect(geohashParamSchema.shape.geohash.safeParse(value).success, value).toBe(
+        matches(schema, value),
+      );
     }
   });
 

@@ -1,33 +1,27 @@
-import type {
-  MediaTypeObject,
-  OpenAPIObject,
-  ParameterObject,
-  ReferenceObject,
-  SchemaObject,
-} from "openapi3-ts/oas31";
+import type { MediaTypeObject, OpenAPIObject, ReferenceObject } from "openapi3-ts/oas31";
 import {
-  DEFAULT_PROXIMITY_RADIUS,
-  HEAVY_PROXIMITY_RADIUS,
   HEAVY_SEARCH_LIMIT,
   HEAVY_SEARCH_OFFSET,
   MAX_DIRECT_MOVE_METRES,
-  MAX_GEOHASH_PREFIX_LENGTH,
   MAX_IDS_PER_REQUEST,
-  MAX_SEARCH_LIMIT,
-  MAX_SEARCH_OFFSET,
-  MAX_SEARCH_PAGE,
-  MIN_GEOHASH_PREFIX_LENGTH,
-  MIN_SEARCH_LIMIT,
   SEARCH_CACHE_SECONDS,
 } from "../common/constants";
 import { geocodeQuerySchema } from "../routes/geocode";
 import { LEGACY_GRAPHQL_LIMITS } from "../routes/legacy-graphql/limits";
-import { looIdSchema, proximitySchema, updatesQuerySchema } from "../routes/loos/schemas";
-import { GEOCODE_QUERY_MAX_LENGTH, GEOCODE_QUERY_MIN_LENGTH } from "../services/geocode/geocode";
+import {
+  dumpQuerySchema,
+  geohashParamSchema,
+  geohashQuerySchema,
+  idsQuerySchema,
+  looIdParamSchema,
+  proximitySchema,
+  reportsQuerySchema,
+  searchQuerySchema,
+  updatesQuerySchema,
+} from "../routes/loos/schemas";
 import { LOO_ID_LENGTH, SYNC_CURSOR_MAX_AGE_DAYS } from "../services/loo";
-import { LooSearchSortOptions } from "../services/loo/types";
 import { DAILY_CAP_WINDOW_HOURS, DEFAULT_ACCOUNT_DAILY_CAP } from "../services/write-caps";
-import { generateComponentSchemas, parameterSchema } from "./components";
+import { generateComponentSchemas, parametersFrom } from "./components";
 import { openApiInfo, openApiServers, openApiTags } from "./config";
 
 const schemaRef = (name: string): ReferenceObject => ({
@@ -112,167 +106,12 @@ const looIdList = `${hexLooId}(?:\\s*,[\\s,]*${hexLooId})*`;
 const idsValuePattern = `^[\\s,]*${looIdList}[\\s,]*$`;
 const idsRepeatedValuePattern = `^[\\s,]*(?:${looIdList}[\\s,]*)?$`;
 
-const triStateFilterSchema = {
-  type: "string",
-  enum: ["true", "false", "unknown"],
-} satisfies SchemaObject;
-
-const booleanFilterSchema = {
-  type: "string",
-  enum: ["any", "true", "false"],
-  default: "any",
-} satisfies SchemaObject;
-
-const sortFilterSchema = {
-  type: "string",
-  enum: [...LooSearchSortOptions],
-  default: "updated-desc",
-} satisfies SchemaObject;
-
-const limitParamSchema = {
-  type: "integer",
-  minimum: MIN_SEARCH_LIMIT,
-  maximum: MAX_SEARCH_LIMIT,
-  default: 50,
-} satisfies SchemaObject;
-
-const pageParamSchema = {
-  type: "integer",
-  minimum: 1,
-  maximum: MAX_SEARCH_PAGE,
-  default: 1,
-} satisfies SchemaObject;
-
-const searchFilterParameters: ParameterObject[] = [
-  {
-    name: "search",
-    in: "query" as const,
-    required: false,
-    description: "Keyword search across id, name, geohash, and notes.",
-    schema: { type: "string", maxLength: 200 } as SchemaObject,
-  },
-  {
-    name: "areaName",
-    in: "query" as const,
-    required: false,
-    description: "Matches administrative area name (case-insensitive).",
-    schema: { type: "string", maxLength: 200 } as SchemaObject,
-  },
-  {
-    name: "area",
-    in: "query" as const,
-    required: false,
-    description:
-      "One administrative area by its exact name (case-insensitive). `areaName` matches any part of a name.",
-    schema: { type: "string", maxLength: 200 } as SchemaObject,
-  },
-  {
-    name: "areaType",
-    in: "query" as const,
-    required: false,
-    description: "Matches administrative area type (case-insensitive).",
-    schema: { type: "string", maxLength: 100 } as SchemaObject,
-  },
-  {
-    name: "active",
-    in: "query" as const,
-    required: false,
-    description:
-      "Active status. Omit to include all values, or use `unknown` for records where active status is not available.",
-    schema: triStateFilterSchema,
-  },
-  {
-    name: "accessible",
-    in: "query" as const,
-    required: false,
-    description:
-      "Whether the toilet is accessible. Omit to include all values, or use `unknown` for records where accessibility information is not available.",
-    schema: triStateFilterSchema,
-  },
-  {
-    name: "allGender",
-    in: "query" as const,
-    required: false,
-    description:
-      "Whether the toilet is all-gender. Omit to include all values, or use `unknown` for records where this information is not available.",
-    schema: triStateFilterSchema,
-  },
-  {
-    name: "radar",
-    in: "query" as const,
-    required: false,
-    description:
-      "Whether a RADAR key is required. Omit to include all values, or use `unknown` for records where RADAR key information is not available.",
-    schema: triStateFilterSchema,
-  },
-  {
-    name: "babyChange",
-    in: "query" as const,
-    required: false,
-    description:
-      "Whether baby change facilities are available. Omit to include all values, or use `unknown` for records where this information is not available.",
-    schema: triStateFilterSchema,
-  },
-  {
-    name: "noPayment",
-    in: "query" as const,
-    required: false,
-    description:
-      "Whether the toilet is free (no payment required). Omit to include all values, or use `unknown` for records where payment information is not available.",
-    schema: triStateFilterSchema,
-  },
-  {
-    name: "verified",
-    in: "query" as const,
-    required: false,
-    description: "Verification status. Use `any` to include all values.",
-    schema: booleanFilterSchema,
-  },
-  {
-    name: "hasLocation",
-    in: "query" as const,
-    required: false,
-    description:
-      "Filter by whether the record has a known location. Use `any` to include all values.",
-    schema: booleanFilterSchema,
-  },
-  {
-    name: "sort",
-    in: "query" as const,
-    required: false,
-    description: "Sort order for results.",
-    schema: sortFilterSchema,
-  },
-  {
-    name: "limit",
-    in: "query" as const,
-    required: false,
-    description: `Maximum results per page (${MIN_SEARCH_LIMIT}–${MAX_SEARCH_LIMIT}, default 50).`,
-    schema: limitParamSchema,
-  },
-  {
-    name: "page",
-    in: "query" as const,
-    required: false,
-    description: `Page number (1-indexed, default 1). \`(page - 1) * limit\` must be at most ${MAX_SEARCH_OFFSET}.`,
-    schema: pageParamSchema,
-  },
-];
-
 /**
  * The whole document. Generating the component schemas takes a few milliseconds, so the
  * Worker builds it on the first request for it (getOpenApiDocument), not at start-up.
  */
 export const buildOpenApiDocument = (): OpenAPIObject => {
-  /** A loo id as a caller may send it (path parameters, `exclude`). */
-  const idSchema = parameterSchema(looIdSchema);
-  const idPathParameter: ParameterObject = {
-    name: "id",
-    in: "path" as const,
-    required: true,
-    description: "24 character loo identifier.",
-    schema: idSchema,
-  };
+  const idPathParameters = parametersFrom(looIdParamSchema, "path");
 
   return {
     openapi: "3.1.0",
@@ -391,29 +230,7 @@ export const buildOpenApiDocument = (): OpenAPIObject => {
           summary: "Search for a place or postcode in Great Britain",
           description:
             "Public and unauthenticated; rate limited with the other reads, and explicit searches also by a stricter per-IP limit. Anything shaped like a UK postcode or outcode is looked up on postcodes.io first; everything else (and unknown postcodes) is searched on OpenStreetMap's Nominatim, limited to Great Britain. `mode=suggest` is for search-as-you-type: it only looks postcodes and outcodes up and never asks Nominatim, whose usage policy forbids autocomplete. Results are cached for 24 hours, keyed on the mode and the normalised query. Nominatim results carry OpenStreetMap's attribution, which must be shown with them.",
-          parameters: [
-            {
-              name: "q",
-              in: "query",
-              required: true,
-              description:
-                "The place, address or postcode. Whitespace is collapsed and case ignored.",
-              schema: {
-                type: "string",
-                minLength: GEOCODE_QUERY_MIN_LENGTH,
-                maxLength: GEOCODE_QUERY_MAX_LENGTH,
-                example: "SW1A 1AA",
-              },
-            },
-            {
-              name: "mode",
-              in: "query",
-              required: false,
-              description:
-                "`search` (the default: an explicit search, which may use Nominatim) or `suggest` (typing: postcodes and outcodes only, an empty list for anything else).",
-              schema: parameterSchema(geocodeQuerySchema.shape.mode),
-            },
-          ],
+          parameters: parametersFrom(geocodeQuerySchema, "query"),
           responses: {
             200: {
               description: "Up to five results, best first. An empty list means nothing matched.",
@@ -511,8 +328,8 @@ export const buildOpenApiDocument = (): OpenAPIObject => {
         get: {
           tags: ["Loos"],
           summary: "Fetch loos by ID",
-          parameters: [
-            {
+          parameters: parametersFrom(idsQuerySchema, "query", {
+            ids: {
               name: "ids",
               in: "query",
               required: true,
@@ -534,7 +351,7 @@ export const buildOpenApiDocument = (): OpenAPIObject => {
               style: "form",
               explode: true,
             },
-          ],
+          }),
           responses: {
             200: {
               description: "Matching loos.",
@@ -589,16 +406,7 @@ export const buildOpenApiDocument = (): OpenAPIObject => {
           tags: ["Loos"],
           summary: "Fetch incremental updates",
           description: `Map changes since a sync cursor: loos created or updated (\`upserted\`) and loos that left the map (\`deleted\`). Pass the \`cursor\` from \`/api/loos/dump\` or the previous \`/updates\` response as \`since\`, and store the new \`cursor\` for next time. A cursor more than ${SYNC_CURSOR_MAX_AGE_DAYS} days old, or one in the future, gets a 400: fetch \`/api/loos/dump\` again and continue from its cursor. Never cached.`,
-          parameters: [
-            {
-              name: "since",
-              in: "query",
-              required: true,
-              description:
-                "A `cursor` returned by `/api/loos/dump` or `/api/loos/updates` (ISO 8601 in UTC with a trailing `Z`; an offset such as `+00:00` is rejected). Do not send the client clock.",
-              schema: parameterSchema(updatesQuerySchema.shape.since),
-            },
-          ],
+          parameters: parametersFrom(updatesQuerySchema, "query"),
           responses: {
             200: {
               description: "Incremental updates and the next cursor.",
@@ -619,7 +427,7 @@ export const buildOpenApiDocument = (): OpenAPIObject => {
           summary: "Fetch a single loo",
           description:
             "Revalidated on every use: send the previous `ETag` as `If-None-Match` to get a 304 while the loo is unchanged.",
-          parameters: [idPathParameter, ifNoneMatchParameter],
+          parameters: [...idPathParameters, ifNoneMatchParameter],
           responses: {
             200: {
               description: "Loo detail.",
@@ -649,7 +457,7 @@ export const buildOpenApiDocument = (): OpenAPIObject => {
           tags: ["Loos"],
           summary: "Update a loo (admins: or create it)",
           description: `Signed-in callers write directly unless they are blocked in Auth0. Only admins may create a loo with PUT (an unknown id is a 404 for everyone else), send \`active\`, \`removalReason\` or \`location: null\` (400 \`admin_only_fields\` / \`location_required\`; use \`/report\` and \`/restore\`), or move a loo to exactly 0,0 (400 \`location_invalid\`); anywhere else in the world is accepted. A non-admin move of more than ${MAX_DIRECT_MOVE_METRES} m is queued even for a trusted caller (202, \`reason: large_move\`). Anonymous and blocked callers (and anyone whose block status cannot be confirmed) can only suggest changes to existing loos: the changed fields are queued for moderation (202). Only fields that differ from the stored record are applied or queued. Reactivating a removed loo also clears its \`removalCategory\` and \`duplicateOf\`.`,
-          parameters: [idPathParameter],
+          parameters: idPathParameters,
           security: [{ bearerAuth: [] }, { cookieAuth: [] }, {}],
           requestBody: {
             required: true,
@@ -701,7 +509,7 @@ export const buildOpenApiDocument = (): OpenAPIObject => {
           tags: ["Loos"],
           summary: "Report a problem (remove a loo from the map)",
           description: `Signed-in callers who are not blocked in Auth0 remove the loo immediately: \`active=false\`, \`removalCategory=reason\`, \`removalReason=details\` (or a default sentence) and, for duplicates, \`duplicateOf\`. Everyone else queues a \`remove\` change for moderation, limited to one queued change a minute per caller. A non-admin account that has already made its daily allowance of removals and moves (default ${DEFAULT_ACCOUNT_DAILY_CAP} in any ${DAILY_CAP_WINDOW_HOURS} hours) is queued too (202, \`reason: daily_cap\`), and while the write kill switch is in queue mode every non-admin report is (\`reason: queue_mode\`).`,
-          parameters: [idPathParameter],
+          parameters: idPathParameters,
           security: [{ bearerAuth: [] }, { cookieAuth: [] }, {}],
           requestBody: { required: true, content: jsonContent("ReportLooRequest") },
           responses: {
@@ -743,7 +551,7 @@ export const buildOpenApiDocument = (): OpenAPIObject => {
           summary: "Restore a removed loo",
           description:
             "Signed-in callers who are not blocked in Auth0 put the loo back on the map and clear its removal category, reason and duplicate link (kept in the audit history). Everyone else queues a `restore` change. The body is optional.",
-          parameters: [idPathParameter],
+          parameters: idPathParameters,
           security: [{ bearerAuth: [] }, { cookieAuth: [] }, {}],
           requestBody: { required: false, content: jsonContent("RestoreLooRequest") },
           responses: {
@@ -782,7 +590,7 @@ export const buildOpenApiDocument = (): OpenAPIObject => {
           summary: "Confirm a loo is still there",
           description:
             "Anyone may verify. Anonymous callers, and signed-in callers who are blocked or whose block status cannot be confirmed, share the 1/min queued-write limit. Sets `verifiedAt` to now and changes nothing else (`updatedAt` is unchanged). No request body.",
-          parameters: [idPathParameter],
+          parameters: idPathParameters,
           security: [{ bearerAuth: [] }, { cookieAuth: [] }, {}],
           responses: {
             503: readOnlyErrorResponse,
@@ -808,16 +616,7 @@ export const buildOpenApiDocument = (): OpenAPIObject => {
           summary: "List reports for a loo",
           description:
             "Contributor identifiers are redacted unless the caller is a confirmed admin (by bearer token or session cookie).",
-          parameters: [
-            idPathParameter,
-            {
-              name: "hydrate",
-              in: "query",
-              required: false,
-              description: "Set to true to include full report snapshots instead of diffs.",
-              schema: { type: "boolean", default: false },
-            },
-          ],
+          parameters: [...idPathParameters, ...parametersFrom(reportsQuerySchema, "query")],
           responses: {
             200: {
               description:
@@ -843,17 +642,7 @@ export const buildOpenApiDocument = (): OpenAPIObject => {
           summary: "Dump all active loos",
           description:
             "Every active loo with a location, as compressed `[id, geohash, filterMask]` tuples (or full records with `rich=true`), plus a sync `cursor` for `/api/loos/updates`. Browsers may cache it for 60s and revalidate in the background for 300s more; edits made meanwhile arrive through `/updates`. The ETag is a dataset version, so `If-None-Match` revalidation is cheap.",
-          parameters: [
-            {
-              name: "rich",
-              in: "query",
-              required: false,
-              description:
-                'Return full loo details instead of compressed tuples. WARNING: Large response size. Has its own ETag (`W/"dump-rich-..."`).',
-              schema: { type: "boolean", default: false },
-            },
-            ifNoneMatchParameter,
-          ],
+          parameters: [...parametersFrom(dumpQuerySchema, "query"), ifNoneMatchParameter],
           responses: {
             200: {
               description: "All active loos (compressed or full) and a sync cursor.",
@@ -890,54 +679,23 @@ export const buildOpenApiDocument = (): OpenAPIObject => {
           tags: ["Loos"],
           summary: "List loos by geohash prefix",
           parameters: [
-            {
-              name: "geohash",
-              in: "path",
-              required: true,
-              description: `Geohash prefix to match: ${MIN_GEOHASH_PREFIX_LENGTH}-${MAX_GEOHASH_PREFIX_LENGTH} geohash (base32) characters. Upper case is accepted and lowercased before the (case-sensitive) prefix match. Prefixes of exactly ${MIN_GEOHASH_PREFIX_LENGTH} characters take the stricter heavy-read rate limit.`,
-              schema: {
-                type: "string",
-                minLength: MIN_GEOHASH_PREFIX_LENGTH,
-                maxLength: MAX_GEOHASH_PREFIX_LENGTH,
-                pattern: `^[0-9bcdefghjkmnpqrstuvwxyzBCDEFGHJKMNPQRSTUVWXYZ]{${MIN_GEOHASH_PREFIX_LENGTH},${MAX_GEOHASH_PREFIX_LENGTH}}$`,
-                example: "gcpvj",
+            ...parametersFrom(geohashParamSchema, "path"),
+            ...parametersFrom(geohashQuerySchema, "query", {
+              // Any value is accepted (anything not listed means `true`), which the
+              // schema's enum cannot say.
+              active: {
+                name: "active",
+                in: "query",
+                required: false,
+                description:
+                  "Filter loos by activity status. Use `any` to disable the filter. Absent, or any value not listed, means `true` (active loos only); `all` means `any`.",
+                schema: {
+                  type: "string",
+                  enum: ["true", "false", "any", "all"],
+                },
               },
-            },
-            {
-              name: "active",
-              in: "query",
-              required: false,
-              description:
-                "Filter loos by activity status. Use `any` to disable the filter. Absent, or any value not listed, means `true` (active loos only); `all` means `any`.",
-              schema: {
-                type: "string",
-                enum: ["true", "false", "any", "all"],
-              },
-            },
-            {
-              name: "compressed",
-              in: "query",
-              required: false,
-              description:
-                "Return compressed data optimized for map rendering. If true, returns CompressedLoo objects.",
-              schema: {
-                type: "boolean",
-                default: false,
-              },
-            },
-            {
-              name: "summary",
-              in: "query",
-              required: false,
-              description:
-                "Accepted for compatibility and ignored: the response is the same as without it (Loo objects, or CompressedLoo tuples with `compressed=true`).",
-              schema: {
-                type: "boolean",
-                default: false,
-              },
-            },
+            }),
           ],
-
           responses: {
             200: {
               description: "Loos matching the supplied geohash prefix.",
@@ -961,44 +719,7 @@ export const buildOpenApiDocument = (): OpenAPIObject => {
         get: {
           tags: ["Loos"],
           summary: "Find loos near a location",
-          parameters: [
-            {
-              name: "lat",
-              in: "query",
-              required: true,
-              description: "Latitude in decimal degrees.",
-              schema: parameterSchema(proximitySchema.shape.lat),
-            },
-            {
-              name: "lng",
-              in: "query",
-              required: true,
-              description: "Longitude in decimal degrees.",
-              schema: parameterSchema(proximitySchema.shape.lng),
-            },
-            {
-              name: "radius",
-              in: "query",
-              required: false,
-              description: `Search radius in meters (default ${DEFAULT_PROXIMITY_RADIUS}). A radius over ${HEAVY_PROXIMITY_RADIUS} takes the stricter heavy-read rate limit.`,
-              schema: parameterSchema(proximitySchema.shape.radius),
-            },
-            {
-              name: "includeInactive",
-              in: "query",
-              required: false,
-              description:
-                "Also return removed (inactive) loos, flagged `active: false`. Default: active loos only.",
-              schema: { type: "boolean", default: false },
-            },
-            {
-              name: "exclude",
-              in: "query",
-              required: false,
-              description: "A loo id to leave out (e.g. the loo being edited).",
-              schema: idSchema,
-            },
-          ],
+          parameters: parametersFrom(proximitySchema, "query"),
           responses: {
             200: {
               description: "Loos ordered by distance (nearest first). Cached for 60 seconds.",
@@ -1017,7 +738,7 @@ export const buildOpenApiDocument = (): OpenAPIObject => {
           tags: ["Loos"],
           summary: "Search loos with filters",
           description: `Results leave out \`removalReason\`. A page of more than ${HEAVY_SEARCH_LIMIT} rows, or one starting past row ${HEAVY_SEARCH_OFFSET}, takes the stricter heavy-read rate limit (admins exempt). Anonymous answers are cached for ${SEARCH_CACHE_SECONDS} seconds.`,
-          parameters: searchFilterParameters,
+          parameters: parametersFrom(searchQuerySchema, "query"),
           responses: {
             200: {
               description: "Paged search results.",
