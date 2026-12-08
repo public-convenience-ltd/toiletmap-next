@@ -25,7 +25,7 @@ import {
 } from "../../routes/loos/write-guards";
 import type { Env, RequestUser } from "../../types";
 import { generateLooId } from "../loo";
-import { clearRemovalOnReactivate, diffMutation, isEmptyMutation, isStaleBase } from "../loo/diff";
+import { diffMutation, isEmptyMutation, isStaleBase } from "../loo/diff";
 import {
   type DailyCapResult,
   type LooService,
@@ -42,6 +42,7 @@ import type {
 } from "../pending-change/pending-change.service";
 import { parseAccountDailyCap } from "../write-caps";
 import type { WriteMode } from "../write-mode";
+import { planUpdate, updateFromBase } from "./update-steps";
 
 type CreateBody = z.infer<typeof createMutationSchema>;
 type UpdateBody = z.infer<typeof updateMutationSchema>;
@@ -314,8 +315,7 @@ export const updateLoo = async (
       return { status: "conflict", current: stripAreaId(existing) };
     }
 
-    const diff = diffMutation(mutation, existing);
-    const changes = clearRemovalOnReactivate(diff, existing);
+    const { diff, changes } = planUpdate(mutation, existing);
 
     // Only non-admins are queued below. They cannot send `active`, so `changes` is `diff`.
     if (!admin) {
@@ -341,10 +341,7 @@ export const updateLoo = async (
     // edit between read and write is never silently overwritten. A move
     // counts toward the daily cap, so it is written under the cap's lock.
     const update = (tx?: Prisma.TransactionClient) =>
-      looService.updateExisting(id, changes, actor, {
-        expectedUpdatedAt: existing.updatedAt,
-        tx,
-      });
+      updateFromBase(looService, id, changes, actor, existing, tx);
     const capped = isMove(existing.location, changes.location)
       ? await writeUnderDailyCap(req, admin, update)
       : { overCap: false as const, result: await update() };

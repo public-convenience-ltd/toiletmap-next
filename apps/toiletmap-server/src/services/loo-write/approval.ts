@@ -1,6 +1,6 @@
 import { logger } from "../../utils/logger";
 import { generateLooId } from "../loo";
-import { clearRemovalOnReactivate, diffMutation, isEmptyMutation, isStaleBase } from "../loo/diff";
+import { isEmptyMutation, isStaleBase } from "../loo/diff";
 import type { LooService, StateChangeResult } from "../loo/loo.service";
 import { ANONYMOUS_CONTRIBUTOR, type WriteActor } from "../loo/persistence";
 import {
@@ -16,6 +16,7 @@ import type {
   ReviewApplyOutcome,
   ReviewResult,
 } from "../pending-change/pending-change.service";
+import { planUpdate, updateFromBase } from "./update-steps";
 
 /** What an approval recorded, as the queue page's notice names it. */
 export type ApprovalDetail = "approved" | "approved-noop" | "loo-missing";
@@ -158,14 +159,18 @@ export const approvePendingChange = async (
 
         // Re-diff the stored payload against the current record, so fields
         // that already match (e.g. after an intervening edit) are not rewritten.
-        const changes = clearRemovalOnReactivate(diffMutation(payload, current), current);
+        const { changes } = planUpdate(payload, current);
         if (isEmptyMutation(changes)) return { status: "approved", detail: "approved-noop" };
 
         // Strict update: never inserts, and only applies to the version we diffed.
-        const updated = await looService.updateExisting(change.loo_id, changes, actor, {
+        const updated = await updateFromBase(
+          looService,
+          change.loo_id,
+          changes,
+          actor,
+          current,
           tx,
-          expectedUpdatedAt: current.updatedAt,
-        });
+        );
         if (updated.status === "not_found") return { status: "rejected", detail: "loo-missing" };
         if (updated.status === "conflict") throw new ApprovalConflictError();
         return { status: "approved", detail: "approved" };
