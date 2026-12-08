@@ -167,6 +167,15 @@ describe("admin styles", () => {
     );
   });
 
+  it("serves Open Sans from /admin, not Google Fonts", () => {
+    expect(readFileSync(path.join(root, "src/admin/styles.ts"), "utf8")).toContain(
+      'import "toiletmap-design-system/fonts.css"',
+    );
+    expect(readFileSync(path.join(root, "src/admin/components/Layout.tsx"), "utf8")).not.toMatch(
+      /fonts\.(googleapis|gstatic)\.com/,
+    );
+  });
+
   it("admin.css uses design tokens: no hex colours or pixel font sizes", () => {
     const css = adminCss.replace(/\/\*[\s\S]*?\*\//g, "");
     expect(css).not.toMatch(/#[0-9a-fA-F]{3,8}\b/);

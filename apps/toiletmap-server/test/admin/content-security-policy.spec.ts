@@ -62,13 +62,13 @@ const expectMarkupFitsStrictPolicy = (html: string) => {
     if (src === null) expect(attribute(script, "type"), script).toBe("application/json");
     else expect(src, script).toMatch(/^\/admin\//);
   }
-  // Styles: only linked stylesheets, from /admin or Google Fonts.
+  // Styles: only linked stylesheets, from /admin. Other links (preconnect, say) stay on this
+  // origin too.
   expect(tags(html, "style")).toEqual([]);
   for (const link of tags(html, "link")) {
-    if (attribute(link, "rel") !== "stylesheet") continue;
-    expect(attribute(link, "href"), link).toMatch(
-      /^(\/admin\/|https:\/\/fonts\.googleapis\.com\/)/,
-    );
+    const href = attribute(link, "href");
+    if (attribute(link, "rel") === "stylesheet") expect(href, link).toMatch(/^\/admin\//);
+    else expect(href, link).toMatch(/^\/(?!\/)/);
   }
   const allTags = tags(html, "[a-zA-Z][a-zA-Z0-9-]*");
   expect(allTags.length).toBeGreaterThan(10);

@@ -184,13 +184,16 @@ open it: [admin access](../../docs/auth.md#admin-access).
 - **Islands.** Interactive parts are `hono/jsx/dom` islands (`*.client.tsx`).
   `vite.config.client.ts` bundles them into `public/admin/`, served from `ASSETS`.
 - **Styling.** The admin looks like the site. `src/admin/styles.ts` imports the design
-  system's `stylesheet.css` and `src/admin/styles/admin.css` (page layout). The design
+  system's `fonts.css` (Open Sans, built into `public/admin/fonts/` with its licence,
+  `open-sans-LICENSE.txt`), its `stylesheet.css` and `src/admin/styles/admin.css` (page
+  layout). The font files keep fixed names, like `styles.css`, so they get the default
+  asset caching rather than immutable caching. The design
   system's components are Preact, so `src/admin/components/ds.tsx` holds Hono JSX copies of
   the ones the admin uses. `test/unit/admin-ds.test.ts` fails on a class the stylesheets do
   not define. Icons and the logo are copied from the client at build time, so a change to
   either redeploys the server. Pages have no `<style>` blocks or icon fonts. The only
-  third-party loads are Open Sans from Google Fonts (`src/admin/components/Layout.tsx`) and
-  the OpenStreetMap embed on a toilet's page (`src/admin/pages/loos/detail.tsx`).
+  third-party load is the OpenStreetMap embed on a toilet's page
+  (`src/admin/pages/loos/detail.tsx`).
 - **Links to the site.** The admin has no forms for toilets. `siteUrl()`
   (`src/admin/utils/site-url.ts`) builds links to the site's add, edit, remove and restore
   pages from the var `PUBLIC_SITE_URL`: `http://localhost:4321` in development, the branch's
