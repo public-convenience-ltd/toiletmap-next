@@ -8,9 +8,11 @@ import { useStateRef } from "../../hooks/useStateRef";
 import { BRAND_PINK, getIconString, makeIcon, PIN_PATH } from "../LooMap/looIcon";
 import { addToiletHref, type MapView } from "../LooMap/mapView";
 import PlaceSearchAttribution from "../PlaceSearchAttribution";
-import { distanceMeters, formatDistance, type LatLng, PICKER_DISTANCE } from "./geometry";
+import { distanceMeters, type LatLng } from "./geometry";
 import { assessCandidate, candidateIssue, MIN_CONFIRM_ZOOM } from "./LocationPicker/candidate";
 import { formatCoordinates, isNullIsland, parseCoordinates } from "./LocationPicker/coordinates";
+import DuplicatePrompt from "./LocationPicker/DuplicatePrompt";
+import { LINE_ID, LOCATION_ERROR_ID } from "./LocationPicker/ids";
 import styles from "./LocationPicker/LocationPicker.module.css";
 import {
   bigMoveText,
@@ -80,10 +82,6 @@ export const LOCKED_MESSAGE = "Choose Change location to move the pin.";
 export const LOCKED_MAP_LABEL = `Map of where the toilet is. Choose ${CHANGE_LOCATION_LABEL} to move it.`;
 export const MOVING_MAP_LABEL =
   "Map with a pin in the centre. Use the arrow keys or drag to move the map.";
-/** The line under the map: its id is the map's (and Change location's) aria-describedby. */
-export const LINE_ID = "location-line";
-/** The line's id-carrying text when it is the location's inline error (Save was blocked). */
-export const LOCATION_ERROR_ID = "error-location";
 
 /** A mouse (or trackpad) is the main pointer: dragging the locked map unlocks it. */
 const DESKTOP_POINTER_QUERY = "(hover: hover) and (pointer: fine)";
@@ -1566,89 +1564,6 @@ export default function LocationPicker({
   const nearbyCount = nearbyShown.active + nearbyShown.removed;
 
   const promptBlocked = blocked && liveIssue === "duplicate";
-  const renderPrompt = () => {
-    if (!prompt) return null;
-    const { match } = prompt;
-    const distance = formatDistance(match.distance, PICKER_DISTANCE);
-    const name = match.loo.name ?? "an unnamed toilet";
-    return (
-      // A group (fieldset) named by its question, focused when it appears.
-      <fieldset
-        class={styles.prompt}
-        // Save was blocked by it: it is the location's inline error.
-        id={promptBlocked ? LOCATION_ERROR_ID : undefined}
-        aria-labelledby={ids.prompt}
-        tabIndex={-1}
-        data-focus="prompt"
-      >
-        <Notice
-          tone={promptBlocked ? "error" : "info"}
-          size="compact"
-          announce="off"
-          title={
-            <span id={ids.prompt}>
-              {match.kind === "active" ? (
-                <>
-                  There's already a toilet {distance} away: <strong>{name}</strong>. Is it the same
-                  one?
-                </>
-              ) : (
-                <>
-                  A removed toilet was recorded {distance} away. Is this the same toilet, back
-                  again?
-                </>
-              )}
-            </span>
-          }
-          actions={
-            <>
-              {match.kind === "active" ? (
-                onEditExisting ? (
-                  <Button
-                    htmlElement="button"
-                    type="button"
-                    variant="primary"
-                    onClick={() => onEditExisting(match.loo.id)}
-                  >
-                    Edit that toilet
-                  </Button>
-                ) : (
-                  <Button
-                    htmlElement="a"
-                    variant="primary"
-                    href={`/loos/${encodeURIComponent(match.loo.id)}/edit`}
-                  >
-                    Edit that toilet
-                  </Button>
-                )
-              ) : onRestoreExisting ? (
-                <Button
-                  htmlElement="button"
-                  type="button"
-                  variant="primary"
-                  onClick={() => onRestoreExisting(match.loo.id)}
-                >
-                  Restore it
-                </Button>
-              ) : (
-                <Button
-                  htmlElement="a"
-                  variant="primary"
-                  href={`/loos/${encodeURIComponent(match.loo.id)}`}
-                >
-                  Restore it
-                </Button>
-              )}
-              <Button htmlElement="button" type="button" variant="secondary" onClick={notTheSame}>
-                No, this is a different toilet
-              </Button>
-            </>
-          }
-        />
-      </fieldset>
-    );
-  };
-
   const mapWrapClass = [styles.mapWrap, moving ? styles.mapWrapMoving : styles.mapWrapLocked]
     .filter(Boolean)
     .join(" ");
@@ -1907,7 +1822,16 @@ export default function LocationPicker({
         <div class={styles.panel}>
           {renderLine()}
 
-          {moving && renderPrompt()}
+          {moving && prompt && (
+            <DuplicatePrompt
+              match={prompt.match}
+              blocked={promptBlocked}
+              labelId={ids.prompt}
+              onEditExisting={onEditExisting}
+              onRestoreExisting={onRestoreExisting}
+              onNotTheSame={notTheSame}
+            />
+          )}
 
           {actions}
 
