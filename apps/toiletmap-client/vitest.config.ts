@@ -37,7 +37,11 @@ export default defineConfig({
           resolve: { alias: { "cloudflare:workers": cloudflareWorkers } },
           test: { name: "astro", environment: "node", include: [ASTRO_TESTS] },
         },
-        { configFile: false, site: "https://www.toiletmap.org.uk" },
+        {
+          configFile: false,
+          root: fileURLToPath(new URL(".", import.meta.url)),
+          site: "https://www.toiletmap.org.uk",
+        },
       ),
     ],
   },
