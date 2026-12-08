@@ -16,6 +16,8 @@ import DuplicatePrompt from "./LocationPicker/DuplicatePrompt";
 import { LINE_ID } from "./LocationPicker/ids";
 import LocationLine from "./LocationPicker/LocationLine";
 import styles from "./LocationPicker/LocationPicker.module.css";
+import LockedControls from "./LocationPicker/LockedControls";
+import { LOCKED_MAP_LABEL, LOCKED_MESSAGE, MOVING_MAP_LABEL } from "./LocationPicker/labels";
 import {
   bigMoveText,
   GEO_FAILED,
@@ -79,13 +81,7 @@ const LOCKED_MESSAGE_MS = 4000;
 /** A pointer that travels further than this (px) is a drag, not a tap. */
 const DRAG_THRESHOLD_PX = 6;
 
-/** The on-map button that unlocks the locked preview. */
-export const CHANGE_LOCATION_LABEL = "Change location";
-export const LOCKED_MESSAGE = "Choose Change location to move the pin.";
-/** The map's accessible names: the line under the map describes it. */
-export const LOCKED_MAP_LABEL = `Map of where the toilet is. Choose ${CHANGE_LOCATION_LABEL} to move it.`;
-export const MOVING_MAP_LABEL =
-  "Map with a pin in the centre. Use the arrow keys or drag to move the map.";
+export { LOCKED_MAP_LABEL, LOCKED_MESSAGE, MOVING_MAP_LABEL };
 
 /** A mouse (or trackpad) is the main pointer: dragging the locked map unlocks it. */
 const DESKTOP_POINTER_QUERY = "(hover: hover) and (pointer: fine)";
@@ -1686,26 +1682,11 @@ export default function LocationPicker({
         {moving && <CentrePin hollow={pinHollow} />}
         {showKey && <NearbyKey shown={nearbyShown} />}
         {!moving && (
-          <>
-            <div class={styles.mapActions}>
-              <Button
-                htmlElement="button"
-                type="button"
-                variant="primary"
-                class={styles.movePin}
-                data-focus="movePin"
-                aria-describedby={describedBy}
-                onClick={() => startMoving("map", { anchor: true, reveal: true })}
-              >
-                {CHANGE_LOCATION_LABEL}
-              </Button>
-            </div>
-            {lockedMessage && (
-              <p class={styles.lockedMessage} aria-hidden="true">
-                {LOCKED_MESSAGE}
-              </p>
-            )}
-          </>
+          <LockedControls
+            describedBy={describedBy}
+            lockedMessage={lockedMessage}
+            onChangeLocation={() => startMoving("map", { anchor: true, reveal: true })}
+          />
         )}
       </div>
 
