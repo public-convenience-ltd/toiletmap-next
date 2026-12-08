@@ -1,7 +1,13 @@
 import type { LooDetail } from "../../api/loos";
 import { isEditingPaused } from "../../api/writeMode";
+import {
+  conflictCurrent,
+  idOf,
+  invalidWrite,
+  messageFrom,
+  serverErrorMessage,
+} from "../../api/writes";
 import { isRecord } from "../../lib/guards";
-import { describeIssues } from "./issues";
 import type { LooFormMode } from "./payload";
 
 /** What the form should do with a response from POST /api/loos or PUT /api/loos/:id. */
@@ -26,16 +32,14 @@ export type SaveAction =
    */
   | { kind: "error"; message: string; details?: string[]; issues?: unknown };
 
-const hasValidId = (value: unknown): value is LooDetail =>
-  isRecord(value) && typeof value.id === "string" && value.id.trim().length > 0;
+/** The id `value` carries, unless it is blank: the form, unlike report and restore, refuses one. */
+const nonBlankId = (value: unknown): string | null => {
+  const id = idOf(value);
+  return id?.trim() ? id : null;
+};
 
 export const UNEXPECTED_RESPONSE_MESSAGE =
   "The server sent an unexpected response, so we couldn't confirm your change was saved. Please check the toilet's page before trying again.";
-
-const messageFrom = (body: unknown, fallback: string): string =>
-  isRecord(body) && typeof body.message === "string" && body.message.trim()
-    ? body.message
-    : fallback;
 
 export function interpretSaveResponse(
   status: number,
@@ -43,31 +47,29 @@ export function interpretSaveResponse(
   mode: LooFormMode,
 ): SaveAction {
   if (status === 202) {
-    const pendingId =
-      isRecord(body) && typeof body.id === "string" && body.id.trim() ? body.id : undefined;
+    const pendingId = nonBlankId(body);
     return pendingId ? { kind: "queued", pendingId } : { kind: "queued" };
   }
 
   if (status >= 200 && status < 300) {
     if (isRecord(body) && body.unchanged === true) return { kind: "unchanged" };
-    if (hasValidId(body)) return { kind: "saved", id: body.id };
+    const id = nonBlankId(body);
+    if (id) return { kind: "saved", id };
     return { kind: "error", message: UNEXPECTED_RESPONSE_MESSAGE };
   }
 
-  if (status === 409 && isRecord(body) && body.error === "conflict" && hasValidId(body.current)) {
-    return { kind: "conflict", current: body.current };
-  }
+  const current = status === 409 ? conflictCurrent(body) : null;
+  if (current && nonBlankId(current)) return { kind: "conflict", current };
 
   if (status === 401) return { kind: "auth" };
 
   if (status === 404 && mode === "edit") return { kind: "notFound" };
 
   if (status === 400) {
-    const issues = isRecord(body) ? body.issues : undefined;
-    const details = describeIssues(issues);
+    const { message, details, issues } = invalidWrite(body);
     return {
       kind: "error",
-      message: messageFrom(body, "Some of the details aren't valid."),
+      message,
       ...(details.length > 0 ? { details } : {}),
       ...(issues !== undefined ? { issues } : {}),
     };
@@ -75,15 +77,7 @@ export function interpretSaveResponse(
 
   if (isEditingPaused(status, body)) return { kind: "paused" };
 
-  if (status >= 500) {
-    return {
-      kind: "error",
-      message: messageFrom(
-        body,
-        `Something went wrong on our side (error ${status}). Please try again.`,
-      ),
-    };
-  }
+  if (status >= 500) return { kind: "error", message: serverErrorMessage(status, body) };
 
   return { kind: "error", message: messageFrom(body, `Error ${status}`) };
 }

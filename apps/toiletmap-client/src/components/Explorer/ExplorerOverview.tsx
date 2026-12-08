@@ -1,5 +1,6 @@
 import { Icon, type IconName } from "toiletmap-design-system";
 import { type ExplorerStatistics, formatCount, formatShare } from "../../api/explorer";
+import { FEATURE_LABELS } from "../../api/looFeatures";
 import styles from "./Explorer.module.css";
 
 interface ExplorerOverviewProps {
@@ -18,11 +19,11 @@ export default function ExplorerOverview({ statistics }: ExplorerOverviewProps) 
   const { totals, areas, verifiedWindowDays } = statistics;
   const covered = areas.filter((area) => area.active > 0).length;
   const meters: Array<{ label: string; icon: IconName; value: number }> = [
-    { label: "Accessible", icon: "wheelchair-move", value: totals.accessible },
-    { label: "Free to use", icon: "sterling-sign", value: totals.noPayment },
-    { label: "Baby change", icon: "baby", value: totals.babyChange },
-    { label: "RADAR key", icon: "key", value: totals.radar },
-    { label: "All gender", icon: "person-dress", value: totals.allGender },
+    { label: FEATURE_LABELS.accessible, icon: "wheelchair-move", value: totals.accessible },
+    { label: FEATURE_LABELS.noPayment, icon: "sterling-sign", value: totals.noPayment },
+    { label: FEATURE_LABELS.babyChange, icon: "baby", value: totals.babyChange },
+    { label: FEATURE_LABELS.radar, icon: "key", value: totals.radar },
+    { label: FEATURE_LABELS.allGender, icon: "person-dress", value: totals.allGender },
     {
       label: `Checked in ${windowLabel(verifiedWindowDays)}`,
       icon: "check",

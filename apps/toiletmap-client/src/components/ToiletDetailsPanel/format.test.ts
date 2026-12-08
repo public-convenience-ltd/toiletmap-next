@@ -5,7 +5,6 @@ import {
   directionsUrl,
   distanceText,
   formatDateTime,
-  formatDistance,
   freshnessLine,
   getFeatures,
   isApplePlatform,
@@ -13,26 +12,6 @@ import {
   timeRangeLabel,
   WEEKDAYS,
 } from "./format";
-
-describe("formatDistance", () => {
-  it.each([
-    [0, "0m"],
-    [4.4, "4m"],
-    [349.6, "350m"],
-    [999, "999m"],
-    [1_000, "1km"],
-    [1_249, "1.2km"],
-    [1_250, "1.3km"],
-    [14_400, "14.4km"],
-  ])("%d m → %s (the legacy panel's style)", (metres, text) => {
-    expect(formatDistance(metres)).toBe(text);
-  });
-
-  it("is empty for nonsense", () => {
-    expect(formatDistance(Number.NaN)).toBe("");
-    expect(formatDistance(-1)).toBe("");
-  });
-});
 
 describe("distanceText", () => {
   it("needs both ends", () => {
@@ -176,31 +155,31 @@ describe("getFeatures", () => {
     urinalOnly: false,
   } satisfies LooDetail;
 
-  it("lists the legacy rows in order, with RADAR Key for an accessible toilet", () => {
+  it("lists the legacy rows in order, with RADAR key for an accessible toilet", () => {
     expect(getFeatures(base).map((f) => [f.label, f.icon, f.value])).toEqual([
       ["Women", "person-dress", true],
       ["Men", "person", true],
       ["Accessible", "wheelchair-move", true],
-      ["RADAR Key", "key", true],
-      ["Gender Neutral", "toilet", false],
+      ["RADAR key", "key", true],
+      ["Gender neutral", "toilet", false],
       ["Children", "child", null],
-      ["Baby Changing", "baby", true],
-      ["Urinal Only", "toilet", false],
+      ["Baby changing", "baby", true],
+      ["Urinal only", "toilet", false],
       ["Automatic", "gear", false],
       ["Free", "sterling-sign", false],
     ]);
   });
 
-  it("leaves RADAR Key out unless the toilet is accessible", () => {
+  it("leaves RADAR key out unless the toilet is accessible", () => {
     const labels = (toilet: LooDetail) => getFeatures(toilet).map((f) => f.label);
-    expect(labels({ ...base, accessible: false })).not.toContain("RADAR Key");
-    expect(labels({ ...base, accessible: null })).not.toContain("RADAR Key");
+    expect(labels({ ...base, accessible: false })).not.toContain("RADAR key");
+    expect(labels({ ...base, accessible: null })).not.toContain("RADAR key");
   });
 
   it("treats a missing answer as unknown", () => {
     // Off the contract (the API always sends the field), as an older server might answer.
     const { urinalOnly: _omitted, ...older } = base;
-    const urinal = getFeatures(older as LooDetail).find((f) => f.label === "Urinal Only");
+    const urinal = getFeatures(older as LooDetail).find((f) => f.label === "Urinal only");
     expect(urinal?.value).toBeNull();
   });
 });

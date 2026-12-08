@@ -15,6 +15,7 @@ import {
 } from "@toiletmap/api-contract/limits";
 import type { IconName } from "toiletmap-design-system";
 import { isRecord } from "../lib/guards";
+import { FEATURE_LABELS } from "./looFeatures";
 
 export const EXPLORER_PATH = "/explorer";
 
@@ -50,11 +51,16 @@ const isSort = (value: string | null): value is ExplorerSort =>
 
 /** The features a list can be narrowed to: each a `true` filter on the search API. */
 export const EXPLORER_FEATURES = [
-  { key: "accessible", label: "Accessible", icon: "wheelchair-move", api: "accessible" },
-  { key: "free", label: "Free", icon: "sterling-sign", api: "noPayment" },
-  { key: "baby-change", label: "Baby change", icon: "baby", api: "babyChange" },
-  { key: "radar", label: "RADAR key", icon: "key", api: "radar" },
-  { key: "all-gender", label: "All gender", icon: "person-dress", api: "allGender" },
+  {
+    key: "accessible",
+    label: FEATURE_LABELS.accessible,
+    icon: "wheelchair-move",
+    api: "accessible",
+  },
+  { key: "free", label: FEATURE_LABELS.noPayment, icon: "sterling-sign", api: "noPayment" },
+  { key: "baby-change", label: FEATURE_LABELS.babyChange, icon: "baby", api: "babyChange" },
+  { key: "radar", label: FEATURE_LABELS.radar, icon: "key", api: "radar" },
+  { key: "all-gender", label: FEATURE_LABELS.allGender, icon: "person-dress", api: "allGender" },
 ] as const satisfies ReadonlyArray<{ key: string; label: string; icon: IconName; api: string }>;
 export type ExplorerFeature = (typeof EXPLORER_FEATURES)[number]["key"];
 const FEATURE_KEYS = new Set<string>(EXPLORER_FEATURES.map((feature) => feature.key));

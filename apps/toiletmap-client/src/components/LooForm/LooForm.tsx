@@ -12,10 +12,12 @@ import {
   TriStateToggle,
   type TriStateValue,
 } from "toiletmap-design-system";
+import { fieldErrorsFromIssues } from "../../api/issues";
 import type { LooDetail } from "../../api/loos";
 import { applyLocalMutation, type CompressedLoo, isCompressedLoo } from "../../api/mapCache";
 import { readPendingChange, rememberPendingChange } from "../../api/reports";
 import { EDITING_PAUSED_MESSAGE, EDITING_PAUSED_TITLE } from "../../api/writeMode";
+import { readJson, sendWrite } from "../../api/writes";
 import { useSoftKeyboardOpen } from "../../hooks/useSoftKeyboardOpen";
 import { isRecord } from "../../lib/guards";
 import { currentPath, loginHref } from "../../utils/returnTo";
@@ -32,7 +34,6 @@ import {
   type UnresolvedDraftConflicts,
 } from "./draft";
 import { distanceMeters, isValidLatLng, type LatLng } from "./geometry";
-import { fieldErrorsFromIssues } from "./issues";
 import LocationPicker, {
   type LocationPickerHandle,
   type PendingLocation,
@@ -571,14 +572,8 @@ export default function LooForm({
     const method = mode === "edit" ? "PUT" : "POST";
 
     try {
-      const res = await fetch(url, {
-        method,
-        headers: { "Content-Type": "application/json" },
-        credentials: "same-origin",
-        body: JSON.stringify(requestBody),
-      });
-
-      const body: unknown = await res.json().catch(() => null);
+      const res = await sendWrite(url, { method, body: requestBody, accept: false });
+      const body = await readJson(res);
       const action = interpretSaveResponse(res.status, body, mode);
 
       switch (action.kind) {
@@ -1168,10 +1163,10 @@ export default function LooForm({
           hint="Choose Yes, No or Don't know for each."
         >
           <div class={styles.triGrid}>
-            {tri("women", "Women")}
-            {tri("men", "Men")}
-            {tri("allGender", "All gender", "One toilet anyone can use")}
-            {tri("children", "Children")}
+            {tri("women", FIELD_LABELS.women)}
+            {tri("men", FIELD_LABELS.men)}
+            {tri("allGender", FIELD_LABELS.allGender, "One toilet anyone can use")}
+            {tri("children", FIELD_LABELS.children)}
           </div>
         </Question>
 
@@ -1181,8 +1176,8 @@ export default function LooForm({
             {tri("radar", "Does it need a RADAR key?", "RADAR keys open locked accessible toilets")}
           </div>
           <div class={`${styles.triGrid} ${styles.triGridAfter}`}>
-            {tri("babyChange", "Baby changing")}
-            {tri("urinalOnly", "Urinal only", "There are urinals but no cubicles")}
+            {tri("babyChange", FIELD_LABELS.babyChange)}
+            {tri("urinalOnly", FIELD_LABELS.urinalOnly, "There are urinals but no cubicles")}
           </div>
           <div class={styles.triStack}>
             {tri("automatic", "Is it an automatic (self-cleaning) toilet?")}
