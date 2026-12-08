@@ -9,7 +9,7 @@
 import { createSign, generateKeyPairSync } from "node:crypto";
 import { Hono } from "hono";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { optionalAuth, requireAuth } from "../../src/auth/middleware";
+import { optionalAuth, requireAdminAuth } from "../../src/auth/middleware";
 import { requestLogger } from "../../src/middleware/request-logger";
 import type { AppVariables, Env } from "../../src/types";
 
@@ -50,7 +50,7 @@ const REJECTED = {
 const app = () => {
   const hono = new Hono<{ Bindings: Env; Variables: AppVariables }>();
   hono.use("*", requestLogger("production"));
-  hono.get("/required", requireAuth, (c) => c.text("ok"));
+  hono.get("/required", requireAdminAuth, (c) => c.text("ok"));
   hono.get("/optional", optionalAuth, (c) => c.text(c.get("user") ? "user" : "anonymous"));
   return hono;
 };
@@ -110,7 +110,7 @@ describe("userinfo", () => {
       ),
     );
     const hono = new Hono<{ Bindings: Env; Variables: AppVariables }>();
-    hono.get("/me", requireAuth, (c) => c.json(c.get("user")));
+    hono.get("/me", optionalAuth, (c) => c.json(c.get("user")));
     const token = sign({ permissions: ["read:loos"], jti: "userinfo-test" });
 
     const response = await hono.request(
@@ -136,7 +136,9 @@ describe("a rejected token is never logged", () => {
   it.each(Object.entries(REJECTED))("bearer token: %s", async (_label, token) => {
     const output = await captureLogs(async () => {
       const headers = { authorization: `Bearer ${token}` };
-      expect((await app().request("/required", { headers }, env)).status).toBe(401);
+      const required = await app().request("/required", { headers }, env);
+      expect(required.status).toBe(302);
+      expect(required.headers.get("location")).toBe("/admin/login");
       expect((await app().request("/optional", { headers }, env)).status).toBe(401);
     });
     expect(output).toContain("Authentication failed");
