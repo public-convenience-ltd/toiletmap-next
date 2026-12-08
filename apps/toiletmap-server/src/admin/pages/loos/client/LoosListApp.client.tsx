@@ -11,19 +11,23 @@ import { LoosSearchControls } from "./components/LoosSearchControls.client";
 import { LoosTable } from "./components/LoosTable.client";
 import { useLoosData } from "./hooks/useLoosData";
 import { useLoosState } from "./hooks/useLoosState";
-import type { FilterMappings, ScriptState } from "./utils/types";
+import type { LoosPageConfig, ScriptState } from "./utils/types";
 
-const isObject = (value: unknown): value is Record<string, unknown> => {
-  return typeof value === "object" && value !== null;
-};
+/**
+ * Whether a parsed `#loos-page-config` block holds the page's config. The page writes the
+ * block from `loosPageConfig()` in the same response, so its values need no checking here;
+ * this only turns a block that is not that object (empty, `null`, a stray value) into the
+ * same failure as a missing or unparsable one.
+ */
+const isPageConfig = (value: unknown): value is LoosPageConfig =>
+  typeof value === "object" &&
+  value !== null &&
+  "api" in value &&
+  "currentPath" in value &&
+  "query" in value;
 
 export function LoosListApp() {
-  const [config, setConfig] = useState<{
-    filterMappings: FilterMappings;
-    currentPath: string;
-    searchEndpoint: string;
-    initialState: ScriptState;
-  } | null>(null);
+  const [config, setConfig] = useState<LoosPageConfig | null>(null);
 
   // Bootstrap configuration from DOM
   useEffect(() => {
@@ -35,59 +39,19 @@ export function LoosListApp() {
       return;
     }
 
-    let parsedConfig: Record<string, unknown> = {};
+    let parsedConfig: unknown;
     try {
-      const raw = configEl.textContent || "{}";
-      parsedConfig = JSON.parse(raw);
+      parsedConfig = JSON.parse(configEl.textContent ?? "");
     } catch (error) {
       console.error("Failed to parse loos page config", error);
       return;
     }
+    if (!isPageConfig(parsedConfig)) {
+      console.error("Loos page config is not an object with api, currentPath and query");
+      return;
+    }
 
-    const queryConfig = isObject(parsedConfig.query)
-      ? (parsedConfig.query as Record<string, unknown>)
-      : {};
-    const filtersInput = isObject(queryConfig.filters)
-      ? (queryConfig.filters as Record<string, unknown>)
-      : {};
-    const normalizedFilters: Record<string, string> = {};
-    Object.keys(filtersInput).forEach((key) => {
-      const value = filtersInput[key];
-      if (typeof value === "string") {
-        normalizedFilters[key] = value;
-      }
-    });
-
-    const initialState: ScriptState = {
-      search: typeof queryConfig.search === "string" ? queryConfig.search : "",
-      page: Number(queryConfig.page) || 1,
-      pageSize: Number(queryConfig.pageSize) || 25,
-      sortBy: typeof queryConfig.sortBy === "string" ? queryConfig.sortBy : "updated_at",
-      sortOrder: queryConfig.sortOrder === "asc" ? "asc" : "desc",
-      hasCustomSort: Boolean(queryConfig.hasCustomSort),
-      filters: normalizedFilters,
-      area: typeof queryConfig.area === "string" ? queryConfig.area : "",
-    };
-
-    const filterMappings: FilterMappings = isObject(parsedConfig.filterMappings)
-      ? (parsedConfig.filterMappings as FilterMappings)
-      : {};
-    const currentPath =
-      typeof parsedConfig.currentPath === "string"
-        ? parsedConfig.currentPath
-        : window.location.pathname;
-    const apiConfig = isObject(parsedConfig.api)
-      ? (parsedConfig.api as Record<string, unknown>)
-      : {};
-    const searchEndpoint =
-      typeof apiConfig.search === "string" ? apiConfig.search : "/api/loos/search";
-
-    setConfig({
-      filterMappings,
-      currentPath,
-      searchEndpoint,
-      initialState,
-    });
+    setConfig(parsedConfig);
   }, []);
 
   // Don't render until config is loaded
@@ -97,23 +61,20 @@ export function LoosListApp() {
 
   return (
     <LoosListAppContent
-      filterMappings={config.filterMappings}
       currentPath={config.currentPath}
-      searchEndpoint={config.searchEndpoint}
-      initialState={config.initialState}
+      searchEndpoint={config.api.search}
+      initialState={config.query}
     />
   );
 }
 
 type LoosListAppContentProps = {
-  filterMappings: FilterMappings;
   currentPath: string;
   searchEndpoint: string;
   initialState: ScriptState;
 };
 
 function LoosListAppContent({
-  filterMappings,
   currentPath,
   searchEndpoint,
   initialState,
@@ -127,11 +88,7 @@ function LoosListAppContent({
     resetFilters,
   } = useLoosState(initialState);
 
-  const { searchData, loading, error, refetch } = useLoosData({
-    state,
-    searchEndpoint,
-    filterMappings,
-  });
+  const { searchData, loading, error, refetch } = useLoosData({ state, searchEndpoint });
 
   return (
     <Stack space="m">
