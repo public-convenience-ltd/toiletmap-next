@@ -4,8 +4,9 @@ import { describe, expect, it } from "vitest";
 
 /**
  * Guards for the two workers' wrangler.jsonc: previews must not share production's
- * rate-limit counters (L12, NEW-5: the Nominatim budget lives on RATE_LIMIT_ADMIN), and
- * production must not serve per-version preview URLs (L18).
+ * rate-limit counters (the Nominatim budget among them: it lives on RATE_LIMIT_ADMIN), so a
+ * preview cannot use up production's limits, and production must not serve per-version
+ * preview URLs, which would serve any uploaded version outside the deploy pipeline.
  */
 
 const repoRoot = fileURLToPath(new URL("../../../../", import.meta.url));

@@ -1,7 +1,6 @@
 import type { PrismaClientInstance } from "../prisma";
 import type { Env } from "../types";
-import { getEnvironmentName } from "../utils/environment";
-import { createLogger } from "../utils/logger";
+import { errorForLog, logger } from "../utils/logger";
 import { withPrisma } from "../with-prisma";
 
 /**
@@ -31,7 +30,6 @@ export const clearExpiredIps = async (prisma: PrismaClientInstance, now: Date): 
  * the cron run shows as failed; the dataset export runs regardless.
  */
 export const runRetention = async (env: Env, now: Date): Promise<number> => {
-  const logger = createLogger(getEnvironmentName(env));
   try {
     return await withPrisma(env, "the retention step", async (prisma) => {
       const ipsCleared = await clearExpiredIps(prisma, now);
@@ -39,9 +37,7 @@ export const runRetention = async (env: Env, now: Date): Promise<number> => {
       return ipsCleared;
     });
   } catch (error) {
-    logger.error("Retention failed", {
-      errorMessage: error instanceof Error ? error.message : String(error),
-    });
+    logger.error("Retention failed", { error: errorForLog(error) });
     throw error;
   }
 };

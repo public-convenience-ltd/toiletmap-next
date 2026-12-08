@@ -91,3 +91,6 @@ export const LOO_ID_PATTERN = /^[0-9a-f]{24}$/;
  * (matches the client's "big move" warning).
  */
 export const MAX_DIRECT_MOVE_METRES = 50;
+
+/** Methods that cannot change state: the CSRF check and the write kill switch let them through. */
+export const SAFE_METHODS: ReadonlySet<string> = new Set(["GET", "HEAD", "OPTIONS"]);

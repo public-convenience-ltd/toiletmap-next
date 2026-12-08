@@ -1,6 +1,6 @@
 import type { Context, MiddlewareHandler } from "hono";
 import type { AppContext, AppVariables, Env } from "../types";
-import { logger } from "../utils/logger";
+import { errorForLog, logger } from "../utils/logger";
 import { rateLimitIpKey } from "../utils/rate-limit-ip";
 
 type RateLimitBinding =
@@ -61,20 +61,12 @@ export const isOverRateLimit = async (
     const { success } = await rateLimiter.limit({ key });
     if (success) return false;
   } catch (error) {
-    if (error instanceof Error) {
-      logger.logError(error, {
-        rateLimiter: name,
-        path: c.req.path,
-        method: c.req.method,
-      });
-    } else {
-      logger.error("Rate limiting error", {
-        rateLimiter: name,
-        path: c.req.path,
-        method: c.req.method,
-        errorMessage: String(error),
-      });
-    }
+    logger.error("Rate limiting error", {
+      rateLimiter: name,
+      path: c.req.path,
+      method: c.req.method,
+      error: errorForLog(error),
+    });
     return false;
   }
 

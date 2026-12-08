@@ -1,6 +1,6 @@
 /**
- * The Auth0 sub behind every write (audit M3 / B13, migration
- * 20261125000000_write_attribution.sql):
+ * The Auth0 sub behind every write, so one account's changes can be found and
+ * reverted (migration 20261125000000_write_attribution.sql):
  * - every direct write path stores the caller's sub in toilets.updated_by_sub
  *   (create, PUT update and upsert, report, restore, verify), NULL when
  *   anonymous, and each record_version snapshot carries it;
