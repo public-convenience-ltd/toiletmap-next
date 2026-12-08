@@ -7,16 +7,18 @@
  * `requireAdminRole`, and nothing else (logs, Slack) ever sees it.
  */
 import type { FeedbackPage, FeedbackRow } from "../../../services/feedback/feedback.service";
-import { Button, Notice, type NoticeTone, PageHeader, VisuallyHidden } from "../../components/ds";
+import { Button, Notice, PageHeader, VisuallyHidden } from "../../components/ds";
 import { Layout } from "../../components/Layout";
+import { Pager } from "../../components/Pager";
 import { TimeAgo } from "../../components/TimeAgo";
+import { findNotice, type NoticeTable } from "../../utils/notices";
 import { formatDateTime } from "../../utils/time";
 
 /** Form field and value the delete POST must carry. */
 export const FEEDBACK_DELETE_CONFIRM_FIELD = "confirm";
 export const FEEDBACK_DELETE_CONFIRM_VALUE = "delete";
 
-/** Fixed notice codes: the redirect carries a code, never free text. */
+/** Fixed notice codes (see utils/notices.ts). */
 const NOTICES = {
   deleted: { tone: "success", text: "Deleted." },
   "not-found": {
@@ -27,12 +29,9 @@ const NOTICES = {
     tone: "warning",
     text: "Nothing was deleted. Open “Delete…” and press “Delete for good” to confirm.",
   },
-} as const satisfies Record<string, { tone: NoticeTone; text: string }>;
+} as const satisfies NoticeTable;
 
 export type NoticeCode = keyof typeof NOTICES;
-
-const isNoticeCode = (code: string | undefined): code is NoticeCode =>
-  code !== undefined && Object.hasOwn(NOTICES, code);
 
 /** The inbox's URL for a page. Page 1 adds nothing. */
 export const feedbackHref = (page: number) =>
@@ -51,25 +50,9 @@ const Pagination = ({
   /** Each nav landmark needs its own name. */
   label: string;
 }) => (
-  <nav class="admin-pagination" aria-label={label}>
-    <p class="admin-muted">
-      {total} {total === 1 ? "message" : "messages"} · Page {page} of {pageCount} · Newest first
-    </p>
-    {pageCount > 1 && (
-      <p class="admin-actions">
-        {page > 1 && (
-          <Button href={feedbackHref(page - 1)} variant="secondary" rel="prev">
-            Previous
-          </Button>
-        )}
-        {page < pageCount && (
-          <Button href={feedbackHref(page + 1)} variant="secondary" rel="next">
-            Next
-          </Button>
-        )}
-      </p>
-    )}
-  </nav>
+  <Pager page={page} pageCount={pageCount} href={feedbackHref} label={label}>
+    {total} {total === 1 ? "message" : "messages"} · Page {page} of {pageCount} · Newest first
+  </Pager>
 );
 
 const FeedbackCard = ({
@@ -158,7 +141,7 @@ export const FeedbackPageView = (props: {
   now: Date;
   siteLink: (path: string) => string | null;
 }) => {
-  const notice = isNoticeCode(props.notice) ? NOTICES[props.notice] : null;
+  const notice = findNotice(NOTICES, props.notice);
   return Layout({
     title: "Feedback",
     children: (

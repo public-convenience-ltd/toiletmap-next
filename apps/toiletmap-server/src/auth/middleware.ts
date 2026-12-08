@@ -57,7 +57,6 @@ const createAuthMiddleware = (mode: "optional" | "required", options?: AuthMiddl
   });
 
 export const optionalAuth = createAuthMiddleware("optional");
-export const requireAuth = createAuthMiddleware("required");
 export const requireAdminAuth = createAuthMiddleware("required", {
   unauthorizedResponse: (c) => c.redirect("/admin/login"),
 });

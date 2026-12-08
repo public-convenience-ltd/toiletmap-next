@@ -4,6 +4,7 @@
  */
 import { parseFeedbackId } from "../../../services/feedback/feedback.service";
 import type { AppContext } from "../../../types";
+import { withNotice } from "../../utils/notices";
 import { pageNumber } from "../../utils/params";
 import { siteUrl } from "../../utils/site-url";
 import {
@@ -15,10 +16,8 @@ import {
 } from "./view";
 
 /** Back to the inbox page the form came from (the service clamps a page past the end). */
-const redirectWithNotice = (c: AppContext, notice: NoticeCode, page = 1) => {
-  const href = feedbackHref(page);
-  return c.redirect(`${href}${href.includes("?") ? "&" : "?"}notice=${notice}`);
-};
+const redirectWithNotice = (c: AppContext, notice: NoticeCode, page = 1) =>
+  c.redirect(withNotice(feedbackHref(page), notice));
 
 export const feedbackList = async (c: AppContext) => {
   const page = pageNumber.parse(c.req.query("page"));
