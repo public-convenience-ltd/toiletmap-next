@@ -1,5 +1,11 @@
 import type { NearbyLoo, NearbyQuery } from "../../../api/nearby";
-import { distanceMeters, isValidLatLng, type LatLng } from "../geometry";
+import {
+  distanceMeters,
+  formatDistance,
+  isValidLatLng,
+  type LatLng,
+  PICKER_DISTANCE,
+} from "../geometry";
 
 /** Radius (metres) of the nearby-toilets lookup around the map centre. */
 export const NEARBY_RADIUS_METERS = 150;
@@ -72,3 +78,13 @@ export function findNearbyMatch(
   }
   return active ?? removed;
 }
+
+/** The name a duplicate question uses for the toilet it asks about. */
+export const matchName = (match: NearbyMatch) =>
+  match.kind === "active" ? (match.loo.name ?? "an unnamed toilet") : "the removed toilet nearby";
+
+/** The duplicate question, as text (the same words as on screen, for the announcement). */
+export const questionText = (match: NearbyMatch) =>
+  match.kind === "active"
+    ? `There's already a toilet ${formatDistance(match.distance, PICKER_DISTANCE)} away: ${matchName(match)}. Is it the same one?`
+    : `A removed toilet was recorded ${formatDistance(match.distance, PICKER_DISTANCE)} away. Is this the same toilet, back again?`;

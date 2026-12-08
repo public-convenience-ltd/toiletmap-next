@@ -32,6 +32,10 @@ export const GEO_BLOCKED =
 export const GEO_UNAVAILABLE = "We couldn't find your location. Move the map instead.";
 export const GEO_FAILED = "We couldn't get your location. Move the map instead.";
 
+/** The line's words for a failed "Use my location" (code 1: the user or browser said no). */
+export const geolocationErrorMessage = (error: GeolocationPositionError | { code?: number }) =>
+  error.code === 1 ? GEO_BLOCKED : GEO_UNAVAILABLE;
+
 /** How the pin was placed (adding), or what moved the map last (editing). */
 export type JumpKind = "search" | "gps" | "coords";
 
