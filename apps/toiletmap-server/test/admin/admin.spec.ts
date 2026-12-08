@@ -623,10 +623,10 @@ describe("Admin Routes", () => {
       const { mockLoo, getById, getReports } = mockLooDetail();
       // The admin router has let the request in; Auth0 revokes access:admin before the
       // history is read.
-      getById.mockImplementation(async () => {
+      getById.mockImplementation(() => {
         __adminRoleTestUtils.clearPermissionCache();
         mockGetUserPermissions.mockResolvedValue([]);
-        return mockLoo;
+        return Promise.resolve(mockLoo);
       });
       // As LooService.getReports does: names only when asked to include them.
       getReports.mockImplementation(async (_id, options) => [
