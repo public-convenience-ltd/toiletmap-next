@@ -12,10 +12,12 @@ import {
   TriStateToggle,
   type TriStateValue,
 } from "toiletmap-design-system";
+import { fieldErrorsFromIssues } from "../../api/issues";
 import type { LooDetail } from "../../api/loos";
 import { applyLocalMutation, type CompressedLoo, isCompressedLoo } from "../../api/mapCache";
 import { readPendingChange, rememberPendingChange } from "../../api/reports";
 import { EDITING_PAUSED_MESSAGE, EDITING_PAUSED_TITLE } from "../../api/writeMode";
+import { readJson, sendWrite } from "../../api/writes";
 import { useSoftKeyboardOpen } from "../../hooks/useSoftKeyboardOpen";
 import { isRecord } from "../../lib/guards";
 import { currentPath, loginHref } from "../../utils/returnTo";
@@ -32,7 +34,6 @@ import {
   type UnresolvedDraftConflicts,
 } from "./draft";
 import { distanceMeters, isValidLatLng, type LatLng } from "./geometry";
-import { fieldErrorsFromIssues } from "./issues";
 import LocationPicker, {
   type LocationPickerHandle,
   type PendingLocation,
@@ -571,14 +572,8 @@ export default function LooForm({
     const method = mode === "edit" ? "PUT" : "POST";
 
     try {
-      const res = await fetch(url, {
-        method,
-        headers: { "Content-Type": "application/json" },
-        credentials: "same-origin",
-        body: JSON.stringify(requestBody),
-      });
-
-      const body: unknown = await res.json().catch(() => null);
+      const res = await sendWrite(url, { method, body: requestBody, accept: false });
+      const body = await readJson(res);
       const action = interpretSaveResponse(res.status, body, mode);
 
       switch (action.kind) {

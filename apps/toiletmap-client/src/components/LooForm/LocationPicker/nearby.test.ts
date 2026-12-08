@@ -1,25 +1,29 @@
 import { describe, expect, it } from "vitest";
+import { proximityUrl, readNearbyLoos } from "../../../api/nearby";
 import {
-  buildProximityUrl,
   DUPLICATE_RADIUS_METERS,
   findNearbyMatch,
-  type NearbyLoo,
-  parseProximityResponse,
+  type PlacedNearbyLoo,
+  pickerNearbyQuery,
+  placedNearbyLoos,
 } from "./nearby";
+
+/** What the picker reads from a lookup's body. */
+const pickerRows = (body: unknown) => placedNearbyLoos(readNearbyLoos(body));
 
 const SPOT = { lat: 51.5, lng: -0.12 };
 const M_PER_DEG_LAT = 111_195;
-const loo = (id: string, north: number, active = true): NearbyLoo => ({
+const loo = (id: string, north: number, active = true): PlacedNearbyLoo => ({
   id,
   name: id,
   location: { lat: SPOT.lat + north / M_PER_DEG_LAT, lng: SPOT.lng },
   active,
 });
 
-describe("buildProximityUrl", () => {
+describe("the picker's lookup URL", () => {
   it("asks for removed toilets too, within 150 m, excluding the toilet being edited", () => {
     const url = new URL(
-      buildProximityUrl({ lat: 51.5000001234, lng: -0.12 }, "abc"),
+      proximityUrl({ lat: 51.5000001234, lng: -0.12 }, pickerNearbyQuery("abc")),
       "http://localhost",
     );
     expect(url.pathname).toBe("/api/loos/proximity");
@@ -33,16 +37,16 @@ describe("buildProximityUrl", () => {
   });
 
   it("is same-origin and omits exclude when adding", () => {
-    const url = buildProximityUrl(SPOT);
+    const url = proximityUrl(SPOT, pickerNearbyQuery());
     expect(url.startsWith("/api/loos/proximity?")).toBe(true);
     expect(url).not.toContain("exclude");
   });
 });
 
-describe("parseProximityResponse", () => {
+describe("the rows the picker reads", () => {
   it("keeps usable rows and defaults active to true", () => {
     expect(
-      parseProximityResponse({
+      pickerRows({
         data: [
           {
             id: "a",
@@ -67,7 +71,7 @@ describe("parseProximityResponse", () => {
   });
 
   it.each([null, undefined, "nope", {}, { data: "x" }])("treats %j as no toilets", (body) => {
-    expect(parseProximityResponse(body)).toEqual([]);
+    expect(pickerRows(body)).toEqual([]);
   });
 });
 

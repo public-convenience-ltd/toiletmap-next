@@ -5,8 +5,7 @@ import { clearLooDetailCache, type LooDetail, peekLooDetail, primeLooDetail } fr
 import { blankLoo } from "./loos.testutil";
 import { type CompressedLoo, loadMapCache, resetMapCacheForTests, saveSnapshot } from "./mapCache";
 import {
-  fetchNearbyLoos,
-  formatDistance,
+  fetchDuplicateCandidates,
   PENDING_KEY_PREFIX,
   PENDING_TTL_MS,
   readPendingChange,
@@ -339,7 +338,7 @@ describe("pending changes", () => {
   });
 });
 
-describe("fetchNearbyLoos", () => {
+describe("fetchDuplicateCandidates", () => {
   it("queries proximity and returns other active toilets, nearest first", async () => {
     fetchMock.mockResolvedValue(
       jsonResponse(200, {
@@ -357,7 +356,10 @@ describe("fetchNearbyLoos", () => {
         ],
       }),
     );
-    const items = await fetchNearbyLoos({ lat: 51.5, lng: -0.14 }, { radius: 100, excludeId: ID });
+    const items = await fetchDuplicateCandidates(
+      { lat: 51.5, lng: -0.14 },
+      { radius: 100, excludeId: ID },
+    );
     const url = new URL(fetchMock.mock.calls[0][0] as string, "http://localhost");
     expect(url.pathname).toBe("/api/loos/proximity");
     expect(Object.fromEntries(url.searchParams)).toEqual({
@@ -380,17 +382,11 @@ describe("fetchNearbyLoos", () => {
 
   it("throws on an error response", async () => {
     fetchMock.mockResolvedValue(jsonResponse(500, {}));
-    await expect(fetchNearbyLoos({ lat: 0, lng: 0 })).rejects.toThrow();
+    await expect(fetchDuplicateCandidates({ lat: 0, lng: 0 })).rejects.toThrow();
   });
 });
 
 describe("formatting", () => {
-  it("formats distances", () => {
-    expect(formatDistance(7.6)).toBe("8 m away");
-    expect(formatDistance(1234)).toBe("1.2 km away");
-    expect(formatDistance(Number.NaN)).toBe("");
-  });
-
   it("labels removal categories", () => {
     expect(removalCategoryLabel("duplicate")).toBe("Duplicate of another toilet");
     expect(removalCategoryLabel("nonsense")).toBeNull();
