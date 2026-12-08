@@ -186,9 +186,9 @@ open it: [admin access](../../docs/auth.md#admin-access).
 - **Styling.** The admin looks like the site. `src/admin/styles.ts` imports the design
   system's `fonts.css` (Open Sans, built into `public/admin/fonts/` with its licence,
   `open-sans-LICENSE.txt`), its `stylesheet.css` and `src/admin/styles/admin.css` (page
-  layout). The font files keep fixed names, like `styles.css`, so they get the default
-  asset caching rather than immutable caching. The design
-  system's components are Preact, so `src/admin/components/ds.tsx` holds Hono JSX copies of
+  layout). The font files keep fixed names, like `styles.css`, so they get Cloudflare's
+  default static-asset caching (`public, max-age=0, must-revalidate` with an ETag): each
+  admin page load revalidates them. The design system's components are Preact, so `src/admin/components/ds.tsx` holds Hono JSX copies of
   the ones the admin uses. `test/unit/admin-ds.test.ts` fails on a class the stylesheets do
   not define. Icons and the logo are copied from the client at build time, so a change to
   either redeploys the server. Pages have no `<style>` blocks or icon fonts. The only

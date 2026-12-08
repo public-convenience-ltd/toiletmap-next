@@ -98,7 +98,7 @@ export interface SiteCspOptions {
  *   'unsafe-inline' off.
  * - img-src: OSM tiles, data: (Leaflet's and the design system's inline images), blob: and
  *   the remote image hosts blog posts use (REMOTE_IMAGE_ORIGINS).
- * - font-src 'self': Open Sans is served from /_astro/ (toiletmap-design-system/fonts.css).
+ * - font-src 'self' data:: Open Sans is served from /_astro/ (toiletmap-design-system/fonts.css).
  * - connect-src 'self': the API proxy (/api/*, including /api/geocode and the legacy
  *   GraphQL /api?query=), Plausible's /api/event and the CMS status check are all
  *   same-origin. Auth0 sign-in is a top-level navigation, which CSP doesn't govern.

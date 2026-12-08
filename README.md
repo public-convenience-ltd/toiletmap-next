@@ -89,3 +89,6 @@ and a pre-commit hook runs it on staged files. Merging to `main` deploys to prod
 ## Licence
 
 MIT. See [LICENCE](LICENCE).
+
+The bundled Open Sans font files (`@fontsource/open-sans`) are under the SIL Open Font License
+1.1; both builds ship its licence text beside them (`open-sans-LICENSE.txt`).

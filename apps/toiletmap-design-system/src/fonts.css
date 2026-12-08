@@ -1,7 +1,7 @@
 /*
  * Open Sans, the --font-family font, served from the site's (or the admin's) own origin.
  * From @fontsource/open-sans: the 400, 500, 600 and 700 weights, upright, font-display: swap,
- * in every subset Google Fonts serves. Each subset's @font-face has a unicode-range, so a
+ * in all ten of the package's subsets. Each subset's @font-face has a unicode-range, so a
  * browser downloads only the subsets a page uses (Latin, and Latin Extended for letters such
  * as Welsh ŵ). Italics are synthesised, as they were from Google Fonts.
  *
