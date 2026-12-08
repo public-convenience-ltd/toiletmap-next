@@ -72,7 +72,7 @@ export type StateConflictBody = StateConflictResponse;
 export type VerifyBody = VerifyResponse;
 
 /** 202: a write queued for moderation, which always carries the pending change's id. */
-export type QueuedBody = QueuedChangeResponse & { queued: true; id: string };
+export type QueuedBody = Omit<QueuedChangeResponse, "unchanged"> & { queued: true; id: string };
 
 /** 409 from a write whose `baseUpdatedAt` no longer matches the record. */
 export type ConflictBody = ConflictResponse;

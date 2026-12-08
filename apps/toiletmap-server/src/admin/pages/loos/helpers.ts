@@ -1,3 +1,4 @@
+import { SEARCH_TEXT_MAX_LENGTH } from "@toiletmap/api-contract/limits";
 import { z } from "zod";
 import { pageNumber } from "../../utils/params";
 import { PAGE_SIZE_OPTIONS, SORT_COLUMNS } from "./constants";
@@ -9,7 +10,7 @@ const loosListParams = z.object({
   area: z
     .string()
     .trim()
-    .transform((area) => area.slice(0, 200))
+    .transform((area) => area.slice(0, SEARCH_TEXT_MAX_LENGTH))
     .catch(""),
   page: pageNumber,
   pageSize: z
