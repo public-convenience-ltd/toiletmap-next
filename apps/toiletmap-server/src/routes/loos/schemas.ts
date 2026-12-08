@@ -30,6 +30,8 @@ import {
   nullableTrimmed,
   openingTimesSchema,
   optionalTrimmedFilter,
+  QUERY_NUMBER_FORMAT,
+  queryNumber,
   triStateFilterSchema,
 } from "../../common/schemas";
 import { SYNC_CURSOR_FUTURE_ALLOWANCE_SECONDS, SYNC_CURSOR_MAX_AGE_DAYS } from "../../services/loo";
@@ -55,14 +57,15 @@ export const looIdSchema = z
     pattern: `^[0-9a-fA-F]{${LOO_ID_LENGTH}}$`,
   });
 
-/** An optional `true`/`false` query flag (case and surrounding spaces ignored); absent is false. */
-const queryFlag = () =>
+/**
+ * An optional `true`/`false` query flag, documented by `description`. Case and surrounding
+ * spaces are ignored; absent or empty is false.
+ */
+const queryFlag = (description: string) =>
   z
-    .preprocess(
-      (value) => (typeof value === "string" ? value.trim().toLowerCase() : value),
-      z.enum(["true", "false"]).default("false"),
-    )
-    .transform((value) => value === "true");
+    .preprocess(normalizeOptionalOption, z.enum(["true", "false"]).default("false"))
+    .transform((value) => value === "true")
+    .describe(`${description} \`true\` or \`false\`, case ignored; empty counts as \`false\`.`);
 
 const COORDINATE_SCALE = 10 ** PROXIMITY_COORDINATE_DECIMALS;
 
@@ -72,29 +75,38 @@ const roundCoordinate = (value: number) =>
 
 export const proximitySchema = z
   .object({
-    lat: z.coerce
-      .number()
-      .min(-90, "lat must be within -90 and 90")
-      .max(90, "lat must be within -90 and 90")
-      .transform(roundCoordinate)
-      .meta({ description: "Latitude in decimal degrees.", example: 51.5074 }),
-    lng: z.coerce
-      .number()
-      .min(-180, "lng must be within -180 and 180")
-      .max(180, "lng must be within -180 and 180")
-      .transform(roundCoordinate)
-      .meta({ description: "Longitude in decimal degrees.", example: -0.1278 }),
-    radius: z.coerce
-      .number()
-      .int()
-      .positive()
-      .max(MAX_PROXIMITY_RADIUS, `radius must be <= ${MAX_PROXIMITY_RADIUS} meters`)
-      .default(DEFAULT_PROXIMITY_RADIUS)
-      .describe(
-        `Search radius in meters (default ${DEFAULT_PROXIMITY_RADIUS}). A radius over ${HEAVY_PROXIMITY_RADIUS} takes the stricter heavy-read rate limit.`,
-      ),
+    lat: queryNumber(
+      z.coerce
+        .number()
+        .min(-90, "lat must be within -90 and 90")
+        .max(90, "lat must be within -90 and 90")
+        .transform(roundCoordinate),
+    ).meta({
+      description: `Latitude in decimal degrees. ${QUERY_NUMBER_FORMAT}`,
+      example: 51.5074,
+    }),
+    lng: queryNumber(
+      z.coerce
+        .number()
+        .min(-180, "lng must be within -180 and 180")
+        .max(180, "lng must be within -180 and 180")
+        .transform(roundCoordinate),
+    ).meta({
+      description: `Longitude in decimal degrees. ${QUERY_NUMBER_FORMAT}`,
+      example: -0.1278,
+    }),
+    radius: queryNumber(
+      z.coerce
+        .number()
+        .int()
+        .positive()
+        .max(MAX_PROXIMITY_RADIUS, `radius must be <= ${MAX_PROXIMITY_RADIUS} meters`)
+        .default(DEFAULT_PROXIMITY_RADIUS),
+    ).describe(
+      `Search radius in meters (default ${DEFAULT_PROXIMITY_RADIUS}). A radius over ${HEAVY_PROXIMITY_RADIUS} takes the stricter heavy-read rate limit. ${QUERY_NUMBER_FORMAT}`,
+    ),
     // `true` lets the site offer "Is it back? Restore it" for a removed loo.
-    includeInactive: queryFlag().describe(
+    includeInactive: queryFlag(
       "Also return removed (inactive) loos, flagged `active: false`. Default: active loos only.",
     ),
     exclude: looIdSchema.optional().describe("A loo id to leave out (e.g. the loo being edited)."),
@@ -352,10 +364,10 @@ const searchQueryShape = z
       .default("updated-desc")
       .describe("Sort order for results."),
     limit: createNumberParam(MIN_SEARCH_LIMIT, MAX_SEARCH_LIMIT, DEFAULT_SEARCH_LIMIT).describe(
-      `Maximum results per page (${MIN_SEARCH_LIMIT}–${MAX_SEARCH_LIMIT}, default ${DEFAULT_SEARCH_LIMIT}).`,
+      `Maximum results per page (${MIN_SEARCH_LIMIT}–${MAX_SEARCH_LIMIT}, default ${DEFAULT_SEARCH_LIMIT}). ${QUERY_NUMBER_FORMAT}`,
     ),
     page: createNumberParam(1, MAX_SEARCH_PAGE, 1).describe(
-      `Page number (1-indexed, default 1). \`(page - 1) * limit\` must be at most ${MAX_SEARCH_OFFSET}.`,
+      `Page number (1-indexed, default 1). \`(page - 1) * limit\` must be at most ${MAX_SEARCH_OFFSET}. ${QUERY_NUMBER_FORMAT}`,
     ),
   })
   .strict();
@@ -433,10 +445,10 @@ export const geohashQuerySchema = z
         z.enum(["true", "false", "any"]).default("true"),
       )
       .transform((value) => (value === "any" ? null : value === "true")),
-    compressed: queryFlag().describe(
+    compressed: queryFlag(
       "Return compressed data optimized for map rendering. If true, returns CompressedLoo objects.",
     ),
-    summary: queryFlag().describe(
+    summary: queryFlag(
       "Accepted for compatibility and ignored: the response is the same as without it (Loo objects, or CompressedLoo tuples with `compressed=true`).",
     ),
   })
@@ -444,7 +456,7 @@ export const geohashQuerySchema = z
 
 export const dumpQuerySchema = z
   .object({
-    rich: queryFlag().describe(
+    rich: queryFlag(
       'Return full loo details instead of compressed tuples. WARNING: Large response size. Has its own ETag (`W/"dump-rich-..."`).',
     ),
   })
@@ -452,7 +464,7 @@ export const dumpQuerySchema = z
 
 export const reportsQuerySchema = z
   .object({
-    hydrate: queryFlag().describe("Set to true to include full report snapshots instead of diffs."),
+    hydrate: queryFlag("Set to true to include full report snapshots instead of diffs."),
   })
   .strict();
 

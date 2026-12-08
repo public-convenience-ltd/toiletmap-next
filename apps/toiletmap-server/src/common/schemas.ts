@@ -70,14 +70,37 @@ export const booleanFilterSchema = z
   .transform((value) => (value === "any" ? undefined : value === "true"))
   .meta({ enum: ["any", "true", "false"] });
 
-/** An empty value (or only spaces) reads as absent. */
-const blankToUndefined = (value: unknown) =>
-  value === null || (typeof value === "string" && value.trim() === "") ? undefined : value;
+/**
+ * A number as a query parameter may write it, once surrounding whitespace is trimmed: an
+ * optional sign, decimal digits with an optional fraction (`5`, `5.`, `.5`, `-0.12`) and an
+ * optional exponent (`1e-7`, `2E+3`). The site sends `String(number)`, which uses an exponent
+ * for very small values.
+ */
+const DECIMAL_NUMBER = /^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i;
+
+/** {@link DECIMAL_NUMBER} for the API docs. */
+export const QUERY_NUMBER_FORMAT =
+  "Written in decimal, with an optional sign, fraction and exponent (`51.5`, `-0.12`, `.5`, `1e-7`); surrounding spaces are ignored, and hexadecimal, binary and octal forms are refused. Empty counts as absent.";
+
+/**
+ * The one way a number query parameter is read, before `schema` checks it: empty (or only
+ * whitespace) is absent, so `schema` refuses it or takes its default, and a
+ * {@link DECIMAL_NUMBER} is that number. `Number()` would also read `0x10`, `0b1` and `0o7`;
+ * those become NaN, which `schema` refuses. Anything else (`abc`, `Infinity`, repeated
+ * values) reaches `schema` as before and is refused there.
+ */
+export const queryNumber = <T extends z.ZodType>(schema: T) =>
+  z.preprocess((value) => {
+    if (typeof value !== "string") return value;
+    const trimmed = value.trim();
+    if (trimmed === "") return undefined;
+    const parsed = Number(trimmed);
+    return Number.isFinite(parsed) && !DECIMAL_NUMBER.test(trimmed) ? Number.NaN : parsed;
+  }, schema);
 
 /** A whole-number query parameter from `min` to `max`; absent or empty is `fallback`. */
 export const createNumberParam = (min: number, max: number, fallback: number) =>
-  z.preprocess(
-    blankToUndefined,
+  queryNumber(
     z.coerce
       .number()
       .int()
