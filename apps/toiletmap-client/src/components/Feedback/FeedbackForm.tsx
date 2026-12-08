@@ -39,8 +39,6 @@ export interface FeedbackFormInitial {
 }
 
 export interface FeedbackFormProps {
-  /** Base URL for the browser's API calls ("" = the same-origin /api proxy). */
-  apiUrl: string;
   loo?: FeedbackLoo | null;
   initial?: FeedbackFormInitial;
 }
@@ -80,7 +78,7 @@ export const FEEDBACK_INTRO_ATTRIBUTE = "data-feedback-intro";
  * Errors follow the add and edit forms: a summary at the top ("There's a problem") linking
  * to each field, which takes focus, plus the message by the field.
  */
-export default function FeedbackForm({ apiUrl, loo = null, initial = {} }: FeedbackFormProps) {
+export default function FeedbackForm({ loo = null, initial = {} }: FeedbackFormProps) {
   const [text, setText] = useState(initial.text ?? "");
   const [email, setEmail] = useState(initial.email ?? "");
   const [errors, setErrors] = useState<FeedbackErrors>(initial.errors ?? {});
@@ -145,7 +143,7 @@ export default function FeedbackForm({ apiUrl, loo = null, initial = {} }: Feedb
       return;
     }
     setSubmitting(true);
-    const outcome = await sendFeedback(apiUrl, { text, email, route: feedbackRoute(loo?.id) });
+    const outcome = await sendFeedback({ text, email, route: feedbackRoute(loo?.id) });
     setSubmitting(false);
     switch (outcome.kind) {
       case "sent":

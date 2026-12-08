@@ -4,14 +4,11 @@ import LooMap from "../components/LooMap";
 import MapLayout from "../layouts/MapLayout.astro";
 
 import { getUpstreamApiUrl } from "../server/proxy";
-import { BROWSER_API_URL } from "../utils/api";
 import { developerInfo } from "../utils/developerControls";
 import { sessionCanWriteDirectly } from "../utils/permissions";
 import { siteJsonLd } from "../utils/seo";
 import { hasSignedInFlag } from "../utils/session";
 
-// Browser islands call the same-origin /api/* proxy.
-const apiUrl = BROWSER_API_URL;
 // Only for the copy ("goes live straight away" vs "a moderator will check"): the API decides.
 const canWriteDirectly = sessionCanWriteDirectly(Astro.cookies);
 // For the developer tools; null (and left off the page) in production.
@@ -27,9 +24,7 @@ const developer = developerInfo({
   <h1 class="visually-hidden">Toilet Map</h1>
   <LooMap
     client:only="preact"
-    apiUrl={apiUrl}
     canWriteDirectly={canWriteDirectly}
-    environment={env.ENVIRONMENT}
     developer={developer ?? undefined}
   />
 </MapLayout>

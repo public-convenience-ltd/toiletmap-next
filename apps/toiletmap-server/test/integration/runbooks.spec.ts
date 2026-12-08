@@ -14,11 +14,12 @@ import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { Client } from "pg";
 import { describe, expect, it } from "vitest";
-import { getPrismaClient, getTestContext } from "./setup";
+import { getPrismaClient } from "./setup";
 import { cleanupManager } from "./utils/cleanup";
 import { getTestDatabaseUrl } from "./utils/env";
-import { createFixtureFactory } from "./utils/fixtures";
+import { createFixtureFactory, uniqueLocation } from "./utils/fixtures";
 import type { SavedLooBody } from "./utils/response-types";
+import { bearer } from "./utils/session";
 import { callApi, jsonRequest, readJson } from "./utils/test-client";
 
 const fixtures = createFixtureFactory();
@@ -68,17 +69,10 @@ const dbNow = async () => {
   return new Date(row.now.getTime() - 1000).toISOString();
 };
 
-const bearer = (sub: string, nickname?: string) => ({
-  Authorization: `Bearer ${getTestContext().issueToken({
-    sub,
-    ...(nickname ? { app_metadata: { nickname } } : {}),
-  })}`,
-});
+const bearerFor = (sub: string, nickname?: string) =>
+  bearer({ sub, ...(nickname ? { app_metadata: { nickname } } : {}) });
 
 const freshSub = (label: string) => `auth0|runbook-${label}-${randomBytes(5).toString("hex")}`;
-
-/** Somewhere in the Highlands, away from other tests' loos. */
-const uniqueLocation = () => ({ lat: 56.5 + Math.random() * 1.5, lng: -5 + Math.random() * 1.5 });
 
 const put = (id: string, body: unknown, headers: Record<string, string>) =>
   callApi(`/api/loos/${id}`, jsonRequest("PUT", body, headers));
@@ -104,16 +98,16 @@ describe("runbook: revert-by-account.sql", () => {
     const fixedByOther = await fixtures.loos.create({ notes: "Original" });
     const verifiedAfter = await fixtures.loos.create({ notes: "Original" });
 
-    expect((await put(edited.id, { name: "Vandal", notes: "Vandal" }, bearer(vandal))).status).toBe(
-      200,
-    );
-    expect((await put(edited.id, { notes: "Vandal again" }, bearer(vandal))).status).toBe(200);
+    expect(
+      (await put(edited.id, { name: "Vandal", notes: "Vandal" }, bearerFor(vandal))).status,
+    ).toBe(200);
+    expect((await put(edited.id, { notes: "Vandal again" }, bearerFor(vandal))).status).toBe(200);
     expect(
       (
         await put(
           moved.id,
           { location: { lat: placed.lat + 0.0003, lng: placed.lng } },
-          bearer(vandal),
+          bearerFor(vandal),
         )
       ).status,
     ).toBe(200);
@@ -121,22 +115,22 @@ describe("runbook: revert-by-account.sql", () => {
       (
         await callApi(
           `/api/loos/${removed.id}/report`,
-          jsonRequest("POST", { reason: "does_not_exist" }, bearer(vandal)),
+          jsonRequest("POST", { reason: "does_not_exist" }, bearerFor(vandal)),
         )
       ).status,
     ).toBe(200);
-    expect((await put(fixedByOther.id, { notes: "Vandal" }, bearer(vandal))).status).toBe(200);
-    expect((await put(fixedByOther.id, { notes: "Fixed" }, bearer(other))).status).toBe(200);
+    expect((await put(fixedByOther.id, { notes: "Vandal" }, bearerFor(vandal))).status).toBe(200);
+    expect((await put(fixedByOther.id, { notes: "Fixed" }, bearerFor(other))).status).toBe(200);
     // A verify after the account's edit, by someone else or anonymously, is not an edit.
-    expect((await put(verifiedAfter.id, { notes: "Vandal" }, bearer(vandal))).status).toBe(200);
+    expect((await put(verifiedAfter.id, { notes: "Vandal" }, bearerFor(vandal))).status).toBe(200);
     const verifyBy = (headers: Record<string, string>) =>
       callApi(`/api/loos/${verifiedAfter.id}/verify`, { method: "POST", headers });
     expect((await verifyBy({})).status).toBe(200);
-    expect((await verifyBy(bearer(other))).status).toBe(200);
+    expect((await verifyBy(bearerFor(other))).status).toBe(200);
 
     const created = await callApi(
       "/api/loos",
-      jsonRequest("POST", { name: "Fake toilet", location: uniqueLocation() }, bearer(vandal)),
+      jsonRequest("POST", { name: "Fake toilet", location: uniqueLocation() }, bearerFor(vandal)),
     );
     expect(created.status).toBe(201);
     const createdId = (await readJson<SavedLooBody>(created)).id;
@@ -199,13 +193,13 @@ describe("runbook: erase-contributor.sql", () => {
 
     // Added by the person (fixture contributor), then edited by them.
     const theirs = await fixtures.loos.create({ contributor: handle, notes: "Before" });
-    expect((await put(theirs.id, { notes: "By them" }, bearer(sub, handle))).status).toBe(200);
+    expect((await put(theirs.id, { notes: "By them" }, bearerFor(sub, handle))).status).toBe(200);
     // Edited by them, then by someone else, whose attribution must survive.
     const shared = await fixtures.loos.create({ notes: "Before" });
-    expect((await put(shared.id, { notes: "By them" }, bearer(sub, handle))).status).toBe(200);
-    expect((await put(shared.id, { notes: "By other" }, bearer(otherSub, "Keeper"))).status).toBe(
-      200,
-    );
+    expect((await put(shared.id, { notes: "By them" }, bearerFor(sub, handle))).status).toBe(200);
+    expect(
+      (await put(shared.id, { notes: "By other" }, bearerFor(otherSub, "Keeper"))).status,
+    ).toBe(200);
 
     const pending = await getPrismaClient().pending_change.create({
       data: {

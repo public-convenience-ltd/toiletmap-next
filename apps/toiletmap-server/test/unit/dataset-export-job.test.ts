@@ -7,6 +7,12 @@ import {
   runDatasetExport,
 } from "../../src/services/export";
 import type { ExportSourceRecord } from "../../src/services/export/format";
+import {
+  DATASET_LICENCE,
+  parseManifest,
+  parseManifestHeader,
+  parseRunState,
+} from "../../src/services/export/manifest";
 import { FakeR2Bucket } from "../integration/utils/r2-fake";
 
 const silentLogger = { info: vi.fn(), warn: vi.fn(), error: vi.fn() };
@@ -258,5 +264,133 @@ describe("runDatasetExport", () => {
     });
     expect(outcome).toEqual({ status: "failed", message: "connection refused" });
     expect(bucket.puts().every((key) => key === "_state/run.json")).toBe(true);
+  });
+});
+
+describe("reading back the stored manifest and run state", () => {
+  const full = {
+    schemaVersion: 1,
+    generatedAt: "2026-11-17T00:17:00.000Z",
+    date: "2026-11-17",
+    rowCount: 16000,
+    ...DATASET_LICENCE,
+    files: [
+      {
+        name: "toilets.csv",
+        format: "csv",
+        key: "latest/toilets.csv",
+        archiveKey: "archive/2026-11-17/toilets.csv",
+        contentType: "text/csv; charset=utf-8",
+        size: 10,
+        sha256: "ab".repeat(32),
+      },
+    ],
+    archives: ["2026-11-17"],
+  };
+  const { source: _source, ...withoutSource } = full;
+  const { licenceUrl: _url, attribution: _attribution, ...licenceOnly } = withoutSource;
+  const { archiveKey: _archiveKey, ...fileWithoutArchiveKey } = full.files[0];
+
+  /** Manifests the guards must still read, though they are off the shared schema. */
+  const offSchema = {
+    "without source": withoutSource,
+    "with a null source": { ...full, source: null },
+    "with only the licence": licenceOnly,
+    "with a file without archiveKey": { ...full, files: [fileWithoutArchiveKey] },
+    "with a size as a string": { ...full, files: [{ ...full.files[0], size: "10" }] },
+    "with a non-string archive": { ...full, archives: ["2026-11-17", 7] },
+  };
+
+  it.each(Object.entries(offSchema))(
+    "keeps the row-count guard for a manifest %s",
+    async (_name, manifest) => {
+      const bucket = new FakeR2Bucket();
+      bucket.seed("latest/manifest.json", JSON.stringify(manifest));
+      expect(await run(bucket, { count: 3 }).outcome).toMatchObject({
+        status: "refused",
+        reason: "row-count-drop",
+        previousRowCount: 16000,
+      });
+      expect(bucket.text("latest/toilets.json")).toBeNull();
+    },
+  );
+
+  it("skips the cron on a day already published by a manifest without source", async () => {
+    const bucket = new FakeR2Bucket();
+    bucket.seed(
+      "latest/manifest.json",
+      JSON.stringify({
+        ...withoutSource,
+        date: "2026-11-18",
+        generatedAt: "2026-11-18T00:17:00.000Z",
+      }),
+    );
+    const { outcome, loadRows } = run(bucket);
+    expect(await outcome).toMatchObject({ status: "skipped", reason: "already-published-today" });
+    expect(loadRows).not.toHaveBeenCalled();
+  });
+
+  it("parseManifest reads a whole manifest, and logs one off the schema by path and code only", () => {
+    const log = { warn: vi.fn() };
+    expect(parseManifest(JSON.stringify(full), log)).toEqual(full);
+    expect(log.warn).not.toHaveBeenCalled();
+
+    const offSchemaText = JSON.stringify({
+      ...full,
+      source: 42,
+      files: [{ ...full.files[0], size: "secret-value" }],
+    });
+    expect(parseManifest(offSchemaText, log)).toBeNull();
+    expect(log.warn.mock.calls).toEqual([
+      [
+        "Dataset manifest does not match the shared schema",
+        { issues: ["source (invalid_type)", "files.0.size (invalid_type)"] },
+      ],
+    ]);
+  });
+
+  it("parseManifestHeader reads what the guards need from a manifest off the schema", () => {
+    const log = { warn: vi.fn() };
+    expect(parseManifestHeader(JSON.stringify(withoutSource), log)).toMatchObject({
+      date: "2026-11-17",
+      rowCount: 16000,
+    });
+    expect(log.warn.mock.calls).toEqual([
+      ["Dataset manifest does not match the shared schema", { issues: ["source (invalid_type)"] }],
+    ]);
+  });
+
+  it("treats what the earlier reader could not read as no manifest, without a warning", () => {
+    const log = { warn: vi.fn() };
+    const { archives: _archives, ...withoutArchives } = full;
+    const unreadable = [
+      "not json",
+      "[]",
+      "null",
+      JSON.stringify({ ...full, schemaVersion: 2 }),
+      JSON.stringify({ ...full, rowCount: "16000" }),
+      JSON.stringify(withoutArchives),
+      JSON.stringify({ ...full, files: {} }),
+    ];
+    for (const text of unreadable) {
+      expect(parseManifest(text, log), text).toBeNull();
+      expect(parseManifestHeader(text, log), text).toBeNull();
+    }
+    expect(parseManifest(null, log)).toBeNull();
+    expect(log.warn).not.toHaveBeenCalled();
+  });
+
+  it("keeps a run state's finishedAt as stored, so a non-string one still counts as finished", async () => {
+    const state = { startedAt: "2026-11-18T00:15:00.000Z", finishedAt: 123, trigger: "admin" };
+    expect(parseRunState(JSON.stringify(state))).toEqual({
+      startedAt: state.startedAt,
+      finishedAt: 123,
+    });
+    expect(parseRunState(JSON.stringify({ finishedAt: "x" }))).toBeNull();
+
+    // Truthy, so not in progress: the cron goes ahead, as it did before.
+    const bucket = new FakeR2Bucket();
+    bucket.seed("_state/run.json", JSON.stringify(state));
+    expect((await run(bucket).outcome).status).toBe("published");
   });
 });

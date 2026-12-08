@@ -10,10 +10,10 @@
   padding: 0 var(--space-s);
   border-style: solid;
   border-width: 2px;
-  border-color: var(--color-turquoise);
-  color: var(--color-blue);
+  border-color: var(--color-accent-turquoise);
+  color: var(--color-primary-navy);
   font-weight: bold;
-  background-color: var(--color-turquoise);
+  background-color: var(--color-accent-turquoise);
   text-decoration: none;
   cursor: pointer;
 }
@@ -26,32 +26,32 @@
 
 /* Keyboard focus only (:focus-visible), so a tapped or clicked button doesn't stay filled. */
 .button:not(:disabled):focus-visible {
-  color: var(--color-turquoise);
-  background-color: var(--color-blue);
-  border-color: var(--color-blue);
+  color: var(--color-accent-turquoise);
+  background-color: var(--color-primary-navy);
+  border-color: var(--color-primary-navy);
   /* The shared ring (tokens), not the browser's own, on every variant. */
   outline: var(--focus-ring);
   outline-offset: var(--focus-ring-offset);
 }
 
 .button--secondary {
-  background-color: var(--color-white);
-  border-color: var(--color-blue);
+  background-color: var(--color-base-white);
+  border-color: var(--color-primary-navy);
 }
 
 .button--secondary:not(:disabled):focus-visible {
-  color: var(--color-white);
+  color: var(--color-base-white);
 }
 
 .button--destructive {
-  color: var(--color-white);
+  color: var(--color-base-white);
   background-color: var(--color-destructive);
   border-color: var(--color-destructive);
 }
 
 /* Stays red on focus (not navy, which would read as a safe primary), with a navy ring. */
 .button--destructive:not(:disabled):focus-visible {
-  color: var(--color-white);
+  color: var(--color-base-white);
   background-color: var(--color-destructive-hover);
   border-color: var(--color-destructive-hover);
 }
@@ -59,17 +59,17 @@
 /* Hover only where there is a real hover: on touch screens it sticks after a tap. */
 @media (hover: hover) {
   .button:not(:disabled):hover {
-    color: var(--color-turquoise);
-    background-color: var(--color-blue);
-    border-color: var(--color-blue);
+    color: var(--color-accent-turquoise);
+    background-color: var(--color-primary-navy);
+    border-color: var(--color-primary-navy);
   }
 
   .button--secondary:not(:disabled):hover {
-    color: var(--color-white);
+    color: var(--color-base-white);
   }
 
   .button--destructive:not(:disabled):hover {
-    color: var(--color-white);
+    color: var(--color-base-white);
     background-color: var(--color-destructive-hover);
     border-color: var(--color-destructive-hover);
   }

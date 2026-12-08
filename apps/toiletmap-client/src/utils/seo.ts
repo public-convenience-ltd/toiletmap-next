@@ -2,6 +2,7 @@
  * Page metadata helpers shared by BaseLayout, the SEO endpoints (sitemap, robots, RSS) and
  * pages that build their own titles. Pure functions, safe in the worker and in tests.
  */
+import { isNonProductionEnvironment } from "./environment";
 
 /** The production origin. astro.config's `site` defaults to it (override with SITE_URL). */
 export const DEFAULT_SITE_URL = "https://www.toiletmap.org.uk";
@@ -24,8 +25,7 @@ export function pageTitle(part?: string | null): string {
  * var, counts as production, so a missing var can never de-index the live site.
  */
 export function isIndexableEnvironment(environment: string | null | undefined): boolean {
-  const env = (environment ?? "").trim().toLowerCase();
-  return !(env === "development" || env === "preview" || env === "local");
+  return !isNonProductionEnvironment(environment);
 }
 
 export interface RobotsOptions {

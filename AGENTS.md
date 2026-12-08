@@ -10,8 +10,11 @@ Context for AI coding agents working in this repository. Humans should start at 
 - `apps/toiletmap-client`: public site Cloudflare Worker (Astro and Preact).
 - `apps/toiletmap-design-system`: shared Preact components and CSS tokens.
 - `apps/toiletmap-app`: Flutter app. It reads the legacy GraphQL API.
-- `packages/auth`: Auth0 token verification for both workers.
+- `packages/auth`: Auth0 token verification, and the token-response schema
+  (`@toiletmap/auth/token-response`), for both workers.
 - `packages/opening-hours`: opening-times rules for the server, client and design system.
+- `packages/api-contract`: REST response schemas (Zod) and shared limits for both workers.
+  Browser code imports only its types and the Zod-free `@toiletmap/api-contract/limits`.
 
 Paths starting with `src/` or `test/` are under `apps/toiletmap-server/` unless noted.
 
@@ -60,7 +63,9 @@ paths.
 - **Writes** go through `decideWrite` and the write guards. Never add a path that bypasses
   them. See [docs/write-safety.md](docs/write-safety.md).
 - **Prisma**: get the Prisma client and the `Prisma` namespace from `src/prisma.ts`. It picks
-  the Workers or Node client. Type-only imports from `src/generated/prisma/client` are fine.
+  the Workers or Node client. Code that needs a client of its own (the `services` middleware,
+  `/api/areas`, cron steps) uses `prismaClientFor`, or `withPrisma` to disconnect afterwards,
+  from `src/with-prisma.ts`. Type-only imports from `src/generated/prisma/client` are fine.
   Never import from `node_modules/.prisma/`.
 - **Routes stay thin**: validate with `validate()` and Zod, call a service, return its result.
 - **Geocoding follows Nominatim's usage policy**: `mode=suggest` never reaches Nominatim,
@@ -90,10 +95,11 @@ paths.
 - Server specs are flat: `test/integration/<area>.spec.ts`.
 - The edge cache (`caches.default`) is per Cloudflare location and best effort. It does work
   on `workers.dev`; `X-Edge-Cache: hit` or `miss` on a response shows what it did.
-- Geohash prefix queries are case-sensitive.
+- Geohash prefix matches are case-sensitive. The REST route lower-cases the prefix first;
+  legacy GraphQL does not.
 - Admin pages live in `apps/toiletmap-server/src/admin/`; the route list is `index.tsx`.
-  The admin has no toilet forms: admins add and edit toilets on the site, through links built
-  from the server var `PUBLIC_SITE_URL` (see [architecture](docs/architecture.md#admin)).
+  The admin has no toilet forms: it links to the site through `PUBLIC_SITE_URL` (see the
+  [server README](apps/toiletmap-server/README.md#admin)).
   It uses the design system's stylesheet and the Hono JSX copies of its components in
   `src/admin/components/ds.tsx`; page layout goes in `src/admin/styles/admin.css` (tokens, and fixed sizes only as named `:root` properties),
   never in a `<style>` block.

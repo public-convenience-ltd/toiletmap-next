@@ -2,11 +2,13 @@ import { act, render, screen } from "@testing-library/preact";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { LooDetail } from "../../api/loos";
+import { blankLoo } from "../../api/loos.testutil";
+import type { PanelLayout } from "../LooMap/viewport";
 import ToiletDetailsPanel from "./index";
-import { measureOccludes, type PanelLayout } from "./layout";
+import { measureOccludes } from "./layout";
 
 const toilet: LooDetail = {
-  id: "0123456789abcdef01234567",
+  ...blankLoo("0123456789abcdef01234567"),
   name: "High Street toilets",
   location: { lat: 51.5, lng: -0.14 },
   accessible: true,

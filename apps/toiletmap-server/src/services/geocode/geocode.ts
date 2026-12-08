@@ -26,7 +26,8 @@
  * so it isn't relied on.
  */
 
-type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;
+import { z } from "zod";
+import type { FetchLike } from "../../types";
 
 export type GeocodeKind = "postcode" | "place";
 
@@ -109,80 +110,100 @@ export const classifyPostcode = (
   return null;
 };
 
-const finiteNumber = (value: unknown): number | null => {
-  const n =
-    typeof value === "number" ? value : typeof value === "string" ? Number(value) : Number.NaN;
-  return Number.isFinite(n) ? n : null;
-};
+/** A number, or a string holding one: Nominatim sends coordinates as strings. */
+const numeric = z.union([z.number(), z.string().transform(Number)]);
+// Finite only: zod 4's z.number() rejects NaN (a string that is not a number) and ±Infinity.
+const latitude = numeric.pipe(z.number().min(-90).max(90));
+const longitude = numeric.pipe(z.number().min(-180).max(180));
 
-const validLatLng = (lat: number | null, lng: number | null): lat is number =>
-  lat !== null && lng !== null && Math.abs(lat) <= 90 && Math.abs(lng) <= 180;
+/** Nominatim's [south, north, west, east], every edge in range and none crossed. */
+const nominatimBbox = z
+  .tuple([latitude, latitude, longitude, longitude])
+  .refine(([south, north, west, east]) => south <= north && west <= east)
+  .transform(([south, north, west, east]): [number, number, number, number] => [
+    west,
+    south,
+    east,
+    north,
+  ]);
 
 /** Nominatim's [south, north, west, east] strings → [west, south, east, north], or undefined. */
-export const toBbox = (box: unknown): GeocodeResult["bbox"] => {
-  if (!Array.isArray(box) || box.length !== 4) return undefined;
-  const [south, north, west, east] = box.map(finiteNumber);
-  if (south === null || north === null || west === null || east === null) return undefined;
-  if (south > north || west > east) return undefined;
-  if (south < -90 || north > 90 || west < -180 || east > 180) return undefined;
-  return [west, south, east, north];
-};
+export const toBbox = (box: unknown): GeocodeResult["bbox"] => nominatimBbox.safeParse(box).data;
 
 /** Every result is in Great Britain, so the country adds nothing to the label. */
 const shortenLabel = (label: string): string => label.replace(/,\s*United Kingdom$/, "");
 
+/** One Nominatim jsonv2 result. A missing or unusable box is left off; the place is kept. */
+const nominatimPlace = z
+  .object({
+    lat: latitude,
+    lon: longitude,
+    display_name: z.string().trim().min(1),
+    boundingbox: nominatimBbox.optional().catch(undefined),
+  })
+  .transform(
+    ({ lat, lon, display_name, boundingbox }): GeocodeResult => ({
+      label: shortenLabel(display_name),
+      lat,
+      lng: lon,
+      ...(boundingbox ? { bbox: boundingbox } : {}),
+      kind: "place",
+    }),
+  );
+
 /** Maps a Nominatim jsonv2 search body to results, dropping anything unusable. */
 export const mapNominatimResults = (body: unknown): GeocodeResult[] => {
   if (!Array.isArray(body)) throw new GeocodeUpstreamError("Nominatim returned a non-array body");
-  const results: GeocodeResult[] = [];
-  for (const item of body) {
-    if (!item || typeof item !== "object") continue;
-    const record = item as Record<string, unknown>;
-    const lat = finiteNumber(record.lat);
-    const lng = finiteNumber(record.lon);
-    if (!validLatLng(lat, lng) || lng === null) continue;
-    if (typeof record.display_name !== "string" || !record.display_name.trim()) continue;
-    const bbox = toBbox(record.boundingbox);
-    results.push({
-      label: shortenLabel(record.display_name.trim()),
-      lat,
-      lng,
-      ...(bbox ? { bbox } : {}),
-      kind: "place",
-    });
-    if (results.length === RESULT_LIMIT) break;
-  }
-  return results;
+  return body.flatMap((item) => nominatimPlace.safeParse(item).data ?? []).slice(0, RESULT_LIMIT);
 };
+
+/** A postcode or outcode, or nothing when it is not a string. */
+const postcodeCode = z.string().optional().catch(undefined);
+
+/** A postcodes.io result: the code is under `postcode` or `outcode`, as the lookup was. */
+const postcodesIoResult = z.object({
+  latitude,
+  longitude,
+  postcode: postcodeCode,
+  outcode: postcodeCode,
+  // /postcodes gives one district as a string; /outcodes lists every district it spans.
+  admin_district: z
+    .union([
+      z.string(),
+      z
+        .array(z.unknown())
+        .transform((list) => list.find((d): d is string => typeof d === "string" && d.length > 0)),
+    ])
+    .optional()
+    .catch(undefined),
+});
 
 /** Maps a postcodes.io `/postcodes/<pc>` or `/outcodes/<oc>` result, or null without coordinates. */
 export const mapPostcodeResult = (
   result: unknown,
   type: "postcode" | "outcode",
 ): GeocodeResult | null => {
-  if (!result || typeof result !== "object") return null;
-  const record = result as Record<string, unknown>;
-  const lat = finiteNumber(record.latitude);
-  const lng = finiteNumber(record.longitude);
-  if (!validLatLng(lat, lng) || lng === null) return null;
-  const code = type === "postcode" ? record.postcode : record.outcode;
-  if (typeof code !== "string" || !code) return null;
-  // /postcodes gives one district as a string; /outcodes lists every district it spans.
-  const district = Array.isArray(record.admin_district)
-    ? record.admin_district.find((d): d is string => typeof d === "string" && d.length > 0)
-    : typeof record.admin_district === "string"
-      ? record.admin_district
-      : undefined;
+  const place = postcodesIoResult.safeParse(result).data;
+  const code = place?.[type];
+  if (!place || !code) return null;
+  const district = place.admin_district;
   return {
     label: district ? `${code}, ${district}` : code,
-    lat,
-    lng,
+    lat: place.latitude,
+    lng: place.longitude,
     kind: "postcode",
   };
 };
 
-const describeError = (error: unknown): string =>
-  error instanceof Error ? `${error.name}: ${error.message}` : String(error);
+/**
+ * An error for a {@link GeocodeUpstreamError} message, which is logged. Ours
+ * are built from fixed text and status codes; anything else (a fetch error,
+ * whose message may quote the URL and so the search) is named only.
+ */
+const describeError = (error: unknown): string => {
+  if (error instanceof GeocodeUpstreamError) return error.message;
+  return error instanceof Error ? error.name : "unknown error";
+};
 
 export interface GeocoderOptions {
   fetchImpl?: FetchLike;

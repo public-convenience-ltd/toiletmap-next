@@ -302,6 +302,26 @@ describe("GET /auth/callback errors: the friendly error page", () => {
     expectNoSession(cookies);
   });
 
+  it.each([
+    ["no id_token", { access_token: "a.b.c" }],
+    ["no access_token", { id_token: "id.token.x" }],
+    ["a token that is not a string", { access_token: 42, id_token: "id.token.x" }],
+    ["null", null],
+  ])(
+    "reports a token response with %s as our error, before verifying anything",
+    async (_label, body) => {
+      const { authenticateToken } = await import("@toiletmap/auth");
+      vi.mocked(authenticateToken).mockClear();
+      const { error, cookies } = await failWith({
+        query: "code=abc&state=state-1",
+        token: new Response(JSON.stringify(body)),
+      });
+      expect(error).toMatchObject({ kind: "error" });
+      expect(authenticateToken).not.toHaveBeenCalled();
+      expectNoSession(cookies);
+    },
+  );
+
   it("reports an exception as our error", async () => {
     vi.stubGlobal(
       "fetch",

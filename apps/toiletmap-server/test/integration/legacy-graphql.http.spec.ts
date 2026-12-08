@@ -9,11 +9,12 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { queryShapeHash } from "../../src/routes/legacy-graphql/usage-counter";
 import { LooService } from "../../src/services/loo";
 import { logger } from "../../src/utils/logger";
-import { getPrismaClient, getTestContext } from "./setup";
+import { getPrismaClient } from "./setup";
 import { cleanupManager } from "./utils/cleanup";
 import { createFixtureFactory } from "./utils/fixtures";
 import { loadLegacyFixture } from "./utils/legacy-graphql-fixtures";
 import { comparableSchema, expectedReadOnlySchema } from "./utils/legacy-graphql-introspection";
+import { bearer } from "./utils/session";
 import { callApi, jsonRequest, readJson } from "./utils/test-client";
 
 const fixtures = createFixtureFactory();
@@ -348,15 +349,13 @@ describe("legacy GraphQL: pagination like legacy", () => {
 });
 
 describe("legacy GraphQL: data written by the current API", () => {
-  const authHeaders = () => ({ Authorization: `Bearer ${getTestContext().issueToken()}` });
-
   it("maps reports for a loo created and edited through REST", async () => {
     const created = await callApi(
       "/api/loos",
       jsonRequest(
         "POST",
         { name: "REST reports loo", location: { lat: 52.70793, lng: -2.75263 }, accessible: true },
-        authHeaders(),
+        bearer(),
       ),
     );
     expect(created.status).toBe(201);
@@ -364,7 +363,7 @@ describe("legacy GraphQL: data written by the current API", () => {
     cleanupManager.trackLoo(id);
     const edited = await callApi(
       `/api/loos/${id}`,
-      jsonRequest("PUT", { notes: "Edited through REST" }, authHeaders()),
+      jsonRequest("PUT", { notes: "Edited through REST" }, bearer()),
     );
     expect(edited.status).toBe(200);
 
@@ -765,6 +764,26 @@ describe("legacy GraphQL: rate limiting, auth and logging", () => {
     expect(entries[1]?.queryHash).toBe(entries[2]?.queryHash);
     const logged = JSON.stringify(entries);
     for (const secret of ["203.0.113.9", "secret-agent", "000000000000000000000000"]) {
+      expect(logged).not.toContain(secret);
+    }
+  });
+
+  it("logs no free text: an undefined operation name, unknown fields or a raw Origin", async () => {
+    const info = vi.spyOn(logger, "info");
+    await post(
+      { query: "{ __typename }", operationName: "someone@example.com" },
+      { origin: "http://192.168.1.20:8080" },
+    );
+    await post({ query: "{ someone_at_example_com }" }, { origin: "https://user:pw@evil.example" });
+
+    const entries = info.mock.calls
+      .filter(([message]) => message === "Legacy GraphQL request")
+      .map(([, context]) => context as Record<string, unknown>);
+    expect(entries).toHaveLength(2);
+    expect(entries[0]).toMatchObject({ operationName: null, origin: "http://ip" });
+    expect(entries[1]).toMatchObject({ rootFields: ["?"], origin: "https://evil.example" });
+    const logged = JSON.stringify(entries);
+    for (const secret of ["someone", "192.168", "user:pw"]) {
       expect(logged).not.toContain(secret);
     }
   });

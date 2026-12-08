@@ -117,9 +117,10 @@ describe.each(Object.entries(mapPages))("map page %s", (_path, source) => {
     expect(source).toMatch(/<h1 class="visually-hidden">(?:Toilet Map|\{heading\})<\/h1>/);
   });
 
-  it("tells the map which environment it runs in (gates the developer controls)", () => {
+  it("gives the map the developer data, which gates the developer controls", () => {
     expect(source).toContain('import { env } from "cloudflare:workers";');
-    expect(source).toMatch(/<LooMap[^>]*environment=\{env\.ENVIRONMENT\}/s);
+    expect(source).toMatch(/const developer = developerInfo\(\{\s*environment: env\.ENVIRONMENT,/);
+    expect(source).toMatch(/<LooMap[^>]*developer=\{developer \?\? undefined\}/s);
   });
 });
 

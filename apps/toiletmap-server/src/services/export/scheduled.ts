@@ -1,15 +1,10 @@
-import { createPrismaClient, getDatabaseUrl } from "../../prisma";
-import type { Env } from "../../types";
+import type { Env, FetchLike } from "../../types";
 import { getEnvironmentName } from "../../utils/environment";
 import { createLogger } from "../../utils/logger";
+import { withPrisma } from "../../with-prisma";
 import { InsightsService } from "../insights/insights.service";
 import { LooService } from "../loo";
-import {
-  type DailySummary,
-  type FetchLike,
-  sendDailySummary,
-  sendExportAlert,
-} from "../moderation-alert";
+import { type DailySummary, sendDailySummary, sendExportAlert } from "../moderation-alert";
 import { PendingChangeService } from "../pending-change/pending-change.service";
 import { type ExportOutcome, runDatasetExport } from "./export.service";
 
@@ -81,20 +76,12 @@ export const handleScheduled = async (
 };
 
 /** The daily summary's numbers, read with a database client of its own. */
-const summaryFromDatabase = async (env: Env): Promise<Omit<DailySummary, "dataset">> => {
-  const connectionString = getDatabaseUrl(env);
-  if (!connectionString) {
-    throw new Error("No database connection string available for the daily summary.");
-  }
-  const prisma = createPrismaClient(connectionString);
-  try {
+const summaryFromDatabase = (env: Env): Promise<Omit<DailySummary, "dataset">> =>
+  withPrisma(env, "the daily summary", async (prisma) => {
     const queue = await new PendingChangeService(prisma).queueSummary();
     const activity = await new InsightsService(prisma).getDailyActivity();
     return { queue, activity };
-  } finally {
-    await prisma.$disconnect();
-  }
-};
+  });
 
 /** The export itself. Throws only when it cannot start or cannot disconnect. */
 const exportToBucket = async (env: Env, logger: Logger): Promise<ExportOutcome> => {
@@ -107,20 +94,13 @@ const exportToBucket = async (env: Env, logger: Logger): Promise<ExportOutcome> 
       logger,
     });
   }
-  const connectionString = getDatabaseUrl(env);
-  if (!connectionString) {
-    throw new Error("No database connection string available for the dataset export.");
-  }
-  const prisma = createPrismaClient(connectionString);
-  try {
+  return await withPrisma(env, "the dataset export", (prisma) => {
     const looService = new LooService(prisma);
-    return await runDatasetExport({
+    return runDatasetExport({
       bucket: env.EXPORTS,
       loadRows: () => looService.getAllForExport(),
       trigger: "scheduled",
       logger,
     });
-  } finally {
-    await prisma.$disconnect();
-  }
+  });
 };

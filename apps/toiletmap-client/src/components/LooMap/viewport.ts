@@ -13,13 +13,15 @@ export interface Insets {
 }
 
 /**
- * What the details panel reports through `onLayoutChange` (shared contract P1): the viewport's
- * mode (where toasts go), collapsed ("peek") or expanded, and how much of the map container
- * it covers (a strip along the bottom).
+ * What the details panel reports through `onLayoutChange` whenever its size changes: the
+ * viewport's mode (where toasts go), collapsed ("peek") or expanded, and how much of the map
+ * container it covers (a strip along the bottom), so the map can keep the selected marker
+ * clear of it.
  */
 export interface PanelLayout {
   mode: "sheet" | "card";
   state: "peek" | "expanded";
+  /** Pixels of the map container the panel covers, measured in from each edge. */
   occludes: Insets;
 }
 

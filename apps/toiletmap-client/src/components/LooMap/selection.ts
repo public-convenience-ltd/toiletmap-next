@@ -3,9 +3,8 @@
  * Kept free of Preact/Leaflet so they can be unit tested directly.
  */
 import type { LooDetail, LooDetailResult } from "../../api/loos";
-
-/** Minimal shape of a compressed map row: [id, geohash, filterMask]. */
-type CompressedRow = readonly [string, string, number];
+import type { CompressedLoo } from "../../api/mapCache";
+import type { MapDataChange, MapDataStatus } from "./useMapData";
 
 // ── URL ↔ selection ─────────────────────────────────────────────────────────
 
@@ -101,20 +100,12 @@ export function consumeSavedParam(href: string): {
 
 // ── Refreshing the open panel when map data changes ─────────────────────────
 
-/**
- * What changed in the last map data update, if useMapData reports it. `upserted` may hold
- * ids or compressed rows. Absent/null means "unknown" (e.g. a full snapshot replace).
- */
-export interface MapDataChange {
-  upserted?: readonly (string | CompressedRow)[];
-  deleted?: readonly string[];
-}
-
-const rowFor = (data: readonly CompressedRow[], id: string) => data.find((row) => row[0] === id);
+const rowFor = (data: readonly CompressedLoo[], id: string) => data.find((row) => row[0] === id);
 
 /**
  * Whether the open panel's toilet may be out of date after the map data changed from
- * `prevData` to `nextData`, or a server delta reported `change`.
+ * `prevData` to `nextData`, or a server delta reported `change` (useMapData's `lastChange`;
+ * null when unknown, e.g. a full snapshot replace).
  * - With a change set: refetch when the selected id was upserted or deleted, even if the
  *   rows are identical (a name/notes edit doesn't alter the compressed row).
  * - Without one: revalidate on any data change (an ETag revalidation is a cheap 304),
@@ -122,14 +113,13 @@ const rowFor = (data: readonly CompressedRow[], id: string) => data.find((row) =
  */
 export function selectionNeedsRefresh(
   selectedId: string | null,
-  prevData: readonly CompressedRow[],
-  nextData: readonly CompressedRow[],
+  prevData: readonly CompressedLoo[],
+  nextData: readonly CompressedLoo[],
   change?: MapDataChange | null,
 ): boolean {
   if (!selectedId) return false;
   if (change) {
-    if (change.deleted?.includes(selectedId)) return true;
-    return !!change.upserted?.some((u) => (typeof u === "string" ? u : u[0]) === selectedId);
+    return change.deleted.includes(selectedId) || change.upserted.includes(selectedId);
   }
   if (prevData === nextData) return false;
   // A first load (empty → data) is not a change to the already-fetched selection.
@@ -139,10 +129,10 @@ export function selectionNeedsRefresh(
 /** Whether the latest map data says the toilet is gone (deleted, or no longer on the map). */
 export function isGoneFromMap(
   id: string,
-  nextData: readonly CompressedRow[],
+  nextData: readonly CompressedLoo[],
   change?: MapDataChange | null,
 ): boolean {
-  if (change?.deleted?.includes(id)) return true;
+  if (change?.deleted.includes(id)) return true;
   return nextData.length > 0 && !rowFor(nextData, id);
 }
 
@@ -168,8 +158,8 @@ export function interpretRefetch(result: LooDetailResult, goneFromMap: boolean):
 
 // ── Stale / offline notice ──────────────────────────────────────────────────
 
-const formatClock = (when: number | string | Date): string | null => {
-  const date = when instanceof Date ? when : new Date(when);
+const formatClock = (when: number): string | null => {
+  const date = new Date(when);
   if (Number.isNaN(date.getTime())) return null;
   return new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit" }).format(date);
 };
@@ -178,13 +168,10 @@ const formatClock = (when: number | string | Date): string | null => {
  * The small map notice for useMapData's status, or null when the data is fresh/loading.
  * `lastSyncedAt` is when the shown data was last confirmed with the server.
  */
-export function freshnessNotice(
-  status: string | undefined,
-  lastSyncedAt?: number | string | Date | null,
-): string | null {
+export function freshnessNotice(status: MapDataStatus, lastSyncedAt: number | null): string | null {
   if (status === "offline") return "Offline — showing saved data";
   if (status === "stale") {
-    const time = lastSyncedAt != null ? formatClock(lastSyncedAt) : null;
+    const time = lastSyncedAt !== null ? formatClock(lastSyncedAt) : null;
     return time
       ? `Couldn't refresh — showing data from ${time}`
       : "Couldn't refresh — showing saved data";

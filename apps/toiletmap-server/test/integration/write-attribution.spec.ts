@@ -23,14 +23,12 @@ import { cleanupManager } from "./utils/cleanup";
 import { getTestDatabaseUrl } from "./utils/env";
 import { createFixtureFactory } from "./utils/fixtures";
 import type { QueuedBody, SavedLooBody } from "./utils/response-types";
-import { sessionHeaders } from "./utils/session";
+import { bearer, sessionHeaders } from "./utils/session";
 import { callApi, jsonRequest, readJson } from "./utils/test-client";
 
 const fixtures = createFixtureFactory();
 
-const bearer = (sub: string, permissions: string[] = []) => ({
-  Authorization: `Bearer ${getTestContext().issueToken({ sub, permissions })}`,
-});
+const bearerFor = (sub: string, permissions: string[] = []) => bearer({ sub, permissions });
 
 /** A distinctive sub per test, so a leak is easy to search for. */
 const uniqueSub = () => `auth0|attribution-${randomBytes(6).toString("hex")}`;
@@ -60,7 +58,7 @@ describe("direct writes store the caller's sub", () => {
     const creator = uniqueSub();
     const created = await callApi(
       "/api/loos",
-      jsonRequest("POST", { name: "Attributed", location: LONDON }, bearer(creator)),
+      jsonRequest("POST", { name: "Attributed", location: LONDON }, bearerFor(creator)),
     );
     expect(created.status).toBe(201);
     const { id } = await readJson<SavedLooBody>(created);
@@ -70,7 +68,7 @@ describe("direct writes store the caller's sub", () => {
     const editor = uniqueSub();
     const edited = await callApi(
       `/api/loos/${id}`,
-      jsonRequest("PUT", { notes: "Edited" }, bearer(editor)),
+      jsonRequest("PUT", { notes: "Edited" }, bearerFor(editor)),
     );
     expect(edited.status).toBe(200);
     expect(await updatedBySub(id)).toBe(editor);
@@ -78,7 +76,7 @@ describe("direct writes store the caller's sub", () => {
     const reporter = uniqueSub();
     const reported = await callApi(
       `/api/loos/${id}/report`,
-      jsonRequest("POST", { reason: "not_public" }, bearer(reporter)),
+      jsonRequest("POST", { reason: "not_public" }, bearerFor(reporter)),
     );
     expect(reported.status).toBe(200);
     expect(await updatedBySub(id)).toBe(reporter);
@@ -86,7 +84,7 @@ describe("direct writes store the caller's sub", () => {
     const restorer = uniqueSub();
     const restored = await callApi(
       `/api/loos/${id}/restore`,
-      jsonRequest("POST", {}, bearer(restorer)),
+      jsonRequest("POST", {}, bearerFor(restorer)),
     );
     expect(restored.status).toBe(200);
     expect(await updatedBySub(id)).toBe(restorer);
@@ -94,7 +92,7 @@ describe("direct writes store the caller's sub", () => {
     const verifier = uniqueSub();
     const verified = await callApi(`/api/loos/${id}/verify`, {
       method: "POST",
-      headers: bearer(verifier),
+      headers: bearerFor(verifier),
     });
     expect(verified.status).toBe(200);
     expect(await updatedBySub(id)).toBe(verifier);
@@ -112,7 +110,7 @@ describe("direct writes store the caller's sub", () => {
       jsonRequest(
         "PUT",
         { name: "Admin upsert", location: LONDON },
-        bearer(adminSub, ["access:admin"]),
+        bearerFor(adminSub, ["access:admin"]),
       ),
     );
     expect(response.status).toBe(201);
@@ -121,7 +119,10 @@ describe("direct writes store the caller's sub", () => {
 
   it("stores NULL for an anonymous verify", async () => {
     const loo = await fixtures.loos.create();
-    await callApi(`/api/loos/${loo.id}`, jsonRequest("PUT", { notes: "x" }, bearer(uniqueSub())));
+    await callApi(
+      `/api/loos/${loo.id}`,
+      jsonRequest("PUT", { notes: "x" }, bearerFor(uniqueSub())),
+    );
     const verified = await callApi(`/api/loos/${loo.id}/verify`, { method: "POST" });
     expect(verified.status).toBe(200);
     expect(await updatedBySub(loo.id)).toBeNull();
@@ -148,7 +149,11 @@ describe("queued changes: approval credits the submitter's sub", () => {
     const loo = await fixtures.loos.create({ location: LONDON });
     const queued = await callApi(
       `/api/loos/${loo.id}`,
-      jsonRequest("PUT", { location: { lat: LONDON.lat + 0.01, lng: LONDON.lng } }, bearer(mover)),
+      jsonRequest(
+        "PUT",
+        { location: { lat: LONDON.lat + 0.01, lng: LONDON.lng } },
+        bearerFor(mover),
+      ),
     );
     expect(queued.status).toBe(202);
     const { id: pendingId } = await readJson<QueuedBody>(queued);
@@ -165,7 +170,7 @@ describe("queued changes: approval credits the submitter's sub", () => {
     const loo = await fixtures.loos.create({ notes: "Before" });
     await callApi(
       `/api/loos/${loo.id}`,
-      jsonRequest("PUT", { notes: "Signed" }, bearer(uniqueSub())),
+      jsonRequest("PUT", { notes: "Signed" }, bearerFor(uniqueSub())),
     );
 
     const queued = await callApi(`/api/loos/${loo.id}`, jsonRequest("PUT", { notes: "Anon" }));
@@ -208,7 +213,7 @@ describe("queued changes: approval credits the submitter's sub", () => {
 
       // Admin history names the submitter, not the moderator.
       const reports = await callApi(`/api/loos/${loo.id}/reports?hydrate=true`, {
-        headers: bearer(uniqueSub(), ["access:admin"]),
+        headers: bearerFor(uniqueSub(), ["access:admin"]),
       });
       const { data } = await readJson<{ data: Array<{ contributor: string }> }>(reports);
       const names = data.map((report) => report.contributor);
@@ -255,7 +260,7 @@ describe("queued changes: approval credits the submitter's sub", () => {
       const name = `Blocked create ${randomBytes(4).toString("hex")}`;
       const created = await callApi(
         "/api/loos",
-        jsonRequest("POST", { name, location: LONDON }, bearer(BLOCKED_SUB)),
+        jsonRequest("POST", { name, location: LONDON }, bearerFor(BLOCKED_SUB)),
       );
       expect(created.status).toBe(202);
       const { id: createId } = await readJson<QueuedBody>(created);
@@ -276,7 +281,7 @@ describe("queued changes: approval credits the submitter's sub", () => {
       const loo = await fixtures.loos.create();
       const removal = await callApi(
         `/api/loos/${loo.id}/report`,
-        jsonRequest("POST", { reason: "does_not_exist" }, bearer(BLOCKED_SUB)),
+        jsonRequest("POST", { reason: "does_not_exist" }, bearerFor(BLOCKED_SUB)),
       );
       expect(removal.status).toBe(202);
       const { id: removalId } = await readJson<QueuedBody>(removal);
@@ -286,7 +291,7 @@ describe("queued changes: approval credits the submitter's sub", () => {
 
       const restoral = await callApi(
         `/api/loos/${loo.id}/restore`,
-        jsonRequest("POST", {}, bearer(BLOCKED_SUB)),
+        jsonRequest("POST", {}, bearerFor(BLOCKED_SUB)),
       );
       expect(restoral.status).toBe(202);
       const { id: restoreId } = await readJson<QueuedBody>(restoral);
@@ -333,7 +338,7 @@ describe("legacy-app writes (toiletmap_web, no actor setting)", () => {
     const appSub = uniqueSub();
     const edited = await callApi(
       `/api/loos/${id}`,
-      jsonRequest("PUT", { notes: "From the new app" }, bearer(appSub)),
+      jsonRequest("PUT", { notes: "From the new app" }, bearerFor(appSub)),
     );
     expect(edited.status).toBe(200);
     expect(await updatedBySub(id)).toBe(appSub);
@@ -361,16 +366,16 @@ describe("the sub is never published", () => {
     const name = `Private sub ${randomBytes(4).toString("hex")}`;
     const created = await callApi(
       "/api/loos",
-      jsonRequest("POST", { name, location: LONDON }, bearer(sub)),
+      jsonRequest("POST", { name, location: LONDON }, bearerFor(sub)),
     );
     expect(created.status).toBe(201);
     const createdText = await created.text();
     const { id, geohash } = JSON.parse(createdText) as SavedLooBody;
     cleanupManager.trackLoo(id);
-    await callApi(`/api/loos/${id}`, jsonRequest("PUT", { notes: "Second" }, bearer(sub)));
+    await callApi(`/api/loos/${id}`, jsonRequest("PUT", { notes: "Second" }, bearerFor(sub)));
     expect(await updatedBySub(id)).toBe(sub);
 
-    const admin = bearer("auth0|attribution-admin", ["access:admin"]);
+    const admin = bearerFor("auth0|attribution-admin", ["access:admin"]);
     const graphql = `{ loo(id: "${id}") { id name notes } reportsForLoo(id: "${id}") { id contributor createdAt notes } }`;
     const responses = await Promise.all([
       callApi(`/api/loos/${id}`),

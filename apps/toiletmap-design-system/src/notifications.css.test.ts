@@ -220,7 +220,7 @@ describe("Button.css destructive variant", () => {
 
   it("is white on red and stays red on hover and keyboard focus", () => {
     expect(declarationsFor(rules, ".button--destructive")).toMatchObject({
-      color: "var(--color-white)",
+      color: "var(--color-base-white)",
       "background-color": "var(--color-destructive)",
     });
     expect(

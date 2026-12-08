@@ -13,8 +13,8 @@ const AUTH_SERVER_URL = `http://127.0.0.1:${process.env.AUTH_SERVER_PORT || 4455
  *
  * Usage:
  *   pnpm token:issue
- *   pnpm token:issue --name="Jane Doe" --email="jane@example.com"
- *   pnpm token:issue --admin
+ *
+ * The token is the mock "Test User" token, which carries `access:admin`.
  *
  * The token can be used with the Authorization header:
  *   curl -H "Authorization: Bearer <token>" http://localhost:8787/api/loos
@@ -22,11 +22,6 @@ const AUTH_SERVER_URL = `http://127.0.0.1:${process.env.AUTH_SERVER_PORT || 4455
 async function main() {
   const { values } = parseArgs({
     options: {
-      name: { type: "string", default: "Local Developer" },
-      email: { type: "string", default: "dev@localhost" },
-      nickname: { type: "string", default: "dev" },
-      admin: { type: "boolean", default: false },
-      sub: { type: "string", default: "auth0|local-dev-user" },
       help: { type: "boolean", short: "h", default: false },
     },
     allowPositionals: false,
@@ -40,21 +35,10 @@ IMPORTANT: The auth server must be running on ${AUTH_SERVER_URL}.
 Start it with: pnpm dev (Wrangler + auth) or pnpm auth:server
 
 Usage:
-  pnpm token:issue [options]
-
-Options:
-  --name <string>      User's full name (default: "Local Developer")
-  --email <string>     User's email (default: "dev@localhost")
-  --nickname <string>  User's nickname (default: "dev")
-  --sub <string>       User's subject ID (default: "auth0|local-dev-user")
-  --admin              Include admin permissions
-  -h, --help           Show this help message
-
-Examples:
   pnpm token:issue
-  pnpm token:issue --name="Jane Doe" --email="jane@example.com"
-  pnpm token:issue --admin
-  pnpm token:issue --name="Admin User" --admin
+  pnpm token:issue --help
+
+The token is the mock "Test User" token, which carries access:admin.
 
 Use the token with curl:
   TOKEN=$(pnpm token:issue)

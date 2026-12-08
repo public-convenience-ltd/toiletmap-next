@@ -40,7 +40,7 @@ const CACHE_KEY_VERSION = "2";
 /** The key every isolate shares on the Nominatim budget's rate-limit binding. */
 export const NOMINATIM_BUDGET_KEY = "nominatim";
 
-const querySchema = z.object({
+export const geocodeQuerySchema = z.object({
   q: z
     .string({ error: "Enter a place or postcode to search for" })
     .transform(normaliseQuery)
@@ -91,7 +91,7 @@ export const createGeocodeRouter = (geocoder: Geocoder = createGeocoder()) => {
   router.get("/", (c, next) => (modeOf(c) === "suggest" ? next() : rateLimiters.geocode(c, next)));
 
   router.get("/", async (c) => {
-    const parsed = querySchema.safeParse({ q: c.req.query("q"), mode: c.req.query("mode") });
+    const parsed = geocodeQuerySchema.safeParse({ q: c.req.query("q"), mode: c.req.query("mode") });
     if (!parsed.success) {
       return c.json(
         { message: parsed.error.issues[0]?.message ?? "Invalid search", error: "invalid_query" },

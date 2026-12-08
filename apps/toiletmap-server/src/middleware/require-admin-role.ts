@@ -10,7 +10,7 @@ interface AdminRoleOptions {
 
 /**
  * Requires a confirmed admin (`checkAdminAccess` in `auth/access.ts`). Use
- * after requireAuth. When Auth0 confirms the user is not an admin, or is
+ * after requireAdminAuth. When Auth0 confirms the user is not an admin, or is
  * blocked, the session is cleared. When it cannot answer, access is denied but
  * the session is kept, and the handler is told why so it does not tell an
  * admin they are not one.

@@ -267,6 +267,32 @@ describe("readDatasetManifest", () => {
     });
   });
 
+  it("ignores fields it does not know, and reads a manifest without archives", async () => {
+    const { archives: _archives, ...withoutArchives } = manifest;
+    bucket.put(
+      "latest/manifest.json",
+      JSON.stringify({ ...withoutArchives, schemaVersion: 2, mirrors: ["https://example.test"] }),
+    );
+    expect(await readDatasetManifest(bucket)).toEqual({
+      status: "ok",
+      manifest: {
+        generatedAt: manifest.generatedAt,
+        date: manifest.date,
+        rowCount: 3,
+        files: [
+          {
+            name: "toilets.json",
+            format: "json",
+            key: "latest/toilets.json",
+            size: 1_234_567,
+            sha256: "ab".repeat(32),
+          },
+        ],
+        archives: [],
+      },
+    });
+  });
+
   it("tells no bucket and no manifest apart from a failed or unreadable read", async () => {
     expect(await readDatasetManifest(undefined)).toEqual({ status: "unconfigured" });
     expect(await readDatasetManifest(new FakeDatasetBucket())).toEqual({ status: "missing" });

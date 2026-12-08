@@ -29,7 +29,7 @@ afterEach(() => {
 
 const setup = (props: Partial<FeedbackFormProps> = {}) => {
   const user = userEvent.setup();
-  render(<FeedbackForm apiUrl="" {...props} />);
+  render(<FeedbackForm {...props} />);
   return user;
 };
 

@@ -70,7 +70,6 @@ const setup = (
   const user = userEvent.setup();
   render(
     <ExplorerSearch
-      apiUrl=""
       initialQuery={props.initialQuery ?? DEFAULT_EXPLORER_QUERY}
       initialResults={props.initialResults === undefined ? firstPage : props.initialResults}
       areaNames={props.areaNames ?? ["Bath", "Leeds"]}

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { generateLooId, LOO_ID_LENGTH } from "../../src/services/loo";
-import { getTestContext } from "./setup";
+import { LOO_ID_LENGTH } from "../../src/common/constants";
+import { generateLooId } from "../../src/services/loo";
 import { cleanupManager } from "./utils/cleanup";
 import { createFixtureFactory } from "./utils/fixtures";
 import type {
@@ -9,24 +9,16 @@ import type {
   LooResponse,
   QueuedBody,
 } from "./utils/response-types";
+import { bearer } from "./utils/session";
 import { callApi, jsonRequest, readJson } from "./utils/test-client";
 
 const fixtures = createFixtureFactory();
 
-const authHeaders = () => {
-  const { issueToken } = getTestContext();
-  return {
-    Authorization: `Bearer ${issueToken()}`,
-  };
-};
-
-const authedJson = (method: string, body: unknown) => jsonRequest(method, body, authHeaders());
+const authedJson = (method: string, body: unknown) => jsonRequest(method, body, bearer());
 
 /** Only admins may choose a create's id or create with PUT (see write-guards.ts). */
 const adminJson = (method: string, body: unknown) =>
-  jsonRequest(method, body, {
-    Authorization: `Bearer ${getTestContext().issueToken({ permissions: ["access:admin"] })}`,
-  });
+  jsonRequest(method, body, bearer({ permissions: ["access:admin"] }));
 
 describe("Loo mutation endpoints", () => {
   describe("POST /api/loos", () => {

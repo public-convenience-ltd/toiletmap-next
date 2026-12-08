@@ -45,8 +45,9 @@ Lines worth searching for:
 | "Failed to check whether user is blocked" | An Auth0 lookup failed; that user's writes are queued. |
 | "Could not read write_mode from SETTINGS" | KV is unreadable; the last known mode is used. |
 | "Dataset export refused" / "Dataset export failed" | See [dataset export](dataset-export.md#monitoring-and-failures). |
-| "Slack alert failed" | A Slack message was not delivered. Has the alert and the HTTP status or error name. See [alerts](../../../../docs/write-safety.md#alerts). |
+| "Slack alert failed" / "Slack alert skipped" | A Slack message was not delivered, or not sent because building it failed (a count query, say). Has the alert and the HTTP status or error name. See [alerts](../../../../docs/write-safety.md#alerts). |
 | "Legacy GraphQL request" | One per GraphQL call, with the operation name. |
+| "Left a queued change pending: its payload could not be read" / "Rejected a queued change whose payload could not be read" | An approve or reject of a change the current schema refuses. Has the change id, type and the failing field paths and Zod codes. |
 
 The client worker logs CSP reports as `[csp] ...` lines
 ([client security](../../../toiletmap-client/docs/security.md#report-only)).

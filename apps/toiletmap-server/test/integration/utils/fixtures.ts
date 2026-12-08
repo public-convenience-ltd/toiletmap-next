@@ -159,3 +159,12 @@ class FixtureFactory {
 }
 
 export const createFixtureFactory = () => new FixtureFactory();
+
+/**
+ * A random point in the Highlands, away from other tests' loos, so proximity
+ * queries (whose responses are cached per URL) see only this test's loos.
+ */
+export const uniqueLocation = () => ({
+  lat: 56.5 + Math.random() * 1.5,
+  lng: -5 + Math.random() * 1.5,
+});

@@ -39,6 +39,9 @@ importers:
       '@astrojs/preact':
         specifier: ^6.1.1
         version: 6.1.1(@babel/core@7.29.7)(@types/node@26.6.6)(esbuild@0.28.2)(jiti@2.7.0)(preact@10.29.8)(rollup@4.60.3)(tsx@4.23.15)(yaml@2.9.1)
+      '@toiletmap/api-contract':
+        specifier: workspace:*
+        version: link:../../packages/api-contract
       '@toiletmap/auth':
         specifier: workspace:*
         version: link:../../packages/auth
@@ -69,6 +72,9 @@ importers:
       toiletmap-design-system:
         specifier: workspace:*
         version: link:../toiletmap-design-system
+      zod:
+        specifier: ^4.6.7
+        version: 4.6.7
     devDependencies:
       '@astrojs/check':
         specifier: ^0.9.12
@@ -146,6 +152,9 @@ importers:
       '@prisma/client':
         specifier: ^7.10.1
         version: 7.10.1(prisma@7.10.1(@types/node@26.6.6)(@types/react@19.2.18)(magicast@0.5.5)(react-dom@19.2.0(react@19.2.0))(react@19.2.0)(typescript@7.0.2))(typescript@7.0.2)
+      '@toiletmap/api-contract':
+        specifier: workspace:*
+        version: link:../../packages/api-contract
       '@toiletmap/auth':
         specifier: workspace:*
         version: link:../../packages/auth
@@ -199,11 +208,30 @@ importers:
         specifier: ^4.1.12
         version: 4.1.12(@types/node@26.6.6)(happy-dom@21.0.4)(msw@2.12.2(@types/node@26.6.6)(typescript@7.0.2))(vite@8.3.5(@types/node@26.6.6)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1))
 
+  packages/api-contract:
+    dependencies:
+      '@toiletmap/opening-hours':
+        specifier: workspace:*
+        version: link:../opening-hours
+      zod:
+        specifier: ^4.6.7
+        version: 4.6.7
+    devDependencies:
+      typescript:
+        specifier: 7.0.2
+        version: 7.0.2
+      vitest:
+        specifier: ^4.1.12
+        version: 4.1.12(@types/node@26.6.6)(happy-dom@21.0.4)(msw@2.12.2(@types/node@26.6.6)(typescript@7.0.2))(vite@8.3.5(@types/node@26.6.6)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1))
+
   packages/auth:
     dependencies:
       hono:
         specifier: ^4.13.16
         version: 4.13.16
+      zod:
+        specifier: ^4.6.7
+        version: 4.6.7
     devDependencies:
       '@types/node':
         specifier: 26.6.6

@@ -5,10 +5,10 @@
 import { randomBytes } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { __moderationAlertTestUtils } from "../../src/services/moderation-alert";
-import { getPrismaClient, getTestContext } from "./setup";
+import { getPrismaClient } from "./setup";
 import { BLOCKED_SUB, useAuth0ManagementStub } from "./utils/auth0-management";
 import { cleanupManager } from "./utils/cleanup";
-import { createFixtureFactory } from "./utils/fixtures";
+import { createFixtureFactory, uniqueLocation } from "./utils/fixtures";
 import type {
   ConflictBody,
   DumpBody,
@@ -22,6 +22,7 @@ import type {
   UpdatesBody,
   VerifyBody,
 } from "./utils/response-types";
+import { bearer } from "./utils/session";
 import {
   callApi,
   createCapturingExecutionContext,
@@ -35,24 +36,15 @@ const fixtures = createFixtureFactory();
 useAuth0ManagementStub();
 
 /** Signed in with no permissions at all (the default test token): writes directly. */
-const trustedHeaders = () => ({ Authorization: `Bearer ${getTestContext().issueToken()}` });
+const trustedHeaders = () => bearer();
 
 /** An admin: trusted like anyone else signed in. */
-const adminHeaders = () => ({
-  Authorization: `Bearer ${getTestContext().issueToken({
-    sub: "auth0|admin-only",
-    permissions: ["access:admin"],
-  })}`,
-});
+const adminHeaders = () => bearer({ sub: "auth0|admin-only", permissions: ["access:admin"] });
 
 /** Signed in, but blocked in Auth0: changes are queued. */
 const BLOCKED_NICKNAME = "blocked-contributor";
-const blockedHeaders = () => ({
-  Authorization: `Bearer ${getTestContext().issueToken({
-    sub: BLOCKED_SUB,
-    app_metadata: { nickname: BLOCKED_NICKNAME },
-  })}`,
-});
+const blockedHeaders = () =>
+  bearer({ sub: BLOCKED_SUB, app_metadata: { nickname: BLOCKED_NICKNAME } });
 
 const post = (path: string, body: unknown, headers: Record<string, string> = {}) =>
   callApi(path, jsonRequest("POST", body, headers));
@@ -61,15 +53,6 @@ const pendingRow = (id: string) => {
   cleanupManager.trackPendingChange(id);
   return getPrismaClient().pending_change.findUnique({ where: { id } });
 };
-
-/**
- * A location nobody else uses, so proximity queries (whose responses are
- * cached per URL) see only this test's loos. Somewhere in the Highlands.
- */
-const uniqueLocation = () => ({
-  lat: 56.5 + Math.random() * 1.5,
-  lng: -5 + Math.random() * 1.5,
-});
 
 /** ~`metres` north of a point. */
 const offsetNorth = (point: { lat: number; lng: number }, metres: number) => ({

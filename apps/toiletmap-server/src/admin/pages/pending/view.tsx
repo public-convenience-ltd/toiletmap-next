@@ -4,25 +4,26 @@
  * change, and Approve / Reject. Never shows the submitter's IP or Auth0 sub.
  */
 import type { Child } from "hono/jsx";
+import { UNNAMED_CONTRIBUTOR_LABEL } from "../../../services/loo/mappers";
 import type { LooResponse } from "../../../services/loo/types";
+import {
+  type PayloadIssue,
+  parseMutationPayload,
+  parseRemovePayload,
+  parseRestorePayload,
+} from "../../../services/pending-change/payloads";
 import type {
   PendingChangeRow,
   PendingOrder,
   PendingPage,
 } from "../../../services/pending-change/pending-change.service";
-import {
-  Button,
-  Notice,
-  type NoticeTone,
-  PageHeader,
-  Tag,
-  VisuallyHidden,
-} from "../../components/ds";
+import { Button, Notice, PageHeader, Tag, VisuallyHidden } from "../../components/ds";
 import { Layout } from "../../components/Layout";
+import { Pager } from "../../components/Pager";
 import { TimeAgo } from "../../components/TimeAgo";
+import { findNotice, type NoticeTable } from "../../utils/notices";
 import {
   type AreaContext,
-  asPayload,
   CHANGE_KIND_LABELS,
   categoryLabel,
   changedDays,
@@ -33,8 +34,7 @@ import {
   editChanges,
   type FieldChange,
   formatValue,
-  parseRemovePayload,
-  parseRestorePayload,
+  issueSummary,
   REMOVAL_CATEGORY_LABELS,
   unchangedLabel,
 } from "./format";
@@ -45,10 +45,7 @@ import {
  */
 export const REVIEWED_VERSION_FIELD = "reviewedUpdatedAt";
 
-/**
- * Fixed notice codes. The redirect carries only a code, never free text, so nothing
- * user-controlled is reflected into the page.
- */
+/** Fixed notice codes (see utils/notices.ts). */
 const NOTICES = {
   approved: { tone: "success", text: "Approved. The change is live." },
   "approved-noop": {
@@ -73,17 +70,17 @@ const NOTICES = {
     tone: "warning",
     text: "The toilet this one duplicates no longer exists or has been removed. Nothing was applied. Reject the request, or ask for the right duplicate.",
   },
-  malformed: { tone: "warning", text: "The change was malformed, so it was rejected." },
+  unreadable: {
+    tone: "warning",
+    text: "The change could not be read, so nothing was applied. It has been left in the queue.",
+  },
   "read-only": {
     tone: "warning",
     text: "Editing is paused (write_mode is read-only), so nothing was approved or rejected. See docs/runbooks/kill-switch.md.",
   },
-} as const satisfies Record<string, { tone: NoticeTone; text: string }>;
+} as const satisfies NoticeTable;
 
 export type NoticeCode = keyof typeof NOTICES;
-
-const isNoticeCode = (code: string | undefined): code is NoticeCode =>
-  code !== undefined && Object.hasOwn(NOTICES, code);
 
 export type QueueItem = {
   row: PendingChangeRow;
@@ -184,11 +181,27 @@ const Problem = ({ children }: { children: Child }) => <p class="admin-warning">
 
 const MISSING_TOILET = "This toilet no longer exists. Approving rejects the change.";
 
+/**
+ * A change whose stored payload the current schema refuses (services/pending-change/payloads.ts),
+ * and where it failed: field paths and Zod codes, never stored values or key names.
+ */
+const Unreadable = ({ issues }: { issues: PayloadIssue[] }) => (
+  <>
+    <Problem>
+      This change could not be read, so it cannot be applied. Approving leaves it in the queue; you
+      can reject it.
+    </Problem>
+    <Muted>Where it failed: {issueSummary(issues)}</Muted>
+  </>
+);
+
 /* ----------------------------------------------------------------- Bodies */
 
 const EditBody = ({ row, current, areas }: QueueItem) => {
+  const payload = parseMutationPayload(row.payload);
+  if (!payload.ok) return <Unreadable issues={payload.issues} />;
   if (!current) return <Problem>{MISSING_TOILET}</Problem>;
-  const { changes, unchanged } = editChanges(asPayload(row.payload), current, areas);
+  const { changes, unchanged } = editChanges(payload.fields, current, areas);
   if (changes.length === 0) {
     return <Muted>Every field already matches the toilet. Approving changes nothing.</Muted>;
   }
@@ -202,7 +215,9 @@ const EditBody = ({ row, current, areas }: QueueItem) => {
 };
 
 const CreateBody = ({ row, areas }: QueueItem) => {
-  const values = createValues(asPayload(row.payload), areas);
+  const payload = parseMutationPayload(row.payload);
+  if (!payload.ok) return <Unreadable issues={payload.issues} />;
+  const values = createValues(payload.fields, areas);
   if (values.length === 0) return <Problem>This new toilet has no details. Reject it.</Problem>;
   return (
     <Pairs
@@ -224,8 +239,9 @@ const RemovalBody = ({ row, current, duplicate, areas }: QueueItem) => {
   // An edit that takes the toilet off the map is shown as the edit it is.
   if (row.type === "update") return <EditBody row={row} current={current} areas={areas} />;
 
-  const payload = parseRemovePayload(row.payload);
-  if (!payload) return <Problem>This removal request is malformed. Reject it.</Problem>;
+  const read = parseRemovePayload(row.payload);
+  if (!read.ok) return <Unreadable issues={read.issues} />;
+  const payload = read.fields;
 
   const pairs: Array<{ label: string; value: Child }> = [
     { label: "Reason", value: REMOVAL_CATEGORY_LABELS[payload.reason] },
@@ -253,7 +269,9 @@ const RemovalBody = ({ row, current, duplicate, areas }: QueueItem) => {
 };
 
 const RestoreBody = ({ row, current }: QueueItem) => {
-  const { details } = parseRestorePayload(row.payload);
+  const read = parseRestorePayload(row.payload);
+  if (!read.ok) return <Unreadable issues={read.issues} />;
+  const { details } = read.fields;
   return (
     <>
       <Pairs
@@ -284,7 +302,10 @@ const RestoreBody = ({ row, current }: QueueItem) => {
 
 const toiletName = ({ row, current }: QueueItem) => {
   if (current?.name) return current.name;
-  if (row.type === "create") return asPayload(row.payload).name || "Unnamed toilet";
+  if (row.type === "create") {
+    const payload = parseMutationPayload(row.payload);
+    return (payload.ok && payload.fields.name) || "Unnamed toilet";
+  }
   if (current) return "Unnamed toilet";
   return row.loo_id ? "Deleted toilet" : "Unknown toilet";
 };
@@ -296,7 +317,7 @@ const toiletName = ({ row, current }: QueueItem) => {
 const submitterName = (row: PendingChangeRow) => {
   if (!row.submitted_by) return "Anonymous";
   if (row.submitter_sub && row.submitted_by === row.submitter_sub) {
-    return "Signed-in user (no name)";
+    return UNNAMED_CONTRIBUTOR_LABEL;
   }
   return row.submitted_by;
 };
@@ -384,41 +405,30 @@ const QueueNav = ({
   /** Each nav landmark needs its own name. */
   label: string;
 }) => (
-  <nav class="admin-pagination" aria-label={label}>
-    <p class="admin-muted">
-      {page.total} pending {page.total === 1 ? "change" : "changes"} · Page {page.page} of{" "}
-      {page.pageCount} ·{" "}
-      {order === "oldest" ? (
-        <>
-          <strong aria-current="true">Oldest first</strong> ·{" "}
-          <a href={pendingHref(1, "newest")}>Newest first</a>
-        </>
-      ) : (
-        <>
-          <a href={pendingHref(1, "oldest")}>Oldest first</a> ·{" "}
-          <strong aria-current="true">Newest first</strong>
-        </>
-      )}
-    </p>
-    {page.pageCount > 1 && (
-      <p class="admin-actions">
-        {page.page > 1 && (
-          <Button href={pendingHref(page.page - 1, order)} variant="secondary" rel="prev">
-            Previous
-          </Button>
-        )}
-        {page.page < page.pageCount && (
-          <Button href={pendingHref(page.page + 1, order)} variant="secondary" rel="next">
-            Next
-          </Button>
-        )}
-      </p>
+  <Pager
+    page={page.page}
+    pageCount={page.pageCount}
+    href={(number) => pendingHref(number, order)}
+    label={label}
+  >
+    {page.total} pending {page.total === 1 ? "change" : "changes"} · Page {page.page} of{" "}
+    {page.pageCount} ·{" "}
+    {order === "oldest" ? (
+      <>
+        <strong aria-current="true">Oldest first</strong> ·{" "}
+        <a href={pendingHref(1, "newest")}>Newest first</a>
+      </>
+    ) : (
+      <>
+        <a href={pendingHref(1, "oldest")}>Oldest first</a> ·{" "}
+        <strong aria-current="true">Newest first</strong>
+      </>
     )}
-  </nav>
+  </Pager>
 );
 
 export const PendingPageView = (props: PendingViewProps) => {
-  const notice = isNoticeCode(props.notice) ? NOTICES[props.notice] : null;
+  const notice = findNotice(NOTICES, props.notice);
   return Layout({
     title: "Pending changes",
     children: (

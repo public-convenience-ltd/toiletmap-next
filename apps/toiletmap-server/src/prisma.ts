@@ -1,12 +1,15 @@
 import { PrismaPg } from "@prisma/adapter-pg";
 import type { PrismaClient as PrismaClientType } from "./generated/prisma/client";
-// Directly import and re-export Prisma namespace for type resolution
+// The `Prisma` namespace (Prisma.sql, Prisma.join, the input types), from the
+// Workers client in every environment: the Node client used in tests accepts
+// its values too.
 import { Prisma } from "./generated/prisma/client";
 import type { Env } from "./types";
 
 export { Prisma };
 
-// Use test-compatible client in Node.js test environment, Cloudflare client otherwise
+// Vitest runs on Node: there, use the Node client (the `client_sidecar` generator in
+// prisma/schema.prisma). The worker uses the `runtime = "cloudflare"` client.
 const isTestEnv = process.env.NODE_ENV === "test" || process.env.VITEST === "true";
 const clientModule = isTestEnv
   ? await import("../test/integration/generated/client/client")

@@ -24,6 +24,13 @@ export const DUMP_EDGE_TTL_SECONDS = 3600;
 export const UPDATES_CACHE_CONTROL = "no-store";
 
 /**
+ * Responses that hold personal data (`GET /` with the caller's own profile,
+ * reports with contributor names, `/admin` pages): no browser or shared
+ * cache may keep a copy.
+ */
+export const PERSONAL_CACHE_CONTROL = "no-store";
+
+/**
  * `/api/loos/:id`: revalidate on every use (cheap 304 via ETag). Private
  * because the API applies optional auth to every `/api/*` request, so a shared
  * cache must never reuse one caller's copy for another.

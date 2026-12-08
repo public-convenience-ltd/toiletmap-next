@@ -2,6 +2,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from "vitest";
 import type { LooDetail } from "../../api/loos";
+import { blankLoo } from "../../api/loos.testutil";
 import {
   applyLocalMutation,
   type CompressedLoo,
@@ -238,7 +239,7 @@ const weekHours = (): ([string, string] | [])[] =>
   Array.from({ length: 7 }, () => ["09:00", "17:00"] as [string, string]);
 
 const makeLoo = (overrides: Partial<LooDetail> = {}): LooDetail => ({
-  id: LOO_ID,
+  ...blankLoo(LOO_ID),
   name: "High Street toilets",
   location: { lat: 51.501234567, lng: -0.141234567 },
   accessible: true,
@@ -316,14 +317,13 @@ const renderEdit = (
       mode="edit"
       initialData={loo}
       looId={loo.id}
-      apiUrl=""
       isAuthenticated={isAuthenticated}
       {...extra}
     />,
   );
 
 const renderAdd = (isAuthenticated = true) =>
-  render(<LooForm mode="add" initialData={null} apiUrl="" isAuthenticated={isAuthenticated} />);
+  render(<LooForm mode="add" initialData={null} isAuthenticated={isAuthenticated} />);
 
 /** The parsed JSON body and init of the n-th fetch call. */
 const request = (index = 0) => {
@@ -570,11 +570,10 @@ describe("LooForm (edit)", () => {
     });
   });
 
-  it("passes the picker its mode, the API origin and the toilet to exclude", () => {
+  it("passes the picker its mode, the original location and the toilet to exclude", () => {
     renderEdit();
     expect(pickerProps.last).toMatchObject({
       mode: "edit",
-      apiUrl: "",
       excludeId: LOO_ID,
       originalLocation: { lat: 51.501234567, lng: -0.141234567 },
       blockedIssue: null,
@@ -1440,7 +1439,7 @@ describe("LooForm save notice", () => {
   });
 
   it("tells a signed-in user adding a toilet it goes on the map straight away", () => {
-    render(<LooForm mode="add" initialData={null} apiUrl="" isAuthenticated canWriteDirectly />);
+    render(<LooForm mode="add" initialData={null} isAuthenticated canWriteDirectly />);
     expect(screen.getAllByText(ADDED_STRAIGHT_AWAY)).toHaveLength(1);
     expect(screen.queryByText(LIVE_STRAIGHT_AWAY)).toBeNull();
   });
@@ -1939,12 +1938,7 @@ describe("LooForm drafts", () => {
       }),
     );
     render(
-      <LooForm
-        mode="add"
-        apiUrl=""
-        isAuthenticated
-        initialView={{ lat: 51.5, lng: -0.12, zoom: 18 }}
-      />,
+      <LooForm mode="add" isAuthenticated initialView={{ lat: 51.5, lng: -0.12, zoom: 18 }} />,
     );
     expect(screen.getByTestId("picker-location")).toHaveTextContent("none");
     expect(nameInput()).toHaveValue("Half-added");
@@ -2138,7 +2132,7 @@ describe("LooForm (add)", () => {
     );
     renderAdd();
 
-    expect(pickerProps.last).toMatchObject({ mode: "add", apiUrl: "", originalLocation: null });
+    expect(pickerProps.last).toMatchObject({ mode: "add", originalLocation: null });
     expect(saveButton()).toHaveTextContent("Add toilet");
     await user.type(nameInput(), "Brand new toilet");
     await user.click(screen.getByRole("button", { name: "Stub: place pin" }));
@@ -2170,7 +2164,6 @@ describe("LooForm (add)", () => {
     render(
       <LooForm
         mode="add"
-        apiUrl=""
         isAuthenticated={true}
         initialView={{ lat: 51.5, lng: -0.12, zoom: 18 }}
       />,
@@ -2195,7 +2188,7 @@ describe("LooForm (add)", () => {
     expect((await loadMapCache())?.data).toEqual([OTHER_ROW, compressed]);
   });
 
-  it("remembers a queued new toilet under a create marker", async () => {
+  it("stores no pending notice for a queued new toilet", async () => {
     const user = userEvent.setup();
     fetchMock.mockResolvedValue(jsonResponse(202, { queued: true, id: "pending-new" }));
     renderAdd(false);
@@ -2208,8 +2201,8 @@ describe("LooForm (add)", () => {
       await screen.findByText("Thanks — a moderator will review your suggestion"),
     ).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "View this toilet" })).toBeNull();
-    expect(
-      JSON.parse(localStorage.getItem("toiletmap-pending:new:pending-new") ?? "null"),
-    ).toMatchObject({ kind: "create", pendingId: "pending-new" });
+    expect(Object.keys(localStorage).filter((key) => key.startsWith("toiletmap-pending:"))).toEqual(
+      [],
+    );
   });
 });

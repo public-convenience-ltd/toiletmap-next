@@ -2,8 +2,8 @@
  * A read-only client for the Auth0 Management API. The server makes two calls,
  * both through `request()` with a cached client-credentials token:
  *
- * - `GET /api/v2/users/{id}`: the user's profile, or only its `blocked` field
- *   (`isUserBlocked`, used by `canWriteDirectly` and the admin gate).
+ * - `GET /api/v2/users/{id}`: only the user's `blocked` field (`isUserBlocked`,
+ *   used by `canWriteDirectly` and the admin gate).
  * - `GET /api/v2/users/{id}/permissions`: the user's current permissions (the
  *   live `access:admin` check in `src/auth/access.ts`).
  *
@@ -11,6 +11,7 @@
  * needs only the `read:users` scope. Admin access (`access:admin`) is granted
  * and revoked in the Auth0 dashboard, never from this server.
  */
+import { z } from "zod";
 import type { Env } from "../../types";
 
 type Auth0ManagementClientConfig = {
@@ -28,38 +29,22 @@ type TokenCacheEntry = {
 
 const tokenCache = new Map<string, TokenCacheEntry>();
 
-export type Auth0ManagementUser = {
-  user_id: string;
-  email?: string;
-  name?: string;
-  nickname?: string;
-  given_name?: string;
-  family_name?: string;
-  picture?: string;
-  last_login?: string;
-  created_at?: string;
-  updated_at?: string;
-  logins_count?: number;
+/** A client-credentials token; without a numeric `expires_in`, it is kept for a minute. */
+const managementTokenSchema = z.object({
+  access_token: z.string().min(1),
+  expires_in: z.number().catch(60),
+});
+
+/** The one field of an Auth0 user this server reads. */
+type Auth0ManagementUser = {
   /** Set by Auth0's "Block user"; absent when the user has never been blocked. */
   blocked?: boolean;
-  app_metadata?: Record<string, unknown>;
-  user_metadata?: Record<string, unknown>;
-  identities?: Array<{
-    provider?: string;
-    user_id?: string;
-    connection?: string;
-    isSocial?: boolean;
-  }>;
 };
 
-export type Auth0PermissionRecord = {
-  id?: string;
-  permission_name: string;
-  description?: string;
-  resource_server_name?: string;
-  resource_server_identifier: string;
-  sources?: Array<{ source_name: string }>;
-};
+/** One of a user's permissions: only its name is read. */
+const permissionSchema = z.object({ permission_name: z.string() });
+
+type Auth0Permission = z.infer<typeof permissionSchema>;
 
 export class Auth0ManagementError extends Error {
   constructor(
@@ -186,31 +171,15 @@ export class Auth0ManagementClient {
       );
     }
 
-    const payload: { access_token?: string; expires_in?: number } = await response.json();
-    if (!payload.access_token) {
+    const payload = managementTokenSchema.safeParse(await response.json()).data;
+    if (!payload) {
       throw new Auth0ManagementError("Auth0 management token response missing access_token");
     }
-    const expiresIn = typeof payload.expires_in === "number" ? payload.expires_in : 60;
     tokenCache.set(this.cacheKey, {
       token: payload.access_token,
-      expiresAt: Date.now() + Math.max(expiresIn - 30, 30) * 1000,
+      expiresAt: Date.now() + Math.max(payload.expires_in - 30, 30) * 1000,
     });
     return payload.access_token;
-  }
-
-  async getUser(userId: string): Promise<Auth0ManagementUser | null> {
-    if (!userId) {
-      return null;
-    }
-    try {
-      const response = await this.request(`users/${encodeURIComponent(userId)}`, { method: "GET" });
-      return (await response.json()) as Auth0ManagementUser;
-    } catch (error) {
-      if (error instanceof Auth0ManagementError && error.status === 404) {
-        return null;
-      }
-      throw error;
-    }
   }
 
   /**
@@ -226,19 +195,23 @@ export class Auth0ManagementClient {
     const response = await this.request(`users/${encodeURIComponent(userId)}?${params}`, {
       method: "GET",
     });
-    const user = (await response.json()) as Pick<Auth0ManagementUser, "blocked">;
+    const user = (await response.json()) as Auth0ManagementUser | null;
     return user?.blocked === true;
   }
 
-  async getUserPermissions(userId: string): Promise<Auth0PermissionRecord[]> {
+  async getUserPermissions(userId: string): Promise<Auth0Permission[]> {
     if (!userId) {
       return [];
     }
     const response = await this.request(`users/${encodeURIComponent(userId)}/permissions`, {
       method: "GET",
     });
-    const results = (await response.json()) as Auth0PermissionRecord[];
-    return Array.isArray(results) ? results : [];
+    const body: unknown = await response.json();
+    if (!Array.isArray(body)) return [];
+    // An entry without a name is dropped: a permission only ever grants, so the rest still count.
+    return body.filter(
+      (entry): entry is Auth0Permission => permissionSchema.safeParse(entry).success,
+    );
   }
 }
 

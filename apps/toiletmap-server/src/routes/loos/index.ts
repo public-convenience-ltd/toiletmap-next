@@ -4,7 +4,6 @@ import { bodyLimit } from "hono/body-limit";
 import { every } from "hono/combine";
 import { canWriteDirectly, isConfirmedAdmin } from "../../auth/access";
 import { extractContributor } from "../../auth/contributor";
-import { optionalAuth } from "../../auth/middleware";
 import {
   HEAVY_PROXIMITY_RADIUS,
   HEAVY_SEARCH_LIMIT,
@@ -29,10 +28,10 @@ import {
   isEmptyMutation,
   isStaleBase,
 } from "../../services/loo/diff";
-import type {
-  DailyCapResult,
-  LooMutationBase,
-  StateChangeResult,
+import {
+  type DailyCapResult,
+  type StateChangeResult,
+  stripAreaId,
 } from "../../services/loo/loo.service";
 import { toCompressedLoo, toSearchLoo } from "../../services/loo/mappers";
 import type { WriteActor } from "../../services/loo/persistence";
@@ -42,10 +41,8 @@ import {
   scheduleModerationAlert,
   scheduleRemovalAlert,
 } from "../../services/moderation-alert";
-import type {
-  PendingChangeType,
-  PendingPayload,
-} from "../../services/pending-change/pending-change.service";
+import type { PendingPayloads } from "../../services/pending-change/payloads";
+import type { PendingChangeType } from "../../services/pending-change/pending-change.service";
 import { parseAccountDailyCap, runUnderDailyCap } from "../../services/write-caps";
 import type { AppContext, AppVariables, Env, RequestUser } from "../../types";
 import {
@@ -56,9 +53,17 @@ import {
   LOO_DETAIL_CACHE_CONTROL,
   LOO_IDS_CACHE_CONTROL,
   looEtag,
+  PERSONAL_CACHE_CONTROL,
   UPDATES_CACHE_CONTROL,
 } from "../../utils/http-cache";
 import { badRequest, notFound } from "../shared/route-helpers";
+import {
+  CONFLICT_MESSAGE,
+  type ConflictResponse,
+  type RestoredLooResponse,
+  type SavedLooResponse,
+  type StateConflictResponse,
+} from "./responses";
 import type { MetricsQuery, SearchQuery } from "./schemas";
 import {
   createMutationSchema,
@@ -86,6 +91,9 @@ import {
   type WriteRefusal,
 } from "./write-guards";
 
+// Mounted under app.ts's `/api/*` optionalAuth (the admin's in-process copy in
+// src/admin/pages/loos/detail.tsx under requireAuth), so `c.get("user")` is
+// already set for a signed-in caller.
 const loosRouter = new Hono<{ Variables: AppVariables; Bindings: Env }>();
 
 // The write kill switch (services/write-mode.ts): read-only refuses every
@@ -148,7 +156,7 @@ const writeBodyLimit = bodyLimit({
  * applied when `isHeavy` says this request is one. Registered after the
  * route's validators so `isHeavy` can read the validated parameters, and
  * before the edge cache. Confirmed admins are exempt (the admin dataset
- * explorer pages through /search and /metrics); only a token that claims
+ * explorer pages through /search); only a token that claims
  * `access:admin` costs an Auth0 Management lookup, cached per user for 60s.
  */
 const heavyReadLimit =
@@ -184,12 +192,8 @@ const cacheForAnonymous =
 const validated = (c: Context, target: "query" | "param"): Record<string, CacheKeyValue> =>
   (c.req.valid as (target: "query" | "param") => Record<string, CacheKeyValue>)(target);
 
-const CONFLICT_MESSAGE = "This toilet was changed by someone else while you were editing.";
-
-const stripMutationBase = ({ areaId: _areaId, ...loo }: LooMutationBase): LooResponse => loo;
-
 const conflictResponse = (c: AppContext, current: LooResponse) =>
-  c.json({ message: CONFLICT_MESSAGE, error: "conflict", current }, 409);
+  c.json({ message: CONFLICT_MESSAGE, error: "conflict", current } satisfies ConflictResponse, 409);
 
 /**
  * Body of a successful authenticated create/update: the loo plus its map tuple
@@ -197,7 +201,7 @@ const conflictResponse = (c: AppContext, current: LooResponse) =>
  * cache straight away instead of re-downloading the dump.
  */
 const savedLooResponse = (c: AppContext, loo: LooResponse, status: 200 | 201) =>
-  c.json({ ...loo, compressed: toCompressedLoo(loo) }, status);
+  c.json({ ...loo, compressed: toCompressedLoo(loo) } satisfies SavedLooResponse, status);
 
 /** Bounded retries when a concurrent write lands between our read and our update. */
 const MAX_UPDATE_ATTEMPTS = 3;
@@ -263,10 +267,10 @@ const writeUnderDailyCap = async <T>(
  * otherwise have written directly; a `daily_cap` one also posts the
  * daily-cap alert.
  */
-const queueForModeration = async (
+const queueForModeration = async <T extends PendingChangeType>(
   c: AppContext,
-  type: PendingChangeType,
-  payload: PendingPayload,
+  type: T,
+  payload: PendingPayloads[T],
   looId: string | null,
   baseUpdatedAt: string | Date | null | undefined,
   reason?: QueueReason,
@@ -306,7 +310,7 @@ const stateChangeResponse = (c: AppContext, result: StateChangeResult) => {
           message: "This toilet has already been removed from the map.",
           error: "already_removed",
           current: result.current,
-        },
+        } satisfies StateConflictResponse,
         409,
       );
     case "not_removed":
@@ -315,7 +319,7 @@ const stateChangeResponse = (c: AppContext, result: StateChangeResult) => {
           message: "This toilet is already on the map.",
           error: "not_removed",
           current: result.current,
-        },
+        } satisfies StateConflictResponse,
         409,
       );
     case "invalid_duplicate":
@@ -374,17 +378,12 @@ loosRouter.get(
   ),
   async (c) => {
     const { geohash } = c.req.valid("param");
-    const { active, compressed, summary } = c.req.valid("query");
+    // `summary` is accepted (and kept in the cache key) but returns the full loos.
+    const { active, compressed } = c.req.valid("query");
     const looService = c.get("looService");
 
     if (compressed) {
       const loos = await looService.getWithinGeohashCompressed(geohash, active);
-      c.set("resultCount", loos.length);
-      return c.json({ data: loos, count: loos.length });
-    }
-
-    if (summary) {
-      const loos = await looService.getWithinGeohashSummary(geohash, active);
       c.set("resultCount", loos.length);
       return c.json({ data: loos, count: loos.length });
     }
@@ -533,20 +532,19 @@ loosRouter.get(
 /** GET /loos/:id/reports */
 loosRouter.get(
   "/:id/reports",
-  optionalAuth,
   validate("param", looIdParamSchema, "Invalid id path parameter"),
   validate("query", reportsQuerySchema, "Invalid reports query parameter"),
   async (c) => {
     const { id } = c.req.valid("param");
     const { hydrate } = c.req.valid("query");
     const looService = c.get("looService");
-    const reports = await looService.getReports(id, {
-      hydrate,
-      // Auth0 must still grant access:admin (and not block the user): the
-      // token's claim alone would outlive a revocation by up to 24 h.
-      includeContributors: await isConfirmedAdmin(c, c.get("user")),
-    });
-    return c.json({ data: reports, count: reports.length });
+    // Auth0 must still grant access:admin (and not block the user): the
+    // token's claim alone would outlive a revocation by up to 24 h.
+    const includeContributors = await isConfirmedAdmin(c, c.get("user"));
+    const reports = await looService.getReports(id, { hydrate, includeContributors });
+    // Contributor names are personal: no cache may keep that copy.
+    const headers = includeContributors ? { "Cache-Control": PERSONAL_CACHE_CONTROL } : undefined;
+    return c.json({ data: reports, count: reports.length }, 200, headers);
   },
 );
 
@@ -584,7 +582,6 @@ loosRouter.get("/", validate("query", idsQuerySchema, "Invalid ids query paramet
 /** POST /loos */
 loosRouter.post(
   "/",
-  optionalAuth,
   authenticatedWriteRateLimit,
   writeBodyLimit,
   validate("json", createMutationSchema, "Invalid create request body"),
@@ -639,7 +636,6 @@ loosRouter.post(
  */
 loosRouter.put(
   "/:id",
-  optionalAuth,
   authenticatedWriteRateLimit,
   writeBodyLimit,
   validate("param", looIdParamSchema, "Invalid id path parameter"),
@@ -665,7 +661,7 @@ loosRouter.put(
       // Untrusted callers can only suggest edits to toilets that exist.
       if (!existing) return notFound(c, "Loo not found");
       if (isStaleBase(baseUpdatedAt, existing.updatedAt)) {
-        return conflictResponse(c, stripMutationBase(existing));
+        return conflictResponse(c, stripAreaId(existing));
       }
 
       const changes = diffMutation(mutation, existing);
@@ -706,11 +702,13 @@ loosRouter.put(
       }
 
       if (isStaleBase(baseUpdatedAt, existing.updatedAt)) {
-        return conflictResponse(c, stripMutationBase(existing));
+        return conflictResponse(c, stripAreaId(existing));
       }
 
-      const changes = clearRemovalOnReactivate(diffMutation(mutation, existing), existing);
+      const diff = diffMutation(mutation, existing);
+      const changes = clearRemovalOnReactivate(diff, existing);
 
+      // Only non-admins are queued below. They cannot send `active`, so `changes` is `diff`.
       if (!admin) {
         // Checked on the diff, so an unchanged location never blocks other edits.
         const refused = checkNonAdminLocation(changes.location);
@@ -722,7 +720,7 @@ loosRouter.put(
           return queueForModeration(
             c,
             "update",
-            changes,
+            diff,
             id,
             baseUpdatedAt ?? existing.updatedAt,
             "large_move",
@@ -731,7 +729,7 @@ loosRouter.put(
       }
 
       if (isEmptyMutation(changes)) {
-        return savedLooResponse(c, stripMutationBase(existing), 200);
+        return savedLooResponse(c, stripAreaId(existing), 200);
       }
 
       // Guard the write with the version we diffed against so a concurrent
@@ -751,7 +749,7 @@ loosRouter.put(
         return queueForModeration(
           c,
           "update",
-          changes,
+          diff,
           id,
           baseUpdatedAt ?? existing.updatedAt,
           "daily_cap",
@@ -770,12 +768,16 @@ loosRouter.put(
       // version gets an explicit conflict; otherwise re-read and re-diff.
       if (baseUpdatedAt !== undefined) {
         const current = await looService.getMutationBase(id);
-        if (current) return conflictResponse(c, stripMutationBase(current));
+        if (current) return conflictResponse(c, stripAreaId(current));
       }
     }
 
     return c.json(
-      { message: CONFLICT_MESSAGE, error: "conflict", current: await looService.getById(id) },
+      {
+        message: CONFLICT_MESSAGE,
+        error: "conflict",
+        current: await looService.getById(id),
+      } satisfies ConflictResponse,
       409,
     );
   },
@@ -792,7 +794,6 @@ loosRouter.put(
  */
 loosRouter.post(
   "/:id/report",
-  optionalAuth,
   authenticatedWriteRateLimit,
   writeBodyLimit,
   validate("param", looIdParamSchema, "Invalid id path parameter"),
@@ -851,7 +852,6 @@ loosRouter.post(
  */
 loosRouter.post(
   "/:id/restore",
-  optionalAuth,
   authenticatedWriteRateLimit,
   writeBodyLimit,
   validate("param", looIdParamSchema, "Invalid id path parameter"),
@@ -870,7 +870,11 @@ loosRouter.post(
       // rather than drop it silently.
       if (result.status === "updated" && details) {
         return c.json(
-          { ...result.loo, compressed: toCompressedLoo(result.loo), detailsIgnored: true },
+          {
+            ...result.loo,
+            compressed: toCompressedLoo(result.loo),
+            detailsIgnored: true,
+          } satisfies RestoredLooResponse,
           200,
         );
       }
@@ -905,7 +909,6 @@ loosRouter.post(
  */
 loosRouter.post(
   "/:id/verify",
-  optionalAuth,
   authenticatedWriteRateLimit,
   writeBodyLimit,
   validate("param", looIdParamSchema, "Invalid id path parameter"),

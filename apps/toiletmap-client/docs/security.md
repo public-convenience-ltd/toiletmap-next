@@ -82,8 +82,8 @@ report-uri /api/csp-report; report-to csp
 ```
 
 - No `'unsafe-inline'` or `'unsafe-eval'` for scripts. Hashes are never taken from a
-  response, so an injected `<script>` stays blocked once the policy is enforced. Hashes were
-  chosen over nonces because prerendered pages cannot carry a per-request nonce.
+  response, so an injected `<script>` is blocked. Hashes were chosen over nonces because
+  prerendered pages cannot carry a per-request nonce.
 - Styles need `'unsafe-inline'`: Leaflet, Preact and Astro set inline styles.
 - Every connection is same-origin: the API proxy, Plausible's `/api/event` and the CMS
   status check. Auth0 sign-in and dataset downloads are navigations, which CSP does not
@@ -101,22 +101,33 @@ It allows:
 
 Details and upgrades: [cms.md](cms.md).
 
-### Report-only
+### Reports and enforcement
 
-Both policies ship as `Content-Security-Policy-Report-Only`. Browsers report violations to
-`/api/csp-report`, and each becomes one `[csp] ...` line in the worker logs, with no query
-strings. Bodies over `MAX_CSP_REPORT_BYTES` are dropped, and a per-isolate budget
-(`createCspLogBudget`) skips duplicates and caps the lines per minute.
+<a id="report-only"></a>
+
+The site policy is enforced (`Content-Security-Policy`, `SITE_CSP_ENFORCED`). The CMS policy
+still ships as `Content-Security-Policy-Report-Only` (`CMS_CSP_ENFORCED`). The enforced
+production policy also gets `upgrade-insecure-requests`, so serve a local production build over
+HTTPS (`wrangler dev --local-protocol https`): WebKit upgrades `http://localhost` too.
+
+Browsers report violations of both policies to `/api/csp-report`, and each becomes one
+`[csp] ...` line in the worker logs, with no query strings. Bodies over `MAX_CSP_REPORT_BYTES`
+are dropped, and a per-isolate budget (`createCspLogBudget`) skips duplicates and caps the lines
+per minute.
 
 `e2e/csp.spec.ts` loads the main pages in Chromium against `astro dev` and fails on any
-violation (report-only violations fire the same event). Not yet checked: the production
-build, Safari and Firefox, Sveltia signed in, and scripts the Cloudflare zone may inject on
-the real domain.
+violation (report-only violations fire the same event). Not yet checked: Firefox, Sveltia
+signed in, and scripts the Cloudflare zone may inject on the real domain.
 
-**Turning on enforcement**: wait until the `[csp]` logs show no unexplained reports after the
-DNS cutover. Then set `SITE_CSP_ENFORCED = true`, run the client tests and `csp.spec.ts`, and
-deploy. Set `CMS_CSP_ENFORCED` after a clean signed-in CMS session. The enforced production policy
-also gets `upgrade-insecure-requests`.
+**After the DNS cutover**: watch the `[csp]` lines in Workers Logs (toiletmap-client). With
+the policy enforced, each one is something a visitor's browser blocked. Cloudflare zone
+features that inject scripts would be blocked: Rocket Loader, Email Address Obfuscation, the
+JavaScript challenge and Bot Fight Mode, and Web Analytics auto-injection. Keep them off for the
+zone, or add what they need to the policy. To roll back, set `SITE_CSP_ENFORCED` to `false` and
+deploy: the worker and the build's `_headers` both go back to report-only.
+
+**Enforcing the CMS policy**: after a clean signed-in CMS session, set `CMS_CSP_ENFORCED`, run
+the client tests and `csp.spec.ts`, and deploy.
 
 ## API proxy
 
@@ -151,7 +162,8 @@ through the proxy.
 ## Legacy URL redirects
 
 All are 301s, done by routes (middleware would not run for paths `astro dev` hands to the
-prerendered catch-all). The table is tested in `src/utils/legacyRedirects.test.ts`.
+prerendered catch-all). The table, except `/loo/*`, is tested in
+`src/utils/legacyRedirects.test.ts`.
 
 | Legacy URL | New URL | Route |
 | --- | --- | --- |
@@ -166,7 +178,8 @@ prerendered catch-all). The table is tested in `src/utils/legacyRedirects.test.t
 | `/api/admin` | `/cms/` | `src/pages/api/admin.ts` |
 | `/api/decap-oauth`, `/api/decap-oauth/callback` | `/api/cms-oauth/auth`, `/api/cms-oauth/callback`, query kept | `src/pages/api/decap-oauth/[...path].ts` |
 
-`/login` and `/api/*` redirects are `no-store`; the others `public, max-age=3600`. Legacy URLs
+`/login` and `/api/*` redirects are `no-store`; `/loo/*` sends no `Cache-Control`; the others
+`public, max-age=3600`. Legacy URLs
 that still exist natively (`/loos/:id`, `/posts/*`, `/about`, `/app/privacy`, `/dataset`,
 `/explorer`, `/api/feedback`, the GraphQL `/api`) need no redirect. Internal legacy routes
 such as `/api/auth/me` and legacy-only static files are 404s.
@@ -181,8 +194,7 @@ such as `/api/auth/me` and legacy-only static files are 404s.
 - `/auth/callback` writes the session cookies only after every step that can fail.
   `access_token` and `id_token` are httpOnly. The only readable cookie is the value-less
   `signed_in=1` flag (`src/utils/session.ts`), so page scripts never see a name, email or sub.
-  The old `user_info` cookie is deleted at sign-in and sign-out; until then its presence
-  counts as signed in.
+  The old `user_info` cookie is deleted at sign-in and sign-out.
 - **`safeReturnTo`** (`src/utils/returnTo.ts`) accepts only a same-origin path. It refuses
   absolute and protocol-relative URLs, backslashes, control characters, other schemes, the
   same tricks percent-encoded up to three times, and the sign-in routes themselves (so
@@ -197,7 +209,7 @@ such as `/api/auth/me` and legacy-only static files are 404s.
 | `login_required` and similar; no state cookie; `invalid_grant` | 400 | "Your sign-in expired" |
 | State or nonce mismatch | 400 | "We stopped this sign-in" |
 | Missing code, other token failures | 400 | "We couldn't sign you in" |
-| An exception in the callback | 500 | "Something went wrong" |
+| An exception in the callback; a token response without both tokens | 500 | "Something went wrong" |
 
 Each page offers "Try signing in again" (keeping `returnTo`), "Back to the map" and "Send
 feedback". Auth0's `error_description` is shown only when the state matched.

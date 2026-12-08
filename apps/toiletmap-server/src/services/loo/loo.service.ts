@@ -1,4 +1,9 @@
-import { MAX_SEARCH_LIMIT, MIN_SEARCH_LIMIT, RECENT_WINDOW_DAYS } from "../../common/constants";
+import {
+  GEOHASH_CHARACTER_CLASS,
+  MAX_SEARCH_LIMIT,
+  MIN_SEARCH_LIMIT,
+  RECENT_WINDOW_DAYS,
+} from "../../common/constants";
 import { Prisma, type PrismaClientInstance } from "../../prisma";
 import { isStaleBase, type LooDiffBase } from "./diff";
 import { isLegacyLocationSnapshot } from "./legacy-location-report";
@@ -12,6 +17,7 @@ import {
   mapLoo,
   mapNearbyLoo,
   rawLooToToilets,
+  UNNAMED_CONTRIBUTOR_LABEL,
 } from "./mappers";
 import { mapMutationToPrismaData } from "./mutation";
 import { insertLoo, setWriteActorSub, updateLoo, type WriteActor } from "./persistence";
@@ -96,6 +102,13 @@ export type ExportSourceRow = Prisma.toiletsGetPayload<{ select: typeof exportSo
 
 /** An `audit.record_version` row as `$queryRaw` returns it: int8 as bigint, jsonb parsed. */
 type AuditRow = Parameters<typeof mapAuditRecordToReport>[0];
+
+/** The Auth0 sub an audit snapshot records for its write, if any. */
+const recordedSub = (record: unknown): string | null => {
+  if (typeof record !== "object" || record === null) return null;
+  const sub = (record as { updated_by_sub?: unknown }).updated_by_sub;
+  return typeof sub === "string" && sub !== "" ? sub : null;
+};
 
 /** How far the sync cursor trails the database clock. See {@link LooService.getSyncCursor}. */
 const SYNC_CURSOR_OVERLAP_SECONDS = 120;
@@ -192,6 +205,8 @@ export const DEFAULT_REMOVAL_REASONS: Record<RemovalCategory, string> = {
 /** A loo counts as removed unless it is explicitly active (null is off the map too). */
 const isRemoved = (loo: { active: boolean | null }) => loo.active !== true;
 
+const GEOHASH_PREFIX_ANY_LENGTH = new RegExp(`^${GEOHASH_CHARACTER_CLASS}*$`);
+
 /**
  * Whether `value` uses only the geohash alphabet (lowercase base32 without a,
  * i, l and o). Stored geohashes never contain anything else, so any other
@@ -200,10 +215,10 @@ const isRemoved = (loo: { active: boolean | null }) => loo.active !== true;
  * `startsWith` (LIKE) match. The REST route validates this too; the legacy
  * GraphQL resolvers rely on this check.
  */
-export const isGeohashPrefix = (value: string): boolean =>
-  /^[0-9bcdefghjkmnpqrstuvwxyz]*$/.test(value);
+export const isGeohashPrefix = (value: string): boolean => GEOHASH_PREFIX_ANY_LENGTH.test(value);
 
-const stripAreaId = ({ areaId: _areaId, ...loo }: LooMutationBase): LooResponse => loo;
+/** A mutation base without its `areaId`: the loo as API responses carry it. */
+export const stripAreaId = ({ areaId: _areaId, ...loo }: LooMutationBase): LooResponse => loo;
 
 /** Bounded retries when a concurrent write lands between our read and our update. */
 const MAX_STATE_CHANGE_ATTEMPTS = 3;
@@ -302,6 +317,7 @@ export class LooService {
       return mapLoo({
         ...rawLooToToilets(validated),
         areas: buildAreaFromJoin(validated.area_name, validated.area_type),
+        contributors_count: validated.contributors_count,
       });
     });
   }
@@ -334,6 +350,7 @@ export class LooService {
       return mapLoo({
         ...rawLooToToilets(validated),
         areas: buildAreaFromJoin(validated.area_name, validated.area_type),
+        contributors_count: validated.contributors_count,
       });
     });
 
@@ -493,28 +510,6 @@ export class LooService {
     });
 
     return rows.map(compressLooRow);
-  }
-
-  /**
-   * Finds loos whose geohash starts with the given string and returns a summary format.
-   * Includes more details than compressed but less than full.
-   */
-  async getWithinGeohashSummary(geohash: string, active?: boolean | null): Promise<LooResponse[]> {
-    if (!isGeohashPrefix(geohash)) return [];
-    const where = {
-      geohash: { startsWith: geohash },
-      ...(typeof active === "boolean" ? { active: { equals: active } } : {}),
-    } as const;
-
-    const rows = await this.prisma.toilets.findMany({
-      where,
-      include: { areas: areaSelection },
-    });
-    // For now, we map to full LooResponse but we could optimize this to return a subset
-    // if we defined a specific LooSummary type. Given the user's request for "most useful info",
-    // returning the standard LooResponse (which is already somewhat summarized compared to raw DB)
-    // is a good starting point.
-    return rows.map(mapLoo);
   }
 
   /**
@@ -691,6 +686,7 @@ export class LooService {
       return mapNearbyLoo({
         ...rawLooToToilets(validated),
         areas: buildAreaFromJoin(validated.area_name, validated.area_type),
+        contributors_count: validated.contributors_count,
         distance: validated.distance,
       });
     });
@@ -730,8 +726,18 @@ export class LooService {
       return a.id.localeCompare(b.id);
     });
 
+    // A signed-in user with no nickname or name is credited under their Auth0
+    // sub (extractContributor falls back to it). The sub is private, so even
+    // an admin sees a label in its place, as on /admin/pending. Every snapshot
+    // records the sub of its write (`updated_by_sub`), so a contributor name
+    // equal to any of them is a sub.
+    const subs = new Set(reportRecords.map((entry) => recordedSub(entry.record)));
     const sanitizedReports = includeContributors
-      ? sortedReports
+      ? sortedReports.map((report) =>
+          report.contributor && subs.has(report.contributor)
+            ? { ...report, contributor: UNNAMED_CONTRIBUTOR_LABEL }
+            : report,
+        )
       : sortedReports.map((report) => ({ ...report, contributor: null }));
 
     if (hydrate) return sanitizedReports;

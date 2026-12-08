@@ -6,16 +6,15 @@ import BaseLayout from "../../../layouts/BaseLayout.astro";
 
 const { id } = Astro.params;
 
-import { BROWSER_API_URL } from "../../../utils/api";
-import { loadLoo, notFoundResponse } from "../../../utils/looPage";
+import { EDIT_PAGE_EXACT, loadLoo } from "../../../server/loadLoo";
+import { notFoundResponse } from "../../../utils/looPage";
 import { looDisplayName } from "../../../utils/looSeo";
 import { sessionCanWriteDirectly } from "../../../utils/permissions";
 import { pageTitle } from "../../../utils/seo";
 import { hasSignedInFlag } from "../../../utils/session";
 
-// LooForm calls the same-origin /api/* proxy, which attaches the access token
-// server-side; the token is never rendered into the page.
-const apiUrl = BROWSER_API_URL;
+// Only a signed-in flag goes to LooForm, never the access token: the island posts to the
+// same-origin /api/* proxy, which attaches the token server-side.
 const isAuthenticated = hasSignedInFlag(Astro.cookies);
 // Only for the copy ("goes live straight away" vs "a moderator will check"): the API decides.
 const canWriteDirectly = sessionCanWriteDirectly(Astro.cookies);
@@ -28,6 +27,8 @@ const load = await loadLoo({
   id,
   clientIp: Astro.request.headers.get("cf-connecting-ip"),
   purpose: "editing",
+  // The form is the baseline the user edits: every field must be the server's own.
+  exact: EDIT_PAGE_EXACT,
 });
 // Unknown toilet: the site's 404 page. API down: the site's error page (500.astro).
 if (load.kind === "not-found") return notFoundResponse();
@@ -44,7 +45,6 @@ const looId = id ?? toilet.id;
         mode="edit"
         initialData={toilet}
         looId={looId}
-        apiUrl={apiUrl}
         isAuthenticated={isAuthenticated}
         canWriteDirectly={canWriteDirectly}
       />

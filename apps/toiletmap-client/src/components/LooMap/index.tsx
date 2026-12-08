@@ -11,7 +11,7 @@ import MapControlsPanel from "../MapControlsPanel";
 import ToiletDetailsPanel, { type PanelControl } from "../ToiletDetailsPanel";
 import { usePanelMode } from "../ToiletDetailsPanel/layout";
 import "./LooMap.css";
-import { type DeveloperInfo, showDeveloperControls } from "../../utils/developerControls";
+import type { DeveloperInfo } from "../../utils/developerControls";
 import { MAP_MAX_ZOOM } from "./clustering";
 import { filterLoos } from "./filterLoos";
 import MapMarkers from "./MapMarkers";
@@ -40,11 +40,10 @@ import {
   interpretRefetch,
   isGoneFromMap,
   looPath,
-  type MapDataChange,
   selectionNeedsRefresh,
 } from "./selection";
 import UserLocationMarker from "./UserLocationMarker";
-import { type CompressedLoo, useMapData } from "./useMapData";
+import { type CompressedLoo, type MapDataState, useMapData } from "./useMapData";
 import { useUserLocation } from "./useUserLocation";
 import {
   aboveBottomInset,
@@ -66,29 +65,9 @@ import {
 } from "./viewport";
 
 /**
- * What LooMap reads from useMapData. Everything but `data` is optional so the map degrades
- * gracefully: no status → no freshness notice; no change set → revalidate the open panel on
- * every data change (a cheap ETag 304).
- */
-interface MapDataView {
-  data: CompressedLoo[];
-  /** False once the first data (cached or fetched) is in; the empty state waits for it. */
-  loading?: boolean;
-  /** "stale" (couldn't refresh) and "offline" show a notice; anything else shows none. */
-  status?: string;
-  /** Ids touched by the last update; null/absent when unknown (e.g. a full snapshot). */
-  lastChange?: MapDataChange | null;
-  /** When the shown data was last confirmed with the server. */
-  lastSyncedAt?: number | string | Date | null;
-  /** Bumped whenever `data` changes (the developer tools re-read the cache). */
-  version?: number;
-  /** Syncs with the server now (the developer tools' "Re-sync now"). */
-  refresh?: () => void;
-}
-
-/**
- * The developer tools (their button, Shift+D shortcut and panel) are loaded only where they
- * show (see showDeveloperControls), so a production page never fetches their code.
+ * The developer tools (their button, Shift+D shortcut and panel) are loaded only when the page
+ * sends `developer` data (developerInfo, null wherever showDeveloperControls is false), so a
+ * production page never fetches their code.
  */
 const DeveloperTools = lazy(() => import("../DeveloperTools"));
 
@@ -112,24 +91,19 @@ const CROWDED_GAP = 8;
 type Reveal = "centre" | "inside";
 
 interface LooMapProps {
-  apiUrl: string;
   initialToiletId?: string;
   /** Passed to the details panel for its restore copy (see ToiletDetailsPanel). */
   canWriteDirectly?: boolean;
   /**
-   * The worker's ENVIRONMENT ("production", "preview", "development"), passed by the page.
-   * The developer tools only show outside production (and in `astro dev`).
+   * For the developer tools: from the page (developerInfo), absent in production. The tools
+   * show only when it is set.
    */
-  environment?: string;
-  /** For the developer tools: from the page (developerInfo), absent in production. */
   developer?: DeveloperInfo;
 }
 
 export default function LooMap({
-  apiUrl,
   initialToiletId,
   canWriteDirectly = false,
-  environment = "production",
   developer,
 }: LooMapProps) {
   const rootRef = useRef<HTMLDivElement>(null);
@@ -138,7 +112,7 @@ export default function LooMap({
   const panelRef = useRef<HTMLDivElement>(null);
   /** The map, as state, for children that add layers (set once Leaflet is created). */
   const [mapInstance, setMapInstance] = useState<L.Map | null>(null);
-  /** What the open panel last reported covering (shared contract P1), until it closes. */
+  /** What the open panel last reported covering (its onLayoutChange), until it closes. */
   const panelLayoutRef = useRef<PanelLayout | null>(null);
   /** The open panel's controls: the map's Escape collapses it before closing it. */
   const panelControlRef = useRef<PanelControl | null>(null);
@@ -160,7 +134,7 @@ export default function LooMap({
   const chromeTopRef = useRef<HTMLDivElement>(null);
   /** The toast region's wrapper (a toast leaving re-reveals the selected marker). */
   const toastsRef = useRef<HTMLDivElement>(null);
-  const mapData: MapDataView = useMapData(apiUrl);
+  const mapData: MapDataState = useMapData();
   const { data } = mapData;
   const [selectedToilet, setSelectedToilet] = useState<LooDetail | null>(null);
   const selectedRef = useRef<LooDetail | null>(null);
@@ -209,8 +183,6 @@ export default function LooMap({
   const handleResetFilters = () => {
     setActiveFilters(DEFAULT_FILTERS);
   };
-
-  const showDevControls = showDeveloperControls(environment, !!import.meta.env.DEV);
 
   useEffect(() => {
     if (!mapContainer.current || map.current) return;
@@ -348,7 +320,7 @@ export default function LooMap({
   // Pre-select toilet when navigating directly to /loos/{id} and pan the map to it
   useEffect(() => {
     if (!initialToiletId) return;
-    getLooById(apiUrl, initialToiletId).then((detail) => {
+    getLooById(initialToiletId).then((detail) => {
       if (!mountedRef.current) return;
       const outcome = initialLoadOutcome(
         initialToiletId,
@@ -389,7 +361,7 @@ export default function LooMap({
         pendingRevealRef.current = "centre";
       }
     });
-  }, [apiUrl, initialToiletId]);
+  }, [initialToiletId]);
 
   // Back/Forward: make the selection follow the address bar. This never writes to history
   // (the browser already has); a cached copy shows at once, then the server's answer.
@@ -412,7 +384,7 @@ export default function LooMap({
         takeOverSelection(cached);
         panTo(cached);
       }
-      getLooById(apiUrl, id).then((detail) => {
+      getLooById(id).then((detail) => {
         // Ignore if unmounted, or the user has selected or navigated again since.
         if (!mountedRef.current || navigationRef.current !== navigation) return;
         if (idFromPath(window.location.pathname) !== id) return;
@@ -431,7 +403,7 @@ export default function LooMap({
     };
     window.addEventListener("popstate", onPopState);
     return () => window.removeEventListener("popstate", onPopState);
-  }, [apiUrl]);
+  }, []);
 
   // When the map data changes (a delta, another tab, our own save) or a server delta names
   // the open toilet (a name-only edit leaves its row unchanged), refresh the open panel
@@ -447,7 +419,7 @@ export default function LooMap({
     if (!selectionNeedsRefresh(selected.id, prevData, data, change)) return;
     const id = selected.id;
     const gone = isGoneFromMap(id, data, change);
-    getLooDetail(apiUrl, id).then((result) => {
+    getLooDetail(id).then((result) => {
       if (!mountedRef.current || selectedRef.current?.id !== id) return;
       const outcome = interpretRefetch(result, gone);
       if (outcome.kind === "update") {
@@ -601,7 +573,7 @@ export default function LooMap({
     root.toggleAttribute(CONTROLS_CROWDED_ATTR, crowded);
   };
 
-  /** Shared contract P1: the panel reports its size and position whenever they change. */
+  /** The panel's onLayoutChange: it reports its size and position whenever they change. */
   const handlePanelLayout = (layout: PanelLayout) => {
     if (shownIdRef.current === null) return;
     const prev = panelLayoutRef.current;
@@ -741,7 +713,7 @@ export default function LooMap({
           onFindNearMe={handleFindNearMe}
           locationError={userLocation.error}
         />
-        {showDevControls && (
+        {developer && (
           <div className="map-chrome-utilities" data-map-control>
             <Suspense fallback={null}>
               <DeveloperTools
@@ -754,7 +726,6 @@ export default function LooMap({
                   version: mapData.version,
                   refresh: mapData.refresh,
                 }}
-                environment={environment}
                 developer={developer}
                 canWriteDirectly={canWriteDirectly}
               />
@@ -768,7 +739,6 @@ export default function LooMap({
         map={mapInstance}
         data={data}
         activeFilters={activeFilters}
-        apiUrl={apiUrl}
         selectedToiletId={selectedToilet?.id ?? null}
         onToiletSelect={selectToilet}
         focusMarkerRef={focusMarkerRef}

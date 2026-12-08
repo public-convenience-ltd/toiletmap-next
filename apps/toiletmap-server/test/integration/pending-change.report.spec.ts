@@ -7,11 +7,11 @@ import { describe, expect, it } from "vitest";
 import { __adminRoleTestUtils } from "../../src/auth/auth0-lookups";
 import type { Prisma } from "../../src/prisma";
 import { PendingChangeService } from "../../src/services/pending-change/pending-change.service";
-import { getPrismaClient, getTestContext } from "./setup";
+import { getPrismaClient } from "./setup";
 import { cleanupManager } from "./utils/cleanup";
 import { createFixtureFactory } from "./utils/fixtures";
 import type { LooResponse } from "./utils/response-types";
-import { sessionHeaders } from "./utils/session";
+import { bearer, sessionHeaders } from "./utils/session";
 import { callApi, jsonRequest, readJson } from "./utils/test-client";
 
 const fixtures = createFixtureFactory();
@@ -83,7 +83,7 @@ const removeLoo = async (loo: LooResponse, details?: string) => {
     jsonRequest(
       "POST",
       { reason: "permanently_closed", ...(details ? { details } : {}) },
-      { Authorization: `Bearer ${getTestContext().issueToken()}` },
+      bearer(),
     ),
   );
   expect(response.status).toBe(200);
@@ -164,11 +164,7 @@ describe("moderating removal requests", () => {
 
     const edit = await callApi(
       `/api/loos/${loo.id}`,
-      jsonRequest(
-        "PUT",
-        { notes: "Edited meanwhile" },
-        { Authorization: `Bearer ${getTestContext().issueToken()}` },
-      ),
+      jsonRequest("PUT", { notes: "Edited meanwhile" }, bearer()),
     );
     expect(edit.status).toBe(200);
 
@@ -209,16 +205,17 @@ describe("moderating removal requests", () => {
     expect((await looRow(loo.id))?.active).toBe(true);
   });
 
-  it("rejects a malformed removal request", async () => {
+  it("leaves a removal request it cannot read pending, with nothing applied", async () => {
     const loo = await fixtures.loos.create();
     const change = await seedPending("remove", loo.id, { reason: "because" });
 
     const html = await pendingPage();
-    expect(html).toContain("malformed");
+    expect(html).toContain("This change could not be read, so it cannot be applied.");
+    expect(html).toContain("Where it failed: reason (invalid_value)");
 
     const response = await approve(change.id);
-    expect(noticeOf(response)).toBe("/admin/pending?notice=malformed");
-    expect(await statusOf(change.id)).toBe("rejected");
+    expect(noticeOf(response)).toBe("/admin/pending?notice=unreadable");
+    expect(await statusOf(change.id)).toBe("pending");
     expect((await looRow(loo.id))?.active).toBe(true);
   });
 
@@ -294,7 +291,7 @@ describe("moderating restore requests", () => {
     // Someone restores it directly between review and approval.
     const restored = await callApi(
       `/api/loos/${loo.id}/restore`,
-      jsonRequest("POST", {}, { Authorization: `Bearer ${getTestContext().issueToken()}` }),
+      jsonRequest("POST", {}, bearer()),
     );
     expect(restored.status).toBe(200);
 
@@ -356,6 +353,15 @@ describe("pending queue pagination and count", () => {
     // Past the end clamps to the last page.
     const beyond = await pendingPage("?page=9999");
     expect(beyond).toContain(`Page ${pageCount} of ${pageCount}`);
+  });
+
+  it("shows page 1, oldest first, for a junk page or order", async () => {
+    await seedMany(1);
+    for (const query of ["?page=abc&order=random", "?page=0&order=NEWEST", "?page=-4&order="]) {
+      const html = await pendingPage(query);
+      expect(html, query).toMatch(/pending changes? · Page 1 of/);
+      expect(html, query).not.toContain('name="order" value="newest"');
+    }
   });
 
   it("lists pages through the service with stable ordering", async () => {

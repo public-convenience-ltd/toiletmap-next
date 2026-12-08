@@ -143,7 +143,7 @@ describe("sendFeedback", () => {
   it("posts JSON to /api/feedback, same-origin", async () => {
     const fetchMock = vi.fn(async () => jsonResponse(200, { ok: true }));
     vi.stubGlobal("fetch", fetchMock);
-    expect(await sendFeedback("", { text: " Hi ", email: "", route: "/loos/x" })).toEqual({
+    expect(await sendFeedback({ text: " Hi ", email: "", route: "/loos/x" })).toEqual({
       kind: "sent",
     });
     expect(fetchMock).toHaveBeenCalledWith("/api/feedback", {
@@ -158,7 +158,7 @@ describe("sendFeedback", () => {
     vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new TypeError("Failed to fetch")));
     const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
     expect(
-      await sendFeedback("", { text: "secret words", email: "me@example.com", route: "/feedback" }),
+      await sendFeedback({ text: "secret words", email: "me@example.com", route: "/feedback" }),
     ).toEqual({ kind: "error", message: NETWORK_MESSAGE });
     const logged = JSON.stringify(log.mock.calls);
     expect(logged).not.toContain("secret words");

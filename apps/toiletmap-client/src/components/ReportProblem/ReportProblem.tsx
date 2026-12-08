@@ -1,13 +1,13 @@
+import { REPORT_DETAILS_MAX_LENGTH } from "@toiletmap/api-contract/limits";
 import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
-import { Button, Icon, Notice } from "toiletmap-design-system";
+import { Button, Icon, Notice, TextArea } from "toiletmap-design-system";
 import { feedbackHref } from "../../api/feedback";
 import type { LooDetail } from "../../api/loos";
 import {
   type ChangeOutcome,
   fetchNearbyLoos,
   formatDistance,
-  MAX_DETAILS_LENGTH,
   type NearbyLoo,
   type ReportReason,
   rememberPendingChange,
@@ -55,7 +55,6 @@ export const DUPLICATE_RADIUS = 100;
 
 export interface ReportProblemProps {
   loo: LooDetail;
-  apiUrl: string;
   isAuthenticated: boolean;
   /**
    * The user's reports go live straight away (signed in with an unexpired session), so the
@@ -122,7 +121,6 @@ function describeNearby(from: LooDetail["location"], item: NearbyLoo): string {
 
 export default function ReportProblem({
   loo,
-  apiUrl,
   isAuthenticated,
   canWriteDirectly = false,
 }: ReportProblemProps) {
@@ -159,7 +157,7 @@ export default function ReportProblem({
     if (!location) return;
     setNearby({ status: "loading" });
     try {
-      const items = await fetchNearbyLoos(apiUrl, location, {
+      const items = await fetchNearbyLoos(location, {
         radius: DUPLICATE_RADIUS,
         excludeId: loo.id,
       });
@@ -197,8 +195,8 @@ export default function ReportProblem({
     if (choice === "duplicate" && !duplicateOf) {
       next.duplicate = "Choose the toilet this one duplicates.";
     }
-    if (trimmed.length > MAX_DETAILS_LENGTH) {
-      next.details = `Keep the details to ${MAX_DETAILS_LENGTH} characters or fewer.`;
+    if (trimmed.length > REPORT_DETAILS_MAX_LENGTH) {
+      next.details = `Keep the details to ${REPORT_DETAILS_MAX_LENGTH} characters or fewer.`;
     }
     setErrors(next);
     const first = ERROR_ORDER.find((key) => next[key]);
@@ -226,7 +224,7 @@ export default function ReportProblem({
     if (!choice || isFixInstead(choice) || submitting) return;
     setSubmitting(true);
     setSubmitError(null);
-    const result = await reportLoo(apiUrl, loo.id, {
+    const result = await reportLoo(loo.id, {
       reason: choice,
       details,
       duplicateOf: duplicateOf ?? undefined,
@@ -250,7 +248,7 @@ export default function ReportProblem({
   const onUndo = async () => {
     if (outcome?.kind !== "applied" || undo.status === "sending") return;
     setUndo({ status: "sending" });
-    const result = await restoreLoo(apiUrl, loo.id, {
+    const result = await restoreLoo(loo.id, {
       details: "Undone straight after reporting it by mistake.",
       baseUpdatedAt: outcome.loo.updatedAt,
     });
@@ -717,13 +715,13 @@ export default function ReportProblem({
                 {errors.details}
               </p>
             )}
-            <textarea
+            <TextArea
               id="report-details"
               ref={detailsRef}
-              className={`text-area ${styles.textarea}`}
+              class={styles.textarea}
               value={details}
               rows={4}
-              maxLength={MAX_DETAILS_LENGTH}
+              maxLength={REPORT_DETAILS_MAX_LENGTH}
               aria-invalid={errors.details ? true : undefined}
               aria-describedby={`${detailsHintId}${errors.details ? ` ${detailsErrorId}` : ""}`}
               onInput={(e) => setDetails((e.currentTarget as HTMLTextAreaElement).value)}

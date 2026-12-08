@@ -1,43 +1,17 @@
+import { type OpeningTimes, OpeningTimesSchema } from "@toiletmap/api-contract";
 import { z } from "zod";
 
 /**
- * Unified opening times schema
- * Each day is either ["HH:mm", "HH:mm"] (open) or [] (closed)
- * Array has 7 elements: Monday (0) through Sunday (6)
- * If all opening times are unknown, the field is null
- * Accepts times from 00:00 to 24:00 (24:00 represents midnight)
+ * Opening times: seven days of `["HH:mm", "HH:mm"]` (open) or `[]` (closed), Monday
+ * first, or null when unknown. Defined in @toiletmap/api-contract.
  */
-const timeRegex = /^(([0-1][0-9]|2[0-3]):[0-5][0-9]|24:00)$/;
-
-export const dayOpeningHoursSchema = z.union([
-  z
-    .tuple([
-      z.string().regex(timeRegex, "Time must be in HH:mm format (00:00-24:00)"),
-      z.string().regex(timeRegex, "Time must be in HH:mm format (00:00-24:00)"),
-    ])
-    .refine(
-      () => {
-        // All combinations are allowed:
-        // - Any repeated value (e.g., ["00:00", "00:00"], ["12:00", "12:00"]) represents 24 hours
-        // - Overnight (e.g., ["22:00", "06:00"]) is valid
-        // - Standard (e.g., ["09:00", "17:00"]) is valid
-        return true;
-      },
-      {
-        message: "Invalid opening times",
-      },
-    ),
-  z.array(z.never()).length(0), // Empty array for closed days
-]);
-
-export const openingTimesSchema = z.array(dayOpeningHoursSchema).length(7).nullable();
+export const openingTimesSchema = OpeningTimesSchema;
 
 // Database records occasionally contain legacy or incomplete opening_times data.
 // This schema gracefully falls back to null instead of throwing so searches don't explode.
 export const openingTimesFromDbSchema = openingTimesSchema.catch(null);
 
-export type OpeningTimes = z.infer<typeof openingTimesSchema>;
-export type DayOpeningHours = z.infer<typeof dayOpeningHoursSchema>;
+export type { OpeningTimes };
 
 export const nullableTrimmed = (max: number) =>
   z

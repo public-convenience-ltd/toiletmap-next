@@ -1,18 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { getTestContext } from "./setup";
 import type { AreasBody } from "./utils/response-types";
+import { bearer } from "./utils/session";
 import { callApi, readJson } from "./utils/test-client";
-
-const authHeaders = () => {
-  const { issueToken } = getTestContext();
-  return {
-    Authorization: `Bearer ${issueToken()}`,
-  };
-};
 
 describe("GET /api/areas", () => {
   it("returns persisted areas with count metadata", async () => {
-    const response = await callApi("/api/areas", { headers: authHeaders() });
+    const response = await callApi("/api/areas", { headers: bearer() });
     expect(response.status).toBe(200);
 
     const body = await readJson<AreasBody>(response);

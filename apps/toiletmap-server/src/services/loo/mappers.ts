@@ -9,6 +9,7 @@ import type {
   NearbyLooResponse,
   RawLooRow,
   ReportResponse,
+  SearchLooResponse,
 } from "./types";
 import { ToiletsRecordSchema } from "./types";
 
@@ -122,9 +123,12 @@ export const buildAreaFromJoin = (
   name == null && type == null ? null : { name: name ?? null, type: type ?? null };
 
 /**
- * Maps a raw Prisma Loo result to the public API response format.
+ * Maps a raw Prisma Loo result to the public API response format. Raw SQL
+ * reads select `contributors_count` instead of the contributor names.
  */
-export const mapLoo = (loo: toilets & { areas?: Partial<areas> | null }): LooResponse => ({
+export const mapLoo = (
+  loo: toilets & { areas?: Partial<areas> | null; contributors_count?: number },
+): LooResponse => ({
   id: loo.id.toString(),
   name: loo.name ?? null,
   area: mapArea(loo.areas),
@@ -132,7 +136,8 @@ export const mapLoo = (loo: toilets & { areas?: Partial<areas> | null }): LooRes
   updatedAt: toDateISOString(loo.updated_at),
   verifiedAt: toDateISOString(loo.verified_at),
   reports: [],
-  contributorsCount: Array.isArray(loo.contributors) ? loo.contributors.length : 0,
+  contributorsCount:
+    loo.contributors_count ?? (Array.isArray(loo.contributors) ? loo.contributors.length : 0),
   ...mapSharedLooFields(loo),
 });
 
@@ -140,7 +145,7 @@ export const mapLoo = (loo: toilets & { areas?: Partial<areas> | null }): LooRes
  * Maps a nearby loo result (including distance) to the public API response format.
  */
 export const mapNearbyLoo = (
-  loo: (toilets & { areas?: Partial<areas> | null }) & { distance: number },
+  loo: Parameters<typeof mapLoo>[0] & { distance: number },
 ): NearbyLooResponse => ({ ...mapLoo(loo), distance: loo.distance });
 
 export enum FILTER_TYPE {
@@ -296,6 +301,12 @@ const calculateReportDiff = (
 };
 
 /**
+ * Shown to admins in place of a contributor name that is an Auth0 sub: a
+ * signed-in user with no nickname or name is credited under their sub.
+ */
+export const UNNAMED_CONTRIBUTOR_LABEL = "Signed-in user (no name)";
+
+/**
  * Maps a raw audit record (record_version) to a ReportResponse.
  * Calculates the diff between the old and new record states.
  */
@@ -338,10 +349,8 @@ export const mapAuditRecordToReport = ({
  * /explorer lists it, so it leaves the notes out. Other public reads (`/:id`, `?ids=`,
  * `/geohash` with `active=false|any`, `/proximity?includeInactive=true`) still return
  * them: the toilet page shows a removed toilet's note. Whether to hide them there too is
- * an open decision.
+ * an open decision. The shape is SearchLooResponseSchema (./types).
  */
-export type SearchLooResponse = Omit<LooResponse, "removalReason">;
-
 export const toSearchLoo = ({
   removalReason: _removalReason,
   ...loo

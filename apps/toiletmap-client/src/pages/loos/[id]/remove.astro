@@ -7,8 +7,8 @@ import { env } from "cloudflare:workers";
 import ReportProblem from "../../../components/ReportProblem/ReportProblem";
 import SiteChrome from "../../../components/SiteChrome/SiteChrome.astro";
 import BaseLayout from "../../../layouts/BaseLayout.astro";
-import { BROWSER_API_URL } from "../../../utils/api";
-import { loadLoo, notFoundResponse } from "../../../utils/looPage";
+import { loadLoo, REPORT_PAGE_EXACT } from "../../../server/loadLoo";
+import { notFoundResponse } from "../../../utils/looPage";
 import { looDisplayName } from "../../../utils/looSeo";
 import { sessionCanWriteDirectly } from "../../../utils/permissions";
 import { pageTitle } from "../../../utils/seo";
@@ -16,7 +16,6 @@ import { hasSignedInFlag } from "../../../utils/session";
 
 const { id } = Astro.params;
 
-const apiUrl = BROWSER_API_URL;
 const isAuthenticated = hasSignedInFlag(Astro.cookies);
 // Only for the copy ("goes live straight away" vs "a moderator will check"): the API decides.
 const canWriteDirectly = sessionCanWriteDirectly(Astro.cookies);
@@ -28,6 +27,7 @@ const load = await loadLoo({
   id,
   clientIp: Astro.request.headers.get("cf-connecting-ip"),
   purpose: "reporting",
+  exact: REPORT_PAGE_EXACT,
 });
 // Unknown toilet: the site's 404 page. API down: the site's error page (500.astro).
 if (load.kind === "not-found") return notFoundResponse();
@@ -42,7 +42,6 @@ const returnTo = `/loos/${encodeURIComponent(id ?? toilet.id)}/remove`;
       <ReportProblem
         client:only="preact"
         loo={toilet}
-        apiUrl={apiUrl}
         isAuthenticated={isAuthenticated}
         canWriteDirectly={canWriteDirectly}
       />

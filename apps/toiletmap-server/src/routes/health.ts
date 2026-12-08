@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import { getDatabaseReadiness } from "../services/health/readiness";
 import type { AppVariables, Env } from "../types";
-import { sanitizeHealthCheckError } from "../utils/error-sanitizer";
+import { isPublicEnvironment } from "../utils/environment";
 
 /**
  * Health check routes
@@ -51,18 +51,15 @@ healthRouter.get("/ready", async (c) => {
   if (database.ok) {
     checks.push({ name: "database", status: "ok", responseTime: database.responseTime });
   } else {
-    // Sanitize error for client response
-    const sanitized = sanitizeHealthCheckError(
-      c.env,
-      "database",
-      database.error,
-      database.responseTime,
-    );
+    // Public environments get a generic message: the error may name the
+    // database host or credentials.
+    const detail =
+      database.error instanceof Error ? database.error.message : String(database.error);
     checks.push({
       name: "database",
       status: "error",
-      message: sanitized.message,
-      responseTime: sanitized.responseTime,
+      message: isPublicEnvironment(c.env) ? "database check failed" : detail,
+      responseTime: database.responseTime,
     });
   }
 

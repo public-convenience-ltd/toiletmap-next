@@ -19,7 +19,6 @@ import ExplorerOverview from "../../components/Explorer/ExplorerOverview";
 import ExplorerSearch from "../../components/Explorer/ExplorerSearch";
 import SiteChrome from "../../components/SiteChrome/SiteChrome.astro";
 import BaseLayout from "../../layouts/BaseLayout.astro";
-import { BROWSER_API_URL } from "../../utils/api";
 import { loadExplorerResults, loadExplorerStatistics } from "../../utils/explorerPage";
 import { DATASET_PATH } from "../../utils/legacyRedirects";
 import { pageTitle } from "../../utils/seo";
@@ -91,7 +90,6 @@ const noindex = Astro.url.search.length > 1;
           <h2 id="find">Find toilets</h2>
           <ExplorerSearch
             client:idle
-            apiUrl={BROWSER_API_URL}
             initialQuery={query}
             initialResults={initialResults}
             areaNames={areaNames}

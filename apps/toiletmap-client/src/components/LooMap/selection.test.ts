@@ -170,20 +170,23 @@ describe("selectionNeedsRefresh", () => {
   it("uses the change set when one is given", () => {
     const data = [A, B];
     // Same rows (a name-only edit re-delivered by /updates): the change set still counts.
-    expect(selectionNeedsRefresh("aaa", data, data, { upserted: ["aaa"] })).toBe(true);
+    expect(selectionNeedsRefresh("aaa", data, data, { upserted: ["aaa"], deleted: [] })).toBe(true);
     expect(selectionNeedsRefresh("aaa", data, data, { upserted: ["bbb"], deleted: [] })).toBe(
       false,
     );
     const next = [A, ["bbb", "gcpvj1", 3] as Row];
-    expect(selectionNeedsRefresh("aaa", [A, B], next, { upserted: ["bbb"] })).toBe(false);
-    expect(selectionNeedsRefresh("aaa", [A, B], next, { upserted: [A] })).toBe(true);
-    expect(selectionNeedsRefresh("aaa", [A, B], [B], { deleted: ["aaa"] })).toBe(true);
+    expect(selectionNeedsRefresh("aaa", [A, B], next, { upserted: ["bbb"], deleted: [] })).toBe(
+      false,
+    );
+    expect(selectionNeedsRefresh("aaa", [A, B], [B], { upserted: [], deleted: ["aaa"] })).toBe(
+      true,
+    );
   });
 });
 
 describe("isGoneFromMap", () => {
   it("is true when deleted or missing from the latest data", () => {
-    expect(isGoneFromMap("aaa", [A, B], { deleted: ["aaa"] })).toBe(true);
+    expect(isGoneFromMap("aaa", [A, B], { upserted: [], deleted: ["aaa"] })).toBe(true);
     expect(isGoneFromMap("aaa", [B])).toBe(true);
   });
 
@@ -229,7 +232,7 @@ describe("interpretRefetch", () => {
 describe("freshnessNotice", () => {
   it("shows nothing while fresh or loading", () => {
     expect(freshnessNotice("ok", Date.now())).toBeNull();
-    expect(freshnessNotice(undefined)).toBeNull();
+    expect(freshnessNotice("ok", null)).toBeNull();
   });
 
   it("shows the offline notice", () => {
@@ -243,6 +246,6 @@ describe("freshnessNotice", () => {
 
   it("falls back when the last sync time is unknown or invalid", () => {
     expect(freshnessNotice("stale", null)).toBe("Couldn't refresh — showing saved data");
-    expect(freshnessNotice("stale", "not a date")).toBe("Couldn't refresh — showing saved data");
+    expect(freshnessNotice("stale", Number.NaN)).toBe("Couldn't refresh — showing saved data");
   });
 });

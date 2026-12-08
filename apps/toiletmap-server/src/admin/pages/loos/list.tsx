@@ -5,59 +5,17 @@ import { Layout } from "../../components/Layout";
 import { siteUrl } from "../../utils/site-url";
 import { DatasetExportPanel, loadDatasetExportStatus } from "../dataset";
 import { CURRENT_PATH, FILTER_TO_API_PARAM, PAGE_SIZE_OPTIONS } from "./constants";
-import { clampPageSize, serializeConfig } from "./helpers";
-
-const SORT_COLUMNS = ["name", "updated_at", "verified_at", "created_at"] as const;
-type SortKey = (typeof SORT_COLUMNS)[number];
-type SortOrder = "asc" | "desc";
+import { parseLoosListQuery, serializeConfig } from "./helpers";
 
 export const loosList = async (c: Context<{ Bindings: Env }>) => {
   const url = new URL(c.req.url);
-  const searchQuery = (url.searchParams.get("search") ?? "").trim();
-  // One area by its exact name: the Overview's "Areas needing attention" links here.
-  const area = (url.searchParams.get("area") ?? "").trim().slice(0, 200);
-  const requestedPage = Number.parseInt(url.searchParams.get("page") ?? "1", 10);
-  const page = Number.isFinite(requestedPage) && requestedPage > 0 ? requestedPage : 1;
-  const requestedPageSize = Number.parseInt(url.searchParams.get("pageSize") ?? "25", 10);
-  const pageSize = clampPageSize(requestedPageSize);
-
-  const sortParam = url.searchParams.get("sortBy");
-  const normalizedSortParam =
-    sortParam && SORT_COLUMNS.includes(sortParam as SortKey) ? (sortParam as SortKey) : null;
-  const sortBy: SortKey = normalizedSortParam ?? "updated_at";
-  const hasCustomSort = Boolean(normalizedSortParam);
-  const sortOrder: SortOrder = url.searchParams.get("sortOrder") === "asc" ? "asc" : "desc";
-
-  const sanitizeFilter = (key: string, allowed: string[]) => {
-    const value = url.searchParams.get(key);
-    if (value && allowed.includes(value)) {
-      return value;
-    }
-    return "all";
-  };
-
-  const filtersState = {
-    status: sanitizeFilter("status", ["all", "active", "inactive"]),
-    access: sanitizeFilter("access", ["all", "accessible", "not_accessible"]),
-    payment: sanitizeFilter("payment", ["all", "free", "paid"]),
-    verification: sanitizeFilter("verification", ["all", "verified", "unverified"]),
-  };
 
   const pageConfig = {
     api: {
       search: "/api/loos/search",
     },
     currentPath: CURRENT_PATH,
-    query: {
-      search: searchQuery,
-      page,
-      pageSize,
-      sortBy,
-      sortOrder,
-      hasCustomSort,
-      filters: filtersState,
-      area,
-    },
+    query: parseLoosListQuery(url.searchParams),
     pageSizeOptions: PAGE_SIZE_OPTIONS,
     filterMappings: FILTER_TO_API_PARAM,
   };

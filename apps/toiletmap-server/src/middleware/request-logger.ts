@@ -1,6 +1,6 @@
 import type { MiddlewareHandler } from "hono";
 import type { AppVariables, Env } from "../types";
-import { createLogger } from "../utils/logger";
+import { createLogger, errorForLog } from "../utils/logger";
 
 /**
  * Request logging middleware
@@ -44,17 +44,7 @@ export const requestLogger = (
         path,
         duration: Date.now() - startTime,
         signedIn: Boolean(c.get("user")),
-        error:
-          error instanceof Error
-            ? {
-                name: error.name,
-                message: error.message,
-                stack: error.stack,
-              }
-            : {
-                name: "UnknownError",
-                message: String(error),
-              },
+        error: errorForLog(error),
       });
 
       // Re-throw to let error handler deal with it

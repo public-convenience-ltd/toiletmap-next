@@ -14,18 +14,16 @@
 import { env } from "cloudflare:workers";
 import LooMap from "../../components/LooMap";
 import MapLayout from "../../layouts/MapLayout.astro";
+import { loadLoo } from "../../server/loadLoo";
 import { getUpstreamApiUrl } from "../../server/proxy";
-import { BROWSER_API_URL } from "../../utils/api";
 import { developerInfo } from "../../utils/developerControls";
-import { LOO_PAGE_TIMEOUT_MS, loadLoo, notFoundResponse } from "../../utils/looPage";
+import { LOO_PAGE_TIMEOUT_MS, notFoundResponse } from "../../utils/looPage";
 import { looPageHeading, looPageMeta } from "../../utils/looSeo";
 import { sessionCanWriteDirectly } from "../../utils/permissions";
 import { hasSignedInFlag } from "../../utils/session";
 
 const { id } = Astro.params;
 
-// Browser islands call the same-origin /api/* proxy.
-const apiUrl = BROWSER_API_URL;
 // Only for the copy ("goes live straight away" vs "a moderator will check"): the API decides.
 const canWriteDirectly = sessionCanWriteDirectly(Astro.cookies);
 // For the developer tools; null (and left off the page) in production.
@@ -61,10 +59,8 @@ const heading = load.kind === "found" ? looPageHeading(load.loo) : "Toilet Map";
   <h1 class="visually-hidden">{heading}</h1>
   <LooMap
     client:only="preact"
-    apiUrl={apiUrl}
     initialToiletId={id}
     canWriteDirectly={canWriteDirectly}
-    environment={env.ENVIRONMENT}
     developer={developer ?? undefined}
   />
 </MapLayout>

@@ -1,4 +1,5 @@
 import "leaflet/dist/leaflet.css";
+import { validateOpeningTimes } from "@toiletmap/opening-hours";
 import type { ComponentChildren } from "preact";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import {
@@ -10,13 +11,13 @@ import {
   TextArea,
   TriStateToggle,
   type TriStateValue,
-  validateOpeningTimes,
 } from "toiletmap-design-system";
 import type { LooDetail } from "../../api/loos";
-import { applyLocalMutation } from "../../api/mapCache";
+import { applyLocalMutation, type CompressedLoo, isCompressedLoo } from "../../api/mapCache";
 import { readPendingChange, rememberPendingChange } from "../../api/reports";
 import { EDITING_PAUSED_MESSAGE, EDITING_PAUSED_TITLE } from "../../api/writeMode";
 import { useSoftKeyboardOpen } from "../../hooks/useSoftKeyboardOpen";
+import { isRecord } from "../../lib/guards";
 import { currentPath, loginHref } from "../../utils/returnTo";
 import { type MapView, mapViewFromSearch } from "../LooMap/mapView";
 import { describeChanges } from "../ReviewChanges/describeChanges";
@@ -59,8 +60,6 @@ export interface LooFormProps {
   mode: LooFormMode;
   initialData?: LooDetail | null;
   looId?: string;
-  /** API origin. "" means same-origin relative URLs (the client worker proxies /api/*). */
-  apiUrl: string;
   isAuthenticated: boolean;
   /**
    * The user is signed in with an unexpired session, so their saves go live straight away
@@ -165,28 +164,17 @@ export const SECTION_ANCHORS = {
 /** The element the error summary links to for each field. */
 export const fieldId = (field: LooFormField): string => `field-${field}`;
 
-/** The map row [id, geohash, filterMask] a 200/201 save returns as `compressed`. */
-type CompressedRow = [string, string, number];
-
 /**
- * Read `compressed` from a save response: a row, null (the toilet is inactive, so it leaves
- * the map), or undefined when absent/malformed (then the cache is left for the next delta,
- * rather than deleting a toilet that is still on the map).
+ * Read `compressed`, the map row a 200/201 save returns, from a save response: a row, null
+ * (the toilet is inactive, so it leaves the map), or undefined when absent/malformed (then
+ * the cache is left for the next delta, rather than deleting a toilet that is still on the
+ * map).
  */
-const compressedFromSaveBody = (body: unknown, id: string): CompressedRow | null | undefined => {
+const compressedFromSaveBody = (body: unknown, id: string): CompressedLoo | null | undefined => {
   if (!body || typeof body !== "object" || !("compressed" in body)) return undefined;
   const value = (body as { compressed: unknown }).compressed;
   if (value === null) return null;
-  if (
-    Array.isArray(value) &&
-    value.length === 3 &&
-    value[0] === id &&
-    typeof value[1] === "string" &&
-    typeof value[2] === "number"
-  ) {
-    return value as CompressedRow;
-  }
-  return undefined;
+  return isCompressedLoo(value) && value[0] === id ? value : undefined;
 };
 
 /**
@@ -198,12 +186,12 @@ const compressedFromSaveBody = (body: unknown, id: string): CompressedRow | null
  * The detail itself is not cached here: the redirect is a full page load, which resets the
  * in-memory detail cache, and the toilet page's own fetch returns the saved version.
  */
-const applySavedLocally = async (body: LooDetail) => {
-  const compressed = compressedFromSaveBody(body, body.id);
+const applySavedLocally = async (body: unknown, id: string) => {
+  const compressed = compressedFromSaveBody(body, id);
   if (compressed === undefined) return;
-  const updatedAt = typeof body.updatedAt === "string" ? body.updatedAt : null;
+  const updatedAt = isRecord(body) && typeof body.updatedAt === "string" ? body.updatedAt : null;
   try {
-    await applyLocalMutation(body.id, compressed, updatedAt);
+    await applyLocalMutation(id, compressed, updatedAt);
   } catch (error) {
     console.error("Couldn't update the cached map data:", error);
   }
@@ -283,7 +271,6 @@ export default function LooForm({
   mode,
   initialData,
   looId,
-  apiUrl,
   isAuthenticated,
   canWriteDirectly = false,
   initialView,
@@ -580,7 +567,7 @@ export default function LooForm({
     setSubmitError(null);
     setOutcome(null);
 
-    const url = mode === "edit" && looId ? `${apiUrl}/api/loos/${looId}` : `${apiUrl}/api/loos`;
+    const url = mode === "edit" && looId ? `/api/loos/${looId}` : "/api/loos";
     const method = mode === "edit" ? "PUT" : "POST";
 
     try {
@@ -597,12 +584,10 @@ export default function LooForm({
       switch (action.kind) {
         case "queued":
           clearDraft(storageKey);
-          // "You suggested a change" marker (C5). A new toilet has no id yet, so its marker
-          // is keyed by the pending change instead: toiletmap-pending:new:<pendingId>.
+          // The toilet's "You suggested a change" notice (ToiletDetailsPanel reads it). A new
+          // toilet has no page yet, so nothing is stored for it.
           if (mode === "edit" && looId) {
             rememberPendingChange(looId, "edit", action.pendingId ?? null);
-          } else if (mode === "add" && action.pendingId) {
-            rememberPendingChange(`new:${action.pendingId}`, "create", action.pendingId);
           }
           setReviewOpen(false);
           setOutcome("queued");
@@ -613,10 +598,9 @@ export default function LooForm({
           setOutcome("unchanged");
           return;
         case "saved":
-          // interpretSaveResponse only returns "saved" for a body with a valid id.
           clearDraft(storageKey);
           setLeaving(true);
-          await applySavedLocally(body as LooDetail);
+          await applySavedLocally(body, action.id);
           // The map confirms it in a toast: "added" says a new toilet is on the map.
           navigate(
             `/loos/${encodeURIComponent(action.id)}?saved=${mode === "add" ? "added" : "1"}`,
@@ -1162,7 +1146,6 @@ export default function LooForm({
               canWriteDirectly={trusted}
               blockedIssue={locationIssue}
               mode={mode}
-              apiUrl={apiUrl}
               excludeId={mode === "edit" ? looId : undefined}
               initialView={mode === "add" ? initialView : undefined}
               onMovingChange={(moving) => {

@@ -12,7 +12,7 @@ import { describe, expect, it } from "vitest";
 import { __adminRoleTestUtils } from "../../src/auth/auth0-lookups";
 import worker from "../../src/index";
 import { looEtag } from "../../src/utils/http-cache";
-import { getPrismaClient, getTestContext } from "./setup";
+import { getPrismaClient } from "./setup";
 import { cleanupManager } from "./utils/cleanup";
 import { buildTestEnv, createTestExecutionContext, getTestDatabaseUrl } from "./utils/env";
 import { createFixtureFactory } from "./utils/fixtures";
@@ -23,7 +23,7 @@ import type {
   SavedLooBody as SavedBody,
   UpdatesBody,
 } from "./utils/response-types";
-import { sessionHeaders } from "./utils/session";
+import { bearer, sessionHeaders } from "./utils/session";
 import { callApi, jsonRequest, readJson } from "./utils/test-client";
 
 const fixtures = createFixtureFactory();
@@ -32,9 +32,7 @@ const fixtures = createFixtureFactory();
  * An admin: these tests deactivate loos and create them with PUT, which only
  * admins may do (see write-guards.ts).
  */
-const authHeaders = () => ({
-  Authorization: `Bearer ${getTestContext().issueToken({ permissions: ["access:admin"] })}`,
-});
+const authHeaders = () => bearer({ permissions: ["access:admin"] });
 
 const authPut = (id: string, body: Record<string, unknown>) =>
   callApi(`/api/loos/${id}`, jsonRequest("PUT", body, authHeaders()));

@@ -15,7 +15,7 @@ import {
 const post = (data: Partial<PostLike["data"]> = {}, body?: string): PostLike => ({
   id: "a-post",
   body,
-  data: { title: "A post", date: new Date("2025-05-05T00:57:00.000Z"), ...data },
+  data: { title: "A post", date: new Date("2025-05-05T00:57:00.000Z"), draft: false, ...data },
 });
 
 describe("postAuthors / postAuthorNames", () => {

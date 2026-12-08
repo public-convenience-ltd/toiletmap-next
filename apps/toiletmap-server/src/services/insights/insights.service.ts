@@ -1,4 +1,5 @@
 import { Prisma, type PrismaClientInstance } from "../../prisma";
+import { VERIFIED_WINDOW_DAYS } from "../loo/statistics";
 
 /**
  * The admin Overview (`GET /admin`): what needs doing and how the map is doing. Aggregates
@@ -16,8 +17,6 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 
 /** The Activity windows: the last 30 days, compared with the 30 before. */
 export const ACTIVITY_WINDOW_DAYS = 30;
-/** "Checked recently": `verified_at` within this many days (as the public explorer). */
-const CONFIRMED_WINDOW_DAYS = 365;
 /** "May be out of date": neither verified nor updated within this many days. */
 export const OUT_OF_DATE_DAYS = 730;
 /** How many areas "Areas needing attention" lists. */
@@ -80,7 +79,8 @@ const windowsFor = (now: Date): Windows => ({
   now,
   current: new Date(now.getTime() - ACTIVITY_WINDOW_DAYS * DAY_MS),
   previous: new Date(now.getTime() - 2 * ACTIVITY_WINDOW_DAYS * DAY_MS),
-  confirmedSince: new Date(now.getTime() - CONFIRMED_WINDOW_DAYS * DAY_MS),
+  // "Checked recently", as on the public explorer.
+  confirmedSince: new Date(now.getTime() - VERIFIED_WINDOW_DAYS * DAY_MS),
   outOfDateBefore: new Date(now.getTime() - OUT_OF_DATE_DAYS * DAY_MS),
 });
 

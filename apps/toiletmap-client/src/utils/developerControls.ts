@@ -1,3 +1,5 @@
+import { isNonProductionEnvironment } from "./environment";
+
 /**
  * The one gate for everything that is only for developers: the map's "Developer tools" button
  * and panel (src/components/DeveloperTools), its Shift+D shortcut, the page data they get
@@ -12,9 +14,7 @@ export function showDeveloperControls(
   environment: string | null | undefined,
   isDevBuild: boolean,
 ): boolean {
-  if (isDevBuild) return true;
-  const env = (environment ?? "").trim().toLowerCase();
-  return env === "development" || env === "preview" || env === "local";
+  return isDevBuild || isNonProductionEnvironment(environment);
 }
 
 /**

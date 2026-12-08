@@ -19,7 +19,8 @@ const loo = (id: string, north: number, active = true): NearbyLoo => ({
 describe("buildProximityUrl", () => {
   it("asks for removed toilets too, within 150 m, excluding the toilet being edited", () => {
     const url = new URL(
-      buildProximityUrl("https://api.test", { lat: 51.5000001234, lng: -0.12 }, "abc"),
+      buildProximityUrl({ lat: 51.5000001234, lng: -0.12 }, "abc"),
+      "http://localhost",
     );
     expect(url.pathname).toBe("/api/loos/proximity");
     expect(Object.fromEntries(url.searchParams)).toEqual({
@@ -31,8 +32,8 @@ describe("buildProximityUrl", () => {
     });
   });
 
-  it("is same-origin for an empty apiUrl and omits exclude when adding", () => {
-    const url = buildProximityUrl("", SPOT);
+  it("is same-origin and omits exclude when adding", () => {
+    const url = buildProximityUrl(SPOT);
     expect(url.startsWith("/api/loos/proximity?")).toBe(true);
     expect(url).not.toContain("exclude");
   });

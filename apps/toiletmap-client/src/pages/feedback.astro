@@ -28,9 +28,9 @@ import FeedbackForm, {
   type FeedbackLoo,
 } from "../components/Feedback/FeedbackForm";
 import ContentLayout from "../layouts/ContentLayout.astro";
+import { loadLoo } from "../server/loadLoo";
 import { fetchApi } from "../server/proxy";
-import { BROWSER_API_URL } from "../utils/api";
-import { isPlausibleLooId, loadLoo } from "../utils/looPage";
+import { isPlausibleLooId } from "../utils/looPage";
 
 export const prerender = false;
 
@@ -144,5 +144,5 @@ const title = initial.sent
       </p>
     )
   }
-  <FeedbackForm slot="after" client:load apiUrl={BROWSER_API_URL} loo={loo} initial={initial} />
+  <FeedbackForm slot="after" client:load loo={loo} initial={initial} />
 </ContentLayout>

@@ -334,6 +334,35 @@ describe("Admin Routes", () => {
     });
   });
 
+  it("tells browsers and shared caches to keep no admin response", async () => {
+    for (const path of ["/admin", "/admin/loos", "/admin/pending", "/admin/feedback"]) {
+      const res = await app.request(path, { headers: authenticatedHeaders() }, env);
+      expect(res.status, path).toBe(200);
+      expect(res.headers.get("Cache-Control"), path).toBe("no-store");
+    }
+    const denied = await app.request(
+      "/admin",
+      { headers: authenticatedHeaders({ permissions: [] }) },
+      env,
+    );
+    expect(denied.status).toBe(403);
+    expect(denied.headers.get("Cache-Control")).toBe("no-store");
+    for (const path of ["/admin", "/admin/login"]) {
+      const res = await app.request(path, {}, env);
+      expect(res.status, path).toBe(302);
+      expect(res.headers.get("Cache-Control"), path).toBe("no-store");
+    }
+  });
+
+  it("GET / (the caller's own profile) is never cached", async () => {
+    const res = await app.request("/", { headers: authenticatedHeaders() }, env);
+    expect(res.status).toBe(200);
+    expect(((await res.json()) as { user: { email: string } }).user.email).toBe(
+      "admin@example.com",
+    );
+    expect(res.headers.get("Cache-Control")).toBe("no-store");
+  });
+
   it("should show an access denied page when the user is authenticated without admin role", async () => {
     const res = await app.request(
       "/admin",
@@ -382,6 +411,83 @@ describe("Admin Routes", () => {
       );
       expect(missingCode.status).toBe(400);
       expect(await missingCode.text()).toContain("Missing authorization code");
+    });
+
+    /** The callback with matching state and nonce cookies, Auth0's token endpoint answering `body`. */
+    /**
+     * `body` is sent as JSON, or as it is when it is a Response. The JWKS goes to the test
+     * auth server; anything else is a 404.
+     */
+    const exchangeAnswering = async (body: unknown) => {
+      const originalFetch = globalThis.fetch;
+      vi.spyOn(globalThis, "fetch").mockImplementation((input, init) => {
+        const url = resolveUrl(input);
+        if (url.includes("/.well-known/jwks.json")) return originalFetch(input, init);
+        if (url.endsWith("/oauth/token")) {
+          return Promise.resolve(body instanceof Response ? body : jsonResponse(body));
+        }
+        return Promise.resolve(jsonResponse({ message: "Not found" }, 404));
+      });
+      const lines: string[] = [];
+      for (const method of ["log", "info", "warn", "error"] as const) {
+        vi.spyOn(console, method).mockImplementation((...args: unknown[]) => {
+          lines.push(args.map(String).join(" "));
+        });
+      }
+      const res = await app.request(
+        "/admin/callback?code=abc&state=state-123",
+        { headers: { Cookie: "auth_state=state-123; auth_nonce=nonce-123" } },
+        env,
+      );
+      return { res, logs: lines.join("\n") };
+    };
+
+    it("signs in with the tokens from Auth0's token response", async () => {
+      const { issueToken } = getTestContext();
+      const sub = "auth0|callback-user";
+      const { res } = await exchangeAnswering({
+        access_token: issueToken({ sub }),
+        id_token: issueToken({ sub, aud: env.AUTH0_CLIENT_ID, nonce: "nonce-123" }),
+        token_type: "Bearer",
+        expires_in: 86400,
+      });
+      expect(res.status).toBe(302);
+      expect(res.headers.get("location")).toBe("/admin");
+      expect(res.headers.get("set-cookie")).toContain("access_token=");
+    });
+
+    it.each([
+      ["no id_token", { access_token: "access.token.value" }, "id_token"],
+      ["no access_token", { id_token: "id.token.value" }, "access_token"],
+      [
+        "a token that is not a string",
+        { access_token: 7, id_token: "id.token.value" },
+        "access_token",
+      ],
+      ["empty tokens", { access_token: "", id_token: "" }, "id_token"],
+      ["a null body", null, "issuePaths"],
+      ["a list", [{ access_token: "access.token.value" }], "issuePaths"],
+    ])(
+      "refuses a token response with %s, logging the field but no token",
+      async (_label, body, field) => {
+        const { res, logs } = await exchangeAnswering(body);
+        expect(res.status).toBe(401);
+        const text = await res.text();
+        expect(text).toContain("Authentication failed");
+        expect(res.headers.get("set-cookie") ?? "").not.toMatch(/(?:access|id)_token=/);
+        expect(logs).toContain("Auth0 token response is malformed");
+        expect(logs).toContain(field);
+        expect(logs).not.toContain("token.value");
+      },
+    );
+
+    it("answers a token response that is not JSON as our error (500), as before", async () => {
+      const { res, logs } = await exchangeAnswering(new Response("<html>id.token.value</html>"));
+      expect(res.status).toBe(500);
+      expect(await res.text()).toContain("Authentication error");
+      expect(logs).toContain("Admin auth callback error");
+      expect(logs).toContain("SyntaxError");
+      expect(logs).not.toContain("token.value");
     });
 
     it("does not echo anything from the request", async () => {
@@ -461,7 +567,27 @@ describe("Admin Routes", () => {
     expect(config.query.filters.status).toBe("active");
   });
 
-  it("should render loo detail page using shared API handlers", async () => {
+  it("opens the explorer with its defaults when every parameter is junk", async () => {
+    const res = await app.request(
+      "/admin/loos?page=-3&pageSize=7&sortBy=%3Cscript%3E&sortOrder=sideways" +
+        "&status=gone&access=x&payment=%00&verification=maybe",
+      { headers: authenticatedHeaders() },
+      env,
+    );
+    expect(res.status).toBe(200);
+    expect(explorerConfig(await res.text()).query).toEqual({
+      search: "",
+      page: 1,
+      pageSize: 25,
+      sortBy: "updated_at",
+      sortOrder: "desc",
+      hasCustomSort: false,
+      filters: { status: "all", access: "all", payment: "all", verification: "all" },
+      area: "",
+    });
+  });
+
+  it("should render loo detail page from the loo service", async () => {
     const { mockLoo, getById, getReports } = mockLooDetail();
 
     const res = await app.request(
@@ -478,6 +604,129 @@ describe("Admin Routes", () => {
     // A contributor on the history is plain text: there is no per-person page.
     expect(text).toMatch(/<strong>Testy<\/strong>/);
     expect(text).not.toContain("/admin/users");
+  });
+
+  describe("the toilet page reads as GET /api/loos/:id and its reports do", () => {
+    const detail = (id: string) =>
+      app.request(`/admin/loos/${id}`, { headers: authenticatedHeaders() }, env);
+
+    it("asks for the history with contributor names for a confirmed admin", async () => {
+      const { mockLoo, getReports } = mockLooDetail();
+      expect((await detail(mockLoo.id)).status).toBe(200);
+      expect(getReports).toHaveBeenCalledWith(
+        mockLoo.id,
+        expect.objectContaining({ includeContributors: true }),
+      );
+    });
+
+    it("hides contributor names when Auth0 no longer confirms the admin", async () => {
+      const { mockLoo, getById, getReports } = mockLooDetail();
+      // The admin router has let the request in; Auth0 revokes access:admin before the
+      // history is read.
+      getById.mockImplementation(() => {
+        __adminRoleTestUtils.clearPermissionCache();
+        mockGetUserPermissions.mockResolvedValue([]);
+        return Promise.resolve(mockLoo);
+      });
+      // As LooService.getReports does: names only when asked to include them.
+      getReports.mockImplementation(async (_id, options) => [
+        {
+          id: "rep_1",
+          contributor: options?.includeContributors ? "Named Contributor" : null,
+          createdAt: new Date().toISOString(),
+          diff: null,
+        },
+      ]);
+
+      const res = await detail(mockLoo.id);
+      expect(res.status).toBe(200);
+      expect(getReports).toHaveBeenCalledWith(
+        mockLoo.id,
+        expect.objectContaining({ includeContributors: false }),
+      );
+      const text = await res.text();
+      expect(text).toContain("<strong>Hidden (admin only)</strong>");
+      expect(text).not.toContain("Named Contributor");
+    });
+
+    it("reads the id trimmed and lowercased", async () => {
+      const { mockLoo, getById } = mockLooDetail({ name: null });
+      const res = await detail(`%20${mockLoo.id.toUpperCase()}`);
+      expect(res.status).toBe(200);
+      expect(getById).toHaveBeenCalledWith(mockLoo.id);
+      expect(await res.text()).toContain("Unnamed Loo");
+    });
+
+    it("says a toilet that does not exist is not found, and reads no history", async () => {
+      const { getById, getReports } = mockLooDetail();
+      getById.mockResolvedValue(null);
+      const res = await detail("0".repeat(24));
+      expect(res.status).toBe(200);
+      const text = await res.text();
+      expect(text).toContain("<title>Loo not found - Toilet Map Admin</title>");
+      expect(getReports).not.toHaveBeenCalled();
+    });
+
+    it("refuses an id that is not one before any query", async () => {
+      const { getById } = mockLooDetail();
+      const res = await detail("not-a-loo-id");
+      expect(res.status).toBe(200);
+      const text = await res.text();
+      expect(text).toContain("Unable to load loo");
+      expect(text).toContain("Invalid loo id: must be a 24 character hexadecimal id");
+      expect(getById).not.toHaveBeenCalled();
+    });
+
+    // These once reached other API routes through the in-process fetch (a whole dump, a
+    // search, the reports JSON read as a toilet). Now none is an id, so nothing is queried.
+    it.each([
+      "search",
+      "dump",
+      "1e1a6eb93a725687459ff4cf%2Freports",
+      "1e1a6eb93a725687459ff4cf%3Fx=1",
+    ])("treats %s as an invalid id, without a service call", async (id) => {
+      const { getById, getReports } = mockLooDetail();
+      const searchSpy = vi.spyOn(LooService.prototype, "search");
+      const res = await detail(id);
+      expect(await res.text()).toContain("Invalid loo id");
+      expect(getById).not.toHaveBeenCalled();
+      expect(getReports).not.toHaveBeenCalled();
+      expect(searchSpy).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ["the toilet", "getById"],
+      ["its history", "getReports"],
+    ] as const)(
+      "shows an error page, and logs no database error text, when %s cannot be read",
+      async (_label, method) => {
+        const mocks = mockLooDetail();
+        // A database error's message can quote query arguments.
+        const failure = Object.assign(new Error("connection detail with a query argument"), {
+          name: "PrismaClientKnownRequestError",
+          code: "P1001",
+        });
+        mocks[method].mockRejectedValue(failure);
+        const logged: string[] = [];
+        vi.spyOn(console, "error").mockImplementation((...args: unknown[]) => {
+          logged.push(
+            args.map((arg) => (typeof arg === "string" ? arg : JSON.stringify(arg))).join(" "),
+          );
+        });
+        const res = await detail(mocks.mockLoo.id);
+        expect(res.status).toBe(200);
+        const text = await res.text();
+        expect(text).toContain("<title>Error loading loo - Toilet Map Admin</title>");
+        expect(text).toContain("We could not retrieve the loo details.");
+        expect(text).not.toContain("connection detail");
+
+        const entry = logged.join("\n");
+        expect(entry).toContain("Failed to load loo detail data in admin page");
+        expect(entry).toContain("PrismaClientKnownRequestError");
+        expect(entry).toContain("P1001");
+        expect(entry).not.toContain("connection detail");
+      },
+    );
   });
 
   describe("changes happen on the public site", () => {

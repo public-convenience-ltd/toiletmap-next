@@ -1,2 +1,2 @@
-export type { Auth0User, AuthEnv, RequestUser, SessionData, SessionUser } from "./types";
-export { authenticateToken, JwksUnavailableError } from "./verify";
+export type { Auth0User, AuthEnv, RequestUser } from "./types";
+export { authenticateToken, JwksUnavailableError, TokenVerificationError } from "./verify";

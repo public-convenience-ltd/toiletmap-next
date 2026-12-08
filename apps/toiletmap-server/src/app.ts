@@ -2,7 +2,7 @@ import { Hono } from "hono";
 import { admin } from "./admin";
 import { tokenClaimsAdmin } from "./auth/access";
 import { optionalAuth } from "./auth/middleware";
-import { openApiDocument } from "./docs/openapi";
+import { getOpenApiDocument } from "./docs/openapi";
 import { swaggerUiPage } from "./docs/swagger-ui";
 import { rateLimiters } from "./middleware/cloudflare-rate-limit";
 import { requireSameOriginForCookieAuth } from "./middleware/csrf";
@@ -28,7 +28,8 @@ import { loosRouter } from "./routes/loos";
 import { getDatabaseReadiness } from "./services/health/readiness";
 import type { AppVariables, Env } from "./types";
 import { isPublicEnvironment } from "./utils/environment";
-import { createLogger } from "./utils/logger";
+import { PERSONAL_CACHE_CONTROL } from "./utils/http-cache";
+import { createLogger, errorForLog } from "./utils/logger";
 
 /** The Swagger UI page: the one response with a permissive Content-Security-Policy. */
 const API_DOCS_PATH = "/api/docs";
@@ -144,6 +145,8 @@ export const createApp = (env: Env) => {
       });
     }
 
+    // It names the caller: no browser or shared cache may keep it.
+    c.header("Cache-Control", PERSONAL_CACHE_CONTROL);
     return c.json({
       status: dbHealthy ? "ok" : "degraded",
       service: "toiletmap-server",
@@ -166,7 +169,7 @@ export const createApp = (env: Env) => {
   app.route("/admin", admin);
 
   // Documentation - Public
-  app.get("/api/docs/openapi.json", (c) => c.json(openApiDocument));
+  app.get("/api/docs/openapi.json", (c) => c.json(getOpenApiDocument()));
   app.get(API_DOCS_PATH, swaggerUiPage("/api/docs/openapi.json"));
 
   // Apply rate limiting to API routes
@@ -176,7 +179,8 @@ export const createApp = (env: Env) => {
   // looks at the caller, so its responses can be cached publicly.
   app.route(LEGACY_GRAPHQL_PATH, legacyGraphqlRouter);
 
-  // Provide optional auth context for API routes (writes still enforce auth per-route)
+  // Optional auth for API routes. Anonymous writes are not refused: each write
+  // route queues or applies them through decideWrite.
   app.use("/api/*", optionalAuth);
 
   app.route("/api/loos", loosRouter);
@@ -200,11 +204,7 @@ export const createApp = (env: Env) => {
     logger.error("Unhandled error", {
       method: c.req.method,
       path: c.req.path,
-      error: {
-        name: err.name,
-        message: err.message,
-        stack: err.stack,
-      },
+      error: errorForLog(err),
       signedIn: Boolean(c.get("user")),
     });
 

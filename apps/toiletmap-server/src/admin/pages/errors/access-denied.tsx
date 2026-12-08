@@ -137,5 +137,5 @@ export const renderAdminDenied = (c: AppContext, reason: AdminDenialReason) => {
   );
 };
 
-export const renderAccessDenied = (c: AppContext, user?: RequestUser) =>
-  c.html(<AccessDeniedPage user={user ?? c.get("user")} homeUrl={siteUrl(c, "/")} />, 403);
+export const renderAccessDenied = (c: AppContext) =>
+  c.html(<AccessDeniedPage user={c.get("user")} homeUrl={siteUrl(c, "/")} />, 403);

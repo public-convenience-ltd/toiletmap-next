@@ -3,33 +3,22 @@
  * shared by the post and page routes, the RSS feed and the sitemap so they always agree.
  * Pure functions: callers pass entries from `getCollection()`.
  */
+import type { PageData, PostAuthor, PostData } from "./contentSchemas";
 import { truncate } from "./seo";
 import { BLOG_PATH } from "./siteNav";
 
-export interface PostAuthorLike {
-  name: string;
-  social_url?: string;
-  profile_image_url?: string;
-}
-
+/** A `posts` collection entry, as `getCollection()` returns it. */
 export interface PostLike {
   id: string;
   /** The Markdown source (without front matter), when the loader provides it. */
   body?: string;
-  data: {
-    title: string;
-    date: Date;
-    description?: string;
-    author?: string;
-    authors?: readonly PostAuthorLike[];
-    image?: string;
-    draft?: boolean;
-  };
+  data: PostData;
 }
 
+/** A `pages` collection entry, as `getCollection()` returns it. */
 export interface PageLike {
   id: string;
-  data: { title: string; heading?: string; description?: string };
+  data: PageData;
 }
 
 const encodePath = (id: string) =>
@@ -112,7 +101,7 @@ const isImageSource = (value: string | undefined): value is string =>
 
 /** A post's authors in byline order: `authors`, or the single `author`, or none. */
 export function postAuthors(post: PostLike): Byline[] {
-  const authors: readonly PostAuthorLike[] = post.data.authors?.length
+  const authors: readonly PostAuthor[] = post.data.authors?.length
     ? post.data.authors
     : post.data.author
       ? [{ name: post.data.author }]

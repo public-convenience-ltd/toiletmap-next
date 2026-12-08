@@ -1,94 +1,39 @@
-import { z } from "zod";
 import {
-  jsonValueSchema,
-  type OpeningTimes,
-  openingTimesFromDbSchema,
-  openingTimesSchema,
-} from "../../common/schemas";
+  type AdminArea,
+  type Coordinates,
+  type LooCommon,
+  LooCommonSchema,
+  type LooResponse,
+  LooResponseSchema,
+  type NearbyLooResponse,
+} from "@toiletmap/api-contract";
+import type { RemovalCategory } from "@toiletmap/api-contract/limits";
+import { z } from "zod";
+import { jsonValueSchema, type OpeningTimes, openingTimesFromDbSchema } from "../../common/schemas";
 
-export const CoordinatesSchema = z
-  .object({
-    lat: z.number().finite(),
-    lng: z.number().finite(),
-  })
-  .strict();
-export type Coordinates = z.infer<typeof CoordinatesSchema>;
-
-const AdminGeoSchema = z
-  .object({
-    name: z.string().nullable(),
-    type: z.string().nullable(),
-  })
-  .strict();
-export type AdminGeo = z.infer<typeof AdminGeoSchema>;
+// The response shapes both workers need live in @toiletmap/api-contract.
+export type { Coordinates, LooCommon, LooResponse, NearbyLooResponse, RemovalCategory };
+export type AdminGeo = AdminArea;
+export { REMOVAL_CATEGORIES } from "@toiletmap/api-contract/limits";
 
 const nullableBoolean = z.boolean().nullable();
 const nullableString = z.string().nullable();
 
-/**
- * Why a toilet was removed from the map (`toilets.removal_category`).
- * Free-text details live in `removal_reason`.
- */
-export const REMOVAL_CATEGORIES = [
-  "permanently_closed",
-  "does_not_exist",
-  "not_public",
-  "duplicate",
-  "other",
-] as const;
-export type RemovalCategory = (typeof REMOVAL_CATEGORIES)[number];
+/** A loo on the map: `[id, geohash, filterMask]` (see genLooFilterBitmask in ./mappers). */
+export const CompressedLooSchema = z
+  .tuple([
+    z.string().describe("ID"),
+    z.string().describe("Geohash"),
+    z.number().describe("Filter Mask"),
+  ])
+  .meta({ example: ["0123456789abcdef01234567", "gcpvj", 3] });
+export type CompressedLoo = z.infer<typeof CompressedLooSchema>;
 
-// Shared base for every outward-facing loo representation.
-const LooCommonSchema = z
-  .object({
-    geohash: nullableString,
-    accessible: nullableBoolean,
-    active: nullableBoolean,
-    allGender: nullableBoolean,
-    attended: nullableBoolean,
-    automatic: nullableBoolean,
-    babyChange: nullableBoolean,
-    children: nullableBoolean,
-    men: nullableBoolean,
-    women: nullableBoolean,
-    urinalOnly: nullableBoolean,
-    notes: nullableString,
-    noPayment: nullableBoolean,
-    paymentDetails: nullableString,
-    removalReason: nullableString,
-    removalCategory: nullableString,
-    duplicateOf: nullableString,
-    radar: nullableBoolean,
-    openingTimes: openingTimesSchema,
-    location: CoordinatesSchema.nullable(),
-  })
-  .strict();
-export type LooCommon = z.infer<typeof LooCommonSchema>;
-
-const LooResponseSchema = z
-  .object({
-    id: z.string(),
-    name: nullableString,
-    area: z.array(AdminGeoSchema),
-    createdAt: nullableString,
-    updatedAt: nullableString,
-    verifiedAt: nullableString,
-    reports: z.array(z.unknown()),
-    contributorsCount: z.number().int().nonnegative().default(0),
-  })
-  .merge(LooCommonSchema);
-export type LooResponse = z.infer<typeof LooResponseSchema>;
-
-const NearbyLooResponseSchema = LooResponseSchema.extend({
-  distance: z.number().nonnegative(),
-});
-export type NearbyLooResponse = z.infer<typeof NearbyLooResponseSchema>;
-
-export type CompressedLoo = [
-  string, // id
-  string, // geohash
-  number, // filter mask
-];
+/** A search result as `GET /loos/search` returns it (see toSearchLoo in ./mappers). */
+export const SearchLooResponseSchema = LooResponseSchema.omit({ removalReason: true }).describe(
+  "A loo as search returns it: a `Loo` without `removalReason` (the free text given when a loo was removed).",
+);
+export type SearchLooResponse = z.infer<typeof SearchLooResponseSchema>;
 
 export const LooSearchSortOptions = [
   "updated-desc",
@@ -108,36 +53,57 @@ export type LooSearchSort = z.infer<typeof LooSearchSortSchema>;
 // This is re-exported here for convenience and backwards compatibility
 export type { SearchQuery as LooSearchParams } from "../../routes/loos/schemas";
 
-const ReportDiffEntrySchema = z
+/*
+ * `GET /loos/:id/reports`. These schemas give the service its types and the OpenAPI
+ * document its schemas (src/docs/); nothing parses with them.
+ */
+
+/** A field's value before or after a change: any JSON, including null. */
+export const DiffValueSchema = z.unknown().describe("Arbitrary JSON value.");
+
+export const ReportDiffEntrySchema = z
   .object({
-    previous: z.unknown(),
-    current: z.unknown(),
+    previous: DiffValueSchema,
+    current: DiffValueSchema,
   })
   .strict();
 type _ReportDiffEntry = z.infer<typeof ReportDiffEntrySchema>;
 
-const ReportDiffSchema = z.record(z.string(), ReportDiffEntrySchema);
+export const ReportDiffSchema = z.record(z.string(), ReportDiffEntrySchema);
 type _ReportDiff = z.infer<typeof ReportDiffSchema>;
 
-const ReportSummaryResponseSchema = z
+const reportId = z.string().meta({ example: "9234" });
+const reportContributor = z
+  .string()
+  .meta({ example: "jane.doe" })
+  .nullable()
+  .describe("Contributor identifier. Null unless the caller is a confirmed admin.");
+const reportCreatedAt = z.string().meta({ format: "date-time" });
+const reportDiff = ReportDiffSchema.nullable().describe(
+  "Field-level changes introduced by the report.",
+);
+
+/** A report without its snapshot (the default). */
+export const ReportSummaryResponseSchema = z
   .object({
-    id: z.string(),
-    contributor: z.string().nullable(),
-    createdAt: z.string(),
-    diff: ReportDiffSchema.nullable(),
+    id: reportId,
+    contributor: reportContributor,
+    createdAt: reportCreatedAt,
+    diff: reportDiff,
   })
   .strict();
 export type ReportSummaryResponse = z.infer<typeof ReportSummaryResponseSchema>;
 
-const ReportResponseSchema = z
+/** A report with the loo as it was after the change (`hydrate=true`). */
+export const ReportResponseSchema = z
   .object({
-    id: z.string(),
-    contributor: z.string().nullable(),
-    createdAt: z.string(),
-    verifiedAt: nullableString,
-    diff: ReportDiffSchema.nullable(),
+    id: reportId,
+    contributor: reportContributor,
+    createdAt: reportCreatedAt,
+    verifiedAt: nullableString.meta({ format: "date-time" }),
+    diff: reportDiff,
   })
-  .merge(LooCommonSchema);
+  .extend(LooCommonSchema.shape);
 export type ReportResponse = z.infer<typeof ReportResponseSchema>;
 
 // Re-export types for backwards compatibility
@@ -230,6 +196,7 @@ export const RawLooRowSchema = z.object({
   duplicate_of: nullableString.optional(),
   area_name: nullableString.optional(),
   area_type: nullableString.optional(),
+  contributors_count: z.coerce.number().int().nonnegative().optional().default(0),
 });
 
 export type RawLooRow = z.infer<typeof RawLooRowSchema>;

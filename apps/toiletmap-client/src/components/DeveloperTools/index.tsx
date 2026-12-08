@@ -2,6 +2,7 @@ import type L from "leaflet";
 import { createPortal } from "preact/compat";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { IconButton } from "toiletmap-design-system";
+import { useMediaQuery } from "../../hooks/useMediaQuery";
 import type { DeveloperInfo } from "../../utils/developerControls";
 import DeveloperToolsPanel, { type MapDataSummary } from "./DeveloperToolsPanel";
 import { DEVELOPER_TOOLS_SHORTCUT, isDeveloperToolsShortcut } from "./stats";
@@ -12,10 +13,8 @@ export interface DeveloperToolsProps {
   map: L.Map | null;
   /** What the map has loaded (from useMapData), and its "sync now". */
   mapData: MapDataSummary;
-  /** The page's ENVIRONMENT (LooMap's prop), used when the page sent no `developer` data. */
-  environment: string;
   /** From the server-rendered page (developerInfo). */
-  developer?: DeveloperInfo;
+  developer: DeveloperInfo;
   /** The page's guess at whether this person's changes go live (see utils/permissions). */
   canWriteDirectly: boolean;
 }
@@ -25,28 +24,6 @@ export interface DeveloperToolsProps {
  * Map section follows it). Narrower, the panel covers the map and is a modal dialog.
  */
 export const DEVELOPER_TOOLS_SIDE_BY_SIDE_QUERY = "(min-width: 768px)";
-
-const matchesQuery = (query: string) => {
-  try {
-    return typeof window !== "undefined" && !!window.matchMedia?.(query).matches;
-  } catch {
-    return false;
-  }
-};
-
-/** Whether a media query matches; follows it as the window resizes. */
-function useMediaQuery(query: string): boolean {
-  const [match, setMatch] = useState(() => matchesQuery(query));
-  useEffect(() => {
-    if (typeof window === "undefined" || !window.matchMedia) return;
-    const list = window.matchMedia(query);
-    const onChange = () => setMatch(list.matches);
-    onChange();
-    list.addEventListener?.("change", onChange);
-    return () => list.removeEventListener?.("change", onChange);
-  }, [query]);
-  return match;
-}
 
 /**
  * The one way into the developer tools: a wrench button beside the map's search bar, and

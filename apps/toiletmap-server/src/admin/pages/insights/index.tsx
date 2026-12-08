@@ -14,6 +14,7 @@ import {
   type WindowCount,
 } from "../../../services/insights/insights.service";
 import type { AppVariables, Env } from "../../../types";
+import { logger } from "../../../utils/logger";
 import { Notice, PageHeader, StatTile, VisuallyHidden } from "../../components/ds";
 import { Layout } from "../../components/Layout";
 import { TimeAgo } from "../../components/TimeAgo";
@@ -313,7 +314,9 @@ export const insightsOverview = async (c: AdminContext) => {
   try {
     overview = await c.get("insightsService").getOverview(now);
   } catch (error) {
-    console.error("Failed to load the admin overview", error);
+    logger.error("Failed to load the admin overview", {
+      errorName: error instanceof Error ? error.name : "UnknownError",
+    });
   }
   return c.html(<OverviewView overview={overview} now={now} />, overview ? 200 : 503);
 };

@@ -12,11 +12,11 @@ describe("Button.css", () => {
     const focus = selectors.filter(({ selector }) => /:focus(?!-visible)/.test(selector));
     expect(focus.map(({ selector }) => selector)).toEqual([]);
     expect(declarationsFor(rules, ".button:not(:disabled):focus-visible")).toMatchObject({
-      color: "var(--color-turquoise)",
-      "background-color": "var(--color-blue)",
+      color: "var(--color-accent-turquoise)",
+      "background-color": "var(--color-primary-navy)",
     });
     expect(declarationsFor(rules, ".button--secondary:not(:disabled):focus-visible")).toEqual({
-      color: "var(--color-white)",
+      color: "var(--color-base-white)",
     });
   });
 
@@ -28,7 +28,7 @@ describe("Button.css", () => {
     }
     expect(
       declarationsFor(rules, ".button:not(:disabled):hover", ["@media (hover: hover)"]),
-    ).toMatchObject({ "background-color": "var(--color-blue)" });
+    ).toMatchObject({ "background-color": "var(--color-primary-navy)" });
   });
 
   it("keeps the 44px touch size", () => {
