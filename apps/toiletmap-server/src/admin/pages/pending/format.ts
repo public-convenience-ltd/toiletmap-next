@@ -1,18 +1,18 @@
 /**
  * Pure helpers for the review queue (`/admin/pending`): field labels, how values are shown,
- * removal-category labels, what a change would modify, and whether the toilet changed after
- * the change was sent. No rendering here: see view.tsx. Unit tests:
+ * removal-category labels, what a change would modify, and whether the toilet changed after the
+ * change was sent. Stored payloads are read by services/pending-change/payloads.ts. No rendering
+ * here: see view.tsx. Unit tests:
  * test/unit/admin-pending-format.test.ts.
  */
 import { formatRange, SHORT_DAYS, sameDay } from "@toiletmap/opening-hours";
-import { z } from "zod";
 import { diffMutation, isStaleBase } from "../../../services/loo/diff";
-import {
-  type LooMutationAttributes,
-  type LooResponse,
-  REMOVAL_CATEGORIES,
-  type RemovalCategory,
+import type {
+  LooMutationAttributes,
+  LooResponse,
+  RemovalCategory,
 } from "../../../services/loo/types";
+import { type PayloadIssue, parseMutationPayload } from "../../../services/pending-change/payloads";
 import type { PendingChangeRow } from "../../../services/pending-change/pending-change.service";
 
 export type FieldKey = keyof LooMutationAttributes;
@@ -131,36 +131,13 @@ export const changedDays = (before: unknown, after: unknown): number[] => {
   );
 };
 
-/** A queued payload as mutation fields (anything else is treated as empty). */
-export const asPayload = (payload: unknown): LooMutationAttributes =>
-  typeof payload === "object" && payload !== null && !Array.isArray(payload)
-    ? (payload as LooMutationAttributes)
-    : {};
-
-const removePayloadSchema = z.object({
-  reason: z.enum(REMOVAL_CATEGORIES),
-  details: z.string().max(2000).optional(),
-  duplicateOf: z
-    .string()
-    .regex(/^[0-9a-f]{24}$/)
-    .optional(),
-});
-
-export type RemovePayload = z.infer<typeof removePayloadSchema>;
-
-/** A queued removal's report fields, or null when the payload is malformed. */
-export const parseRemovePayload = (payload: unknown): RemovePayload | null => {
-  const parsed = removePayloadSchema.safeParse(payload);
-  return parsed.success ? parsed.data : null;
-};
-
-const restorePayloadSchema = z.object({ details: z.string().max(2000).optional() });
-
-/** A queued restore's fields; a malformed payload counts as no details. */
-export const parseRestorePayload = (payload: unknown): { details?: string } => {
-  const parsed = restorePayloadSchema.safeParse(payload);
-  return parsed.success ? parsed.data : {};
-};
+/**
+ * Where a stored payload failed, for the unreadable card: field paths and Zod codes only. A
+ * failure at the top (an unknown key, or a payload that is not an object) is named "the change",
+ * never by the stored key.
+ */
+export const issueSummary = (issues: PayloadIssue[]): string =>
+  [...new Set(issues.map(({ path, code }) => `${path || "the change"} (${code})`))].join(", ");
 
 export type ChangeKind = "create" | "edit" | "removal" | "restore";
 
@@ -169,7 +146,8 @@ export const changeKind = (row: Pick<PendingChangeRow, "type" | "payload">): Cha
   if (row.type === "create") return "create";
   if (row.type === "remove") return "removal";
   if (row.type === "restore") return "restore";
-  return asPayload(row.payload).active === false ? "removal" : "edit";
+  const payload = parseMutationPayload(row.payload);
+  return payload.ok && payload.fields.active === false ? "removal" : "edit";
 };
 
 export const CHANGE_KIND_LABELS: Record<ChangeKind, string> = {

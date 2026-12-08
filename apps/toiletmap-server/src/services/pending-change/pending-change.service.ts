@@ -1,19 +1,8 @@
 import type { Prisma, PrismaClientInstance } from "../../prisma";
-import type { LooMutationAttributes, RemovalCategory } from "../loo/types";
+import type { PendingPayloads } from "./payloads";
 
-export type PendingChangeType = "create" | "update" | "remove" | "restore";
-
-/** Payload of a queued `remove` change: exactly the report fields, nothing else. */
-type RemovePendingPayload = {
-  reason: RemovalCategory;
-  details?: string;
-  duplicateOf?: string;
-};
-
-/** Payload of a queued `restore` change. */
-type RestorePendingPayload = { details?: string };
-
-export type PendingPayload = LooMutationAttributes | RemovePendingPayload | RestorePendingPayload;
+/** What each type stores, and how it is read back: payloads.ts. */
+export type PendingChangeType = keyof PendingPayloads;
 
 export type QueueOptions = {
   looId: string | null;
@@ -85,9 +74,9 @@ export const isPendingChangeId = (id: string): boolean => UUID_PATTERN.test(id);
 export class PendingChangeService {
   constructor(private readonly prisma: PrismaClientInstance) {}
 
-  async queue(
-    type: PendingChangeType,
-    payload: PendingPayload,
+  async queue<T extends PendingChangeType>(
+    type: T,
+    payload: PendingPayloads[T],
     { looId, ip, baseUpdatedAt = null, submittedBy = null, submitterSub = null }: QueueOptions,
   ): Promise<{ id: string }> {
     const result = await this.prisma.pending_change.create({

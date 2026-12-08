@@ -66,7 +66,8 @@ const SCALAR_KEYS = [
 ] as const satisfies readonly ScalarKey[];
 
 /**
- * Returns only the fields of `mutation` that would actually change `existing`.
+ * Returns only the fields of `mutation` that would actually change `existing`, typed as the
+ * mutation's own fields (so a diff of a request body is still that body's type).
  *
  * Semantics:
  * - A key that is absent (or `undefined`) in the mutation means "leave as is"
@@ -78,11 +79,11 @@ const SCALAR_KEYS = [
  *
  * The function is pure and does not mutate its inputs.
  */
-export const diffMutation = (
-  mutation: LooMutationAttributes,
+export const diffMutation = <M extends LooMutationAttributes>(
+  mutation: M,
   existing: LooDiffBase,
-): LooMutationAttributes => {
-  const changes: LooMutationAttributes = {};
+): Partial<M> => {
+  const changes: Partial<M> = {};
   const writable = changes as Record<ScalarKey, unknown>;
 
   for (const key of SCALAR_KEYS) {

@@ -205,16 +205,17 @@ describe("moderating removal requests", () => {
     expect((await looRow(loo.id))?.active).toBe(true);
   });
 
-  it("rejects a malformed removal request", async () => {
+  it("leaves a removal request it cannot read pending, with nothing applied", async () => {
     const loo = await fixtures.loos.create();
     const change = await seedPending("remove", loo.id, { reason: "because" });
 
     const html = await pendingPage();
-    expect(html).toContain("malformed");
+    expect(html).toContain("This change could not be read, so it cannot be applied.");
+    expect(html).toContain("Where it failed: reason (invalid_value)");
 
     const response = await approve(change.id);
-    expect(noticeOf(response)).toBe("/admin/pending?notice=malformed");
-    expect(await statusOf(change.id)).toBe("rejected");
+    expect(noticeOf(response)).toBe("/admin/pending?notice=unreadable");
+    expect(await statusOf(change.id)).toBe("pending");
     expect((await looRow(loo.id))?.active).toBe(true);
   });
 
