@@ -12,7 +12,9 @@ export const ErrorResponseSchema = z.object({
   error: z
     .string()
     .optional()
-    .describe("A code for the error, when it has one (such as `rate_limit_exceeded`)."),
+    .describe(
+      "On most errors a short machine-readable code (such as `rate_limit_exceeded`); on an unexpected error (500), a sentence.",
+    ),
 });
 export type ErrorResponse = z.infer<typeof ErrorResponseSchema>;
 

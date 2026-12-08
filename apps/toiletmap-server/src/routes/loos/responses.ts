@@ -1,7 +1,11 @@
 import { LooResponseSchema, listOf } from "@toiletmap/api-contract";
 import { z } from "zod";
 import { SYNC_CURSOR_OVERLAP_SECONDS } from "../../services/loo";
-import { CompressedLooSchema, ReportSummaryResponseSchema } from "../../services/loo/types";
+import {
+  CompressedLooSchema,
+  ReportResponseSchema,
+  ReportSummaryResponseSchema,
+} from "../../services/loo/types";
 
 /*
  * Bodies the loo routes (./index.ts) build; the lists, search page, statistics and queued
@@ -71,11 +75,17 @@ export type VerifyResponse = z.infer<typeof VerifyResponseSchema>;
 export const CompressedLooListResponseSchema = listOf(CompressedLooSchema);
 export type CompressedLooListResponse = z.infer<typeof CompressedLooListResponseSchema>;
 
-/** `GET /loos/:id/reports`. */
-export const ReportListResponseSchema = listOf(ReportSummaryResponseSchema, {
-  description:
-    "Summary report entries. Pass hydrate=true to receive full Report objects. Contributor fields are null unless the caller is a confirmed admin.",
-});
+/**
+ * `GET /loos/:id/reports`: summaries, or full reports with `hydrate=true`. The summary is
+ * strict, so a full report (which has more keys) parses as the second member.
+ */
+export const ReportListResponseSchema = listOf(
+  z.union([ReportSummaryResponseSchema, ReportResponseSchema]),
+  {
+    description:
+      "Summary report entries. Pass hydrate=true to receive full Report objects. Contributor fields are null unless the caller is a confirmed admin.",
+  },
+);
 export type ReportListResponse = z.infer<typeof ReportListResponseSchema>;
 
 /** The `cursor` of `/loos/dump` and `/loos/updates` (LooService.getSyncCursor). */
