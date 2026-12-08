@@ -42,6 +42,16 @@ import {
 /** The OpenAPI week: seven days, without the `null` for unknown hours. */
 const OpeningWeekSchema = OpeningTimesSchema.unwrap();
 
+/**
+ * NearbyLooResponseSchema as `Loo` plus its own fields, so the document refers to `Loo`
+ * instead of repeating it. Built from the contract schema's own fields; parsing still
+ * uses the contract schema.
+ */
+const NearbyLooDocsSchema = z.intersection(
+  LooResponseSchema,
+  NearbyLooResponseSchema.pick({ distance: true, active: true }),
+);
+
 /** Request bodies, documented as what a caller may send (each schema's input side). */
 export const requestComponents = {
   LooMutation: baseMutationSchema,
@@ -61,7 +71,7 @@ export const responseComponents = {
   DayOpeningHours: DayOpeningHoursSchema,
   OpeningTimes: OpeningWeekSchema,
   Loo: LooResponseSchema,
-  NearbyLoo: NearbyLooResponseSchema,
+  NearbyLoo: NearbyLooDocsSchema,
   SearchLoo: SearchLooResponseSchema,
   CompressedLoo: CompressedLooSchema,
   SavedLooResponse: SavedLooResponseSchema,
@@ -83,7 +93,10 @@ type Io = "input" | "output";
  * - `.int()`'s safe-integer bounds are dropped (they are JavaScript's, not the API's);
  * - responses drop `additionalProperties: false` and `default`: readers must accept
  *   fields added later (the contract's schemas strip unknown keys for that reason), and
- *   a default there is the reader's fallback for an older server, not something sent.
+ *   a default there is the reader's fallback for an older server, not something sent;
+ * - arrays whose length is already fixed drop the `items` that only repeat it: a
+ *   tuple's `items: false` (`maxItems` equals its `prefixItems`), and an empty array's
+ *   `items: { not: {} }` and `minItems: 0` (`maxItems: 0`).
  */
 const tidy =
   (io: Io) =>
@@ -93,6 +106,14 @@ const tidy =
     if (jsonSchema.format === "date-time") drop("pattern");
     if (jsonSchema.minimum === Number.MIN_SAFE_INTEGER) drop("minimum");
     if (jsonSchema.maximum === Number.MAX_SAFE_INTEGER) drop("maximum");
+    const { prefixItems, items, maxItems } = jsonSchema;
+    if (Array.isArray(prefixItems) && items === false && maxItems === prefixItems.length) {
+      drop("items");
+    }
+    if (maxItems === 0 && JSON.stringify(items) === '{"not":{}}') {
+      drop("items");
+      if (jsonSchema.minItems === 0) drop("minItems");
+    }
     if (io === "output") {
       if (jsonSchema.additionalProperties === false) drop("additionalProperties");
       drop("default");
@@ -120,7 +141,8 @@ const generate = (schemas: Record<string, z.ZodType>, io: Io) => {
     unrepresentable: "throw",
     override: tidy(io),
   }).schemas;
-  // A schema reused across components that is not one itself would land here.
+  // Reused schemas are inlined (zod's default `reused: "inline"`); only a recursive
+  // schema, or one with a global `.meta({ id })`, would land in `__shared`.
   if ("__shared" in generated) {
     throw new Error("OpenAPI generation produced shared definitions: register them as components");
   }

@@ -773,7 +773,11 @@ loosRouter.put(
     }
 
     return c.json(
-      { message: CONFLICT_MESSAGE, error: "conflict", current: await looService.getById(id) },
+      {
+        message: CONFLICT_MESSAGE,
+        error: "conflict",
+        current: await looService.getById(id),
+      } satisfies ConflictResponse,
       409,
     );
   },
