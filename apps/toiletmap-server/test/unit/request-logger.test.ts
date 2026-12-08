@@ -1,5 +1,5 @@
 /**
- * L15: logs never say who a caller is. The request logger logs a request id,
+ * Logs never say who a caller is. The request logger logs a request id,
  * method, path, status, timing and `signedIn`, and never the IP, user agent,
  * query string (search terms), Auth0 sub, email or contributor name. The
  * logger itself drops those fields if a call site adds one, and the rate
