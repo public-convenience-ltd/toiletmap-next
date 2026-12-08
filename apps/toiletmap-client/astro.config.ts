@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 import cloudflare from "@astrojs/cloudflare";
 import preact from "@astrojs/preact";
 import { defineConfig } from "astro/config";
+import fontLicence from "./src/integrations/fontLicence";
 import securityHeaders from "./src/integrations/securityHeaders";
 
 /**
@@ -38,10 +39,14 @@ export default defineConfig({
   build: { format: "file" },
   adapter: cloudflare(),
   // securityHeaders: CSP and security headers for static assets in _headers (docs/security.md).
-  integrations: [preact(), securityHeaders()],
+  // fontLicence: Open Sans's licence next to the self-hosted font.
+  integrations: [preact(), securityHeaders(), fontLicence()],
   // The dev toolbar floats over the bottom of the page, where the map's details sheet sits.
   // The Playwright run (playwright.config.ts) turns it off so it can't take the sheet's taps.
   devToolbar: { enabled: process.env.ASTRO_DEV_TOOLBAR !== "off" },
+  // Font files stay files, never data: URLs inlined into the stylesheet (Vite inlines assets
+  // under 4 KiB): every page would download them, whatever their unicode-range.
+  vite: { build: { assetsInlineLimit: (file) => (/\.woff2?$/.test(file) ? false : undefined) } },
   server: {
     port: 4321,
   },

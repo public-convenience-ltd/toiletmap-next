@@ -16,6 +16,9 @@
     },
     "apps/toiletmap-client": {
       "entry": ["public/cms/cms-loader.js"]
+    },
+    "apps/toiletmap-design-system": {
+      "ignoreDependencies": ["@fontsource/open-sans"]
     }
   }
 }
