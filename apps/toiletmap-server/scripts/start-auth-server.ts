@@ -1,33 +1,43 @@
 #!/usr/bin/env tsx
+import { createPrivateKey, generateKeyPairSync, type KeyObject } from "node:crypto";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname } from "node:path";
+import { fileURLToPath } from "node:url";
 import { startAuthServer } from "../test/integration/utils/auth-server";
 
 /**
+ * The mock Auth0 for local development (`pnpm auth:server`; every `dev` script
+ * starts it). Its routes and login page are in test/integration/utils/auth-server.ts.
+ *
+ * Only one runs at a time: when a mock already answers on the port, this says so
+ * and exits 0, and everything uses the running one.
+ *
  * 44555 unless AUTH_SERVER_PORT is set. Only the second Playwright stack sets it:
- * it moves this server alone, and the server worker (wrangler.jsonc) and the
- * client (.dev.vars) still expect 44555, so leave it unset for `pnpm dev`.
+ * it moves this server alone, and both workers' development config still expects
+ * 44555, so leave it unset for `pnpm dev`.
  */
 const PORT = Number(process.env.AUTH_SERVER_PORT || 44555);
 
 /**
- * Starts a local test auth server for development.
- * This provides JWKS endpoints, OAuth2 authorization flow, and token issuer for local testing without Auth0.
- *
- * Supports:
- * - JWKS endpoint for JWT validation
- * - OAuth2 /authorize endpoint for admin UI login
- * - OAuth2 /oauth/token endpoint for code exchange
- * - /userinfo endpoint for user profile data
- *
- * Usage:
- *   pnpm auth:server   # Standalone (pnpm dev already starts it automatically)
- *
- * Only one runs at a time: the server's and the client's `dev` both start it, so
- * when a mock auth server already answers on the port this one says so and exits 0,
- * and both workers use the running one.
- *
- * The server will run on http://127.0.0.1:44555/ (or AUTH_SERVER_PORT)
- * You can now use admin UI login at http://localhost:8787/admin
+ * The signing key, kept between starts so that restarting `pnpm dev` keeps
+ * everyone signed in. Under node_modules/.cache, so never committed; delete it
+ * to sign everyone out.
  */
+const KEY_FILE = fileURLToPath(
+  new URL("../node_modules/.cache/mock-auth/signing-key.pem", import.meta.url),
+);
+
+function loadSigningKey(): KeyObject {
+  try {
+    return createPrivateKey(readFileSync(KEY_FILE, "utf8"));
+  } catch {
+    const { privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
+    mkdirSync(dirname(KEY_FILE), { recursive: true });
+    writeFileSync(KEY_FILE, privateKey.export({ format: "pem", type: "pkcs8" }), { mode: 0o600 });
+    return privateKey;
+  }
+}
+
 /** True when something on the port answers like the mock auth server (a JWKS). */
 async function isMockAuthRunning(): Promise<boolean> {
   try {
@@ -47,69 +57,45 @@ async function main() {
       `AUTH_SERVER_PORT must be a port number, got "${process.env.AUTH_SERVER_PORT}"`,
     );
   }
-  console.log("🔐 Starting test auth server...\n");
 
   const audience = process.env.AUTH0_AUDIENCE || "https://toiletmap.org.uk";
 
   let authServer: Awaited<ReturnType<typeof startAuthServer>>;
   try {
-    authServer = await startAuthServer({ audience, port: PORT });
+    authServer = await startAuthServer({ audience, port: PORT, privateKey: loadSigningKey() });
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "EADDRINUSE" && (await isMockAuthRunning())) {
-      console.log(
-        `✅ A test auth server is already running on http://127.0.0.1:${PORT}/: using that one.`,
-      );
+    if ((error as NodeJS.ErrnoException).code !== "EADDRINUSE") throw error;
+    if (await isMockAuthRunning()) {
+      console.log(`Mock Auth0 already running on http://127.0.0.1:${PORT}/: using that one.`);
       process.exit(0);
     }
-    throw error;
+    console.error(
+      `Port ${PORT} is in use by something that is not the mock Auth0, so sign-in will not ` +
+        `work. Find it with \`lsof -nP -iTCP:${PORT} -sTCP:LISTEN\`, stop it and restart.`,
+    );
+    process.exit(1);
   }
 
-  console.log("✅ Test auth server started!\n");
-  console.log("📍 Issuer URL:", authServer.issuer);
-  console.log("🎯 Audience:", audience);
-  console.log("\n🔗 Available endpoints:");
-  console.log("  - JWKS:", `${authServer.issuer}.well-known/jwks.json`);
-  console.log("  - OAuth2 Authorize:", `${authServer.issuer}authorize`);
-  console.log("  - OAuth2 Token:", `${authServer.issuer}oauth/token`);
-  console.log("  - Userinfo:", `${authServer.issuer}userinfo`);
-  console.log('🖥️  Login portal: visit the /authorize URL and click "Continue as Test User"');
-  console.log("\n---\n");
+  console.log(`Mock Auth0 on ${authServer.issuer} (local development only)
+  Site:   http://localhost:4321/auth/login
+  Admin:  http://localhost:8787/admin
+  Users:  "Continue as Test User" is an admin (access:admin); "Sign in as Test
+          Contributor" has no permissions; or edit the form for anyone else.
+  Token:  pnpm -s --filter toiletmap-server token:issue  (Test User, for curl)
+Sessions survive restarts: the signing key is kept in
+apps/toiletmap-server/node_modules/.cache/mock-auth/ (delete it to sign everyone out).`);
 
-  // Issue a sample token
-  const sampleToken = authServer.issueToken({
-    name: "Local Developer",
-    email: "dev@localhost",
-    nickname: "dev",
-  });
-
-  console.log("🎫 Sample Token:");
-  console.log(sampleToken);
-  console.log("\n---\n");
-
-  console.log("💡 Usage:");
-  console.log("  Admin UI: http://localhost:8787/admin (login works!)");
-  console.log(
-    '  API: curl -H "Authorization: Bearer <token>" http://localhost:8787/api/loos/search\n',
-  );
-  console.log("🔧 Generate tokens:");
-  console.log("  pnpm token:issue\n");
-  console.log("⚠️  Press Ctrl+C to stop the server\n");
-
-  // Keep the process running
   process.on("SIGINT", async () => {
-    console.log("\n\n🛑 Stopping auth server...");
     await authServer.stop();
-    console.log("✅ Auth server stopped");
     process.exit(0);
   });
 
-  // Keep alive - wait indefinitely
   await new Promise(() => {
-    // Never resolves - keeps server running
+    // Never resolves: keeps the server running until it is stopped.
   });
 }
 
 main().catch((error) => {
-  console.error("❌ Failed to start auth server:", error);
+  console.error("Failed to start the mock Auth0:", error);
   process.exit(1);
 });

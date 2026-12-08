@@ -1,4 +1,11 @@
-import { createSign, generateKeyPairSync, randomUUID } from "node:crypto";
+import {
+  createHash,
+  createPublicKey,
+  createSign,
+  generateKeyPairSync,
+  type KeyObject,
+  randomUUID,
+} from "node:crypto";
 import { createServer, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import {
@@ -19,6 +26,11 @@ export type AuthServer = {
 type StartAuthServerOptions = {
   audience: string;
   port?: number; // Optional fixed port (default: random)
+  /**
+   * RSA private key to sign with (default: a new one each start). `pnpm auth:server`
+   * passes the same key every time, so sessions survive a restart.
+   */
+  privateKey?: KeyObject;
 };
 
 type AuthCodeMetadata = {
@@ -300,12 +312,15 @@ const approveAuthorization = (
  * can exercise the Auth0 middleware end-to-end, including admin UI login.
  */
 export const startAuthServer = async (options: StartAuthServerOptions): Promise<AuthServer> => {
-  const { privateKey, publicKey } = generateKeyPairSync("rsa", {
-    modulusLength: 2048,
-  });
-
-  const kid = randomUUID();
+  const privateKey =
+    options.privateKey ?? generateKeyPairSync("rsa", { modulusLength: 2048 }).privateKey;
+  const publicKey = createPublicKey(privateKey);
   const jwk = publicKey.export({ format: "jwk" }) as Record<string, string>;
+  // Derived from the key, so a reused key keeps its kid.
+  const kid = createHash("sha256")
+    .update(jwk.n ?? "")
+    .digest("base64url")
+    .slice(0, 16);
   const publicJwk = {
     ...jwk,
     kid,
@@ -455,6 +470,20 @@ export const startAuthServer = async (options: StartAuthServerOptions): Promise<
           res.end(JSON.stringify({ error: "server_error" }));
         }
       });
+      return;
+    }
+
+    // Auth0's logout endpoint, where the site's /auth/logout sends the browser.
+    // There is no Auth0 session here to end: it only goes back to returnTo.
+    if (req.method === "GET" && reqUrl?.pathname === "/v2/logout") {
+      const returnTo = reqUrl.searchParams.get("returnTo") ?? "";
+      if (/^https?:\/\//u.test(returnTo)) {
+        res.writeHead(302, { Location: returnTo });
+        res.end();
+      } else {
+        res.writeHead(200, { "content-type": "text/plain; charset=utf-8" });
+        res.end("Signed out.");
+      }
       return;
     }
 
