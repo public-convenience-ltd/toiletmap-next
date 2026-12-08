@@ -4,12 +4,11 @@
 
 import { useEffect, useRef, useState } from "hono/jsx";
 import { buildSearchParams } from "../utils/builders";
-import type { FilterMappings, ScriptState, SearchResponse } from "../utils/types";
+import type { ScriptState, SearchResponse } from "../utils/types";
 
 type UseLoosDataParams = {
   state: ScriptState;
   searchEndpoint: string;
-  filterMappings: FilterMappings;
 };
 
 type UseLoosDataReturn = {
@@ -19,24 +18,25 @@ type UseLoosDataReturn = {
   refetch: () => void;
 };
 
-async function fetchJson<T>(
+/**
+ * One page from `GET /api/loos/search`, whose route builds its body `satisfies
+ * LooSearchResponse`. The body arrives over the network, so the table and the pager still
+ * read it tolerantly.
+ */
+async function fetchSearch(
   path: string,
   params: URLSearchParams,
   signal: AbortSignal,
-): Promise<T> {
+): Promise<SearchResponse> {
   const response = await fetch(`${path}?${params.toString()}`, { signal });
   if (!response.ok) {
     const text = await response.text().catch(() => "");
     throw new Error(text || `Request failed with ${response.status}`);
   }
-  return response.json() as Promise<T>;
+  return response.json();
 }
 
-export function useLoosData({
-  state,
-  searchEndpoint,
-  filterMappings,
-}: UseLoosDataParams): UseLoosDataReturn {
+export function useLoosData({ state, searchEndpoint }: UseLoosDataParams): UseLoosDataReturn {
   const [searchData, setSearchData] = useState<SearchResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
@@ -61,12 +61,8 @@ export function useLoosData({
       setError(false);
 
       try {
-        const searchParams = buildSearchParams(state, filterMappings);
-        const search = await fetchJson<SearchResponse>(
-          searchEndpoint,
-          searchParams,
-          controller.signal,
-        );
+        const searchParams = buildSearchParams(state);
+        const search = await fetchSearch(searchEndpoint, searchParams, controller.signal);
 
         if (!controller.signal.aborted) {
           setSearchData(search);

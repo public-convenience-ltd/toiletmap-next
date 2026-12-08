@@ -23,7 +23,7 @@ and a mock Auth0 on http://127.0.0.1:44555. Full steps:
 | `pnpm test` | All tests: the unit project, then integration (`scripts/test.sh`; [testing](../../docs/testing.md)) |
 | `pnpm test:unit [file]` | Unit tests (`test/unit/`); no database or Docker |
 | `pnpm test:integration [file]` | Integration and admin tests (`test/integration/`, `test/admin/`); need the local database |
-| `pnpm typecheck`, `pnpm typecheck:test` | Type checks for `src/`, and for tests and scripts |
+| `pnpm typecheck`, `pnpm typecheck:test` | Type checks for `src/` (the admin island with `tsconfig.island.json`), and for tests and scripts |
 | `pnpm check` | `prisma:generate` and `build:client`, then both type checks and a dry-run deploy |
 | `pnpm auth:server` | The mock Auth0 alone |
 | `pnpm token:issue` | A bearer token from the running mock Auth0 |
@@ -191,7 +191,10 @@ open it: [admin access](../../docs/auth.md#admin-access).
 - **Islands.** Interactive parts are `hono/jsx/dom` islands (`*.client.tsx`).
   `vite.config.client.ts` bundles them into `public/admin/`, served from `ASSETS`. They
   import no Zod, directly or through another module: `test/unit/admin-island-imports.test.ts`
-  fails if they do.
+  fails if they do. Their types come from the server with `import type` (the page config
+  from `loosPageConfig()`, search results from `@toiletmap/api-contract`).
+  `tsconfig.island.json` checks them as the browser build sees them: DOM and ES2020 only,
+  no Node or Workers types, and `hono/jsx/dom` for every file they reach.
 - **Styling.** The admin looks like the site. `src/admin/styles.ts` imports the design
   system's `fonts.css` (Open Sans, built into `public/admin/fonts/` with its licence,
   `open-sans-LICENSE.txt`), its `stylesheet.css` and `src/admin/styles/admin.css` (page

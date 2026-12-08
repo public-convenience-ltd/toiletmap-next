@@ -2,13 +2,13 @@
 
 import { useEffect, useState } from "hono/jsx";
 import { Button, Icon, InputField, Select, Tag } from "../../../../components/ds";
-import { TABLE_FILTERS } from "../../constants";
+import { type FilterKey, TABLE_FILTERS } from "../../constants";
 import type { ScriptState } from "../utils/types";
 
 type LoosSearchControlsProps = {
   state: ScriptState;
   onSearchChange: (search: string) => void;
-  onFilterChange: (key: string, value: string) => void;
+  onFilterChange: (key: FilterKey, value: string) => void;
   onClearArea: () => void;
   onRefresh: () => void;
   loading: boolean;
@@ -49,17 +49,19 @@ export function LoosSearchControls({
     onSearchChange("");
   };
 
-  const appliedFilters = TABLE_FILTERS.map((filter) => {
+  const appliedFilters = TABLE_FILTERS.flatMap((filter) => {
     const value = state.filters[filter.key];
-    if (!value || value === "all") return null;
+    if (!value || value === "all") return [];
     const option = filter.options.find((opt) => opt.value === value);
-    return {
-      key: filter.key,
-      label: filter.label,
-      value,
-      valueLabel: option?.label ?? value,
-    };
-  }).filter(Boolean) as { key: string; label: string; value: string; valueLabel: string }[];
+    return [
+      {
+        key: filter.key,
+        label: filter.label,
+        value,
+        valueLabel: option?.label ?? value,
+      },
+    ];
+  });
 
   return (
     <section class="admin-filters" aria-label="Search and filters">

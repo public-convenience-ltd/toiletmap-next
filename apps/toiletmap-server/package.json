@@ -14,7 +14,7 @@
     "build:worker": "pnpm prisma:generate && wrangler build",
     "build": "pnpm build:client && pnpm build:worker",
     "check": "pnpm prisma:generate && pnpm build:client && pnpm typecheck && pnpm typecheck:test && wrangler deploy --dry-run --env development",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsc --noEmit && tsc -p tsconfig.island.json",
     "typecheck:test": "tsc -p tsconfig.test.json",
     "cf-typegen": "wrangler types",
     "deploy": "wrangler deploy --env production",
