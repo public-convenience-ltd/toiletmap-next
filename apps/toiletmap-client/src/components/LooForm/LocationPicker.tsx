@@ -1,7 +1,6 @@
 import L from "leaflet";
 import type { RefObject } from "preact";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { Button, InputField } from "toiletmap-design-system";
 import { fetchNearbyLoos } from "../../api/nearby";
 import { usePlaceSearch } from "../../hooks/usePlaceSearch";
 import { useStateRef } from "../../hooks/useStateRef";
@@ -9,6 +8,7 @@ import { makeIcon } from "../LooMap/looIcon";
 import type { MapView } from "../LooMap/mapView";
 import { distanceMeters, type LatLng } from "./geometry";
 import CentrePin from "./LocationPicker/CentrePin";
+import CoordinatesEntry from "./LocationPicker/CoordinatesEntry";
 import { assessCandidate, candidateIssue, MIN_CONFIRM_ZOOM } from "./LocationPicker/candidate";
 import { formatCoordinates, isNullIsland, parseCoordinates } from "./LocationPicker/coordinates";
 import DuplicatePrompt from "./LocationPicker/DuplicatePrompt";
@@ -1645,55 +1645,16 @@ export default function LocationPicker({
         </div>
       )}
 
-      <details class={styles.coords}>
-        <summary class={styles.coordsSummary}>Enter coordinates</summary>
-        <div class={styles.coordsBody}>
-          <label class={styles.label} for={ids.coords}>
-            Latitude, longitude
-          </label>
-          <p id={ids.coordsHint} class={styles.hint}>
-            For example 51.5034, -0.1276. You can also paste a Google Maps link.
-          </p>
-          <div class={styles.coordsRow} ref={showOnMapRef}>
-            <InputField
-              id={ids.coords}
-              type="text"
-              class={styles.input}
-              autoComplete="off"
-              spellcheck={false}
-              value={coordText}
-              aria-invalid={coordError ? "true" : undefined}
-              aria-describedby={
-                coordError ? `${ids.coordsError} ${ids.coordsHint}` : ids.coordsHint
-              }
-              onInput={(e) => {
-                coordDirtyRef.current = true;
-                setCoordText((e.target as HTMLInputElement).value);
-                if (coordError) setCoordError(null);
-              }}
-              onKeyDown={(e) => {
-                if (e.key === "Enter") {
-                  e.preventDefault(); // never submit the surrounding form from here
-                  showCoordinates();
-                }
-              }}
-            />
-            <Button
-              htmlElement="button"
-              type="button"
-              variant="secondary"
-              onClick={showCoordinates}
-            >
-              Show on map
-            </Button>
-          </div>
-          {coordError && (
-            <p id={ids.coordsError} class={styles.error} role="alert">
-              {coordError}
-            </p>
-          )}
-        </div>
-      </details>
+      <CoordinatesEntry
+        ids={ids}
+        showOnMapRef={showOnMapRef}
+        coordText={coordText}
+        coordError={coordError}
+        coordDirtyRef={coordDirtyRef}
+        setCoordText={setCoordText}
+        setCoordError={setCoordError}
+        showCoordinates={showCoordinates}
+      />
     </div>
   );
 }
