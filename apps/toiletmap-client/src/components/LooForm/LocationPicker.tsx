@@ -7,7 +7,6 @@ import { usePlaceSearch } from "../../hooks/usePlaceSearch";
 import { useStateRef } from "../../hooks/useStateRef";
 import { makeIcon } from "../LooMap/looIcon";
 import type { MapView } from "../LooMap/mapView";
-import PlaceSearchAttribution from "../PlaceSearchAttribution";
 import { distanceMeters, type LatLng } from "./geometry";
 import CentrePin from "./LocationPicker/CentrePin";
 import { assessCandidate, candidateIssue, MIN_CONFIRM_ZOOM } from "./LocationPicker/candidate";
@@ -44,6 +43,7 @@ import {
   placedNearbyLoos,
   questionText,
 } from "./LocationPicker/nearby";
+import SearchToolbar from "./LocationPicker/SearchToolbar";
 import type {
   LocationChangeSource,
   LocationPickerHandle,
@@ -95,20 +95,6 @@ const INTERACTION_HANDLERS = [
   "boxZoom",
   "keyboard",
 ] as const;
-
-/** A crosshair: "Use my location" beside the search box. */
-const LocateIcon = () => (
-  <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" focusable="false">
-    <circle cx="12" cy="12" r="7" fill="none" stroke="currentColor" stroke-width="2" />
-    <circle cx="12" cy="12" r="2.5" fill="currentColor" />
-    <path
-      d="M12 1.5v4M12 18.5v4M1.5 12h4M18.5 12h4"
-      stroke="currentColor"
-      stroke-width="2"
-      stroke-linecap="round"
-    />
-  </svg>
-);
 
 type Phase = "locked" | "moving";
 type FocusTarget = "map" | "search" | "confirm" | "movePin" | "prompt" | null;
@@ -1575,95 +1561,16 @@ export default function LocationPicker({
       ref={rootRef}
     >
       {moving && (
-        <div class={styles.toolbar}>
-          <label class={styles.label} for={ids.search}>
-            Search for a place
-          </label>
-          <div class={styles.searchRow}>
-            <div
-              class={styles.search}
-              ref={searchRef}
-              onFocusOut={(e) => {
-                // Tabbing out of the search box (and its results) closes them.
-                const next = e.relatedTarget;
-                if (next instanceof Node && !searchRef.current?.contains(next)) search.dismiss();
-              }}
-            >
-              <InputField
-                id={ids.search}
-                type="search"
-                class={styles.input}
-                // Place search (/api/geocode) only covers Great Britain (the no-results message
-                // says so); the map is worldwide.
-                placeholder="Place or postcode"
-                value={search.query}
-                autoComplete="off"
-                aria-describedby={ids.searchStatus}
-                onInput={(e) => search.handleSearchInput((e.target as HTMLInputElement).value)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter") {
-                    // Never submit the surrounding form from here. The keyboard's Go / Search
-                    // key picks the first result, or searches now if there are none yet.
-                    e.preventDefault();
-                    const first = search.suggestions[0];
-                    if (first) selectSuggestion(first);
-                    else search.searchNow();
-                  } else if (e.key === "Escape" && searchOpen) {
-                    e.preventDefault();
-                    search.dismiss();
-                  }
-                }}
-              />
-              <p id={ids.searchStatus} class={styles.searchStatus} role="status" aria-live="polite">
-                {search.isSearching
-                  ? "Searching…"
-                  : search.noResults
-                    ? "No places found. Search covers Great Britain only. Elsewhere, move the map or enter coordinates."
-                    : search.failed
-                      ? "Place search isn't working right now. Try again in a moment."
-                      : search.awaitingSubmit
-                        ? "Press Enter to search for places."
-                        : ""}
-              </p>
-              {searchOpen && (
-                <div class={styles.suggestions}>
-                  <ul class={styles.suggestionList} aria-label="Search results">
-                    {search.suggestions.map((s) => (
-                      <li key={`${s.label}@${s.lat},${s.lng}`}>
-                        <button
-                          type="button"
-                          class={styles.suggestion}
-                          onClick={() => selectSuggestion(s)}
-                        >
-                          {s.label}
-                        </button>
-                      </li>
-                    ))}
-                  </ul>
-                  <PlaceSearchAttribution
-                    attribution={search.attribution}
-                    class={styles.searchAttribution}
-                  />
-                </div>
-              )}
-            </div>
-            {geolocation && (
-              // In the search box's row: one compact line above the map, so on a phone the map
-              // and "Use this location" fit on screen together. aria-disabled, not disabled,
-              // while locating: focus stays on it.
-              <button
-                type="button"
-                class={styles.locate}
-                onClick={locateMe}
-                aria-disabled={geo.kind === "locating" ? "true" : undefined}
-                aria-label={geo.kind === "locating" ? "Finding you…" : "Use my location"}
-                title="Use my location"
-              >
-                <LocateIcon />
-              </button>
-            )}
-          </div>
-        </div>
+        <SearchToolbar
+          ids={ids}
+          search={search}
+          searchRef={searchRef}
+          searchOpen={searchOpen}
+          selectSuggestion={selectSuggestion}
+          canLocate={!!geolocation}
+          locating={geo.kind === "locating"}
+          locateMe={locateMe}
+        />
       )}
 
       <div class={mapWrapClass}>
