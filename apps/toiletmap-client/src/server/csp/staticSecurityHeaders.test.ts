@@ -59,7 +59,7 @@ function headersFor(content: string, path: string): Headers {
   const seen = new Set<string>();
   for (const [pattern, rule] of parseRules(content)) {
     const regex = new RegExp(
-      `^${pattern.replace(/[.+?^${}()|[\]\\]/g, "\\$&").replace("*", ".*")}$`,
+      `^${pattern.replace(/[.+?^${}()|[\]\\]/g, "\\$&").replaceAll("*", ".*")}$`,
     );
     if (!regex.test(path)) continue;
     for (const name of rule.unset) headers.delete(name);

@@ -46,6 +46,22 @@ describe("buildRss", () => {
     expect(xml).not.toContain("<b>");
   });
 
+  it("escapes a summary taken from the post's text", () => {
+    const xml = buildRss({
+      site: SITE,
+      posts: [
+        {
+          ...post("x", "2025-01-01"),
+          body: `Tea & "cake" <scr<script>ipt>alert(1)</script> 3 < 5 <script src=x`,
+        },
+      ],
+    });
+    expect(xml).toContain(
+      "<description>Tea &amp; &quot;cake&quot; script&gt;alert(1) 3 &lt; 5 script src=x</description>",
+    );
+    expect(xml).not.toMatch(/<script/i);
+  });
+
   it("leaves drafts out and lists the newest first, up to the limit", () => {
     const posts = [
       post("old", "2020-01-01"),

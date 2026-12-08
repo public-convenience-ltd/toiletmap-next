@@ -52,13 +52,14 @@ const posts = entries("posts")
 const html = (path: string) =>
   readFileSync(join(client, `${path === "/" ? "index" : path.slice(1)}.html`), "utf8");
 
+/** Undoes Astro's escaping. `&amp;` goes last, so `&amp;lt;` stays the text `&lt;`. */
 const decode = (text: string) =>
   text
     .replace(/&#39;|&#x27;/g, "'")
     .replace(/&quot;/g, '"')
-    .replace(/&amp;/g, "&")
     .replace(/&lt;/g, "<")
-    .replace(/&gt;/g, ">");
+    .replace(/&gt;/g, ">")
+    .replace(/&amp;/g, "&");
 
 /** Server-rendered routes a content page may link to (not files in dist/client). */
 const SERVER_ROUTES = [
