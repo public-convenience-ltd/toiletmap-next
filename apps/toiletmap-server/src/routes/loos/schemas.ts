@@ -34,6 +34,7 @@ import {
   nullableTrimmed,
   optionalTrimmedFilter,
   QUERY_NUMBER_FORMAT,
+  QUERY_WHOLE_NUMBER_FORMAT,
   queryNumber,
   triStateFilterSchema,
 } from "../../common/schemas";
@@ -61,7 +62,7 @@ export const looIdSchema = z
 
 /**
  * An optional `true`/`false` query flag, documented by `description`. Case and surrounding
- * spaces are ignored; absent or empty is false.
+ * whitespace are ignored; absent or empty is false.
  */
 const queryFlag = (description: string) =>
   z
@@ -105,7 +106,7 @@ export const proximitySchema = z
         .max(MAX_PROXIMITY_RADIUS, `radius must be <= ${MAX_PROXIMITY_RADIUS} meters`)
         .default(DEFAULT_PROXIMITY_RADIUS),
     ).describe(
-      `Search radius in meters (default ${DEFAULT_PROXIMITY_RADIUS}). A radius over ${HEAVY_PROXIMITY_RADIUS} takes the stricter heavy-read rate limit. ${QUERY_NUMBER_FORMAT}`,
+      `Search radius in meters (default ${DEFAULT_PROXIMITY_RADIUS}). A radius over ${HEAVY_PROXIMITY_RADIUS} takes the stricter heavy-read rate limit. ${QUERY_WHOLE_NUMBER_FORMAT}`,
     ),
     // `true` lets the site offer "Is it back? Restore it" for a removed loo.
     includeInactive: queryFlag(
@@ -366,10 +367,10 @@ const searchQueryShape = z
       .default("updated-desc")
       .describe("Sort order for results."),
     limit: createNumberParam(MIN_SEARCH_LIMIT, MAX_SEARCH_LIMIT, DEFAULT_SEARCH_LIMIT).describe(
-      `Maximum results per page (${MIN_SEARCH_LIMIT}–${MAX_SEARCH_LIMIT}, default ${DEFAULT_SEARCH_LIMIT}). ${QUERY_NUMBER_FORMAT}`,
+      `Maximum results per page (${MIN_SEARCH_LIMIT}–${MAX_SEARCH_LIMIT}, default ${DEFAULT_SEARCH_LIMIT}). ${QUERY_WHOLE_NUMBER_FORMAT}`,
     ),
     page: createNumberParam(1, MAX_SEARCH_PAGE, 1).describe(
-      `Page number (1-indexed, default 1). \`(page - 1) * limit\` must be at most ${MAX_SEARCH_OFFSET}. ${QUERY_NUMBER_FORMAT}`,
+      `Page number (1-indexed, default 1). \`(page - 1) * limit\` must be at most ${MAX_SEARCH_OFFSET}. ${QUERY_WHOLE_NUMBER_FORMAT}`,
     ),
   })
   .strict();
