@@ -2,17 +2,7 @@ import { DAYS, TIME_ZONE } from "@toiletmap/opening-hours";
 import type { IconName } from "toiletmap-design-system";
 import type { LooDetail } from "../../api/loos";
 import { removalCategoryLabel } from "../../api/reports";
-import { distanceMeters, type LatLng } from "../LooForm/geometry";
-
-/**
- * The legacy panel's distance: "40m", "350m", "1.2km" (metres rounded, kilometres to one
- * decimal place). Empty for nonsense.
- */
-export function formatDistance(metres: number): string {
-  if (!Number.isFinite(metres) || metres < 0) return "";
-  if (metres < 1000) return `${Math.round(metres)}m`;
-  return `${Math.round(metres / 100) / 10}km`;
-}
+import { distanceMeters, formatDistance, type LatLng, PANEL_DISTANCE } from "../LooForm/geometry";
 
 /** The distance from the viewer ("350m"), or null when either end is unknown. */
 export function distanceText(
@@ -21,7 +11,7 @@ export function distanceText(
 ): string | null {
   if (!from || !to) return null;
   if (![from.lat, from.lng, to.lat, to.lng].every(Number.isFinite)) return null;
-  return formatDistance(distanceMeters(from, to)) || null;
+  return formatDistance(distanceMeters(from, to), PANEL_DISTANCE) || null;
 }
 
 export interface PlatformInfo {

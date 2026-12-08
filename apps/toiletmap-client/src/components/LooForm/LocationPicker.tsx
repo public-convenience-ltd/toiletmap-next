@@ -2,6 +2,7 @@ import L from "leaflet";
 import type { RefObject } from "preact";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, InputField, Notice } from "toiletmap-design-system";
+import { fetchNearbyLoos } from "../../api/nearby";
 import { usePlaceSearch } from "../../hooks/usePlaceSearch";
 import { BRAND_PINK, getIconString, makeIcon, PIN_PATH } from "../LooMap/looIcon";
 import {
@@ -16,7 +17,13 @@ import {
   wrapLng,
 } from "../LooMap/mapView";
 import PlaceSearchAttribution from "../PlaceSearchAttribution";
-import { distanceMeters, isValidLatLng, type LatLng } from "./geometry";
+import {
+  distanceMeters,
+  formatDistance,
+  isValidLatLng,
+  type LatLng,
+  PICKER_DISTANCE,
+} from "./geometry";
 import { formatCoordinates, isNullIsland, parseCoordinates } from "./LocationPicker/coordinates";
 import styles from "./LocationPicker/LocationPicker.module.css";
 import {
@@ -31,21 +38,16 @@ import {
   lineFor,
   ZOOM_IN_LABEL,
 } from "./LocationPicker/line";
+import { describeMove, type MoveSummary, NOT_MOVED_METERS } from "./LocationPicker/move";
 import {
-  describeMove,
-  formatDistance,
-  type MoveSummary,
-  NOT_MOVED_METERS,
-} from "./LocationPicker/move";
-import {
-  buildProximityUrl,
   DUPLICATE_RADIUS_METERS,
   findNearbyMatch,
   NEARBY_MIN_ZOOM,
   NEARBY_RADIUS_METERS,
-  type NearbyLoo,
   type NearbyMatch,
-  parseProximityResponse,
+  type PlacedNearbyLoo,
+  pickerNearbyQuery,
+  placedNearbyLoos,
 } from "./LocationPicker/nearby";
 import { shouldOfferLocationReset } from "./pinActions";
 
@@ -296,8 +298,8 @@ const matchName = (match: NearbyMatch) =>
 /** The duplicate question, as text (the same words as on screen, for the announcement). */
 const questionText = (match: NearbyMatch) =>
   match.kind === "active"
-    ? `There's already a toilet ${formatDistance(match.distance)} away: ${matchName(match)}. Is it the same one?`
-    : `A removed toilet was recorded ${formatDistance(match.distance)} away. Is this the same toilet, back again?`;
+    ? `There's already a toilet ${formatDistance(match.distance, PICKER_DISTANCE)} away: ${matchName(match)}. Is it the same one?`
+    : `A removed toilet was recorded ${formatDistance(match.distance, PICKER_DISTANCE)} away. Is this the same toilet, back again?`;
 
 type Candidate =
   /** The centre is where the form's location already is: nothing new to keep. */
@@ -510,7 +512,7 @@ export default function LocationPicker({
   /** The coordinates row (its "Show on map" button keeps focus after a coordinates jump). */
   const showOnMapRef = useRef<HTMLDivElement>(null);
 
-  const nearbyRef = useRef<{ centre: LatLng; loos: NearbyLoo[] } | null>(null);
+  const nearbyRef = useRef<{ centre: LatLng; loos: PlacedNearbyLoo[] } | null>(null);
   /** The nearby dots drawn now, by kind (for the key on the map). */
   const [nearbyShown, setNearbyShown] = useState({ active: 0, removed: 0 });
   /** The last settled spot was a big move: the warning is announced only as a move crosses 50 m. */
@@ -623,7 +625,7 @@ export default function LocationPicker({
 
   // ── Nearby toilets ───────────────────────────────────────────
 
-  const drawNearby = (loos: NearbyLoo[]) => {
+  const drawNearby = (loos: PlacedNearbyLoo[]) => {
     const layer = nearbyLayerRef.current;
     if (!layer) return;
     layer.clearLayers();
@@ -652,16 +654,13 @@ export default function LocationPicker({
   };
 
   /** Fetch the toilets around `at`. Null when the lookup failed (or was superseded). */
-  const fetchNearby = async (at: LatLng, signal?: AbortSignal): Promise<NearbyLoo[] | null> => {
+  const fetchNearby = async (
+    at: LatLng,
+    signal?: AbortSignal,
+  ): Promise<PlacedNearbyLoo[] | null> => {
     const { excludeId: exclude } = latest.current;
     try {
-      const res = await fetch(buildProximityUrl(at, exclude), {
-        signal,
-        credentials: "same-origin",
-        headers: { accept: "application/json" },
-      });
-      if (!res.ok) return null;
-      const loos = parseProximityResponse(await res.json());
+      const loos = placedNearbyLoos(await fetchNearbyLoos(at, pickerNearbyQuery(exclude), signal));
       nearbyRef.current = { centre: at, loos };
       return loos;
     } catch {
@@ -670,7 +669,7 @@ export default function LocationPicker({
   };
 
   /** Nearby toilets for a duplicate check at `target`: the last lookup if it covers it, else a new one. */
-  const nearbyFor = async (target: LatLng): Promise<NearbyLoo[]> => {
+  const nearbyFor = async (target: LatLng): Promise<PlacedNearbyLoo[]> => {
     const cached = nearbyRef.current;
     if (
       cached &&
@@ -682,7 +681,7 @@ export default function LocationPicker({
   };
 
   /** The toilet the pin at `target` may be a duplicate of (never one the user said isn't). */
-  const matchAt = (target: LatLng, nearby: NearbyLoo[]): NearbyMatch | null => {
+  const matchAt = (target: LatLng, nearby: PlacedNearbyLoo[]): NearbyMatch | null => {
     const saved = originalNow();
     return findNearbyMatch(
       target,
@@ -1741,7 +1740,7 @@ export default function LocationPicker({
   const renderPrompt = () => {
     if (!prompt) return null;
     const { match } = prompt;
-    const distance = formatDistance(match.distance);
+    const distance = formatDistance(match.distance, PICKER_DISTANCE);
     const name = match.loo.name ?? "an unnamed toilet";
     return (
       // A group (fieldset) named by its question, focused when it appears.

@@ -1,12 +1,7 @@
 import { summariseOpeningTimes } from "@toiletmap/opening-hours";
 import type { OpeningTimes } from "toiletmap-design-system";
-import type { LatLng } from "../LooForm/geometry";
-import {
-  bearingDegrees,
-  type CompassPoint,
-  compassPoint,
-  describeMove as describeLocationMove,
-} from "../LooForm/LocationPicker/move";
+import { bearingDegrees, type CompassPoint, compassPoint, type LatLng } from "../LooForm/geometry";
+import { describeMove as describeLocationMove } from "../LooForm/LocationPicker/move";
 import {
   type LooFormMode,
   type LooFormState,

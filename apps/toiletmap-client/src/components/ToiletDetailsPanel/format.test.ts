@@ -5,7 +5,6 @@ import {
   directionsUrl,
   distanceText,
   formatDateTime,
-  formatDistance,
   freshnessLine,
   getFeatures,
   isApplePlatform,
@@ -13,26 +12,6 @@ import {
   timeRangeLabel,
   WEEKDAYS,
 } from "./format";
-
-describe("formatDistance", () => {
-  it.each([
-    [0, "0m"],
-    [4.4, "4m"],
-    [349.6, "350m"],
-    [999, "999m"],
-    [1_000, "1km"],
-    [1_249, "1.2km"],
-    [1_250, "1.3km"],
-    [14_400, "14.4km"],
-  ])("%d m → %s (the legacy panel's style)", (metres, text) => {
-    expect(formatDistance(metres)).toBe(text);
-  });
-
-  it("is empty for nonsense", () => {
-    expect(formatDistance(Number.NaN)).toBe("");
-    expect(formatDistance(-1)).toBe("");
-  });
-});
 
 describe("distanceText", () => {
   it("needs both ends", () => {
