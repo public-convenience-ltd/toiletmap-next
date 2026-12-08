@@ -2,6 +2,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from "vitest";
 import type { LooDetail } from "../../api/loos";
+import { blankLoo } from "../../api/loos.testutil";
 import {
   applyLocalMutation,
   type CompressedLoo,
@@ -238,7 +239,7 @@ const weekHours = (): ([string, string] | [])[] =>
   Array.from({ length: 7 }, () => ["09:00", "17:00"] as [string, string]);
 
 const makeLoo = (overrides: Partial<LooDetail> = {}): LooDetail => ({
-  id: LOO_ID,
+  ...blankLoo(LOO_ID),
   name: "High Street toilets",
   location: { lat: 51.501234567, lng: -0.141234567 },
   accessible: true,

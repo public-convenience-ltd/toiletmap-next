@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { toast } from "toiletmap-design-system";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { LooDetail } from "../../api/loos";
+import { blankLoo } from "../../api/loos.testutil";
 import { REMOVED_MESSAGE } from "../ToiletDetailsPanel";
 import LooMap from "./index";
 import {
@@ -101,7 +102,7 @@ const peekLooDetail = vi.hoisted(() => vi.fn());
 vi.mock("../../api/loos", () => ({ getLooById, getLooDetail, peekLooDetail }));
 
 const looFor = (id: string, overrides: Partial<LooDetail> = {}): LooDetail => ({
-  id,
+  ...blankLoo(id),
   name: `Toilet ${id}`,
   location: { lat: 51.5, lng: -0.1 },
   accessible: null,

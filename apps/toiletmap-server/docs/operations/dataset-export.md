@@ -28,10 +28,11 @@ archive/YYYY-MM-DD/manifest.json             that day's manifest
 _state/run.json                              run bookkeeping for the guards; never served
 ```
 
-The manifest (`manifest.ts`) holds `schemaVersion`, `generatedAt`, `date`, `rowCount`, the
-licence fields (`licence`, `licenceUrl`, `attribution`, `source`), each file's `key`,
-`archiveKey`, `contentType`, `size` and `sha256`, and `archives` (archived days, newest
-first).
+The manifest holds `schemaVersion`, `generatedAt`, `date`, `rowCount`, the licence fields
+(`licence`, `licenceUrl`, `attribution`, `source`), each file's `key`, `archiveKey`,
+`contentType`, `size` and `sha256`, and `archives` (archived days, newest first). Its schema
+is `DatasetManifestSchema` in `packages/api-contract`, shared with the site; `manifest.ts`
+reads it back.
 
 ### Order of writes and guards
 
@@ -46,6 +47,13 @@ first).
 4. Write the archive files, the archive manifest, the latest files, and the latest manifest
    last. Nothing is deleted. If a run fails part-way, the previous manifest stays; only the
    bytes behind `latest/` can be newer than it until the next good run.
+
+The guards read only the latest manifest's header: `schemaVersion` 1, `generatedAt`, `date`,
+`rowCount`, and `files` and `archives` as lists. A manifest with that header guards the run
+even if the rest is off the schema; the run logs the schema's issue paths and codes. Without
+that header (not JSON, or another `schemaVersion`) it counts as no previous manifest: cron
+does not skip, and only the empty check applies. The admin's dataset page needs the whole
+schema and shows a manifest that fails it as not published.
 
 To publish a genuine drop beyond the guard (a bulk removal, say), delete the latest manifest
 and press the admin button. With no previous manifest, only the empty check applies:

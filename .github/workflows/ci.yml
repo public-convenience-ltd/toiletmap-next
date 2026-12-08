@@ -137,6 +137,9 @@ jobs:
       - name: Type check the shared auth package
         run: pnpm --filter @toiletmap/auth typecheck
 
+      - name: Type check the shared API contract package
+        run: pnpm --filter @toiletmap/api-contract typecheck
+
   integration-tests:
     name: Integration Tests
     runs-on: ubuntu-latest
@@ -183,6 +186,10 @@ jobs:
       # the server suite until they moved into the package.
       - name: Run shared auth package tests
         run: pnpm --filter @toiletmap/auth test
+
+      # The REST response schemas the server and the site share: no database needed.
+      - name: Run shared API contract package tests
+        run: pnpm --filter @toiletmap/api-contract test
 
       # Both server projects: unit (no database) and integration.
       - name: Run integration tests

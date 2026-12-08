@@ -10,6 +10,7 @@
  * patched (read-your-writes) and the in-memory detail is evicted so the next
  * open of the toilet fetches the new version.
  */
+import type { RemovalCategory } from "@toiletmap/api-contract/limits";
 import { describeIssues } from "../components/LooForm/issues";
 import { isRecord } from "../lib/guards";
 import { getApiUrl } from "./config";
@@ -17,12 +18,8 @@ import { evictLooDetail, type LooDetail } from "./loos";
 import { applyLocalMutation, type CompressedLoo, isCompressedLoo } from "./mapCache";
 import { isEditingPaused } from "./writeMode";
 
-export type ReportReason =
-  | "permanently_closed"
-  | "does_not_exist"
-  | "not_public"
-  | "duplicate"
-  | "other";
+/** A report's `reason`: one of the API's `REMOVAL_CATEGORIES`. */
+export type ReportReason = RemovalCategory;
 
 /** Short labels for a removal category, as shown on a removed toilet. */
 export const REMOVAL_CATEGORY_LABELS: Record<ReportReason, string> = {
@@ -38,9 +35,6 @@ export function removalCategoryLabel(category: unknown): string | null {
   if (typeof category !== "string") return null;
   return (REMOVAL_CATEGORY_LABELS as Record<string, string>)[category] ?? null;
 }
-
-/** Maximum length of the free-text details the server accepts. */
-export const MAX_DETAILS_LENGTH = 2000;
 
 export interface ReportInput {
   reason: ReportReason;

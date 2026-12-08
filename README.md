@@ -19,6 +19,7 @@ by Public Convenience Ltd. This monorepo holds:
 | `apps/toiletmap-app` | Flutter app |
 | `packages/auth` | `@toiletmap/auth`: Auth0 RS256 token verification, used by both workers |
 | `packages/opening-hours` | `@toiletmap/opening-hours`: opening-times validation, formatting and open-now |
+| `packages/api-contract` | `@toiletmap/api-contract`: REST response schemas (Zod) and shared limits, used by both workers |
 
 ## Run it locally
 

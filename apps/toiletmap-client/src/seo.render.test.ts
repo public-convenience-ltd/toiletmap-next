@@ -3,6 +3,8 @@ import { existsSync, readFileSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import type { LooDetail } from "./api/loos";
+import { blankLoo } from "./api/loos.testutil";
 import { env as workerEnv } from "./test/cloudflare-workers.stub";
 
 /**
@@ -23,8 +25,9 @@ const SITE = "https://www.toiletmap.org.uk";
 const ID = "0123456789abcdef01234567";
 const UNKNOWN_ID = "ffffffffffffffffffffffff";
 
-const activeLoo = {
-  id: ID,
+/** A toilet exactly as the contract describes it, so the pages read it without a warning. */
+const activeLoo: LooDetail = {
+  ...blankLoo(ID),
   name: "Victoria Park",
   area: [{ name: "Tower Hamlets", type: "London Borough" }],
   location: { lat: 51.5362, lng: -0.0392 },
@@ -39,9 +42,18 @@ const activeLoo = {
   noPayment: true,
   paymentDetails: null,
   openingTimes: [["09:00", "17:00"], ["09:00", "17:00"], [], [], [], [], []],
+  createdAt: "2024-03-01T09:00:00.000Z",
   updatedAt: "2026-10-01T12:00:00.000Z",
+  verifiedAt: "2026-10-01T12:00:00.000Z",
+  contributorsCount: 3,
+  geohash: "gcpvnfb6w",
   active: true,
 };
+
+/** The active toilet with fields the contract does not allow, valued so a leak would show. */
+const offContract = (fields: Record<string, unknown>) => () =>
+  json(200, { ...activeLoo, ...fields });
+const SECRET = "secret-value@example.com";
 
 type ApiHandler = (request: Request) => Response | Promise<Response>;
 
@@ -138,8 +150,10 @@ describe("/loos/:id in the built worker (needs dist/ from `astro build`; skipped
   it.skipIf(!built)(
     "an active toilet has its title, description, canonical and JSON-LD",
     async () => {
+      const warn = vi.spyOn(console, "warn");
       const response = await fetchBuilt(`/loos/${ID}`);
       expect(response.status).toBe(200);
+      expect(warn).not.toHaveBeenCalled();
       const html = await response.text();
       expect(html).toContain("<title>Victoria Park, Tower Hamlets – Toilet Map</title>");
       expect(html).toContain(`<link rel="canonical" href="${SITE}/loos/${ID}">`);
@@ -206,6 +220,59 @@ describe("/loos/:id in the built worker (needs dist/ from `astro build`; skipped
       const html = await response.text();
       expect(html).toContain("Something went wrong");
       expect(html).toContain("<title>Something went wrong – Toilet Map</title>");
+    },
+  );
+
+  it.skipIf(!built)(
+    "a toilet with fields off the contract still renders, and the warning names fields and codes only",
+    async () => {
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+      const response = await fetchBuilt(`/loos/${ID}`, {
+        api: offContract({ accessible: SECRET, notes: { text: SECRET } }),
+      });
+      expect(response.status).toBe(200);
+      expect(await response.text()).toContain(
+        "<title>Victoria Park, Tower Hamlets – Toilet Map</title>",
+      );
+      expect(warn).toHaveBeenCalledTimes(1);
+      const message = warn.mock.calls[0].join(" ");
+      expect(message).toBe(
+        `Loo ${ID} for the details page: read as unknown: accessible (invalid_type), notes (invalid_type)`,
+      );
+      expect(message).not.toContain(SECRET);
+    },
+  );
+
+  it.skipIf(!built)("the edit page answers 500 when any field is off the contract", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const error = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const response = await fetchBuilt(`/loos/${ID}/edit`, {
+      api: offContract({ babyChange: SECRET }),
+    });
+    expect(response.status).toBe(500);
+    expect(error.mock.calls.flat().join(" ")).toContain("needs babyChange");
+  });
+
+  it.skipIf(!built)(
+    "the report page answers 500 when updatedAt or active is off the contract",
+    async () => {
+      vi.spyOn(console, "warn").mockImplementation(() => undefined);
+      vi.spyOn(console, "error").mockImplementation(() => undefined);
+      for (const fields of [{ updatedAt: 42 }, { active: SECRET }]) {
+        const response = await fetchBuilt(`/loos/${ID}/remove`, { api: offContract(fields) });
+        expect(response.status, Object.keys(fields)[0]).toBe(500);
+      }
+    },
+  );
+
+  it.skipIf(!built)(
+    "the report page still renders when another field is off the contract",
+    async () => {
+      vi.spyOn(console, "warn").mockImplementation(() => undefined);
+      const response = await fetchBuilt(`/loos/${ID}/remove`, {
+        api: offContract({ babyChange: SECRET }),
+      });
+      expect(response.status).toBe(200);
     },
   );
 

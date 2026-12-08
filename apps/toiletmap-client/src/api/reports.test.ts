@@ -1,6 +1,7 @@
 import { clear } from "idb-keyval";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { clearLooDetailCache, type LooDetail, peekLooDetail, primeLooDetail } from "./loos";
+import { blankLoo } from "./loos.testutil";
 import { type CompressedLoo, loadMapCache, resetMapCacheForTests, saveSnapshot } from "./mapCache";
 import {
   fetchNearbyLoos,
@@ -22,7 +23,7 @@ const OTHER_ROW: CompressedLoo = [OTHER, "gcpvj1", 1];
 const UPDATED_AT = "2026-11-17T10:00:00.000Z";
 
 const loo = (overrides: Partial<LooDetail> = {}): LooDetail => ({
-  id: ID,
+  ...blankLoo(ID),
   name: "High Street toilets",
   location: { lat: 51.5, lng: -0.14 },
   accessible: null,
