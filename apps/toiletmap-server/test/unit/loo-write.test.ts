@@ -1,8 +1,9 @@
 /**
  * Branches of the write pipeline and approval (src/services/loo-write) that the HTTP
- * specs cannot reach without racing the database: a PUT whose guarded update keeps
- * losing to concurrent edits, and an approval whose write conflicts or finds the toilet
- * gone inside the review transaction. Fake services, no database.
+ * specs do not exercise. Most need a concurrent edit to land mid-request: a PUT whose
+ * guarded update keeps losing, and an approval whose write conflicts or finds the toilet
+ * gone inside the review transaction. An approved edit without a toilet id only needs a
+ * seeded row, but no spec seeds one. Fake services, no database.
  */
 import { describe, expect, it, vi } from "vitest";
 import type { LooMutationBase, LooService } from "../../src/services/loo/loo.service";
@@ -56,22 +57,25 @@ describe("updateLoo (direct)", () => {
     expect(looService.updateExisting).toHaveBeenCalledTimes(3);
   });
 
-  it("answers a lost update with the current toilet when the caller sent a base version", async () => {
+  it("answers a lost update with the toilet re-read when the caller sent a base version", async () => {
+    // The re-read has the same version as the one the caller loaded, so only the re-read
+    // branch can answer with it: a later attempt would find nothing stale.
     const loaded = "2026-01-01T00:00:00.000Z";
-    const changed = "2026-01-02T00:00:00.000Z";
+    const reread = { ...base(loaded), name: "Changed elsewhere" } as LooMutationBase;
     const looService = {
-      getMutationBase: vi
-        .fn()
-        .mockResolvedValueOnce(base(loaded))
-        .mockResolvedValueOnce(base(changed)),
+      getMutationBase: vi.fn().mockResolvedValueOnce(base(loaded)).mockResolvedValue(reread),
       updateExisting: vi.fn(async () => ({ status: "conflict" as const })),
+      getById: vi.fn(async () => null),
     };
     const result = await updateLoo(writeRequest(looService), LOO_ID, {
       name: "New name",
       baseUpdatedAt: loaded,
     });
 
-    expect(result).toMatchObject({ status: "conflict", current: { updatedAt: changed } });
+    expect(result).toMatchObject({
+      status: "conflict",
+      current: { name: "Changed elsewhere", updatedAt: loaded },
+    });
     expect(result.status === "conflict" && result.current).not.toHaveProperty("areaId");
     expect(looService.updateExisting).toHaveBeenCalledTimes(1);
   });
