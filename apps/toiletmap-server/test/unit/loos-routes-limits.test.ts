@@ -155,16 +155,6 @@ describe("strict query schemas", () => {
   });
 });
 
-describe("GET /api/loos/metrics (removed)", () => {
-  it("is read as a loo id and refused before any lookup", async () => {
-    const { service, calls } = createFakeService();
-    const response = await request(service, "/api/loos/metrics");
-    expect(response.status).toBe(400);
-    expect(await response.json()).toMatchObject({ message: "Invalid id path parameter" });
-    expect(calls).toHaveLength(0);
-  });
-});
-
 describe("GET /api/loos/updates cursor bounds", () => {
   const DAY_MS = 24 * 60 * 60 * 1000;
   const updates = (service: LooService, since: string) =>

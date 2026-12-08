@@ -12,7 +12,8 @@ const USER_WRITE_KEY = "write:user:";
 /**
  * Who the API (optional auth on `/api/*`) thinks the caller is: the account a
  * create is rate-limited under. A signed-in create passes the per-user write
- * limiter, whose key names the account; an anonymous one skips it.
+ * limiter, whose key names the account; an anonymous one never reaches the
+ * write limiters at all (null).
  */
 const whoAmI = async (headers: Record<string, string>, env = {}) => {
   const limit = vi.fn(async (_options: { key: string }) => ({ success: true }));
@@ -22,10 +23,12 @@ const whoAmI = async (headers: Record<string, string>, env = {}) => {
     { env: { ...env, RATE_LIMIT_WRITE: { limit } } },
   );
   expect(response.status).toBe(400);
+  if (limit.mock.calls.length === 0) return { response, sub: null };
   const key = limit.mock.calls
     .map(([options]) => options.key)
     .find((candidate) => candidate.startsWith(USER_WRITE_KEY));
-  return { response, sub: key ? key.slice(USER_WRITE_KEY.length) : null };
+  expect(key, "a signed-in create is limited under its account").toBeDefined();
+  return { response, sub: key?.slice(USER_WRITE_KEY.length) ?? null };
 };
 
 /**

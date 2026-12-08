@@ -377,6 +377,19 @@ describe("Admin Routes", () => {
     expect(res.headers.get("Cache-Control")).toBe("no-store");
   });
 
+  it("GET / runs no auth: a bad token is not refused and a broken session is not cleared", async () => {
+    for (const headers of [
+      { Authorization: "Bearer not-a-token" } as Record<string, string>,
+      { Cookie: "id_token=not-a-token; access_token=not-a-token" },
+    ]) {
+      const res = await app.request("/", { headers }, env);
+      expect(res.status).toBe(200);
+      const body = (await res.json()) as Record<string, unknown>;
+      expect(Object.keys(body).sort()).toEqual(["service", "status", "timestamp"]);
+      expect(res.headers.get("Set-Cookie")).toBeNull();
+    }
+  });
+
   it("should show an access denied page when the user is authenticated without admin role", async () => {
     const res = await app.request(
       "/admin",
