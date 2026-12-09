@@ -25,9 +25,9 @@ by Public Convenience Ltd. This monorepo holds:
 
 1. Install Docker. Run `nvm use` (Node version from `.nvmrc`) and `corepack enable` (the pnpm
    version is pinned in `package.json`).
-2. `pnpm bootstrap`: installs dependencies, copies the server's `.env` from its example if
-   missing, generates the Prisma clients, starts the local Supabase database and applies new
-   migrations. Safe to re-run.
+2. `pnpm bootstrap`: installs dependencies, turns on the pre-commit hook, copies the server's
+   `.env` from its example if missing, generates the Prisma clients, starts the local Supabase
+   database and applies new migrations. Safe to re-run.
 3. `pnpm dev`: the API and `/admin` on http://localhost:8787, the site on
    http://localhost:4321 and a mock Auth0 on http://127.0.0.1:44555, in one terminal.
 4. Sign in on the mock Auth0 page: "Continue as Test User" (an admin) or "Sign in as Test
@@ -82,7 +82,8 @@ server's typechecks and a Wrangler dry-run deploy. More in [docs/testing.md](doc
 ## Contributing
 
 Open a pull request; the template lists the checks. `pnpm check:fix` runs Biome with fixes,
-and a pre-commit hook runs it on staged files. Merging to `main` deploys to production (see
+and a pre-commit hook (`.husky/pre-commit`, turned on by `pnpm bootstrap`) runs it on staged
+files. Merging to `main` deploys to production (see
 [docs/deployment.md](docs/deployment.md)). AI agents: read [AGENTS.md](AGENTS.md).
 
 ## Licence

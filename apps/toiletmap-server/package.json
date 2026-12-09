@@ -28,8 +28,6 @@
     "token:issue": "tsx scripts/issue-test-token.ts"
   },
   "dependencies": {
-    "@hono/swagger-ui": "^0.6.2",
-    "@hono/zod-validator": "^0.9.1",
     "@prisma/adapter-pg": "^7.10.1",
     "@prisma/client": "^7.10.1",
     "@toiletmap/api-contract": "workspace:*",
@@ -37,9 +35,6 @@
     "@toiletmap/opening-hours": "workspace:*",
     "graphql": "16.10.0",
     "hono": "^4.13.16",
-    "openapi3-ts": "^4.6.2",
-    "pg": "^8.23.1",
-    "prisma": "^7.10.1",
     "toiletmap-design-system": "workspace:*",
     "zod": "^4.6.7"
   },
@@ -47,7 +42,9 @@
     "@types/node": "26.6.6",
     "@types/pg": "^8.23.1",
     "concurrently": "^10.0.6",
-    "dotenv": "^17.4.2",
+    "openapi3-ts": "^4.6.2",
+    "pg": "^8.23.1",
+    "prisma": "^7.10.1",
     "supabase": "^2.112.0",
     "tsx": "4.23.15",
     "vite": "^8.3.5",

@@ -1,0 +1,47 @@
+---
+/**
+ * A section of the dataset pages (/dataset and /dataset/reference), headed by the h2 its
+ * `labelledby` names. It holds the vertical rhythm both pages share.
+ */
+interface Props {
+  id?: string;
+  /** The id of the section's h2. */
+  labelledby: string;
+}
+
+const { id, labelledby } = Astro.props;
+---
+
+<section id={id} class="dataset-section" aria-labelledby={labelledby}><slot /></section>
+
+<style>
+  /*
+   * The prose column (ContentLayout) spaces its direct children; inside each section the
+   * same rhythm is repeated here, with more room above a section than within one.
+   */
+  .dataset-section {
+    margin-block-start: var(--space-l);
+  }
+
+  .dataset-section > :global(*) {
+    margin-block: 0;
+  }
+
+  .dataset-section > :global(* + *) {
+    margin-block-start: var(--prose-flow);
+  }
+
+  .dataset-section > :global(* + h3) {
+    margin-block-start: var(--space-m);
+  }
+
+  .dataset-section > :global(h2 + *),
+  .dataset-section > :global(h3 + *) {
+    margin-block-start: var(--space-2xs);
+  }
+
+  /* Long values (file paths, JSON examples, the CSV header row) wrap rather than scroll. */
+  .dataset-section :global(code) {
+    overflow-wrap: anywhere;
+  }
+</style>

@@ -319,6 +319,17 @@ test.describe("page shell", () => {
     await page.evaluate(() => window.scrollTo(0, 100));
     expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
   });
+
+  test("the dataset reference scrolls the document", async ({ page }) => {
+    await page.setViewportSize({ width: 360, height: 480 });
+    await page.goto("/dataset/reference");
+    await expect(page.getByRole("heading", { level: 1, name: "Dataset Reference" })).toBeVisible();
+    const shell = await pageShell(page);
+    expect(shell.bodyOverflowY).toBe("visible");
+    expect(shell.documentHeight).toBeGreaterThan(shell.viewportHeight);
+    await page.evaluate(() => window.scrollTo(0, 100));
+    expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
+  });
 });
 
 /**
