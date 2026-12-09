@@ -129,7 +129,9 @@ describe("MapControlsPanel", () => {
     // Nominatim forbids autocomplete: typing a place name only says how to search.
     expect(screen.getByRole("status")).toHaveTextContent("Press Enter to search for places.");
     expect(input).toHaveAccessibleDescription("Press Enter to search for places.");
-    await act(() => vi.advanceTimersByTimeAsync(SEARCH_DEBOUNCE_MS));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(SEARCH_DEBOUNCE_MS);
+    });
     expect(fetchMock).not.toHaveBeenCalled();
     vi.useRealTimers();
     await user.keyboard("{Enter}");

@@ -474,7 +474,10 @@ afterEach(() => {
 });
 
 /** Moves fake timers on by `ms`, running whatever that sets off. */
-const advance = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
+const advance = (ms: number) =>
+  act(async () => {
+    await vi.advanceTimersByTimeAsync(ms);
+  });
 
 describe("LocationPicker: never moves by accident", () => {
   it.each([

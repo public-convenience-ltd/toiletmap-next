@@ -62,7 +62,10 @@ afterEach(() => {
 });
 
 /** Moves fake timers on by `ms`, running whatever that sets off. */
-const advance = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
+const advance = (ms: number) =>
+  act(async () => {
+    await vi.advanceTimersByTimeAsync(ms);
+  });
 
 /**
  * Types `value` and lets the typing debounce run out on fake timers (no real wait), then goes

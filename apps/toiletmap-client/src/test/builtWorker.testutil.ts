@@ -10,7 +10,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
-export const DIST = resolve(import.meta.dirname, "../../dist");
+const DIST = resolve(import.meta.dirname, "../../dist");
 export const DIST_CLIENT = join(DIST, "client");
 const ENTRY = join(DIST, "server/entry.mjs");
 
