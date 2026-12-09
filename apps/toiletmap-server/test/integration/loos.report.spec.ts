@@ -161,8 +161,7 @@ describe("POST /api/loos/:id/report", () => {
       expect(response.status).toBe(409);
       const body = await readJson<ConflictBody>(response);
       expect(body.error).toBe("conflict");
-      expect(body.current.id).toBe(loo.id);
-      expect(body.current.active).toBe(true);
+      expect(body.current).toMatchObject({ id: loo.id, active: true });
 
       const row = await getPrismaClient().toilets.findUnique({ where: { id: loo.id } });
       expect(row?.active).toBe(true);

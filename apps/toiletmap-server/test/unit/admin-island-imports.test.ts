@@ -310,7 +310,8 @@ describe("the admin island bundle", () => {
     expect(walk(entries).modules).toEqual(
       expect.arrayContaining([
         "src/admin/components/ds.tsx",
-        "src/common/constants.ts",
+        "src/admin/pages/loos/constants.ts",
+        "../../packages/api-contract/src/limits.ts",
         "../../packages/opening-hours/src/index.ts",
       ]),
     );

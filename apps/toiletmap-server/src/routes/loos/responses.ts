@@ -1,11 +1,7 @@
-import { LooResponseSchema, listOf } from "@toiletmap/api-contract";
+import { CompressedLooSchema, LooResponseSchema, listOf } from "@toiletmap/api-contract";
 import { z } from "zod";
 import { SYNC_CURSOR_OVERLAP_SECONDS } from "../../services/loo";
-import {
-  CompressedLooSchema,
-  ReportResponseSchema,
-  ReportSummaryResponseSchema,
-} from "../../services/loo/types";
+import { ReportResponseSchema, ReportSummaryResponseSchema } from "../../services/loo/types";
 
 /*
  * Bodies the loo routes (./index.ts) build; the lists, search page, statistics and queued

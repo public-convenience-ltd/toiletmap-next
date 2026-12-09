@@ -8,9 +8,11 @@
  *   _state/run.json                           run bookkeeping (not served publicly)
  *
  * The client worker serves `latest/*` and `archive/*` at `/dataset/...`. The manifest's
- * schema is shared with it, in @toiletmap/api-contract.
+ * schema, the key prefixes and the file table are shared with it, in @toiletmap/api-contract.
  */
 import {
+  DATASET_ARCHIVE_PREFIX,
+  type DATASET_FILES,
   type DatasetManifest,
   type DatasetManifestFile,
   DatasetManifestSchema,
@@ -20,27 +22,14 @@ import { logger as defaultLogger } from "../../utils/logger";
 
 export type { DatasetManifest };
 
-export const LATEST_PREFIX = "latest/";
-export const ARCHIVE_PREFIX = "archive/";
-export const MANIFEST_NAME = "manifest.json";
-export const LATEST_MANIFEST_KEY = `${LATEST_PREFIX}${MANIFEST_NAME}`;
 export const RUN_STATE_KEY = "_state/run.json";
 
-export const archivePrefix = (date: string) => `${ARCHIVE_PREFIX}${date}/`;
+export const archivePrefix = (date: string) => `${DATASET_ARCHIVE_PREFIX}${date}/`;
 
-export const DATA_FILES = [
-  { name: "toilets.json", format: "json", contentType: "application/json; charset=utf-8" },
-  { name: "toilets.csv", format: "csv", contentType: "text/csv; charset=utf-8" },
-] as const;
-
-export type DataFileName = (typeof DATA_FILES)[number]["name"];
-
-export const MANIFEST_CONTENT_TYPE = "application/json; charset=utf-8";
-
-/** A file this export writes: one of {@link DATA_FILES}. */
+/** A file this export writes: one of `DATASET_FILES`. */
 export type ManifestFile = DatasetManifestFile & {
-  name: DataFileName;
-  format: (typeof DATA_FILES)[number]["format"];
+  name: (typeof DATASET_FILES)[number]["name"];
+  format: (typeof DATASET_FILES)[number]["format"];
 };
 
 /**

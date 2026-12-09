@@ -18,7 +18,7 @@ export const LivenessResponseSchema = z.object({
   service,
   timestamp,
 });
-type LivenessResponse = z.infer<typeof LivenessResponseSchema>;
+export type LivenessResponse = z.infer<typeof LivenessResponseSchema>;
 
 /** `GET /`. */
 export const HealthResponseSchema = z.object({
@@ -41,7 +41,7 @@ export const ReadinessResponseSchema = z.object({
     }),
   ),
 });
-type ReadinessResponse = z.infer<typeof ReadinessResponseSchema>;
+export type ReadinessResponse = z.infer<typeof ReadinessResponseSchema>;
 
 /**
  * Health check routes

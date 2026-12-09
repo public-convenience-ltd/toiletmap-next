@@ -1,8 +1,7 @@
+import { SEARCH_TEXT_MAX_LENGTH } from "@toiletmap/api-contract/limits";
 import { z } from "zod";
 import { pageNumber } from "../../utils/params";
-import { PAGE_SIZE_OPTIONS } from "./constants";
-
-const SORT_COLUMNS = ["name", "updated_at", "verified_at", "created_at"] as const;
+import { CURRENT_PATH, PAGE_SIZE_OPTIONS, SORT_COLUMNS } from "./constants";
 
 /** The explorer's URL parameters. A missing or unknown value takes the default. */
 const loosListParams = z.object({
@@ -11,7 +10,7 @@ const loosListParams = z.object({
   area: z
     .string()
     .trim()
-    .transform((area) => area.slice(0, 200))
+    .transform((area) => area.slice(0, SEARCH_TEXT_MAX_LENGTH))
     .catch(""),
   page: pageNumber,
   pageSize: z
@@ -52,6 +51,21 @@ export const parseLoosListQuery = (params: URLSearchParams) => {
     area: query.area,
   };
 };
+
+/**
+ * The explorer island's config, written into the page's `#loos-page-config` JSON block.
+ * The island (`client/`) takes its type from here with `import type`, and its filter and
+ * sort mappings from `./constants`.
+ */
+export const loosPageConfig = (params: URLSearchParams) => ({
+  api: {
+    search: "/api/loos/search",
+  },
+  currentPath: CURRENT_PATH,
+  query: parseLoosListQuery(params),
+  pageSizeOptions: PAGE_SIZE_OPTIONS,
+});
+export type LoosPageConfig = ReturnType<typeof loosPageConfig>;
 
 export const serializeConfig = (payload: unknown) => {
   return JSON.stringify(payload)

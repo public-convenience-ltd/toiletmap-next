@@ -1,17 +1,9 @@
-import { type OpeningTimes, OpeningTimesSchema } from "@toiletmap/api-contract";
+import { OpeningTimesSchema } from "@toiletmap/api-contract";
 import { z } from "zod";
-
-/**
- * Opening times: seven days of `["HH:mm", "HH:mm"]` (open) or `[]` (closed), Monday
- * first, or null when unknown. Defined in @toiletmap/api-contract.
- */
-export const openingTimesSchema = OpeningTimesSchema;
 
 // Database records occasionally contain legacy or incomplete opening_times data.
 // This schema gracefully falls back to null instead of throwing so searches don't explode.
-export const openingTimesFromDbSchema = openingTimesSchema.catch(null);
-
-export type { OpeningTimes };
+export const openingTimesFromDbSchema = OpeningTimesSchema.catch(null);
 
 export const nullableTrimmed = (max: number) =>
   z

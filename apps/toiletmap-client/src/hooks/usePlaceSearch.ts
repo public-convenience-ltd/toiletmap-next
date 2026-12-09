@@ -1,26 +1,25 @@
+import type { GeocodeResult } from "@toiletmap/api-contract";
+import {
+  FULL_POSTCODE_PATTERN,
+  GEOCODE_QUERY_MIN_LENGTH,
+  OUTCODE_PATTERN,
+} from "@toiletmap/api-contract/limits";
 import type L from "leaflet";
 import type { RefObject } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 
-/**
- * One result from toiletmap-server's `GET /api/geocode` (postcodes.io, then
- * OpenStreetMap's Nominatim, GB only), reached through the same-origin
- * `/api/*` proxy. The browser never calls a geocoder directly.
+/*
+ * Results come from toiletmap-server's `GET /api/geocode` (postcodes.io, then
+ * OpenStreetMap's Nominatim, GB only; each a `GeocodeResult`), reached through the
+ * same-origin `/api/*` proxy. The browser never calls a geocoder directly.
  *
  * Nominatim forbids autocomplete, so typing only looks up postcode-shaped input
  * (`mode=suggest`, which the server never sends to Nominatim); a place name is
  * searched when the person asks (Enter or a search button: `searchNow`).
  * Until then `awaitingSubmit` is true, so the box can say how to search.
  */
-export interface PlaceResult {
-  label: string;
-  lat: number;
-  lng: number;
-  /** The result's extent as [west, south, east, north], when known. */
-  bbox?: [number, number, number, number];
-  kind: "postcode" | "place";
-}
 
+/** A geocode body before its results are checked. */
 interface GeocodeResponse {
   results?: unknown;
   /** Attribution the results must be shown with (OpenStreetMap's for Nominatim), or null. */
@@ -45,18 +44,13 @@ interface UsePlaceSearchOptions {
 export const GEOCODE_PATH = "/api/geocode";
 /** Typing waits this long before looking a postcode up. */
 export const SEARCH_DEBOUNCE_MS = 400;
-/** The shortest query searched: an outcode such as "M1". */
-export const MIN_SUBMITTED_QUERY_LENGTH = 2;
 /** A busy geocoder (503) is asked once more after its Retry-After, capped at this. */
 export const MAX_RETRY_WAIT_MS = 3000;
-
-const FULL_POSTCODE = /^[A-Z]{1,2}[0-9][A-Z0-9]?[0-9][A-Z]{2}$/;
-const OUTCODE = /^[A-Z]{1,2}[0-9][A-Z0-9]?$/;
 
 /** Shaped like a UK postcode ("SW1A 1AA") or outcode ("M1", "SW1A"): looked up while typing. */
 export function looksLikePostcode(value: string): boolean {
   const compact = value.replace(/\s+/g, "").toUpperCase();
-  return FULL_POSTCODE.test(compact) || OUTCODE.test(compact);
+  return FULL_POSTCODE_PATTERN.test(compact) || OUTCODE_PATTERN.test(compact);
 }
 
 type SearchMode = "search" | "suggest";
@@ -65,7 +59,7 @@ const DEFAULT_MAX_ZOOM = 18;
 
 /** [[south, west], [north, east]] from a result's [west, south, east, north] box, or null. */
 export function resultBounds(
-  result: Pick<PlaceResult, "bbox">,
+  result: Pick<GeocodeResult, "bbox">,
 ): [[number, number], [number, number]] | null {
   const box = result.bbox;
   if (!Array.isArray(box) || box.length !== 4) return null;
@@ -79,7 +73,7 @@ export function resultBounds(
   ];
 }
 
-const isPlaceResult = (value: unknown): value is PlaceResult => {
+const isGeocodeResult = (value: unknown): value is GeocodeResult => {
   if (!value || typeof value !== "object") return false;
   const r = value as Record<string, unknown>;
   return (
@@ -123,7 +117,7 @@ export function usePlaceSearch(options: UsePlaceSearchOptions = {}) {
     maxZoom = DEFAULT_MAX_ZOOM,
   } = options;
   const [query, setQuery] = useState("");
-  const [suggestions, setSuggestions] = useState<PlaceResult[]>([]);
+  const [suggestions, setSuggestions] = useState<GeocodeResult[]>([]);
   /** Attribution for the current suggestions (null when none is needed). */
   const [attribution, setAttribution] = useState<string | null>(null);
   const [isSearching, setIsSearching] = useState(false);
@@ -189,7 +183,7 @@ export function usePlaceSearch(options: UsePlaceSearchOptions = {}) {
       }
       const body = (await res.json()) as GeocodeResponse;
       if (requestId !== requestIdRef.current) return; // out-of-order response
-      const list = Array.isArray(body?.results) ? body.results.filter(isPlaceResult) : [];
+      const list = Array.isArray(body?.results) ? body.results.filter(isGeocodeResult) : [];
       setSuggestions(list);
       setAttribution(
         list.length > 0 && typeof body.attribution === "string" ? body.attribution : null,
@@ -219,7 +213,7 @@ export function usePlaceSearch(options: UsePlaceSearchOptions = {}) {
     setIsSearching(false);
 
     const trimmed = value.trim();
-    if (trimmed.length < MIN_SUBMITTED_QUERY_LENGTH) return;
+    if (trimmed.length < GEOCODE_QUERY_MIN_LENGTH) return;
     // A place name waits for Enter: Nominatim's policy forbids autocomplete.
     if (!looksLikePostcode(trimmed)) {
       setAwaitingSubmit(true);
@@ -235,7 +229,7 @@ export function usePlaceSearch(options: UsePlaceSearchOptions = {}) {
   /** Search for the current query straight away (Enter, or a search button): places too. */
   const searchNow = () => {
     const value = queryRef.current;
-    if (value.trim().length < MIN_SUBMITTED_QUERY_LENGTH) return;
+    if (value.trim().length < GEOCODE_QUERY_MIN_LENGTH) return;
     cancelPending();
     clearResults();
     runSearch(value, ++requestIdRef.current, "search");
@@ -249,7 +243,7 @@ export function usePlaceSearch(options: UsePlaceSearchOptions = {}) {
     clearResults();
   };
 
-  const handleSuggestionSelect = (result: PlaceResult) => {
+  const handleSuggestionSelect = (result: GeocodeResult) => {
     cancelPending();
     requestIdRef.current++;
     setIsSearching(false);

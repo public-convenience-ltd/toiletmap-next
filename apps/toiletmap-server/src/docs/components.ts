@@ -2,6 +2,7 @@ import {
   AdminAreaSchema,
   AreaListResponseSchema,
   AreaStatisticsSchema,
+  CompressedLooSchema,
   CoordinatesSchema,
   DayOpeningHoursSchema,
   GeocodeResponseSchema,
@@ -47,7 +48,6 @@ import {
   updateMutationSchema,
 } from "../routes/loos/schemas";
 import {
-  CompressedLooSchema,
   DiffValueSchema,
   ReportDiffEntrySchema,
   ReportDiffSchema,

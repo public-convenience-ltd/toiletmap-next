@@ -1,27 +1,26 @@
 /**
- * Type definitions for Loos List client components
+ * Types for the toilet-list island, taken from the server with `import type` (nothing here
+ * reaches the bundle).
  */
 
-export type SortOrder = "asc" | "desc";
+import type { LooSearchResponse } from "@toiletmap/api-contract";
+import type { FilterKey } from "../../constants";
+import type { LoosPageConfig } from "../../helpers";
 
-export type FilterMappings = Record<string, { param: string; mapping?: Record<string, string> }>;
+export type { LoosPageConfig };
 
-export type ScriptState = {
-  search: string;
-  page: number;
-  pageSize: number;
-  sortBy: string;
-  sortOrder: SortOrder;
-  hasCustomSort: boolean;
-  filters: Record<string, string>;
-  /** One area by its exact name (the Overview's "Areas needing attention" links); "" for any. */
-  area: string;
+/**
+ * The explorer's state. It starts as the page config's `query`; a filter can then be unset
+ * (Reset filters clears them all) or hold whatever its select holds.
+ */
+export type ScriptState = Omit<LoosPageConfig["query"], "filters"> & {
+  filters: { [Key in FilterKey]?: string };
 };
 
-export type SearchResponse = {
-  data: Record<string, unknown>[];
-  total: number;
-  page: number;
-  pageSize: number;
-  hasMore: boolean;
-};
+export type SortOrder = ScriptState["sortOrder"];
+
+/** `GET /api/loos/search`: one page of results. */
+export type SearchResponse = LooSearchResponse;
+
+/** One toilet in a {@link SearchResponse}. */
+export type SearchRow = SearchResponse["data"][number];

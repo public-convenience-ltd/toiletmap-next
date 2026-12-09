@@ -1,3 +1,4 @@
+import { SEARCH_TEXT_MAX_LENGTH } from "@toiletmap/api-contract/limits";
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import { Badge, Button, Icon, InputField, Notice } from "toiletmap-design-system";
 import {
@@ -9,7 +10,6 @@ import {
   EXPLORER_PATH,
   EXPLORER_SORTS,
   EXPLORER_STATUSES,
-  EXPLORER_TEXT_MAX_LENGTH,
   type ExplorerFeature,
   type ExplorerFetch,
   type ExplorerLoo,
@@ -292,7 +292,7 @@ export default function ExplorerSearch({
                 name="q"
                 type="search"
                 value={draft}
-                maxLength={EXPLORER_TEXT_MAX_LENGTH}
+                maxLength={SEARCH_TEXT_MAX_LENGTH}
                 autoComplete="off"
                 enterKeyHint="search"
                 class={styles.input}
