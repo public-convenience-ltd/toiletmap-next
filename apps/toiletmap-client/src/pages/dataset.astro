@@ -4,13 +4,15 @@ import DatasetSection from "../components/DatasetSection/DatasetSection.astro";
 import ContentLayout from "../layouts/ContentLayout.astro";
 import { formatMegabytes, formatUkDateTime, readDatasetManifest } from "../server/dataset";
 import { DATASET_FIELD_GROUPS } from "../utils/datasetFields";
+import { DEVELOPERS_PATH } from "../utils/developerApi";
 import { DATASET_PATH, DATASET_REFERENCE_PATH } from "../utils/legacyRedirects";
 import { pageTitle } from "../utils/seo";
 
 /**
  * The open dataset, in the order someone downloading it needs: what it is, the
  * downloads (from the EXPORTS bucket's manifest), the licence, a short note of what is
- * in the files, then updates and the archive. Every field and the exact file format are
+ * in the files, then updates and the archive, ending with a link to the API
+ * (/developers). Every field and the exact file format are
  * on the dataset reference (dataset/reference.astro), which the note links to. Licence
  * wording ported from the legacy /dataset page. Downloads exist on the production worker
  * only; elsewhere the page says so. A text page (ContentLayout): the site header and
@@ -184,7 +186,10 @@ const groupList = `${groupTitles.slice(0, -1).join(", ")}, and ${groupTitles.at(
         </ul>
       )
     }
-    {/* A link to the developer page (/developers) goes here: one sentence in its own <p>, the page's last line. */}
+    <p>
+      To look up toilets near a place or one at a time, without downloading a file, use the{" "}
+      <a href={DEVELOPERS_PATH} data-dataset-developers>Toilet Map API</a>.
+    </p>
   </DatasetSection>
 </ContentLayout>
 
