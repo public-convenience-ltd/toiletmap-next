@@ -323,6 +323,10 @@ function fakeTwoEntryHistory(id: string) {
   return { back, go };
 }
 
+/** Waits for the next frame, after which Preact has run the effects it had queued. */
+const afterNextFrame = () =>
+  act(() => new Promise<void>((resolve) => requestAnimationFrame(() => setTimeout(resolve))));
+
 /** Lets Preact render (a microtask) without running effects, which wait for the next frame. */
 const renderOnly = async () => {
   for (let i = 0; i < 3; i++) await Promise.resolve();
@@ -346,9 +350,7 @@ describe("LooMap Back/Forward races", () => {
 
     await panelHeading("Toilet aaa");
     // Let any deferred effect run: nothing may step back off the restored entry.
-    await act(async () => {
-      await new Promise((r) => setTimeout(r, 150));
-    });
+    await afterNextFrame();
     expect(back).not.toHaveBeenCalled();
     expect(window.location.pathname).toBe("/loos/aaa");
     expect(screen.getByRole("heading", { name: "Toilet aaa" })).toBeInTheDocument();

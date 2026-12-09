@@ -77,8 +77,8 @@ describe("LooMap developer tools", () => {
     vi.stubEnv("DEV", false);
     render(<LooMap />);
     fireEvent.keyDown(window, { key: "D", code: "KeyD", shiftKey: true });
-    // Give any dynamic import a chance to start.
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    // Any import started by now has finished.
+    await vi.dynamicImportSettled();
     expect(loaded).toEqual([]);
     expect(screen.queryByRole("button", { name: "Developer tools" })).not.toBeInTheDocument();
     expect(screen.queryByRole("dialog", { name: "Developer tools" })).not.toBeInTheDocument();

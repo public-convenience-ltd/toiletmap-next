@@ -4,6 +4,7 @@ import { useState } from "preact/hooks";
 import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from "vitest";
 import { SEARCH_DEBOUNCE_MS } from "../../hooks/usePlaceSearch";
 import { jsonResponse, stubFetch, stubLocalStorage } from "../../test/stubs.testutil";
+import { nextTask } from "../../test/timers.testutil";
 import { onTheWire } from "../../test/wire";
 import { MAP_VIEW_STORAGE_KEY } from "../LooMap/mapView";
 import type { LatLng } from "./geometry";
@@ -389,8 +390,8 @@ const resolveWith = async (
 const moveOn = async () => {
   await act(async () => {
     screen.getByRole("textbox", { name: "Next question" }).focus();
-    // Keeping waits for the duplicate check (a fetch), like Save does.
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    // Keeping waits for the duplicate check (a stubbed fetch), like Save does.
+    await nextTask();
   });
 };
 
@@ -456,6 +457,16 @@ const advance = (ms: number) =>
   act(async () => {
     await vi.advanceTimersByTimeAsync(ms);
   });
+
+/**
+ * Fake timers for the rest of the test (`afterEach` puts the real ones back), and a user whose
+ * typing and clicks move them on. A debounced lookup then runs on `advance(…_DEBOUNCE_MS)`, with
+ * no real wait.
+ */
+const fakeTimersUser = () => {
+  vi.useFakeTimers();
+  return userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+};
 
 describe("LocationPicker: never moves by accident", () => {
   it.each([
@@ -948,7 +959,7 @@ describe("LocationPicker: add mode", () => {
     await user.click(button(ZOOM_IN_LABEL));
     now.mockReturnValue(5_000 + ZOOM_IN_GUARD_MS - 1);
     await user.click(button("Use this location"));
-    await new Promise((resolve) => setTimeout(resolve, 0));
+    await act(nextTask);
     expect(onChange).not.toHaveBeenCalled();
     expect(button("Use this location")).toBeInTheDocument();
 
@@ -1051,7 +1062,7 @@ describe("LocationPicker: nearby toilets", () => {
   };
 
   it("wraps the centre's longitude after panning onto another copy of the world", async () => {
-    const user = userEvent.setup();
+    const user = fakeTimersUser();
     // Fiji, then panned east across the antimeridian: Leaflet's centre reads 185, not -175.
     const onChange = renderAdd({ initialView: { lat: -17.7, lng: 177.4, zoom: 18 } });
     const L = (await import("leaflet")).default as unknown as { map: Mock };
@@ -1061,11 +1072,10 @@ describe("LocationPicker: nearby toilets", () => {
     );
     pan({ lat: -17.7, lng: 185 });
 
-    await waitFor(() =>
-      expect(
-        proximityCalls().map((url) => new URL(url, "http://localhost").searchParams.get("lng")),
-      ).toContain("-175"),
-    );
+    await advance(NEARBY_DEBOUNCE_MS);
+    expect(
+      proximityCalls().map((url) => new URL(url, "http://localhost").searchParams.get("lng")),
+    ).toContain("-175");
     for (const url of proximityCalls()) {
       expect(
         Math.abs(Number(new URL(url, "http://localhost").searchParams.get("lng"))),
@@ -1073,14 +1083,15 @@ describe("LocationPicker: nearby toilets", () => {
     }
 
     await user.click(button("Use this location"));
-    await waitFor(() => expect(onChange).toHaveBeenCalledWith(-17.7, -175));
+    await advance(0);
+    expect(onChange).toHaveBeenCalledWith(-17.7, -175);
     // Locked, the map is back on the copy of the world the pin is drawn on.
     expect(pinMarkers()[0].getLatLng()).toEqual({ lat: -17.7, lng: -175 });
     expect(theMap().getCenter()).toEqual({ lat: -17.7, lng: -175 });
   });
 
   it("fetches removed ones too, excluding the toilet being edited", async () => {
-    const user = userEvent.setup();
+    const user = fakeTimersUser();
     render(
       <LocationPicker
         mode="edit"
@@ -1093,7 +1104,10 @@ describe("LocationPicker: nearby toilets", () => {
     expect(proximityCalls()).toHaveLength(0); // not while locked
     await user.click(button("Change location"));
 
-    await waitFor(() => expect(proximityCalls()).toHaveLength(1));
+    await advance(NEARBY_DEBOUNCE_MS - 1);
+    expect(proximityCalls()).toHaveLength(0);
+    await advance(1);
+    expect(proximityCalls()).toHaveLength(1);
     expect(proximityCalls()[0].startsWith("/api/loos/proximity?")).toBe(true);
     const url = new URL(proximityCalls()[0], "http://localhost");
     expect(Object.fromEntries(url.searchParams)).toEqual({
@@ -1116,12 +1130,13 @@ describe("LocationPicker: nearby toilets", () => {
   });
 
   it("draws grey dots (hollow when removed), only from zoom 15, and clears them when locked", async () => {
-    const user = userEvent.setup();
+    const user = fakeTimersUser();
     proximityRows = [near(80), near(100, { id: "gone", active: false })];
     render(<Harness initial={SPOT} originalLocation={SPOT} onChange={vi.fn()} />);
     await user.click(button("Change location"));
 
-    await waitFor(() => expect(nearbyDots()).toHaveLength(2));
+    await advance(NEARBY_DEBOUNCE_MS);
+    expect(nearbyDots()).toHaveLength(2);
     const [active, removed] = nearbyDots();
     expect(active.options.fillOpacity).toBeGreaterThan(0);
     expect(removed.options.fillOpacity).toBe(0);
@@ -1140,9 +1155,9 @@ describe("LocationPicker: nearby toilets", () => {
     expect(within(mapWrap).queryByText("Other toilets")).toBeNull();
 
     await user.click(button("Change location"));
-    await waitFor(() => expect(nearbyDots()).toHaveLength(2));
+    await advance(NEARBY_DEBOUNCE_MS);
+    expect(nearbyDots()).toHaveLength(2);
     const calls = proximityCalls().length;
-    vi.useFakeTimers();
     pan(offset(SPOT, 500, 0), 14);
     expect(nearbyDots()).toHaveLength(0);
     await advance(NEARBY_DEBOUNCE_MS);
@@ -1236,7 +1251,7 @@ describe("LocationPicker: nearby toilets", () => {
     const neighbour = () => near(10, { id: "next-door", name: "Women's toilets" });
 
     it("confirms an unmoved pin straight away, without asking", async () => {
-      const user = userEvent.setup();
+      const user = fakeTimersUser();
       proximityRows = [neighbour()];
       const onChange = vi.fn();
       render(<Harness initial={SPOT} originalLocation={SPOT} onChange={onChange} />);
@@ -1244,10 +1259,12 @@ describe("LocationPicker: nearby toilets", () => {
       act(() => {
         theMap().setZoom(18);
       });
-      await waitFor(() => expect(nearbyDots()).toHaveLength(1));
+      await advance(NEARBY_DEBOUNCE_MS);
+      expect(nearbyDots()).toHaveLength(1);
 
       await user.click(button("Use this location"));
-      expect(await screen.findByRole("button", { name: "Change location" })).toBeInTheDocument();
+      await advance(0);
+      expect(button("Change location")).toBeInTheDocument();
       expect(screen.queryByText(/There's already a toilet/)).toBeNull();
       expect(onChange).not.toHaveBeenCalled();
     });
@@ -1279,13 +1296,14 @@ describe("LocationPicker: nearby toilets", () => {
     });
 
     it("keeps Cancel move while the question is open, and the line gives the distance", async () => {
-      const user = userEvent.setup();
+      const user = fakeTimersUser();
       proximityRows = [neighbour()];
       const onChange = vi.fn();
       render(<Harness initial={SPOT} originalLocation={SPOT} onChange={onChange} />);
       await user.click(button("Change location"));
       pan(offset(SPOT, 9, 0), 18);
-      await screen.findByRole("group", { name: /There's already a toilet/ }, { timeout: 2000 });
+      await advance(NEARBY_DEBOUNCE_MS);
+      screen.getByRole("group", { name: /There's already a toilet/ });
       // The question's answers replace only Use this location; Cancel move stays.
       expect(queryButton("Use this location")).toBeNull();
       expect(button("Cancel move")).toBeInTheDocument();
@@ -1297,18 +1315,20 @@ describe("LocationPicker: nearby toilets", () => {
       );
 
       await user.click(button("Cancel move"));
-      expect(await screen.findByRole("button", { name: "Change location" })).toBeInTheDocument();
+      await advance(0);
+      expect(button("Change location")).toBeInTheDocument();
       expect(screen.queryByText(/There's already a toilet/)).toBeNull();
       expect(onChange).not.toHaveBeenCalled();
     });
 
     it("asks only one 'same toilet?' question when a move over 50 m lands by another toilet", async () => {
-      const user = userEvent.setup();
+      const user = fakeTimersUser();
       proximityRows = [near(80, { id: "far-neighbour" })];
       render(<Harness initial={SPOT} originalLocation={SPOT} onChange={vi.fn()} />);
       await user.click(button("Change location"));
       pan(offset(SPOT, 79, 0), 18);
-      await screen.findByRole("group", { name: /There's already a toilet/ }, { timeout: 2000 });
+      await advance(NEARBY_DEBOUNCE_MS);
+      screen.getByRole("group", { name: /There's already a toilet/ });
       // The line gives the distance (no question of its own): the question is asked once.
       expect(lineText()).toBe("Moved 79 m north.");
       expect(
@@ -1879,34 +1899,34 @@ describe("LocationPicker: search keyboard and feedback", () => {
   });
 
   it("looks typed postcodes up as you type (mode=suggest), and places only on Enter", async () => {
-    const user = userEvent.setup();
+    const user = fakeTimersUser();
     const calls = geocode(
       [{ label: "M1, Manchester", lat: 53.48, lng: -2.24, kind: "postcode" }],
       null,
     );
     renderPicker();
     await user.type(searchbox(), "M1");
-    expect(await screen.findByRole("button", { name: "M1, Manchester" })).toBeInTheDocument();
+    await advance(SEARCH_DEBOUNCE_MS - 1);
+    expect(calls).toEqual([]);
+    await advance(1);
+    expect(screen.getByRole("button", { name: "M1, Manchester" })).toBeInTheDocument();
     expect(calls).toEqual(["/api/geocode?q=M1&mode=suggest"]);
 
     await user.clear(searchbox());
-    vi.useFakeTimers();
-    await userEvent
-      .setup({ advanceTimers: vi.advanceTimersByTime })
-      .type(searchbox(), "Manchester");
+    await user.type(searchbox(), "Manchester");
     await advance(SEARCH_DEBOUNCE_MS);
     expect(calls).toHaveLength(1);
-    vi.useRealTimers();
     await user.keyboard("{Enter}");
     expect(calls).toEqual(["/api/geocode?q=M1&mode=suggest", "/api/geocode?q=Manchester"]);
   });
 
   it("credits OpenStreetMap under Nominatim results, and nothing under postcodes", async () => {
-    const user = userEvent.setup();
+    const user = fakeTimersUser();
     geocode();
     renderPicker();
     await user.type(searchbox(), "Leeds{Enter}");
-    await screen.findByRole("button", { name: "Leeds Station" });
+    await advance(0);
+    screen.getByRole("button", { name: "Leeds Station" });
     expect(screen.getByRole("link", { name: "OpenStreetMap" })).toHaveAttribute(
       "href",
       "https://www.openstreetmap.org/copyright",
@@ -1915,7 +1935,8 @@ describe("LocationPicker: search keyboard and feedback", () => {
     geocode([{ label: "LS1 4DY, Leeds", lat: 53.7951, lng: -1.5481, kind: "postcode" }], null);
     await user.clear(searchbox());
     await user.type(searchbox(), "LS1 4DY");
-    await screen.findByRole("button", { name: "LS1 4DY, Leeds" });
+    await advance(SEARCH_DEBOUNCE_MS);
+    screen.getByRole("button", { name: "LS1 4DY, Leeds" });
     expect(screen.queryByRole("link", { name: "OpenStreetMap" })).toBeNull();
   });
 
@@ -2064,7 +2085,7 @@ describe("LocationPicker: a small move is kept when you carry on with the form",
     await act(async () => {
       // A click (no focus change), as tapping a label or toggle on a phone can be.
       fireEvent.click(screen.getByRole("textbox", { name: "Next question" }));
-      await new Promise((resolve) => setTimeout(resolve, 20));
+      await nextTask();
     });
     expect(onChange).toHaveBeenCalledTimes(1);
     expect(button("Change location")).toBeInTheDocument();
@@ -2082,7 +2103,7 @@ describe("LocationPicker: a small move is kept when you carry on with the form",
     pan(offset(ORIGINAL, 10, 0));
     await act(async () => {
       screen.getByTestId("question").focus();
-      await new Promise((resolve) => setTimeout(resolve, 20));
+      await nextTask();
     });
     expect(onChange).not.toHaveBeenCalled();
     expect(button("Use this location")).toBeInTheDocument();
@@ -2476,7 +2497,7 @@ describe("LocationPicker: duplicate check as the map stops", () => {
   const SPOT = { lat: 51.5, lng: -0.12 };
 
   it("asks by itself, and 'No, this is a different toilet' is remembered for that toilet", async () => {
-    const user = userEvent.setup();
+    const user = fakeTimersUser();
     proximityRows = [
       { id: "dup1", name: "Station toilets", location: offset(SPOT, 8, 0), active: true },
     ];
@@ -2491,11 +2512,8 @@ describe("LocationPicker: duplicate check as the map stops", () => {
         initialView={{ ...SPOT, zoom: 18 }}
       />,
     );
-    const prompt = await screen.findByRole(
-      "group",
-      { name: /There's already a toilet 8 m away/ },
-      { timeout: 2000 },
-    );
+    await advance(NEARBY_DEBOUNCE_MS);
+    const prompt = screen.getByRole("group", { name: /There's already a toilet 8 m away/ });
     expect(prompt).not.toHaveFocus(); // asked, not forced on someone mid-drag
     expect(await resolveWith(controller)).toMatchObject({ kind: "blocked", issue: "duplicate" });
 
@@ -2504,13 +2522,9 @@ describe("LocationPicker: duplicate check as the map stops", () => {
     expect(button("Use this location")).toHaveFocus();
 
     const checks = proximityCalls().length;
-    vi.useFakeTimers();
     pan(offset(SPOT, 2, 0));
     await advance(NEARBY_DEBOUNCE_MS);
     expect(proximityCalls()).toHaveLength(checks + 1);
-    vi.useRealTimers();
-    // The check runs once that answer is read: give it the turn it needs.
-    await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
     expect(screen.queryByRole("group", { name: /There's already a toilet/ })).toBeNull();
     expect(await resolveWith(controller)).toMatchObject({ kind: "ok", source: "auto" });
   });
@@ -2757,6 +2771,7 @@ describe("LocationPicker: a resize (a phone rotated) is not a pan", () => {
   });
 
   it("doesn't close an open duplicate question", async () => {
+    vi.useFakeTimers();
     const SPOT = { lat: 51.5, lng: -0.12 };
     proximityRows = [
       { id: "dup1", name: "Station toilets", location: offset(SPOT, 8, 0), active: true },
@@ -2764,7 +2779,8 @@ describe("LocationPicker: a resize (a phone rotated) is not a pan", () => {
     render(
       <Harness mode="add" initial={null} onChange={vi.fn()} initialView={{ ...SPOT, zoom: 18 }} />,
     );
-    await screen.findByRole("group", { name: /There's already a toilet/ }, { timeout: 2000 });
+    await advance(NEARBY_DEBOUNCE_MS);
+    screen.getByRole("group", { name: /There's already a toilet/ });
     resize([0.3, 0.3]);
     expect(screen.getByRole("group", { name: /There's already a toilet/ })).toBeInTheDocument();
   });
@@ -2783,6 +2799,7 @@ describe("LocationPicker: keyboard and focus", () => {
   });
 
   it("a duplicate question asked while 'Use this location' has focus takes the focus", async () => {
+    vi.useFakeTimers();
     const SPOT = { lat: 51.5, lng: -0.12 };
     proximityRows = [
       { id: "dup1", name: "Station toilets", location: offset(SPOT, 8, 0), active: true },
@@ -2792,12 +2809,9 @@ describe("LocationPicker: keyboard and focus", () => {
     );
     // A keyboard user tabs to the button before the check (debounced) comes back.
     act(() => button("Use this location").focus());
-    const prompt = await screen.findByRole(
-      "group",
-      { name: /There's already a toilet 8 m away/ },
-      { timeout: 2000 },
-    );
-    await waitFor(() => expect(prompt).toHaveFocus());
+    await advance(NEARBY_DEBOUNCE_MS);
+    const prompt = screen.getByRole("group", { name: /There's already a toilet 8 m away/ });
+    expect(prompt).toHaveFocus();
   });
 });
 
@@ -3137,7 +3151,7 @@ describe("LocationPicker: one line, said once", () => {
     });
 
     it("a duplicate: the question gets the error style and id", async () => {
-      const user = userEvent.setup();
+      const user = fakeTimersUser();
       proximityRows = [
         { id: "next", name: "Women's toilets", location: offset(ORIGINAL, 25, 0), active: true },
       ];
@@ -3146,11 +3160,8 @@ describe("LocationPicker: one line, said once", () => {
       );
       await user.click(button("Change location"));
       pan(offset(ORIGINAL, 22, 0), 18);
-      const group = await screen.findByRole(
-        "group",
-        { name: /There's already a toilet/ },
-        { timeout: 2000 },
-      );
+      await advance(NEARBY_DEBOUNCE_MS);
+      const group = screen.getByRole("group", { name: /There's already a toilet/ });
       rerender(
         <Harness
           initial={ORIGINAL}
@@ -3200,7 +3211,7 @@ describe("LocationPicker: one line, said once", () => {
   });
 
   it("answering No after a jump clears the duplicate issue", async () => {
-    const user = userEvent.setup();
+    const user = fakeTimersUser();
     proximityRows = [
       { id: "next", name: "Women's toilets", location: offset(ORIGINAL, 25, 0), active: true },
     ];
@@ -3214,9 +3225,10 @@ describe("LocationPicker: one line, said once", () => {
       />,
     );
     await typeCoordinates(user, offset(ORIGINAL, 22, 0));
-    await screen.findByRole("group", { name: /There's already a toilet/ }, { timeout: 2000 });
+    await advance(NEARBY_DEBOUNCE_MS);
+    screen.getByRole("group", { name: /There's already a toilet/ });
     // The question is what blocks now, not the jump behind it.
-    await waitFor(() => expect(onIssueChange).toHaveBeenLastCalledWith("duplicate"));
+    expect(onIssueChange).toHaveBeenLastCalledWith("duplicate");
     await user.click(button("No, this is a different toilet"));
     // The issue changes, so the form clears its "Tell us if this is the same toilet" error.
     expect(onIssueChange).toHaveBeenLastCalledWith("jump");
@@ -3439,7 +3451,7 @@ describe("LocationPicker: messages, alerts and the line as the map moves", () =>
   });
 
   it("adding: a jump next to another toilet is one message, and the line gives no instruction", async () => {
-    const user = userEvent.setup();
+    const user = fakeTimersUser();
     const SPOT = { lat: 51.5, lng: -0.12 };
     proximityRows = [
       {
@@ -3464,7 +3476,8 @@ describe("LocationPicker: messages, alerts and the line as the map moves", () =>
       "51.500000, -0.120000",
     );
     await user.click(button("Show on map"));
-    await screen.findByRole("group", { name: /There's already a toilet/ }, { timeout: 2000 });
+    await advance(NEARBY_DEBOUNCE_MS);
+    screen.getByRole("group", { name: /There's already a toilet/ });
     expect(announced()).toBe(
       "Pin placed at 51.5, -0.12. There's already a toilet 8 m away: Station toilets. Is it the same one?",
     );

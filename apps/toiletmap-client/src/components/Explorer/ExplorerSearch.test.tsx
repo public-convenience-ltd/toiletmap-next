@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from "@testing-library/preact";
+import { act, render, screen, waitFor, within } from "@testing-library/preact";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
@@ -9,7 +9,12 @@ import {
   type ExplorerResults,
 } from "../../api/explorer";
 import { jsonResponse, stubFetch } from "../../test/stubs.testutil";
-import ExplorerSearch, { ERROR_MESSAGE, RATE_LIMITED_MESSAGE } from "./ExplorerSearch";
+import { nextTask } from "../../test/timers.testutil";
+import ExplorerSearch, {
+  ERROR_MESSAGE,
+  RATE_LIMITED_MESSAGE,
+  SEARCH_DEBOUNCE_MS,
+} from "./ExplorerSearch";
 
 const loo = (n: number, change: Partial<ExplorerLoo> = {}): ExplorerLoo => ({
   id: n.toString(16).padStart(24, "0"),
@@ -48,6 +53,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.useRealTimers();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
@@ -64,7 +70,8 @@ const setup = (
     areaNames?: string[];
   } = {},
 ) => {
-  const user = userEvent.setup();
+  // On fake timers, typing moves them on.
+  const user = userEvent.setup(vi.isFakeTimers() ? { advanceTimers: vi.advanceTimersByTime } : {});
   render(
     <ExplorerSearch
       initialQuery={props.initialQuery ?? DEFAULT_EXPLORER_QUERY}
@@ -209,9 +216,17 @@ describe("ExplorerSearch — filters", () => {
   });
 
   it("waits for a pause in typing before searching", async () => {
+    vi.useFakeTimers();
     const user = setup();
     await user.type(screen.getByRole("searchbox", { name: "Search by name or notes" }), "station");
-    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1), { timeout: 2000 });
+    const advance = (ms: number) =>
+      act(async () => {
+        await vi.advanceTimersByTimeAsync(ms);
+      });
+    await advance(SEARCH_DEBOUNCE_MS - 1);
+    expect(fetchMock).not.toHaveBeenCalled();
+    await advance(1);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(requested()[0]?.search).toBe("station");
     expect(window.location.search).toBe("?q=station");
   });
@@ -296,8 +311,10 @@ describe("ExplorerSearch — pages and history", () => {
     expect(await screen.findByRole("link", { name: "Toilet 42" })).toBeInTheDocument();
     // The first request was cancelled; its late answer changes nothing.
     expect((fetchMock.mock.calls[0]?.[1] as RequestInit | undefined)?.signal?.aborted).toBe(true);
-    releaseSlow(jsonResponse(200, apiBody([loo(7)], 1)));
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    await act(async () => {
+      releaseSlow(jsonResponse(200, apiBody([loo(7)], 1)));
+      await nextTask();
+    });
     expect(screen.queryByRole("link", { name: "Toilet 7" })).not.toBeInTheDocument();
   });
 });

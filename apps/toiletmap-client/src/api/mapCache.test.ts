@@ -1,5 +1,6 @@
 import { clear, get, set } from "idb-keyval";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { nextTask } from "../test/timers.testutil";
 import { MAP_CACHE_KEY } from "./constants";
 import {
   applyDelta,
@@ -34,8 +35,11 @@ const nextEvent = (listen: (cb: (e: MapCacheEvent) => void) => () => void) =>
     });
   });
 
-/** Lets pending (deferred) local notifications from setup writes fire. */
-const flush = () => new Promise((r) => setTimeout(r, 5));
+/**
+ * Lets pending local notifications fire: they go out on a 0 ms timer, so one queued after them
+ * runs after them.
+ */
+const flush = nextTask;
 
 beforeEach(async () => {
   resetMapCacheForTests();
@@ -267,7 +271,7 @@ describe("change notifications", () => {
     const listener = vi.fn();
     subscribe(listener);
     await applyDelta({ upserted: [A], deleted: [], cursor: T1 });
-    await new Promise((r) => setTimeout(r, 20));
+    await flush();
     expect(listener).not.toHaveBeenCalled();
   });
 });
