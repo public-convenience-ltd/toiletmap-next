@@ -17,6 +17,9 @@
     // The worker name stays toiletmap-server-dev.
     "development": {
       "name": "toiletmap-server-dev",
+      // Never deployed: no workers.dev or preview URL even if someone tried.
+      "workers_dev": false,
+      "preview_urls": false,
       // Development runtime database connection
       // localConnectionString is used for local dev and can be overridden with
       // CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_TEST_HYPERDRIVE environment variable
