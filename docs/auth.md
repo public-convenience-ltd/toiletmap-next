@@ -122,16 +122,28 @@ values in `apps/toiletmap-client/wrangler.jsonc`. Secrets are set with `wrangler
 ## Local development
 
 - `pnpm dev` (at the root, or in the server or the client) starts a mock Auth0 on
-  http://127.0.0.1:44555 (`apps/toiletmap-server/test/integration/utils/auth-server.ts`), or
-  reuses one already running there. Its login page (`auth-login-page.ts` beside it) has
-  "Continue as Test User" and lets you edit the claims. Keys are at
-  `/.well-known/jwks.json` and change on every start, so restarting it signs everyone out.
-- `env.development` in the server's `wrangler.jsonc` already points at the mock. The client
-  needs `.dev.vars` copied from `.dev.vars.example`; `pnpm bootstrap` does it (see the
-  [README](../README.md#run-it-locally)).
+  http://127.0.0.1:44555 (`apps/toiletmap-server/scripts/start-auth-server.ts`), or reuses
+  one already running there. Its routes are in `test/integration/utils/auth-server.ts` and its
+  login page in `auth-login-page.ts` beside it.
+- Both workers' `env.development` in `wrangler.jsonc` point at it, so nothing needs copying.
+  `astro dev`, however it is started, uses that environment: `astro.config.ts` sets
+  `CLOUDFLARE_ENV=development` when nothing else chose one. A client `.dev.vars` copied from the
+  old `.dev.vars.example` is no longer needed: delete it.
+- Sign in at http://localhost:4321/auth/login (site) or http://localhost:8787/admin.
+  "Continue as Test User" is an admin (`access:admin`), "Sign in as Test Contributor" has no
+  permissions, and the form signs in anyone else. Locally the development config trusts the
+  token's permissions (see [admin access](#admin-access)); a blocked user cannot be tried.
+- The workers share cookies on `localhost` (cookies ignore the port) and use the same client
+  id there, so signing in on the site signs you in to `/admin` too, and signing out of the
+  site signs you out of both. `/admin`'s own sign-in and sign-out, and the 403 that clears a
+  non-admin's session there, do not touch the site's `signed_in` flag, so the site's header
+  can say "Sign out" with no session until you sign in or out on the site.
+- The mock keeps its signing key in the server's node_modules/.cache/mock-auth folder (never
+  committed), so restarts keep sessions. Delete it and restart `pnpm dev` to sign everyone out.
 - A bearer token for curl: `pnpm -s --filter toiletmap-server token:issue`. It is the mock
   "Test User" token, which carries `access:admin`.
-- Real Auth0 locally: put the values in the server's `.dev.vars`. Wrangler reads `.dev.vars`
-  and ignores `.env` when both exist.
-- Tests start their own mock on a random port and issue tokens with
-  `getTestContext().issueToken()`. See [testing](testing.md).
+- Real Auth0 locally: put its values in `.dev.vars` (server or client); `.dev.vars` overrides
+  `env.development`. With a server `.dev.vars`, Wrangler ignores the server's `.env`.
+- Vitest starts its own mock on a random port with a new key and issues tokens with
+  `getTestContext().issueToken()` (see [testing](testing.md)). Playwright runs
+  `pnpm auth:server`, so locally it keeps the key too.
