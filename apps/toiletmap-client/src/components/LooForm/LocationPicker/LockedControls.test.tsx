@@ -1,43 +1,40 @@
-import { fireEvent, render, screen } from "@testing-library/preact";
+import { render, within } from "@testing-library/preact";
 import { describe, expect, it, vi } from "vitest";
 import LockedControls from "./LockedControls";
+import { CHANGE_LOCATION_LABEL, LOCKED_MESSAGE } from "./labels";
 
-const show = (describedBy: string | undefined, lockedMessage: boolean) =>
-  render(
+// Pressing Change location is covered by LocationPicker.test.tsx.
+const show = (describedBy: string | undefined, lockedMessage: boolean) => {
+  const { container } = render(
     <LockedControls
       describedBy={describedBy}
       lockedMessage={lockedMessage}
       onChangeLocation={vi.fn()}
     />,
-  ).container.innerHTML;
+  );
+  return {
+    container,
+    button: within(container).getByRole("button", { name: CHANGE_LOCATION_LABEL }),
+  };
+};
 
-// The markup is pinned whole: moving it out of LocationPicker.tsx changed none of it.
 describe("LockedControls", () => {
-  it("is Change location, described by the line when there is one", () => {
-    expect(show(undefined, false)).toMatchInlineSnapshot(
-      `"<div class="_mapActions_4ddc4d"><button type="button" data-focus="movePin" class="button _movePin_4ddc4d">Change location</button></div>"`,
-    );
-    expect(show("location-line", false)).toMatchInlineSnapshot(
-      `"<div class="_mapActions_4ddc4d"><button type="button" data-focus="movePin" aria-describedby="location-line" class="button _movePin_4ddc4d">Change location</button></div>"`,
-    );
-  });
-
-  it("shows the locked message (hidden from screen readers, which hear it announced)", () => {
-    expect(show(undefined, true)).toMatchInlineSnapshot(
-      `"<div class="_mapActions_4ddc4d"><button type="button" data-focus="movePin" class="button _movePin_4ddc4d">Change location</button></div><p aria-hidden="true" class="_lockedMessage_4ddc4d">Choose Change location to move the pin.</p>"`,
+  it("is Change location, the picker's focus target, described by the line when there is one", () => {
+    const { button } = show(undefined, false);
+    expect(button.dataset.focus).toBe("movePin");
+    expect(button.classList).toContain("button");
+    expect(button.classList).not.toContain("button--secondary");
+    expect(button.hasAttribute("aria-describedby")).toBe(false);
+    expect(show("location-line", false).button.getAttribute("aria-describedby")).toBe(
+      "location-line",
     );
   });
 
-  it("presses Change location", () => {
-    const onChangeLocation = vi.fn();
-    render(
-      <LockedControls
-        describedBy={undefined}
-        lockedMessage={false}
-        onChangeLocation={onChangeLocation}
-      />,
+  it("shows the locked message only when asked, hidden from screen readers (they hear it announced)", () => {
+    expect(show(undefined, false).container.textContent).not.toContain(LOCKED_MESSAGE);
+    const message = [...show(undefined, true).container.querySelectorAll("p")].find(
+      (p) => p.textContent === LOCKED_MESSAGE,
     );
-    fireEvent.click(screen.getByRole("button", { name: "Change location" }));
-    expect(onChangeLocation).toHaveBeenCalledTimes(1);
+    expect(message?.getAttribute("aria-hidden")).toBe("true");
   });
 });
