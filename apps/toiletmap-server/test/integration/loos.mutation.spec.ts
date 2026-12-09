@@ -91,7 +91,7 @@ describe("Loo mutation endpoints", () => {
         }),
       );
       expect(response.status).toBe(202);
-      const body = await readContract<QueuedBody>(response, QueuedChangeResponseSchema);
+      const body = (await readContract(response, QueuedChangeResponseSchema)) as QueuedBody;
       expect(body.queued).toBe(true);
       expect(typeof body.id).toBe("string");
       cleanupManager.trackPendingChange(body.id);

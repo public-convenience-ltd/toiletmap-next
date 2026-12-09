@@ -1,20 +1,16 @@
 import { randomBytes } from "node:crypto";
 import {
-  AdminAreaSchema,
   AreaListResponseSchema,
-  CoordinatesSchema,
   LooListResponseSchema,
   LooResponseSchema,
   LooSearchResponseSchema,
-  NearbyLooResponseSchema,
+  NearbyLooListResponseSchema,
 } from "@toiletmap/api-contract";
 import { describe, expect, it } from "vitest";
-import { z } from "zod";
 import { getTestContext } from "./setup";
 import { BLOCKED_SUB, REVOKED_ADMIN_SUB, useAuth0ManagementStub } from "./utils/auth0-management";
 import { createFixtureFactory } from "./utils/fixtures";
 import type {
-  AreasBody,
   CompressedLoo,
   ErrorBody,
   ListBody,
@@ -29,20 +25,6 @@ import { callApi, readContract, readJson } from "./utils/test-client";
 
 const fixtures = createFixtureFactory();
 const adminHeaders = () => bearer({ permissions: ["access:admin"] });
-
-/*
- * The contract's schemas let readers ignore fields they do not know. The server is the
- * writer, so it must send exactly the contract: these copies refuse unknown fields, and
- * require `contributorsCount`, which readers default to 0 when it is missing.
- */
-const strictParts = {
-  area: AdminAreaSchema.strict().array(),
-  location: CoordinatesSchema.strict().nullable(),
-  contributorsCount: z.number().int().nonnegative(),
-};
-const StrictLooResponse = LooResponseSchema.extend(strictParts).strict();
-const StrictNearbyLooResponse = NearbyLooResponseSchema.extend(strictParts).strict();
-const contractIssues = (schema: z.ZodType, body: unknown) => schema.safeParse(body).error?.issues;
 
 describe("Loo read endpoints", () => {
   describe("GET /api/loos/:id", () => {
@@ -59,12 +41,12 @@ describe("Loo read endpoints", () => {
         console.log("DEBUG ERROR BODY:", await response.text());
       }
       expect(response.status).toBe(200);
-      const body = await readJson<LooResponse>(response);
+      const body = await readContract(response, LooResponseSchema);
       expect(body.id).toBe(loo.id);
-      expect(contractIssues(StrictLooResponse, body)).toBeUndefined();
-      expect(
-        contractIssues(StrictLooResponse, { ...body, contributorsCount: undefined }),
-      ).toBeDefined();
+      // readContract also refuses a body without a field the contract's readers default.
+      await expect(
+        readContract(Response.json({ ...body, contributorsCount: undefined }), LooResponseSchema),
+      ).rejects.toThrow();
       if (existingArea) {
         expect(Array.isArray(body.area)).toBe(true);
         expect(body.area.length).toBeGreaterThan(0);
@@ -104,7 +86,7 @@ describe("Loo read endpoints", () => {
         headers: bearer(),
       });
       expect(response.status).toBe(200);
-      const body = await readContract<ListBody<LooResponse>>(response, LooListResponseSchema);
+      const body = await readContract(response, LooListResponseSchema);
       expect(body.count).toBe(2);
       expect(body.data.map((item: { id: string }) => item.id)).toEqual([first.id, second.id]);
     });
@@ -376,20 +358,14 @@ describe("Loo read endpoints", () => {
         headers: bearer(),
       });
       expect(activeResponse.status).toBe(200);
-      const activeBody = await readContract<ListBody<LooResponse>>(
-        activeResponse,
-        LooListResponseSchema,
-      );
+      const activeBody = await readContract(activeResponse, LooListResponseSchema);
       expect(activeBody.data.map((row: { id: string }) => row.id)).toContain(activeLoo.id);
 
       const inactiveResponse = await callApi(`/api/loos/geohash/${prefix}?active=false`, {
         headers: bearer(),
       });
       expect(inactiveResponse.status).toBe(200);
-      const inactiveBody = await readContract<ListBody<LooResponse>>(
-        inactiveResponse,
-        LooListResponseSchema,
-      );
+      const inactiveBody = await readContract(inactiveResponse, LooListResponseSchema);
       expect(inactiveBody.data.map((row: { id: string }) => row.id)).toContain(inactiveLoo.id);
     });
 
@@ -484,12 +460,9 @@ describe("Loo read endpoints", () => {
         headers: bearer(),
       });
       expect(response.status).toBe(200);
-      const body = await readJson<ListBody<NearbyLooResponse>>(response);
+      const body = await readContract(response, NearbyLooListResponseSchema);
       expect(body.data.some((entry: { id: string }) => entry.id === near.id)).toBe(true);
       expect(body.data.every((entry: { distance: number }) => entry.distance >= 0)).toBe(true);
-      for (const entry of body.data) {
-        expect(contractIssues(StrictNearbyLooResponse, entry)).toBeUndefined();
-      }
     });
 
     it("validates query parameters", async () => {
@@ -527,7 +500,7 @@ describe("Loo read endpoints", () => {
         { headers: bearer() },
       );
       expect(response.status).toBe(200);
-      const body = await readContract<SearchBody>(response, LooSearchResponseSchema);
+      const body = await readContract(response, LooSearchResponseSchema);
       expect(body.page).toBe(1);
       expect(body.pageSize).toBe(2);
       expect(body.hasMore).toBe(true);
@@ -558,7 +531,7 @@ describe("GET /api/areas", () => {
     const response = await callApi("/api/areas", { headers: bearer() });
     expect(response.status).toBe(200);
 
-    const body = await readContract<AreasBody>(response, AreaListResponseSchema);
+    const body = await readContract(response, AreaListResponseSchema);
     expect(body).toMatchObject({
       count: expect.any(Number),
       data: expect.any(Array),
