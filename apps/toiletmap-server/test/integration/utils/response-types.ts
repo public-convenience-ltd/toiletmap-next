@@ -3,12 +3,7 @@
  * type the route checks its body against with `satisfies` (from the route's module or
  * @toiletmap/api-contract), so the tests track the real contract.
  */
-import type {
-  AreaListResponse,
-  LooSearchResponse,
-  listOf,
-  QueuedChangeResponse,
-} from "@toiletmap/api-contract";
+import type { LooSearchResponse, listOf, QueuedChangeResponse } from "@toiletmap/api-contract";
 import type { z } from "zod";
 import type { ValidationErrorResponse } from "../../../src/common/responses";
 import type {
@@ -53,8 +48,6 @@ export type ListBody<T> = z.infer<ReturnType<typeof listOf<z.ZodType<T>>>>;
 
 /** GET /api/loos/search: items are loos without `removalReason`. */
 export type SearchBody = LooSearchResponse;
-
-export type AreasBody = AreaListResponse;
 
 /** GET /api/loos/updates */
 export type UpdatesBody = UpdatesResponse;

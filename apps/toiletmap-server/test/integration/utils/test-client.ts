@@ -53,14 +53,17 @@ export const readJson = async <T>(response: Response): Promise<T> => (await resp
  * default some missing ones; the server must send exactly the contract, so parsing it must
  * neither drop a field, at any depth, nor add one.
  */
-export const readContract = async <T>(response: Response, schema: z.ZodType): Promise<T> => {
+export const readContract = async <S extends z.ZodType>(
+  response: Response,
+  schema: S,
+): Promise<z.output<S>> => {
   const body: unknown = await response.json();
   const parsed = schema.safeParse(body);
   expect(parsed.error?.issues, "the body does not parse with the contract").toBeUndefined();
   expect(body, "the body differs from the contract (an unknown or missing field)").toEqual(
     parsed.data,
   );
-  return body as T;
+  return body as z.output<S>;
 };
 
 export const jsonRequest = (

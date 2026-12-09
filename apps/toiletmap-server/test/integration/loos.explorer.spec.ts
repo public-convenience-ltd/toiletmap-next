@@ -62,7 +62,7 @@ const getStatistics = async () => {
   expect(response.status).toBe(200);
   return {
     response,
-    body: await readContract<StatisticsResponse>(response, StatisticsResponseSchema),
+    body: await readContract(response, StatisticsResponseSchema),
   };
 };
 
