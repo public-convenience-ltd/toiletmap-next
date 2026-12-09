@@ -36,7 +36,10 @@
         "AUTH0_CLIENT_ID": "test_client_id",
         "AUTH0_CLIENT_SECRET": "test_client_secret",
         "AUTH0_SCOPE": "openid profile email",
-        "AUTH0_AUDIENCE": "https://toiletmap.org.uk"
+        "AUTH0_AUDIENCE": "https://toiletmap.org.uk",
+        // Sent with place searches; the server's env.development expects the same value.
+        // Elsewhere it is only ever a worker secret (docs/deployment.md).
+        "SITE_PROXY_SECRET": "local-dev-only"
       }
     },
     "preview": {
