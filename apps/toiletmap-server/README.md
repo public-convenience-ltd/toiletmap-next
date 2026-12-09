@@ -72,22 +72,28 @@ carries `x-stability`, set in `operationStability` (`src/docs/config.ts`):
 - **frozen**: kept as they are for the installed app: `POST /api/feedback` and the
   [legacy GraphQL endpoint](#legacy-graphql-compatibility-endpoint).
 
-**Breaking**, for a stable operation: removing or renaming an operation, parameter or response
-field; making something required; refusing input that was accepted; changing a field's type or
-meaning; removing a success status. **Additive** changes (a new operation, optional parameter,
-response field or enum value) can ship at any time, so clients must ignore fields they do not
-know.
+**Breaking**, for a stable operation: removing or renaming an operation, parameter, response
+field or response header; making something required, including credentials; refusing input
+that was accepted; changing a field's type, format or meaning, or a parameter's default; adding
+a new shape to a response field; removing a documented status. **Additive** changes (a new
+operation, optional parameter, response field or header, enum value, error status or `error`
+code) can ship at any time, so clients must ignore fields they do not know. Error statuses and
+the error body's `message` field are kept.
 
 A breaking change gets 90 days' notice: the operation sends `Deprecation`, `Link` (to what
-replaces it) and `Sunset` headers. The incompatible shape ships beside the old one, as a new
-operation or under `/api/v2/...`, never in place. The one exception: a change that stops
-abuse, protects privacy or protects the database may tighten input at once.
+replaces it) and `Sunset` headers. Nothing sends them yet; the pull request that starts a
+notice period adds them. The incompatible shape ships beside the old one, as a new operation
+or under `/api/v2/...`, never in place. The one exception: a change that stops abuse, protects
+privacy or protects the database may tighten input at once.
 
-`test/unit/api-compatibility.test.ts` checks the stable operations against
-`test/fixtures/api-compat/stable-surface.json`. Additive changes pass without touching it. For
-a deliberate change (a new stable operation, or a break that followed the notice above), run
-`pnpm api:baseline` so the change shows in the diff. Never rewrite it just to make the test
-pass.
+`test/unit/api-compatibility.test.ts` requires `test/fixtures/api-compat/stable-surface.json`
+to equal the stable operations' facts exactly, so every change to them, additive or not, needs
+`pnpm api:baseline` and shows in the diff. A diff that only adds lines is additive. One that
+removes or changes a line is a break, and the test names it: it needs the notice period, or
+the exception, stated in the pull request. The checker is strict: some changes it names are
+harmless, such as a looser input pattern, an input widened from `integer` to `number`, or an
+output field that can no longer be null. For those, regenerate the baseline and say in the
+pull request why it is not a break. Never rewrite the baseline just to make the test pass.
 
 **Internal operations** change across two deploys: the server deploys before the site
 ([deployment](../../docs/deployment.md#what-runs-on-merge-in-order)), and open tabs keep

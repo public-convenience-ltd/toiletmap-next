@@ -1,8 +1,10 @@
 /**
  * The facts about the stable operations that third parties rely on, read from the generated
- * OpenAPI document, and the check that a new document keeps them. The policy is the server
- * README's "Compatibility" section; test/unit/api-compatibility.test.ts runs the check against
- * the committed baseline, and `pnpm api:baseline` (./write-compat-baseline.ts) rewrites it.
+ * OpenAPI document, and the check that names a change that breaks them. The policy is the
+ * server README's "Compatibility" section. test/unit/api-compatibility.test.ts requires the
+ * committed baseline to equal the current facts (so every change to the stable surface shows
+ * in a pull request's diff) and names any break against it; `pnpm api:baseline`
+ * (./write-compat-baseline.ts) rewrites it.
  *
  * A schema is flattened into nodes keyed by their path in the value: `""` is the value itself,
  * `data[].location.lat` a property inside an array's items, `[0]` a tuple's first item, `{}`
@@ -13,6 +15,7 @@ import type {
   OpenAPIObject,
   OperationObject,
   ParameterObject,
+  PathItemObject,
   ReferenceObject,
   RequestBodyObject,
   ResponseObject,
@@ -27,6 +30,8 @@ interface NodeFacts {
   /** Required by the object it is a property of. */
   required?: true;
   enum?: Primitive[];
+  format?: string;
+  default?: unknown;
   minimum?: number;
   exclusiveMinimum?: number;
   maximum?: number;
@@ -35,7 +40,10 @@ interface NodeFacts {
   maxLength?: number;
   minItems?: number;
   maxItems?: number;
+  multipleOf?: number;
   pattern?: string;
+  /** The labels of a `oneOf`/`anyOf` with more than one non-null branch. */
+  branches?: string[];
 }
 
 type SchemaFacts = Record<string, NodeFacts>;
@@ -47,14 +55,26 @@ interface ParameterFacts {
   schema: SchemaFacts;
 }
 
+interface ResponseFacts {
+  /** Documented header names. */
+  headers: string[];
+  /** Body facts by media type: what a reader may rely on (see OUTPUT_KEYS). */
+  content: Record<string, SchemaFacts>;
+}
+
 interface OperationFacts {
-  /** 2xx and 3xx statuses. */
-  successStatuses: string[];
-  /** Keyed `<in> <name>`, e.g. `query lat`. */
+  /**
+   * The ways a caller may authenticate: each a `+`-joined list of scheme names, `none` for
+   * anonymous. Empty: no security declared, so anyone may call it.
+   */
+  security: string[];
+  /** Keyed `<in> <name>`, e.g. `query lat`; path-item parameters included. */
   parameters: Record<string, ParameterFacts>;
   requestBody?: { required: boolean; content: Record<string, SchemaFacts> };
-  /** 2xx responses' bodies, by status and media type. */
-  responses: Record<string, Record<string, SchemaFacts>>;
+  /** 2xx, 3xx and 4xx responses by status. */
+  responses: Record<string, ResponseFacts>;
+  /** Parameters, bodies or responses written as `$ref`, which this check does not read. */
+  unread?: string[];
 }
 
 /** Keyed `METHOD /path`, as in `operationStability` (./config.ts). */
@@ -64,6 +84,9 @@ const HTTP_METHODS = ["get", "put", "post", "delete", "options", "head", "patch"
 
 const LOWER_BOUNDS = ["minimum", "exclusiveMinimum", "minLength", "minItems"] as const;
 const UPPER_BOUNDS = ["maximum", "exclusiveMaximum", "maxLength", "maxItems"] as const;
+
+/** What a response body records: bounds, patterns and defaults limit only what the server sends. */
+const OUTPUT_KEYS = ["types", "required", "enum", "format", "branches"] as const;
 
 const isReference = (value: unknown): value is ReferenceObject =>
   typeof value === "object" && value !== null && "$ref" in value;
@@ -79,17 +102,28 @@ const isNullOnly = (schema: SchemaObject | ReferenceObject): boolean =>
 
 const childPath = (path: string, key: string): string => (path ? `${path}.${key}` : key);
 
-/** Every operation in the document, keyed `METHOD /path`. */
-export const operationsOf = (document: OpenAPIObject): Map<string, OperationObject> => {
-  const operations = new Map<string, OperationObject>();
-  for (const [path, item] of Object.entries(document.paths ?? {})) {
-    for (const method of HTTP_METHODS) {
+const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
+
+/** Every operation in the document with its path item, keyed `METHOD /path`. */
+const pathOperations = (document: OpenAPIObject): [string, OperationObject, PathItemObject][] =>
+  Object.entries(document.paths ?? {}).flatMap(([path, item]) =>
+    HTTP_METHODS.flatMap((method) => {
       const operation = item[method];
-      if (operation) operations.set(`${method.toUpperCase()} ${path}`, operation);
-    }
-  }
-  return operations;
-};
+      return operation
+        ? [
+            [`${method.toUpperCase()} ${path}`, operation, item] as [
+              string,
+              OperationObject,
+              PathItemObject,
+            ],
+          ]
+        : [];
+    }),
+  );
+
+/** Every operation in the document, keyed `METHOD /path`. */
+export const operationsOf = (document: OpenAPIObject): Map<string, OperationObject> =>
+  new Map(pathOperations(document).map(([key, operation]) => [key, operation]));
 
 /** Flattens a schema into {@link SchemaFacts}, following `$ref`s (once per branch). */
 const flatten = (document: OpenAPIObject, root: SchemaObject | ReferenceObject): SchemaFacts => {
@@ -121,11 +155,13 @@ const flatten = (document: OpenAPIObject, root: SchemaObject | ReferenceObject):
     if (types.length > 0) node.types = [...new Set([...(node.types ?? []), ...types])].sort();
     const values = schema.const === undefined ? schema.enum : [schema.const];
     if (values) node.enum = [...new Set([...(node.enum ?? []), ...values])];
-    for (const key of [...LOWER_BOUNDS, ...UPPER_BOUNDS]) {
+    for (const key of [...LOWER_BOUNDS, ...UPPER_BOUNDS, "multipleOf"] as const) {
       const value = schema[key];
       if (typeof value === "number") node[key] = value;
     }
     if (schema.pattern !== undefined) node.pattern = schema.pattern;
+    if (schema.format !== undefined) node.format = schema.format;
+    if (schema.default !== undefined) node.default = schema.default;
 
     for (const part of schema.allOf ?? []) visit(part, path, seen);
 
@@ -138,9 +174,12 @@ const flatten = (document: OpenAPIObject, root: SchemaObject | ReferenceObject):
       if (nonNull.length === 1 && nonNull[0]) {
         visit(nonNull[0], path, seen);
       } else {
+        const labels = nonNull.map((branch, index) =>
+          isReference(branch) ? refName(branch.$ref) : String(index),
+        );
+        node.branches = [...new Set([...(node.branches ?? []), ...labels])];
         nonNull.forEach((branch, index) => {
-          const label = isReference(branch) ? refName(branch.$ref) : String(index);
-          visit(branch, `${path}<${label}>`, seen);
+          visit(branch, `${path}<${labels[index]}>`, seen);
         });
       }
     }
@@ -163,12 +202,6 @@ const flatten = (document: OpenAPIObject, root: SchemaObject | ReferenceObject):
   return facts;
 };
 
-/** Parameters, bodies and responses are written inline; only schemas use components. */
-const inline = <T extends object>(value: T | ReferenceObject): T => {
-  if (!isReference(value)) return value;
-  throw new Error(`Unexpected $ref outside a schema: ${value.$ref}`);
-};
-
 const contentFacts = (
   document: OpenAPIObject,
   content: RequestBodyObject["content"] | ResponseObject["content"],
@@ -179,10 +212,35 @@ const contentFacts = (
     ),
   );
 
-const operationFacts = (document: OpenAPIObject, operation: OperationObject): OperationFacts => {
+/** Keeps only {@link OUTPUT_KEYS} of each node. */
+const outputFacts = (facts: SchemaFacts): SchemaFacts =>
+  Object.fromEntries(
+    Object.entries(facts).map(([path, node]) => [
+      path,
+      Object.fromEntries(
+        OUTPUT_KEYS.flatMap((key) => (node[key] === undefined ? [] : [[key, node[key]]])),
+      ),
+    ]),
+  );
+
+const operationFacts = (
+  document: OpenAPIObject,
+  operation: OperationObject,
+  item: PathItemObject,
+): OperationFacts => {
+  const unread: string[] = [];
+  /** The object itself, or undefined (noted in `unread`) when it is a `$ref`. */
+  const read = <T extends object>(where: string, value: T | ReferenceObject): T | undefined => {
+    if (!isReference(value)) return value;
+    unread.push(`${where} (${value.$ref})`);
+    return undefined;
+  };
+
   const parameters: Record<string, ParameterFacts> = {};
-  for (const value of operation.parameters ?? []) {
-    const parameter = inline<ParameterObject>(value);
+  // Path-item parameters first: an operation's own parameter of the same name overrides it.
+  for (const value of [...(item.parameters ?? []), ...(operation.parameters ?? [])]) {
+    const parameter = read<ParameterObject>("a parameter", value);
+    if (!parameter) continue;
     parameters[`${parameter.in} ${parameter.name}`] = {
       required: parameter.required === true,
       ...(parameter.style === undefined ? {} : { style: parameter.style }),
@@ -191,35 +249,31 @@ const operationFacts = (document: OpenAPIObject, operation: OperationObject): Op
     };
   }
 
-  const statuses = operation.responses ?? {};
-  const successStatuses = Object.keys(statuses)
-    .filter((status) => /^[23]\d\d$/.test(status))
-    .sort();
-  const responses: OperationFacts["responses"] = {};
-  for (const status of successStatuses.filter((status) => status.startsWith("2"))) {
-    const response = inline<ResponseObject>(statuses[status]);
-    // A response keeps only what outputProblems checks: bounds and patterns limit what the
-    // server sends, which readers do not depend on.
-    responses[status] = Object.fromEntries(
-      Object.entries(contentFacts(document, response.content)).map(([mediaType, facts]) => [
-        mediaType,
-        Object.fromEntries(
-          Object.entries(facts).map(([path, { types, required, enum: values }]) => [
-            path,
-            {
-              ...(types ? { types } : {}),
-              ...(required ? { required } : {}),
-              ...(values ? { enum: values } : {}),
-            },
-          ]),
-        ),
-      ]),
-    );
+  const responses: Record<string, ResponseFacts> = {};
+  for (const [status, value] of Object.entries(operation.responses ?? {})) {
+    if (!/^[234]\d\d$/.test(status)) continue;
+    const response = read<ResponseObject>(`response ${status}`, value);
+    if (!response) continue;
+    responses[status] = {
+      headers: Object.keys(response.headers ?? {}),
+      content: Object.fromEntries(
+        Object.entries(contentFacts(document, response.content)).map(([mediaType, facts]) => [
+          mediaType,
+          outputFacts(facts),
+        ]),
+      ),
+    };
   }
 
-  const body = operation.requestBody && inline<RequestBodyObject>(operation.requestBody);
+  const security = (operation.security ?? document.security ?? []).map((requirement) => {
+    const schemes = Object.keys(requirement).sort();
+    return schemes.length > 0 ? schemes.join("+") : "none";
+  });
+
+  const body =
+    operation.requestBody && read<RequestBodyObject>("the request body", operation.requestBody);
   return {
-    successStatuses,
+    security,
     parameters,
     ...(body
       ? {
@@ -230,15 +284,16 @@ const operationFacts = (document: OpenAPIObject, operation: OperationObject): Op
         }
       : {}),
     responses,
+    ...(unread.length > 0 ? { unread } : {}),
   };
 };
 
 /** The facts about every operation stamped `x-stability: stable`. */
 export const stableSurface = (document: OpenAPIObject): StableSurface =>
   Object.fromEntries(
-    [...operationsOf(document)]
+    pathOperations(document)
       .filter(([, operation]) => operation["x-stability"] === "stable")
-      .map(([key, operation]) => [key, operationFacts(document, operation)]),
+      .map(([key, operation, item]) => [key, operationFacts(document, operation, item)]),
   );
 
 /** The path of the node a node belongs to (`data[].id` → `data[]`), or null at the root. */
@@ -254,7 +309,7 @@ const sameSet = (a: readonly unknown[] = [], b: readonly unknown[] = []): boolea
 /**
  * Input (parameters, request bodies) may accept more, never less: no node removed or newly
  * required, no type or enum value dropped, no lower bound raised, no upper bound lowered, no
- * pattern changed or added.
+ * pattern, format or multipleOf added or changed, and no default changed.
  */
 const inputProblems = (where: string, before: SchemaFacts, after: SchemaFacts): string[] => {
   const problems: string[] = [];
@@ -288,8 +343,15 @@ const inputProblems = (where: string, before: SchemaFacts, after: SchemaFacts): 
         problems.push(`${at}: ${key} fell from ${was ?? "none"} to ${value}`);
       }
     }
-    if (now.pattern !== undefined && now.pattern !== old.pattern) {
-      problems.push(`${at}: pattern changed`);
+    for (const key of ["pattern", "format", "multipleOf"] as const) {
+      if (now[key] !== undefined && now[key] !== old[key]) {
+        problems.push(`${at}: ${key} ${old[key] === undefined ? "added" : "changed"}`);
+      }
+    }
+    if (!same(old.default, now.default)) {
+      problems.push(
+        `${at}: default ${JSON.stringify(old.default) ?? "none"} became ${JSON.stringify(now.default) ?? "none"}`,
+      );
     }
   }
   for (const [path, now] of Object.entries(after)) {
@@ -302,8 +364,8 @@ const inputProblems = (where: string, before: SchemaFacts, after: SchemaFacts): 
 };
 
 /**
- * Output (2xx bodies) keeps every field it had, with the same types, required where it was
- * required, and every enum value it had.
+ * Output (response bodies) keeps every field it had, with the same types and format,
+ * required where it was required, every enum value it had, and no new variant of a union.
  */
 const outputProblems = (where: string, before: SchemaFacts, after: SchemaFacts): string[] => {
   const problems: string[] = [];
@@ -317,32 +379,47 @@ const outputProblems = (where: string, before: SchemaFacts, after: SchemaFacts):
     if (!sameSet(old.types, now.types)) {
       problems.push(`${at}: type ${JSON.stringify(old.types)} became ${JSON.stringify(now.types)}`);
     }
+    if (old.format !== now.format) {
+      problems.push(`${at}: format ${old.format ?? "none"} became ${now.format ?? "none"}`);
+    }
     if (old.required && !now.required) problems.push(`${at}: no longer required`);
     const lost = (old.enum ?? []).filter((value) => now.enum && !now.enum.includes(value));
     if (lost.length > 0) problems.push(`${at}: enum lost ${JSON.stringify(lost)}`);
+    const added = old.branches
+      ? (now.branches ?? []).filter((label) => !old.branches?.includes(label))
+      : [];
+    if (added.length > 0) problems.push(`${at}: new variant ${added.join(", ")}`);
   }
   return problems;
 };
 
+const allowsAnonymous = (security: readonly string[]): boolean =>
+  security.length === 0 || security.includes("none");
+
 /**
  * Every way `current` breaks a promise `baseline` records, as readable lines (empty when
- * compatible). Anything `current` adds compatibly (an operation, an optional parameter or
- * field, a response field, an enum value) is no problem.
+ * compatible). Anything `current` adds compatibly (an operation, an optional parameter, a
+ * response field or header, an enum value, an error status) is no problem here; the
+ * baseline test still requires it to be recorded.
  */
 export const compatibilityProblems = (
   baseline: StableSurface,
   current: StableSurface,
 ): string[] => {
   const problems: string[] = [];
+  for (const [key, after] of Object.entries(current)) {
+    for (const what of after.unread ?? []) {
+      problems.push(`${key}: ${what} is a $ref, which this check cannot read; write it inline`);
+    }
+  }
   for (const [key, before] of Object.entries(baseline)) {
     const after = current[key];
     if (!after) {
       problems.push(`${key}: removed, or no longer stable`);
       continue;
     }
-    for (const status of before.successStatuses) {
-      if (!after.successStatuses.includes(status))
-        problems.push(`${key}: status ${status} removed`);
+    if (allowsAnonymous(before.security) && !allowsAnonymous(after.security)) {
+      problems.push(`${key}: now requires credentials (${after.security.join(" or ")})`);
     }
 
     for (const [name, old] of Object.entries(before.parameters)) {
@@ -372,11 +449,20 @@ export const compatibilityProblems = (
       else problems.push(...inputProblems(`${key} body ${mediaType}`, old, now));
     }
 
-    for (const [status, content] of Object.entries(before.responses)) {
-      for (const [mediaType, old] of Object.entries(content)) {
-        const now = after.responses[status]?.[mediaType];
-        if (!now) problems.push(`${key} ${status} ${mediaType}: removed`);
-        else problems.push(...outputProblems(`${key} ${status}`, old, now));
+    for (const [status, old] of Object.entries(before.responses)) {
+      const now = after.responses[status];
+      if (!now) {
+        problems.push(`${key}: status ${status} removed`);
+        continue;
+      }
+      for (const header of old.headers) {
+        if (!now.headers.includes(header))
+          problems.push(`${key} ${status}: header ${header} removed`);
+      }
+      for (const [mediaType, body] of Object.entries(old.content)) {
+        const nowBody = now.content[mediaType];
+        if (!nowBody) problems.push(`${key} ${status} ${mediaType}: removed`);
+        else problems.push(...outputProblems(`${key} ${status}`, body, nowBody));
       }
     }
   }
@@ -384,7 +470,7 @@ export const compatibilityProblems = (
 };
 
 /**
- * The baseline file's text: indented JSON, with each leaf (a node's facts, a status list) on
+ * The baseline file's text: indented JSON, with each leaf (a node's facts, a header list) on
  * one line so a diff shows one line per changed field.
  */
 export const formatSurface = (surface: StableSurface): string => {

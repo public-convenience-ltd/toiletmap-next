@@ -4,6 +4,7 @@ import type { OpenAPIObject, OperationObject, ParameterObject } from "openapi3-t
 import { describe, expect, it } from "vitest";
 import {
   compatibilityProblems,
+  formatSurface,
   operationsOf,
   type StableSurface,
   stableSurface,
@@ -13,9 +14,10 @@ import { buildOpenApiDocument } from "../../src/docs/openapi";
 
 /*
  * The stable operations keep their promises (the server README's "Compatibility" section).
- * The baseline records what third parties may rely on; a change that only adds passes without
- * touching it. Rewrite it with `pnpm api:baseline` only for a deliberate change that followed
- * the policy, never just to make this test pass.
+ * The baseline records what third parties may rely on, and must equal the current document's
+ * facts: every change to the stable surface, additive or not, shows as a baseline diff in the
+ * pull request (`pnpm api:baseline`). compatibilityProblems names the changes that break a
+ * caller; those need the notice period, or the README's exception, stated in the pull request.
  */
 const baselinePath = fileURLToPath(
   new URL("../fixtures/api-compat/stable-surface.json", import.meta.url),
@@ -24,7 +26,8 @@ const baselinePath = fileURLToPath(
 // Round-trip through JSON, as docs/openapi.json is written.
 const freshDocument = (): OpenAPIObject => JSON.parse(JSON.stringify(buildOpenApiDocument()));
 const document = freshDocument();
-const baseline: StableSurface = JSON.parse(readFileSync(baselinePath, "utf8"));
+const baselineText = readFileSync(baselinePath, "utf8");
+const baseline: StableSurface = JSON.parse(baselineText);
 
 describe("x-stability", () => {
   it("stamps every operation with stable, internal or frozen", () => {
@@ -58,14 +61,22 @@ describe("stable operations", () => {
   it("keep every promise in test/fixtures/api-compat/stable-surface.json", () => {
     expect(compatibilityProblems(baseline, stableSurface(document))).toEqual([]);
   });
+
+  it("match the baseline exactly (run `pnpm api:baseline` and commit the diff; see the README's Compatibility section)", () => {
+    expect(formatSurface(stableSurface(document))).toBe(baselineText);
+  });
 });
 
-/** The problems a change to a copy of the current document causes, against the current one. */
-const problemsAfter = (change: (copy: OpenAPIObject) => void): string[] => {
+/** The current document after a change to a copy of it. */
+const changed = (change: (copy: OpenAPIObject) => void): OpenAPIObject => {
   const copy = freshDocument();
   change(copy);
-  return compatibilityProblems(stableSurface(document), stableSurface(copy));
+  return copy;
 };
+
+/** The problems a change to a copy of the current document causes, against the current one. */
+const problemsAfter = (change: (copy: OpenAPIObject) => void): string[] =>
+  compatibilityProblems(stableSurface(document), stableSurface(changed(change)));
 
 const operation = (copy: OpenAPIObject, path: string, method = "get"): OperationObject =>
   copy.paths?.[path]?.[method as "get"] as OperationObject;
@@ -190,6 +201,105 @@ describe("compatibilityProblems", () => {
       },
       /GET \/api\/areas: removed, or no longer stable/,
     ],
+    [
+      "an input default changed",
+      (copy) => {
+        (parameter(copy, "/api/loos/proximity", "radius").schema as { default: number }).default =
+          500;
+      },
+      /query radius: default 1000 became 500/,
+    ],
+    [
+      "credentials now required",
+      (copy) => {
+        operation(copy, "/api/areas").security = [{ bearerAuth: [] }];
+      },
+      /GET \/api\/areas: now requires credentials/,
+    ],
+    [
+      "credentials now required for every operation",
+      (copy) => {
+        copy.security = [{ bearerAuth: [] }];
+      },
+      /GET \/api\/loos\/proximity: now requires credentials/,
+    ],
+    [
+      "a response header removed",
+      (copy) => {
+        const ok = operation(copy, "/api/loos/{id}").responses?.[200] as {
+          headers: Record<string, unknown>;
+        };
+        Reflect.deleteProperty(ok.headers, "ETag");
+      },
+      /GET \/api\/loos\/\{id\} 200: header ETag removed/,
+    ],
+    [
+      "an output format changed",
+      (copy) => {
+        schemaOf(copy, "Loo").properties.createdAt.format = "date";
+      },
+      /GET \/api\/loos\/\{id\} 200 createdAt: format date-time became date/,
+    ],
+    [
+      "an input format added",
+      (copy) => {
+        (parameter(copy, "/api/loos/search", "search").schema as { format: string }).format =
+          "email";
+      },
+      /query search: format added/,
+    ],
+    [
+      "an input multipleOf added",
+      (copy) => {
+        (
+          parameter(copy, "/api/loos/proximity", "radius").schema as { multipleOf: number }
+        ).multipleOf = 100;
+      },
+      /query radius: multipleOf added/,
+    ],
+    [
+      "a required path-item parameter added",
+      (copy) => {
+        const item = copy.paths?.["/api/loos/proximity"] as { parameters?: unknown[] };
+        item.parameters = [
+          { name: "key", in: "query", required: true, schema: { type: "string" } },
+        ];
+      },
+      /GET \/api\/loos\/proximity query key: new required parameter/,
+    ],
+    [
+      "a new variant under an existing response node",
+      (copy) => {
+        const ok = operation(copy, "/api/loos/geohash/{geohash}").responses?.[200] as {
+          content: Record<string, { schema: { oneOf: unknown[] } }>;
+        };
+        ok.content["application/json"]?.schema.oneOf.push({
+          $ref: "#/components/schemas/DumpResponse",
+        });
+      },
+      /GET \/api\/loos\/geohash\/\{geohash\} 200: new variant DumpResponse/,
+    ],
+    [
+      "an error status removed",
+      (copy) => {
+        Reflect.deleteProperty(operation(copy, "/api/loos/proximity").responses ?? {}, "400");
+      },
+      /GET \/api\/loos\/proximity: status 400 removed/,
+    ],
+    [
+      "an error body field removed",
+      (copy) => {
+        Reflect.deleteProperty(schemaOf(copy, "ErrorResponse").properties, "message");
+      },
+      /GET \/api\/loos\/\{id\} 404 message: removed/,
+    ],
+    [
+      "a parameter written as a $ref",
+      (copy) => {
+        operation(copy, "/api/areas").parameters = [{ $ref: "#/components/parameters/Page" }];
+      },
+      /GET \/api\/areas: a parameter \(#\/components\/parameters\/Page\) is a \$ref/,
+    ],
   ])("fails on %s", (_name, change, problem) => {
     const problems = problemsAfter(change);
     expect(
@@ -246,7 +356,52 @@ describe("compatibilityProblems", () => {
         parameter(copy, "/api/loos/proximity", "lat").required = false;
       },
     ],
+    [
+      "an error status added",
+      (copy) => {
+        (operation(copy, "/api/areas").responses ?? {})[400] = { description: "Bad request." };
+      },
+    ],
+    [
+      "a response header added",
+      (copy) => {
+        const ok = operation(copy, "/api/areas").responses?.[200] as { headers?: object };
+        ok.headers = { ETag: { schema: { type: "string" } } };
+      },
+    ],
   ])("passes when %s", (_name, change) => {
     expect(problemsAfter(change)).toEqual([]);
+  });
+
+  it("records additions, so taking one back later is a problem", () => {
+    const addition = (copy: OpenAPIObject) => {
+      schemaOf(copy, "Loo").properties.wheelchairRamp = { type: ["boolean", "null"] };
+      operation(copy, "/api/loos/proximity").parameters?.push({
+        name: "limit",
+        in: "query",
+        schema: { type: "integer", maximum: 50 },
+      });
+      (parameter(copy, "/api/loos/proximity", "radius").schema as { maximum: number }).maximum *= 2;
+      (
+        parameter(copy, "/api/loos/geohash/{geohash}", "active").schema as { enum: string[] }
+      ).enum.push("removed");
+    };
+    const added = stableSurface(changed(addition));
+    // Additive: no problem, but the baseline changes, so the pull request shows it.
+    expect(compatibilityProblems(stableSurface(document), added)).toEqual([]);
+    expect(formatSurface(added)).not.toBe(formatSurface(stableSurface(document)));
+    // Once that baseline is committed, removing the additions again breaks it.
+    const problems = compatibilityProblems(added, stableSurface(document));
+    for (const line of [
+      /200 data\[\]\.wheelchairRamp: removed/,
+      /query limit: parameter removed/,
+      /query radius: maximum fell/,
+      /query active: enum lost \["removed"\]/,
+    ]) {
+      expect(
+        problems.some((problem) => line.test(problem)),
+        `${line}\n${problems.join("\n")}`,
+      ).toBe(true);
+    }
   });
 });
