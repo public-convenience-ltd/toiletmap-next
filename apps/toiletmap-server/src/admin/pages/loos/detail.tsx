@@ -67,8 +67,11 @@ const Facility = (props: { icon?: IconName; label: string; value: boolean | null
   </li>
 );
 
-/** The page shown when the toilet cannot be read: an id that is not one, or a failed query. */
-const loadError = (c: AppContext, detail?: string) =>
+/**
+ * The page shown when the toilet cannot be read: an id that is not one (404: it names no
+ * toilet), or a failed query (500).
+ */
+const loadError = (c: AppContext, status: 404 | 500, detail?: string) =>
   c.html(
     <Layout title="Error loading loo">
       <Stack space="m">
@@ -83,6 +86,7 @@ const loadError = (c: AppContext, detail?: string) =>
         </Notice>
       </Stack>
     </Layout>,
+    status,
   );
 
 /**
@@ -94,7 +98,7 @@ const loadError = (c: AppContext, detail?: string) =>
 export const looDetail = async (c: AppContext) => {
   const { id } = c.req.param();
   const looId = looIdSchema.safeParse(id);
-  if (!looId.success) return loadError(c, `Invalid loo id: ${looId.error.issues[0]?.message}`);
+  if (!looId.success) return loadError(c, 404, `Invalid loo id: ${looId.error.issues[0]?.message}`);
 
   const looService = c.get("looService");
   let loo: LooResponse | null;
@@ -110,6 +114,7 @@ export const looDetail = async (c: AppContext) => {
             actions={<Button href="/admin/loos">Back to dataset</Button>}
           />
         </Layout>,
+        404,
       );
     }
 
@@ -124,7 +129,7 @@ export const looDetail = async (c: AppContext) => {
       looId: id,
       error: errorForLog(error),
     });
-    return loadError(c);
+    return loadError(c, 500);
   }
 
   const mapUrl = loo.location

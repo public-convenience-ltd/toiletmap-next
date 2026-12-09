@@ -35,14 +35,17 @@ const managementTokenSchema = z.object({
   expires_in: z.number().catch(60),
 });
 
-/** The one field of an Auth0 user this server reads. */
-type Auth0ManagementUser = {
-  /** Set by Auth0's "Block user"; absent when the user has never been blocked. */
-  blocked?: boolean;
-};
+/**
+ * The one field of an Auth0 user this server reads: `blocked`, set by Auth0's "Block user"
+ * and absent when the user has never been blocked.
+ */
+const managementUserSchema = z.object({ blocked: z.boolean().optional() });
 
 /** One of a user's permissions: only its name is read. */
 const permissionSchema = z.object({ permission_name: z.string() });
+
+/** A user's permissions: a list, every entry named. `[]` means none. */
+const permissionListSchema = z.array(permissionSchema);
 
 type Auth0Permission = z.infer<typeof permissionSchema>;
 
@@ -185,7 +188,8 @@ export class Auth0ManagementClient {
   /**
    * Whether the user is blocked in Auth0 (the dashboard's "Block user").
    * Fetches only the `blocked` field. Throws when the lookup fails, including
-   * for an unknown user, so callers can tell "not blocked" from "unknown".
+   * for an unknown user or an answer that is not a user object with a boolean
+   * or absent `blocked`, so callers can tell "not blocked" from "unknown".
    */
   async isUserBlocked(userId: string): Promise<boolean> {
     if (!userId) {
@@ -195,10 +199,20 @@ export class Auth0ManagementClient {
     const response = await this.request(`users/${encodeURIComponent(userId)}?${params}`, {
       method: "GET",
     });
-    const user = (await response.json()) as Auth0ManagementUser | null;
-    return user?.blocked === true;
+    // Never the body in the error: it is a user profile.
+    const user = managementUserSchema.safeParse(await response.json());
+    if (!user.success) {
+      throw new Auth0ManagementError("Auth0 Management API user response is malformed");
+    }
+    return user.data.blocked === true;
   }
 
+  /**
+   * The user's permissions. Throws when the lookup fails, including for an
+   * answer that is not a list of named permissions (one unreadable entry fails
+   * the whole answer), so callers can tell "no permissions" (`[]`) from
+   * "unknown".
+   */
   async getUserPermissions(userId: string): Promise<Auth0Permission[]> {
     if (!userId) {
       return [];
@@ -207,11 +221,10 @@ export class Auth0ManagementClient {
       method: "GET",
     });
     const body: unknown = await response.json();
-    if (!Array.isArray(body)) return [];
-    // An entry without a name is dropped: a permission only ever grants, so the rest still count.
-    return body.filter(
-      (entry): entry is Auth0Permission => permissionSchema.safeParse(entry).success,
-    );
+    if (!permissionListSchema.safeParse(body).success) {
+      throw new Auth0ManagementError("Auth0 Management API permissions response is malformed");
+    }
+    return body as Auth0Permission[];
   }
 }
 
