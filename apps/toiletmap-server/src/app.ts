@@ -1,4 +1,5 @@
 import { Hono } from "hono";
+import { HTTPException } from "hono/http-exception";
 import { admin } from "./admin";
 import { optionalAuth } from "./auth/middleware";
 import type { ErrorResponse } from "./common/responses";
@@ -176,6 +177,14 @@ export const createApp = (env: Env) => {
   );
 
   app.onError((err, c) => {
+    // A client error Hono raised (the validator's "Malformed JSON in request
+    // body", say) keeps its status. It is not a server fault, so it is not
+    // logged here: the request logger's line records the status.
+    if (err instanceof HTTPException && err.status < 500) {
+      if (err.res) return err.getResponse();
+      return c.json({ message: err.message } satisfies ErrorResponse, err.status);
+    }
+
     // Log full error details using structured logging
     logger.error("Unhandled error", {
       method: c.req.method,
