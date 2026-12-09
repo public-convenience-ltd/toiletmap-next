@@ -10,7 +10,7 @@ import { withPrisma } from "../with-prisma";
  * Nothing else expires: feedback, rejected changes and edit history
  * (audit.record_version) are kept, and this step never deletes a row.
  */
-export const PENDING_CHANGE_IP_DAYS = 30;
+const PENDING_CHANGE_IP_DAYS = 30;
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 

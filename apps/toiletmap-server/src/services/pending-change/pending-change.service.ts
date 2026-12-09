@@ -27,7 +27,7 @@ export type PendingPage = {
   pageSize: number;
   pageCount: number;
 };
-export type PendingChangeStatus = "pending" | "approved" | "rejected";
+type PendingChangeStatus = "pending" | "approved" | "rejected";
 
 /** `oldestAgeSeconds` is null when nothing is waiting. */
 export type PendingQueueSummary = { count: number; oldestAgeSeconds: number | null };
@@ -69,7 +69,7 @@ export type ReviewResult<T> =
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** Pending-change ids are UUIDs; anything else can never match a row. */
-export const isPendingChangeId = (id: string): boolean => UUID_PATTERN.test(id);
+const isPendingChangeId = (id: string): boolean => UUID_PATTERN.test(id);
 
 export class PendingChangeService {
   constructor(private readonly prisma: PrismaClientInstance) {}

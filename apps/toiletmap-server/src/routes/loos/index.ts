@@ -461,7 +461,7 @@ loosRouter.get(
  * Seconds `/loos/statistics` is cached, in browsers and the edge cache. The counts are a
  * public overview, so ten minutes of staleness is fine.
  */
-export const STATISTICS_CACHE_SECONDS = 600;
+const STATISTICS_CACHE_SECONDS = 600;
 
 /**
  * GET /loos/statistics: headline and per-area counts for the website's explorer page.

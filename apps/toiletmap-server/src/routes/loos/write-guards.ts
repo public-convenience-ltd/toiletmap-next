@@ -22,7 +22,7 @@ import type { Coordinates, LooMutationAttributes } from "../../services/loo/type
  */
 
 /** Body fields only admins may send to POST/PUT /loos. */
-export const ADMIN_ONLY_MUTATION_FIELDS = ["active", "removalReason"] as const;
+const ADMIN_ONLY_MUTATION_FIELDS = ["active", "removalReason"] as const;
 
 /** A refused non-admin write: the 400 body. `issues` uses Zod's formatted shape, keyed by field. */
 export type WriteRefusal = {

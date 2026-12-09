@@ -4,7 +4,7 @@ import { getWriteMode, READ_ONLY_RETRY_AFTER_SECONDS, readOnlyBody } from "../se
 import type { AppContext, AppVariables, Env } from "../types";
 
 /** The JSON refusal for a write in read-only mode: 503 with `Retry-After`. */
-export const readOnlyResponse = (c: AppContext) =>
+const readOnlyResponse = (c: AppContext) =>
   c.json(readOnlyBody, 503, { "Retry-After": String(READ_ONLY_RETRY_AFTER_SECONDS) });
 
 /**

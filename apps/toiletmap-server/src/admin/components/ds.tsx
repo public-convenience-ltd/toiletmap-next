@@ -64,10 +64,10 @@ export const ICON_NAMES = [
 export type IconName = (typeof ICON_NAMES)[number];
 
 /** The sprite, copied into `public/admin/` at build (see vite.config.client.ts). */
-export const SPRITE_PATH = "/admin/sprites/solid.svg";
+const SPRITE_PATH = "/admin/sprites/solid.svg";
 
 /** The site's logo, copied next to the sprite. */
-export const LOGO_PATH = "/admin/logo.svg";
+const LOGO_PATH = "/admin/logo.svg";
 
 export const Icon = (props: {
   icon: IconName;
@@ -95,7 +95,7 @@ export const Icon = (props: {
   );
 };
 
-export type ButtonVariant = "primary" | "secondary" | "destructive";
+type ButtonVariant = "primary" | "secondary" | "destructive";
 
 type ButtonProps = {
   variant?: ButtonVariant;

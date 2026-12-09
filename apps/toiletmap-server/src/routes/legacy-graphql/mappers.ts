@@ -9,7 +9,7 @@ import { isLegacyLocationSnapshot } from "../../services/loo/legacy-location-rep
 import { genLooFilterBitmask } from "../../services/loo/mappers";
 import type { AdminGeo, LooResponse } from "../../services/loo/types";
 
-export type LegacyPoint = { lat: number; lng: number };
+type LegacyPoint = { lat: number; lng: number };
 
 export type LegacyLoo = {
   id: string;
@@ -114,13 +114,13 @@ export const encodeDetailMask = (
  * location is encoded the same way here. The stored prefix is only a fallback
  * for a loo without a location.
  */
-export const geohash9 = (loo: Pick<LooResponse, "geohash" | "location">): string =>
+const geohash9 = (loo: Pick<LooResponse, "geohash" | "location">): string =>
   loo.location
     ? encodeGeohash(loo.location.lat, loo.location.lng, 9)
     : (loo.geohash ?? "").slice(0, 9);
 
 /** `"<HHMMHHMM|empty>.<...>"` for 7 days, or undefined when the hours are unknown. */
-export const compressOpeningTimes = (openingTimes: unknown): string | undefined => {
+const compressOpeningTimes = (openingTimes: unknown): string | undefined => {
   if (!Array.isArray(openingTimes)) return undefined;
   return openingTimes
     .map((day) => {
@@ -220,7 +220,7 @@ const toLegacyLocation = (value: unknown): LegacyPoint | null => {
  * trimmed fraction digits survive DateTime serialization), and the report
  * time is the snapshot's `updated_at`.
  */
-export const toLegacyReport = ({ id, record }: AuditSnapshot): LegacyReport => {
+const toLegacyReport = ({ id, record }: AuditSnapshot): LegacyReport => {
   const snapshot =
     record && typeof record === "object" && !Array.isArray(record)
       ? (record as Record<string, unknown>)
