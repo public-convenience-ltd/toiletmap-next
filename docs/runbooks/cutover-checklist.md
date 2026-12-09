@@ -43,6 +43,9 @@ the cutover is complete.
 7. **Freeze the legacy site.** Put it into read-only mode so it stops writing to the shared
    tables.
 
+Any time before or after: set `SITE_PROXY_SECRET` on both workers, client first, so place
+search answers only the site ([where secrets live](../deployment.md#where-secrets-live)).
+
 ## Cutover
 
 8. Point DNS for www and the apex at the client worker, and redirect the apex to www.

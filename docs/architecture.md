@@ -66,7 +66,7 @@ value in KV, which can hold or stop writes ([write safety](write-safety.md#kill-
 
 Code: `apps/toiletmap-client/src/api/mapCache.ts` and `src/components/LooMap/useMapData.ts`;
 the server side is `getAllCompressed` and `getUpdates` in
-`apps/toiletmap-server/src/services/loo/loo.service.ts`.
+`apps/toiletmap-server/src/services/loo/sync.ts`.
 
 ### Saving a change
 
@@ -142,7 +142,9 @@ Order of `app.use` and `app.route` in `apps/toiletmap-server/src/app.ts`:
 8. Read rate limit on `/api/*`.
 9. Legacy GraphQL router. It is mounted before auth, so it never sees the caller.
 10. `optionalAuth` on `/api/*`.
-11. `/api/loos`, `/api/areas`, `/api/feedback`, `/api/geocode`.
+11. `/api/loos`, `/api/areas`, `/api/feedback`, `/api/geocode`. Geocode first refuses
+    callers other than the site's worker when `SITE_PROXY_SECRET` is set, then applies its
+    per-IP limit, the edge cache and the Nominatim budget.
 12. `notFound` (404 JSON) and `onError`.
 
 Inside a route: `validate()` for params, query and body, then the service call. Loo writes

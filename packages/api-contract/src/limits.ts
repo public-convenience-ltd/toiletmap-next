@@ -1,8 +1,9 @@
 /**
  * Values both workers need and must agree on: the limits and enums the server's request
- * validation enforces and the site's forms repeat, the map's filter bitmask, and the
- * postcode shapes the place search treats specially. This module imports nothing, so
- * browser code (the site's and the admin's islands) can use it without bundling Zod.
+ * validation enforces and the site's forms repeat, the map's filter bitmask, the
+ * postcode shapes the place search treats specially and the header the site's proxy
+ * sends it. This module imports nothing, so browser code (the site's and the admin's
+ * islands) can use it without bundling Zod.
  * The response schemas in this package do not apply the limits: a reader takes what the
  * server sends.
  */
@@ -94,3 +95,9 @@ export const GEOCODE_QUERY_MAX_LENGTH = 200;
  */
 export const FULL_POSTCODE_PATTERN = /^[A-Z]{1,2}[0-9][A-Z0-9]?[0-9][A-Z]{2}$/;
 export const OUTCODE_PATTERN = /^[A-Z]{1,2}[0-9][A-Z0-9]?$/;
+
+/**
+ * `GET /api/geocode`: the request header the site's proxy sends `SITE_PROXY_SECRET` in.
+ * When the server has that secret, it answers place search only to requests that carry it.
+ */
+export const SITE_PROXY_HEADER = "x-toiletmap-site-proxy";

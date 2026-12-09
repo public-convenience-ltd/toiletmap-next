@@ -236,7 +236,7 @@ export const buildOpenApiDocument = (): OpenAPIObject => {
           tags: ["Geocoding"],
           summary: "Search for a place or postcode in Great Britain",
           description:
-            "Public and unauthenticated; rate limited with the other reads, and explicit searches also by a stricter per-IP limit. Anything shaped like a UK postcode or outcode is looked up on postcodes.io first; everything else (and unknown postcodes) is searched on OpenStreetMap's Nominatim, limited to Great Britain. `mode=suggest` is for search-as-you-type: it only looks postcodes and outcodes up and never asks Nominatim, whose usage policy forbids autocomplete. Results are cached for 24 hours, keyed on the mode and the normalised query. Nominatim results carry OpenStreetMap's attribution, which must be shown with them.",
+            "The Toilet Map website's own place search, not for other applications: the server may refuse callers other than the site. Unauthenticated; rate limited with the other reads, and explicit searches also by a stricter per-IP limit. Anything shaped like a UK postcode or outcode is looked up on postcodes.io first; everything else (and unknown postcodes) is searched on OpenStreetMap's Nominatim, limited to Great Britain. `mode=suggest` is for search-as-you-type: it only looks postcodes and outcodes up and never asks Nominatim, whose usage policy forbids autocomplete. Results are cached for 24 hours, keyed on the mode and the normalised query. Nominatim results carry OpenStreetMap's attribution, which must be shown with them.",
           parameters: parametersFrom(geocodeQuerySchema, "query"),
           responses: {
             200: {
@@ -245,6 +245,10 @@ export const buildOpenApiDocument = (): OpenAPIObject => {
             },
             400: {
               description: "Missing, too short or too long `q`, or an unknown `mode`.",
+              content: jsonContent("ErrorResponse"),
+            },
+            403: {
+              description: "The caller is not the Toilet Map website (`forbidden`).",
               content: jsonContent("ErrorResponse"),
             },
             429: {

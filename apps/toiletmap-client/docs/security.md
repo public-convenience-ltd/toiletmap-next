@@ -148,6 +148,10 @@ browser never calls toiletmap-server directly.
   httpOnly cookie. The token never reaches the page.
 - **Exception, feedback**: `POST /api/feedback` may come with no `Origin` (the Flutter app
   sends none) and never gets the token.
+- **Place search** (`SITE_ONLY_PATHS`) is forwarded only for requests the browser marks as
+  from this site's pages (`isFromOwnPage`), else 403 without calling upstream. The proxy adds
+  the worker's `SITE_PROXY_SECRET`, which the server requires when it has it
+  ([deployment](../../../docs/deployment.md#where-secrets-live)).
 - **Bodies** are capped at `PROXY_MAX_BODY_BYTES` while they are read; bigger ones get a 413
   without calling upstream.
 - **Headers**: the browser's `Cookie` is never forwarded. `cf-connecting-ip` and
