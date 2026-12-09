@@ -50,6 +50,7 @@ describe("sitemapEntries", () => {
       `${SITE}/feedback`,
       `${SITE}/dataset`,
       `${SITE}/explorer`,
+      `${SITE}/developers`,
       `${SITE}/about`,
       `${SITE}/app/privacy`,
       `${SITE}/privacy`,

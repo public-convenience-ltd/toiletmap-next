@@ -60,8 +60,9 @@ Rate limits: [docs/operations/rate-limiting.md](docs/operations/rate-limiting.md
 ### Compatibility
 
 Third parties may use the read API; the dataset export (`/dataset` on the site) is the route
-for bulk use. Each operation in the OpenAPI document carries `x-stability`, set in
-`operationStability` (`src/docs/config.ts`):
+for bulk use. The site's `/developers` page introduces it
+(`apps/toiletmap-client/src/pages/developers.astro`). Each operation in the OpenAPI document
+carries `x-stability`, set in `operationStability` (`src/docs/config.ts`):
 
 - **stable**: the public reads (`GET /api/loos/{id}`, `?ids=`, `/geohash/{geohash}`,
   `/proximity`, `/search`, `/statistics`, and `GET /api/areas`). Anyone may rely on them.

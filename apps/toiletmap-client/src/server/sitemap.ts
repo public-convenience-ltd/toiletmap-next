@@ -8,6 +8,7 @@
  */
 
 import { type PageLike, type PostLike, pagePath, postPath, publishedPosts } from "../utils/content";
+import { DEVELOPERS_PATH } from "../utils/developerApi";
 import { absoluteUrl } from "../utils/seo";
 import { BLOG_PATH } from "../utils/siteNav";
 import { escapeXml, XML_DECLARATION } from "../utils/xml";
@@ -21,8 +22,16 @@ export const SITEMAP_URL_LIMIT = 45_000;
  * is the open dataset page (src/pages/dataset.astro); its downloads under `/dataset/*` are
  * files, not pages, so they are not listed. `/explorer` is the dataset in numbers
  * (src/pages/explorer/index.astro); its filtered views are noindex, so only it is listed.
+ * `/developers` introduces the API (src/pages/developers.astro).
  */
-export const STATIC_SITEMAP_PATHS = ["/", BLOG_PATH, "/feedback", "/dataset", "/explorer"] as const;
+export const STATIC_SITEMAP_PATHS = [
+  "/",
+  BLOG_PATH,
+  "/feedback",
+  "/dataset",
+  "/explorer",
+  DEVELOPERS_PATH,
+] as const;
 
 /** An hour fresh, then served stale for a day while it refreshes. */
 export const SITEMAP_CACHE_CONTROL = "public, max-age=3600, stale-while-revalidate=86400";

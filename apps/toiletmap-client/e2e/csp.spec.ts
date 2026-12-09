@@ -141,6 +141,13 @@ test.describe("Content Security Policy", () => {
     await expectNoViolations(page);
   });
 
+  test("the developers page", async ({ page }) => {
+    const response = await page.goto("/developers");
+    expectSitePolicy(response);
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("Toilet Map API");
+    await expectNoViolations(page);
+  });
+
   test("the blog and every post (images, avatars and the inline share script)", async ({
     page,
   }) => {

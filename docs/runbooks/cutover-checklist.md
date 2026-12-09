@@ -65,7 +65,8 @@ the cutover is complete.
       callback URL). Its origin is also the admin link in cron Slack messages
       (`adminOriginFromEnv`).
     - `PUBLIC_API_URL` in the client's `env.production`.
-    - `openApiServers` in `apps/toiletmap-server/src/docs/config.ts`.
+    - `openApiServers` in `apps/toiletmap-server/src/docs/config.ts`, and `API_BASE_URL` in
+      `apps/toiletmap-client/src/utils/developerApi.ts` (the `/developers` page) with it.
     - The URL in the kill-switch runbook's [check](kill-switch.md#check-it-took-effect).
 13. Remove the legacy export cron (`0 0 * * *` → `/api/cron/daily_export` in the legacy
     repository's `vercel.json`). Delete the legacy Blob files under `exports/` once they are a

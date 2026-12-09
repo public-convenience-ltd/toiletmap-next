@@ -1,0 +1,224 @@
+---
+/**
+ * /developers: a short introduction to the Toilet Map API for people who want to build on it.
+ * The address, the stable operations, their example calls and the numbers it quotes come from
+ * src/utils/developerApi.ts, which developerApi.test.ts holds to the server's OpenAPI
+ * document. The compatibility policy in full is the server README's "Compatibility" section;
+ * this page summarises it. Prerendered: it changes only with a deploy.
+ */
+import { MAX_SEARCH_OFFSET } from "@toiletmap/api-contract/limits";
+import ContentLayout from "../layouts/ContentLayout.astro";
+import {
+  API_BASE_URL,
+  API_DOCS_URL,
+  API_LIMITS,
+  curlCommand,
+  DEVELOPERS_PATH,
+  EXAMPLE_RESPONSE,
+  ISSUES_URL,
+  OPENAPI_URL,
+  STABLE_OPERATIONS,
+} from "../utils/developerApi";
+import { DATASET_PATH } from "../utils/legacyRedirects";
+import { pageTitle } from "../utils/seo";
+
+export const prerender = true;
+
+const [first] = STABLE_OPERATIONS;
+const exampleResponse = JSON.stringify(EXAMPLE_RESPONSE, null, 2)
+  // One line per day of the opening times, not one per time.
+  .replace(/\[\s+("\d\d:\d\d"),\s+("\d\d:\d\d")\s+\]/g, "[$1, $2]");
+const format = (value: number) => value.toLocaleString("en-GB");
+---
+
+<ContentLayout
+  title={pageTitle("Developers")}
+  description="Use the Toilet Map API to find public toilets near a point, in an area or by id: free, read-only and documented with OpenAPI."
+  heading="Toilet Map API"
+  canonical={DEVELOPERS_PATH}
+>
+  <p>
+    The Toilet Map API gives read-only access to the public toilets on the map: near a point,
+    in an area, by id, or as statistics. It answers in JSON. The operations on this page are
+    free to use and need no key.
+  </p>
+  <p>
+    If you want every toilet, or want to work offline, <a href={DATASET_PATH}>download the
+    dataset</a> instead. It is published every day, and one file is kinder to the service
+    than many requests.
+  </p>
+
+  <section class="developers-section" aria-labelledby="where">
+    <h2 id="where">Where it lives</h2>
+    <p>Send requests to <code data-api-base>{API_BASE_URL}</code>.</p>
+    <ul>
+      <li><a href={API_DOCS_URL}>Interactive documentation</a>, where you can try each call.</li>
+      <li>
+        The <a href={OPENAPI_URL}>OpenAPI document</a>, with every parameter and field, for
+        generating a client.
+      </li>
+    </ul>
+    <p>
+      Call that address, not this site's <code>/api</code> paths, which serve only its own
+      pages. Web pages on other sites cannot read the API from the browser for now: call it
+      from your server or app.
+    </p>
+  </section>
+
+  <section class="developers-section" aria-labelledby="operations">
+    <h2 id="operations">What you can ask for</h2>
+    {
+      STABLE_OPERATIONS.map((operation) => (
+        <>
+          <h3 data-operation={`${operation.method} ${operation.path}`}>
+            <code>
+              {operation.method} {operation.path}
+            </code>
+          </h3>
+          <p>{operation.summary}</p>
+          <pre class="developers-code" tabindex="0"><code>{curlCommand(operation)}</code></pre>
+          {operation === first && (
+            <>
+              <p>An answer, trimmed to a few fields of one toilet:</p>
+              <pre class="developers-code" tabindex="0"><code>{exampleResponse}</code></pre>
+            </>
+          )}
+        </>
+      ))
+    }
+  </section>
+
+  <section class="developers-section" aria-labelledby="data">
+    <h2 id="data">Good to know</h2>
+    <ul>
+      <li>
+        <strong>Ids</strong> are 24 hexadecimal characters. A toilet's page on this site is{" "}{" "}
+        <code>{"/loos/{id}"}</code>.
+      </li>
+      <li>
+        <strong>Coordinates</strong> are decimal degrees (WGS 84): <code>lat</code> and{" "}{" "}
+        <code>lng</code> in queries, <code>{"location: {lat, lng}"}</code> in
+        answers. Distances and <code>radius</code> are in metres (<code>radius</code> defaults
+        to {format(API_LIMITS.proximityRadiusDefault)} and goes up to{" "}{" "}
+        {format(API_LIMITS.proximityRadiusMax)}).
+      </li>
+      <li>
+        <strong>Opening times</strong> are seven entries, Monday to Sunday, in UK time:{" "}{" "}
+        <code>["09:00", "17:00"]</code> when open and <code>[]</code> when closed. The same
+        time twice, or <code>["00:00", "24:00"]</code>, means open all day; a closing time
+        before the opening time runs past midnight. <code>null</code> means the hours are not
+        known.
+      </li>
+      <li>
+        <strong>Removed toilets</strong> stay in the data with <code>active: false</code>.
+        Proximity and geohash leave them out unless you ask for them; search includes them
+        unless you send <code>active=true</code>.
+      </li>
+      <li>
+        <strong>Paging</strong> is for search only: <code>limit</code> (up to{" "}{" "}
+        {format(API_LIMITS.searchLimitMax)}, default {format(API_LIMITS.searchLimitDefault)})
+        and <code>page</code>, with <code>(page - 1) × limit</code> at most{" "}{" "}
+        {format(MAX_SEARCH_OFFSET)}. The answer says <code>total</code> and{" "}{" "}
+        <code>hasMore</code>.
+      </li>
+      <li>
+        <strong>Geohash prefixes</strong> are {API_LIMITS.geohashPrefixMin} to{" "}{" "}
+        {API_LIMITS.geohashPrefixMax} characters and match every toilet whose geohash starts
+        with them. Upper case is accepted.
+      </li>
+      <li>
+        <strong>Unknown query parameters</strong> are refused with 400, so leave out
+        cache-busting ones. Unknown values are <code>null</code>.
+      </li>
+    </ul>
+    <p>Every field and parameter is described in the <a href={OPENAPI_URL}>OpenAPI document</a>.</p>
+  </section>
+
+  <section class="developers-section" aria-labelledby="fair-use">
+    <h2 id="fair-use">Fair use</h2>
+    <p>
+      Requests are limited per IP address each minute, with a stricter limit for heavy ones:
+      large search pages, wide proximity searches and the shortest geohash prefixes. Over a
+      limit you get <code>429</code> with <code>"error": "rate_limit_exceeded"</code>; wait a
+      minute before trying again.
+    </p>
+    <p>
+      Follow each answer's <code>Cache-Control</code> rather than asking again. A single toilet
+      comes with an <code>ETag</code>: send it back as <code>If-None-Match</code> and an
+      unchanged toilet costs a <code>304</code> with no body. If you need many toilets
+      regularly, use <a href={DATASET_PATH}>the dataset</a>.
+    </p>
+  </section>
+
+  <section class="developers-section" aria-labelledby="changes">
+    <h2 id="changes">Changes</h2>
+    <p>
+      The operations on this page are stable. They change by adding things (a new field, an
+      optional parameter), so ignore fields you do not know. Anything that would break a client
+      gets 90 days' notice, announced on the operation with <code>Deprecation</code>,{" "}
+      <code>Link</code> and <code>Sunset</code> headers, and the new form runs beside the old
+      one. A change that stops abuse, or protects privacy or the database, may take effect at
+      once.
+    </p>
+    <p>
+      Everything else in the documentation is for this site and its app, and may change without
+      notice: adding and editing toilets, the map's download and sync calls, and place search,
+      which relies on OpenStreetMap's Nominatim, whose usage policy does not let us offer it on.
+    </p>
+  </section>
+
+  <section class="developers-section" aria-labelledby="licence">
+    <h2 id="licence">Licence</h2>
+    <p>
+      The data is the same open data as the downloads, under the same licence and credit line:
+      see the <a href={`${DATASET_PATH}#licence`}>licence on the dataset page</a>.
+    </p>
+  </section>
+
+  <section class="developers-section" aria-labelledby="contact">
+    <h2 id="contact">Get in touch</h2>
+    <p>
+      To correct a toilet, use its page or the <a href="/feedback">feedback form</a>. For
+      anything else, see <a href="/contact">contact us</a>. To report a problem with the API,
+      open an issue in the <a href={ISSUES_URL}>public repository</a>.
+    </p>
+  </section>
+</ContentLayout>
+
+<style>
+  /* The same rhythm as the dataset page: more room above a section than within one. */
+  .developers-section {
+    margin-block-start: var(--space-l);
+  }
+
+  .developers-section > :global(*) {
+    margin-block: 0;
+  }
+
+  .developers-section > :global(* + *) {
+    margin-block-start: var(--prose-flow);
+  }
+
+  .developers-section > :global(* + h3) {
+    margin-block-start: var(--space-m);
+  }
+
+  .developers-section > :global(h2 + *),
+  .developers-section > :global(h3 + *) {
+    margin-block-start: var(--space-2xs);
+  }
+
+  /* Prose's <pre> already scrolls sideways; a visible ring when it has the keyboard. */
+  .developers-code:focus-visible {
+    outline: var(--focus-ring);
+    outline-offset: var(--focus-ring-offset);
+  }
+
+  .developers-section code {
+    overflow-wrap: anywhere;
+  }
+
+  .developers-section pre code {
+    overflow-wrap: normal;
+  }
+</style>
