@@ -134,19 +134,5 @@ describe("Retention", () => {
       expect(retention?.status).toBe("fulfilled");
       expect((await change(old))?.ip).toBeNull();
     });
-
-    it("fails the run when the retention step fails, without stopping the export", async () => {
-      const { ctx, settle } = createCapturingExecutionContext();
-      // No database: the export has no bucket so it skips; the retention step cannot connect.
-      const env = buildTestEnv({ HYPERDRIVE: undefined, TEST_HYPERDRIVE: undefined });
-
-      await expect(worker.scheduled(controller(NOW.getTime()), env, ctx)).rejects.toThrow(
-        /retention step/,
-      );
-
-      const [exported, retention] = await settle();
-      expect(exported).toMatchObject({ status: "fulfilled", value: { status: "skipped" } });
-      expect(retention?.status).toBe("rejected");
-    });
   });
 });

@@ -1,15 +1,14 @@
 /**
  * `GET /api/geocode` through the whole Worker: routing, the shared read rate
  * limiter, CORS and the response contract. Upstream geocoders are mocked (no
- * network calls); the behaviour in detail is covered in
- * test/unit/geocode.test.ts.
+ * network calls); the behaviour in detail is covered in geocode.test.ts.
  */
 import { randomBytes } from "node:crypto";
 import { SITE_PROXY_HEADER } from "@toiletmap/api-contract/limits";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { GEOCODE_CACHE_CONTROL } from "../../src/routes/geocode";
 import { OSM_ATTRIBUTION } from "../../src/services/geocode/geocode";
-import { callApi, createCapturingExecutionContext } from "./utils/test-client";
+import { callApi, createCapturingExecutionContext } from "../integration/utils/test-client";
 
 const IP = "203.0.113.91";
 const realFetch = globalThis.fetch;
@@ -49,6 +48,18 @@ const geocode = (q: string, options: Parameters<typeof callApi>[2] = {}, mode?: 
   );
 
 describe("GET /api/geocode", () => {
+  // First: a test that calls Nominatim holds the isolate's slot for a second,
+  // and this one would wait for it.
+  it("refuses with 503 when the shared Nominatim budget is used up", async () => {
+    const calls = mockGeocoders([]);
+    const budget = { limit: vi.fn(async () => ({ success: false })) };
+    const response = await geocode(uniquePlace(), { env: { RATE_LIMIT_ADMIN: budget } });
+    expect(response.status).toBe(503);
+    expect(await response.json()).toMatchObject({ error: "geocoder_busy" });
+    expect(budget.limit).toHaveBeenCalledWith({ key: "nominatim" });
+    expect(calls).toHaveLength(0);
+  });
+
   it("is public and returns the small result shape with OSM attribution", async () => {
     const calls = mockGeocoders([
       {
@@ -77,16 +88,6 @@ describe("GET /api/geocode", () => {
       attribution: OSM_ATTRIBUTION,
     });
     expect(calls).toHaveLength(1);
-  });
-
-  it("refuses with 503 when the shared Nominatim budget is used up", async () => {
-    const calls = mockGeocoders([]);
-    const budget = { limit: vi.fn(async () => ({ success: false })) };
-    const response = await geocode(uniquePlace(), { env: { RATE_LIMIT_ADMIN: budget } });
-    expect(response.status).toBe(503);
-    expect(await response.json()).toMatchObject({ error: "geocoder_busy" });
-    expect(budget.limit).toHaveBeenCalledWith({ key: "nominatim" });
-    expect(calls).toHaveLength(0);
   });
 
   it("answers only the site's worker when SITE_PROXY_SECRET is set, after the read limit", async () => {

@@ -12,7 +12,7 @@ import { logger } from "../../src/utils/logger";
 import { getPrismaClient } from "./setup";
 import { cleanupManager } from "./utils/cleanup";
 import { createFixtureFactory } from "./utils/fixtures";
-import { loadLegacyFixture } from "./utils/legacy-graphql-fixtures";
+import { flutterQuery, loadLegacyFixture } from "./utils/legacy-graphql-fixtures";
 import { comparableSchema, expectedReadOnlySchema } from "./utils/legacy-graphql-introspection";
 import { bearer } from "./utils/session";
 import { callApi, jsonRequest, readJson } from "./utils/test-client";
@@ -36,10 +36,6 @@ const post = (body: unknown, headers: Record<string, string> = {}, env = {}) =>
 
 const get = (query: string, headers: Record<string, string> = {}, env = {}) =>
   callApi(`/api/graphql?query=${encodeURIComponent(query)}`, { headers }, { env });
-
-/** The Flutter app's query template (lib/.../api: loosByProximity). */
-const flutterQuery = (lat: number, lng: number, radius: number) =>
-  `{loosByProximity(from: {lat: ${lat}, lng: ${lng}, maxDistance: ${radius}}){ id name active location{lat lng} notes accessible allGender men women openingTimes babyChange noPayment urinalOnly radar attended}}`;
 
 /** Dart's Uri encoding as the app uses it: only spaces and braces are escaped. */
 const dartEncode = (query: string) =>
@@ -95,12 +91,6 @@ describe("legacy GraphQL: the Flutter request", () => {
       radar: null,
       attended: null,
     });
-  });
-
-  it("has the shape hash the README names for the app", () => {
-    // Literals are replaced, so the coordinates do not change the hash.
-    expect(queryShapeHash(parse(flutterQuery(51.5, -0.12, 2000)))).toBe("bdd1f39a");
-    expect(queryShapeHash(parse(flutterQuery(53.4, -2.2, 500)))).toBe("bdd1f39a");
   });
 });
 

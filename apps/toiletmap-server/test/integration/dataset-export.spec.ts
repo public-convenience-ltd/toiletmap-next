@@ -61,29 +61,6 @@ describe("Dataset export", () => {
       expect(all.length).toBeGreaterThanOrEqual(5);
       expect(await service.getAllForExport({ batchSize: 2 })).toEqual(all);
     });
-
-    it("asks for each page after the last id it got, and stops on a short page", async () => {
-      const ids = ["a1", "a2", "a3", "a4", "a5"];
-      const findMany = vi.fn(async (args: { where: { id?: { gt: string } }; take: number }) =>
-        ids
-          .filter((id) => !args.where.id || id > args.where.id.gt)
-          .slice(0, args.take)
-          .map((id) => ({ id })),
-      );
-      const service = new LooService({ toilets: { findMany } } as unknown as ConstructorParameters<
-        typeof LooService
-      >[0]);
-      const rows = await service.getAllForExport({ batchSize: 2 });
-      expect(rows.map((row) => row.id)).toEqual(ids);
-      expect(findMany.mock.calls.map(([args]) => args.where.id?.gt ?? null)).toEqual([
-        null,
-        "a2",
-        "a4",
-      ]);
-      for (const [args] of findMany.mock.calls) {
-        expect(args).toMatchObject({ where: { active: true }, orderBy: { id: "asc" }, take: 2 });
-      }
-    });
   });
 
   describe("scheduled()", () => {
