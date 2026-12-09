@@ -31,6 +31,7 @@ const errorPages = {
   "/500": read("../pages/500.astro"),
 };
 const datasetPage = read("../pages/dataset.astro");
+const datasetReferencePage = read("../pages/dataset/reference.astro");
 
 describe("BaseLayout.astro", () => {
   it("lets the page reach under notches and stay unzoomed", () => {
@@ -197,6 +198,27 @@ describe("/dataset", () => {
     expect(datasetPage).toMatch(/<ContentLayout[^>]*\bdescription="[^"]+"/s);
     expect(datasetPage).toContain("canonical={DATASET_PATH}");
     expect(datasetPage).not.toMatch(/<ContentLayout[^>]*\bnoindex\b/s);
+  });
+});
+
+describe("/dataset/reference", () => {
+  it("is a prerendered text page (ContentLayout), like /dataset", () => {
+    expect(datasetReferencePage).toMatch(/<ContentLayout[\s>]/);
+    expect(datasetReferencePage).toContain("export const prerender = true;");
+  });
+
+  it("sets its own title, description and canonical, and stays indexable", () => {
+    expect(datasetReferencePage).toContain('title={pageTitle("Dataset Reference")}');
+    expect(datasetReferencePage).toMatch(/<ContentLayout[^>]*\bdescription="[^"]+"/s);
+    expect(datasetReferencePage).toContain("canonical={DATASET_REFERENCE_PATH}");
+    expect(datasetReferencePage).not.toMatch(/<ContentLayout[^>]*\bnoindex\b/s);
+  });
+
+  it("shares the section rhythm with /dataset rather than copying it", () => {
+    for (const page of [datasetPage, datasetReferencePage]) {
+      expect(page).toContain("<DatasetSection ");
+      expect(page).not.toContain(".dataset-section");
+    }
   });
 });
 

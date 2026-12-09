@@ -21,6 +21,13 @@ export const LEGACY_MAP_ZOOM = 16;
 /** The dataset page (src/pages/dataset.astro): the open data downloads. */
 export const DATASET_PATH = "/dataset";
 
+/**
+ * The dataset's fields and file format (src/pages/dataset/reference.astro). A prerendered
+ * page: the static file is served before the worker, so the download route beside it
+ * (`/dataset/*`) never sees this path.
+ */
+export const DATASET_REFERENCE_PATH = `${DATASET_PATH}/reference`;
+
 /** The explorer page (src/pages/explorer/index.astro), which replaces the legacy explorer. */
 const EXPLORER_PATH = "/explorer";
 

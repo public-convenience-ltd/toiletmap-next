@@ -1,10 +1,11 @@
 // @vitest-environment node
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { describe, expect, it } from "vitest";
 import { env as workerEnv } from "./test/cloudflare-workers.stub";
 import { FakeDatasetBucket } from "./test/r2-fake";
+import { DATASET_COLUMNS, DATASET_FIELD_GROUPS } from "./utils/datasetFields";
 
 /**
  * Smoke test for the built Cloudflare worker (dist/server/entry.mjs).
@@ -112,6 +113,56 @@ describe("Client Worker SSR HTML Render", () => {
     },
   );
 
+  describe("/dataset/reference (needs dist/)", () => {
+    // Prerendered: a static file in dist/client, served before the worker.
+    const file = resolve(import.meta.dirname, "../dist/client/dataset/reference.html");
+    const built = existsSync(file);
+
+    it.skipIf(!built)(
+      "lists every field, keeps the header row in a closed <details> and links back",
+      () => {
+        const html = readFileSync(file, "utf8");
+        expect(html).toContain("<title>Dataset Reference – Toilet Map</title>");
+        expect(html).toMatch(/<h1[^>]*>Dataset Reference<\/h1>/);
+        expect(html).toContain(
+          '<link rel="canonical" href="https://www.toiletmap.org.uk/dataset/reference">',
+        );
+        expect(html).toMatch(/href="\/dataset"[^>]*>dataset page<\/a>/);
+        for (const field of DATASET_COLUMNS) {
+          expect(html, field).toMatch(new RegExp(`<dt[^>]*><code[^>]*>${field}</code>`));
+        }
+        // Each group has its own id, and a link to it at the top of the Fields section.
+        for (const group of DATASET_FIELD_GROUPS) {
+          expect(html, group.id).toMatch(new RegExp(`<h3 id="${group.id}"`));
+          expect(html, group.id).toContain(`href="#${group.id}"`);
+        }
+        // The whole CSV header row, in the files' order, inside a native <details> that
+        // starts closed.
+        const details = html.match(/<details\b[^>]*>[\s\S]*?<\/details>/)?.[0] ?? "";
+        expect(details).not.toMatch(/<details\b[^>]*\bopen\b/);
+        expect(details).toMatch(
+          new RegExp(
+            `<summary[^>]*>Show the header row \\(${DATASET_COLUMNS.length} columns\\)</summary>`,
+          ),
+        );
+        expect(details).toContain(DATASET_COLUMNS.join(","));
+        expect(html.split(DATASET_COLUMNS.join(","))).toHaveLength(2);
+        // The six CSV rules.
+        const csv = html.slice(html.search(/<h3 id="format-csv"/));
+        expect(csv.match(/<ul[^>]*>[\s\S]*?<\/ul>/)?.[0].match(/<li\b/g)).toHaveLength(6);
+        // Fields first, then the file format.
+        expect(html.search(/<h2 id="fields"/)).toBeGreaterThan(0);
+        expect(html.search(/<h2 id="file-format"/)).toBeGreaterThan(html.search(/<h2 id="fields"/));
+        // Private columns are not part of the dataset.
+        expect(html).not.toContain("removal_reason");
+        expect(html).not.toMatch(/<code[^>]*>contributors<\/code>/);
+        // The site's CSP: no inline script or style attributes.
+        expect(html).not.toMatch(/\sstyle="/);
+        expect(html).toMatch(/<footer[\s>]/);
+      },
+    );
+  });
+
   describe("/dataset (needs dist/)", () => {
     type Handler = { fetch: (req: Request, env: unknown, ctx: unknown) => Promise<Response> };
     const ctx = { waitUntil: () => undefined };
@@ -151,7 +202,7 @@ describe("Client Worker SSR HTML Render", () => {
       archives: ["2026-11-18", "2026-11-17"],
     };
 
-    it.skipIf(!distExists)("lists the downloads, archive, fields and licence", async () => {
+    it.skipIf(!distExists)("lists the downloads, archive, licence and contents", async () => {
       const bucket = new FakeDatasetBucket();
       bucket.put("latest/manifest.json", JSON.stringify(manifest));
       const bindings = { ...baseBindings, EXPORTS: bucket };
@@ -182,9 +233,32 @@ describe("Client Worker SSR HTML Render", () => {
           /href="\/dataset\/archive\/2026-11-17\/toilets\.json"[^>]*>\s*JSON<span class="visually-hidden"[^>]*> for 2026-11-17<\/span>/,
         );
         expect(html).toMatch(/each day, at <code[^>]*>\/dataset\/archive\//);
-        for (const field of ["opening_times", "no_payment", "verified_at", "longitude"]) {
-          expect(html).toMatch(new RegExp(`<code[^>]*>${field}</code>`));
-        }
+        // What is in the files, in short, with counts from the field list and a link to the
+        // reference. The fields themselves and the file format are only on the reference.
+        expect(html).toContain(
+          `Each record has ${DATASET_COLUMNS.length - 2} fields, in ${DATASET_FIELD_GROUPS.length} groups: the toilet, location, who can use it,`,
+        );
+        expect(html).toMatch(/href="\/dataset\/reference"[^>]*>dataset reference<\/a> lists every/);
+        expect(html).not.toMatch(/<dt[\s>]/);
+        expect(html).not.toMatch(/<h2 id="(?:fields|file-format)"/);
+        expect(html).not.toContain(DATASET_COLUMNS.slice(0, 4).join(","));
+        // The manifest sentence names what the manifest holds.
+        expect(html).toContain(
+          "the size and SHA-256 checksum of each file, and the licence, with the attribution",
+        );
+        // What it is, the downloads, then the licence, and only then the detail.
+        const at = (pattern: RegExp) => html.search(pattern);
+        const order = [
+          at(/<h1[^>]*>Toilet Data/),
+          at(/data-dataset-download="json"/),
+          at(/<h2 id="licence-info"/),
+          at(/<h2 id="file-contents"/),
+          at(/<h2 id="archive"/),
+        ];
+        expect(order.every((index) => index >= 0)).toBe(true);
+        expect(order).toEqual([...order].sort((a, b) => a - b));
+        // The licence's credit line reads as the manifest's `attribution` does.
+        expect(html).toMatch(/© 2025 – <abbr[^>]*>CC BY 4\.0<\/abbr>/);
         // Private columns are not part of the dataset.
         expect(html).not.toContain("removal_reason");
         expect(html).not.toMatch(/<code[^>]*>contributors<\/code>/);
@@ -217,6 +291,33 @@ describe("Client Worker SSR HTML Render", () => {
         Object.assign(workerEnv, { EXPORTS: undefined });
       }
     });
+
+    it.skipIf(!distExists)(
+      "links no manifest or archive before anything is published",
+      async () => {
+        const bucket = new FakeDatasetBucket();
+        const bindings = { ...baseBindings, EXPORTS: bucket };
+        Object.assign(workerEnv, bindings);
+        try {
+          const worker = await loadWorker();
+          const res = await worker.fetch(
+            new Request("https://www.toiletmap.org.uk/dataset"),
+            bindings,
+            ctx,
+          );
+          expect(res.status).toBe(200);
+          const html = await res.text();
+          expect(html).toContain("hasn't been published yet");
+          expect(html).not.toContain('href="/dataset/latest/manifest.json"');
+          expect(html).not.toContain("/dataset/archive/");
+          // The licence and the link to the reference are still there.
+          expect(html).toContain('href="/dataset/reference"');
+          expect(html).toContain("Licence Information");
+        } finally {
+          Object.assign(workerEnv, { EXPORTS: undefined });
+        }
+      },
+    );
 
     it.skipIf(!distExists)("says downloads are live-site only without the bucket", async () => {
       Object.assign(workerEnv, baseBindings, { EXPORTS: undefined });
