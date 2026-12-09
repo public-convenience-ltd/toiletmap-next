@@ -4,6 +4,7 @@
  * test/unit/legacy-graphql-mappers.test.ts); the quirks reproduced here are
  * documented in test/fixtures/legacy-graphql/README.md.
  */
+import { encodeGeohash } from "@toiletmap/api-contract/geohash";
 import { isLegacyLocationSnapshot } from "../../services/loo/legacy-location-report";
 import { genLooFilterBitmask } from "../../services/loo/mappers";
 import type { AdminGeo, LooResponse } from "../../services/loo/types";
@@ -104,41 +105,6 @@ export const encodeDetailMask = (
   (encodeTriState(loo.men) << DETAIL_OFFSETS.men) |
   (encodeTriState(loo.children) << DETAIL_OFFSETS.children) |
   (encodeTriState(loo.urinalOnly) << DETAIL_OFFSETS.urinalOnly);
-
-const GEOHASH_BASE32 = "0123456789bcdefghjkmnpqrstuvwxyz";
-
-/**
- * `ngeohash.encode(lat, lng, precision)`: longitude first, alternating, and a
- * bit is 1 only when the value is strictly above the midpoint.
- */
-export const encodeGeohash = (lat: number, lng: number, precision: number): string => {
-  let hash = "";
-  let value = 0;
-  let bits = 0;
-  let evenBit = true;
-  let [minLat, maxLat, minLng, maxLng] = [-90, 90, -180, 180];
-  while (hash.length < precision) {
-    if (evenBit) {
-      const mid = (minLng + maxLng) / 2;
-      value = value * 2 + (lng > mid ? 1 : 0);
-      if (lng > mid) minLng = mid;
-      else maxLng = mid;
-    } else {
-      const mid = (minLat + maxLat) / 2;
-      value = value * 2 + (lat > mid ? 1 : 0);
-      if (lat > mid) minLat = mid;
-      else maxLat = mid;
-    }
-    evenBit = !evenBit;
-    bits += 1;
-    if (bits === 5) {
-      hash += GEOHASH_BASE32[value];
-      bits = 0;
-      value = 0;
-    }
-  }
-  return hash;
-};
 
 /**
  * The legacy strings carry a 9-character geohash that legacy encoded from

@@ -3,6 +3,7 @@
  * compressed geohash strings (byte for byte against the golden fixtures),
  * report mapping, error masking, request limits and header values.
  */
+import { encodeGeohash } from "@toiletmap/api-contract/geohash";
 import { GraphQLError, getIntrospectionQuery, parse } from "graphql";
 import { describe, expect, it } from "vitest";
 import { getLegacySchema } from "../../src/routes/legacy-graphql/executable-schema";
@@ -16,7 +17,6 @@ import {
   compressLegacyFullLoo,
   compressLegacyLoo,
   encodeDetailMask,
-  encodeGeohash,
   encodeMeta,
   toBase64Url,
   toLegacyLoo,

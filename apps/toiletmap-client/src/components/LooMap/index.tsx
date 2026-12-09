@@ -1,7 +1,7 @@
+import { decodeGeohash } from "@toiletmap/api-contract/geohash";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import "leaflet.markercluster/dist/MarkerCluster.css";
-import ngeohash from "ngeohash";
 import { lazy, Suspense } from "preact/compat";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, IconButton, Notice, ToastRegion, toast } from "toiletmap-design-system";
@@ -444,7 +444,7 @@ export default function LooMap({
     // area, and the freshness notice already says what went wrong.
     if (data.length === 0 && mapData.status !== "ok") return false;
     return !filterLoos(data, activeFilters).some((loo) => {
-      const { latitude, longitude } = ngeohash.decode(loo[1]);
+      const { latitude, longitude } = decodeGeohash(loo[1]);
       // The bounds aren't wrapped: across the antimeridian they run past 180 (or -180).
       return [0, 360, -360].some((shift) => viewBounds.contains([latitude, longitude + shift]));
     });
