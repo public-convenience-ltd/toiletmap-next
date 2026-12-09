@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { memoryStorage } from "../../test/stubs.testutil";
 import {
   addFormView,
   addToiletHref,
@@ -13,24 +14,6 @@ import {
   wrapLng,
   writeMapView,
 } from "./mapView";
-
-const memoryStorage = (): Storage => {
-  const items = new Map<string, string>();
-  return {
-    get length() {
-      return items.size;
-    },
-    clear: () => items.clear(),
-    getItem: (key) => items.get(key) ?? null,
-    key: (index) => [...items.keys()][index] ?? null,
-    removeItem: (key) => {
-      items.delete(key);
-    },
-    setItem: (key, value) => {
-      items.set(key, String(value));
-    },
-  };
-};
 
 const throwingStorage = (): Storage =>
   ({

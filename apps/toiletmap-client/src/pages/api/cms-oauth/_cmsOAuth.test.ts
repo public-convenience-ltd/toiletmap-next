@@ -7,6 +7,7 @@ import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CMS_OAUTH_STATE_COOKIE, resetCmsOAuthLogRepeats } from "../../../server/cmsOAuth";
 import { isAllowedApiPath } from "../../../server/proxy";
+import { stubFetch } from "../../../test/stubs.testutil";
 import { GET as auth } from "./auth";
 import { GET as callback } from "./callback";
 import { GET as status } from "./status";
@@ -195,10 +196,9 @@ describe("GET /api/cms-oauth/callback", () => {
   beforeEach(configure);
 
   const githubReturnsToken = () => {
-    const fetchMock = vi.fn(async () =>
+    const fetchMock = stubFetch(async () =>
       Response.json({ access_token: "gho_token", token_type: "bearer" }),
     );
-    vi.stubGlobal("fetch", fetchMock);
     return fetchMock;
   };
 
@@ -292,8 +292,7 @@ describe("GET /api/cms-oauth/callback", () => {
 });
 
 const githubAnswers = (response: Response) => {
-  const fetchMock = vi.fn(async () => response.clone());
-  vi.stubGlobal("fetch", fetchMock);
+  const fetchMock = stubFetch(async () => response.clone());
   return fetchMock;
 };
 

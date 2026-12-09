@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { useState } from "preact/hooks";
 import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from "vitest";
 import { SEARCH_DEBOUNCE_MS } from "../../hooks/usePlaceSearch";
+import { jsonResponse, stubFetch, stubLocalStorage } from "../../test/stubs.testutil";
 import { onTheWire } from "../../test/wire";
 import { MAP_VIEW_STORAGE_KEY } from "../LooMap/mapView";
 import type { LatLng } from "./geometry";
@@ -411,31 +412,9 @@ const statusText = () =>
     .map((el) => el.textContent)
     .join(" ");
 
-/** Node's own (non-functional) localStorage shadows happy-dom's here, so use a memory one. */
-const memoryStorage = (): Storage => {
-  const items = new Map<string, string>();
-  return {
-    get length() {
-      return items.size;
-    },
-    clear: () => items.clear(),
-    getItem: (key) => items.get(key) ?? null,
-    key: (index) => [...items.keys()][index] ?? null,
-    removeItem: (key) => {
-      items.delete(key);
-    },
-    setItem: (key, value) => {
-      items.set(key, String(value));
-    },
-  };
-};
-
 let fetchMock: Mock<typeof fetch>;
 /** Rows the fake `/api/loos/proximity` returns. */
 let proximityRows: unknown[];
-
-const json = (body: unknown, status = 200) =>
-  new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
 
 /** The attribution `/api/geocode` sends with Nominatim results. */
 const OSM = "Data © OpenStreetMap contributors, ODbL 1.0. https://osm.org/copyright";
@@ -455,16 +434,15 @@ beforeEach(() => {
   fake.state.zoom = 13;
   fake.state.resizeJitter = [0, 0];
   proximityRows = [];
-  fetchMock = vi.fn<typeof fetch>((input) => {
+  fetchMock = stubFetch((input) => {
     const url = String(input);
     if (url.includes("/api/loos/proximity")) {
-      return Promise.resolve(json({ data: proximityRows, count: 0 }));
+      return Promise.resolve(jsonResponse(200, { data: proximityRows, count: 0 }));
     }
-    return Promise.resolve(json([]));
+    return Promise.resolve(jsonResponse(200, []));
   });
-  vi.stubGlobal("fetch", fetchMock);
   window.history.replaceState(null, "", "/");
-  vi.stubGlobal("localStorage", memoryStorage());
+  stubLocalStorage();
 });
 
 afterEach(() => {
@@ -1354,7 +1332,7 @@ describe("LocationPicker: nearby toilets", () => {
 
   it("still confirms when the lookup fails", async () => {
     const user = userEvent.setup();
-    fetchMock.mockImplementation(() => Promise.resolve(json({ message: "nope" }, 500)));
+    fetchMock.mockImplementation(() => Promise.resolve(jsonResponse(500, { message: "nope" })));
     const onChange = renderAdd();
     await user.click(button("Use this location"));
     await waitFor(() => expect(onChange).toHaveBeenCalledWith(51.5, -0.12));
@@ -1696,7 +1674,7 @@ describe("LocationPicker: search", () => {
       const url = String(input);
       if (url.startsWith("/api/geocode?")) {
         return Promise.resolve(
-          json({
+          jsonResponse(200, {
             results: [
               {
                 label: "Leeds Station",
@@ -1710,7 +1688,7 @@ describe("LocationPicker: search", () => {
           }),
         );
       }
-      return Promise.resolve(json({ data: [] }));
+      return Promise.resolve(jsonResponse(200, { data: [] }));
     });
     const onChange = vi.fn();
     render(<LocationPicker mode="add" location={null} onChange={onChange} />);
@@ -1733,13 +1711,13 @@ describe("LocationPicker: search", () => {
       const url = String(input);
       if (url.startsWith("/api/geocode?")) {
         return Promise.resolve(
-          json({
+          jsonResponse(200, {
             results: [{ label: "Leeds Station", lat: 53.7951, lng: -1.5481, kind: "place" }],
             attribution: OSM,
           }),
         );
       }
-      return Promise.resolve(json({ data: [] }));
+      return Promise.resolve(jsonResponse(200, { data: [] }));
     });
 
   it("the box stops naming the result once something else moves the map", async () => {
@@ -1831,9 +1809,9 @@ describe("LocationPicker: search keyboard and feedback", () => {
       const url = String(input);
       if (url.startsWith("/api/geocode?")) {
         calls.push(url);
-        return Promise.resolve(json({ results, attribution }));
+        return Promise.resolve(jsonResponse(200, { results, attribution }));
       }
-      return Promise.resolve(json({ data: [] }));
+      return Promise.resolve(jsonResponse(200, { data: [] }));
     });
     return calls;
   };
@@ -1876,12 +1854,12 @@ describe("LocationPicker: search keyboard and feedback", () => {
         ? new Promise<Response>((resolve) => {
             answer = resolve;
           })
-        : Promise.resolve(json({ data: [] })),
+        : Promise.resolve(jsonResponse(200, { data: [] })),
     );
     await user.keyboard("{Enter}");
     const status = await screen.findByText("Searching…");
     expect(status).toHaveAttribute("role", "status");
-    answer(json({ results: [], attribution: null }));
+    answer(jsonResponse(200, { results: [], attribution: null }));
     expect(
       await screen.findByText(
         "No places found. Search covers Great Britain only. Elsewhere, move the map or enter coordinates.",
@@ -1946,8 +1924,11 @@ describe("LocationPicker: search keyboard and feedback", () => {
     fetchMock.mockImplementation((input) =>
       Promise.resolve(
         String(input).startsWith("/api/geocode?")
-          ? json({ message: "Place search is unavailable.", error: "geocoder_unavailable" }, 502)
-          : json({ data: [] }),
+          ? jsonResponse(502, {
+              message: "Place search is unavailable.",
+              error: "geocoder_unavailable",
+            })
+          : jsonResponse(200, { data: [] }),
       ),
     );
     renderPicker();
@@ -2226,10 +2207,13 @@ describe("LocationPicker: a small move is kept when you carry on with the form",
     fetchMock.mockImplementation((input) => {
       if (String(input).startsWith("/api/geocode?")) {
         return Promise.resolve(
-          json({ results: [{ label: "Hyde Park", ...far, kind: "place" }], attribution: OSM }),
+          jsonResponse(200, {
+            results: [{ label: "Hyde Park", ...far, kind: "place" }],
+            attribution: OSM,
+          }),
         );
       }
-      return Promise.resolve(json({ data: [] }));
+      return Promise.resolve(jsonResponse(200, { data: [] }));
     });
     renderEdit({ canWriteDirectly: true });
     await user.click(button("Change location"));

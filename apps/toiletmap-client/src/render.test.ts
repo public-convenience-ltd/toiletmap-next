@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 import { builtWorker, DIST_CLIENT, hasBuild } from "./test/builtWorker.testutil";
 import { env as workerEnv } from "./test/cloudflare-workers.stub";
 import { FakeDatasetBucket } from "./test/r2-fake";
+import { jsonResponse } from "./test/stubs.testutil";
 import { DATASET_COLUMNS, DATASET_FIELD_GROUPS } from "./utils/datasetFields";
 
 /**
@@ -431,12 +432,10 @@ describe("Client Worker SSR HTML Render", () => {
       );
       return { res, html: await res.text(), upstream };
     };
-    const json = (body: unknown) =>
-      new Response(JSON.stringify(body), { headers: { "content-type": "application/json" } });
 
     it.skipIf(!built)("renders the overview, the list and the areas from the API", async () => {
       const { res, html, upstream } = await render("/explorer", (url) =>
-        json(url.pathname === "/api/loos/statistics" ? statistics : search),
+        jsonResponse(200, url.pathname === "/api/loos/statistics" ? statistics : search),
       );
       expect(res.status).toBe(200);
       expect(html).toContain("<title>Explore the data – Toilet Map</title>");
@@ -463,7 +462,7 @@ describe("Client Worker SSR HTML Render", () => {
 
     it.skipIf(!built)("keeps filtered views out of search results", async () => {
       const { res, html, upstream } = await render("/explorer?q=market&feature=radar", (url) =>
-        json(url.pathname === "/api/loos/statistics" ? statistics : search),
+        jsonResponse(200, url.pathname === "/api/loos/statistics" ? statistics : search),
       );
       expect(res.status).toBe(200);
       expect(html).toContain("noindex");
