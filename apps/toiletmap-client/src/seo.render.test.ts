@@ -1,25 +1,32 @@
 // @vitest-environment node
 import { existsSync, readFileSync, statSync } from "node:fs";
-import { join, resolve } from "node:path";
-import { pathToFileURL } from "node:url";
+import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { LooDetail } from "./api/loos";
 import { blankLoo } from "./api/loos.testutil";
+import { builtWorker, DIST_CLIENT, hasBuild } from "./test/builtWorker.testutil";
 import { env as workerEnv } from "./test/cloudflare-workers.stub";
 
 /**
  * Pages, statuses and meta from the built worker (dist/server/entry.mjs): the real 404 on
  * /loos/:id, the toilet's meta and JSON-LD, the 500 page, robots.txt, the sitemap and RSS.
  *
- * Like render.test.ts this needs `astro build` output. It is skipped when dist/ is missing
- * or was built before these routes existed (no /robots.txt in the build manifest), so a stale
- * dist/ can't fail it. The API is a fake service binding (env.API), so nothing leaves the
- * machine; ASSETS serves dist/client, which is where the prerendered 500 page and RSS live.
+ * Like render.test.ts this needs `astro build` output: without it, or with a build from before
+ * these routes, it is skipped locally and fails in CI (src/test/builtWorker.testutil.ts). The
+ * API is a fake service binding (env.API), so nothing leaves the machine; ASSETS serves dist/client, which is where the prerendered 500 page and RSS live.
  */
-const distDir = resolve(import.meta.dirname, "../dist");
-const entryPath = join(distDir, "server/entry.mjs");
-const built =
-  existsSync(entryPath) && readFileSync(entryPath, "utf8").includes('"route":"/robots.txt"');
+const built = hasBuild({
+  routes: [
+    "/",
+    "/404",
+    "/loos/[id]",
+    "/loos/[id]/edit",
+    "/loos/[id]/remove",
+    "/robots.txt",
+    "/sitemap.xml",
+  ],
+  files: ["500.html", "posts/rss.xml"],
+});
 
 const SITE = "https://www.toiletmap.org.uk";
 const ID = "0123456789abcdef01234567";
@@ -78,7 +85,7 @@ const assets = {
   fetch: (input: Request | string): Promise<Response> => {
     const { pathname } = new URL(typeof input === "string" ? input : input.url);
     for (const candidate of [pathname, `${pathname}.html`, `${pathname}/index.html`]) {
-      const file = join(distDir, "client", candidate);
+      const file = join(DIST_CLIENT, candidate);
       if (existsSync(file) && statSync(file).isFile()) {
         return Promise.resolve(
           new Response(readFileSync(file), {
@@ -110,10 +117,7 @@ const fetchBuilt = async (
     },
   };
   Object.assign(workerEnv, bindings);
-  const entry = (await import(/* @vite-ignore */ pathToFileURL(entryPath).href)) as {
-    default: { fetch: (req: Request, env: unknown, ctx: unknown) => Promise<Response> };
-  };
-  return entry.default.fetch(new Request(`http://localhost:4321${path}`), bindings, {
+  return (await builtWorker()).fetch(new Request(`http://localhost:4321${path}`), bindings, {
     waitUntil: () => undefined,
   });
 };
@@ -340,7 +344,7 @@ describe("robots.txt, sitemap and RSS in the built worker (needs dist/; skipped 
   });
 
   it.skipIf(!built)("the RSS feed is built as a well-formed channel", () => {
-    const xml = readFileSync(join(distDir, "client/posts/rss.xml"), "utf8");
+    const xml = readFileSync(join(DIST_CLIENT, "posts/rss.xml"), "utf8");
     expect(xml.startsWith('<?xml version="1.0" encoding="UTF-8"?>')).toBe(true);
     expect(xml).toContain("<channel>");
     expect(xml).toContain(`<atom:link href="${SITE}/posts/rss.xml"`);

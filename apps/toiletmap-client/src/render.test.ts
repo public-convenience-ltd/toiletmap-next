@@ -1,8 +1,8 @@
 // @vitest-environment node
-import { existsSync, readFileSync } from "node:fs";
-import { resolve } from "node:path";
-import { pathToFileURL } from "node:url";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { builtWorker, DIST_CLIENT, hasBuild } from "./test/builtWorker.testutil";
 import { env as workerEnv } from "./test/cloudflare-workers.stub";
 import { FakeDatasetBucket } from "./test/r2-fake";
 import { DATASET_COLUMNS, DATASET_FIELD_GROUPS } from "./utils/datasetFields";
@@ -10,18 +10,28 @@ import { DATASET_COLUMNS, DATASET_FIELD_GROUPS } from "./utils/datasetFields";
 /**
  * Smoke test for the built Cloudflare worker (dist/server/entry.mjs).
  *
- * It needs `astro build` output, so it is skipped (and reported as skipped, not
- * silently passed) when dist/ is missing, e.g. in a plain `pnpm test` run. CI's
- * client build job runs `pnpm test` after `pnpm build` so it runs there.
+ * It needs `astro build` output: without it a plain `pnpm test` skips it (reported as
+ * skipped), and CI, which builds first, fails (src/test/builtWorker.testutil.ts).
  *
  * The built worker imports `cloudflare:workers`; vitest.config.ts aliases that to
  * ./test/cloudflare-workers.stub.ts, whose `env` this test fills in.
  */
-const entryPath = resolve(import.meta.dirname, "../dist/server/entry.mjs");
-const distExists = existsSync(entryPath);
+const built = hasBuild({
+  routes: [
+    "/",
+    "/404",
+    "/api/[...path]",
+    "/dataset",
+    "/dataset/[...path]",
+    "/dev/components",
+    "/explorer",
+    "/explorer/[...path]",
+  ],
+  files: ["dataset/reference.html"],
+});
 
 describe("Client Worker SSR HTML Render", () => {
-  it.skipIf(!distExists)(
+  it.skipIf(!built)(
     "renders valid HTML page and never returns [object Object] (needs dist/ from `astro build`; skipped without it)",
     async () => {
       const bindings = {
@@ -31,10 +41,7 @@ describe("Client Worker SSR HTML Render", () => {
       };
       Object.assign(workerEnv, bindings);
 
-      const entry = (await import(/* @vite-ignore */ pathToFileURL(entryPath).href)) as {
-        default: { fetch: (req: Request, env: unknown, ctx: unknown) => Promise<Response> };
-      };
-      const handler = entry.default;
+      const handler = await builtWorker();
 
       const req = new Request("http://localhost:4321/");
       const ctx = {
@@ -53,7 +60,7 @@ describe("Client Worker SSR HTML Render", () => {
     },
   );
 
-  it.skipIf(!distExists)(
+  it.skipIf(!built)(
     "routes the legacy GraphQL URLs /api and /api/ to the server's /api/graphql without credentials (needs dist/)",
     async () => {
       const upstream: Request[] = [];
@@ -72,12 +79,10 @@ describe("Client Worker SSR HTML Render", () => {
         },
       };
       Object.assign(workerEnv, bindings);
-      const entry = (await import(/* @vite-ignore */ pathToFileURL(entryPath).href)) as {
-        default: { fetch: (req: Request, env: unknown, ctx: unknown) => Promise<Response> };
-      };
+      const worker = await builtWorker();
       const ctx = { waitUntil: () => undefined };
 
-      const flutter = await entry.default.fetch(
+      const flutter = await worker.fetch(
         new Request("https://www.toiletmap.org.uk/api/?query=%7B__typename%7D", {
           headers: { cookie: "access_token=secret" },
         }),
@@ -86,7 +91,7 @@ describe("Client Worker SSR HTML Render", () => {
       );
       expect(flutter.status).toBe(200);
       expect(flutter.headers.get("access-control-allow-origin")).toBe("*");
-      const post = await entry.default.fetch(
+      const post = await worker.fetch(
         new Request("https://www.toiletmap.org.uk/api", {
           method: "POST",
           headers: {
@@ -115,8 +120,7 @@ describe("Client Worker SSR HTML Render", () => {
 
   describe("/dataset/reference (needs dist/)", () => {
     // Prerendered: a static file in dist/client, served before the worker.
-    const file = resolve(import.meta.dirname, "../dist/client/dataset/reference.html");
-    const built = existsSync(file);
+    const file = join(DIST_CLIENT, "dataset/reference.html");
 
     it.skipIf(!built)(
       "lists every field, keeps the header row in a closed <details> and links back",
@@ -164,11 +168,7 @@ describe("Client Worker SSR HTML Render", () => {
   });
 
   describe("/dataset (needs dist/)", () => {
-    type Handler = { fetch: (req: Request, env: unknown, ctx: unknown) => Promise<Response> };
     const ctx = { waitUntil: () => undefined };
-    const loadWorker = async () =>
-      ((await import(/* @vite-ignore */ pathToFileURL(entryPath).href)) as { default: Handler })
-        .default;
     const baseBindings = {
       ASSETS: { fetch: async () => new Response("Not found", { status: 404 }) },
       PUBLIC_API_URL: "https://toiletmap-server.gbtoiletmap.workers.dev",
@@ -202,13 +202,13 @@ describe("Client Worker SSR HTML Render", () => {
       archives: ["2026-11-18", "2026-11-17"],
     };
 
-    it.skipIf(!distExists)("lists the downloads, archive, licence and contents", async () => {
+    it.skipIf(!built)("lists the downloads, archive, licence and contents", async () => {
       const bucket = new FakeDatasetBucket();
       bucket.put("latest/manifest.json", JSON.stringify(manifest));
       const bindings = { ...baseBindings, EXPORTS: bucket };
       Object.assign(workerEnv, bindings);
       try {
-        const worker = await loadWorker();
+        const worker = await builtWorker();
         const res = await worker.fetch(
           new Request("https://www.toiletmap.org.uk/dataset"),
           bindings,
@@ -272,14 +272,14 @@ describe("Client Worker SSR HTML Render", () => {
       }
     });
 
-    it.skipIf(!distExists)("says downloads are temporarily unavailable when R2 fails", async () => {
+    it.skipIf(!built)("says downloads are temporarily unavailable when R2 fails", async () => {
       const bucket = new FakeDatasetBucket();
       bucket.put("latest/manifest.json", JSON.stringify(manifest));
       bucket.failNextGet = true;
       const bindings = { ...baseBindings, EXPORTS: bucket };
       Object.assign(workerEnv, bindings);
       try {
-        const worker = await loadWorker();
+        const worker = await builtWorker();
         const res = await worker.fetch(
           new Request("https://www.toiletmap.org.uk/dataset"),
           bindings,
@@ -294,36 +294,33 @@ describe("Client Worker SSR HTML Render", () => {
       }
     });
 
-    it.skipIf(!distExists)(
-      "links no manifest or archive before anything is published",
-      async () => {
-        const bucket = new FakeDatasetBucket();
-        const bindings = { ...baseBindings, EXPORTS: bucket };
-        Object.assign(workerEnv, bindings);
-        try {
-          const worker = await loadWorker();
-          const res = await worker.fetch(
-            new Request("https://www.toiletmap.org.uk/dataset"),
-            bindings,
-            ctx,
-          );
-          expect(res.status).toBe(200);
-          const html = await res.text();
-          expect(html).toContain("hasn't been published yet");
-          expect(html).not.toContain('href="/dataset/latest/manifest.json"');
-          expect(html).not.toContain("/dataset/archive/");
-          // The licence and the link to the reference are still there.
-          expect(html).toContain('href="/dataset/reference"');
-          expect(html).toContain("Licence Information");
-        } finally {
-          Object.assign(workerEnv, { EXPORTS: undefined });
-        }
-      },
-    );
+    it.skipIf(!built)("links no manifest or archive before anything is published", async () => {
+      const bucket = new FakeDatasetBucket();
+      const bindings = { ...baseBindings, EXPORTS: bucket };
+      Object.assign(workerEnv, bindings);
+      try {
+        const worker = await builtWorker();
+        const res = await worker.fetch(
+          new Request("https://www.toiletmap.org.uk/dataset"),
+          bindings,
+          ctx,
+        );
+        expect(res.status).toBe(200);
+        const html = await res.text();
+        expect(html).toContain("hasn't been published yet");
+        expect(html).not.toContain('href="/dataset/latest/manifest.json"');
+        expect(html).not.toContain("/dataset/archive/");
+        // The licence and the link to the reference are still there.
+        expect(html).toContain('href="/dataset/reference"');
+        expect(html).toContain("Licence Information");
+      } finally {
+        Object.assign(workerEnv, { EXPORTS: undefined });
+      }
+    });
 
-    it.skipIf(!distExists)("says downloads are live-site only without the bucket", async () => {
+    it.skipIf(!built)("says downloads are live-site only without the bucket", async () => {
       Object.assign(workerEnv, baseBindings, { EXPORTS: undefined });
-      const worker = await loadWorker();
+      const worker = await builtWorker();
       const page = await worker.fetch(
         new Request("http://localhost:4321/dataset"),
         baseBindings,
@@ -351,7 +348,7 @@ describe("Client Worker SSR HTML Render", () => {
       expect(explorer.headers.get("location")).toBe("/explorer?q=x");
     });
 
-    it.skipIf(!distExists)("serves a file from the bucket with its headers", async () => {
+    it.skipIf(!built)("serves a file from the bucket with its headers", async () => {
       const bucket = new FakeDatasetBucket();
       bucket.put("latest/toilets.csv", '"id"\n"a"', {
         contentType: "text/csv; charset=utf-8",
@@ -360,7 +357,7 @@ describe("Client Worker SSR HTML Render", () => {
       const bindings = { ...baseBindings, EXPORTS: bucket };
       Object.assign(workerEnv, bindings);
       try {
-        const worker = await loadWorker();
+        const worker = await builtWorker();
         const res = await worker.fetch(
           new Request("https://www.toiletmap.org.uk/dataset/latest/toilets.csv"),
           bindings,
@@ -400,7 +397,6 @@ describe("Client Worker SSR HTML Render", () => {
   });
 
   describe("/explorer (needs dist/)", () => {
-    type Handler = { fetch: (req: Request, env: unknown, ctx: unknown) => Promise<Response> };
     const ctx = { waitUntil: () => undefined };
     const counts = {
       active: 12_000,
@@ -456,9 +452,7 @@ describe("Client Worker SSR HTML Render", () => {
         },
       };
       Object.assign(workerEnv, bindings);
-      const worker = (
-        (await import(/* @vite-ignore */ pathToFileURL(entryPath).href)) as { default: Handler }
-      ).default;
+      const worker = await builtWorker();
       const res = await worker.fetch(
         new Request(`https://www.toiletmap.org.uk${path}`, {
           headers: { "cf-connecting-ip": "203.0.113.7" },
@@ -471,39 +465,34 @@ describe("Client Worker SSR HTML Render", () => {
     const json = (body: unknown) =>
       new Response(JSON.stringify(body), { headers: { "content-type": "application/json" } });
 
-    it.skipIf(!distExists)(
-      "renders the overview, the list and the areas from the API",
-      async () => {
-        const { res, html, upstream } = await render("/explorer", (url) =>
-          json(url.pathname === "/api/loos/statistics" ? statistics : search),
-        );
-        expect(res.status).toBe(200);
-        expect(html).toContain("<title>Explore the data – Toilet Map</title>");
-        expect(html).toContain(
-          '<link rel="canonical" href="https://www.toiletmap.org.uk/explorer"',
-        );
-        expect(html).not.toContain("noindex");
-        expect(html).toContain("12,000");
-        expect(html).toContain("toilets on the map");
-        expect(html).toContain('href="/loos/0123456789abcdef01234567"');
-        expect(html).toContain("Market Street");
-        expect(html).toContain("Coverage by area");
-        expect(html).toContain('href="/dataset"');
-        for (const secret of ["secret removal note", "Secret Contributor", "secret note text"]) {
-          expect(html).not.toContain(secret);
-        }
-        // Both calls carry the visitor's IP, for the API's rate limits.
-        expect(upstream.map((request) => new URL(request.url).pathname).sort()).toEqual([
-          "/api/loos/search",
-          "/api/loos/statistics",
-        ]);
-        for (const request of upstream) {
-          expect(request.headers.get("cf-connecting-ip")).toBe("203.0.113.7");
-        }
-      },
-    );
+    it.skipIf(!built)("renders the overview, the list and the areas from the API", async () => {
+      const { res, html, upstream } = await render("/explorer", (url) =>
+        json(url.pathname === "/api/loos/statistics" ? statistics : search),
+      );
+      expect(res.status).toBe(200);
+      expect(html).toContain("<title>Explore the data – Toilet Map</title>");
+      expect(html).toContain('<link rel="canonical" href="https://www.toiletmap.org.uk/explorer"');
+      expect(html).not.toContain("noindex");
+      expect(html).toContain("12,000");
+      expect(html).toContain("toilets on the map");
+      expect(html).toContain('href="/loos/0123456789abcdef01234567"');
+      expect(html).toContain("Market Street");
+      expect(html).toContain("Coverage by area");
+      expect(html).toContain('href="/dataset"');
+      for (const secret of ["secret removal note", "Secret Contributor", "secret note text"]) {
+        expect(html).not.toContain(secret);
+      }
+      // Both calls carry the visitor's IP, for the API's rate limits.
+      expect(upstream.map((request) => new URL(request.url).pathname).sort()).toEqual([
+        "/api/loos/search",
+        "/api/loos/statistics",
+      ]);
+      for (const request of upstream) {
+        expect(request.headers.get("cf-connecting-ip")).toBe("203.0.113.7");
+      }
+    });
 
-    it.skipIf(!distExists)("keeps filtered views out of search results", async () => {
+    it.skipIf(!built)("keeps filtered views out of search results", async () => {
       const { res, html, upstream } = await render("/explorer?q=market&feature=radar", (url) =>
         json(url.pathname === "/api/loos/statistics" ? statistics : search),
       );
@@ -514,7 +503,7 @@ describe("Client Worker SSR HTML Render", () => {
       expect(new URL(searchCall?.url ?? "").searchParams.get("radar")).toBe("true");
     });
 
-    it.skipIf(!distExists)("still renders when the API is down", async () => {
+    it.skipIf(!built)("still renders when the API is down", async () => {
       const { res, html } = await render("/explorer", () => new Response("", { status: 503 }));
       expect(res.status).toBe(200);
       expect(html).toContain("The figures aren't available right now");
@@ -531,17 +520,14 @@ describe("Client Worker SSR HTML Render", () => {
       ENVIRONMENT: environment,
     };
     Object.assign(workerEnv, bindings);
-    const entry = (await import(/* @vite-ignore */ pathToFileURL(entryPath).href)) as {
-      default: { fetch: (req: Request, env: unknown, ctx: unknown) => Promise<Response> };
-    };
-    return entry.default.fetch(new Request(`http://localhost:4321${path}`), bindings, {
+    return (await builtWorker()).fetch(new Request(`http://localhost:4321${path}`), bindings, {
       waitUntil: () => {
         /* noop */
       },
     });
   };
 
-  it.skipIf(!distExists)(
+  it.skipIf(!built)(
     "the /dev/components kitchen sink is a 404 in production and renders in preview (needs dist/)",
     async () => {
       const production = await fetchBuilt("/dev/components", "production");
@@ -556,7 +542,7 @@ describe("Client Worker SSR HTML Render", () => {
     },
   );
 
-  it.skipIf(!distExists)(
+  it.skipIf(!built)(
     "an unknown path gets the site's own 404 page, with its header (needs dist/)",
     async () => {
       const response = await fetchBuilt("/no-such-page", "production");
