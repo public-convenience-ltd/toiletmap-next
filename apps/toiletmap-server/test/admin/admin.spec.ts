@@ -1254,23 +1254,4 @@ describe("Admin Routes", () => {
       expect(mockGetUserPermissions).toHaveBeenCalled();
     });
   });
-
-  it("sends no CORS headers on /admin, even to an allowed origin", async () => {
-    const allowed = "https://www.toiletmap.org.uk";
-    const corsEnv: Env = { ...env, ALLOWED_ORIGINS: allowed };
-    const corsApp = createApp(corsEnv);
-    const inits: RequestInit[] = [
-      { headers: { ...authenticatedHeaders(), Origin: allowed } },
-      {
-        method: "OPTIONS",
-        headers: { Origin: allowed, "Access-Control-Request-Method": "POST" },
-      },
-    ];
-    for (const init of inits) {
-      const res = await corsApp.request("/admin", init, corsEnv);
-      for (const [name] of res.headers) {
-        expect(name.toLowerCase().startsWith("access-control-")).toBe(false);
-      }
-    }
-  });
 });

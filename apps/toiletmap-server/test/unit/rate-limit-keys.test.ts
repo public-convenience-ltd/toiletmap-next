@@ -134,31 +134,24 @@ describe("checkRateLimit", () => {
     expect(limit).toHaveBeenCalledWith({ key: "anon-write:203.0.113.7" });
   });
 
-  it("answers 429 over the limit and logs Rate limit exceeded, without the key", async () => {
-    const lines = captureLogs();
+  // What the limiter logs, and that it never logs the key: request-logger.test.ts.
+  it("answers 429 over the limit", async () => {
+    captureLogs();
     const response = await check({ limit: vi.fn().mockResolvedValue({ success: false }) });
     expect(response.status).toBe(429);
     expect(await response.json()).toEqual({
       message: "Too many submissions, please try again in a minute",
       error: "rate_limit_exceeded",
     });
-    const output = lines.join("\n");
-    expect(output).toContain("Rate limit exceeded");
-    expect(output).toContain("anon-write");
-    expect(output).not.toContain("203.0.113.7");
   });
 
   it.each([
     ["an Error", new Error("limiter down")],
     ["something else", "limiter down"],
-  ])("fails open, and logs it, when the binding throws %s", async (_label, failure) => {
-    const lines = captureLogs();
+  ])("fails open when the binding throws %s", async (_label, failure) => {
+    captureLogs();
     const response = await check({ limit: vi.fn().mockRejectedValue(failure) });
     expect(response.status).toBe(200);
-    const output = lines.join("\n");
-    expect(output).toContain("limiter down");
-    expect(output).toContain("anon-write");
-    expect(output).not.toContain("203.0.113.7");
   });
 
   it("fails open when the binding is missing", async () => {

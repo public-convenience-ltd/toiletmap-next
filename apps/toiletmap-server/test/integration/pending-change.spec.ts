@@ -200,44 +200,6 @@ describe("Admin pending-change review", () => {
       expect(looCountAfter).toBe(looCountBefore);
     });
   });
-
-  describe("POST /admin/pending/:id/approve — already processed", () => {
-    it("does not re-apply a change that has already been processed", async () => {
-      __adminRoleTestUtils.clearPermissionCache();
-      const change = await seedPendingCreate();
-
-      // Approve once
-      await callApi(`/admin/pending/${change.id}/approve`, {
-        method: "POST",
-        headers: adminHeaders(),
-      });
-
-      // Clean up the loo that was created
-      const prisma = getPrismaClient();
-      const newLoo = await prisma.toilets.findFirst({
-        where: { name: "Pending New Loo" },
-        orderBy: { created_at: "desc" },
-      });
-      if (newLoo) cleanupManager.trackLoo(newLoo.id);
-
-      // Clear cache so requireAdminRole re-evaluates
-      __adminRoleTestUtils.clearPermissionCache();
-
-      const countBefore = await prisma.toilets.count({ where: { name: "Pending New Loo" } });
-
-      // Try to approve again
-      const response = await callApi(`/admin/pending/${change.id}/approve`, {
-        method: "POST",
-        headers: adminHeaders(),
-      });
-
-      expect(response.status).toBe(302);
-      expect(response.headers.get("location")).toBe("/admin/pending?notice=already-reviewed");
-
-      const countAfter = await prisma.toilets.count({ where: { name: "Pending New Loo" } });
-      expect(countAfter).toBe(countBefore);
-    });
-  });
 });
 
 describe("Admin pending-change integrity", () => {

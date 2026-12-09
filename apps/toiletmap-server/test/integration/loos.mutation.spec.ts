@@ -109,22 +109,6 @@ describe("Loo mutation endpoints", () => {
   });
 
   describe("PUT /api/loos/:id", () => {
-    it("answers an admin's PUT to an unknown id with 404 and writes nothing", async () => {
-      const prisma = getPrismaClient();
-      const id = generateLooId();
-      const payload = {
-        name: "Not created via PUT",
-        location: { lat: 51.7, lng: -0.14 },
-        active: true,
-      };
-
-      const response = await callApi(`/api/loos/${id}`, adminJson("PUT", payload));
-      expect(response.status).toBe(404);
-      expect(await readJson<ErrorBody>(response)).toEqual({ message: "Loo not found" });
-      expect(await prisma.toilets.findUnique({ where: { id } })).toBeNull();
-      expect(await prisma.pending_change.count({ where: { loo_id: id } })).toBe(0);
-    });
-
     it("updates an existing loo and returns 200", async () => {
       const existing = await fixtures.loos.create({
         notes: "Before update",

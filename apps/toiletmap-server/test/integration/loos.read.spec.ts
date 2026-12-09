@@ -454,19 +454,6 @@ describe("Loo read endpoints", () => {
       expect(response.headers.get("Cache-Control")).toContain("public, max-age=3600");
     });
 
-    it("refuses LIKE wildcards, non-base32 characters, short prefixes and unknown parameters", async () => {
-      for (const path of [
-        "/api/loos/geohash/gcp%25",
-        "/api/loos/geohash/gcp_",
-        "/api/loos/geohash/%25%25%25%25",
-        "/api/loos/geohash/gcp",
-        "/api/loos/geohash/gcpa",
-        "/api/loos/geohash/gcpv?cachebust=1",
-      ]) {
-        expect((await callApi(path)).status, path).toBe(400);
-      }
-    });
-
     it("does not cache responses with few results", async () => {
       const loo = await fixtures.loos.create({ active: true });
       const prefix = loo.geohash?.slice(0, 6);

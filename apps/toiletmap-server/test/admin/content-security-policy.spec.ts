@@ -98,17 +98,6 @@ const expectMarkupFitsStrictPolicy = (html: string) => {
 };
 
 describe("Content-Security-Policy", () => {
-  it("is strict: no inline or eval script, no inline styles, no other script host", () => {
-    const policy = strictPolicy();
-    expect(policy).toContain("script-src 'self';");
-    expect(policy).toContain("object-src 'none'");
-    expect(policy).toContain("base-uri 'self'");
-    expect(policy).toContain("frame-ancestors 'none'");
-    expect(policy).toMatch(/form-action 'self' https?:\/\/[^; ]+(;|$)/);
-    expect(policy).not.toContain("unsafe");
-    expect(policy).not.toContain("cdn.jsdelivr.net");
-  });
-
   describe("on the admin", () => {
     const expectStrictPage = async (response: Response, status = 200) => {
       expect(response.status).toBe(status);

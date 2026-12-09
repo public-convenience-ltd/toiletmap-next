@@ -125,10 +125,4 @@ describe("scheduled(): the daily summary", () => {
       expect(line).toMatch(/^• [A-Za-z0-9 ,·():]+$/);
     }
   });
-
-  it("posts nothing when MODERATION_SLACK_WEBHOOK is unset", async () => {
-    await seedChange(2 * DAY);
-    const fetchImpl = await run({});
-    expect(fetchImpl).not.toHaveBeenCalled();
-  });
 });

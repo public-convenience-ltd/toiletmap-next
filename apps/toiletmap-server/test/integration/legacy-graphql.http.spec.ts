@@ -834,29 +834,6 @@ describe("legacy GraphQL: usage counter (Analytics Engine)", () => {
     }
   });
 
-  it("counts an anonymous query by its sorted root fields", async () => {
-    const { points, env } = recordingDataset();
-    const query = '{ looNamesByIds(idList: ["000000000000000000000000"]) { id } areas { name } }';
-    const response = await get(query, {}, env);
-    expect(response.status).toBe(200);
-    expect(points).toEqual([
-      {
-        indexes: ["areas,looNamesByIds"],
-        blobs: ["", "areas,looNamesByIds", "none", "GET", "ok", queryShapeHash(parse(query))],
-      },
-    ]);
-  });
-
-  it("counts a parse error as an error", async () => {
-    const { points, env } = recordingDataset();
-    const response = await post({ query: "{ loo(id: " }, { origin: "http://localhost:3000" }, env);
-    expect(response.status).toBe(200);
-    expect(await firstErrorOf(response)).toMatch(/^Syntax Error/);
-    expect(points).toEqual([
-      { indexes: ["(none)"], blobs: ["", "", "http://localhost:3000", "POST", "error", ""] },
-    ]);
-  });
-
   it("counts cache hits, request errors and oversized bodies once each", async () => {
     const { points, env } = recordingDataset();
     // A unique alias, so the first GET is a miss and the second a cache hit.

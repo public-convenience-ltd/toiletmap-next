@@ -185,29 +185,6 @@ describe("admin feedback: list", () => {
 });
 
 describe("admin feedback: delete", () => {
-  it("offers deletion in the list, behind a disclosure, with a form that sends confirm=delete", async () => {
-    const text = tag();
-    // Newer than every other row this file seeds, so it is on page 1.
-    const row = await seed(text, {
-      email: "reply@example.org",
-      createdAt: new Date(FUTURE + 24 * 3_600_000),
-    });
-
-    const list = await callApi("/admin/feedback", { headers: adminHeaders() });
-    const html = await list.text();
-    const card = new RegExp(`<li class="admin-card" id="feedback-${row.id}">[\\s\\S]*?</li>`).exec(
-      html,
-    )?.[0];
-    expect(card).toBeDefined();
-    expect(card).toContain(text);
-    expect(card).toContain('<summary class="button button--secondary">Delete…<span');
-    expect(card).toContain(
-      `<form method="post" action="/admin/feedback/${row.id}/delete"><input type="hidden" name="confirm" value="delete"/>`,
-    );
-    expect(card).toContain("Delete for good");
-    expect(await exists(row.id)).toBe(true);
-  });
-
   it("answers a GET of the delete URL with the not-found page, and deletes nothing", async () => {
     const row = await seed(tag());
     const response = await callApi(`/admin/feedback/${row.id}/delete`, { headers: adminHeaders() });

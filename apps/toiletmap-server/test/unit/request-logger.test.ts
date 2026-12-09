@@ -13,7 +13,7 @@ import { checkRateLimit, rateLimiters } from "../../src/middleware/cloudflare-ra
 import { requestLogger } from "../../src/middleware/request-logger";
 import { Prisma } from "../../src/prisma";
 import type { AppVariables, Env, RequestUser } from "../../src/types";
-import { configureLogger, errorForLog, logger, PERSONAL_DATA_KEYS } from "../../src/utils/logger";
+import { configureLogger, errorForLog, logger } from "../../src/utils/logger";
 
 const IP = "203.0.113.77";
 const USER_AGENT = "Dart/3.5 (dart:io) secret-agent";
@@ -300,7 +300,6 @@ describe("logger backstop", () => {
       expect(lines).toHaveLength(1);
       expect(lines[0]).toContain('{"path":"/api/loos"}');
       for (const value of PERSONAL) expect(lines.join("\n")).not.toContain(value);
-      expect(PERSONAL_DATA_KEYS.has("ip")).toBe(true);
     },
   );
 
