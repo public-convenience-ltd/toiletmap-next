@@ -167,7 +167,7 @@ test.describe("map", () => {
     await waitForMapToSettle(page.locator("#map"));
     await expect(marker).toBeInViewport();
     expect(
-      await isOnTop(page.locator("#map .loo-marker").filter({ has: marker }), { x: 0.5, y: 1 / 3 }),
+      await isOnTop(page.locator("#map .loo-marker:has(svg[height='44'])"), { x: 0.5, y: 1 / 3 }),
       "the selected marker should not be covered by other UI",
     ).toBe(true);
   });
