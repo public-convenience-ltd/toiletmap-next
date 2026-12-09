@@ -11,6 +11,14 @@
   "postUpdateOptions": [
     "pnpmDedupe"
   ],
+  "lockFileMaintenance": {
+    "description": "On the 1st of each month, in the same early-morning hours as schedule:weekly, re-resolve pnpm-lock.yaml within the existing ranges (pnpm's minimumReleaseAge still applies), so transitive packages do not go stale. A person merges it.",
+    "enabled": true,
+    "schedule": [
+      "* 0-3 1 * *"
+    ],
+    "automerge": false
+  },
   "labels": [
     "dependencies"
   ],
