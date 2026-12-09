@@ -1,16 +1,19 @@
-import { zValidator } from "@hono/zod-validator";
+import type { Env, MiddlewareHandler } from "hono";
+import { validator } from "hono/validator";
 import { z } from "zod";
 import type { ErrorResponse, ValidationErrorResponse } from "./responses";
 
 /** What Hono's validator parses as JSON (`jsonRegex` in hono/validator); anything else it reads as `{}`. */
 const JSON_CONTENT_TYPE = /^application\/([a-z-.]+\+)?json(;\s*[a-zA-Z0-9-]+=([^;]+))*$/i;
 
-export const validate = <T extends z.ZodType>(
-  target: "json" | "query" | "param" | "form" | "header" | "cookie",
+/** Validates one part of the request with `schema`; the route reads the result with `c.req.valid(target)`. */
+export const validate = <T extends z.ZodType, Target extends "json" | "query" | "param">(
+  target: Target,
   schema: T,
   message: string = "Invalid request",
 ) => {
-  const middleware = zValidator(target, schema, (result, c) => {
+  const middleware = validator(target, async (value, c) => {
+    const result = await schema.safeParseAsync(value);
     if (!result.success) {
       return c.json(
         {
@@ -20,7 +23,12 @@ export const validate = <T extends z.ZodType>(
         400,
       );
     }
-  });
+    return result.data;
+  }) as MiddlewareHandler<
+    Env,
+    string,
+    { in: { [K in Target]: z.input<T> }; out: { [K in Target]: z.output<T> } }
+  >;
   if (target !== "json") return middleware;
 
   // A body with another content type would be validated as `{}`, its fields dropped: refuse it.

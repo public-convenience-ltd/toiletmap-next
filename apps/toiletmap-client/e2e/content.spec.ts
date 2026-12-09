@@ -51,6 +51,37 @@ test.describe("content pages", () => {
   });
 });
 
+test.describe("dataset reference", () => {
+  test("/dataset links to it; it fits a phone, with the header row closed until opened", async ({
+    page,
+  }) => {
+    await page.setViewportSize(PHONE);
+    await page.goto("/dataset");
+    await page.getByRole("link", { name: "dataset reference", exact: true }).click();
+    await expect(page).toHaveURL(/\/dataset\/reference$/);
+    await expect(page).toHaveTitle("Dataset Reference – Toilet Map");
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("Dataset Reference");
+    await expectNoHorizontalOverflow(page);
+
+    // A group link at the top of Fields goes to that group.
+    await page.getByRole("link", { name: "Opening times", exact: true }).click();
+    await expect(page).toHaveURL(/#fields-hours$/);
+    await expect(page.getByRole("heading", { level: 3, name: "Opening times" })).toBeInViewport();
+
+    // The CSV header row is closed until asked for, and wraps when open.
+    const headerRow = page.locator("details pre");
+    await expect(headerRow).toBeHidden();
+    await page.getByText(/^Show the header row \(\d+ columns\)$/).click();
+    await expect(headerRow).toBeVisible();
+    await expect(headerRow).toContainText("id,created_at,");
+    await expectNoHorizontalOverflow(page);
+
+    // Back to the downloads and the licence.
+    await page.getByRole("link", { name: "dataset page", exact: true }).click();
+    await expect(page).toHaveURL(/\/dataset$/);
+  });
+});
+
 test.describe("app page", () => {
   test("/app links to both stores and the app privacy policy", async ({ page }) => {
     // Reached from the footer, as on the legacy site.

@@ -13,8 +13,9 @@ Context for AI coding agents working in this repository. Humans should start at 
 - `packages/auth`: Auth0 token verification, and the token-response schema
   (`@toiletmap/auth/token-response`), for both workers.
 - `packages/opening-hours`: opening-times rules for the server, client and design system.
-- `packages/api-contract`: REST response schemas (Zod) and shared limits for both workers.
-  Browser code imports only its types and the Zod-free `@toiletmap/api-contract/limits`.
+- `packages/api-contract`: REST response schemas (Zod), shared limits and geohash encoding for
+  both workers. Browser code imports only its types and the Zod-free
+  `@toiletmap/api-contract/limits` and `@toiletmap/api-contract/geohash`.
 
 Paths starting with `src/` or `test/` are under `apps/toiletmap-server/` unless noted.
 

@@ -76,6 +76,7 @@ const NOT_REDIRECTED = [
   "/posts/loos-in-the-news",
   "/about",
   "/dataset",
+  "/dataset/reference",
   "/explorer",
   "/explorer?q=cafe",
   "/api/loos",

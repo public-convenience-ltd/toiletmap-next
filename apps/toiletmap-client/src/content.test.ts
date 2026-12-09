@@ -181,8 +181,8 @@ describe("content collections", () => {
     expect(policy?.body.match(/^## /gm)).toHaveLength(10);
   });
 
-  it("leaves /dataset to its own page and links to no legacy-only routes", () => {
-    expect(pages.find((page) => page.id === "dataset")).toBeUndefined();
+  it("leaves /dataset and its reference to their own pages and links to no legacy-only routes", () => {
+    expect(pages.find((page) => page.id.startsWith("dataset"))).toBeUndefined();
     for (const entry of [...posts, ...pages]) {
       expect(entry.body, entry.file).not.toMatch(/\]\(\/(?:explorer\/|map|login|dataset)\b/);
       // Links to our own toilets are relative, so they also work on previews.
