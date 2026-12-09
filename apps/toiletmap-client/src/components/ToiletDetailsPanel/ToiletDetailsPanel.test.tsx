@@ -838,7 +838,7 @@ describe("ToiletDetailsPanel", () => {
             removalCategory: "does_not_exist",
             removalReason: "Reported as not existing at this location.",
           }),
-        ).toBe("Removed from the map: Doesn't exist or is in the wrong place");
+        ).toBe("Removed from the map: Doesn't exist");
         // Anything the reporter wrote is kept.
         expect(
           removalSummary({

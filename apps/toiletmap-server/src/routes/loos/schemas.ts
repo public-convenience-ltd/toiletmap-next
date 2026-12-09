@@ -282,9 +282,7 @@ const reportFieldsSchema = z
       .enum(REMOVAL_CATEGORIES, {
         message: `reason must be one of: ${REMOVAL_CATEGORIES.join(", ")}`,
       })
-      .describe(
-        "permanently_closed, does_not_exist (or in the wrong place), not_public, duplicate, or other.",
-      ),
+      .describe("permanently_closed, does_not_exist, not_public, duplicate, or other."),
     details: optionalDetails.describe(
       `Free text, stored as \`removalReason\`. Required for \`other\`; otherwise a default sentence for the reason is stored. ${DETAILS_TRIMMED}`,
     ),

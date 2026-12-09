@@ -13,10 +13,12 @@ import { env } from "cloudflare:workers";
 import {
   FEEDBACK_LOO_PARAM,
   FEEDBACK_PATH,
+  FEEDBACK_TOPIC_PARAM,
   type FeedbackOutcome,
   feedbackBody,
   feedbackOutcome,
   feedbackRoute,
+  feedbackTopic,
   hasErrors,
   RATE_LIMITED_MESSAGE,
   SERVER_MESSAGE,
@@ -45,6 +47,7 @@ const field = (form: FormData | null, name: string) => {
 
 let initial: FeedbackFormInitial = {};
 let looId: string | null = Astro.url.searchParams.get(FEEDBACK_LOO_PARAM);
+let topic = feedbackTopic(Astro.url.searchParams.get(FEEDBACK_TOPIC_PARAM));
 
 if (Astro.request.method === "POST") {
   // The no-JavaScript path. (Astro's checkOrigin has already refused cross-site form posts.)
@@ -58,6 +61,7 @@ if (Astro.request.method === "POST") {
   const text = field(form, "text");
   const email = field(form, "email");
   looId = field(form, FEEDBACK_LOO_PARAM) || null;
+  topic = feedbackTopic(field(form, FEEDBACK_TOPIC_PARAM));
   if (!isPlausibleLooId(looId)) looId = null;
 
   const errors = validateFeedback({ text, email });
@@ -144,5 +148,5 @@ const title = initial.sent
       </p>
     )
   }
-  <FeedbackForm slot="after" client:load loo={loo} initial={initial} />
+  <FeedbackForm slot="after" client:load loo={loo} topic={topic} initial={initial} />
 </ContentLayout>
