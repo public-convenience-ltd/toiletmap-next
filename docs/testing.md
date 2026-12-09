@@ -36,6 +36,7 @@ Specs are flat files: `test/integration/<area>.spec.ts`. Helpers in `test/integr
 | --- | --- |
 | `callApi(path, init)` (`test-client.ts`) | Calls the worker's `fetch` directly, with `buildTestEnv()` |
 | `readJson<T>(response)`, `jsonRequest(...)` | Response and request helpers |
+| `readContract<T>(response, schema)` | `readJson`, and fails unless the body is exactly an `@toiletmap/api-contract` schema (no unknown or missing field) |
 | `buildTestEnv(overrides)` (`env.ts`) | Worker env: test database, mock Auth0, allow-all rate limiters, no KV |
 | `getTestContext().issueToken(claims)` (`setup.ts`) | A signed token. Default tokens have no permissions; pass `permissions: ["access:admin"]` for an admin. |
 | `bearer(claims)` (`session.ts`) | An `Authorization: Bearer` header with such a token; `sessionHeaders(...)` is the admin's cookie session |
