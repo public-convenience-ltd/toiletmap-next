@@ -70,7 +70,6 @@ import {
   type DumpResponse,
   type ReportListResponse,
   type RestoredLooResponse,
-  type RichDumpResponse,
   type SavedLooResponse,
   type StateConflictResponse,
   type UpdatesResponse,
@@ -353,11 +352,10 @@ loosRouter.get(
 );
 
 /**
- * GET /loos/dump[?rich=true]
+ * GET /loos/dump
  *
- * Every active, located loo: compressed `[id, geohash, filterMask]` tuples by
- * default, full LooResponse objects with `rich=true` (heavy; for API
- * consumers). The body carries a sync `cursor` for `/updates`.
+ * Every active, located loo as compressed `[id, geohash, filterMask]` tuples,
+ * with a sync `cursor` for `/updates`.
  *
  * Freshness: the ETag is a dataset version (see LooService.getDatasetVersion), so
  * `If-None-Match` revalidation is a single cheap query and a 304. The
@@ -366,41 +364,29 @@ loosRouter.get(
  * carries the cursor from when it was built, which is older and therefore
  * still safe (it only widens the next `/updates` window).
  */
-loosRouter.get(
-  "/dump",
-  validate("query", dumpQuerySchema, "Invalid dump query"),
-  heavyReadLimit((c) => validated(c, "query").rich === true),
-  async (c) => {
-    const { rich } = c.req.valid("query");
-    const looService = c.get("looService");
+loosRouter.get("/dump", validate("query", dumpQuerySchema, "Invalid dump query"), async (c) => {
+  const looService = c.get("looService");
 
-    // Read before the dump query: see LooService.getSyncCursor.
-    const version = await looService.getDatasetVersion();
-    const etag = dumpEtag(version, rich);
-    const headers = { "Cache-Control": DUMP_CACHE_CONTROL, ETag: etag };
+  // Read before the dump query: see LooService.getSyncCursor.
+  const version = await looService.getDatasetVersion();
+  const etag = dumpEtag(version);
+  const headers = { "Cache-Control": DUMP_CACHE_CONTROL, ETag: etag };
 
-    if (etagMatches(c.req.header("If-None-Match"), etag)) {
-      return c.body(null, 304, headers);
-    }
+  if (etagMatches(c.req.header("If-None-Match"), etag)) {
+    return c.body(null, 304, headers);
+  }
 
-    const { origin } = new URL(c.req.url);
-    const key = `${origin}/api/loos/dump?rich=${rich}&v=${encodeURIComponent(etag)}`;
-    const cached = await edgeCache.match(c, key, DUMP_CACHE_CONTROL);
-    if (cached) return cached;
+  const { origin } = new URL(c.req.url);
+  const key = `${origin}/api/loos/dump?v=${encodeURIComponent(etag)}`;
+  const cached = await edgeCache.match(c, key, DUMP_CACHE_CONTROL);
+  if (cached) return cached;
 
-    const withCursor = <Item>(data: Item[]) => ({
-      data,
-      count: data.length,
-      cursor: version.cursor,
-    });
-    const body = rich
-      ? (withCursor(await looService.getAll()) satisfies RichDumpResponse)
-      : (withCursor(await looService.getAllCompressed()) satisfies DumpResponse);
-    const response = c.json(body, 200, headers);
-    edgeCache.put(c, key, response, DUMP_EDGE_TTL_SECONDS);
-    return response;
-  },
-);
+  const data = await looService.getAllCompressed();
+  const body = { data, count: data.length, cursor: version.cursor } satisfies DumpResponse;
+  const response = c.json(body, 200, headers);
+  edgeCache.put(c, key, response, DUMP_EDGE_TTL_SECONDS);
+  return response;
+});
 
 /** GET /loos/proximity */
 loosRouter.get(

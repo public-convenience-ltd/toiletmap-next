@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { createFixtureFactory } from "./utils/fixtures";
-import type { CompressedLoo, ListBody, LooResponse } from "./utils/response-types";
+import type { CompressedLoo, ListBody } from "./utils/response-types";
 import { bearer } from "./utils/session";
 import { callApi, readJson } from "./utils/test-client";
 
@@ -55,24 +55,12 @@ describe("Loo dump endpoint", () => {
     });
   });
 
-  describe("GET /api/loos/dump?rich=true", () => {
-    it("returns full loo details", async () => {
-      const activeLoo = await fixtures.loos.create({
-        active: true,
-        name: "Rich Dump Test Loo",
-      });
-
-      const response = await callApi("/api/loos/dump?rich=true");
-      expect(response.status).toBe(200);
-      const body = await readJson<ListBody<LooResponse>>(response);
-
-      expect(body.count).toBeGreaterThanOrEqual(1);
-
-      // Should contain active loo with full details
-      const activeItem = body.data.find((loo) => loo.id === activeLoo.id);
-      expect(activeItem).toBeDefined();
-      expect(activeItem?.name).toBe("Rich Dump Test Loo");
-      expect(activeItem?.geohash).toBe(activeLoo.geohash);
-    });
+  it("takes no query parameters: rich=true is a 400", async () => {
+    const response = await callApi("/api/loos/dump?rich=true");
+    expect(response.status).toBe(400);
+    expect(response.headers.get("ETag")).toBeNull();
+    const body = await readJson<{ message: string; issues: { _errors: string[] } }>(response);
+    expect(body.message).toBe("Invalid dump query");
+    expect(body.issues._errors.join(" ")).toContain("rich");
   });
 });

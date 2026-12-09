@@ -1,4 +1,4 @@
-import { type Context, Hono } from "hono";
+import { Hono } from "hono";
 import { contextStorage } from "hono/context-storage";
 import { requireAdminAuth } from "../auth/middleware";
 import { rateLimiters } from "../middleware/cloudflare-rate-limit";
@@ -12,9 +12,9 @@ import { datasetRegenerate } from "./pages/dataset";
 import { renderAdminDenied } from "./pages/errors/access-denied";
 import { renderAdminNotFound } from "./pages/errors/not-found";
 import { renderAdminServerError } from "./pages/errors/server-error";
-import { feedbackDelete, feedbackDeleteRedirect, feedbackList } from "./pages/feedback";
+import { feedbackDelete, feedbackList } from "./pages/feedback";
 import { insightsOverview } from "./pages/insights";
-import { looDetail, looEdit, loosCreate, loosList } from "./pages/loos";
+import { looDetail, loosList } from "./pages/loos";
 import { pendingApprove, pendingList, pendingReadOnly, pendingReject } from "./pages/pending";
 import { signedOut } from "./pages/signed-out";
 
@@ -74,10 +74,7 @@ admin.use("*", async (c, next) => {
 
 // Protected routes
 admin.get("/", insightsOverview);
-admin.get("/insights", insightsOverview);
 admin.get("/loos", loosList);
-admin.get("/loos/create", loosCreate);
-admin.get("/loos/:id/edit", looEdit);
 admin.get("/loos/:id", looDetail);
 admin.get("/pending", pendingList);
 // The write kill switch's read-only mode freezes the moderation queue too.
@@ -89,14 +86,7 @@ admin.post("/pending/:id/approve", pendingWriteGate, pendingApprove);
 admin.post("/pending/:id/reject", pendingWriteGate, pendingReject);
 admin.post("/dataset/regenerate", datasetRegenerate);
 admin.get("/feedback", feedbackList);
-// The old confirmation page: deleting now happens from the list.
-admin.get("/feedback/:id/delete", feedbackDeleteRedirect);
 admin.post("/feedback/:id/delete", feedbackDelete);
-
-// The old user statistics page: the Overview replaces it (aggregates only, no per-person data).
-const toOverview = (c: Context) => c.redirect("/admin", 301);
-admin.get("/users", toOverview);
-admin.get("/users/statistics", toOverview);
 
 // Last: any other admin path, after the checks above (signed out, it still redirects to
 // sign in; signed in without access:admin, it is the access page).

@@ -56,7 +56,6 @@ const createFakeService = () => {
       updatedAtSum: "0",
       cursor: "2026-01-01T00:00:00.000Z",
     }),
-    getAll: record("getAll", []),
     getAllCompressed: record("getAllCompressed", []),
     getSyncCursor: record("getSyncCursor", "2026-01-01T00:00:00.000Z"),
     getUpdates: record("getUpdates", { upserted: [], deleted: [] }),
@@ -127,6 +126,7 @@ describe("GET /api/loos/geohash/:geohash input", () => {
 describe("strict query schemas", () => {
   it.each([
     "/api/loos/dump?cachebust=1",
+    "/api/loos/dump?rich=true",
     "/api/loos/geohash/gcpvj?compressed=true&x=1",
     "/api/loos/proximity?lat=51.5&lng=-0.12&_=123",
     "/api/loos/search?search=abc&foo=bar",
@@ -308,7 +308,6 @@ describe("blank values and numbers", () => {
     for (const path of [
       proximity("lat=51.5&lng=-0.12&includeInactive="),
       "/api/loos/geohash/gcpvj?compressed=&summary=%20",
-      "/api/loos/dump?rich=",
       `/api/loos/${LOO_ID}/reports?hydrate=`,
     ]) {
       expect((await request(service, path)).status, path).toBe(200);
@@ -319,8 +318,6 @@ describe("blank values and numbers", () => {
     });
     expect(named(calls, "getWithinGeohash")).toHaveLength(1);
     expect(named(calls, "getWithinGeohashCompressed")).toHaveLength(0);
-    expect(named(calls, "getAllCompressed")).toHaveLength(1);
-    expect(named(calls, "getAll")).toHaveLength(0);
     expect(named(calls, "getReports")[0]?.args[1]).toEqual({
       hydrate: false,
       includeContributors: false,
@@ -589,7 +586,6 @@ describe("heavy-read limiter", () => {
   };
 
   it.each([
-    "/api/loos/dump?rich=true",
     "/api/loos/search?limit=51",
     "/api/loos/search?limit=25&page=42",
     "/api/loos/proximity?lat=51.5&lng=-0.12&radius=5001",
@@ -605,7 +601,6 @@ describe("heavy-read limiter", () => {
 
   it.each([
     "/api/loos/dump",
-    "/api/loos/dump?rich=",
     "/api/loos/proximity?lat=51.5&lng=-0.12&radius=5000",
     "/api/loos/proximity?lat=51.5&lng=-0.12&radius=",
     "/api/loos/geohash/gcpvj",

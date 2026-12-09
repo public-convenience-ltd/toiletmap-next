@@ -369,7 +369,6 @@ describe("the sub is never published", () => {
       callApi(`/api/loos/geohash/${geohash?.slice(0, 6)}`),
       callApi(`/api/loos/proximity?lat=${LONDON.lat}&lng=${LONDON.lng}&radius=50`),
       callApi(`/api/loos/search?search=${encodeURIComponent(name)}`, { headers: admin }),
-      callApi("/api/loos/dump?rich=true"),
       callApi(`/api/graphql?query=${encodeURIComponent(graphql)}`),
     ]);
 

@@ -67,7 +67,7 @@ Auth0 and `astro dev` on http://localhost:4321, with `env.development` of `wrang
 | `/api/csp-report` | CSP violation reports |
 | `/sitemap.xml`, `/robots.txt`, `/posts/rss.xml` | SEO |
 | `/dev/components` | Design-system kitchen sink, dev and preview only ([developer tools](#developer-tools)) |
-| `/loo/*`, `/map/*`, `/explorer/*`, `/login`, `/api/auth/*`, `/api/admin`, `/api/decap-oauth/*` | Legacy URLs, 301-redirected ([docs/security.md](docs/security.md#legacy-url-redirects)) |
+| `/map/*`, `/explorer/*`, `/login`, `/api/auth/*`, `/api/admin`, `/api/decap-oauth/*` | Legacy URLs, 301-redirected ([docs/security.md](docs/security.md#legacy-url-redirects)) |
 
 Unknown paths get the 404 page; unhandled errors the prerendered 500 page.
 

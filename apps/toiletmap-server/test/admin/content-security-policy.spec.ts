@@ -119,7 +119,7 @@ describe("Content-Security-Policy", () => {
       return html;
     };
 
-    it.each(["/admin", "/admin/insights", "/admin/loos", "/admin/pending", "/admin/feedback"])(
+    it.each(["/admin", "/admin/loos", "/admin/pending", "/admin/feedback"])(
       "%s has the strict policy and markup that fits it",
       async (path) => {
         await expectStrictPage(await callApi(path, { headers: adminHeaders() }));

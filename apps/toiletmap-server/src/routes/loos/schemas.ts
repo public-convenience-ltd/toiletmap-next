@@ -486,13 +486,7 @@ export const geohashQuerySchema = z
   })
   .strict();
 
-export const dumpQuerySchema = z
-  .object({
-    rich: queryFlag(
-      'Return full loo details instead of compressed tuples. WARNING: Large response size. Has its own ETag (`W/"dump-rich-..."`).',
-    ),
-  })
-  .strict();
+export const dumpQuerySchema = z.object({}).strict();
 
 export const reportsQuerySchema = z
   .object({

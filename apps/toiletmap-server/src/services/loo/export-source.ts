@@ -38,7 +38,7 @@ export type ExportSourceRow = Prisma.toiletsGetPayload<{ select: typeof exportSo
  * Every active loo as a raw `toilets` row, for the public dataset export
  * (`services/export`). Ordered by id.
  *
- * Unlike `getAll` (reads.ts), this keeps the database column names and values
+ * Unlike the REST reads (reads.ts), this keeps the database column names and values
  * the legacy export published (`area_id`, the GeoJSON `location`, the raw
  * `opening_times`, the area's `id`), and does not drop loos without a
  * location. Columns are an allowlist: `contributors`, `removal_reason` and
