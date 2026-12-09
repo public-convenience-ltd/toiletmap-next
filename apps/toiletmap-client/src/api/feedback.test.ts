@@ -6,6 +6,7 @@ import {
   feedbackHref,
   feedbackOutcome,
   feedbackRoute,
+  feedbackTopic,
   NETWORK_MESSAGE,
   SERVER_MESSAGE,
   sendFeedback,
@@ -78,6 +79,14 @@ describe("feedbackBody / feedbackRoute / feedbackHref", () => {
     expect(feedbackRoute(null)).toBe("/feedback");
     expect(feedbackHref("abc123")).toBe("/feedback?loo=abc123");
     expect(feedbackHref()).toBe("/feedback");
+  });
+
+  it("adds a known topic to a message about a toilet, and ignores unknown ones", () => {
+    expect(feedbackHref("abc123", "location")).toBe("/feedback?loo=abc123&topic=location");
+    expect(feedbackHref(null, "location")).toBe("/feedback");
+    expect(feedbackTopic("location")).toBe("location");
+    expect(feedbackTopic("other")).toBeNull();
+    expect(feedbackTopic(null)).toBeNull();
   });
 });
 

@@ -147,6 +147,7 @@ export default function ReportProblem({
   const headingRef = useFocusOnChange(step);
   const submitErrorRef = useRef<HTMLDivElement>(null);
   const choiceRef = useRef<HTMLInputElement>(null);
+  const doesNotExistRef = useRef<HTMLInputElement>(null);
   const duplicateRef = useRef<HTMLFieldSetElement>(null);
   const detailsRef = useRef<HTMLTextAreaElement>(null);
   const undoResultRef = useRef<HTMLDivElement>(null);
@@ -186,6 +187,12 @@ export default function ReportProblem({
   const selectChoice = (value: ReportChoice) => {
     setChoice(value);
     setErrors({});
+  };
+
+  /** "Wrong place → no toilet near the pin": the same as choosing "It doesn't exist". */
+  const chooseDoesNotExist = () => {
+    selectChoice("does_not_exist");
+    doesNotExistRef.current?.focus();
   };
 
   const validate = (): boolean => {
@@ -614,7 +621,13 @@ export default function ReportProblem({
                   value={c.value}
                   checked={choice === c.value}
                   onChange={() => selectChoice(c.value)}
-                  ref={index === 0 ? choiceRef : undefined}
+                  ref={
+                    index === 0
+                      ? choiceRef
+                      : c.value === "does_not_exist"
+                        ? doesNotExistRef
+                        : undefined
+                  }
                   className={styles.radio}
                 />
                 <span>{c.label}</span>
@@ -625,14 +638,31 @@ export default function ReportProblem({
 
         {choice === "wrong_place" && (
           <div className={styles.explain}>
-            <p>
-              If the toilet is there but its pin is in the wrong place, it stays on the map: move
-              the pin to where the toilet really is.
-            </p>
+            <p>A toilet in the wrong place stays on the map.</p>
+            <h2 className={styles.subLegend}>If you know where it is</h2>
+            <p>Move the pin to where the toilet really is.</p>
             <div className={styles.actions}>
               <Button variant="primary" href={`${editHref}#location`}>
                 <Icon icon="map-location-dot" size="small" />
                 Move the pin
+              </Button>
+            </div>
+            <h2 className={styles.subLegend}>If you're not sure exactly where</h2>
+            <p>
+              Send the Toilet Map team a message saying what you found (for example “it's inside the
+              station, not on the street”), and a moderator will place it.
+            </p>
+            <div className={styles.actions}>
+              <Button variant="secondary" href={feedbackHref(loo.id, "location")}>
+                <Icon icon="comments" size="small" />
+                Tell us where it might be
+              </Button>
+            </div>
+            <h2 className={styles.subLegend}>If there's no toilet anywhere near the pin</h2>
+            <p>Report that it doesn't exist instead.</p>
+            <div className={styles.actions}>
+              <Button variant="secondary" type="button" onClick={chooseDoesNotExist}>
+                It doesn't exist
               </Button>
             </div>
           </div>

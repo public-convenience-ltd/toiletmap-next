@@ -73,6 +73,26 @@ describe("FeedbackForm — fields", () => {
     ).toHaveAttribute("href", "/privacy");
   });
 
+  it("asks where a toilet might be for the location topic, and carries the topic in the post", () => {
+    setup({ loo: { id: "abc123", name: null }, topic: "location" });
+    const description = message().getAttribute("aria-describedby") ?? "";
+    const hint = document.getElementById(description.split(" ")[0] ?? "");
+    expect(hint).toHaveTextContent(/where it really is/);
+    expect(hint).toHaveTextContent(/reads every message/);
+    expect(document.querySelector('input[type="hidden"][name="topic"]')).toHaveAttribute(
+      "value",
+      "location",
+    );
+  });
+
+  it("keeps the usual message hint without a topic", () => {
+    setup({ loo: { id: "abc123", name: null } });
+    const description = message().getAttribute("aria-describedby") ?? "";
+    const hint = document.getElementById(description.split(" ")[0] ?? "");
+    expect(hint).toHaveTextContent(/Tell us what's wrong/);
+    expect(document.querySelector('input[name="topic"]')).toBeNull();
+  });
+
   it("is a real form post to /feedback, so it works before (or without) JavaScript", () => {
     setup();
     const form = send().closest("form");
