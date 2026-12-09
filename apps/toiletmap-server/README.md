@@ -28,6 +28,7 @@ and a mock Auth0 on http://127.0.0.1:44555. Full steps:
 | `pnpm auth:server` | The mock Auth0 alone |
 | `pnpm token:issue` | A bearer token from the running mock Auth0 |
 | `pnpm docs:generate` | Regenerates `docs/openapi.json` from `src/docs/` (`test/unit/openapi-json.test.ts` fails while it is stale, including after a change to a schema it documents) |
+| `pnpm api:baseline` | Rewrites the stable API baseline ([compatibility](#compatibility)); only for a deliberate change |
 | `pnpm cf-typegen` | Regenerates `worker-configuration.d.ts` |
 | `pnpm run deploy` | `wrangler deploy --env production`. Normally CI does this ([deployment](../../docs/deployment.md)). |
 
@@ -55,6 +56,43 @@ documented body and parameters against the schemas it validates with.
 
 Who may write, and when a write is queued: [docs/write-safety.md](../../docs/write-safety.md).
 Rate limits: [docs/operations/rate-limiting.md](docs/operations/rate-limiting.md).
+
+### Compatibility
+
+Third parties may use the read API; the dataset export (`/dataset` on the site) is the route
+for bulk use. Each operation in the OpenAPI document carries `x-stability`, set in
+`operationStability` (`src/docs/config.ts`):
+
+- **stable**: the public reads (`GET /api/loos/{id}`, `?ids=`, `/geohash/{geohash}`,
+  `/proximity`, `/search`, `/statistics`, and `GET /api/areas`). Anyone may rely on them.
+- **internal**: the site's own. Every write, `/dump`, `/updates`, `/{id}/reports`,
+  `/api/geocode` (it relays to Nominatim, whose usage policy does not let us offer it on) and
+  the health checks. They may change in any release.
+- **frozen**: kept as they are for the installed app: `POST /api/feedback` and the
+  [legacy GraphQL endpoint](#legacy-graphql-compatibility-endpoint).
+
+**Breaking**, for a stable operation: removing or renaming an operation, parameter or response
+field; making something required; refusing input that was accepted; changing a field's type or
+meaning; removing a success status. **Additive** changes (a new operation, optional parameter,
+response field or enum value) can ship at any time, so clients must ignore fields they do not
+know.
+
+A breaking change gets 90 days' notice: the operation sends `Deprecation`, `Link` (to what
+replaces it) and `Sunset` headers. The incompatible shape ships beside the old one, as a new
+operation or under `/api/v2/...`, never in place. The one exception: a change that stops
+abuse, protects privacy or protects the database may tighten input at once.
+
+`test/unit/api-compatibility.test.ts` checks the stable operations against
+`test/fixtures/api-compat/stable-surface.json`. Additive changes pass without touching it. For
+a deliberate change (a new stable operation, or a break that followed the notice above), run
+`pnpm api:baseline` so the change shows in the diff. Never rewrite it just to make the test
+pass.
+
+**Internal operations** change across two deploys: the server deploys before the site
+([deployment](../../docs/deployment.md#what-runs-on-merge-in-order)), and open tabs keep
+running the old site code. So add the new shape, switch the site to it, and remove the old one
+in a later pull request. If the `/dump` tuple changes, bump `MAP_CACHE_SCHEMA_VERSION`
+(`apps/toiletmap-client/src/api/mapCache.ts`).
 
 ### API input limits
 
