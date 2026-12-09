@@ -5,56 +5,36 @@
  */
 
 import { useEffect, useState } from "hono/jsx";
-import { Stack } from "../../../components/ds";
+import { Notice, Stack } from "../../../components/ds";
 import { LoosPagination } from "./components/LoosPagination.client";
 import { LoosSearchControls } from "./components/LoosSearchControls.client";
 import { LoosTable } from "./components/LoosTable.client";
 import { useLoosData } from "./hooks/useLoosData";
 import { useLoosState } from "./hooks/useLoosState";
+import { readPageConfig } from "./utils/config";
 import type { LoosPageConfig, ScriptState } from "./utils/types";
-
-/**
- * Whether a parsed `#loos-page-config` block holds the page's config. The page writes the
- * block from `loosPageConfig()` in the same response, so its values need no checking here;
- * this only turns a block that is not that object (empty, `null`, a stray value) into the
- * same failure as a missing or unparsable one.
- */
-const isPageConfig = (value: unknown): value is LoosPageConfig =>
-  typeof value === "object" &&
-  value !== null &&
-  "api" in value &&
-  "currentPath" in value &&
-  "query" in value;
 
 export function LoosListApp() {
   const [config, setConfig] = useState<LoosPageConfig | null>(null);
+  const [failed, setFailed] = useState(false);
 
   // Bootstrap configuration from DOM
   useEffect(() => {
     if (typeof window === "undefined") return;
-
-    const configEl = document.getElementById("loos-page-config");
-    if (!configEl) {
-      console.error("Config element not found");
-      return;
-    }
-
-    let parsedConfig: unknown;
-    try {
-      parsedConfig = JSON.parse(configEl.textContent ?? "");
-    } catch (error) {
-      console.error("Failed to parse loos page config", error);
-      return;
-    }
-    if (!isPageConfig(parsedConfig)) {
-      console.error("Loos page config is not an object with api, currentPath and query");
-      return;
-    }
-
-    setConfig(parsedConfig);
+    const block = document.getElementById("loos-page-config");
+    const read = readPageConfig(block ? (block.textContent ?? "") : null);
+    if (read) setConfig(read);
+    else setFailed(true);
   }, []);
 
-  // Don't render until config is loaded
+  // The server's "Loading toilets…" is already hidden: say so when there is nothing to load.
+  if (failed) {
+    return (
+      <Notice tone="error" title="We couldn’t load the toilet list" data-loos-config-error="">
+        <p>Reload the page to try again.</p>
+      </Notice>
+    );
+  }
   if (!config) {
     return null;
   }

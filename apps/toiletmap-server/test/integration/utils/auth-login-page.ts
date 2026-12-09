@@ -3,7 +3,7 @@
  * /authorize with an invalid form renders it again with the errors. Only local
  * development and Playwright see it; the integration tests use the token and
  * JWKS endpoints in auth-server.ts. It loads nothing from other hosts (system
- * fonts only).
+ * fonts only) and has no script: every button is a plain form POST.
  */
 
 export type AuthorizeParams = {
@@ -44,6 +44,20 @@ const toInitials = (value: string) => {
   const parts = trimmed.split(/\s+/u).slice(0, 2);
   return parts.map((part) => part[0]?.toUpperCase() ?? "").join("") || "TU";
 };
+
+/**
+ * One-click users besides the form's default, the admin "Test User". Their buttons
+ * say "Sign in as", never "Continue as": Playwright clicks the one "Continue as" button.
+ */
+const PRESET_USERS = [
+  {
+    name: "Test Contributor",
+    description: "no permissions",
+    email: "contributor@localhost",
+    nickname: "testcontributor",
+    sub: "auth0|test-contributor",
+  },
+];
 
 export const normalizePermissions = (values: string[]) => {
   return Array.from(new Set(values.map((perm) => perm.trim()).filter((perm) => perm.length > 0)));
@@ -96,6 +110,25 @@ export const renderLoginPage = (
     formState.permissions.includes(value) ? "checked" : "";
 
   const avatarInitials = escapeHtml(toInitials(formState.name));
+
+  const oauthFields = `<input type="hidden" name="client_id" value="${safe.clientId}" />
+          <input type="hidden" name="redirect_uri" value="${safe.redirectUri}" />
+          <input type="hidden" name="state" value="${safe.state}" />
+          <input type="hidden" name="nonce" value="${safe.nonce}" />
+          <input type="hidden" name="audience" value="${safe.audience}" />`;
+
+  // One form per preset: the same POST as the main form, with the fields filled in.
+  const presetForms = PRESET_USERS.map(
+    (user) => `<form method="post" action="/authorize">
+            ${oauthFields}
+            <input type="hidden" name="user_name" value="${escapeHtml(user.name)}" />
+            <input type="hidden" name="user_email" value="${escapeHtml(user.email)}" />
+            <input type="hidden" name="user_sub" value="${escapeHtml(user.sub)}" />
+            <input type="hidden" name="user_nickname" value="${escapeHtml(user.nickname)}" />
+            <input type="hidden" name="contributor_name" value="${escapeHtml(user.name)}" />
+            <button type="submit">Sign in as ${escapeHtml(user.name)} (${escapeHtml(user.description)})</button>
+          </form>`,
+  ).join("\n          ");
 
   return `<!doctype html>
 <html lang="en">
@@ -178,32 +211,26 @@ export const renderLoginPage = (
         line-height: 1.6;
       }
 
-      .benefits {
-        list-style: none;
-        margin: 0;
-        padding: 0;
-        display: flex;
-        flex-direction: column;
-        gap: 10px;
+      code {
+        word-break: break-all;
       }
 
-      .benefits li {
+      .presets {
         display: flex;
-        align-items: center;
-        gap: 10px;
-        font-weight: 600;
+        flex-direction: column;
+        gap: 12px;
+      }
+
+      .presets h2 {
+        margin: 0;
+        font-size: 1rem;
         color: var(--color-primary-navy);
       }
 
-      .benefits span {
-        width: 32px;
-        height: 32px;
-        border-radius: 50%;
-        background: rgba(10, 22, 94, 0.08);
-        display: inline-flex;
-        align-items: center;
-        justify-content: center;
-        font-size: 0.95rem;
+      .presets button {
+        background: var(--color-base-white);
+        border: 2px solid var(--color-primary-navy);
+        box-shadow: none;
       }
 
       .auth-panel--form {
@@ -430,37 +457,32 @@ export const renderLoginPage = (
         .auth-panel {
           padding: 24px;
         }
-
-        .benefits span {
-          display: none;
-        }
       }
     </style>
   </head>
   <body>
     <div class="auth-shell">
       <div class="auth-panel auth-panel--info">
-        <span class="badge">Toilet Map Admin</span>
+        <span class="badge">Local development</span>
         <div>
-          <h1>Sign in to Toilet Map</h1>
-          <p>Authenticate with the local OAuth server to access dataset management, audit trails, and contributor tooling.</p>
+          <h1>Mock Auth0 sign-in</h1>
+          <p>Signing in to <code>${safe.redirectUri}</code>. This server stands in for Auth0 in local development and tests; nothing here reaches a real account.</p>
         </div>
-        <ul class="benefits">
-          <li><span>01</span>Manage loos and areas</li>
-          <li><span>02</span>Review audit history</li>
-          <li><span>03</span>Configure contributor access</li>
-        </ul>
+        <div class="presets">
+          <h2>Other test users</h2>
+          ${presetForms}
+        </div>
         <div class="footnote">
-          <small>This flow mirrors the production Auth0 experience so you can test securely in development.</small>
+          <small>To sign in as someone else, edit the form, then continue.</small>
         </div>
       </div>
       <div class="auth-panel auth-panel--form">
         <div class="user-card">
-          <div class="avatar" data-preview="avatar">${avatarInitials}</div>
+          <div class="avatar">${avatarInitials}</div>
           <div>
-            <strong data-preview="name">${safeForm.name}</strong>
-            <div data-preview="email">${safeForm.email}</div>
-            <div class="permissions" data-preview="permissions">${permissionsMarkup}</div>
+            <strong>${safeForm.name}</strong>
+            <div>${safeForm.email}</div>
+            <div class="permissions">${permissionsMarkup}</div>
           </div>
         </div>
 
@@ -475,7 +497,7 @@ export const renderLoginPage = (
           </div>
           <div>
             <dt>Scope</dt>
-            <dd data-preview="scope">${safe.scope}</dd>
+            <dd>${safe.scope}</dd>
           </div>
         </dl>
 
@@ -486,11 +508,11 @@ export const renderLoginPage = (
             <h3>Identity</h3>
             <div class="field">
               <label for="user_name">Full name</label>
-              <input id="user_name" name="user_name" value="${safeForm.name}" data-preview-source="name" />
+              <input id="user_name" name="user_name" value="${safeForm.name}" />
             </div>
             <div class="field">
               <label for="user_email">Email</label>
-              <input id="user_email" name="user_email" type="email" value="${safeForm.email}" data-preview-source="email" />
+              <input id="user_email" name="user_email" type="email" value="${safeForm.email}" />
             </div>
             <div class="field">
               <label for="user_sub">Subject (sub)</label>
@@ -503,7 +525,7 @@ export const renderLoginPage = (
             </div>
             <div class="field">
               <label for="user_picture">Avatar URL (optional)</label>
-              <input id="user_picture" name="user_picture" value="${safeForm.picture}" data-preview-source="picture" />
+              <input id="user_picture" name="user_picture" value="${safeForm.picture}" />
             </div>
           </div>
 
@@ -517,7 +539,7 @@ export const renderLoginPage = (
             </div>
             <div class="field">
               <label for="extra_permissions">Extra permissions</label>
-              <textarea id="extra_permissions" name="extra_permissions" data-preview-source="permissions">${safeForm.extraPermissions}</textarea>
+              <textarea id="extra_permissions" name="extra_permissions">${safeForm.extraPermissions}</textarea>
               <span class="field-help">Comma or newline separated. Useful for experimental flags.</span>
             </div>
             <div class="field">
@@ -531,124 +553,24 @@ export const renderLoginPage = (
             <h3>Tokens</h3>
             <div class="field">
               <label for="scope">Scope</label>
-              <input id="scope" name="scope" value="${safeForm.scope}" data-preview-source="scope" />
+              <input id="scope" name="scope" value="${safeForm.scope}" />
               <span class="field-help">Defaults to requested scope. Supports space separated values.</span>
             </div>
             <div class="field">
               <label for="custom_claims">Custom claim overrides (JSON)</label>
               <textarea id="custom_claims" name="custom_claims" spellcheck="false">${safeForm.customClaims}</textarea>
-              <span class="field-help" data-json-error></span>
+              <span class="field-help">A JSON object, e.g. {"app_metadata": {"department": "ops"}}.</span>
             </div>
           </div>
 
-          <input type="hidden" name="client_id" value="${safe.clientId}" />
-          <input type="hidden" name="redirect_uri" value="${safe.redirectUri}" />
-          <input type="hidden" name="state" value="${safe.state}" />
-          <input type="hidden" name="nonce" value="${safe.nonce}" />
-          <input type="hidden" name="audience" value="${safe.audience}" />
+          ${oauthFields}
 
-          <button type="submit" data-preview="submit-label">Continue as ${safeForm.name}</button>
+          <button type="submit">Continue as ${safeForm.name}</button>
         </form>
 
         <small>Local auth server · Simulated Auth0 login</small>
       </div>
     </div>
-    <script>
-      (function() {
-        const form = document.getElementById('auth-form');
-        if (!form) return;
-
-        const preview = {
-          name: document.querySelector('[data-preview="name"]'),
-          email: document.querySelector('[data-preview="email"]'),
-          avatar: document.querySelector('[data-preview="avatar"]'),
-          permissions: document.querySelector('[data-preview="permissions"]'),
-          scope: document.querySelector('[data-preview="scope"]'),
-          submit: document.querySelector('[data-preview="submit-label"]'),
-        };
-
-        const inputs = form.querySelectorAll('[data-preview-source]');
-        const checkboxSelector = 'input[name="permissions"]';
-
-        const renderPermissions = () => {
-          const checked = Array.from(form.querySelectorAll(checkboxSelector))
-            .filter((input) => input instanceof HTMLInputElement && input.checked)
-            .map((input) => (input as HTMLInputElement).value.trim());
-          const extrasField = form.querySelector('textarea[name="extra_permissions"]') as HTMLTextAreaElement | null;
-          const extras = extrasField?.value
-            ? extrasField.value
-                .split(/[\n,]+/)
-                .map((value) => value.trim())
-                .filter(Boolean)
-            : [];
-          const values = Array.from(new Set([...checked, ...extras]));
-          if (preview.permissions) {
-            preview.permissions.innerHTML = values.length
-              ? values.map((value) => '<span class="pill">' + value + '</span>').join('')
-              : '<span class="pill pill--muted">No permissions</span>';
-          }
-        };
-
-        const updatePreview = () => {
-          const nameInput = form.querySelector('input[name="user_name"]') as HTMLInputElement | null;
-          const emailInput = form.querySelector('input[name="user_email"]') as HTMLInputElement | null;
-          const scopeInput = form.querySelector('input[name="scope"]') as HTMLInputElement | null;
-          const name = nameInput?.value?.trim() || 'Test User';
-          const email = emailInput?.value?.trim() || 'test@localhost';
-          if (preview.name) preview.name.textContent = name;
-          if (preview.email) preview.email.textContent = email;
-          if (preview.submit) preview.submit.textContent = 'Continue as ' + name;
-          if (preview.scope && scopeInput) preview.scope.textContent = scopeInput.value || '${escapeHtml(scope)}';
-          if (preview.avatar) {
-            const initials = name
-              .split(/s+/)
-              .slice(0, 2)
-              .map((part) => part.charAt(0).toUpperCase())
-              .join('') || 'TU';
-            preview.avatar.textContent = initials;
-          }
-        };
-
-        inputs.forEach((input) => {
-          input.addEventListener('input', () => {
-            if ((input as HTMLElement).dataset.previewSource === 'permissions') {
-              renderPermissions();
-            } else {
-              updatePreview();
-            }
-          });
-        });
-
-        form.querySelectorAll(checkboxSelector).forEach((checkbox) => {
-          checkbox.addEventListener('change', renderPermissions);
-        });
-
-        const customClaimsField = form.querySelector('textarea[name="custom_claims"]') as HTMLTextAreaElement | null;
-        const errorTarget = document.querySelector('[data-json-error]');
-        form.addEventListener('submit', (event) => {
-          if (!customClaimsField) return;
-          if (!customClaimsField.value.trim()) {
-            if (errorTarget) errorTarget.textContent = '';
-            return;
-          }
-          try {
-            const parsed = JSON.parse(customClaimsField.value);
-            if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-              throw new Error('Custom claim overrides must be a JSON object.');
-            }
-            if (errorTarget) errorTarget.textContent = '';
-          } catch (error) {
-            event.preventDefault();
-            if (errorTarget) {
-              errorTarget.textContent = 'Provide a valid JSON object (e.g. {"app_metadata": {"department": "ops"}}).';
-            }
-          }
-        });
-
-        renderPermissions();
-        updatePreview();
-      })();
-    </script>
   </body>
 </html>`;
 };

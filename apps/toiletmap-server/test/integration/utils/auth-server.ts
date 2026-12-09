@@ -1,5 +1,13 @@
-import { createSign, generateKeyPairSync, randomUUID } from "node:crypto";
-import { createServer, type ServerResponse } from "node:http";
+import {
+  createHash,
+  createPublicKey,
+  createSign,
+  createVerify,
+  generateKeyPairSync,
+  type KeyObject,
+  randomUUID,
+} from "node:crypto";
+import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import {
   type AuthorizeParams,
@@ -19,6 +27,11 @@ export type AuthServer = {
 type StartAuthServerOptions = {
   audience: string;
   port?: number; // Optional fixed port (default: random)
+  /**
+   * RSA private key to sign with (default: a new one each start). `pnpm auth:server`
+   * passes the same key every time, so sessions survive a restart.
+   */
+  privateKey?: KeyObject;
 };
 
 type AuthCodeMetadata = {
@@ -27,10 +40,6 @@ type AuthCodeMetadata = {
   scope: string;
   profile: UserProfile;
 };
-
-// In-memory store for authorization codes (maps code -> metadata)
-const authCodes = new Map<string, AuthCodeMetadata>();
-const accessTokenProfiles = new Map<string, UserProfile>();
 
 const signJwt = (
   payload: Record<string, unknown>,
@@ -269,7 +278,29 @@ const parseAuthorizeParams = (
   };
 };
 
+const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
+
+/**
+ * `returnTo` for /v2/logout, normalised, when it is an http(s) URL on this machine with no
+ * credentials; `null` otherwise. The mock never sends a browser anywhere else.
+ */
+const localReturnTo = (value: string): string | null => {
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    return null;
+  }
+  const local =
+    (url.protocol === "http:" || url.protocol === "https:") &&
+    LOOPBACK_HOSTS.has(url.hostname) &&
+    url.username === "" &&
+    url.password === "";
+  return local ? url.href : null;
+};
+
 const approveAuthorization = (
+  authCodes: Map<string, AuthCodeMetadata>,
   res: ServerResponse,
   params: AuthorizeParams,
   customization?: ApprovalCustomization,
@@ -300,12 +331,15 @@ const approveAuthorization = (
  * can exercise the Auth0 middleware end-to-end, including admin UI login.
  */
 export const startAuthServer = async (options: StartAuthServerOptions): Promise<AuthServer> => {
-  const { privateKey, publicKey } = generateKeyPairSync("rsa", {
-    modulusLength: 2048,
-  });
-
-  const kid = randomUUID();
+  const privateKey =
+    options.privateKey ?? generateKeyPairSync("rsa", { modulusLength: 2048 }).privateKey;
+  const publicKey = createPublicKey(privateKey);
   const jwk = publicKey.export({ format: "jwk" }) as Record<string, string>;
+  // Derived from the key, so a reused key keeps its kid.
+  const kid = createHash("sha256")
+    .update(jwk.n ?? "")
+    .digest("base64url")
+    .slice(0, 16);
   const publicJwk = {
     ...jwk,
     kid,
@@ -313,7 +347,11 @@ export const startAuthServer = async (options: StartAuthServerOptions): Promise<
     use: "sig",
   };
 
-  const server = createServer((req, res) => {
+  // Per server, so a stopped or other server never answers for this one's codes and tokens.
+  const authCodes = new Map<string, AuthCodeMetadata>();
+  const accessTokenProfiles = new Map<string, UserProfile>();
+
+  const handleRequest = (req: IncomingMessage, res: ServerResponse) => {
     const reqUrl = req.url ? new URL(req.url, `http://${req.headers.host}`) : null;
 
     // JWKS endpoint for JWT verification
@@ -339,7 +377,7 @@ export const startAuthServer = async (options: StartAuthServerOptions): Promise<
         }
 
         if (reqUrl.searchParams.get("auto") === "1") {
-          approveAuthorization(res, params);
+          approveAuthorization(authCodes, res, params);
           return;
         }
 
@@ -374,7 +412,7 @@ export const startAuthServer = async (options: StartAuthServerOptions): Promise<
             );
             return;
           }
-          approveAuthorization(res, params, customizationResult.customization);
+          approveAuthorization(authCodes, res, params, customizationResult.customization);
         });
         return;
       }
@@ -458,28 +496,42 @@ export const startAuthServer = async (options: StartAuthServerOptions): Promise<
       return;
     }
 
-    // Userinfo endpoint (optional, for completeness)
+    // Auth0's logout endpoint, where the site's /auth/logout sends the browser.
+    // There is no Auth0 session here to end: it only goes back to returnTo.
+    if (req.method === "GET" && reqUrl?.pathname === "/v2/logout") {
+      const returnTo = reqUrl.searchParams.get("returnTo");
+      if (returnTo === null) {
+        res.writeHead(200, { "content-type": "text/plain; charset=utf-8" });
+        res.end("Signed out.");
+        return;
+      }
+      const target = localReturnTo(returnTo);
+      if (target) {
+        res.writeHead(302, { Location: target });
+        res.end();
+      } else {
+        res.writeHead(400, { "content-type": "text/plain; charset=utf-8" });
+        res.end("returnTo must be an http(s) URL on localhost, without credentials.");
+      }
+      return;
+    }
+
+    // Userinfo endpoint: the profile of a token this server signed (from the code
+    // exchange, or from the token's own claims, e.g. after a restart with the same key).
     if (req.method === "GET" && req.url === "/userinfo") {
       const authHeader = req.headers.authorization;
-      let payload: Record<string, unknown> | null = null;
-
-      if (typeof authHeader === "string" && authHeader.startsWith("Bearer ")) {
-        const token = authHeader.slice("Bearer ".length);
-        const profile = accessTokenProfiles.get(token);
-        if (profile) {
-          payload = buildUserInfoPayload(profile);
-        }
-      }
+      const token =
+        typeof authHeader === "string" && authHeader.startsWith("Bearer ")
+          ? authHeader.slice("Bearer ".length)
+          : "";
+      const profile = accessTokenProfiles.get(token);
+      const payload = profile ? buildUserInfoPayload(profile) : userInfoFromClaims(token);
 
       if (!payload) {
-        payload = {
-          sub: "auth0|test-user",
-          name: "Test User",
-          nickname: "testuser",
-          email: "test@localhost",
-        };
+        res.writeHead(401, { "content-type": "application/json" });
+        res.end(JSON.stringify({ error: "invalid_token" }));
+        return;
       }
-
       res.writeHead(200, { "content-type": "application/json" });
       res.end(JSON.stringify(payload));
       return;
@@ -487,6 +539,35 @@ export const startAuthServer = async (options: StartAuthServerOptions): Promise<
 
     res.writeHead(404, { "content-type": "application/json" });
     res.end(JSON.stringify({ message: "Not Found" }));
+  };
+
+  /** The claims of an unexpired token signed with this server's key, minus the JWT ones. */
+  const userInfoFromClaims = (token: string): Record<string, unknown> | null => {
+    const [header, payload, signature] = token.split(".");
+    if (!header || !payload || !signature) return null;
+    const signed = createVerify("RSA-SHA256")
+      .update(`${header}.${payload}`)
+      .verify(publicKey, signature, "base64url");
+    if (!signed) return null;
+    try {
+      const { aud, iss, iat, exp, nbf, ...claims } = JSON.parse(
+        Buffer.from(payload, "base64url").toString("utf8"),
+      ) as Record<string, unknown>;
+      if (typeof exp !== "number" || exp * 1000 <= Date.now()) return null;
+      return typeof claims.sub === "string" ? claims : null;
+    } catch {
+      return null;
+    }
+  };
+
+  // A request that throws (a malformed Host header, say) gets a 500, never a crash.
+  const server = createServer((req, res) => {
+    try {
+      handleRequest(req, res);
+    } catch {
+      if (!res.headersSent) res.writeHead(500, { "content-type": "application/json" });
+      res.end(JSON.stringify({ error: "server_error" }));
+    }
   });
 
   await new Promise<void>((resolve, reject) => {
