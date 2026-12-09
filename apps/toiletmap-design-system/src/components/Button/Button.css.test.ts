@@ -2,7 +2,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { declarationsFor, parseCss } from "./css.testutil";
+import { declarationsFor, parseCss } from "../../css.testutil";
 
 const rules = parseCss(readFileSync(join(import.meta.dirname, "Button.css"), "utf8"));
 const selectors = rules.flatMap((rule) => rule.selectors.map((selector) => ({ selector, rule })));

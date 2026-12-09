@@ -1,12 +1,9 @@
 // @vitest-environment node
-import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { declarationsFor, parseCss } from "../../ToiletDetailsPanel/css.testutil";
+import { declarationsFor, readCss } from "../../../../../toiletmap-design-system/src/css.testutil";
 
-const rules = parseCss(
-  readFileSync(join(import.meta.dirname, "LocationPicker.module.css"), "utf8"),
-);
+const rules = readCss(join(import.meta.dirname, "LocationPicker.module.css"));
 const rule = (selector: string, at: string[] = []) => declarationsFor(rules, selector, at);
 const COARSE = "@media (pointer: coarse)";
 
@@ -68,9 +65,7 @@ describe("LocationPicker.module.css: the line under the map", () => {
 });
 
 describe("LocationPicker.module.css search results", () => {
-  const formRules = parseCss(
-    readFileSync(join(import.meta.dirname, "../LooForm.module.css"), "utf8"),
-  );
+  const formRules = readCss(join(import.meta.dirname, "../LooForm.module.css"));
 
   it("sits under the form's sticky Save bar, so a long list can't cover Cancel on a phone", () => {
     const actionBar = Number(declarationsFor(formRules, ".actionBar")["z-index"]);

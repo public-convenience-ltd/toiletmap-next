@@ -2,7 +2,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { contrastRatio, declarationsFor, parseCss } from "./components/Button/css.testutil";
+import { contrastRatio, declarationsFor, parseCss } from "./css.testutil";
 
 /**
  * The status tokens and the CSS of Notice, Toast and ConfirmDialog: contrast is checked from
