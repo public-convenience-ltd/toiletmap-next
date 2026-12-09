@@ -425,18 +425,15 @@ describe("ids are generated and PUT never creates, for admins too", () => {
     },
   );
 
+  // A trusted `location: null` is refused by its guard first (400 `location_required`).
   it.each([
-    ["a trusted", trusted],
-    ["an admin", admin],
+    ["a trusted", trusted, [{ name: "Ghost", location: LONDON }, {}]],
+    ["an admin", admin, [{ name: "Ghost", location: LONDON }, {}, { location: null }]],
   ] as const)(
     "answers a PUT from %s caller to an unknown id with 404 and creates nothing",
-    async (_caller, headers) => {
+    async (_caller, headers, bodies) => {
       const id = generateLooId();
-      for (const body of [
-        { name: "Ghost", location: LONDON },
-        {},
-        { name: "Nowhere", location: null },
-      ]) {
+      for (const body of bodies) {
         const response = await put(id, body, headers());
         expect(response.status).toBe(404);
       }
