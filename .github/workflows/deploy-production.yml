@@ -1,8 +1,9 @@
-# Production deploy on every push to main (and by hand from the Actions tab).
+# Production deploy on every push to main (and by hand from the Actions tab), once CI
+# has passed on the same commit.
 #
-#   changes + migrate (in parallel) -> deploy-server -> deploy-client -> smoke
+#   changes + (wait-for-ci -> migrate) -> deploy-server -> deploy-client -> smoke
 #
-# smoke runs after either worker deploys.
+# smoke runs after either worker deploys, and fails when the client deploy failed.
 #
 # migrate is the only place production migrations run (it replaced
 # supabase-migrations-prod.yml). It runs on every push, so the database is always at
@@ -31,6 +32,71 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # Nothing touches production until these CI Checks jobs (ci.yml) have passed on this
+  # very commit: the required checks, and the two that build and test the client. Any
+  # other outcome (failed, cancelled, skipped, or not finished within WAIT_SECONDS) fails
+  # this job, and migrate and both deploys are skipped with it. To deploy after a flaky
+  # check, re-run the check in CI, then re-run this workflow.
+  wait-for-ci:
+    name: Wait for CI
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    permissions:
+      # To read the check runs of this commit.
+      checks: read
+    steps:
+      - name: Wait for the CI checks on this commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          CHECKS: |-
+            Biome (Lint & Format)
+            Type Check
+            Integration Tests
+            Client Checks
+            Cloudflare Build Check
+          WAIT_SECONDS: '1800'
+          POLL_SECONDS: '20'
+        run: |
+          set -uo pipefail
+          deadline=$((SECONDS + WAIT_SECONDS))
+          while :; do
+            # The newest run of each check on this commit, from GitHub Actions only:
+            # name, status and conclusion, tab-separated.
+            if ! runs="$(gh api "repos/${REPO}/commits/${GITHUB_SHA}/check-runs?per_page=100" \
+              --jq '[.check_runs[] | select(.app.slug == "github-actions")] | group_by(.name)[] | max_by(.started_at) | [.name, .status, (.conclusion // "")] | @tsv')"; then
+              echo "Could not read the check runs; trying again"
+              runs=""
+            fi
+            waiting=0
+            failed=0
+            while IFS= read -r check; do
+              [ -n "$check" ] || continue
+              line="$(printf '%s\n' "$runs" | awk -F '\t' -v name="$check" '$1 == name { print; exit }')"
+              status="$(printf '%s' "$line" | cut -f2)"
+              conclusion="$(printf '%s' "$line" | cut -f3)"
+              if [ -z "$line" ] || [ "$status" != "completed" ]; then
+                echo "Waiting for ${check} (${status:-not started})"
+                waiting=1
+              elif [ "$conclusion" = "success" ]; then
+                echo "Passed: ${check}"
+              else
+                echo "::error::CI check \"${check}\" finished as ${conclusion:-unknown} on this commit: not deploying"
+                failed=1
+              fi
+            done <<<"$CHECKS"
+            if [ "$failed" = 1 ]; then exit 1; fi
+            if [ "$waiting" = 0 ]; then
+              echo "CI passed on ${GITHUB_SHA}"
+              exit 0
+            fi
+            if [ "$SECONDS" -ge "$deadline" ]; then
+              echo "::error::CI did not finish on this commit within ${WAIT_SECONDS} s: not deploying"
+              exit 1
+            fi
+            sleep "$POLL_SECONDS"
+          done
+
   changes:
     name: Detect changes
     runs-on: ubuntu-latest
@@ -101,6 +167,7 @@ jobs:
 
   migrate:
     name: Migrate production database
+    needs: wait-for-ci
     # Only from main. workflow_dispatch can be started from any branch; the production
     # environment's main-only deployment rule is the hard control, this is the second.
     # deploy-server and deploy-client need migrate, so they are skipped with it.
@@ -254,9 +321,12 @@ jobs:
   smoke:
     name: Smoke check
     needs: [deploy-server, deploy-client]
+    # After either worker deployed, or the client deploy failed (the last step then fails).
     if: >-
       ${{ !cancelled()
-      && (needs.deploy-server.result == 'success' || needs.deploy-client.result == 'success') }}
+      && (needs.deploy-server.result == 'success'
+      || needs.deploy-client.result == 'success'
+      || needs.deploy-client.result == 'failure') }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     # No environment: this job reads public URLs and uses no secrets, so it needs no
@@ -310,3 +380,20 @@ jobs:
           check "${client}/api/?query=${encoded}" \
             '(has("errors") | not) and (.data.loosByProximity | type == "array")' || failed=1
           exit "$failed"
+
+      # The pages above can pass while the client deploy failed: production then runs the
+      # previous client (and maybe a new server). That is a failed deploy, whatever the
+      # pages say.
+      - name: Client deploy succeeded or was not needed
+        if: ${{ !cancelled() }}
+        env:
+          DEPLOY_CLIENT_RESULT: ${{ needs.deploy-client.result }}
+        run: |
+          case "$DEPLOY_CLIENT_RESULT" in
+            success) echo "The client deployed." ;;
+            skipped) echo "No client changes: the client was not deployed." ;;
+            *)
+              echo "::error::The client deploy finished as ${DEPLOY_CLIENT_RESULT}: production still runs the previous client"
+              exit 1
+              ;;
+          esac
