@@ -1,7 +1,10 @@
 /**
- * `GET /api/geocode?q=...[&mode=suggest]`: public GB place and postcode search
+ * `GET /api/geocode?q=...[&mode=suggest]`: GB place and postcode search
  * for the website's search boxes (see services/geocode/geocode.ts for the
  * upstreams, the two modes and the Nominatim usage-policy rules).
+ *
+ * Callers: only the site's worker when `SITE_PROXY_SECRET` is set (see
+ * middleware/require-site-proxy.ts); anyone when it is not.
  *
  * Rate limits: every request counts against the shared `/api/*` read limit
  * (app.ts). An explicit search (the default mode, which may reach Nominatim)
@@ -22,6 +25,7 @@ import { z } from "zod";
 import type { ErrorResponse } from "../../common/responses";
 import { edgeCache } from "../../middleware/cache";
 import { rateLimiters } from "../../middleware/cloudflare-rate-limit";
+import { requireSiteProxy } from "../../middleware/require-site-proxy";
 import {
   createGeocoder,
   GeocodeBusyError,
@@ -96,6 +100,10 @@ const nominatimBudget = (c: AppContext) => async (): Promise<boolean> => {
 
 export const createGeocodeRouter = (geocoder: Geocoder = createGeocoder()) => {
   const router = new Hono<{ Variables: AppVariables; Bindings: Env }>();
+
+  // Only the site's worker, when SITE_PROXY_SECRET is set. First, so a refused
+  // request reads no cache and spends no limit or Nominatim budget.
+  router.get("/", requireSiteProxy());
 
   // Explicit searches (the ones that may reach Nominatim) have their own per-IP limit.
   router.get("/", (c, next) => (modeOf(c) === "suggest" ? next() : rateLimiters.geocode(c, next)));
