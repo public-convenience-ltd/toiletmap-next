@@ -46,9 +46,7 @@ export type RestoredLooResponse = z.infer<typeof RestoredLooResponseSchema>;
 export const ConflictResponseSchema = z.object({
   message: z.string().meta({ example: CONFLICT_MESSAGE }),
   error: z.literal("conflict"),
-  current: LooResponseSchema.nullable().describe(
-    "The loo as it is now. Null only from `PUT`, when the loo went away while the update was being retried.",
-  ),
+  current: LooResponseSchema.describe("The loo as it is now."),
 });
 export type ConflictResponse = z.infer<typeof ConflictResponseSchema>;
 

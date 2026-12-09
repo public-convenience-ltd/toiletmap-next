@@ -8,12 +8,14 @@
  * - a move of more than 50 m is queued even for a trusted contributor;
  * - only admins choose ids (POST) or create with PUT (unknown id: 404);
  * - ids everywhere are 24 hex characters.
- * Admins may still do each of these.
+ * Admins may still do each of these. A new toilet needs a location, whoever
+ * creates it (a 400 from validation, not a guard).
  *
  * Without the Auth0 Management API (local dev) an `access:admin` claim is
  * enough to count as an admin; the last block checks a revoked admin against
  * the stubbed Management API.
  */
+import { randomBytes } from "node:crypto";
 import { describe, expect, it, vi } from "vitest";
 import { generateLooId } from "../../src/services/loo";
 import type { LooResponse } from "../../src/services/loo/types";
@@ -101,7 +103,8 @@ describe("non-admins cannot remove, restore or unlocate a toilet with PUT/POST",
     expect(await pendingCount(loo.id)).toBe(0);
   });
 
-  it("a non-admin POST with active, removalReason or location: null is a 400", async () => {
+  // A POST with `location: null` is a 400 for everyone: see "a new toilet needs a location".
+  it("a non-admin POST with active or removalReason is a 400", async () => {
     await expectRefused(
       await post({ name: "Inactive", active: false, location: LONDON }, trusted()),
       "admin_only_fields",
@@ -111,10 +114,6 @@ describe("non-admins cannot remove, restore or unlocate a toilet with PUT/POST",
       await post({ name: "Reasoned", removalReason: "x", location: LONDON }, anonymous),
       "admin_only_fields",
       "removalReason",
-    );
-    await expectRefused(
-      await post({ name: "Nowhere", location: null }, trusted()),
-      "location_required",
     );
   });
 
@@ -144,6 +143,100 @@ describe("non-admins cannot remove, restore or unlocate a toilet with PUT/POST",
     const unlocatedBody = await readJson<SavedLooBody>(unlocated);
     expect(unlocatedBody.location).toBeNull();
     expect(unlocatedBody.compressed).toBeNull();
+  });
+});
+
+describe("a new toilet needs a location", () => {
+  const prisma = () => getPrismaClient();
+  const NEEDS_LOCATION = "A new toilet needs a location";
+
+  /** The 400 validate() gives: no write-guard `error` code, `location` named in `issues`. */
+  const expectNeedsLocation = async (response: Response, message: string) => {
+    expect(response.status).toBe(400);
+    const body = await readJson<RefusalBody>(response);
+    expect(body.message).toBe(message);
+    expect(body.error).toBeUndefined();
+    expect(body.issues.location?._errors).toEqual([NEEDS_LOCATION]);
+  };
+
+  /**
+   * The smallest body the site's add form sends (apps/toiletmap-client, LooForm/payload.ts): it
+   * always has a name and a location, and sends every yes/no question, unanswered as null.
+   */
+  const smallestFormCreate = (name: string) => ({
+    name,
+    location: north(LONDON, 200),
+    accessible: null,
+    allGender: null,
+    men: null,
+    women: null,
+    children: null,
+    urinalOnly: null,
+    babyChange: null,
+    radar: null,
+    automatic: null,
+    noPayment: null,
+  });
+
+  it.each([
+    ["an anonymous", () => anonymous],
+    ["a trusted", trusted],
+    ["an admin", admin],
+  ] as const)(
+    "refuses a create without one from %s caller, and writes and queues nothing",
+    async (_caller, headers) => {
+      const name = `Nowhere ${randomBytes(4).toString("hex")}`;
+      const pendingBefore = await prisma().pending_change.count();
+      for (const body of [{}, { name }, { name, location: null }, { name, accessible: true }]) {
+        await expectNeedsLocation(await post(body, headers()), "Invalid create request body");
+      }
+      // No body at all is validated as `{}` (src/common/validator.ts).
+      await expectNeedsLocation(
+        await callApi("/api/loos", { method: "POST", headers: headers() }),
+        "Invalid create request body",
+      );
+      expect(await prisma().toilets.count({ where: { name } })).toBe(0);
+      expect(await prisma().pending_change.count()).toBe(pendingBefore);
+    },
+  );
+
+  it("refuses an admin's PUT that would create one without a location", async () => {
+    const id = generateLooId();
+    for (const body of [{}, { name: "Nowhere" }, { name: "Nowhere", location: null }]) {
+      await expectNeedsLocation(await put(id, body, admin()), "Invalid upsert request body");
+    }
+    expect(await fixtures.loos.getRawById(id)).toBeNull();
+  });
+
+  it("still takes the smallest create: a location alone, or what the site's form sends", async () => {
+    const located = await savedAndTracked(await post({ location: LONDON }, trusted()), 201);
+    expect(located.name).toBeNull();
+    expect(located.location?.lat).toBeCloseTo(LONDON.lat, 6);
+
+    const name = `Smallest ${randomBytes(4).toString("hex")}`;
+    const created = await savedAndTracked(await post(smallestFormCreate(name), trusted()), 201);
+    expect(created.name).toBe(name);
+
+    const queued = await post(smallestFormCreate(name), anonymous);
+    expect(queued.status).toBe(202);
+    const { id } = await readJson<QueuedBody>(queued);
+    cleanupManager.trackPendingChange(id);
+    const pending = await prisma().pending_change.findUniqueOrThrow({ where: { id } });
+    expect(pending.type).toBe("create");
+    expect(pending.payload).toMatchObject({ name, location: north(LONDON, 200) });
+  });
+
+  it("still takes a partial edit of an existing toilet, direct or queued", async () => {
+    const loo = await fixtures.loos.create({ location: LONDON, notes: "Before" });
+    const direct = await put(loo.id, { notes: "After" }, trusted());
+    expect(direct.status).toBe(200);
+    const saved = await readJson<SavedLooBody>(direct);
+    expect(saved.notes).toBe("After");
+    expect(saved.location?.lat).toBeCloseTo(LONDON.lat, 6);
+
+    const queued = await put(loo.id, { notes: "Later" }, anonymous);
+    expect(queued.status).toBe(202);
+    cleanupManager.trackPendingChange((await readJson<QueuedBody>(queued)).id);
   });
 });
 
