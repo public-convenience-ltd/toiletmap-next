@@ -4,12 +4,9 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "pnpm run dev:local",
-    "dev:local": "concurrently --names \"VITE,WRANGLER,AUTH\" -c \"blue,magenta,green\" \"pnpm dev:client\" \"pnpm dev:server\" \"pnpm auth:server\"",
-    "dev:api": "concurrently --names \"VITE,WRANGLER\" -c \"blue,magenta\" \"pnpm dev:client\" \"pnpm dev:server\"",
+    "dev": "concurrently --names \"AUTH,VITE,WRANGLER\" -c \"green,blue,magenta\" \"pnpm auth:server\" \"pnpm dev:client\" \"pnpm dev:server\"",
     "dev:client": "vite build --config vite.config.client.ts --watch",
     "dev:server": "wrangler dev --env development",
-    "start": "wrangler dev --env development",
     "build:client": "vite build --config vite.config.client.ts",
     "build:worker": "pnpm prisma:generate && wrangler build",
     "build": "pnpm build:client && pnpm build:worker",

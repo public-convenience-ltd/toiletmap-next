@@ -164,8 +164,9 @@ export default defineConfig({
   // reused servers (local runs only) are neither logged nor restarted.
   webServer: [
     {
-      // Separate from wrangler: it generates new signing keys on every start,
-      // so it must not be restarted along with wrangler.
+      // Separate from wrangler, so a wrangler restart leaves it alone. It keeps its
+      // signing key between starts (apps/toiletmap-server/scripts/start-auth-server.ts);
+      // on a fresh CI runner that is a new key each run.
       name: "auth",
       command: logged("auth", "pnpm --filter toiletmap-server auth:server"),
       env: { AUTH_SERVER_PORT: String(AUTH_PORT) },

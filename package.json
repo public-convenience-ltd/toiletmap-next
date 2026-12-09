@@ -6,7 +6,7 @@
   "packageManager": "pnpm@10.33.0",
   "scripts": {
     "bootstrap": "bash scripts/bootstrap.sh",
-    "dev": "pnpm --filter toiletmap-server prisma:generate && pnpm --filter toiletmap-server build:client && pnpm --filter toiletmap-server exec concurrently --names AUTH,VITE,WRANGLER,CLIENT -c green,blue,magenta,cyan \"pnpm auth:server\" \"pnpm dev:client\" \"pnpm dev:server\" \"pnpm --filter toiletmap-client astro dev\"",
+    "dev": "pnpm --filter toiletmap-server prisma:generate && pnpm --filter toiletmap-server build:client && pnpm --filter toiletmap-server exec concurrently --names AUTH,VITE,WRANGLER,CLIENT -c green,blue,magenta,cyan \"pnpm auth:server\" \"pnpm dev:client\" \"pnpm dev:server\" \"pnpm --filter toiletmap-client dev:astro\"",
     "test": "pnpm --workspace-concurrency=1 --filter @toiletmap/opening-hours --filter @toiletmap/auth --filter @toiletmap/api-contract --filter toiletmap-design-system --filter toiletmap-client test && pnpm --filter toiletmap-server test:unit",
     "test:integration": "pnpm --filter toiletmap-server test:integration",
     "test:e2e": "pnpm --filter toiletmap-client test:e2e",
