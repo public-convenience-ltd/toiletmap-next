@@ -45,16 +45,44 @@ const writeRequest = (looService: Partial<LooService>): WriteRequest => ({
 });
 
 describe("updateLoo (direct)", () => {
-  it("gives up after three lost updates with a 409 that can carry current: null", async () => {
+  it("gives up after three lost updates with a 409 carrying the toilet as it is now", async () => {
+    const now = { ...base("2026-01-02T00:00:00.000Z"), name: "Changed elsewhere" };
+    const looService = {
+      getMutationBase: vi.fn(async () => base("2026-01-01T00:00:00.000Z")),
+      updateExisting: vi.fn(async () => ({ status: "conflict" as const })),
+      getById: vi.fn(async () => now),
+    };
+    const result = await updateLoo(writeRequest(looService), LOO_ID, { name: "New name" });
+
+    expect(result).toEqual({ status: "conflict", current: now });
+    expect(looService.updateExisting).toHaveBeenCalledTimes(3);
+  });
+
+  it("answers not_found, never a 409 without a toilet, when it went away during the retries", async () => {
     const looService = {
       getMutationBase: vi.fn(async () => base("2026-01-01T00:00:00.000Z")),
       updateExisting: vi.fn(async () => ({ status: "conflict" as const })),
       getById: vi.fn(async () => null),
     };
-    const result = await updateLoo(writeRequest(looService), LOO_ID, { name: "New name" });
+    for (const admin of [false, true]) {
+      const req = { ...writeRequest(looService), isConfirmedAdmin: async () => admin };
+      expect(await updateLoo(req, LOO_ID, { name: "New name" })).toEqual({ status: "not_found" });
+    }
+  });
 
-    expect(result).toEqual({ status: "conflict", current: null });
-    expect(looService.updateExisting).toHaveBeenCalledTimes(3);
+  it("refuses an admin's PUT that would create a toilet without a location", async () => {
+    const looService = {
+      getMutationBase: vi.fn(async () => null),
+      upsert: vi.fn(),
+    };
+    const req = { ...writeRequest(looService), isConfirmedAdmin: async () => true };
+    for (const body of [{}, { name: "Nowhere" }, { name: "Nowhere", location: null }]) {
+      expect(await updateLoo(req, LOO_ID, body)).toEqual({
+        status: "invalid",
+        issues: { _errors: [], location: { _errors: ["A new toilet needs a location"] } },
+      });
+    }
+    expect(looService.upsert).not.toHaveBeenCalled();
   });
 
   it("answers a lost update with the toilet re-read when the caller sent a base version", async () => {
@@ -149,6 +177,15 @@ describe("approvePendingChange", () => {
     };
     const change = row({ type: "remove", payload: { reason: "not_public" } });
     expect(await approve(change, looService)).toEqual({ status: "conflict" });
+  });
+
+  it("leaves a create without a location pending and creates nothing", async () => {
+    const looService = { createInTransaction: vi.fn() };
+    for (const payload of [{}, { name: "Nowhere" }, { name: "Nowhere", location: null }]) {
+      const change = row({ type: "create", loo_id: null, payload });
+      expect(await approve(change, looService)).toEqual({ status: "unreadable" });
+    }
+    expect(looService.createInTransaction).not.toHaveBeenCalled();
   });
 
   it("rethrows anything else, so the review rolls back and the error surfaces", async () => {

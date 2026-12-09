@@ -8,6 +8,7 @@ import { UNNAMED_CONTRIBUTOR_LABEL } from "../../../services/loo/mappers";
 import type { LooResponse } from "../../../services/loo/types";
 import {
   type PayloadIssue,
+  parseCreatePayload,
   parseMutationPayload,
   parseRemovePayload,
   parseRestorePayload,
@@ -214,11 +215,25 @@ const EditBody = ({ row, current, areas }: QueueItem) => {
   );
 };
 
+/** A stored create with no location (queued before POST required one). */
+const hasNoLocation = (payload: unknown) =>
+  typeof payload === "object" && payload !== null && !("location" in payload && payload.location);
+
 const CreateBody = ({ row, areas }: QueueItem) => {
-  const payload = parseMutationPayload(row.payload);
-  if (!payload.ok) return <Unreadable issues={payload.issues} />;
+  const payload = parseCreatePayload(row.payload);
+  if (!payload.ok) {
+    if (hasNoLocation(row.payload)) {
+      return (
+        <Problem>
+          This new toilet has no location, so it cannot be added. Approving leaves it in the queue;
+          reject it.
+        </Problem>
+      );
+    }
+    return <Unreadable issues={payload.issues} />;
+  }
+  // A readable create has a location, so there is always something to list.
   const values = createValues(payload.fields, areas);
-  if (values.length === 0) return <Problem>This new toilet has no details. Reject it.</Problem>;
   return (
     <Pairs
       pairs={values.map((value) => ({

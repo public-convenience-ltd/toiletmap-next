@@ -58,7 +58,7 @@ export default function CoordinatesEntry({
               }
             }}
           />
-          <Button htmlElement="button" type="button" variant="secondary" onClick={showCoordinates}>
+          <Button type="button" variant="secondary" onClick={showCoordinates}>
             Show on map
           </Button>
         </div>

@@ -7,6 +7,7 @@ import { ADMIN_PERMISSION } from "../../src/common/permissions";
 import { requireAdminRole } from "../../src/middleware/require-admin-role";
 import * as prismaModule from "../../src/prisma";
 import { Auth0ManagementClient } from "../../src/services/auth0/management";
+import { FeedbackService } from "../../src/services/feedback/feedback.service";
 import { LooService } from "../../src/services/loo";
 import type { LooResponse, ReportResponse } from "../../src/services/loo/types";
 import type { AppVariables, Env, RequestUser } from "../../src/types";
@@ -688,7 +689,7 @@ describe("Admin Routes", () => {
       const { getById, getReports } = mockLooDetail();
       getById.mockResolvedValue(null);
       const res = await detail("0".repeat(24));
-      expect(res.status).toBe(200);
+      expect(res.status).toBe(404);
       const text = await res.text();
       expect(text).toContain("<title>Loo not found - Toilet Map Admin</title>");
       expect(getReports).not.toHaveBeenCalled();
@@ -697,7 +698,7 @@ describe("Admin Routes", () => {
     it("refuses an id that is not one before any query", async () => {
       const { getById } = mockLooDetail();
       const res = await detail("not-a-loo-id");
-      expect(res.status).toBe(200);
+      expect(res.status).toBe(404);
       const text = await res.text();
       expect(text).toContain("Unable to load loo");
       expect(text).toContain("Invalid loo id: must be a 24 character hexadecimal id");
@@ -741,7 +742,7 @@ describe("Admin Routes", () => {
           );
         });
         const res = await detail(mocks.mockLoo.id);
-        expect(res.status).toBe(200);
+        expect(res.status).toBe(500);
         const text = await res.text();
         expect(text).toContain("<title>Error loading loo - Toilet Map Admin</title>");
         expect(text).toContain("We could not retrieve the loo details.");
@@ -879,11 +880,47 @@ describe("Admin Routes", () => {
     });
   });
 
-  it("should redirect to home when hitting /admin/logout", async () => {
-    const res = await app.request("/admin/logout", { headers: authenticatedHeaders() }, env);
-    expect(res.status).toBe(302);
-    const location = res.headers.get("Location");
-    expect(location).toBe("/");
+  describe("signing out", () => {
+    it("clears the session cookies and redirects to /admin/signed-out", async () => {
+      const res = await app.request("/admin/logout", { headers: authenticatedHeaders() }, env);
+      expect(res.status).toBe(302);
+      expect(res.headers.get("Location")).toBe("/admin/signed-out");
+      const cleared = res.headers.getSetCookie();
+      for (const name of ["access_token", "id_token"]) {
+        expect(cleared.find((cookie) => cookie.startsWith(`${name}=;`))).toMatch(/Max-Age=0/);
+      }
+    });
+
+    it("lands on a page that needs no session, with links to sign in and to the site", async () => {
+      const res = await app.request("/admin/signed-out", {}, env);
+      expect(res.status).toBe(200);
+      expect(res.headers.get("content-type")).toContain("text/html");
+      expect(res.headers.get("x-robots-tag")).toBe("noindex");
+      expect(res.headers.get("cache-control")).toBe("no-store");
+      const text = await res.text();
+      expect(text).toContain("<title>Signed out - Toilet Map Admin</title>");
+      expect(text).toContain("You have signed out of the admin");
+      expect(linkTo(text, "/admin/login")).toContain("Sign in again");
+      expect(linkTo(text, `${SITE_ORIGIN}/`)).toContain("Return to Toilet Map");
+      // No admin links: the visitor is signed out.
+      expect(text).not.toContain('<nav aria-label="Admin">');
+    });
+
+    it("leaves out the site link when PUBLIC_SITE_URL is unset", async () => {
+      const res = await app.request("/admin/signed-out", {}, { ...env, PUBLIC_SITE_URL: "" });
+      const text = await res.text();
+      expect(linkTo(text, "/admin/login")).toContain("Sign in again");
+      expect(text).not.toContain("Return to Toilet Map");
+    });
+
+    it("just shows the page to a visitor still signed in, signing no one out", async () => {
+      const res = await app.request("/admin/signed-out", { headers: authenticatedHeaders() }, env);
+      expect(res.status).toBe(200);
+      expect(await res.text()).toContain("You have signed out of the admin");
+      expect(res.headers.getSetCookie()).toEqual([]);
+      // It asks Auth0 nothing.
+      expect(mockGetUserPermissions).not.toHaveBeenCalled();
+    });
   });
 
   it.each(["/admin/users", "/admin/users/statistics", "/admin/users/statistics?handle=Testy"])(
@@ -921,6 +958,71 @@ describe("Admin Routes", () => {
     expect(res.status).toBe(404);
     // The admin itself was confirmed: the 404 is the route, not the gate.
     expect(mockGetUserPermissions).toHaveBeenCalled();
+    expect(await res.text()).toContain("<title>Page not found - Toilet Map Admin</title>");
+  });
+
+  describe("pages for a path that names nothing, and for an error", () => {
+    it.each(["/admin/no-such-page", "/admin/loos/1e1a6eb93a725687459ff4cf/no-such-tab"])(
+      "answers %s with the admin's not-found page (404)",
+      async (path) => {
+        const res = await app.request(path, { headers: authenticatedHeaders() }, env);
+        expect(res.status).toBe(404);
+        expect(res.headers.get("content-type")).toContain("text/html");
+        expect(res.headers.get("cache-control")).toBe("no-store");
+        const text = await res.text();
+        expect(text).toContain("<title>Page not found - Toilet Map Admin</title>");
+        expect(text).toContain("There is no admin page at this address.");
+        expect(text).toContain('href="/admin"');
+      },
+    );
+
+    it("still sends a signed-out visitor at an unknown path to sign in", async () => {
+      const res = await app.request("/admin/no-such-page", {}, env);
+      expect(res.status).toBe(302);
+      expect(res.headers.get("Location")).toBe("/admin/login");
+    });
+
+    it("still answers a signed-in non-admin at an unknown path with the access page", async () => {
+      const res = await app.request(
+        "/admin/no-such-page",
+        { headers: authenticatedHeaders({ permissions: [] }) },
+        env,
+      );
+      expect(res.status).toBe(403);
+      expect(await res.text()).toContain("Admin access required");
+    });
+
+    it("answers an unhandled error with the admin's error page (500), logging no message text", async () => {
+      vi.spyOn(prismaModule, "createPrismaClient").mockReturnValue(stubPrismaClient);
+      vi.spyOn(FeedbackService.prototype, "list").mockRejectedValue(
+        Object.assign(new Error("connection detail with a query argument"), {
+          name: "PrismaClientKnownRequestError",
+          code: "P1001",
+        }),
+      );
+      const logged: string[] = [];
+      vi.spyOn(console, "error").mockImplementation((...args: unknown[]) => {
+        logged.push(
+          args.map((arg) => (typeof arg === "string" ? arg : JSON.stringify(arg))).join(" "),
+        );
+      });
+
+      const res = await app.request("/admin/feedback", { headers: authenticatedHeaders() }, env);
+      expect(res.status).toBe(500);
+      expect(res.headers.get("content-type")).toContain("text/html");
+      expect(res.headers.get("cache-control")).toBe("no-store");
+      const text = await res.text();
+      expect(text).toContain("<title>Something went wrong - Toilet Map Admin</title>");
+      expect(text).toContain("The admin could not finish this request.");
+      expect(text).not.toContain("connection detail");
+      // No admin links: the error may come before the visitor is confirmed as an admin.
+      expect(text).not.toContain('<nav aria-label="Admin">');
+
+      const entry = logged.join("\n");
+      expect(entry).toContain("Unhandled error");
+      expect(entry).toContain("P1001");
+      expect(entry).not.toContain("connection detail");
+    });
   });
 
   describe("fails closed when Auth0 cannot confirm admin access", () => {

@@ -806,7 +806,7 @@ export default function LooMap({
           />
         </div>
         <div className="add-toilet-here" data-map-control>
-          <Button htmlElement="a" variant="primary" href={addHref}>
+          <Button variant="primary" href={addHref}>
             Add a toilet here
           </Button>
         </div>

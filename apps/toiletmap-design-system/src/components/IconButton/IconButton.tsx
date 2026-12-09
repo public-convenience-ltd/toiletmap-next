@@ -4,7 +4,7 @@ import type { IconName } from "../Icon/Icon";
 import Icon from "../Icon/Icon";
 
 export interface IconButtonProps
-  extends Omit<JSX.ButtonHTMLAttributes<HTMLButtonElement>, "children" | "ref"> {
+  extends Omit<JSX.ButtonHTMLAttributes<HTMLButtonElement>, "children" | "ref" | "className"> {
   icon: IconName;
   "aria-label": string;
   size?: "small" | "medium" | "large" | "x-large";
@@ -13,11 +13,11 @@ export interface IconButtonProps
 
 /** The ref is the underlying `<button>`, so callers can move focus to it. */
 const IconButton = forwardRef<HTMLButtonElement, IconButtonProps>(
-  ({ icon, size = "medium", variant = "ghost", class: cls, className, ...props }, ref) => (
+  ({ icon, size = "medium", variant = "ghost", class: cls, ...props }, ref) => (
     <button
       type="button"
       ref={ref}
-      class={["icon-button", `icon-button--${variant}`, cls, className]
+      class={["icon-button", `icon-button--${variant}`, cls]
         .filter((c): c is string => typeof c === "string" && c !== "")
         .join(" ")}
       {...props}

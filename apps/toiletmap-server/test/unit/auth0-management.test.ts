@@ -1,7 +1,7 @@
 import { Hono } from "hono";
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { isConfirmedAdmin } from "../../src/auth/access";
-import { __adminRoleTestUtils } from "../../src/auth/auth0-lookups";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { __adminRoleTestUtils, isBlocked } from "../../src/auth/auth0-lookups";
+import { requireAdminRole } from "../../src/middleware/require-admin-role";
 import { Auth0ManagementClient, Auth0ManagementError } from "../../src/services/auth0/management";
 import type { AppEnv, Env } from "../../src/types";
 
@@ -56,13 +56,17 @@ describe("Auth0ManagementClient.isUserBlocked", () => {
     await expect(clientAnswering({}).client.isUserBlocked("")).rejects.toThrow();
   });
 
+  // Once read as "not blocked"; an answer of the wrong shape is a failed lookup instead.
   it.each([
     ["blocked as a string", { blocked: "true" }],
     ["blocked as a number", { blocked: 1 }],
     ["null", null],
     ["a list", [{ blocked: true }]],
-  ])("is false for a body with %s", async (_label, body) => {
-    expect(await clientAnswering(body).client.isUserBlocked("auth0|a")).toBe(false);
+    ["a string", "blocked"],
+  ])("throws for a body that is %s", async (_label, body) => {
+    await expect(clientAnswering(body).client.isUserBlocked("auth0|a")).rejects.toThrow(
+      new Auth0ManagementError("Auth0 Management API user response is malformed"),
+    );
   });
 });
 
@@ -79,23 +83,39 @@ describe("Auth0ManagementClient.getUserPermissions", () => {
     expect(init?.method).toBe("GET");
   });
 
-  it("is empty for an empty id or a body that is not a list", async () => {
-    const { client, fetchImpl } = clientAnswering({ unexpected: true });
+  it("is empty for an empty id, without a request", async () => {
+    const { client, fetchImpl } = clientAnswering([]);
     expect(await client.getUserPermissions("")).toEqual([]);
     expect(fetchImpl).not.toHaveBeenCalled();
-    expect(await client.getUserPermissions("auth0|abc")).toEqual([]);
   });
 
+  it("is empty for an empty list: the user has no permissions", async () => {
+    expect(await clientAnswering([]).client.getUserPermissions("auth0|abc")).toEqual([]);
+  });
+
+  // Once read as "no permissions"; an answer of the wrong shape is a failed lookup instead.
+  it.each([
+    ["an object", { unexpected: true }],
+    ["a wrapped list", { permissions: [] }],
+    ["a string", "access:admin"],
+    ["null", null],
+  ])("throws for a body that is %s", async (_label, body) => {
+    await expect(clientAnswering(body).client.getUserPermissions("auth0|a")).rejects.toThrow(
+      new Auth0ManagementError("Auth0 Management API permissions response is malformed"),
+    );
+  });
+
+  // One unreadable entry means the answer is not understood, so none of it is trusted.
   it.each([
     ["a null entry", null],
     ["an entry that is not an object", "access:admin"],
     ["an entry without a name", { resource_server_identifier: "https://api.example" }],
     ["a name that is not a string", { permission_name: 7 }],
-  ])("drops %s and keeps the readable ones", async (_label, entry) => {
+  ])("throws for a list with %s", async (_label, entry) => {
     const readable = { permission_name: "access:admin", resource_server_identifier: "x" };
-    expect(await clientAnswering([entry, readable]).client.getUserPermissions("auth0|a")).toEqual([
-      readable,
-    ]);
+    await expect(
+      clientAnswering([entry, readable]).client.getUserPermissions("auth0|a"),
+    ).rejects.toBeInstanceOf(Auth0ManagementError);
   });
 });
 
@@ -103,7 +123,8 @@ describe("Auth0ManagementClient token", () => {
   it("fetches a client-credentials token once and reuses it", async () => {
     const { client, fetchImpl } = clientAnswering({ blocked: false });
     await client.isUserBlocked("auth0|a");
-    await client.getUserPermissions("auth0|a");
+    // The same body is not a permissions list, so this lookup fails; it still used the token.
+    await expect(client.getUserPermissions("auth0|a")).rejects.toBeInstanceOf(Auth0ManagementError);
 
     const tokenCalls = fetchImpl.mock.calls.filter(([input]) => isTokenRequest(input));
     expect(tokenCalls).toHaveLength(1);
@@ -225,31 +246,138 @@ describe("Auth0ManagementClient token", () => {
   });
 });
 
-describe("admin access with a permissions list that has an unreadable entry", () => {
+/**
+ * Admin access, through the admin gate, when Auth0's permissions answer is of the wrong
+ * shape: a failed lookup, as in an outage. The last good permissions are kept for the grace
+ * period, the session is never cleared, and the answer is never cached.
+ */
+describe("admin access when the permissions answer has the wrong shape", () => {
+  const ADMIN_PERMISSIONS = [{ permission_name: "access:admin" }];
+  const MINUTE = 60 * 1000;
+
+  const env = {
+    ENVIRONMENT: "production",
+    AUTH0_ISSUER_BASE_URL: "https://auth.example/",
+    AUTH0_MANAGEMENT_CLIENT_ID: "management-client",
+    AUTH0_MANAGEMENT_CLIENT_SECRET: "secret",
+  } as Env;
+
+  /** The admin gate behind a Management API whose permissions answer is `answer.body`. */
+  const setUp = () => {
+    const answer: { body: unknown } = { body: ADMIN_PERMISSIONS };
+    const fetchImpl = vi.fn((input: RequestInfo | URL) => {
+      const url = String(input);
+      if (isTokenRequest(input)) {
+        return Promise.resolve(Response.json({ access_token: "token", expires_in: 3600 }));
+      }
+      return Promise.resolve(
+        Response.json(url.includes("/permissions") ? answer.body : { blocked: false }),
+      );
+    });
+    const client = new Auth0ManagementClient({
+      issuerBaseUrl: `https://auth-${crypto.randomUUID()}.example`,
+      clientId: "management-client",
+      clientSecret: "secret",
+      fetchImpl,
+    });
+    vi.spyOn(Auth0ManagementClient, "fromEnv").mockReturnValue(client);
+
+    const app = new Hono<AppEnv>();
+    app.use("*", async (c, next) => {
+      c.set("user", { sub: "auth0|admin", permissions: ["access:admin"] });
+      await next();
+    });
+    app.use("*", requireAdminRole());
+    app.get("/", (c) => c.text("ok"));
+
+    const permissionLookups = () =>
+      fetchImpl.mock.calls.filter(([input]) => String(input).includes("/permissions")).length;
+    return { answer, request: () => app.request("/", {}, env), permissionLookups };
+  };
+
+  /** Whether the response clears the session cookies (`requireAdminRole` on a confirmed denial). */
+  const clearsSession = (res: Response) =>
+    (res.headers.get("set-cookie") ?? "").includes("access_token=");
+
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+  });
+
   afterEach(() => {
+    vi.useRealTimers();
     vi.restoreAllMocks();
     __adminRoleTestUtils.clearPermissionCache();
     __adminRoleTestUtils.clearBlockedCache();
     __adminRoleTestUtils.clearManagementClientCache();
   });
 
-  it("still grants admin from the readable access:admin entry", async () => {
-    const permissions = [null, { permission_name: 7 }, { permission_name: "access:admin" }];
-    vi.spyOn(Auth0ManagementClient, "fromEnv").mockReturnValue(clientAnswering(permissions).client);
+  it.each([
+    ["an object", { unexpected: true }],
+    ["a string", "access:admin"],
+    ["null", null],
+    ["a wrapped list", { permissions: [] }],
+    ["a list with an unreadable entry", [null, { permission_name: "access:admin" }]],
+  ])("keeps the last good permissions for %s, then cannot confirm", async (_label, body) => {
+    const { answer, request, permissionLookups } = setUp();
+    const start = Date.now();
+    expect((await request()).status).toBe(200);
+
+    // The cached answer has run out; Auth0 now answers with the wrong shape.
+    answer.body = body;
+    vi.setSystemTime(start + 2 * MINUTE);
+    const withinGrace = await request();
+    expect(withinGrace.status).toBe(200);
+    expect(clearsSession(withinGrace)).toBe(false);
+
+    // Not cached: the next request asks Auth0 again.
+    const lookups = permissionLookups();
+    await request();
+    expect(permissionLookups()).toBe(lookups + 1);
+
+    // Past the grace period: "could not be confirmed", and the session is kept.
+    vi.setSystemTime(start + 10 * MINUTE);
+    const afterGrace = await request();
+    expect(afterGrace.status).toBe(403);
+    expect(await afterGrace.json()).toEqual({
+      message: "Forbidden: Admin access could not be confirmed",
+    });
+    expect(clearsSession(afterGrace)).toBe(false);
+
+    // The wrong shape never replaced the last good answer: a good one is believed again.
+    answer.body = ADMIN_PERMISSIONS;
+    expect((await request()).status).toBe(200);
+  });
+
+  it("reads an empty list as no permissions: denied, and the session cleared", async () => {
+    const { answer, request } = setUp();
+    answer.body = [];
+    const res = await request();
+    expect(res.status).toBe(403);
+    expect(await res.json()).toEqual({ message: "Forbidden: Admin role required" });
+    expect(clearsSession(res)).toBe(true);
+  });
+});
+
+describe("block status when Auth0's user answer has the wrong shape", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    __adminRoleTestUtils.clearBlockedCache();
+    __adminRoleTestUtils.clearManagementClientCache();
+  });
+
+  it.each([
+    ["null", null],
+    ["a list", []],
+    ["blocked as a string", { blocked: "false" }],
+  ])("is unknown (null), not 'not blocked', for %s", async (_label, body) => {
+    vi.spyOn(Auth0ManagementClient, "fromEnv").mockReturnValue(clientAnswering(body).client);
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
     const env = {
       ENVIRONMENT: "production",
       AUTH0_ISSUER_BASE_URL: "https://auth.example/",
       AUTH0_MANAGEMENT_CLIENT_ID: "management-client",
       AUTH0_MANAGEMENT_CLIENT_SECRET: "secret",
     } as Env;
-    const user = { sub: "auth0|admin", permissions: ["access:admin"] };
-    const app = new Hono<AppEnv>();
-    let allowed: boolean | undefined;
-    app.get("/", async (c) => {
-      allowed = await isConfirmedAdmin(c, user);
-      return c.text("ok");
-    });
-    await app.request("/", {}, env);
-    expect(allowed).toBe(true);
+    expect(await isBlocked(env, "auth0|a")).toBeNull();
   });
 });

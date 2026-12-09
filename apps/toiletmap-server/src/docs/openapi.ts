@@ -425,7 +425,7 @@ export const buildOpenApiDocument = (): OpenAPIObject => {
           tags: ["Loos"],
           summary: "Create a loo",
           description:
-            "Signed-in callers create the loo directly (201) unless they are blocked in Auth0. Anonymous and blocked callers have the new loo queued for moderation (202), as does anyone whose block status cannot be confirmed. Loos may be placed anywhere in the world. Only admins may send `id`, `active`, `removalReason` or `location: null`, or place a loo at exactly 0,0; anyone else gets 400 with an `error` code (`id_not_allowed`, `admin_only_fields`, `location_required`, `location_invalid`).",
+            "Signed-in callers create the loo directly (201) unless they are blocked in Auth0. Anonymous and blocked callers have the new loo queued for moderation (202), as does anyone whose block status cannot be confirmed. Every new loo needs a `location`: without one (or with `null`) the request is a 400 for everyone and nothing is queued. Loos may be placed anywhere in the world. Only admins may send `id`, `active` or `removalReason`, or place a loo at exactly 0,0; anyone else gets 400 with an `error` code (`id_not_allowed`, `admin_only_fields`, `location_invalid`).",
           security: [{ bearerAuth: [] }, { cookieAuth: [] }, {}],
           requestBody: {
             required: true,
@@ -513,7 +513,7 @@ export const buildOpenApiDocument = (): OpenAPIObject => {
         put: {
           tags: ["Loos"],
           summary: "Update a loo (admins: or create it)",
-          description: `Signed-in callers write directly unless they are blocked in Auth0. Only admins may create a loo with PUT (an unknown id is a 404 for everyone else), send \`active\`, \`removalReason\` or \`location: null\` (400 \`admin_only_fields\` / \`location_required\`; use \`/report\` and \`/restore\`), or move a loo to exactly 0,0 (400 \`location_invalid\`); anywhere else in the world is accepted. A non-admin move of more than ${MAX_DIRECT_MOVE_METRES} m is queued even for a trusted caller (202, \`reason: large_move\`). Anonymous and blocked callers (and anyone whose block status cannot be confirmed) can only suggest changes to existing loos: the changed fields are queued for moderation (202). Only fields that differ from the stored record are applied or queued. Reactivating a removed loo also clears its \`removalCategory\` and \`duplicateOf\`.`,
+          description: `Signed-in callers write directly unless they are blocked in Auth0. Only admins may create a loo with PUT (an unknown id is a 404 for everyone else; a PUT that creates needs a \`location\`, as a POST does), send \`active\`, \`removalReason\` or \`location: null\` (400 \`admin_only_fields\` / \`location_required\`; use \`/report\` and \`/restore\`), or move a loo to exactly 0,0 (400 \`location_invalid\`); anywhere else in the world is accepted. A non-admin move of more than ${MAX_DIRECT_MOVE_METRES} m is queued even for a trusted caller (202, \`reason: large_move\`). Anonymous and blocked callers (and anyone whose block status cannot be confirmed) can only suggest changes to existing loos: the changed fields are queued for moderation (202). Only fields that differ from the stored record are applied or queued. Reactivating a removed loo also clears its \`removalCategory\` and \`duplicateOf\`.`,
           parameters: idPathParameters,
           security: [{ bearerAuth: [] }, { cookieAuth: [] }, {}],
           requestBody: {
@@ -549,7 +549,8 @@ export const buildOpenApiDocument = (): OpenAPIObject => {
             },
             401: authErrorResponse,
             404: {
-              description: "No loo has this id (only admins create with PUT).",
+              description:
+                "No loo has this id (only admins create with PUT), or it went away while the update was being retried.",
               content: jsonContent("ErrorResponse"),
             },
             409: {

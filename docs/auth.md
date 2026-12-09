@@ -51,7 +51,7 @@ requests are not affected.
    (`@toiletmap/auth/token-response`, which both callbacks use), and verifies the id_token,
    its nonce and the access token (401 for any of these).
    Both tokens must name the same `sub` (401). Only then does it set the cookies.
-3. `GET /admin/logout` clears the cookies. It needs a session.
+3. `GET /admin/logout` (it needs a session) clears the cookies and redirects to `/admin/signed-out`, a page that needs none; the Auth0 session is left as it is.
 
 ## Admin access
 
