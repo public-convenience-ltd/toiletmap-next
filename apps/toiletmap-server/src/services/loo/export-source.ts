@@ -1,8 +1,8 @@
-import type { Prisma } from "../../prisma";
+import type { Prisma, PrismaClientInstance } from "../../prisma";
 
 /**
  * The columns the public dataset export may publish, in the legacy export's
- * order. An allowlist on purpose: see {@link LooService.getAllForExport}.
+ * order. An allowlist on purpose: see {@link getAllForExport}.
  */
 const exportSourceSelect = {
   id: true,
@@ -31,41 +31,42 @@ const exportSourceSelect = {
   areas: { select: { name: true, id: true } },
 } as const satisfies Prisma.toiletsSelect;
 
-/** One row of {@link LooService.getAllForExport}. */
+/** One row of {@link getAllForExport}. */
 export type ExportSourceRow = Prisma.toiletsGetPayload<{ select: typeof exportSourceSelect }>;
 
-export class MovedExportSource {
-  /**
-   * Every active loo as a raw `toilets` row, for the public dataset export
-   * (`services/export`). Ordered by id.
-   *
-   * Unlike {@link getAll}, this keeps the database column names and values
-   * the legacy export published (`area_id`, the GeoJSON `location`, the raw
-   * `opening_times`, the area's `id`), and does not drop loos without a
-   * location. Columns are an allowlist: `contributors`, `removal_reason` and
-   * any column added later stay out unless they are added here.
-   *
-   * Read in pages of `batchSize` by id (as legacy did, 4000 at a time), so the
-   * driver never holds the whole result set in its buffers at once.
-   */
-  async getAllForExport({
+/**
+ * Every active loo as a raw `toilets` row, for the public dataset export
+ * (`services/export`). Ordered by id.
+ *
+ * Unlike `getAll` (reads.ts), this keeps the database column names and values
+ * the legacy export published (`area_id`, the GeoJSON `location`, the raw
+ * `opening_times`, the area's `id`), and does not drop loos without a
+ * location. Columns are an allowlist: `contributors`, `removal_reason` and
+ * any column added later stay out unless they are added here.
+ *
+ * Read in pages of `batchSize` by id (as legacy did, 4000 at a time), so the
+ * driver never holds the whole result set in its buffers at once.
+ */
+export async function getAllForExport(
+  prisma: PrismaClientInstance,
+  {
     batchSize = 4000,
   }: {
     batchSize?: number;
-  } = {}): Promise<ExportSourceRow[]> {
-    const rows: ExportSourceRow[] = [];
-    let afterId: string | undefined;
-    for (;;) {
-      const page = await this.prisma.toilets.findMany({
-        where: afterId === undefined ? { active: true } : { active: true, id: { gt: afterId } },
-        select: exportSourceSelect,
-        orderBy: { id: "asc" },
-        take: batchSize,
-      });
-      for (const row of page) rows.push(row);
-      const last = page.at(-1);
-      if (page.length < batchSize || !last) return rows;
-      afterId = last.id;
-    }
+  } = {},
+): Promise<ExportSourceRow[]> {
+  const rows: ExportSourceRow[] = [];
+  let afterId: string | undefined;
+  for (;;) {
+    const page = await prisma.toilets.findMany({
+      where: afterId === undefined ? { active: true } : { active: true, id: { gt: afterId } },
+      select: exportSourceSelect,
+      orderBy: { id: "asc" },
+      take: batchSize,
+    });
+    for (const row of page) rows.push(row);
+    const last = page.at(-1);
+    if (page.length < batchSize || !last) return rows;
+    afterId = last.id;
   }
 }
