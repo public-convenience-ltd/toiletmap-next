@@ -17,7 +17,7 @@ Auth0 and `astro dev` on http://localhost:4321, with `env.development` of `wrang
 | Script | What it does |
 | --- | --- |
 | `pnpm dev` | The mock Auth0 and `dev:astro` |
-| `pnpm dev:astro` | `astro dev` with `CLOUDFLARE_ENV=development`. A bare `astro dev` uses the production values |
+| `pnpm dev:astro` | `astro dev` with `CLOUDFLARE_ENV=development` (`astro.config.ts` defaults `astro dev` to it anyway) |
 | `pnpm build` | `astro build` with the top-level config (no `API` binding) |
 | `pnpm build:production`, `pnpm build:preview` | Builds for that Wrangler environment |
 | `pnpm run deploy` | `build:production`, then `wrangler deploy --env production` |
@@ -140,8 +140,8 @@ The output should list `env.API`, `env.EXPORTS` and `env.CMS_OAUTH_RATE_LIMIT`.
 
 ## Troubleshooting
 
-- **Sign-in goes to the real Auth0, or the map shows production data**: `astro dev` was run
-  without `CLOUDFLARE_ENV=development`. Use `pnpm dev` or `pnpm dev:astro`, or check
-  `.dev.vars` for values that override `env.development`.
+- **Sign-in goes to the real Auth0, or the map shows production data**: something overrides
+  `env.development`: `CLOUDFLARE_ENV` set in your shell, or `.dev.vars` (delete an old copy of
+  `.dev.vars.example`).
 - **"Mock Auth0 already running" on start**: another `pnpm dev` already runs it, and this
   one uses it. Harmless. Something else on port 44555 stops the mock with a message saying so.

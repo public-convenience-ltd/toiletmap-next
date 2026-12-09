@@ -36,8 +36,7 @@ by Public Convenience Ltd. This monorepo holds:
 Notes:
 
 - Both workers' local values are in `env.development` of their `wrangler.jsonc`; a `.dev.vars`
-  only overrides them. The client's `dev` scripts select that environment: a bare
-  `astro dev` uses the production API and Auth0.
+  only overrides them. `astro dev` picks `env.development` however it is started.
 - After pulling new migrations, re-run `pnpm bootstrap`, or
   `pnpm exec supabase migration up --local` in `apps/toiletmap-server`.
 - Stop or reset the database with `pnpm --filter toiletmap-server supabase:stop` or
