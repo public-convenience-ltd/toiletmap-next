@@ -66,7 +66,7 @@ value in KV, which can hold or stop writes ([write safety](write-safety.md#kill-
 
 Code: `apps/toiletmap-client/src/api/mapCache.ts` and `src/components/LooMap/useMapData.ts`;
 the server side is `getAllCompressed` and `getUpdates` in
-`apps/toiletmap-server/src/services/loo/loo.service.ts`.
+`apps/toiletmap-server/src/services/loo/sync.ts`.
 
 ### Saving a change
 
