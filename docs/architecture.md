@@ -292,7 +292,9 @@ are built, styled and linked to the site is in the
   it with the shape.
 - Anything thrown reaches `app.onError`: a 500 with a generic body, unless
   `ENVIRONMENT=development` (`src/utils/environment.ts`; unset counts as public). It logs
-  "Unhandled error" with method, path, the error and `signedIn`.
+  "Unhandled error" with method, path, the error and `signedIn`. A Hono `HTTPException` under
+  500 (a body that is not valid JSON, from the validator) keeps its status, answers
+  `{message}` and is not logged there.
 - `/health/ready` reports a database failure as "database check failed" outside development
   (`src/routes/health.ts`).
 
