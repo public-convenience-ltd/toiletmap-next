@@ -190,6 +190,11 @@ describe("a new toilet needs a location", () => {
       for (const body of [{}, { name }, { name, location: null }, { name, accessible: true }]) {
         await expectNeedsLocation(await post(body, headers()), "Invalid create request body");
       }
+      // No body at all is validated as `{}` (src/common/validator.ts).
+      await expectNeedsLocation(
+        await callApi("/api/loos", { method: "POST", headers: headers() }),
+        "Invalid create request body",
+      );
       expect(await prisma().toilets.count({ where: { name } })).toBe(0);
       expect(await prisma().pending_change.count()).toBe(pendingBefore);
     },
