@@ -11,6 +11,16 @@ import {
 } from "./utils/appStores";
 import { pagePath, postPath } from "./utils/content";
 import { pageSchema, postSchema } from "./utils/contentSchemas";
+import {
+  API_BASE_URL,
+  API_DOCS_URL,
+  API_LIMITS,
+  curlCommand,
+  DEVELOPERS_PATH,
+  ISSUES_URL,
+  OPENAPI_URL,
+  STABLE_OPERATIONS,
+} from "./utils/developerApi";
 
 /**
  * The prerendered content pages and posts in the built site (dist/client): every page and
@@ -65,6 +75,7 @@ const decode = (text: string) =>
 const SERVER_ROUTES = [
   /^\/$/,
   /^\/feedback$/,
+  /^\/dataset$/,
   /^\/explorer$/,
   /^\/loos\/add$/,
   /^\/loos\/[0-9a-f]{24}$/,
@@ -153,6 +164,62 @@ describe.skipIf(!built)("built content pages (dist/client)", () => {
     expectStaticShell(out);
     expect(mainLinks(out).filter((href) => !linkResolves(href))).toEqual([]);
   });
+
+  it.skipIf(!existsSync(join(client, "developers.html")))(
+    "/developers introduces the API: every stable operation with a curl call, keyboard-scrollable code, no inline style or script",
+    () => {
+      const out = html(DEVELOPERS_PATH);
+      const text = decode(out);
+      const main = out.match(/<main\b[\s\S]*<\/main>/)?.[0] ?? "";
+      expect(text).toContain("<title>Developers – Toilet Map</title>");
+      expect(main.match(/<h1\b/g)).toHaveLength(1);
+      expect(main).toMatch(/<h1[^>]*>Toilet Map API<\/h1>/);
+      expect(out).toContain(`<link rel="canonical" href="${SITE}${DEVELOPERS_PATH}">`);
+      expectStaticShell(out);
+      expect(mainLinks(out).filter((href) => !linkResolves(href))).toEqual([]);
+
+      // The address appears once as text: everything else is built from the same constant.
+      expect(decode(main).split(`>${API_BASE_URL}<`)).toHaveLength(2);
+      for (const href of [API_DOCS_URL, OPENAPI_URL, ISSUES_URL, "/dataset", "/dataset#licence"]) {
+        expect(main, href).toContain(`href="${href}"`);
+      }
+      for (const operation of STABLE_OPERATIONS) {
+        expect(main).toContain(`data-operation="${operation.method} ${operation.path}"`);
+        expect(decode(main)).toContain(curlCommand(operation));
+      }
+
+      // The rate limits are real numbers, in the Fair use section.
+      const section = (id: string) =>
+        main.match(new RegExp(`<section[^>]*aria-labelledby="${id}"[\\s\\S]*?</section>`))?.[0] ??
+        "";
+      const fairUse = decode(section("fair-use")).replace(/\s+/g, " ");
+      expect(fairUse).toContain(`All requests: ${API_LIMITS.readRequestsPerMinute} a minute.`);
+      expect(fairUse).toContain(`Heavy requests: ${API_LIMITS.heavyRequestsPerMinute} a minute.`);
+      // Plain about writes: at the top of the page and in the stability list.
+      // The sentence has no markup inside it, so it is found without stripping tags.
+      expect(decode(main).replace(/\s+/g, " ")).toContain(
+        "You cannot add or change toilets through the API.",
+      );
+      expect(main).toContain('href="/loos/add"');
+      expect(section("changes")).toMatch(/<h2 id="changes"[^>]*>Stability and changes<\/h2>/);
+      expect(decode(section("changes")).replace(/\s+/g, " ")).toContain(
+        "including adding and editing toilets",
+      );
+
+      // Code samples scroll sideways in Prose's <pre> and can be reached by keyboard.
+      const pres = [...main.matchAll(/<pre\b[^>]*>/g)].map((match) => match[0]);
+      expect(pres.length).toBe(STABLE_OPERATIONS.length + 1);
+      for (const pre of pres) expect(pre).toMatch(/\btabindex="0"/);
+      // Astro drops the line break before a tag: each needs a {" "} to keep its space.
+      expect(main).not.toMatch(/[\w,.:;]<(?:code|a|strong)\b/);
+      expect(main).not.toMatch(/<\/(?:code|a|strong)>[\w(]/);
+      // The site's CSP: no inline style attributes or scripts.
+      expect(main).not.toMatch(/\sstyle="/);
+      expect(main).not.toMatch(/<script\b/);
+      // Linked from the footer on every page.
+      expect(out).toMatch(/<footer[\s\S]*href="\/developers"[\s\S]*<\/footer>/);
+    },
+  );
 
   it("keeps the legacy post URLs", () => {
     for (const slug of [
