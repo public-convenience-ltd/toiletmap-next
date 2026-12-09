@@ -125,7 +125,7 @@ These apply to every caller. Constants are in `src/common/constants.ts`, or in
 - `/proximity`: `radius` at most `MAX_PROXIMITY_RADIUS`. Coordinates are rounded to
   `PROXIMITY_COORDINATE_DECIMALS` places (about 1 m) first.
 - **Heavy reads** take a stricter per-IP limit on top of the read limit: `/search` with
-  `limit` over `HEAVY_SEARCH_LIMIT` or starting past row `HEAVY_SEARCH_OFFSET`, `/dump?rich=true`, the shortest geohash prefixes and `/proximity` beyond
+  `limit` over `HEAVY_SEARCH_LIMIT` or starting past row `HEAVY_SEARCH_OFFSET`, the shortest geohash prefixes and `/proximity` beyond
   `HEAVY_PROXIMITY_RADIUS`. Wide legacy GraphQL queries share it. Confirmed admins skip it on
   REST routes.
 - Loo write bodies are capped at `LOO_WRITE_BODY_MAX_BYTES` (`src/routes/loos/index.ts`).

@@ -93,12 +93,6 @@ const SyncCursorSchema = z.string().meta({
 export const DumpResponseSchema = listOf(CompressedLooSchema).extend({ cursor: SyncCursorSchema });
 export type DumpResponse = z.infer<typeof DumpResponseSchema>;
 
-/** `GET /loos/dump?rich=true`: every full record. */
-export const RichDumpResponseSchema = listOf(LooResponseSchema).extend({
-  cursor: SyncCursorSchema,
-});
-export type RichDumpResponse = z.infer<typeof RichDumpResponseSchema>;
-
 /** `GET /loos/updates`. */
 export const UpdatesResponseSchema = z.object({
   upserted: z
