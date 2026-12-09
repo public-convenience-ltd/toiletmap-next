@@ -183,8 +183,24 @@ describe("Client Worker SSR HTML Render", () => {
         );
         expect(html).toMatch(/each day, at <code[^>]*>\/dataset\/archive\//);
         for (const field of ["opening_times", "no_payment", "verified_at", "longitude"]) {
-          expect(html).toMatch(new RegExp(`<code[^>]*>${field}</code>`));
+          expect(html).toMatch(new RegExp(`<dt[^>]*><code[^>]*>${field}</code>`));
         }
+        // What it is, the downloads, then the licence, and only then the detail.
+        const at = (pattern: RegExp) => html.search(pattern);
+        const order = [
+          at(/<h1[^>]*>Toilet Data/),
+          at(/data-dataset-download="json"/),
+          at(/<h2 id="licence-info"/),
+          at(/<h2 id="fields"/),
+          at(/<h2 id="file-format"/),
+          at(/<h2 id="archive"/),
+        ];
+        expect(order.every((index) => index >= 0)).toBe(true);
+        expect(order).toEqual([...order].sort((a, b) => a - b));
+        // The licence's credit line reads as the manifest's `attribution` does.
+        expect(html).toMatch(/© 2025 – <abbr[^>]*>CC BY 4\.0<\/abbr>/);
+        // The CSV header row, in the files' order.
+        expect(html).toContain("id,created_at,accessible,active,attended,");
         // Private columns are not part of the dataset.
         expect(html).not.toContain("removal_reason");
         expect(html).not.toMatch(/<code[^>]*>contributors<\/code>/);

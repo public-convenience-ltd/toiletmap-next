@@ -37,8 +37,13 @@ const ALLOWED: ReadonlyArray<readonly [string, string]> = [
     "pages/explorer/index.astro",
     "Explore the Toilet Map's data: how many public toilets are on the map, how many are accessible, free or have baby changing, coverage in every area, and a searchable list of every toilet.",
   ],
-  ["pages/dataset.astro", "Has baby changing facilities."],
-  ["pages/dataset.astro", "Has gender-neutral facilities."],
+  // The /dataset page's field meanings.
+  ["utils/datasetFields.ts", "Has baby changing facilities."],
+  ["utils/datasetFields.ts", "Has a gender-neutral toilet anyone can use."],
+  [
+    "utils/datasetFields.ts",
+    "Needs a RADAR key (the National Key Scheme key that opens locked accessible toilets).",
+  ],
   [
     "utils/seo.ts",
     "Find public toilets near you across the UK, with opening hours, accessibility, baby changing and more. The Toilet Map is free, open data, kept up to date by people like you.",
