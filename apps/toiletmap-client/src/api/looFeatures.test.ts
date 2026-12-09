@@ -39,10 +39,10 @@ const ALLOWED: ReadonlyArray<readonly [string, string]> = [
   ],
   // The /dataset page's field meanings.
   ["utils/datasetFields.ts", "Has baby changing facilities."],
-  ["utils/datasetFields.ts", "Has a gender-neutral toilet anyone can use."],
+  ["utils/datasetFields.ts", "Has gender-neutral toilets."],
   [
     "utils/datasetFields.ts",
-    "Needs a RADAR key (the National Key Scheme key that opens locked accessible toilets).",
+    "A RADAR key (the National Key Scheme key that opens locked accessible toilets) is needed, usually for the accessible toilet.",
   ],
   [
     "utils/seo.ts",

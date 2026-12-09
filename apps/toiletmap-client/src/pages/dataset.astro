@@ -2,7 +2,7 @@
 import { env } from "cloudflare:workers";
 import ContentLayout from "../layouts/ContentLayout.astro";
 import { formatMegabytes, formatUkDateTime, readDatasetManifest } from "../server/dataset";
-import { DATASET_COLUMNS, DATASET_FIELD_GROUPS } from "../utils/datasetFields";
+import { DATASET_COLUMNS, DATASET_FIELD_GROUPS, meaningParts } from "../utils/datasetFields";
 import { DATASET_PATH } from "../utils/legacyRedirects";
 import { pageTitle } from "../utils/seo";
 
@@ -120,9 +120,11 @@ const archives = manifest?.archives.slice(0, ARCHIVES_SHOWN) ?? [];
   <section class="dataset-section" aria-labelledby="fields">
     <h2 id="fields">Fields</h2>
     <p>
-      Both files hold the same fields for each toilet, grouped by topic here (the{" "}
-      <a href="#file-format">file format</a> gives their order). <code>null</code> means not
-      known. For a yes-or-no field, <code>true</code> means yes and <code>false</code> means no.
+      Each toilet has the fields below, grouped by topic (the{" "}
+      <a href="#file-format">file format</a> gives their order). The CSV adds{" "}
+      <code>longitude</code> and <code>latitude</code>. <code>null</code> means not known. For a
+      yes-or-no field, <code>true</code> means yes and <code>false</code> means no. These are
+      contributors' answers, collected since 2014 under wording that has changed over time.
     </p>
     {
       DATASET_FIELD_GROUPS.map((group) => (
@@ -134,7 +136,11 @@ const archives = manifest?.archives.slice(0, ARCHIVES_SHOWN) ?? [];
                 <dt>
                   <code>{field.name}</code> <span class="dataset__type">{field.type}</span>
                 </dt>
-                <dd>{field.meaning}</dd>
+                <dd>
+                  {meaningParts(field.meaning).map((part, index) =>
+                    index % 2 === 1 ? <code>{part}</code> : part,
+                  )}
+                </dd>
                 {field.example && (
                   <dd class="dataset__example">
                     Example: <code>{field.example}</code>
@@ -151,7 +157,8 @@ const archives = manifest?.archives.slice(0, ARCHIVES_SHOWN) ?? [];
   <section class="dataset-section" aria-labelledby="file-format">
     <h2 id="file-format">File format</h2>
     <p>
-      Both files are UTF-8 and hold one record per active toilet, ordered by <code>id</code>.
+      Both files are UTF-8, with no byte-order mark, and hold one record per active toilet,
+      ordered by <code>id</code>.
       Dates are ISO 8601 in UTC, such as <code>2016-09-14T08:29:33.237Z</code>.
     </p>
     <h3 id="format-json">JSON</h3>
@@ -178,9 +185,10 @@ const archives = manifest?.archives.slice(0, ARCHIVES_SHOWN) ?? [];
         from <code>location</code>.
       </li>
       <li>
-        A text cell starting with <code>=</code>, <code>+</code>, <code>-</code>,{" "}
-        <code>@</code>, a tab or a carriage return (or their full-width forms) gets a leading{" "}
-        <code>'</code>, so spreadsheets do not run it as a formula. The JSON is unchanged.
+        A text cell starting with <code>=</code>, <code>+</code>, <code>-</code> or{" "}
+        <code>@</code> (or the full-width form of one of these), a tab or a carriage return
+        gets a leading <code>'</code>, so spreadsheets do not run it as a formula. Numbers,
+        such as a negative <code>longitude</code>, are not changed. The JSON is unchanged.
       </li>
     </ul>
   </section>
@@ -189,20 +197,30 @@ const archives = manifest?.archives.slice(0, ARCHIVES_SHOWN) ?? [];
     <h2 id="archive">Updates and archive</h2>
     <p>
       A new copy is published every day shortly after midnight (UTC). The{" "}
-      <a href="/dataset/latest/manifest.json">manifest</a> describes the latest copy: when it
-      was made, the number of toilets, each file's size and SHA-256 checksum, and the credit
-      line to use.
-    </p>
-    <p>
-      One copy is kept for each day, at{" "}
-      <code>/dataset/archive/YYYY-MM-DD/toilets.json</code> (or <code>.csv</code>), with that
-      day's <code>manifest.json</code>.
       {
-        manifest && manifest.archives.length > ARCHIVES_SHOWN
-          ? ` The ${ARCHIVES_SHOWN} most recent days are listed here.`
-          : ""
-      }
+        manifest ? (
+          <a href="/dataset/latest/manifest.json" data-dataset-manifest>
+            manifest
+          </a>
+        ) : (
+          "manifest"
+        )
+      }{" "}
+      describes the latest copy: when it was made, the number of toilets, each file's size and
+      SHA-256 checksum, and the credit line to use.
     </p>
+    {
+      manifest && (
+        <p>
+          One copy is kept for each day, at{" "}
+          <code>/dataset/archive/YYYY-MM-DD/toilets.json</code> (or <code>.csv</code>), with
+          that day's <code>manifest.json</code>.
+          {manifest.archives.length > ARCHIVES_SHOWN
+            ? ` The ${ARCHIVES_SHOWN} most recent days are listed here.`
+            : ""}
+        </p>
+      )
+    }
     {
       archives.length > 0 && (
         <ul class="dataset__archives">

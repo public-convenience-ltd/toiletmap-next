@@ -2,15 +2,17 @@
  * The fields of the open dataset, as the /dataset page documents them. The export
  * (toiletmap-server `src/services/export/format.ts`, columns allowlisted in
  * `LooService.getAllForExport`) decides what is in the files; this list follows it.
- * `datasetFields.test.ts` checks the names against the server's pinned export fixtures
- * (`apps/toiletmap-server/test/fixtures/dataset-export/`), so a field added to or removed
- * from the export fails the client's tests until the page is updated.
+ * `datasetFields.test.ts` compares the names with the server's `EXPORT_CSV_COLUMNS` and
+ * with its pinned export fixtures (`apps/toiletmap-server/test/fixtures/dataset-export/`),
+ * so a column added to or removed from the export's column list fails the client's tests
+ * until this list is updated.
  */
 
 type DatasetField = {
   name: string;
   /** What a value can be, nulls included. */
   type: string;
+  /** Plain text, in which `backticks` mark code (field names and values). */
   meaning: string;
   /** A typical value, shown as code: from the export fixtures where they have one. */
   example?: string;
@@ -33,7 +35,7 @@ export const DATASET_FIELD_GROUPS: readonly DatasetFieldGroup[] = [
         name: "id",
         type: "text",
         meaning:
-          "Unique ID of 24 hexadecimal characters. It never changes. The toilet's page is /loos/{id}.",
+          "Unique ID of 24 hexadecimal characters. It never changes. The toilet's page is `/loos/{id}`.",
         example: "0008810c8a58ea5f7d41c04a",
       },
       {
@@ -57,20 +59,20 @@ export const DATASET_FIELD_GROUPS: readonly DatasetFieldGroup[] = [
       {
         name: "location",
         type: "GeoJSON Point or null",
-        meaning: "Where it is: coordinates are [longitude, latitude] in WGS 84 (GPS) degrees.",
+        meaning: "Where it is: `coordinates` are `[longitude, latitude]` in WGS 84 (GPS) degrees.",
         example: '{"type":"Point","coordinates":[-2.98007369,53.408572537]}',
       },
       {
         name: "longitude",
-        type: "number",
-        meaning: "CSV only: the longitude from location. Empty when there is no location.",
+        type: "number, or empty",
+        meaning: "CSV only: the longitude from `location`. Empty when there is no location.",
         example: "-2.98007369",
         csvOnly: true,
       },
       {
         name: "latitude",
-        type: "number",
-        meaning: "CSV only: the latitude from location. Empty when there is no location.",
+        type: "number, or empty",
+        meaning: "CSV only: the latitude from `location`. Empty when there is no location.",
         example: "53.408572537",
         csvOnly: true,
       },
@@ -83,13 +85,13 @@ export const DATASET_FIELD_GROUPS: readonly DatasetFieldGroup[] = [
       {
         name: "area_id",
         type: "text or null",
-        meaning: "ID of the area the toilet is in. Null when it is in no known area.",
+        meaning: "ID of the area the toilet is in. `null` when it is in no known area.",
         example: "5ef9eb2c52244558fd02f298",
       },
       {
         name: "areas",
         type: "object or null",
-        meaning: "The same area with its name. Null when area_id is null.",
+        meaning: "The same area with its name. `null` when `area_id` is `null`.",
         example: '{"name":"Liverpool","id":"5ef9eb2c52244558fd02f298"}',
       },
     ],
@@ -100,7 +102,7 @@ export const DATASET_FIELD_GROUPS: readonly DatasetFieldGroup[] = [
     fields: [
       { name: "women", type: YES_NO, meaning: "Has toilets for women." },
       { name: "men", type: YES_NO, meaning: "Has toilets for men." },
-      { name: "all_gender", type: YES_NO, meaning: "Has a gender-neutral toilet anyone can use." },
+      { name: "all_gender", type: YES_NO, meaning: "Has gender-neutral toilets." },
       { name: "children", type: YES_NO, meaning: "Has toilets for children." },
     ],
   },
@@ -108,12 +110,17 @@ export const DATASET_FIELD_GROUPS: readonly DatasetFieldGroup[] = [
     id: "fields-access",
     title: "Access and facilities",
     fields: [
-      { name: "accessible", type: YES_NO, meaning: "Has a wheelchair-accessible toilet." },
+      {
+        name: "accessible",
+        type: YES_NO,
+        meaning:
+          "Has an accessible toilet. The site now asks “Is there a wheelchair-accessible toilet?”; older records were collected as “accessible”.",
+      },
       {
         name: "radar",
         type: YES_NO,
         meaning:
-          "Needs a RADAR key (the National Key Scheme key that opens locked accessible toilets).",
+          "A RADAR key (the National Key Scheme key that opens locked accessible toilets) is needed, usually for the accessible toilet.",
       },
       { name: "baby_change", type: YES_NO, meaning: "Has baby changing facilities." },
       { name: "urinal_only", type: YES_NO, meaning: "Has urinals but no cubicles." },
@@ -129,7 +136,7 @@ export const DATASET_FIELD_GROUPS: readonly DatasetFieldGroup[] = [
         name: "opening_times",
         type: "list of 7 days, or null",
         meaning:
-          'Opening hours in UK time, Monday first. Each day is ["HH:mm", "HH:mm"] (opens, closes), or [] when it is closed all day. Equal times, or ["00:00", "24:00"], mean open 24 hours. A closing time earlier than the opening time means it closes the next morning. Null when the hours are not known: treat any other shape the same way.',
+          'Opening hours in UK time, Monday first. Each day is `["HH:mm", "HH:mm"]` (opens, closes), or `[]` when it is closed all day. Equal times, or `["00:00", "24:00"]`, mean open 24 hours. A closing time earlier than the opening time means it closes after midnight, the next day (a `00:00` close is midnight at the end of the same day). `null` when the hours are not known: treat any other shape the same way.',
         example:
           '[["09:00","17:00"],["09:00","17:00"],["09:00","17:00"],["09:00","17:00"],["09:00","17:00"],[],[]]',
       },
@@ -142,7 +149,7 @@ export const DATASET_FIELD_GROUPS: readonly DatasetFieldGroup[] = [
       {
         name: "no_payment",
         type: YES_NO,
-        meaning: "true when it is free to use, false when it charges.",
+        meaning: "`true` when it is free to use, `false` when it charges.",
       },
       {
         name: "payment_details",
@@ -159,13 +166,14 @@ export const DATASET_FIELD_GROUPS: readonly DatasetFieldGroup[] = [
       {
         name: "active",
         type: "true",
-        meaning: "Always true: removed toilets are left out of the files.",
+        meaning: "Always `true`: removed toilets are left out of the files.",
       },
       { name: "created_at", type: DATE_TIME, meaning: "When the toilet was added to the map." },
       {
         name: "updated_at",
         type: DATE_TIME,
-        meaning: "When the details last changed. Confirming them (verified_at) does not change it.",
+        meaning:
+          "When the details last changed. Confirming them (`verified_at`) does not change it.",
       },
       {
         name: "verified_at",
@@ -175,6 +183,12 @@ export const DATASET_FIELD_GROUPS: readonly DatasetFieldGroup[] = [
     ],
   },
 ];
+
+/**
+ * A meaning split for display: even-numbered parts are text, odd-numbered parts were
+ * between backticks and are shown as code.
+ */
+export const meaningParts = (meaning: string): string[] => meaning.split("`");
 
 /** The CSV header, in the files' order. The JSON has the same keys, less the last two. */
 export const DATASET_COLUMNS = [

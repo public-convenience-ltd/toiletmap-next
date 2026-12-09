@@ -234,6 +234,33 @@ describe("Client Worker SSR HTML Render", () => {
       }
     });
 
+    it.skipIf(!distExists)(
+      "links no manifest or archive before anything is published",
+      async () => {
+        const bucket = new FakeDatasetBucket();
+        const bindings = { ...baseBindings, EXPORTS: bucket };
+        Object.assign(workerEnv, bindings);
+        try {
+          const worker = await loadWorker();
+          const res = await worker.fetch(
+            new Request("https://www.toiletmap.org.uk/dataset"),
+            bindings,
+            ctx,
+          );
+          expect(res.status).toBe(200);
+          const html = await res.text();
+          expect(html).toContain("hasn't been published yet");
+          expect(html).not.toContain('href="/dataset/latest/manifest.json"');
+          expect(html).not.toContain("/dataset/archive/");
+          // The field reference and the licence are still there.
+          expect(html).toMatch(/<dt[^>]*><code[^>]*>opening_times<\/code>/);
+          expect(html).toContain("Licence Information");
+        } finally {
+          Object.assign(workerEnv, { EXPORTS: undefined });
+        }
+      },
+    );
+
     it.skipIf(!distExists)("says downloads are live-site only without the bucket", async () => {
       Object.assign(workerEnv, baseBindings, { EXPORTS: undefined });
       const worker = await loadWorker();
