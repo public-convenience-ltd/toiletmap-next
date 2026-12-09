@@ -63,9 +63,6 @@ importers:
       leaflet.markercluster:
         specifier: ^1.5.3
         version: 1.5.3(leaflet@1.9.4)
-      ngeohash:
-        specifier: ^0.6.4
-        version: 0.6.4
       preact:
         specifier: ^10.29.8
         version: 10.29.8(preact-render-to-string@6.8.2)
@@ -97,9 +94,6 @@ importers:
       '@types/leaflet.markercluster':
         specifier: ^1.5.6
         version: 1.5.6
-      '@types/ngeohash':
-        specifier: ^0.6.8
-        version: 0.6.8
       '@types/node':
         specifier: 26.6.6
         version: 26.6.6
@@ -1837,9 +1831,6 @@ packages:
   '@types/mdast@4.0.4':
     resolution: {integrity: sha512-kGaNbPh1k7AFzgpud/gMdvIm5xuECykRR+JnWKQno9TAXVa6WIVCGTPvYGekIDL4uwCZQSYbUxNBSb1aUo79oA==}
 
-  '@types/ngeohash@0.6.8':
-    resolution: {integrity: sha512-A90x3HMwE1yXbWCnd0ztHzv8rAQPjwTzX2diYI/6OrWm/3oairDaehw5WPWJFgZ+8+J/OuF99IbipmMa2le6tQ==}
-
   '@types/nlcst@2.0.3':
     resolution: {integrity: sha512-vSYNSDe6Ix3q+6Z7ri9lyWqgGhJTmzRjZRqyq15N0Z/1/UnVsno9G/N40NBijoYx2seFDIl0+B2mgAb9mezUCA==}
 
@@ -2877,10 +2868,6 @@ packages:
   neotraverse@1.0.1:
     resolution: {integrity: sha512-WmmLty1YWwJl9yZi77v2dVIV6X2kuYV8YYBI/G3LWGKdGHmHUvL1z7FW0iDvEvGAwNEoc5x1tOOOyDnf5jJw/w==}
     engines: {node: '>= 10'}
-
-  ngeohash@0.6.4:
-    resolution: {integrity: sha512-+dEKu+Be7xkK6gVQ2wZSGLbr+iWO+0ZGaLi98iE7F0/1WCSqQDRmS8LAlZBNLD2z/3zFKE9v9BvUfCrhyDhXbg==}
-    engines: {node: '>=v0.2.0'}
 
   nlcst-to-string@4.0.0:
     resolution: {integrity: sha512-YKLBCcUYKAg0FNlOBT6aI91qFmSiFKiluk655WzPF+DDMA02qIyy8uiRqI8QXtcFpEvll12LpL5MXqEmAZ+dcA==}
@@ -5219,8 +5206,6 @@ snapshots:
     dependencies:
       '@types/unist': 3.0.3
 
-  '@types/ngeohash@0.6.8': {}
-
   '@types/nlcst@2.0.3':
     dependencies:
       '@types/unist': 3.0.3
@@ -6294,8 +6279,6 @@ snapshots:
   nanoid@3.3.20: {}
 
   neotraverse@1.0.1: {}
-
-  ngeohash@0.6.4: {}
 
   nlcst-to-string@4.0.0:
     dependencies:
