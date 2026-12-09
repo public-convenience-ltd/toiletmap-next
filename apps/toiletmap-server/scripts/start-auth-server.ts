@@ -1,6 +1,6 @@
 #!/usr/bin/env tsx
 import { createPrivateKey, generateKeyPairSync, type KeyObject } from "node:crypto";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { startAuthServer } from "../test/integration/utils/auth-server";
@@ -21,20 +21,46 @@ const PORT = Number(process.env.AUTH_SERVER_PORT || 44555);
 /**
  * The signing key, kept between starts so that restarting `pnpm dev` keeps
  * everyone signed in. Under node_modules/.cache, so never committed; delete it
- * to sign everyone out.
+ * and restart to sign everyone out.
  */
 const KEY_FILE = fileURLToPath(
   new URL("../node_modules/.cache/mock-auth/signing-key.pem", import.meta.url),
 );
+/** KEY_FILE as messages show it: relative, so no home directory in the output. */
+const KEY_LABEL = "apps/toiletmap-server/node_modules/.cache/mock-auth/signing-key.pem";
 
-function loadSigningKey(): KeyObject {
+/**
+ * The kept key, or a new one (`isNew`) when there is none yet. A key file that cannot
+ * be read or used gives a new in-memory key with a warning, and is left alone.
+ */
+function loadSigningKey(): { key: KeyObject; isNew: boolean } {
+  const fresh = () => generateKeyPairSync("rsa", { modulusLength: 2048 }).privateKey;
+  let pem: string;
   try {
-    return createPrivateKey(readFileSync(KEY_FILE, "utf8"));
+    pem = readFileSync(KEY_FILE, "utf8");
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return { key: fresh(), isNew: true };
+    console.warn(`Cannot read ${KEY_LABEL}; using a new key until the next start.`);
+    return { key: fresh(), isNew: false };
+  }
+  try {
+    const key = createPrivateKey(pem);
+    if (key.asymmetricKeyType !== "rsa") throw new Error("not an RSA key");
+    chmodSync(KEY_FILE, 0o600);
+    return { key, isNew: false };
   } catch {
-    const { privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
+    console.warn(`${KEY_LABEL} is not a usable RSA key; using a new key until the next start.`);
+    return { key: fresh(), isNew: false };
+  }
+}
+
+/** Keeps a new key for the next start; a failure only means sessions end at restart. */
+function saveSigningKey(key: KeyObject) {
+  try {
     mkdirSync(dirname(KEY_FILE), { recursive: true });
-    writeFileSync(KEY_FILE, privateKey.export({ format: "pem", type: "pkcs8" }), { mode: 0o600 });
-    return privateKey;
+    writeFileSync(KEY_FILE, key.export({ format: "pem", type: "pkcs8" }), { mode: 0o600 });
+  } catch {
+    console.warn(`Cannot write ${KEY_LABEL}; restarting will sign everyone out.`);
   }
 }
 
@@ -60,9 +86,10 @@ async function main() {
 
   const audience = process.env.AUTH0_AUDIENCE || "https://toiletmap.org.uk";
 
+  const signingKey = loadSigningKey();
   let authServer: Awaited<ReturnType<typeof startAuthServer>>;
   try {
-    authServer = await startAuthServer({ audience, port: PORT, privateKey: loadSigningKey() });
+    authServer = await startAuthServer({ audience, port: PORT, privateKey: signingKey.key });
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== "EADDRINUSE") throw error;
     if (await isMockAuthRunning()) {
@@ -75,6 +102,8 @@ async function main() {
     );
     process.exit(1);
   }
+  // Only now: a start that found the port taken never writes a key.
+  if (signingKey.isNew) saveSigningKey(signingKey.key);
 
   console.log(`Mock Auth0 on ${authServer.issuer} (local development only)
   Site:   http://localhost:4321/auth/login
@@ -83,7 +112,7 @@ async function main() {
           Contributor" has no permissions; or edit the form for anyone else.
   Token:  pnpm -s --filter toiletmap-server token:issue  (Test User, for curl)
 Sessions survive restarts: the signing key is kept in
-apps/toiletmap-server/node_modules/.cache/mock-auth/ (delete it to sign everyone out).`);
+${KEY_LABEL} (delete it and restart to sign everyone out).`);
 
   process.on("SIGINT", async () => {
     await authServer.stop();
