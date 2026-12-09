@@ -35,14 +35,14 @@ export type LooInput = Partial<Omit<ApiLoo, "id" | "updatedAt">> & {
 /** Fields that legitimately change on every write and are ignored when diffing records. */
 export const VOLATILE_FIELDS = ["updatedAt", "contributorsCount", "reports"] as const;
 
-/** A user the mock Auth0 server signs in, for tokens other than the default "Test User" (an admin). */
+/**
+ * A user the mock Auth0 server signs in ("Someone else" on its login page), for tokens other
+ * than the default "Test User" (an admin). The mock derives the subject and nickname from the
+ * email, and gives no permissions: none are needed to write, as anyone signed in writes directly.
+ */
 export interface MockUser {
-  sub: string;
   name: string;
-  nickname: string;
   email: string;
-  /** Auth0 permissions in the token. Not needed to write: anyone signed in writes directly. */
-  permissions: string[];
 }
 
 /**
@@ -51,19 +51,16 @@ export interface MockUser {
  * e2e server has no Auth0 Management API, so nobody is blocked).
  */
 export const CONTRIBUTOR: MockUser = {
-  sub: "auth0|e2e-contributor",
   name: "Contributor Tester",
-  nickname: "contributor",
   email: "contributor@localhost",
-  permissions: [],
 };
 
 /**
  * Obtains an API access token from the mock Auth0 server exactly as
  * apps/toiletmap-server/scripts/issue-test-token.ts does: an auto-approved
  * /authorize (default "Test User" profile, permission access:admin)
- * followed by the code exchange. With `user`, the login form is submitted for
- * that profile instead (what "Continue as" does after editing the form).
+ * followed by the code exchange. With `user`, the login page's "Someone else"
+ * form is submitted for that user instead.
  */
 export async function issueAccessToken(user?: MockUser): Promise<string> {
   const redirectUri = "http://localhost:9999/callback"; // never visited
@@ -80,12 +77,8 @@ export async function issueAccessToken(user?: MockUser): Promise<string> {
   let authorizeRes: Response;
   if (user) {
     const form = new URLSearchParams(params);
-    form.set("user_name", user.name);
-    form.set("user_email", user.email);
-    form.set("user_sub", user.sub);
-    form.set("user_nickname", user.nickname);
-    form.set("contributor_name", user.name);
-    for (const permission of user.permissions) form.append("permissions", permission);
+    form.set("name", user.name);
+    form.set("email", user.email);
     authorizeRes = await fetch(`${AUTH_URL}/authorize`, {
       method: "POST",
       headers: { "content-type": "application/x-www-form-urlencoded" },
