@@ -9,13 +9,15 @@
  * `<script>` blocks of `.astro` files) with the TypeScript parser, so comments, spacing,
  * dynamic imports and `require` cannot hide an import from it. It cannot see what a
  * module pulls in transitively. The built-bundle check can: it looks for Zod in every
- * `.js` file under `dist/client`, and it is the authoritative one. It is skipped when
- * there is no `dist/`; CI builds the client before it runs the client's tests.
+ * `.js` file under `dist/client`, and it is the authoritative one. Without `dist/` it is
+ * skipped locally and fails in CI, which builds the client first
+ * (src/test/builtWorker.testutil.ts).
  */
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import ts from "typescript";
 import { describe, expect, it } from "vitest";
+import { DIST_CLIENT, hasBuild } from "./test/builtWorker.testutil";
 
 const SRC = import.meta.dirname;
 const CONTRACT_SRC = resolve(SRC, "../../../packages/api-contract/src");
@@ -206,9 +208,9 @@ describe("the API contract in browser code", () => {
     expect(moduleReferences(readFileSync(join(CONTRACT_SRC, `${entry}.ts`), "utf8"))).toEqual([]);
   });
 
-  const built = resolve(SRC, "../dist/client");
-  it.skipIf(!existsSync(built))(
-    "no built browser file contains Zod (needs dist/ from `astro build`; skipped without it)",
+  const built = DIST_CLIENT;
+  it.skipIf(!hasBuild({ files: ["_astro"] }))(
+    "no built browser file contains Zod (needs dist/ from `astro build`; skipped without it locally)",
     () => {
       const withZod = filesUnder(built)
         .filter((path) => path.endsWith(".js") && readFileSync(path, "utf8").includes("$Zod"))

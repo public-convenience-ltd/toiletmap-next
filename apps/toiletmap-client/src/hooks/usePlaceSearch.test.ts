@@ -2,7 +2,12 @@ import { act, renderHook, waitFor } from "@testing-library/preact";
 import type { GeocodeResult } from "@toiletmap/api-contract";
 import type L from "leaflet";
 import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from "vitest";
-import { looksLikePostcode, resultBounds, usePlaceSearch } from "./usePlaceSearch";
+import {
+  looksLikePostcode,
+  resultBounds,
+  SEARCH_DEBOUNCE_MS,
+  usePlaceSearch,
+} from "./usePlaceSearch";
 
 const RESULT: GeocodeResult = {
   label: "Trafalgar Square, London",
@@ -51,9 +56,30 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.useRealTimers();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
+
+/** Moves fake timers on by `ms`, running whatever that sets off. */
+const advance = (ms: number) =>
+  act(async () => {
+    await vi.advanceTimersByTimeAsync(ms);
+  });
+
+/**
+ * Types `value` and lets the typing debounce run out on fake timers (no real wait), then goes
+ * back to real timers so `waitFor` can wait for the answer.
+ */
+const typeAndSettle = async (
+  search: { current: ReturnType<typeof usePlaceSearch> },
+  value: string,
+) => {
+  vi.useFakeTimers();
+  act(() => search.current.handleSearchInput(value));
+  await advance(SEARCH_DEBOUNCE_MS);
+  vi.useRealTimers();
+};
 
 describe("usePlaceSearch", () => {
   it("pans the map to a selected suggestion and touches nothing else", () => {
@@ -98,9 +124,13 @@ describe("usePlaceSearch", () => {
     fetchMock.mockResolvedValue(geocodeResponse([POSTCODE], null));
     const { result } = renderHook(() => usePlaceSearch());
 
+    vi.useFakeTimers();
     act(() => result.current.handleSearchInput("SW1A 1AA"));
-    await new Promise((resolve) => setTimeout(resolve, 300));
+    await advance(SEARCH_DEBOUNCE_MS - 1);
     expect(fetchMock).not.toHaveBeenCalled();
+    await advance(1);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    vi.useRealTimers();
 
     await waitFor(() => expect(result.current.suggestions).toEqual([POSTCODE]));
     expect(fetchMock).toHaveBeenCalledTimes(1);
@@ -113,7 +143,7 @@ describe("usePlaceSearch", () => {
   it("looks a typed two-character outcode up too", async () => {
     fetchMock.mockResolvedValue(geocodeResponse([{ ...POSTCODE, label: "M1, Manchester" }], null));
     const { result } = renderHook(() => usePlaceSearch());
-    act(() => result.current.handleSearchInput("M1"));
+    await typeAndSettle(result, "M1");
     await waitFor(() => expect(result.current.suggestions).toHaveLength(1));
     expect(String(fetchMock.mock.calls[0][0])).toBe("/api/geocode?q=M1&mode=suggest");
   });
@@ -121,9 +151,10 @@ describe("usePlaceSearch", () => {
   it("never searches a place name as you type (Nominatim forbids autocomplete): it waits for Enter", async () => {
     const { result } = renderHook(() => usePlaceSearch());
 
+    vi.useFakeTimers();
     act(() => result.current.handleSearchInput("Trafalgar Square"));
     expect(result.current.awaitingSubmit).toBe(true);
-    await new Promise((resolve) => setTimeout(resolve, 500));
+    await advance(SEARCH_DEBOUNCE_MS);
     expect(fetchMock).not.toHaveBeenCalled();
     expect(result.current.isSearching).toBe(false);
 
@@ -134,7 +165,7 @@ describe("usePlaceSearch", () => {
   it("asks for Enter when a typed postcode-shaped query isn't a known postcode", async () => {
     fetchMock.mockResolvedValue(geocodeResponse([], null));
     const { result } = renderHook(() => usePlaceSearch());
-    act(() => result.current.handleSearchInput("A1"));
+    await typeAndSettle(result, "A1");
     await waitFor(() => expect(result.current.awaitingSubmit).toBe(true));
     expect(result.current.noResults).toBe(false);
     expect(result.current.isSearching).toBe(false);
@@ -162,7 +193,7 @@ describe("usePlaceSearch", () => {
 
     fetchMock.mockReset();
     fetchMock.mockResolvedValue(busy());
-    act(() => result.current.handleSearchInput("SW1A 1AA"));
+    await typeAndSettle(result, "SW1A 1AA");
     await waitFor(() => expect(result.current.failed).toBe(true));
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
@@ -228,7 +259,7 @@ describe("usePlaceSearch", () => {
       ),
     );
     const { result } = renderHook(() => usePlaceSearch());
-    act(() => result.current.handleSearchInput("SW1A 1AA"));
+    await typeAndSettle(result, "SW1A 1AA");
     await waitFor(() => expect(result.current.suggestions).toHaveLength(1));
     expect(result.current.suggestions[0]?.label).toBe("SW1A 1AA, Westminster");
     expect(result.current.attribution).toBeNull();
@@ -258,13 +289,16 @@ describe("usePlaceSearch", () => {
     fetchMock.mockResolvedValue(geocodeResponse([RESULT]));
     const { result } = renderHook(() => usePlaceSearch());
 
-    act(() => result.current.handleSearchInput("Trafalgar"));
+    vi.useFakeTimers();
+    act(() => result.current.handleSearchInput("SW1A 1AA"));
     act(() => result.current.searchNow());
-    // No wait for the 400 ms debounce: the request is already out.
+    // No wait for the debounce: the request is already out, and the typed lookup is dropped.
     expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(String(fetchMock.mock.calls[0][0])).toBe("/api/geocode?q=SW1A+1AA");
+    await advance(SEARCH_DEBOUNCE_MS);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    vi.useRealTimers();
     await waitFor(() => expect(result.current.suggestions).toEqual([RESULT]));
-    await new Promise((resolve) => setTimeout(resolve, 500));
-    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
   it("says when a search found nothing, until the query changes", async () => {
@@ -285,16 +319,17 @@ describe("usePlaceSearch", () => {
   it("dismiss closes the results and drops a pending search, keeping the query", async () => {
     fetchMock.mockResolvedValue(geocodeResponse([POSTCODE], null));
     const { result } = renderHook(() => usePlaceSearch());
-    act(() => result.current.handleSearchInput("SW1A 1AA"));
+    await typeAndSettle(result, "SW1A 1AA");
     await waitFor(() => expect(result.current.suggestions).toEqual([POSTCODE]));
 
     act(() => result.current.dismiss());
     expect(result.current.suggestions).toEqual([]);
     expect(result.current.query).toBe("SW1A 1AA");
 
+    vi.useFakeTimers();
     act(() => result.current.handleSearchInput("SW1A 2AA"));
     act(() => result.current.dismiss());
-    await new Promise((resolve) => setTimeout(resolve, 500));
+    await advance(SEARCH_DEBOUNCE_MS);
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(result.current.suggestions).toEqual([]);
   });

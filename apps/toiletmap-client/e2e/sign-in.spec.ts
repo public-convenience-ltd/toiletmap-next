@@ -7,12 +7,8 @@ import { detailsPanelHeading, waitForMap } from "./support/map";
  * trip in a short-lived cookie), and sign-in errors get a proper page.
  */
 test.describe("sign-in", () => {
-  test("Sign in on a toilet's page comes back to that toilet", async ({
-    page,
-    browserName,
-    loos,
-  }) => {
-    test.skip(browserName !== "chromium", "needs the real sign-in flow (see fixtures.ts)");
+  test("Sign in on a toilet's page comes back to that toilet", async ({ page, loos }) => {
+    // The real sign-in flow, so desktop Chromium only (playwright.config.ts, fixtures.ts).
     const loo = await loos.create({}, "return-to");
     await page.goto(`/loos/${loo.id}`);
     await waitForMap(page);
