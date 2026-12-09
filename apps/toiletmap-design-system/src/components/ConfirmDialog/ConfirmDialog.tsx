@@ -303,7 +303,6 @@ function OpenDialog({
       {extra}
       <div class="confirm-dialog__actions">
         <Button
-          htmlElement="button"
           type="button"
           variant={destructive ? "destructive" : "primary"}
           ref={confirmRef}
@@ -316,7 +315,6 @@ function OpenDialog({
           {isBusy && busyLabel ? busyLabel : confirmLabel}
         </Button>
         <Button
-          htmlElement="button"
           type="button"
           variant="secondary"
           ref={cancelRef}

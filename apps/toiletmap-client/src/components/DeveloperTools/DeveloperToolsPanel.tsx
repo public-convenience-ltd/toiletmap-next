@@ -254,12 +254,11 @@ export default function DeveloperToolsPanel({
             ]}
           />
           <div class={styles.actions}>
-            <Button htmlElement="button" type="button" variant="secondary" onClick={loadCache}>
+            <Button type="button" variant="secondary" onClick={loadCache}>
               Refresh
             </Button>
             {mapData.refresh && (
               <Button
-                htmlElement="button"
                 type="button"
                 variant="secondary"
                 onClick={() => {
@@ -270,12 +269,7 @@ export default function DeveloperToolsPanel({
                 Re-sync now
               </Button>
             )}
-            <Button
-              htmlElement="button"
-              type="button"
-              variant="destructive"
-              onClick={() => setConfirmClear(true)}
-            >
+            <Button type="button" variant="destructive" onClick={() => setConfirmClear(true)}>
               Clear cache and reload
             </Button>
           </div>
@@ -302,17 +296,10 @@ export default function DeveloperToolsPanel({
             <p class={styles.note}>The map hasn't started yet.</p>
           )}
           <div class={styles.actions}>
-            <Button
-              htmlElement="button"
-              type="button"
-              variant="secondary"
-              disabled={!mapStats}
-              onClick={copyLink}
-            >
+            <Button type="button" variant="secondary" disabled={!mapStats} onClick={copyLink}>
               Copy link to this view
             </Button>
             <Button
-              htmlElement="button"
               type="button"
               variant="secondary"
               disabled={!mapStats}

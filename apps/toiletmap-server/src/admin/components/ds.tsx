@@ -102,7 +102,7 @@ type ButtonProps = {
   class?: string;
   children: Child;
 } & (
-  | ({ href: string; newTab?: boolean } & Attributes<"a">)
+  | ({ href: string; newTab?: boolean; type?: never } & Attributes<"a">)
   | ({ href?: undefined; newTab?: never } & Attributes<"button">)
 );
 

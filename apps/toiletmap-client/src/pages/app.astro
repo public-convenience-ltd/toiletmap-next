@@ -131,7 +131,7 @@ const jsonLd = {
               {
                 stores.map((store) => (
                   <li class="app-stores__item">
-                    <Button htmlElement="a" variant="primary" href={store.href} data-app-store={store.id}>
+                    <Button variant="primary" href={store.href} data-app-store={store.id}>
                       {store.label}
                     </Button>
                     <span class="app-stores__devices">{store.devices}</span>
@@ -216,8 +216,8 @@ const jsonLd = {
               them up to date. To add a toilet, or fix one that's wrong, use the website.
             </p>
             <p class="app-actions">
-              <Button htmlElement="a" variant="primary" href="/loos/add">Add a toilet</Button>
-              <Button htmlElement="a" variant="secondary" href="/">Open the map</Button>
+              <Button variant="primary" href="/loos/add">Add a toilet</Button>
+              <Button variant="secondary" href="/">Open the map</Button>
             </p>
           </div>
           <div>
