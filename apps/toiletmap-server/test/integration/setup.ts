@@ -1,4 +1,4 @@
-import "dotenv/config";
+import "./load-env";
 import { readdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll } from "vitest";

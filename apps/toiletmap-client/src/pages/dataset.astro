@@ -1,16 +1,20 @@
 ---
 import { env } from "cloudflare:workers";
+import DatasetSection from "../components/DatasetSection/DatasetSection.astro";
 import ContentLayout from "../layouts/ContentLayout.astro";
 import { formatMegabytes, formatUkDateTime, readDatasetManifest } from "../server/dataset";
-import { DATASET_PATH } from "../utils/legacyRedirects";
+import { DATASET_FIELD_GROUPS } from "../utils/datasetFields";
+import { DATASET_PATH, DATASET_REFERENCE_PATH } from "../utils/legacyRedirects";
 import { pageTitle } from "../utils/seo";
 
 /**
- * The open dataset: downloads (from the EXPORTS bucket's manifest), the
- * fields, and the licence. Copy and licence wording ported from the legacy
- * /dataset page. Downloads exist on the production worker only; elsewhere
- * the page says so. A text page (ContentLayout): the site header and footer,
- * one scrolling prose column.
+ * The open dataset, in the order someone downloading it needs: what it is, the
+ * downloads (from the EXPORTS bucket's manifest), the licence, a short note of what is
+ * in the files, then updates and the archive. Every field and the exact file format are
+ * on the dataset reference (dataset/reference.astro), which the note links to. Licence
+ * wording ported from the legacy /dataset page. Downloads exist on the production worker
+ * only; elsewhere the page says so. A text page (ContentLayout): the site header and
+ * footer, one scrolling prose column.
  */
 export const prerender = false;
 
@@ -21,60 +25,12 @@ const csv = manifest?.files.find((file) => file.format === "csv");
 // The newest archives are listed; older ones follow the same URL pattern.
 const ARCHIVES_SHOWN = 30;
 const archives = manifest?.archives.slice(0, ARCHIVES_SHOWN) ?? [];
-
-const fields: Array<{ name: string; type: string; meaning: string }> = [
-  {
-    name: "id",
-    type: "string",
-    meaning: "Unique, stable identifier (24 hex characters). The toilet's page is /loos/{id}.",
-  },
-  { name: "created_at", type: "date-time", meaning: "When the toilet was first added." },
-  { name: "accessible", type: "boolean", meaning: "Has a toilet accessible to disabled people." },
-  { name: "active", type: "boolean", meaning: "Always true: removed toilets are left out." },
-  { name: "attended", type: "boolean", meaning: "Staffed by an attendant." },
-  { name: "automatic", type: "boolean", meaning: "An automatic (self-cleaning) toilet." },
-  { name: "baby_change", type: "boolean", meaning: "Has baby changing facilities." },
-  { name: "men", type: "boolean", meaning: "Has facilities for men." },
-  { name: "name", type: "string", meaning: "Name or short description of the location." },
-  { name: "no_payment", type: "boolean", meaning: "Free to use (true) or charges a fee (false)." },
-  { name: "notes", type: "string", meaning: "Free-text notes from contributors." },
-  {
-    name: "payment_details",
-    type: "string",
-    meaning: "What it costs or how to pay, when it is not free.",
-  },
-  { name: "radar", type: "boolean", meaning: "Needs a RADAR (National Key Scheme) key." },
-  { name: "women", type: "boolean", meaning: "Has facilities for women." },
-  { name: "updated_at", type: "date-time", meaning: "When the record last changed." },
-  { name: "urinal_only", type: "boolean", meaning: "Urinals only, no cubicles." },
-  { name: "all_gender", type: "boolean", meaning: "Has gender-neutral facilities." },
-  { name: "children", type: "boolean", meaning: "Has facilities for children." },
-  { name: "geohash", type: "string", meaning: "Geohash of the location." },
-  {
-    name: "verified_at",
-    type: "date-time",
-    meaning: "When someone last confirmed the details are correct.",
-  },
-  { name: "area_id", type: "string", meaning: "Identifier of the area the toilet is in." },
-  {
-    name: "opening_times",
-    type: "JSON array",
-    meaning:
-      'Seven entries, Monday to Sunday, in UK time: ["HH:mm", "HH:mm"] when open, [] when closed. Equal times (such as ["00:00", "00:00"]), or ["00:00", "24:00"], mean open 24 hours. Null when the hours are not known.',
-  },
-  {
-    name: "location",
-    type: "GeoJSON Point",
-    meaning: '{"type": "Point", "coordinates": [longitude, latitude]} in WGS 84.',
-  },
-  {
-    name: "areas",
-    type: "JSON object",
-    meaning: 'The area the toilet is in, as {"name": …, "id": …}. Null when not in a known area.',
-  },
-  { name: "longitude", type: "number", meaning: "CSV only: longitude from location." },
-  { name: "latitude", type: "number", meaning: "CSV only: latitude from location." },
-];
+// What is in the files: the JSON's field count (the CSV adds two) and the field groups.
+const jsonFieldCount = DATASET_FIELD_GROUPS.flatMap((group) => group.fields).filter(
+  (field) => !field.csvOnly,
+).length;
+const groupTitles = DATASET_FIELD_GROUPS.map((group) => group.title.toLowerCase());
+const groupList = `${groupTitles.slice(0, -1).join(", ")}, and ${groupTitles.at(-1)}`;
 ---
 
 <ContentLayout
@@ -83,7 +39,12 @@ const fields: Array<{ name: string; type: string; meaning: string }> = [
   heading="Toilet Data"
   canonical={DATASET_PATH}
 >
-  <section class="dataset-section" aria-labelledby="download-a-copy">
+  <p>
+    Every public toilet on the Toilet Map, free to download and reuse as JSON or CSV. A new
+    copy is published every day.
+  </p>
+
+  <DatasetSection labelledby="download-a-copy">
     <h2 id="download-a-copy">Download a copy</h2>
     {
       manifest && json && csv ? (
@@ -101,11 +62,13 @@ const fields: Array<{ name: string; type: string; meaning: string }> = [
             {manifest.rowCount.toLocaleString("en-GB")} toilets.
           </p>
           <p>
-            A new copy is published every day shortly after midnight (UTC). Each download
-            link always points at the latest copy. The{" "}
-            <a href="/dataset/latest/manifest.json">manifest</a> lists each file's size and
-            SHA-256 checksum, and the credit line to use. Only active toilets are included;
-            removed ones are left out.
+            Each link always gets the latest copy.
+            {archives.length > 0 && (
+              <>
+                {" "}
+                Copies from earlier days are in the <a href="#archive">daily archive</a>.
+              </>
+            )}
           </p>
         </>
       ) : result.status === "missing" ? (
@@ -123,19 +86,89 @@ const fields: Array<{ name: string; type: string; meaning: string }> = [
         </p>
       )
     }
-  </section>
+  </DatasetSection>
 
-  {
-    archives.length > 0 && (
-      <section class="dataset-section" aria-labelledby="archive">
-        <h2 id="archive">Daily archive</h2>
+  <DatasetSection id="licence" labelledby="licence-info">
+    <h2 id="licence-info">Licence Information</h2>
+    <p>
+      The <strong>Toilet Map</strong> dataset is open data released under the{" "}
+      <a href="https://creativecommons.org/licenses/by/4.0/" rel="license noopener noreferrer" target="_blank">
+        Creative Commons Attribution 4.0 International&nbsp;(CC&nbsp;BY&nbsp;4.0)
+      </a>{" "}
+      licence.
+    </p>
+
+    <h3 id="licence-summary-heading">In short</h3>
+    <table id="licence-summary" class="dataset__table">
+      <caption class="visually-hidden">Summary of your rights and responsibilities</caption>
+      <thead>
+        <tr>
+          <th scope="col">You may</th>
+          <th scope="col">You must</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td>Copy, share and redistribute the data in any medium or format.</td>
+          <td>
+            Give clear credit: “Contains data from the Toilet Map © 2025 –{" "}
+            <abbr title="Creative Commons Attribution 4.0 International">CC BY 4.0</abbr>” —
+            preferably linking to this page or the licence.
+          </td>
+        </tr>
+        <tr>
+          <td>Adapt it, mash it up, sell it, or even print it on a T-shirt.</td>
+          <td>State if you’ve changed the data.</td>
+        </tr>
+      </tbody>
+    </table>
+  </DatasetSection>
+
+  <DatasetSection labelledby="file-contents">
+    <h2 id="file-contents">What is in the files</h2>
+    <p>
+      Both files hold one record per active toilet. Each record has {jsonFieldCount} fields, in{" "}
+      {DATASET_FIELD_GROUPS.length} groups: {groupList}. <code>null</code> means not known.
+    </p>
+    <p>
+      The JSON file is one array of objects. The CSV file has a header row of field names, and
+      adds <code>longitude</code> and <code>latitude</code> columns. The{" "}
+      <a href={DATASET_REFERENCE_PATH} data-dataset-reference>dataset reference</a> lists every
+      field, with what it means, and the exact format of both files.
+    </p>
+  </DatasetSection>
+
+  <DatasetSection labelledby="archive">
+    <h2 id="archive">Updates and archive</h2>
+    <p>
+      A new copy is published every day shortly after midnight (UTC). The{" "}
+      {
+        manifest ? (
+          <a href="/dataset/latest/manifest.json" data-dataset-manifest>
+            manifest
+          </a>
+        ) : (
+          "manifest"
+        )
+      }{" "}
+      is a small JSON file describing the latest copy: when it was made, how many toilets it
+      holds, the size and SHA-256 checksum of each file, and the licence, with the attribution
+      text to show when you reuse the data.
+    </p>
+    {
+      manifest && (
         <p>
           One copy is kept for each day, at{" "}
-          <code>/dataset/archive/YYYY-MM-DD/toilets.json</code> (or <code>.csv</code>).
-          {manifest && manifest.archives.length > ARCHIVES_SHOWN
+          <code>/dataset/archive/YYYY-MM-DD/toilets.json</code> (or <code>.csv</code>), with
+          that day's <code>manifest.json</code>.
+          {manifest.archives.length > ARCHIVES_SHOWN
             ? ` The ${ARCHIVES_SHOWN} most recent days are listed here.`
             : ""}
         </p>
+      )
+    }
+    {
+      archives.length > 0 && (
         <ul class="dataset__archives">
           {archives.map((date) => (
             <li>
@@ -149,112 +182,13 @@ const fields: Array<{ name: string; type: string; meaning: string }> = [
             </li>
           ))}
         </ul>
-      </section>
-    )
-  }
-
-  <section class="dataset-section" aria-labelledby="fields">
-    <h2 id="fields">Fields</h2>
-    <p>
-      Both files hold the same records. Unknown values are <code>null</code> in the JSON and
-      empty cells in the CSV. Dates are ISO 8601 in UTC. In the CSV the header row is plain and
-      every other cell is quoted. A text cell starting with <code>=</code>, <code>+</code>,
-      <code>-</code> or <code>@</code> gets a leading <code>'</code>, so spreadsheets do not run
-      it as a formula. The JSON columns (<code>opening_times</code>, <code>location</code>, <code>areas</code>)
-      hold JSON text.
-    </p>
-    <div class="dataset__table-wrapper">
-      <table>
-        <caption class="visually-hidden">Fields in the Toilet Map dataset</caption>
-        <thead>
-          <tr>
-            <th scope="col">Name</th>
-            <th scope="col">Type</th>
-            <th scope="col">Meaning</th>
-          </tr>
-        </thead>
-        <tbody>
-          {
-            fields.map((field) => (
-              <tr>
-                <th scope="row">
-                  <code>{field.name}</code>
-                </th>
-                <td>{field.type}</td>
-                <td>{field.meaning}</td>
-              </tr>
-            ))
-          }
-        </tbody>
-      </table>
-    </div>
-  </section>
-
-  <section id="licence" class="dataset-section" aria-labelledby="licence-info">
-    <h2 id="licence-info">Licence Information</h2>
-    <p>
-      The <strong>Toilet Map</strong> dataset is open data released under the{" "}
-      <a href="https://creativecommons.org/licenses/by/4.0/" rel="license noopener noreferrer" target="_blank">
-        Creative Commons Attribution 4.0 International&nbsp;(CC&nbsp;BY&nbsp;4.0)
-      </a>{" "}
-      licence.
-    </p>
-
-    <h3 id="licence-summary-heading">In short</h3>
-    <div class="dataset__table-wrapper">
-      <table id="licence-summary">
-        <caption class="visually-hidden">Summary of your rights and responsibilities</caption>
-        <thead>
-          <tr>
-            <th scope="col">You may</th>
-            <th scope="col">You must</th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr>
-            <td>Copy, share and redistribute the data in any medium or format.</td>
-            <td>
-              Give clear credit: “Contains data from the Toilet Map © 2025 –
-              <abbr title="Creative Commons Attribution 4.0 International">CC BY 4.0</abbr>” —
-              preferably linking to this page or the licence.
-            </td>
-          </tr>
-          <tr>
-            <td>Adapt it, mash it up, sell it, or even print it on a T-shirt.</td>
-            <td>State if you’ve changed the data.</td>
-          </tr>
-        </tbody>
-      </table>
-    </div>
-  </section>
+      )
+    }
+    {/* A link to the developer page (/developers) goes here: one sentence in its own <p>, the page's last line. */}
+  </DatasetSection>
 </ContentLayout>
 
 <style>
-  /*
-   * The prose column (ContentLayout) spaces its direct children; inside each section the
-   * same rhythm is repeated here, with more room above a section than within one.
-   */
-  .dataset-section {
-    margin-block-start: var(--space-l);
-  }
-
-  .dataset-section > :global(*) {
-    margin-block: 0;
-  }
-
-  .dataset-section > :global(* + *) {
-    margin-block-start: var(--prose-flow);
-  }
-
-  .dataset-section > :global(* + h3) {
-    margin-block-start: var(--space-m);
-  }
-
-  .dataset-section > :global(h2 + *),
-  .dataset-section > :global(h3 + *) {
-    margin-block-start: var(--space-2xs);
-  }
-
   .dataset__buttons {
     display: flex;
     flex-wrap: wrap;
@@ -265,6 +199,15 @@ const fields: Array<{ name: string; type: string; meaning: string }> = [
     font-style: italic;
   }
 
+  /*
+   * The licence summary: a real table filling the column (prose tables are display: block,
+   * sized to content). Two columns of wrapping text, so it never needs to scroll.
+   */
+  .dataset__table {
+    display: table;
+    width: 100%;
+  }
+
   .dataset__archives {
     padding-inline-start: var(--space-m);
     columns: 14rem;
@@ -272,20 +215,5 @@ const fields: Array<{ name: string; type: string; meaning: string }> = [
 
   .dataset__archives a {
     margin-inline-start: var(--space-2xs);
-  }
-
-  /* A wide table scrolls sideways in its own box, never widening the page. */
-  .dataset__table-wrapper {
-    overflow-x: auto;
-  }
-
-  /* A real table filling the column (prose tables are display: block, sized to content). */
-  .dataset__table-wrapper table {
-    display: table;
-    width: 100%;
-  }
-
-  .dataset-section code {
-    overflow-wrap: anywhere;
   }
 </style>
