@@ -17,7 +17,7 @@ export const JUMP_ADD = `Pin placed. ${CHECK_PLACED}`;
 /** Adding: the announcement for a jump that placed the pin at `where` (a place, coordinates…). */
 export const jumpAddAnnouncement = (where: string) => `Pin placed at ${where}. ${CHECK_PLACED}`;
 /** Editing: added after the distance when a jump moved the pin. */
-export const CHECK_ENTRANCE = "Check the pin is on the entrance.";
+const CHECK_ENTRANCE = "Check the pin is on the entrance.";
 /**
  * What to do when Save is blocked by a big move, or by a jump while editing. The error summary
  * says the same words, and the line under the map adds them to the distance (the inline error).
@@ -44,7 +44,7 @@ export type JumpKind = "search" | "gps" | "coords";
  * - warning: a compact amber Notice (a rough "Use my location" fix);
  * - error: a compact error Notice (a geolocation error, or Save blocked by this line).
  */
-export type LineTone = "plain" | "warning" | "error";
+type LineTone = "plain" | "warning" | "error";
 
 export interface Line {
   text: string;
@@ -95,7 +95,7 @@ const accuracy = (meters: number) =>
   `Your location is only accurate to about ${formatDistance(meters, PICKER_DISTANCE)}`;
 
 /** Adding, at a rough fix: the pin is not placed. */
-export const approximateAddText = (meters: number) =>
+const approximateAddText = (meters: number) =>
   `${accuracy(meters)}. Move the map until the pin is on the entrance.`;
 
 /** What the line under the map says, or null for no line at all. */

@@ -8,7 +8,7 @@ import type { Insets, PanelLayout } from "../LooMap/viewport";
  * reports only tells the map where its toasts go: "card" from 768px wide (and on a phone in
  * landscape), where they fit below the search bar, else "sheet".
  */
-export const CARD_MEDIA_QUERY = "(min-width: 768px), (min-width: 600px) and (max-height: 500px)";
+const CARD_MEDIA_QUERY = "(min-width: 768px), (min-width: 600px) and (max-height: 500px)";
 
 export type PanelMode = PanelLayout["mode"];
 export type PanelState = PanelLayout["state"];

@@ -27,9 +27,9 @@ export const CSP_HEADER = "Content-Security-Policy";
 export const CSP_REPORT_ONLY_HEADER = "Content-Security-Policy-Report-Only";
 
 /** Same-origin endpoint that logs CSP violation reports (src/pages/api/csp-report.ts). */
-export const CSP_REPORT_PATH = "/api/csp-report";
+const CSP_REPORT_PATH = "/api/csp-report";
 /** Reporting API group name (the `Reporting-Endpoints` header and `report-to`). */
-export const CSP_REPORT_GROUP = "csp";
+const CSP_REPORT_GROUP = "csp";
 
 /** Two years, as on toiletmap-server. No `preload`: that is a one-way commitment for the apex. */
 export const HSTS_VALUE = "max-age=63072000; includeSubDomains";
@@ -67,7 +67,7 @@ export const PERMISSIONS_POLICY = [
 ].join(", ");
 
 /** OpenStreetMap's tile server (the map and the add/edit location picker). */
-export const OSM_TILE_ORIGIN = "https://tile.openstreetmap.org";
+const OSM_TILE_ORIGIN = "https://tile.openstreetmap.org";
 /**
  * Remote image hosts blog posts use: an author's GitHub avatar and a Wikimedia Commons photo.
  * src/contentImages.test.ts fails for a post or page image on any other host: copy it into
@@ -139,7 +139,7 @@ export const SVELTIA_CMS_VERSION = "0.258.1";
  * (where anyone can publish a package). Exact-version URLs don't redirect, so the path
  * match holds. Sveltia loads its own chunks from here too.
  */
-export const SVELTIA_SCRIPT_SOURCE = `https://unpkg.com/@sveltia/cms@${SVELTIA_CMS_VERSION}/`;
+const SVELTIA_SCRIPT_SOURCE = `https://unpkg.com/@sveltia/cms@${SVELTIA_CMS_VERSION}/`;
 /**
  * Modules Sveltia imports from unpkg at run time, at the exact versions its build pins (read
  * from sveltia-cms.js 0.258.1, not guessed). Only the ones our config can reach:
@@ -202,7 +202,7 @@ export function cmsContentSecurityPolicy(): string {
 }
 
 /** /cms and everything under it. */
-export function isCmsPath(pathname: string): boolean {
+function isCmsPath(pathname: string): boolean {
   return pathname === "/cms" || pathname.startsWith("/cms/");
 }
 

@@ -13,7 +13,7 @@ const valueKey = (value: FeatureValue) =>
   value === true ? "yes" : value === false ? "no" : "unknown";
 
 /** A feature's answer: a tick, a (pink) cross or a (pink) question mark, each named. */
-export function FeatureValueIcon({ value }: { value: FeatureValue }) {
+function FeatureValueIcon({ value }: { value: FeatureValue }) {
   const key = valueKey(value);
   const { icon, label } = VALUE_ICONS[key];
   return (

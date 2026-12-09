@@ -44,7 +44,7 @@ export function bearingDegrees(from: LatLng, to: LatLng): number {
   return (toDegrees(Math.atan2(y, x)) + 360) % 360;
 }
 
-export const COMPASS_POINTS = [
+const COMPASS_POINTS = [
   "north",
   "north-east",
   "east",

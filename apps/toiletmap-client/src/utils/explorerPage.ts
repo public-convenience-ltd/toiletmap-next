@@ -21,7 +21,7 @@ import {
 import { type ApiEnv, fetchApi } from "../server/proxy";
 
 /** How long the page waits for each call before rendering without it. */
-export const EXPLORER_LOAD_TIMEOUT_MS = 3000;
+const EXPLORER_LOAD_TIMEOUT_MS = 3000;
 
 interface LoadOptions {
   env: ApiEnv;
