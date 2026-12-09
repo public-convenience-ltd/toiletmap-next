@@ -12,6 +12,7 @@ import type { LooService, StateChangeResult } from "../loo/loo.service";
 import { ANONYMOUS_CONTRIBUTOR, type WriteActor } from "../loo/persistence";
 import {
   type PayloadIssue,
+  parseCreatePayload,
   parseMutationPayload,
   parseRemovePayload,
   pendingPayloadIssues,
@@ -131,7 +132,8 @@ export const approvePendingChange = async (
         if (issues) throw new UnreadablePayloadError(change, issues);
 
         if (change.type === "create") {
-          const payload = readOrRollBack(change, parseMutationPayload(change.payload));
+          // Never a toilet without a location: one queued before POST required it is unreadable.
+          const payload = readOrRollBack(change, parseCreatePayload(change.payload));
           await looService.createInTransaction(tx, generateLooId(), payload, actor);
           return { status: "approved", detail: "approved" };
         }

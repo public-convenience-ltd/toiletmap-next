@@ -9,6 +9,7 @@ import {
 import { clearRemovalOnReactivate, diffMutation } from "../../src/services/loo/diff";
 import type { LooResponse } from "../../src/services/loo/types";
 import {
+  parseCreatePayload,
   parseMutationPayload,
   parseRemovePayload,
   parseRestorePayload,
@@ -62,10 +63,15 @@ describe("stored create and edit payloads", () => {
   // helpers. The writer's types (PendingPayloads) stop it storing anything the reader refuses;
   // this checks values.
   it("reads back what the API queues, unchanged and idempotently", () => {
+    const creates: unknown[] = [];
     const payloads: unknown[] = [];
     for (const body of [messy, cleared]) {
-      // POST /api/loos: the schema's output without `id`.
-      const { id: _id, ...create } = createMutationSchema.parse({ ...body, id: "a".repeat(24) });
+      // POST /api/loos: the schema's output without `id`. A new toilet always has a location.
+      const { id: _id, ...create } = createMutationSchema.parse({
+        ...body,
+        location: messy.location,
+        id: "a".repeat(24),
+      });
       // PUT /api/loos/:id: the diff of the output (without `baseUpdatedAt`) against the toilet.
       const { baseUpdatedAt: _base, ...update } = updateMutationSchema.parse({
         ...body,
@@ -73,6 +79,7 @@ describe("stored create and edit payloads", () => {
       });
       const edit = diffMutation(update, loo({ openingTimes: WEEK as LooResponse["openingTimes"] }));
       expect(Object.keys(edit).length).toBeGreaterThan(0);
+      creates.push(create);
       payloads.push(create, edit);
     }
     // POST by an admin whose write was queued: admin-only fields included.
@@ -86,6 +93,7 @@ describe("stored create and edit payloads", () => {
       updateMutationSchema.parse({ active: true, removalReason: null }),
       loo({ active: false, removalReason: "Gone" }),
     );
+    creates.push(adminCreate);
     payloads.push(adminCreate, reactivate);
 
     for (const payload of payloads) {
@@ -93,6 +101,11 @@ describe("stored create and edit payloads", () => {
       const fields = readable(parseMutationPayload(row));
       expect(fields).toEqual(row);
       expect(readable(parseMutationPayload(stored(fields)))).toEqual(fields);
+    }
+    for (const create of creates) {
+      const row = stored(create);
+      expect(readable(parseCreatePayload(row))).toEqual(row);
+      expect(pendingPayloadIssues({ type: "create", payload: row })).toBeNull();
     }
     expect(readable(parseMutationPayload(stored(payloads[0]))).areaId).toBe(
       "abcdefabcdefabcdefabcdef",
@@ -110,6 +123,23 @@ describe("stored create and edit payloads", () => {
     );
     expect(changes).toEqual({ active: true, removalCategory: null });
     expect(parseMutationPayload(stored(changes)).ok).toBe(false);
+  });
+
+  it("does not read a create without a location, which POST no longer accepts", () => {
+    for (const payload of [{}, { name: "Nowhere" }, { name: "Nowhere", location: null }]) {
+      expect(parseCreatePayload(payload)).toEqual({
+        ok: false,
+        issues: [{ path: "location", code: "invalid_type" }],
+      });
+      expect(pendingPayloadIssues({ type: "create", payload })).toEqual([
+        { path: "location", code: "invalid_type" },
+      ]);
+      // An edit may leave it out (null is for admins, checked when it is sent).
+      expect(pendingPayloadIssues({ type: "update", payload })).toBeNull();
+    }
+    expect(
+      readable(parseCreatePayload({ location: { lat: 51.5, lng: -0.1 }, active: null })),
+    ).toEqual({ location: { lat: 51.5, lng: -0.1 } });
   });
 
   it("drops a legacy active: null, which would hide the toilet without a decision", () => {
