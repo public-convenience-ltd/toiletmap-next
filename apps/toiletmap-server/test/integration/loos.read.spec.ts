@@ -1,7 +1,9 @@
 import {
   AdminAreaSchema,
   CoordinatesSchema,
+  LooListResponseSchema,
   LooResponseSchema,
+  LooSearchResponseSchema,
   NearbyLooResponseSchema,
 } from "@toiletmap/api-contract";
 import { describe, expect, it } from "vitest";
@@ -20,7 +22,7 @@ import type {
   SearchBody,
 } from "./utils/response-types";
 import { bearer } from "./utils/session";
-import { callApi, readJson } from "./utils/test-client";
+import { callApi, readContract, readJson } from "./utils/test-client";
 
 const fixtures = createFixtureFactory();
 const adminHeaders = () => bearer({ permissions: ["access:admin"] });
@@ -99,7 +101,7 @@ describe("Loo read endpoints", () => {
         headers: bearer(),
       });
       expect(response.status).toBe(200);
-      const body = await readJson<ListBody<LooResponse>>(response);
+      const body = await readContract<ListBody<LooResponse>>(response, LooListResponseSchema);
       expect(body.count).toBe(2);
       expect(body.data.map((item: { id: string }) => item.id)).toEqual([first.id, second.id]);
     });
@@ -371,14 +373,20 @@ describe("Loo read endpoints", () => {
         headers: bearer(),
       });
       expect(activeResponse.status).toBe(200);
-      const activeBody = await readJson<ListBody<LooResponse>>(activeResponse);
+      const activeBody = await readContract<ListBody<LooResponse>>(
+        activeResponse,
+        LooListResponseSchema,
+      );
       expect(activeBody.data.map((row: { id: string }) => row.id)).toContain(activeLoo.id);
 
       const inactiveResponse = await callApi(`/api/loos/geohash/${prefix}?active=false`, {
         headers: bearer(),
       });
       expect(inactiveResponse.status).toBe(200);
-      const inactiveBody = await readJson<ListBody<LooResponse>>(inactiveResponse);
+      const inactiveBody = await readContract<ListBody<LooResponse>>(
+        inactiveResponse,
+        LooListResponseSchema,
+      );
       expect(inactiveBody.data.map((row: { id: string }) => row.id)).toContain(inactiveLoo.id);
     });
 
@@ -529,7 +537,7 @@ describe("Loo read endpoints", () => {
         { headers: bearer() },
       );
       expect(response.status).toBe(200);
-      const body = await readJson<SearchBody>(response);
+      const body = await readContract<SearchBody>(response, LooSearchResponseSchema);
       expect(body.page).toBe(1);
       expect(body.pageSize).toBe(2);
       expect(body.hasMore).toBe(true);

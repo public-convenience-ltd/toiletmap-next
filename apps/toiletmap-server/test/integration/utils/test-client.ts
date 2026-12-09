@@ -1,3 +1,5 @@
+import { expect } from "vitest";
+import type { z } from "zod";
 import worker from "../../../src/index";
 import type { Env } from "../../../src/types";
 import { buildTestEnv, createTestExecutionContext } from "./env";
@@ -44,6 +46,22 @@ export const createCapturingExecutionContext = () => {
  * validated, so pair it with `expect(...)` checks on the fields that matter.
  */
 export const readJson = async <T>(response: Response): Promise<T> => (await response.json()) as T;
+
+/**
+ * Like {@link readJson}, and checks the body is exactly `schema` (one of
+ * `@toiletmap/api-contract`'s). The contract's objects let readers ignore unknown fields and
+ * default some missing ones; the server must send exactly the contract, so parsing it must
+ * neither drop a field, at any depth, nor add one.
+ */
+export const readContract = async <T>(response: Response, schema: z.ZodType): Promise<T> => {
+  const body: unknown = await response.json();
+  const parsed = schema.safeParse(body);
+  expect(parsed.error?.issues, "the body does not parse with the contract").toBeUndefined();
+  expect(body, "the body differs from the contract (an unknown or missing field)").toEqual(
+    parsed.data,
+  );
+  return body as T;
+};
 
 export const jsonRequest = (
   method: string,
