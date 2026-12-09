@@ -73,10 +73,11 @@ export function useLoosData({ state, searchEndpoint }: UseLoosDataParams): UseLo
           setError(true);
         }
       } finally {
+        // A request a newer one replaced leaves the spinner to that one.
         if (abortControllerRef.current === controller) {
           abortControllerRef.current = null;
+          setLoading(false);
         }
-        setLoading(false);
       }
     };
 

@@ -118,6 +118,40 @@ describe.each([
   });
 });
 
+describe.each([
+  ["toiletmap-server", serverConfig],
+  ["toiletmap-client", clientConfig],
+])("%s local development config", (_workerName, config) => {
+  // Only env.development (wrangler dev, astro dev) may name the local stack or the mock Auth0.
+  const deployed = [
+    ["top level", config] as const,
+    ...Object.entries(config.env).filter(([name]) => name !== "development"),
+  ];
+
+  it("never points the top level or a deployed environment at a local server or the mock", () => {
+    for (const [name, env] of deployed) {
+      for (const [key, value] of Object.entries(env.vars ?? {})) {
+        expect(value, `${name} ${key}`).not.toMatch(
+          /localhost|127\.0\.0\.1|\[::1\]|0\.0\.0\.0|test_client_id|test_client_secret/,
+        );
+      }
+      expect(env.vars?.ENVIRONMENT, `${name} ENVIRONMENT`).not.toBe("development");
+    }
+  });
+
+  it("points development at the mock Auth0 with the shared development client id", () => {
+    const development = config.env.development;
+    const vars = development?.vars ?? {};
+    expect(vars.AUTH0_ISSUER_BASE_URL).toBe("http://127.0.0.1:44555/");
+    // The same id in both: on localhost the workers share cookies, id_token included.
+    expect(vars.AUTH0_CLIENT_ID).toBe("test_client_id");
+    expect(vars.ENVIRONMENT).toBe("development");
+    // Never deployed, and no URL to reach it by if someone tried.
+    expect(development?.workers_dev).toBe(false);
+    expect(development?.preview_urls).toBe(false);
+  });
+});
+
 describe("admin site links (PUBLIC_SITE_URL)", () => {
   it("has no fixed value in preview, so a preview admin never links to the production site", () => {
     expect(serverConfig.env.preview.vars ?? {}).not.toHaveProperty("PUBLIC_SITE_URL");

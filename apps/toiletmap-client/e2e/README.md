@@ -83,8 +83,8 @@ reuses servers, uses 2 workers and 1 retry, records traces on retry, and stops t
 
 A server that exits mid-run is restarted with backoff, up to `MAX_RESTARTS` (5) times, and the
 restart is logged. Tests running during a restart can fail; in CI their retry normally passes.
-The mock Auth0 runs on its own because it makes new signing keys on every start: restarting it
-would sign every worker out.
+The mock Auth0 runs on its own, apart from wrangler. It keeps its signing key between starts
+(see [local development](../../../docs/auth.md#local-development)), so a restart keeps sessions.
 
 ## Projects
 
