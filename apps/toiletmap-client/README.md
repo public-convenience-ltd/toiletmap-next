@@ -59,6 +59,7 @@ Auth0 and `astro dev` on http://localhost:4321, with `env.development` of `wrang
 | `/explorer` | The dataset in numbers: overview, a searchable toilet list (filters in the URL; works without JavaScript) and coverage by area. Data from `GET /api/loos/statistics` and `/api/loos/search`, cut to public fields in `src/api/explorer.ts`. Filtered views are disallowed in robots.txt. |
 | `/about`, `/contact`, `/privacy`, `/app/privacy`, `/posts/*` | Prerendered content from `src/content/` |
 | `/app` | The app page (`src/pages/app.astro`, prerendered). Title and intro from `src/content/pages/app.md`; store links in `src/utils/appStores.ts` |
+| `/developers` | The API for third parties (`src/pages/developers.astro`, prerendered). Its address, operations and limits are in `src/utils/developerApi.ts`, checked against the server's `docs/openapi.json` |
 | `/cms/`, `/api/cms-oauth/*` | Sveltia CMS and its GitHub sign-in ([docs/cms.md](docs/cms.md)) |
 | `/api/*` | The API proxy ([docs/security.md](docs/security.md#api-proxy)) |
 | `/api`, `/api/` | Legacy GraphQL, proxied to the server |

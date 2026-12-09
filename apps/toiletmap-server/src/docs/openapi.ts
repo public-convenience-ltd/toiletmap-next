@@ -1,4 +1,10 @@
-import type { MediaTypeObject, OpenAPIObject, ReferenceObject } from "openapi3-ts/oas31";
+import type {
+  MediaTypeObject,
+  OpenAPIObject,
+  OperationObject,
+  PathsObject,
+  ReferenceObject,
+} from "openapi3-ts/oas31";
 import {
   HEAVY_SEARCH_LIMIT,
   HEAVY_SEARCH_OFFSET,
@@ -23,7 +29,46 @@ import {
 import { SYNC_CURSOR_MAX_AGE_DAYS } from "../services/loo";
 import { DAILY_CAP_WINDOW_HOURS, DEFAULT_ACCOUNT_DAILY_CAP } from "../services/write-caps";
 import { generateComponentSchemas, parametersFrom } from "./components";
-import { openApiInfo, openApiServers, openApiTags } from "./config";
+import {
+  openApiInfo,
+  openApiServers,
+  openApiTags,
+  operationStability,
+  stabilityNotes,
+} from "./config";
+
+const HTTP_METHODS = new Set(["get", "put", "post", "delete", "options", "head", "patch", "trace"]);
+
+/**
+ * Stamps each operation with its `x-stability` from `operationStability` (./config.ts) and
+ * starts a non-stable one's description with its note. An operation missing from the list is
+ * left unstamped, which test/unit/api-compatibility.test.ts reports.
+ */
+const withStability = (paths: PathsObject): PathsObject =>
+  Object.fromEntries(
+    Object.entries(paths).map(([path, item]) => [
+      path,
+      Object.fromEntries(
+        Object.entries(item).map(([method, value]) => {
+          const stability = operationStability[`${method.toUpperCase()} ${path}`];
+          if (!HTTP_METHODS.has(method) || !stability) return [method, value];
+          const operation = value as OperationObject;
+          const note = stability === "stable" ? undefined : stabilityNotes[stability];
+          const description = note
+            ? [note, operation.description].filter(Boolean).join(" ")
+            : operation.description;
+          return [
+            method,
+            {
+              ...operation,
+              ...(description === undefined ? {} : { description }),
+              "x-stability": stability,
+            },
+          ];
+        }),
+      ),
+    ]),
+  );
 
 const schemaRef = (name: string): ReferenceObject => ({
   $ref: `#/components/schemas/${name}`,
@@ -145,7 +190,7 @@ export const buildOpenApiDocument = (): OpenAPIObject => {
       // Every component is generated (./components.ts); none is written by hand here.
       schemas: generateComponentSchemas(),
     },
-    paths: {
+    paths: withStability({
       "/": {
         get: {
           tags: ["Meta"],
@@ -790,7 +835,7 @@ export const buildOpenApiDocument = (): OpenAPIObject => {
           },
         },
       },
-    },
+    }),
   };
 };
 

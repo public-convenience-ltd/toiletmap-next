@@ -239,6 +239,8 @@ describe("Client Worker SSR HTML Render", () => {
           `Each record has ${DATASET_COLUMNS.length - 2} fields, in ${DATASET_FIELD_GROUPS.length} groups: the toilet, location, who can use it,`,
         );
         expect(html).toMatch(/href="\/dataset\/reference"[^>]*>dataset reference<\/a> lists every/);
+        // The page ends by pointing at the API, for lookups that need no download.
+        expect(html).toMatch(/href="\/developers"[^>]*>Toilet Map API<\/a>/);
         expect(html).not.toMatch(/<dt[\s>]/);
         expect(html).not.toMatch(/<h2 id="(?:fields|file-format)"/);
         expect(html).not.toContain(DATASET_COLUMNS.slice(0, 4).join(","));

@@ -55,6 +55,11 @@ paths.
   them on merge to `main`.
 - **Legacy GraphQL is frozen.** No new fields; new features go to REST. Its output is pinned
   by `test/fixtures/legacy-graphql/`. Do not edit those fixtures or their README.
+- **REST compatibility**: change the API only as the server README's
+  [Compatibility](apps/toiletmap-server/README.md#compatibility) section allows. Any change to
+  a stable operation regenerates `test/fixtures/api-compat/stable-surface.json`
+  (`pnpm api:baseline`); a removed or changed line there is a break, never regenerated just to
+  make a test pass.
 - **Dataset export columns are an allowlist** (`LooService.getAllForExport`). Never add
   private columns (`contributors`, `removal_reason`, pending-change data).
   `test/fixtures/dataset-export/` must stay byte-identical.
