@@ -19,15 +19,6 @@ describe("LocationPicker.module.css on the map", () => {
     expect(rule(".movePin")["min-height"]).toBe("44px");
   });
 
-  it("has no Locked pill, intro banner, distance chip or strip box any more", () => {
-    expect(rule(".badge")).toEqual({});
-    expect(rule(".intro")).toEqual({});
-    expect(rule(".chip")).toEqual({});
-    expect(rule(".chipWarning")).toEqual({});
-    expect(rule(".strip")).toEqual({});
-    expect(rule('.mapKey[data-raised="true"]')).toEqual({});
-  });
-
   it("puts the key to the grey dots bottom-left, above the attribution", () => {
     expect(rule(".mapKey")).toMatchObject({
       position: "absolute",

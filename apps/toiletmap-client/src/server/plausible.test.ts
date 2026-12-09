@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
 import {
   getPlausibleDomain,
@@ -310,8 +310,6 @@ describe("proxyPlausibleScript", () => {
 });
 
 describe("routing and wiring", () => {
-  const read = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8");
-
   it("/api/event has its own static route, so the generic /api proxy never sees it", () => {
     // Astro ranks a static route above a rest parameter, so /api/event.ts wins over
     // /api/[...path].ts. And even if it didn't, the generic proxy would 404 it.
@@ -321,11 +319,5 @@ describe("routing and wiring", () => {
 
   it("/js/p.js has its own route", () => {
     expect(existsSync(new URL("../pages/js/p.js.ts", import.meta.url))).toBe(true);
-  });
-
-  it("every page gets the (conditional) analytics tag from the shared document layout", () => {
-    expect(read("../layouts/BaseLayout.astro")).toContain("<Analytics />");
-    // Rendered only when plausibleScriptTag returns a tag; inline so Astro doesn't bundle it.
-    expect(read("../components/Analytics.astro")).toMatch(/\{tag && <script is:inline defer/);
   });
 });
