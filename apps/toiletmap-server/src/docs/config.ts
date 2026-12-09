@@ -7,6 +7,8 @@ export const openApiInfo = {
   version: "1.0.0",
   description: `Programmatic access to Toilet Map loos and administrative areas.
 
+**Who it is for.** Other applications may use the read-only operations marked \`stable\`. You cannot add or change toilets through this API: adding, editing, reporting, restoring and verifying toilets are \`internal\` operations for the Toilet Map's own site, not for other applications.
+
 **Compatibility.** Each operation's \`x-stability\` says how far you may rely on it. \`stable\` operations are for anyone to use: they change only by adding things, and a breaking change gets 90 days' notice with the new shape served beside the old one. During a notice period the operation sends \`Deprecation\`, \`Link\` and \`Sunset\` headers; none is running now. \`internal\` operations serve the Toilet Map site and may change in any release. \`frozen\` operations stay as they are for the installed Toilet Map app and are not for new uses. Ignore response fields you do not know. Input may be tightened at once to stop abuse or to protect privacy or the database. For bulk or offline use, download the dataset instead. [The full policy](${COMPATIBILITY_POLICY_URL}).`,
 };
 
