@@ -210,4 +210,42 @@ describe("Loo mutation endpoints", () => {
       );
     }
   });
+
+  describe("bodies that are not sent as JSON", () => {
+    const body = JSON.stringify({ name: "Not JSON", location: { lat: 51.4, lng: -0.1 } });
+
+    it.each([
+      ["anonymous", () => ({})],
+      ["signed in", () => bearer()],
+    ] as const)("POST /api/loos: a 415 that stores nothing (%s)", async (_label, auth) => {
+      const prisma = getPrismaClient();
+      const since = new Date();
+      const response = await callApi("/api/loos", {
+        method: "POST",
+        headers: { "content-type": "text/plain", ...auth() },
+        body,
+      });
+      expect(response.status).toBe(415);
+
+      const queued = await prisma.pending_change.findMany({
+        where: { submitted_at: { gte: since } },
+      });
+      for (const row of queued) cleanupManager.trackPendingChange(row.id);
+      expect(queued).toEqual([]);
+      const created = await prisma.toilets.findMany({ where: { created_at: { gte: since } } });
+      for (const row of created) cleanupManager.trackLoo(row.id);
+      expect(created).toEqual([]);
+    });
+
+    it("restore with no body at all still reaches the route", async () => {
+      const existing = await fixtures.loos.create();
+      const response = await callApi(`/api/loos/${existing.id}/restore`, {
+        method: "POST",
+        headers: bearer(),
+      });
+      // On the map already: the route's own answer, as before.
+      expect(response.status).toBe(409);
+      expect(await readJson<ErrorBody>(response)).toMatchObject({ error: "not_removed" });
+    });
+  });
 });

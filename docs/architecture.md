@@ -289,7 +289,8 @@ are built, styled and linked to the site is in the
 - `validate()` (`src/common/validator.ts`) answers 400 `{message, issues}`, where `issues` is
   Zod's formatted error. This is the same in every environment. The site reads `issues` in one
   place, `apps/toiletmap-client/src/api/issues.ts`, which maps them onto form fields: change
-  it with the shape.
+  it with the shape. `validate("json", …)` answers 415 to a body sent with another content
+  type (Hono would read it as `{}`); no body at all is still validated as `{}`.
 - Anything thrown reaches `app.onError`: a 500 with a generic body, unless
   `ENVIRONMENT=development` (`src/utils/environment.ts`; unset counts as public). It logs
   "Unhandled error" with method, path, the error and `signedIn`. A Hono `HTTPException` under

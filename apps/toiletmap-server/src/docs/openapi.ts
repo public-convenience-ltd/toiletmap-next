@@ -88,6 +88,12 @@ const payloadTooLarge = {
   content: jsonContent("ErrorResponse"),
 };
 
+/** A JSON-body loo write sent with another content type (`validate("json", …)`). */
+const unsupportedMediaType = {
+  description: "The body is not sent as `application/json`.",
+  content: jsonContent("ErrorResponse"),
+};
+
 /** Every loo write while the write kill switch is read-only (src/services/write-mode.ts). */
 const readOnlyErrorResponse = {
   description:
@@ -398,6 +404,7 @@ export const buildOpenApiDocument = (): OpenAPIObject => {
               content: jsonContent("ErrorResponse"),
             },
             413: payloadTooLarge,
+            415: unsupportedMediaType,
             429: rateLimited,
           },
         },
@@ -501,6 +508,7 @@ export const buildOpenApiDocument = (): OpenAPIObject => {
               content: jsonContent("ConflictResponse"),
             },
             413: payloadTooLarge,
+            415: unsupportedMediaType,
             429: rateLimited,
           },
         },
@@ -542,6 +550,7 @@ export const buildOpenApiDocument = (): OpenAPIObject => {
             },
             401: authErrorResponse,
             413: payloadTooLarge,
+            415: unsupportedMediaType,
             429: rateLimited,
           },
         },
@@ -584,6 +593,7 @@ export const buildOpenApiDocument = (): OpenAPIObject => {
             },
             401: authErrorResponse,
             413: payloadTooLarge,
+            415: unsupportedMediaType,
             429: rateLimited,
           },
         },

@@ -2921,6 +2921,16 @@
               }
             }
           },
+          "415": {
+            "description": "The body is not sent as `application/json`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
           "429": {
             "description": "Rate limited (`error: rate_limit_exceeded`).",
             "content": {
@@ -3233,6 +3243,16 @@
               }
             }
           },
+          "415": {
+            "description": "The body is not sent as `application/json`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
           "429": {
             "description": "Rate limited (`error: rate_limit_exceeded`).",
             "content": {
@@ -3382,6 +3402,16 @@
               }
             }
           },
+          "415": {
+            "description": "The body is not sent as `application/json`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
           "429": {
             "description": "Rate limited (`error: rate_limit_exceeded`).",
             "content": {
@@ -3523,6 +3553,16 @@
           },
           "413": {
             "description": "Request body too large (`error: payload_too_large`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "The body is not sent as `application/json`.",
             "content": {
               "application/json": {
                 "schema": {
