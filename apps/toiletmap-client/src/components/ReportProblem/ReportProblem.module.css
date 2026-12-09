@@ -147,6 +147,34 @@
   margin-bottom: 0;
 }
 
+/* "Wrong place": one short block per case, a rule between them. */
+.options {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-s);
+}
+
+.option {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2xs);
+}
+
+.option + .option {
+  padding-top: var(--space-s);
+  border-top: 1px solid rgba(10, 22, 94, 0.15);
+}
+
+.explain .option p {
+  margin: 0;
+}
+
+.optionHeading {
+  font-size: var(--text-0);
+  font-weight: 700;
+  margin: 0;
+}
+
 .explain a,
 .hint a,
 .summary a {

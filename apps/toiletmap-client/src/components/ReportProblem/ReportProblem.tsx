@@ -637,33 +637,36 @@ export default function ReportProblem({
         </fieldset>
 
         {choice === "wrong_place" && (
-          <div className={styles.explain}>
-            <p>A toilet in the wrong place stays on the map.</p>
-            <h2 className={styles.subLegend}>If you know where it is</h2>
-            <p>Move the pin to where the toilet really is.</p>
-            <div className={styles.actions}>
-              <Button variant="primary" href={`${editHref}#location`}>
-                <Icon icon="map-location-dot" size="small" />
-                Move the pin
-              </Button>
+          <div className={`${styles.explain} ${styles.options}`}>
+            <div className={styles.option}>
+              <h2 className={styles.optionHeading}>You know where it is</h2>
+              <div className={styles.actions}>
+                <Button variant="primary" href={`${editHref}#location`}>
+                  <Icon icon="map-location-dot" size="small" />
+                  Move the pin
+                </Button>
+              </div>
             </div>
-            <h2 className={styles.subLegend}>If you're not sure exactly where</h2>
-            <p>
-              Send the Toilet Map team a message saying what you found (for example “it's inside the
-              station, not on the street”), and a moderator will place it.
-            </p>
-            <div className={styles.actions}>
-              <Button variant="secondary" href={feedbackHref(loo.id, "location")}>
-                <Icon icon="comments" size="small" />
-                Tell us where it might be
-              </Button>
+            <div className={styles.option}>
+              <h2 className={styles.optionHeading}>You're not sure where it is</h2>
+              <p>
+                Tell us what you found, for example “it's inside the station”. A moderator will move
+                the pin.
+              </p>
+              <div className={styles.actions}>
+                <Button variant="secondary" href={feedbackHref(loo.id, "location")}>
+                  <Icon icon="comments" size="small" />
+                  Send us a message
+                </Button>
+              </div>
             </div>
-            <h2 className={styles.subLegend}>If there's no toilet anywhere near the pin</h2>
-            <p>Report that it doesn't exist instead.</p>
-            <div className={styles.actions}>
-              <Button variant="secondary" type="button" onClick={chooseDoesNotExist}>
-                It doesn't exist
-              </Button>
+            <div className={styles.option}>
+              <h2 className={styles.optionHeading}>There's no toilet near the pin</h2>
+              <div className={styles.actions}>
+                <Button variant="secondary" type="button" onClick={chooseDoesNotExist}>
+                  Report that it doesn't exist
+                </Button>
+              </div>
             </div>
           </div>
         )}

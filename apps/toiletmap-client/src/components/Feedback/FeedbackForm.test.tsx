@@ -77,7 +77,7 @@ describe("FeedbackForm — fields", () => {
     setup({ loo: { id: "abc123", name: null }, topic: "location" });
     const description = message().getAttribute("aria-describedby") ?? "";
     const hint = document.getElementById(description.split(" ")[0] ?? "");
-    expect(hint).toHaveTextContent(/where it really is/);
+    expect(hint).toHaveTextContent(/where you think it is/);
     expect(hint).toHaveTextContent(/reads every message/);
     expect(document.querySelector('input[type="hidden"][name="topic"]')).toHaveAttribute(
       "value",

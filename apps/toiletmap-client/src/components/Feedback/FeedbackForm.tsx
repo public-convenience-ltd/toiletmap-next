@@ -285,7 +285,7 @@ export default function FeedbackForm({
           </label>
           <p id={HINT_IDS.text} class={styles.hint}>
             {loo && topic === "location"
-              ? "Tell us what you found about where it really is (for example “it's inside the station, not on the street”), and a moderator will place it."
+              ? "Tell us where you think it is, for example “it's inside the station”. A moderator will move the pin."
               : "Tell us what's wrong, what's missing or what we could do better."}{" "}
             The Toilet Map team reads every message, so please don't include personal details such
             as your phone number.
