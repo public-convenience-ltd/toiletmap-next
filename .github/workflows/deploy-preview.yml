@@ -86,6 +86,15 @@ jobs:
             pnpm exec wrangler secret delete AUTH0_MANAGEMENT_CLIENT_SECRET --env="" --name "${BRANCH}-toiletmap-server" || true
             echo "::warning::PREVIEW_AUTH0_MANAGEMENT_CLIENT_ID or PREVIEW_AUTH0_MANAGEMENT_CLIENT_SECRET is not set, so this preview has no Auth0 Management secrets. Without them /admin will not open and signed-in changes are queued for moderation. See docs/deployment.md."
           fi
+          # SITE_PROXY_SECRET: the same per-branch value as the client preview's (deploy-client
+          # derives it the same way), so place search answers only this branch's client.
+          if [ -n "$AUTH0_CLIENT_SECRET" ]; then
+            SITE_PROXY_SECRET=$(node -e 'process.stdout.write(require("node:crypto").createHmac("sha256", process.env.AUTH0_CLIENT_SECRET).update("toiletmap-site-proxy:" + process.argv[1]).digest("hex"))' "$BRANCH")
+            echo "::add-mask::${SITE_PROXY_SECRET}"
+            printf '%s' "$SITE_PROXY_SECRET" | pnpm exec wrangler secret put SITE_PROXY_SECRET --env="" --name "${BRANCH}-toiletmap-server"
+          else
+            pnpm exec wrangler secret delete SITE_PROXY_SECRET --env="" --name "${BRANCH}-toiletmap-server" || true
+          fi
 
   deploy-client:
     name: Deploy Client Preview
@@ -147,6 +156,14 @@ jobs:
             --var "AUTH0_AUDIENCE:https://www.toiletmap.org.uk/api"
           printf '%s' "$AUTH0_CLIENT_ID" | pnpm exec wrangler secret put AUTH0_CLIENT_ID --env="" --name "${BRANCH}-toiletmap-client"
           printf '%s' "$AUTH0_CLIENT_SECRET" | pnpm exec wrangler secret put AUTH0_CLIENT_SECRET --env="" --name "${BRANCH}-toiletmap-client"
+          # SITE_PROXY_SECRET: the same per-branch value as the server preview's (deploy-server).
+          if [ -n "$AUTH0_CLIENT_SECRET" ]; then
+            SITE_PROXY_SECRET=$(node -e 'process.stdout.write(require("node:crypto").createHmac("sha256", process.env.AUTH0_CLIENT_SECRET).update("toiletmap-site-proxy:" + process.argv[1]).digest("hex"))' "$BRANCH")
+            echo "::add-mask::${SITE_PROXY_SECRET}"
+            printf '%s' "$SITE_PROXY_SECRET" | pnpm exec wrangler secret put SITE_PROXY_SECRET --env="" --name "${BRANCH}-toiletmap-client"
+          else
+            pnpm exec wrangler secret delete SITE_PROXY_SECRET --env="" --name "${BRANCH}-toiletmap-client" || true
+          fi
 
   comment-preview-urls:
     name: Comment Preview URLs on PR

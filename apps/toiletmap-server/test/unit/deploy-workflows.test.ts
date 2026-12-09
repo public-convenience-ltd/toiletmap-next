@@ -60,6 +60,10 @@ describe("deploy-production.yml", () => {
     );
     expect(smoke).toContain('has("errors") | not');
   });
+
+  it("does not require SITE_PROXY_SECRET: it is optional, and deploys work before it is set", () => {
+    expect(workflow).not.toContain("SITE_PROXY_SECRET");
+  });
 });
 
 describe("deploy-preview.yml", () => {
@@ -101,6 +105,39 @@ describe("deploy-preview.yml", () => {
     );
     // The client worker never needs them.
     expect(jobBlock(workflow, "deploy-client")).not.toContain("AUTH0_MANAGEMENT");
+  });
+
+  it("gives each branch's server and client the same derived SITE_PROXY_SECRET, as a masked secret", () => {
+    expect(workflow).not.toMatch(/--var\s+"?SITE_PROXY_SECRET/);
+    const derivations = ["deploy-server", "deploy-client"].map((job) => {
+      const block = jobBlock(workflow, job);
+      const worker = job === "deploy-server" ? "toiletmap-server" : "toiletmap-client";
+      const lines = block.split("\n").map((line) => line.trim());
+      const derive = lines.findIndex((line) => line.startsWith("SITE_PROXY_SECRET=$("));
+      const mask = lines.indexOf(['echo "::add-mask::$', '{SITE_PROXY_SECRET}"'].join(""));
+      const put = lines.findIndex((line) =>
+        line.startsWith("printf '%s' \"$SITE_PROXY_SECRET\" | pnpm exec wrangler secret put"),
+      );
+      expect(derive, job).toBeGreaterThan(-1);
+      // Masked before anything could print it, then set from stdin.
+      expect(mask, job).toBe(derive + 1);
+      expect(put, job).toBe(mask + 1);
+      expect(lines[put], job).toContain(`SITE_PROXY_SECRET --env="" --name "$\{BRANCH}-${worker}"`);
+      // Only from a secret the job already has; without it the preview stays open.
+      expect(block, job).toContain('if [ -n "$AUTH0_CLIENT_SECRET" ]; then');
+      expect(block, job).toMatch(
+        new RegExp(
+          `wrangler secret delete SITE_PROXY_SECRET --env="" --name "\\$\\{BRANCH\\}-${worker}" \\|\\| true`,
+        ),
+      );
+      // Never printed.
+      expect(block, job).not.toMatch(/echo "?\$\{?SITE_PROXY_SECRET/);
+      return lines[derive];
+    });
+    expect(derivations[0]).toBe(derivations[1]);
+    // The key stays out of the command line: node reads it from the step's env.
+    expect(derivations[0]).toContain("process.env.AUTH0_CLIENT_SECRET");
+    expect(derivations[0]).not.toContain("$AUTH0_CLIENT_SECRET");
   });
 
   it("runs on push only, so forks never get the preview secrets", () => {
