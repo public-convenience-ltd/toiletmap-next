@@ -34,7 +34,7 @@ export type { DatasetVersion } from "./sync";
  * - `export-source.ts`: the public dataset export's rows.
  * - `history.ts`: audit history (reports).
  * - `daily-cap.ts`: counts of recent removals and moves, and the daily cap.
- * - `writes.ts`: create, update and upsert, with audit attribution.
+ * - `writes.ts`: create and update, with audit attribution.
  * - `state-change.ts`: report as gone, restore and verify.
  *
  * SQL generation lives in `sql.ts` and `persistence.ts`, data mapping in
@@ -164,10 +164,6 @@ export class LooService {
     options: { expectedUpdatedAt?: string | null; tx?: Prisma.TransactionClient } = {},
   ) {
     return writes.updateExisting(this.prisma, this, id, mutation, actor, options);
-  }
-
-  upsert(id: string, mutation: LooMutationAttributes, actor: WriteActor) {
-    return writes.upsert(this.prisma, this, id, mutation, actor);
   }
 
   // Report, restore and verify (state-change.ts)

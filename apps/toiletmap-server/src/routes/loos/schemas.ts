@@ -233,7 +233,7 @@ export const baseMutationSchema = z
 
 /**
  * A new toilet: the base fields with a location required. What a queued create stores
- * (services/pending-change/payloads.ts), and what a PUT that would create must carry.
+ * (services/pending-change/payloads.ts).
  */
 export const newLooSchema = baseMutationSchema.extend({
   location: newLooLocationSchema.describe(
@@ -242,22 +242,15 @@ export const newLooSchema = baseMutationSchema.extend({
 });
 
 /**
- * Where `fields` fall short of a new toilet, in Zod's formatted tree (as validate() answers),
- * or null when they do not. For a PUT that would create: its body was validated as an edit,
- * which may leave the location out.
+ * POST body. The id is always generated: `id` is accepted here only so that a body
+ * carrying one gets 400 `id_not_allowed` (write-guards.ts) rather than a toilet with
+ * a different id.
  */
-export const newLooIssues = (fields: { location?: unknown }) => {
-  const result = newLooSchema.pick({ location: true }).safeParse({ location: fields.location });
-  return result.success ? null : z.formatError(result.error);
-};
-
-/** POST body. Only admins may choose the `id`; everyone else gets a generated one. */
 export const createMutationSchema = newLooSchema
   .extend({
-    id: looIdSchema.optional().meta({
+    id: z.unknown().optional().meta({
       description:
-        "Admins only; anyone else gets 400 `id_not_allowed` (omit it and an id is generated). Upper case is accepted and lowercased.",
-      example: "0123456789abcdef01234567",
+        "Not accepted: the id is generated. A body that carries `id`, from any caller, gets 400 `id_not_allowed`.",
     }),
   })
   .meta({ description: "A new loo. `location` is required; every other field may be left out." });

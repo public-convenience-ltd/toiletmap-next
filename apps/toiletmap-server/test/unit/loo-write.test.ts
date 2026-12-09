@@ -70,19 +70,38 @@ describe("updateLoo (direct)", () => {
     }
   });
 
-  it("refuses an admin's PUT that would create a toilet without a location", async () => {
+  it("never creates: an admin's PUT to an unknown id is not_found and writes nothing", async () => {
     const looService = {
       getMutationBase: vi.fn(async () => null),
-      upsert: vi.fn(),
+      updateExisting: vi.fn(),
+      create: vi.fn(),
     };
     const req = { ...writeRequest(looService), isConfirmedAdmin: async () => true };
-    for (const body of [{}, { name: "Nowhere" }, { name: "Nowhere", location: null }]) {
-      expect(await updateLoo(req, LOO_ID, body)).toEqual({
-        status: "invalid",
-        issues: { _errors: [], location: { _errors: ["A new toilet needs a location"] } },
-      });
-    }
-    expect(looService.upsert).not.toHaveBeenCalled();
+    const body = { name: "New", location: { lat: 51.5, lng: -0.1 } };
+    expect(await updateLoo(req, LOO_ID, body)).toEqual({ status: "not_found" });
+    expect(looService.updateExisting).not.toHaveBeenCalled();
+    expect(looService.create).not.toHaveBeenCalled();
+  });
+
+  it("answers not_found to an admin whose versioned PUT loses its toilet mid-write", async () => {
+    const loaded = "2026-01-01T00:00:00.000Z";
+    const looService = {
+      // Found on the first read; gone for the conflict re-read and the next attempt.
+      getMutationBase: vi.fn().mockResolvedValueOnce(base(loaded)).mockResolvedValue(null),
+      updateExisting: vi.fn(async () => ({ status: "not_found" as const })),
+      getById: vi.fn(async () => null),
+      create: vi.fn(),
+    };
+    const req = { ...writeRequest(looService), isConfirmedAdmin: async () => true };
+    const result = await updateLoo(req, LOO_ID, {
+      name: "New name",
+      location: { lat: 51.5, lng: -0.1 },
+      baseUpdatedAt: loaded,
+    });
+
+    expect(result).toEqual({ status: "not_found" });
+    expect(looService.updateExisting).toHaveBeenCalledTimes(1);
+    expect(looService.create).not.toHaveBeenCalled();
   });
 
   it("answers a lost update with the toilet re-read when the caller sent a base version", async () => {

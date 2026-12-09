@@ -18,6 +18,7 @@ import { buildTestEnv, createTestExecutionContext, getTestDatabaseUrl } from "./
 import { createFixtureFactory } from "./utils/fixtures";
 import type {
   DumpBody,
+  ErrorBody,
   LooResponse,
   QueuedBody,
   SavedLooBody as SavedBody,
@@ -29,8 +30,8 @@ import { callApi, jsonRequest, readJson } from "./utils/test-client";
 const fixtures = createFixtureFactory();
 
 /**
- * An admin: these tests deactivate loos and create them with PUT, which only
- * admins may do (see write-guards.ts).
+ * An admin: these tests deactivate loos with PUT, which only admins may do
+ * (see write-guards.ts).
  */
 const authHeaders = () => bearer({ permissions: ["access:admin"] });
 
@@ -471,17 +472,17 @@ describe("compressed tuple on saved responses", () => {
     expect(body.compressed).toBeNull();
   });
 
-  it("PUT that creates an unknown id returns the tuple with 201", async () => {
+  it("PUT to an unknown id is a 404 without a tuple, and the dump gains no row", async () => {
     const id = "c0ffee00c0ffee00c0ffee00";
     cleanupManager.trackLoo(id);
     const response = await authPut(id, {
-      name: "Upserted",
+      name: "Not created",
       active: true,
       location: { lat: 51.51, lng: -0.11 },
     });
-    expect(response.status).toBe(201);
-    const body = await readJson<SavedBody>(response);
-    expect(body.compressed).toEqual([id, body.geohash, 0]);
+    expect(response.status).toBe(404);
+    expect(await readJson<ErrorBody>(response)).toEqual({ message: "Loo not found" });
+    expect(await dumpRow(id)).toBeUndefined();
   });
 
   it("leaves anonymous 202 responses unchanged", async () => {

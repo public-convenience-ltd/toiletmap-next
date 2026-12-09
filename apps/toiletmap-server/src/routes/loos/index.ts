@@ -548,11 +548,6 @@ loosRouter.post(
         return tooManySubmissions(c);
       case "queued":
         return queuedResponse(c, result);
-      case "id_taken":
-        return c.json(
-          { message: `Loo with id ${result.id} already exists` } satisfies ErrorResponse,
-          409,
-        );
       case "created":
         return savedLooResponse(c, result.loo, 201);
       default:
@@ -570,11 +565,10 @@ loosRouter.post(
  * (the `updatedAt` the client loaded) turns on optimistic concurrency: a
  * mismatch returns 409 with the current record.
  *
- * Only confirmed admins may create a toilet with PUT (an unknown id is a 404
- * for everyone else; a PUT that creates needs a location, as a POST does) or
- * use the admin-only fields; a non-admin move of more
- * than 50 m is queued even for a trusted caller (202, `reason: "large_move"`).
- * See write-guards.ts.
+ * PUT never creates: an unknown id is a 404 for every caller, admins included
+ * (new toilets are POSTed). Only confirmed admins may use the admin-only
+ * fields; a non-admin move of more than 50 m is queued even for a trusted
+ * caller (202, `reason: "large_move"`). See write-guards.ts.
  */
 loosRouter.put(
   "/:id",
@@ -591,16 +585,12 @@ loosRouter.put(
         return tooManySubmissions(c);
       case "queued":
         return queuedResponse(c, result);
-      case "invalid":
-        return badRequest(c, "Invalid upsert request body", result.issues);
       case "not_found":
         return notFound(c, "Loo not found");
       case "conflict":
         return conflictResponse(c, result.current);
       case "unchanged":
         return c.json({ queued: false, unchanged: true } satisfies QueuedChangeResponse, 200);
-      case "created":
-        return savedLooResponse(c, result.loo, 201);
       case "saved":
         return savedLooResponse(c, result.loo, 200);
       default:

@@ -70,7 +70,6 @@ describe("stored create and edit payloads", () => {
       const { id: _id, ...create } = createMutationSchema.parse({
         ...body,
         location: messy.location,
-        id: "a".repeat(24),
       });
       // PUT /api/loos/:id: the diff of the output (without `baseUpdatedAt`) against the toilet.
       const { baseUpdatedAt: _base, ...update } = updateMutationSchema.parse({

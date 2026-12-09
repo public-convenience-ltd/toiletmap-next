@@ -2,7 +2,7 @@
  * The Auth0 sub behind every write, so one account's changes can be found and
  * reverted (migration 20261125000000_write_attribution.sql):
  * - every direct write path stores the caller's sub in toilets.updated_by_sub
- *   (create, PUT update and upsert, report, restore, verify), NULL when
+ *   (create, PUT update, report, restore, verify), NULL when
  *   anonymous, and each record_version snapshot carries it;
  * - queued changes keep the submitter's sub in pending_change.submitter_sub,
  *   and approval stores the submitter's sub, never the moderator's;
@@ -99,22 +99,6 @@ describe("direct writes store the caller's sub", () => {
 
     // History records who made each change.
     expect(await snapshotSubs(id)).toEqual([creator, editor, reporter, restorer, verifier]);
-  });
-
-  it("on an admin PUT that creates the loo", async () => {
-    const adminSub = uniqueSub();
-    const id = randomBytes(12).toString("hex");
-    cleanupManager.trackLoo(id);
-    const response = await callApi(
-      `/api/loos/${id}`,
-      jsonRequest(
-        "PUT",
-        { name: "Admin upsert", location: LONDON },
-        bearerFor(adminSub, ["access:admin"]),
-      ),
-    );
-    expect(response.status).toBe(201);
-    expect(await updatedBySub(id)).toBe(adminSub);
   });
 
   it("stores NULL for an anonymous verify", async () => {

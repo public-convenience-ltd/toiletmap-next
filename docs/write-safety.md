@@ -33,9 +33,11 @@ unless Auth0 says they are blocked.
   The production deploy refuses to run without them.
 - **Caches.** A block lookup is reused for `MANAGEMENT_CACHE_TTL_MS`; a failed one for
   `FAILED_LOOKUP_CACHE_TTL_MS`. Both are in `src/auth/auth0-lookups.ts`.
-- **Admin-only** (a confirmed `access:admin`, see [auth](auth.md#admin-access)): choosing a
-  new loo's `id`, creating a loo with `PUT`, and the fields `active` and `removalReason`.
-- A queued `PUT` can only change a toilet that exists: an unknown id is a 404.
+- **Admin-only** (a confirmed `access:admin`, see [auth](auth.md#admin-access)): the fields
+  `active` and `removalReason`.
+- **For everyone, admins included:** a new loo's id is generated, so a `POST` that sends an
+  `id` is a 400 `id_not_allowed`; and `PUT` only changes a toilet that exists, so an unknown
+  id is a 404, direct or queued.
 
 The 202 body is `{queued: true, id}`. When the caller could otherwise have written directly
 it adds `reason`:
@@ -84,19 +86,19 @@ Numbers and namespaces: [rate limiting](../apps/toiletmap-server/docs/operations
 
 ## Write guards
 
-Non-admin writes are refused with 400 and one of these `error` codes
-(`src/routes/loos/write-guards.ts`):
+Writes are refused with 400 and one of these `error` codes
+(`src/routes/loos/write-guards.ts`). All but `id_not_allowed` apply to non-admins only.
 
 | Code | When |
 | --- | --- |
-| `id_not_allowed` | A `POST` sends an `id`. |
+| `id_not_allowed` | A `POST` sends an `id`, from any caller. |
 | `admin_only_fields` | The body sets `active` or `removalReason`. Use `report` and `restore`. |
 | `location_required` | A `PUT` sends `location: null`. |
 | `location_invalid` | A new or changed location at exactly 0,0. |
 
 A new toilet needs a `location` (`newLooSchema` in `src/routes/loos/schemas.ts`), whoever sends
-it: a `POST`, or an admin's `PUT` to an unknown id, without one (or with `null`) is a 400
-validation error with no `error` code, before anything is queued or written.
+it: a `POST` without one (or with `null`) is a 400 validation error with no `error` code, before
+anything is queued or written.
 
 Every loo id in a path, query or body must match `LOO_ID_PATTERN`; upper case is lower-cased.
 
