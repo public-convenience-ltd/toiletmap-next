@@ -176,8 +176,17 @@ jobs:
       - name: Reserve the local stack's ports
         run: sudo sysctl -w net.ipv4.ip_local_reserved_ports=44555,54320-54329
 
-      - name: Start Supabase
-        run: supabase start --exclude gotrue,realtime,storage-api,imgproxy,kong,mailpit,postgrest,postgres-meta,studio,edge-runtime,logflare,vector,supavisor
+      # In the background: the install and the tests that need no database run while
+      # the images pull and the database starts. "Wait for Supabase" prints its output
+      # and fails the job if it failed.
+      - name: Start Supabase (in the background)
+        run: |
+          (
+            status=0
+            supabase start --exclude gotrue,realtime,storage-api,imgproxy,kong,mailpit,postgrest,postgres-meta,studio,edge-runtime,logflare,vector,supavisor || status=$?
+            echo "$status" > "$RUNNER_TEMP/supabase-start.status.tmp"
+            mv "$RUNNER_TEMP/supabase-start.status.tmp" "$RUNNER_TEMP/supabase-start.status"
+          ) < /dev/null > "$RUNNER_TEMP/supabase-start.log" 2>&1 &
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
@@ -191,9 +200,18 @@ jobs:
       - name: Run shared API contract package tests
         run: pnpm --filter @toiletmap/api-contract test
 
-      # Both server projects: unit (no database) and integration.
+      - name: Run server unit tests
+        run: pnpm test:unit
+
+      - name: Wait for Supabase
+        timeout-minutes: 10
+        run: |
+          while [ ! -f "$RUNNER_TEMP/supabase-start.status" ]; do sleep 2; done
+          cat "$RUNNER_TEMP/supabase-start.log"
+          exit "$(cat "$RUNNER_TEMP/supabase-start.status")"
+
       - name: Run integration tests
-        run: pnpm test
+        run: pnpm test:integration
 
       - name: Stop Supabase
         if: always()
@@ -325,6 +343,38 @@ jobs:
         env:
           CI: 'true'
         run: pnpm test:e2e
+
+      # Retries are on in CI (playwright.config.ts), so a test that failed and then passed
+      # leaves the job green. List those in the job summary and as warnings, from the JSON
+      # report; the job's result is unchanged.
+      - name: Report tests that passed only on retry
+        if: ${{ !cancelled() }}
+        working-directory: apps/toiletmap-client
+        run: |
+          set -euo pipefail
+          report=test-results/results.json
+          if [ ! -f "$report" ]; then
+            echo "No JSON report: the run did not finish."
+            exit 0
+          fi
+          root="$(jq -r '.config.rootDir' "$report")"
+          root="${root#"$GITHUB_WORKSPACE"/}"
+          flaky="$(jq -r '.. | objects | select(has("specs")) | .specs[] | . as $spec
+            | .tests[] | select(.status == "flaky")
+            | [$spec.file, $spec.line, .projectName, $spec.title] | @tsv' "$report")"
+          if [ -z "$flaky" ]; then
+            echo "No test passed only on retry."
+            exit 0
+          fi
+          {
+            echo "### Tests that passed only on retry"
+            echo
+          } >> "$GITHUB_STEP_SUMMARY"
+          while IFS=$'\t' read -r file line project title; do
+            echo "- \`${root}/${file}:${line}\` ${title} (${project})" >> "$GITHUB_STEP_SUMMARY"
+            message="$(printf '%s (%s)' "$title" "$project" | sed 's/%/%25/g')"
+            echo "::warning file=${root}/${file},line=${line},title=Passed only on retry::${message}"
+          done <<<"$flaky"
 
       # Always: also on success (a run that only passed on retry still has the
       # traces and web server logs, e2e/.logs, of the failed attempt) and on

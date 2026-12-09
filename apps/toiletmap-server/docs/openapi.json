@@ -2197,7 +2197,7 @@
               "duplicate",
               "other"
             ],
-            "description": "permanently_closed, does_not_exist (or in the wrong place), not_public, duplicate, or other."
+            "description": "permanently_closed, does_not_exist, not_public, duplicate, or other."
           },
           "details": {
             "description": "Free text, stored as `removalReason`. Required for `other`; otherwise a default sentence for the reason is stored. Surrounding spaces are trimmed; an empty string counts as absent.",
