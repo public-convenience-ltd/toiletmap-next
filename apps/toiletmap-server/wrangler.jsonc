@@ -45,7 +45,11 @@
         "ALLOWED_ORIGINS": "http://localhost:8787,http://localhost:4321",
         // The public site, where the admin's add and edit links go (src/admin/utils/site-url.ts).
         "PUBLIC_SITE_URL": "http://localhost:4321",
-        "ACCOUNT_DAILY_CAP": "100"
+        "ACCOUNT_DAILY_CAP": "100",
+        // The client's env.development sends the same value, so place search runs the
+        // real site-only path (src/middleware/require-site-proxy.ts). Elsewhere it is
+        // only ever a worker secret (docs/deployment.md).
+        "SITE_PROXY_SECRET": "local-dev-only"
       },
       // Operational settings that must survive deploys (src/services/write-mode.ts):
       // key `write_mode` = open | queue | read-only. Local dev only: `wrangler dev`

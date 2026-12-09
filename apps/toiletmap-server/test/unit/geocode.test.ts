@@ -5,6 +5,7 @@
  * call goes to a mocked fetch: nothing here touches the network.
  */
 import type { GeocodeResponse } from "@toiletmap/api-contract";
+import { SITE_PROXY_HEADER } from "@toiletmap/api-contract/limits";
 import { Hono } from "hono";
 import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from "vitest";
 import { createGeocodeRouter, GEOCODE_CACHE_CONTROL } from "../../src/routes/geocode";
@@ -21,6 +22,7 @@ import {
   toBbox,
 } from "../../src/services/geocode/geocode";
 import type { AppVariables, Env } from "../../src/types";
+import { logger } from "../../src/utils/logger";
 
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), {
@@ -130,7 +132,15 @@ afterEach(() => {
 const search = async (
   app: Hono<{ Variables: AppVariables; Bindings: Env }>,
   q: string | null,
-  { mode, env = {} }: { mode?: string; env?: Partial<Record<keyof Env, unknown>> } = {},
+  {
+    mode,
+    env = {},
+    headers = {},
+  }: {
+    mode?: string;
+    env?: Partial<Record<keyof Env, unknown>>;
+    headers?: Record<string, string>;
+  } = {},
 ) => {
   const { ctx, settle } = createContext();
   const params = new URLSearchParams();
@@ -139,8 +149,9 @@ const search = async (
   const query = params.toString();
   const response = await app.request(
     `/api/geocode${query ? `?${query}` : ""}`,
-    { headers: { "cf-connecting-ip": "203.0.113.7" } },
-    env as Env,
+    { headers: { "cf-connecting-ip": "203.0.113.7", ...headers } },
+    // Development unless a test says otherwise: a public one logs that place search is open.
+    { ENVIRONMENT: "development", ...env } as Env,
     ctx,
   );
   await settle();
@@ -350,6 +361,111 @@ describe("GET /api/geocode: per-IP limit on explicit searches", () => {
     });
     expect(response.status).toBe(200);
     expect(perIp.limit).not.toHaveBeenCalled();
+  });
+});
+
+describe("GET /api/geocode: only the site's worker, when SITE_PROXY_SECRET is set", () => {
+  const SECRET = "test-site-proxy-secret";
+  const fromSite = { [SITE_PROXY_HEADER]: SECRET };
+
+  it.each(["search", "suggest"])(
+    "answers anyone in %s mode when the secret is unset",
+    async (mode) => {
+      fetchMock.mockImplementation(async () => json(POSTCODE_BODY));
+      const app = buildApp(fetchMock);
+      expect((await search(app, "SW1A 1AA", { mode })).status).toBe(200);
+      // A blank secret counts as unset, and a header with nothing to match is ignored.
+      const response = await search(app, "SW1A 2AA", {
+        mode,
+        env: { SITE_PROXY_SECRET: "  " },
+        headers: { [SITE_PROXY_HEADER]: "x" },
+      });
+      expect(response.status).toBe(200);
+    },
+  );
+
+  it.each(["search", "suggest"])("answers the site's worker in %s mode", async (mode) => {
+    fetchMock.mockImplementation(async () => json(POSTCODE_BODY));
+    const response = await search(buildApp(fetchMock), "SW1A 1AA", {
+      mode,
+      env: { SITE_PROXY_SECRET: SECRET },
+      headers: fromSite,
+    });
+    expect(response.status).toBe(200);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it.each<[string, Record<string, string>]>([
+    ["no header", {}],
+    ["an empty header", { [SITE_PROXY_HEADER]: "" }],
+    ["a wrong value", { [SITE_PROXY_HEADER]: "wrong" }],
+    ["a wrong value of the right length", { [SITE_PROXY_HEADER]: `${SECRET.slice(0, -1)}x` }],
+    ["the secret with more after it", { [SITE_PROXY_HEADER]: `${SECRET}x` }],
+  ])(
+    "refuses %s with 403 in both modes, before any cache, limiter, budget or upstream call",
+    async (_label, headers) => {
+      fetchMock.mockImplementation(async () => json(NOMINATIM_BODY));
+      const perIp = limiter();
+      const budget = limiter();
+      const app = buildApp(fetchMock);
+      const env = { SITE_PROXY_SECRET: SECRET, RATE_LIMIT_WRITE: perIp, RATE_LIMIT_ADMIN: budget };
+      for (const mode of ["search", "suggest"]) {
+        const response = await search(app, "Trafalgar Square", { mode, env, headers });
+        expect(response.status).toBe(403);
+        expect(response.headers.get("cache-control")).toBe("no-store");
+        expect(response.headers.get("content-type")).toMatch(/^application\/json/);
+        expect(await response.json()).toEqual({
+          message: "Place search is only available on the Toilet Map website.",
+          error: "forbidden",
+        });
+      }
+      expect(fetchMock).not.toHaveBeenCalled();
+      expect(perIp.limit).not.toHaveBeenCalled();
+      expect(budget.limit).not.toHaveBeenCalled();
+      expect(edge.store.size).toBe(0);
+    },
+  );
+
+  it("does not serve a refused request what an allowed one cached", async () => {
+    fetchMock.mockImplementation(async () => json(NOMINATIM_BODY));
+    const app = buildApp(fetchMock);
+    const env = { SITE_PROXY_SECRET: SECRET };
+    expect((await search(app, "Trafalgar Square", { env, headers: fromSite })).status).toBe(200);
+    expect(edge.store.size).toBe(1);
+
+    const refused = await search(app, "Trafalgar Square", { env });
+    expect(refused.status).toBe(403);
+    expect(await refused.json()).toMatchObject({ error: "forbidden" });
+    // A fresh isolate, where only the edge cache holds the answer.
+    const fresh = await search(buildApp(vi.fn<FetchFn>()), "Trafalgar Square", { env });
+    expect(fresh.status).toBe(403);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("logs once, without the query, that a public environment answers anyone", async () => {
+    const warn = vi.spyOn(logger, "warn").mockImplementation(() => undefined);
+    try {
+      fetchMock.mockImplementation(async () => json(POSTCODE_BODY));
+      const app = buildApp(fetchMock);
+      const env = { ENVIRONMENT: "production" };
+      expect((await search(app, "SW1A 1AA", { env })).status).toBe(200);
+      expect((await search(app, "SW1A 2AA", { env, mode: "suggest" })).status).toBe(200);
+      expect(warn).toHaveBeenCalledTimes(1);
+      expect(warn.mock.calls[0]?.[0]).toContain("SITE_PROXY_SECRET");
+      expect(JSON.stringify(warn.mock.calls)).not.toMatch(/SW1A/i);
+
+      // Not in development, nor once the secret is set.
+      warn.mockClear();
+      expect((await search(buildApp(fetchMock), "SW1A 1AA")).status).toBe(200);
+      const withSecret = await search(buildApp(fetchMock), "SW1A 1AA", {
+        env: { ENVIRONMENT: "production", SITE_PROXY_SECRET: SECRET },
+        headers: fromSite,
+      });
+      expect(withSecret.status).toBe(200);
+      expect(warn).not.toHaveBeenCalled();
+    } finally {
+      warn.mockRestore();
+    }
   });
 });
 
