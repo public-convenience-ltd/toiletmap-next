@@ -30,7 +30,10 @@ The suite connects as `postgres` to `DEFAULT_TEST_DATABASE_URL`. Set
 
 ### Writing a test
 
-Specs are flat files: `test/integration/<area>.spec.ts`. Helpers in `test/integration/utils/`:
+Specs are flat files: `test/integration/<area>.spec.ts`. A test that needs no database goes in
+`test/unit/`, even when it calls the whole worker (`callApi` works there). Add a test to the
+nearest existing spec rather than a new file of one or two: each integration file pays the
+worker import and `setup.ts` again. Helpers in `test/integration/utils/`:
 
 | Helper | Use |
 | --- | --- |
@@ -39,13 +42,19 @@ Specs are flat files: `test/integration/<area>.spec.ts`. Helpers in `test/integr
 | `readContract<T>(response, schema)` | `readJson`, and fails unless the body is exactly an `@toiletmap/api-contract` schema (no unknown or missing field) |
 | `buildTestEnv(overrides)` (`env.ts`) | Worker env: test database, mock Auth0, allow-all rate limiters, no KV |
 | `getTestContext().issueToken(claims)` (`setup.ts`) | A signed token. Default tokens have no permissions; pass `permissions: ["access:admin"]` for an admin. |
-| `bearer(claims)` (`session.ts`) | An `Authorization: Bearer` header with such a token; `sessionHeaders(...)` is the admin's cookie session |
-| `createFixtureFactory()`, `uniqueLocation()` (`fixtures.ts`) | Creates toilets; a random point away from other tests' toilets |
-| `cleanupManager` (`cleanup.ts`) | Deletes tracked rows after the run |
+| `bearer(claims)` (`session.ts`) | An `Authorization: Bearer` header with such a token; `sessionHeaders(...)` is a cookie session, `adminSessionHeaders()` an admin's |
+| `createFixtureFactory()`, `uniqueLocation()` (`fixtures.ts`) | Seeds toilets, areas, `pending_change` and feedback rows, each tracked for cleanup; a random point away from other tests' toilets |
+| `cleanupManager` (`cleanup.ts`) | Deletes tracked rows (toilets, areas, queued changes, feedback) after the file |
 | `getPrismaClient()` (`setup.ts`) | Seed or inspect rows directly, such as `pending_change` |
 | `settingsWithWriteMode(mode)` (`kv-fake.ts`) | A fake `SETTINGS` KV for kill-switch tests |
 | `useAuth0ManagementStub()` (`auth0-management.ts`) | Blocked, failing and revoked users |
 | `r2-fake.ts` | In-memory R2 for the dataset export |
+
+Both projects share `test/helpers/`, which never imports the worker: `captureLogs()`
+(`logs.ts`) records console lines for log checks; `worker.ts` has the no-op and capturing
+`ExecutionContext`s, an in-memory `caches.default` (`installEdgeCache()`), `appWith(path,
+router, variables)` for a router with injected services, and `offlineEnv()` for `createApp`
+with no database.
 
 Rules:
 
