@@ -73,6 +73,10 @@ first: `pnpm --filter toiletmap-client build`. Without one, or with one that lac
 page they test, they are skipped locally and fail when `CI` is set
 (`apps/toiletmap-client/src/test/builtWorker.testutil.ts`).
 
+Shared helpers: the client's JSON response, `fetch` stub and in-memory `localStorage` are in
+`apps/toiletmap-client/src/test/stubs.testutil.ts`. CSS tests in every package read rules with
+`apps/toiletmap-design-system/src/css.testutil.ts`, not by matching source text.
+
 Browser tests (Playwright) run against the full local stack:
 [apps/toiletmap-client/e2e/README.md](../apps/toiletmap-client/e2e/README.md).
 

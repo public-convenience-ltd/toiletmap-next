@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { clearLooDetailCache, type LooDetail } from "../../api/loos";
 import { blankLoo } from "../../api/loos.testutil";
 import { PENDING_KEY_PREFIX } from "../../api/reports";
+import { jsonResponse, stubFetch, stubLocalStorage } from "../../test/stubs.testutil";
 import { onTheWire } from "../../test/wire";
 import ReportProblem from "./ReportProblem";
 
@@ -30,28 +31,6 @@ const loo: LooDetail = {
   active: true,
 };
 
-/** Node's own (non-functional) localStorage shadows happy-dom's here, so use a memory one. */
-function memoryStorage(): Storage {
-  const map = new Map<string, string>();
-  return {
-    get length() {
-      return map.size;
-    },
-    clear: () => map.clear(),
-    getItem: (key) => map.get(key) ?? null,
-    key: (index) => Array.from(map.keys())[index] ?? null,
-    removeItem: (key) => {
-      map.delete(key);
-    },
-    setItem: (key, value) => {
-      map.set(key, String(value));
-    },
-  };
-}
-
-const jsonResponse = (status: number, body: unknown) =>
-  new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
-
 type Route = (url: URL, init: RequestInit | undefined) => Response | Promise<Response> | undefined;
 let routes: Route[] = [];
 let fetchMock: ReturnType<typeof vi.fn>;
@@ -63,16 +42,15 @@ const posts = (action: string) =>
 
 beforeEach(() => {
   routes = [];
-  vi.stubGlobal("localStorage", memoryStorage());
-  fetchMock = vi.fn(async (input: string, init?: RequestInit) => {
-    const url = new URL(input, "http://localhost");
+  stubLocalStorage();
+  fetchMock = stubFetch(async (input, init) => {
+    const url = new URL(String(input), "http://localhost");
     for (const route of routes) {
       const response = await route(url, init);
       if (response) return response;
     }
     throw new Error(`Unexpected fetch ${input}`);
   });
-  vi.stubGlobal("fetch", fetchMock);
   clearLooDetailCache();
   history.replaceState(null, "", `/loos/${ID}/remove`);
 });

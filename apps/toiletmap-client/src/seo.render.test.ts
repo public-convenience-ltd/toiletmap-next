@@ -7,6 +7,7 @@ import { blankLoo } from "./api/loos.testutil";
 import { CSP_HEADER, inlineScripts, scriptHash } from "./server/csp/securityHeaders";
 import { builtWorker, DIST_CLIENT, hasBuild } from "./test/builtWorker.testutil";
 import { env as workerEnv } from "./test/cloudflare-workers.stub";
+import { jsonResponse } from "./test/stubs.testutil";
 
 /**
  * Pages, statuses and meta from the built worker (dist/server/entry.mjs): the real 404 on
@@ -61,25 +62,22 @@ const activeLoo: LooDetail = {
 
 /** The active toilet with fields the contract does not allow, valued so a leak would show. */
 const offContract = (fields: Record<string, unknown>) => () =>
-  json(200, { ...activeLoo, ...fields });
+  jsonResponse(200, { ...activeLoo, ...fields });
 const SECRET = "secret-value@example.com";
 
 type ApiHandler = (request: Request) => Response | Promise<Response>;
 
-const json = (status: number, body: unknown) =>
-  new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
-
 /** The fake toiletmap-server: one active and one removed toilet, everything else 404. */
 const defaultApi: ApiHandler = (request) => {
   const { pathname } = new URL(request.url);
-  if (pathname === `/api/loos/${ID}`) return json(200, activeLoo);
+  if (pathname === `/api/loos/${ID}`) return jsonResponse(200, activeLoo);
   if (pathname === "/api/loos/bbbbbbbbbbbbbbbbbbbbbbbb") {
-    return json(200, { ...activeLoo, id: "bbbbbbbbbbbbbbbbbbbbbbbb", active: false });
+    return jsonResponse(200, { ...activeLoo, id: "bbbbbbbbbbbbbbbbbbbbbbbb", active: false });
   }
   if (pathname === "/api/loos/dump") {
-    return json(200, { data: [[ID, "gcpvn", 9]], count: 1, cursor: "x" });
+    return jsonResponse(200, { data: [[ID, "gcpvn", 9]], count: 1, cursor: "x" });
   }
-  return json(404, { message: "Not Found" });
+  return jsonResponse(404, { message: "Not Found" });
 };
 
 /** ASSETS: files from dist/client, the way the Workers assets binding serves them. */
@@ -203,7 +201,7 @@ describe("/loos/:id in the built worker (needs dist/ from `astro build`; skipped
 
   it.skipIf(!built)("when the API is down the map still renders, with generic meta", async () => {
     vi.spyOn(console, "error").mockImplementation(() => undefined);
-    const response = await fetchBuilt(`/loos/${ID}`, { api: () => json(503, {}) });
+    const response = await fetchBuilt(`/loos/${ID}`, { api: () => jsonResponse(503, {}) });
     expect(response.status).toBe(200);
     const html = await response.text();
     expect(html).toContain("<title>Toilet Map</title>");
@@ -232,7 +230,7 @@ describe("/loos/:id in the built worker (needs dist/ from `astro build`; skipped
     "the edit page answers 500 with the site's error page when the API fails",
     async () => {
       vi.spyOn(console, "error").mockImplementation(() => undefined);
-      const response = await fetchBuilt(`/loos/${ID}/edit`, { api: () => json(500, {}) });
+      const response = await fetchBuilt(`/loos/${ID}/edit`, { api: () => jsonResponse(500, {}) });
       expect(response.status).toBe(500);
       const html = await response.text();
       expect(html).toContain("Something went wrong");
@@ -363,7 +361,7 @@ describe("robots.txt, sitemap and RSS in the built worker (needs dist/; skipped 
 
   it.skipIf(!built)("the sitemap is a 503 to retry when the API is down", async () => {
     vi.spyOn(console, "error").mockImplementation(() => undefined);
-    const response = await fetchBuilt("/sitemap.xml", { api: () => json(500, {}) });
+    const response = await fetchBuilt("/sitemap.xml", { api: () => jsonResponse(500, {}) });
     expect(response.status).toBe(503);
     expect(response.headers.get("retry-after")).toBeTruthy();
   });

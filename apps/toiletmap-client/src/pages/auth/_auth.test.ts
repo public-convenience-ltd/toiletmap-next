@@ -2,6 +2,7 @@
 // Astro from treating this file as a route.
 import { env } from "cloudflare:workers";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { stubFetch } from "../../test/stubs.testutil";
 import { RETURN_TO_COOKIE } from "../../utils/returnTo";
 import { GET as callback } from "./callback";
 import { GET as login } from "./login";
@@ -244,8 +245,7 @@ describe("GET /auth/callback errors: the friendly error page", () => {
     jar?: Record<string, string>;
     token?: Response;
   }) => {
-    const fetchMock = vi.fn(async () => token ?? new Response("{}", { status: 500 }));
-    vi.stubGlobal("fetch", fetchMock);
+    const fetchMock = stubFetch(async () => token ?? new Response("{}", { status: 500 }));
     const cookies = makeCookies(jar);
     const locals: Record<string, unknown> = {};
     const rewrite = vi.fn(async (path: string) => new Response(`page:${path}`, { status: 200 }));

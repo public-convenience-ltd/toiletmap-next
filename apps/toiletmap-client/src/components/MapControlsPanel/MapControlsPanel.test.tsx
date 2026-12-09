@@ -2,6 +2,7 @@ import { act, render, screen, within } from "@testing-library/preact";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { SEARCH_DEBOUNCE_MS } from "../../hooks/usePlaceSearch";
+import { stubFetch } from "../../test/stubs.testutil";
 import { DEFAULT_FILTERS } from "../../types/filters";
 import MapControlsPanel from "./index";
 
@@ -30,10 +31,9 @@ const stubGeocode = (
   results: unknown[] = [{ label: "Leeds, West Yorkshire", lat: 53.8, lng: -1.55, kind: "place" }],
   attribution: string | null = OSM,
 ) => {
-  const fetchMock = vi.fn(
+  const fetchMock = stubFetch(
     async (_input: RequestInfo | URL) => new Response(JSON.stringify({ results, attribution })),
   );
-  vi.stubGlobal("fetch", fetchMock);
   return fetchMock;
 };
 
