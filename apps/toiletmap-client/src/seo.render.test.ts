@@ -4,12 +4,14 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { LooDetail } from "./api/loos";
 import { blankLoo } from "./api/loos.testutil";
+import { CSP_HEADER, inlineScripts, scriptHash } from "./server/csp/securityHeaders";
 import { builtWorker, DIST_CLIENT, hasBuild } from "./test/builtWorker.testutil";
 import { env as workerEnv } from "./test/cloudflare-workers.stub";
 
 /**
  * Pages, statuses and meta from the built worker (dist/server/entry.mjs): the real 404 on
- * /loos/:id, the toilet's meta and JSON-LD, the 500 page, robots.txt, the sitemap and RSS.
+ * /loos/:id, the toilet's meta and JSON-LD, the 500 page, the CSP's script hashes, robots.txt,
+ * the sitemap and RSS.
  *
  * Like render.test.ts this needs `astro build` output: without it, or with a build from before
  * these routes, it is skipped locally and fails in CI (src/test/builtWorker.testutil.ts). The
@@ -305,6 +307,29 @@ describe("/loos/:id in the built worker (needs dist/ from `astro build`; skipped
     const graph = outer["@graph"] as Record<string, unknown>[];
     expect(graph.map((node) => node["@type"])).toEqual(["WebSite", "Organization"]);
   });
+});
+
+describe("inline scripts in the built worker (needs dist/; skipped without it)", () => {
+  // The build checks prerendered pages' inline scripts (src/integrations/securityHeaders.ts);
+  // these pages are rendered by the worker, whose CSP comes from src/middleware.ts.
+  it.skipIf(!built).each(["/", `/loos/${ID}`])(
+    "%s: the CSP allows every inline script the page carries",
+    async (path) => {
+      const response = await fetchBuilt(path);
+      expect(response.status).toBe(200);
+      const scripts = inlineScripts(await response.text());
+      // Astro's island loader at least: without one the check below proves nothing.
+      expect(scripts.length).toBeGreaterThan(0);
+      const scriptSrc =
+        response.headers
+          .get(CSP_HEADER)
+          ?.split(";")
+          .map((directive) => directive.trim().split(/\s+/))
+          .find(([name]) => name === "script-src") ?? [];
+      const hashes = await Promise.all(scripts.map(scriptHash));
+      expect(hashes.filter((hash) => !scriptSrc.includes(hash))).toEqual([]);
+    },
+  );
 });
 
 describe("robots.txt, sitemap and RSS in the built worker (needs dist/; skipped without it)", () => {
