@@ -2882,7 +2882,7 @@
             }
           },
           "400": {
-            "description": "Invalid request payload, or a field or location only an admin may set (`error` names the rule).",
+            "description": "Invalid request payload or a body that is not valid JSON, or a field or location only an admin may set (`error` names the rule).",
             "content": {
               "application/json": {
                 "schema": {
@@ -2913,6 +2913,16 @@
           },
           "413": {
             "description": "Request body too large (`error: payload_too_large`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "The body is not sent as `application/json`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -3184,7 +3194,7 @@
             }
           },
           "400": {
-            "description": "Invalid identifier or payload, or a field or location only an admin may set (`error` names the rule).",
+            "description": "Invalid identifier, invalid payload or a body that is not valid JSON, or a field or location only an admin may set (`error` names the rule).",
             "content": {
               "application/json": {
                 "schema": {
@@ -3225,6 +3235,16 @@
           },
           "413": {
             "description": "Request body too large (`error: payload_too_large`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "The body is not sent as `application/json`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -3326,7 +3346,7 @@
             }
           },
           "400": {
-            "description": "Invalid body: unknown reason, missing details for `other`, or a missing/invalid `duplicateOf` (unknown, removed, or this loo).",
+            "description": "Invalid body: not valid JSON, an unknown reason, missing details for `other`, or a missing/invalid `duplicateOf` (unknown, removed, or this loo).",
             "content": {
               "application/json": {
                 "schema": {
@@ -3374,6 +3394,16 @@
           },
           "413": {
             "description": "Request body too large (`error: payload_too_large`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "The body is not sent as `application/json`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -3475,7 +3505,7 @@
             }
           },
           "400": {
-            "description": "Invalid body.",
+            "description": "Invalid body, or a body that is not valid JSON.",
             "content": {
               "application/json": {
                 "schema": {
@@ -3523,6 +3553,16 @@
           },
           "413": {
             "description": "Request body too large (`error: payload_too_large`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "The body is not sent as `application/json`.",
             "content": {
               "application/json": {
                 "schema": {
