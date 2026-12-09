@@ -10,12 +10,11 @@ import type { QueuedChangeResponse } from "@toiletmap/api-contract";
 import type { z } from "zod";
 import { extractContributor } from "../../auth/contributor";
 import type { Prisma } from "../../prisma";
-import {
-  type createMutationSchema,
-  newLooIssues,
-  type reportSchema,
-  type restoreSchema,
-  type updateMutationSchema,
+import type {
+  createMutationSchema,
+  reportSchema,
+  restoreSchema,
+  updateMutationSchema,
 } from "../../routes/loos/schemas";
 import {
   checkNonAdminFields,
@@ -111,27 +110,16 @@ type Refused = { status: "refused"; refusal: WriteRefusal };
 /** The toilet changed since the caller's version: 409 with it as it is now. */
 type Conflict = { status: "conflict"; current: LooResponse };
 
-/** A PUT that would create a toilet without what a new one needs: 400, nothing written. */
-type NotANewLoo = { status: "invalid"; issues: NonNullable<ReturnType<typeof newLooIssues>> };
-
-export type CreateResult =
-  | Refused
-  | RateLimited
-  | Queued
-  | { status: "id_taken"; id: string }
-  | { status: "created"; loo: LooResponse };
+export type CreateResult = Refused | RateLimited | Queued | { status: "created"; loo: LooResponse };
 
 export type UpdateResult =
   | Refused
   | RateLimited
   | Queued
   | Conflict
-  | NotANewLoo
   | { status: "not_found" }
   /** A queued edit that would change nothing: nothing is queued. */
   | { status: "unchanged" }
-  /** An admin's PUT to an unknown id. */
-  | { status: "created"; loo: LooResponse }
   /** Written, or already as asked. */
   | { status: "saved"; loo: LooResponse };
 
@@ -233,13 +221,16 @@ const queueForModeration = async <T extends PendingChangeType>(
 /** POST /loos */
 export const createLoo = async (req: WriteRequest, body: CreateBody): Promise<CreateResult> => {
   const { user, looService } = req;
-  const { id: requestedId, ...rest } = body;
+  const { id: sentId, ...rest } = body;
 
-  // Only confirmed admins choose ids or set the admin-only fields; the
-  // write guards apply whether the create is written or queued.
+  // Ids are generated, whoever creates: a body that names one is refused
+  // rather than given a different id.
+  if (sentId !== undefined) return refused(idNotAllowedRefusal());
+
+  // Only confirmed admins set the admin-only fields; the write guards apply
+  // whether the create is written or queued.
   const admin = await req.isConfirmedAdmin();
   if (!admin) {
-    if (requestedId !== undefined) return refused(idNotAllowedRefusal());
     const refusal = checkNonAdminFields(rest) ?? checkNonAdminLocation(rest.location);
     if (refusal) return refused(refusal);
   }
@@ -252,11 +243,7 @@ export const createLoo = async (req: WriteRequest, body: CreateBody): Promise<Cr
   }
 
   // Signed in and not blocked: direct write
-  const id = requestedId ?? generateLooId();
-
-  const existing = await looService.getById(id);
-  if (existing) return { status: "id_taken", id };
-
+  const id = generateLooId();
   const created = await looService.create(id, rest, writeActor(user, req.env));
   if (!created) throw new Error(`Failed to reload loo ${id} after creation`);
   return { status: "created", loo: created };
@@ -282,7 +269,7 @@ export const updateLoo = async (
     // Anonymous, blocked, block status unknown, or queue mode: queue the
     // diff for approval.
     const existing = await looService.getMutationBase(id);
-    // Untrusted callers can only suggest edits to toilets that exist.
+    // PUT never creates: an unknown id is a 404.
     if (!existing) return { status: "not_found" };
     if (isStaleBase(baseUpdatedAt, existing.updatedAt)) {
       return { status: "conflict", current: stripAreaId(existing) };
@@ -310,19 +297,9 @@ export const updateLoo = async (
 
   for (let attempt = 1; attempt <= MAX_UPDATE_ATTEMPTS; attempt++) {
     const existing = await looService.getMutationBase(id);
-
-    if (!existing) {
-      // Only admins may create with PUT (upsert); for everyone else an
-      // unknown id is a 404, as for queued edits. The client only PUTs
-      // to toilets it loaded and creates with POST.
-      if (!admin) return { status: "not_found" };
-      // A PUT that creates must carry what a POST must (newLooSchema).
-      const issues = newLooIssues(mutation);
-      if (issues) return { status: "invalid", issues };
-      const saved = await looService.upsert(id, mutation, actor);
-      if (!saved) throw new Error(`Failed to reload loo ${id} after upsert`);
-      return { status: "created", loo: saved };
-    }
+    // PUT never creates, for admins too: an unknown id, or a toilet that went
+    // away since the last attempt, is a 404. New toilets are POSTed.
+    if (!existing) return { status: "not_found" };
 
     if (isStaleBase(baseUpdatedAt, existing.updatedAt)) {
       return { status: "conflict", current: stripAreaId(existing) };
@@ -386,8 +363,7 @@ export const updateLoo = async (
   }
 
   // Every attempt lost. A toilet that has since gone is answered as an
-  // unknown id is to a non-admin or a queued edit: there is no current
-  // version to show, and the edit is not turned into a create.
+  // unknown id is: there is no current version to show.
   const current = await looService.getById(id);
   return current ? { status: "conflict", current } : { status: "not_found" };
 };

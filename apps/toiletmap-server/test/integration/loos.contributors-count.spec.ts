@@ -17,7 +17,7 @@ describe("contributorsCount on loo reads", () => {
     const second = `second-contributor-${randomBytes(4).toString("hex")}`;
     const location = { lat: 52.123, lng: -1.987 };
     const loo = await fixtures.loos.create({ name: marker, location, contributor: first });
-    await fixtures.loos.upsert(loo.id, { notes: "updated" }, second);
+    await fixtures.loos.update(loo.id, { notes: "updated" }, second);
 
     const read = async <T>(path: string): Promise<T> => {
       const response = await callApi(path);

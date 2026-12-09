@@ -17,7 +17,7 @@ const fixtures = createFixtureFactory();
 
 const authedJson = (method: string, body: unknown) => jsonRequest(method, body, bearer());
 
-/** Only admins may choose a create's id or create with PUT (see write-guards.ts). */
+/** A confirmed admin: ids are generated and PUT never creates, for admins too. */
 const adminJson = (method: string, body: unknown) =>
   jsonRequest(method, body, bearer({ permissions: ["access:admin"] }));
 
@@ -39,30 +39,45 @@ describe("Loo mutation endpoints", () => {
       cleanupManager.trackLoo(body.id);
     });
 
-    it("rejects duplicate ids with a 409", async () => {
-      const existing = await fixtures.loos.create();
-      const payload = {
-        id: existing.id,
-        name: "Duplicate Loo",
-        location: { lat: 51.6, lng: -0.12 },
-      };
+    // Ids are generated: any id is refused, from every caller (see loos.write-guards.spec.ts).
+    it.each([
+      ["an admin", "an existing toilet's id", adminJson, null],
+      ["a signed-in caller", "a malformed id", authedJson, () => "short-id"],
+    ] as const)(
+      "refuses a body from %s that carries %s, and writes nothing",
+      async (_who, _what, request, makeId) => {
+        const prisma = getPrismaClient();
+        const existing = makeId ? null : await fixtures.loos.create({ name: "Keep me" });
+        const before = existing
+          ? await prisma.toilets.findUniqueOrThrow({ where: { id: existing.id } })
+          : null;
+        const id = existing?.id ?? makeId?.() ?? "";
+        const since = new Date();
 
-      const response = await callApi("/api/loos", adminJson("POST", payload));
-      expect(response.status).toBe(409);
-    });
+        const response = await callApi(
+          "/api/loos",
+          request("POST", { id, name: "Chosen id", location: { lat: 51.6, lng: -0.12 } }),
+        );
+        expect(response.status).toBe(400);
+        const body = await readJson<ErrorBody<{ id?: FormattedFieldError }>>(response);
+        expect(body.error).toBe("id_not_allowed");
+        expect(body.issues?.id?._errors).toEqual(["id cannot be set"]);
 
-    it("validates custom ids are the correct length", async () => {
-      const payload = {
-        id: "short-id",
-        name: "Invalid Id Loo",
-        location: { lat: 51.5, lng: -0.13 },
-      };
-      const response = await callApi("/api/loos", authedJson("POST", payload));
-      expect(response.status).toBe(400);
-      const body = await readJson<ErrorBody<{ id?: FormattedFieldError }>>(response);
-      expect(body.message).toBe("Invalid create request body");
-      expect(body.issues?.id?._errors.join(" ")).toMatch(/24/);
-    });
+        // Integration specs run one at a time, so any row since `since` is this request's.
+        const created = await prisma.toilets.findMany({ where: { created_at: { gte: since } } });
+        for (const row of created) cleanupManager.trackLoo(row.id);
+        expect(created).toEqual([]);
+        const queued = await prisma.pending_change.findMany({
+          where: { submitted_at: { gte: since } },
+        });
+        for (const row of queued) cleanupManager.trackPendingChange(row.id);
+        expect(queued).toEqual([]);
+        if (before) {
+          const after = await prisma.toilets.findUniqueOrThrow({ where: { id: before.id } });
+          expect(after).toEqual(before);
+        }
+      },
+    );
 
     it("queues anonymous submissions for review (202)", async () => {
       const response = await callApi(
@@ -93,20 +108,20 @@ describe("Loo mutation endpoints", () => {
   });
 
   describe("PUT /api/loos/:id", () => {
-    it("creates a loo when an admin PUTs a new id", async () => {
+    it("answers an admin's PUT to an unknown id with 404 and writes nothing", async () => {
+      const prisma = getPrismaClient();
       const id = generateLooId();
       const payload = {
-        name: "Created via PUT",
+        name: "Not created via PUT",
         location: { lat: 51.7, lng: -0.14 },
-        notes: "Created through upsert endpoint",
+        active: true,
       };
 
       const response = await callApi(`/api/loos/${id}`, adminJson("PUT", payload));
-      expect(response.status).toBe(201);
-      const body = await readJson<LooResponse>(response);
-      expect(body.id).toBe(id);
-      expect(body.notes).toBe(payload.notes);
-      cleanupManager.trackLoo(id);
+      expect(response.status).toBe(404);
+      expect(await readJson<ErrorBody>(response)).toEqual({ message: "Loo not found" });
+      expect(await prisma.toilets.findUnique({ where: { id } })).toBeNull();
+      expect(await prisma.pending_change.count({ where: { loo_id: id } })).toBe(0);
     });
 
     it("updates an existing loo and returns 200", async () => {

@@ -6,10 +6,11 @@
  * - a new or changed location may be anywhere in the world (the map is
  *   worldwide) except exactly 0,0 ("Null Island"), a 400 `location_invalid`;
  * - a move of more than 50 m is queued even for a trusted contributor;
- * - only admins choose ids (POST) or create with PUT (unknown id: 404);
  * - ids everywhere are 24 hex characters.
- * Admins may still do each of these. A new toilet needs a location, whoever
- * creates it (a 400 from validation, not a guard).
+ * Admins may still do each of these. Two rules hold for admins too: a POST
+ * that names an id is a 400 `id_not_allowed` (ids are generated), and a PUT
+ * to an unknown id is a 404 (PUT never creates). A new toilet needs a
+ * location, whoever creates it (a 400 from validation, not a guard).
  *
  * Without the Auth0 Management API (local dev) an `access:admin` claim is
  * enough to count as an admin; the last block checks a revoked admin against
@@ -199,14 +200,6 @@ describe("a new toilet needs a location", () => {
       expect(await prisma().pending_change.count()).toBe(pendingBefore);
     },
   );
-
-  it("refuses an admin's PUT that would create one without a location", async () => {
-    const id = generateLooId();
-    for (const body of [{}, { name: "Nowhere" }, { name: "Nowhere", location: null }]) {
-      await expectNeedsLocation(await put(id, body, admin()), "Invalid upsert request body");
-    }
-    expect(await fixtures.loos.getRawById(id)).toBeNull();
-  });
 
   it("still takes the smallest create: a location alone, or what the site's form sends", async () => {
     const located = await savedAndTracked(await post({ location: LONDON }, trusted()), 201);
@@ -410,47 +403,46 @@ describe("moves of more than 50 m by non-admins are queued", () => {
   });
 });
 
-describe("only admins choose ids or create with PUT", () => {
-  it("refuses a non-admin POST that names an id (trusted or anonymous)", async () => {
-    const id = generateLooId();
-    await expectRefused(
-      await post({ id, name: "Chosen id", location: LONDON }, trusted()),
-      "id_not_allowed",
-      "id",
-    );
-    await expectRefused(
-      await post({ id, name: "Chosen id", location: LONDON }, anonymous),
-      "id_not_allowed",
-    );
-    expect(await fixtures.loos.getRawById(id)).toBeNull();
-  });
+describe("ids are generated and PUT never creates, for admins too", () => {
+  it.each([
+    ["an anonymous", () => anonymous],
+    ["a trusted", trusted],
+    ["an admin", admin],
+  ] as const)(
+    "refuses a POST from %s caller that names an id, and writes and queues nothing",
+    async (_caller, headers) => {
+      const id = generateLooId();
+      const pendingBefore = await getPrismaClient().pending_change.count();
+      for (const sent of [id, id.toUpperCase()]) {
+        await expectRefused(
+          await post({ id: sent, name: "Chosen id", location: LONDON }, headers()),
+          "id_not_allowed",
+          "id",
+        );
+      }
+      expect(await fixtures.loos.getRawById(id)).toBeNull();
+      expect(await getPrismaClient().pending_change.count()).toBe(pendingBefore);
+    },
+  );
 
-  it("lets an admin POST a chosen id, lowercasing it", async () => {
-    const id = generateLooId();
-    cleanupManager.trackLoo(id);
-    const body = await savedAndTracked(
-      await post({ id: id.toUpperCase(), name: "Admin id", location: LONDON }, admin()),
-      201,
-    );
-    expect(body.id).toBe(id);
-  });
-
-  it("answers a trusted PUT to an unknown id with 404 and creates nothing", async () => {
-    const id = generateLooId();
-    const response = await put(id, { name: "Ghost", location: LONDON }, trusted());
-    expect(response.status).toBe(404);
-    expect(await fixtures.loos.getRawById(id)).toBeNull();
-  });
-
-  it("still lets an admin create with PUT", async () => {
-    const id = generateLooId();
-    cleanupManager.trackLoo(id);
-    const body = await savedAndTracked(
-      await put(id, { name: "Admin upsert", location: LONDON }, admin()),
-      201,
-    );
-    expect(body.id).toBe(id);
-  });
+  it.each([
+    ["a trusted", trusted],
+    ["an admin", admin],
+  ] as const)(
+    "answers a PUT from %s caller to an unknown id with 404 and creates nothing",
+    async (_caller, headers) => {
+      const id = generateLooId();
+      for (const body of [
+        { name: "Ghost", location: LONDON },
+        {},
+        { name: "Nowhere", location: null },
+      ]) {
+        const response = await put(id, body, headers());
+        expect(response.status).toBe(404);
+      }
+      expect(await fixtures.loos.getRawById(id)).toBeNull();
+    },
+  );
 
   it("refuses ids that are not 24 hex characters on every route", async () => {
     const bad = "zzzzzzzzzzzzzzzzzzzzzzzz";

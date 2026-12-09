@@ -426,7 +426,7 @@ describe("legacy GraphQL: data written by the current API", () => {
 describe("legacy GraphQL: reports never fan out", () => {
   it("resolves previous/loo/area without any lookups", async () => {
     const loo = await fixtures.loos.create({ name: "Report fan-out loo" });
-    await fixtures.loos.upsert(loo.id, { notes: "second" }, "fan-out-tester");
+    await fixtures.loos.update(loo.id, { notes: "second" }, "fan-out-tester");
     const snapshots = vi.spyOn(LooService.prototype, "getAuditSnapshots");
     const byId = vi.spyOn(LooService.prototype, "getById");
 

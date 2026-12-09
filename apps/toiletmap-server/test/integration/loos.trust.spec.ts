@@ -174,11 +174,14 @@ describe("direct writes: anyone signed in, unless blocked in Auth0", () => {
     expect(isUserBlocked()).toHaveBeenCalledTimes(1);
   });
 
-  it("does not let a blocked user's PUT create a loo", async () => {
+  it.each([
+    ["a blocked user", blockedHeaders],
+    ["an admin", adminHeaders],
+  ] as const)("does not let a PUT from %s create a loo", async (_caller, headers) => {
     const id = randomBytes(12).toString("hex");
     const response = await callApi(
       `/api/loos/${id}`,
-      jsonRequest("PUT", { name: "Nope" }, blockedHeaders()),
+      jsonRequest("PUT", { name: "Nope", location: uniqueLocation() }, headers()),
     );
     expect(response.status).toBe(404);
     expect(await getPrismaClient().toilets.findUnique({ where: { id } })).toBeNull();

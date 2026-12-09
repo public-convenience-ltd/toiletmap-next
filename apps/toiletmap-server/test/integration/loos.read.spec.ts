@@ -116,7 +116,7 @@ describe("Loo read endpoints", () => {
   describe("GET /api/loos/:id/reports", () => {
     it("returns audit history summaries and hydrated reports with contributor details redacted", async () => {
       const loo = await fixtures.loos.create({ notes: "Original notes" });
-      await fixtures.loos.upsert(loo.id, { notes: "Updated notes", radar: true }, "reports-test");
+      await fixtures.loos.update(loo.id, { notes: "Updated notes", radar: true }, "reports-test");
 
       const summaryResponse = await callApi(`/api/loos/${loo.id}/reports`, {
         headers: bearer(),
@@ -143,7 +143,7 @@ describe("Loo read endpoints", () => {
 
     it("returns contributor details when the caller has the admin role", async () => {
       const loo = await fixtures.loos.create({ notes: "Original notes" });
-      await fixtures.loos.upsert(loo.id, { notes: "Updated notes", radar: true }, "reports-test");
+      await fixtures.loos.update(loo.id, { notes: "Updated notes", radar: true }, "reports-test");
 
       const summaryResponse = await callApi(`/api/loos/${loo.id}/reports`, {
         headers: adminHeaders(),
@@ -169,7 +169,7 @@ describe("Loo read endpoints", () => {
 
       const reportsAs = async (sub: string) => {
         const loo = await fixtures.loos.create({ notes: "Original notes" });
-        await fixtures.loos.upsert(loo.id, { notes: "Updated notes" }, "reports-test");
+        await fixtures.loos.update(loo.id, { notes: "Updated notes" }, "reports-test");
         const { issueToken } = getTestContext();
         const response = await callApi(`/api/loos/${loo.id}/reports`, {
           headers: {
@@ -205,13 +205,13 @@ describe("Loo read endpoints", () => {
       await new Promise((resolve) => setTimeout(resolve, 50));
 
       // Make first update
-      await fixtures.loos.upsert(loo.id, { notes: "Second version", radar: true }, "user-one");
+      await fixtures.loos.update(loo.id, { notes: "Second version", radar: true }, "user-one");
 
       // Wait a bit to ensure different timestamps
       await new Promise((resolve) => setTimeout(resolve, 50));
 
       // Make second update
-      await fixtures.loos.upsert(loo.id, { notes: "Third version", babyChange: true }, "user-two");
+      await fixtures.loos.update(loo.id, { notes: "Third version", babyChange: true }, "user-two");
 
       // Fetch the loo to get its created_at and updated_at
       const looResponse = await callApi(`/api/loos/${loo.id}`, { headers: bearer() });
@@ -264,8 +264,8 @@ describe("Loo read endpoints", () => {
         notes: "Baseline version",
       });
 
-      await fixtures.loos.upsert(loo.id, { notes: "Second version" }, "user-one");
-      await fixtures.loos.upsert(loo.id, { notes: "Third version" }, "user-two");
+      await fixtures.loos.update(loo.id, { notes: "Second version" }, "user-one");
+      await fixtures.loos.update(loo.id, { notes: "Third version" }, "user-two");
 
       const versions = await prisma.record_version.findMany({
         where: { record: { path: ["id"], equals: loo.id } },
@@ -294,7 +294,7 @@ describe("Loo read endpoints", () => {
 
     it("includes name changes in the diff payload", async () => {
       const loo = await fixtures.loos.create({ name: "Original Name" });
-      await fixtures.loos.upsert(loo.id, { name: "Updated Name" }, "name-tester");
+      await fixtures.loos.update(loo.id, { name: "Updated Name" }, "name-tester");
 
       const response = await callApi(`/api/loos/${loo.id}/reports?hydrate=true`, {
         headers: bearer(),
@@ -314,8 +314,8 @@ describe("Loo read endpoints", () => {
       const { prisma } = getTestContext();
       const loo = await fixtures.loos.create({ notes: "Baseline" });
       // An ordinary edit by someone whose handle ends in "-location" stays visible.
-      await fixtures.loos.upsert(loo.id, { notes: "Moved it" }, "eve-location");
-      await fixtures.loos.upsert(loo.id, { notes: "Real edit" }, "alice");
+      await fixtures.loos.update(loo.id, { notes: "Moved it" }, "eve-location");
+      await fixtures.loos.update(loo.id, { notes: "Real edit" }, "alice");
       // The legacy app's setLooLocation: a separate row whose last contributor
       // is the previous one plus "-location".
       await prisma.$executeRaw`
@@ -338,7 +338,7 @@ describe("Loo read endpoints", () => {
 
     it("ensures summary reports also don't include isSystemReport", async () => {
       const loo = await fixtures.loos.create({ notes: "Test" });
-      await fixtures.loos.upsert(loo.id, { radar: true }, "test-user");
+      await fixtures.loos.update(loo.id, { radar: true }, "test-user");
 
       const response = await callApi(`/api/loos/${loo.id}/reports`, { headers: bearer() });
       expect(response.status).toBe(200);

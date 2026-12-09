@@ -193,15 +193,16 @@ describe("PUT /api/loos/:id mutation semantics (authenticated)", () => {
     expect((await getRaw(loo.id)).active).toBe(true);
   });
 
-  it("still creates a loo for an unknown id when the caller is an admin (upsert)", async () => {
+  it("returns 404 for an unknown id when the caller is an admin, and creates nothing", async () => {
     const id = generateLooId();
     const response = await adminPut(id, {
-      name: "Upserted with base",
+      name: "Not created with base",
       location: { lat: 51.51, lng: -0.11 },
       baseUpdatedAt: new Date().toISOString(),
     });
-    expect(response.status).toBe(201);
-    cleanupManager.trackLoo(id);
+    expect(response.status).toBe(404);
+    expect(await fixtures.loos.getRawById(id)).toBeNull();
+    expect(await countAuditRows(id)).toBe(0);
   });
 });
 
