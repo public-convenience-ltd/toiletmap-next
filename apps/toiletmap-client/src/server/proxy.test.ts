@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { SITE_PROXY_HEADER } from "@toiletmap/api-contract/limits";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   type ApiEnv,
@@ -827,7 +828,9 @@ describe("public place search (/api/geocode)", () => {
         }),
     );
     const res = await proxyApiRequest({
-      request: new Request(GEOCODE_URL, { headers: { accept: "application/json" } }),
+      request: new Request(GEOCODE_URL, {
+        headers: { accept: "application/json", "sec-fetch-site": "same-origin" },
+      }),
       env: envWith(binding),
       accessToken: "secret",
       clientIp: "1.2.3.4",
@@ -856,4 +859,157 @@ describe("public place search (/api/geocode)", () => {
       expect(calls).toHaveLength(0);
     },
   );
+});
+
+describe("place search only for this site's pages (/api/geocode)", () => {
+  const GEOCODE_URL = `${ORIGIN}/api/geocode?q=Leeds`;
+  const SECRET = "test-site-proxy-secret";
+
+  const search = async (headers: Record<string, string>, secret?: string) => {
+    const { binding, calls } = makeBinding(
+      () => new Response('{"results":[],"attribution":null}', { status: 200 }),
+    );
+    const res = await proxyApiRequest({
+      request: new Request(GEOCODE_URL, { headers }),
+      env: { ...envWith(binding), SITE_PROXY_SECRET: secret },
+      clientIp: "1.2.3.4",
+    });
+    return { res, calls };
+  };
+
+  it("forwards a same-origin request with the secret in its header", async () => {
+    const { res, calls } = await search({ "sec-fetch-site": "same-origin" }, SECRET);
+    expect(res.status).toBe(200);
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.headers.get(SITE_PROXY_HEADER)).toBe(SECRET);
+  });
+
+  it("sends no such header when the worker has no secret", async () => {
+    const { res, calls } = await search({ "sec-fetch-site": "same-origin" });
+    expect(res.status).toBe(200);
+    expect(calls[0]?.headers.has(SITE_PROXY_HEADER)).toBe(false);
+  });
+
+  it("never forwards the header a browser sent, with or without a secret", async () => {
+    const forged = { "sec-fetch-site": "same-origin", [SITE_PROXY_HEADER]: "forged" };
+    const without = await search(forged);
+    expect(without.calls[0]?.headers.has(SITE_PROXY_HEADER)).toBe(false);
+    const withSecret = await search(forged, SECRET);
+    expect(withSecret.calls[0]?.headers.get(SITE_PROXY_HEADER)).toBe(SECRET);
+  });
+
+  it.each(["cross-site", "same-site", "none"])(
+    "refuses Sec-Fetch-Site: %s with a no-store 403, without contacting upstream",
+    async (site) => {
+      // Origin and Referer naming the site do not outweigh what Sec-Fetch-Site says.
+      const { res, calls } = await search(
+        { "sec-fetch-site": site, origin: ORIGIN, referer: `${ORIGIN}/` },
+        SECRET,
+      );
+      expect(res.status).toBe(403);
+      expect(await res.json()).toEqual({ message: "Forbidden" });
+      expect(res.headers.get("cache-control")).toBe("no-store");
+      expect(res.headers.get("content-security-policy")).toBe(
+        "default-src 'none'; frame-ancestors 'none'",
+      );
+      expect(res.headers.get("x-content-type-options")).toBe("nosniff");
+      expect(calls).toHaveLength(0);
+    },
+  );
+
+  describe("without Sec-Fetch-Site (older browsers)", () => {
+    it.each([
+      ["a Referer on this site", { referer: `${ORIGIN}/loos/abc?x=1` }],
+      ["an Origin of this site", { origin: ORIGIN }],
+    ])("forwards %s", async (_label, headers) => {
+      const { res, calls } = await search(headers, SECRET);
+      expect(res.status).toBe(200);
+      expect(calls[0]?.headers.get(SITE_PROXY_HEADER)).toBe(SECRET);
+    });
+
+    it.each([
+      ["neither Origin nor Referer", {}],
+      ["a Referer on another site", { referer: "https://example.com/" }],
+      ["a Referer on a lookalike host", { referer: "https://www.toiletmap.org.uk.example.com/" }],
+      ["a Referer that is not a URL", { referer: "not a url" }],
+      ["an Origin of another site", { origin: "https://example.com" }],
+      ["an opaque Origin", { origin: "null" }],
+      // Origin, when sent, decides: a Referer cannot make up for a foreign one.
+      [
+        "another Origin with this site's Referer",
+        { origin: "https://example.com", referer: `${ORIGIN}/` },
+      ],
+    ])("refuses %s", async (_label, headers) => {
+      const { res, calls } = await search(headers, SECRET);
+      expect(res.status).toBe(403);
+      expect(calls).toHaveLength(0);
+    });
+  });
+
+  it("never puts the secret in a response", async () => {
+    const { binding } = makeBinding(
+      () =>
+        new Response('{"message":"Place search is busy."}', {
+          status: 503,
+          headers: { "content-type": "application/json", "retry-after": "2" },
+        }),
+    );
+    const responses = [
+      await proxyApiRequest({
+        request: new Request(GEOCODE_URL, { headers: { "sec-fetch-site": "same-origin" } }),
+        env: { ...envWith(binding), SITE_PROXY_SECRET: SECRET },
+      }),
+      await proxyApiRequest({
+        request: new Request(GEOCODE_URL, { headers: { "sec-fetch-site": "cross-site" } }),
+        env: { ...envWith(binding), SITE_PROXY_SECRET: SECRET },
+      }),
+    ];
+    vi.stubGlobal("fetch", () => Promise.reject(new Error("upstream down")));
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    responses.push(
+      await proxyApiRequest({
+        request: new Request(GEOCODE_URL, { headers: { "sec-fetch-site": "same-origin" } }),
+        env: { PUBLIC_API_URL: "https://toiletmap-server.example.dev", SITE_PROXY_SECRET: SECRET },
+      }),
+    );
+    expect(JSON.stringify(consoleError.mock.calls)).not.toContain(SECRET);
+    consoleError.mockRestore();
+    expect(responses.map((res) => res.status)).toEqual([503, 403, 502]);
+    for (const res of responses) {
+      const headers = [...res.headers.entries()].flat().join("\n");
+      expect(headers).not.toContain(SECRET);
+      expect(headers.toLowerCase()).not.toContain(SITE_PROXY_HEADER);
+      expect(await res.text()).not.toContain(SECRET);
+    }
+  });
+
+  it("leaves every other proxied path as it was: no Sec-Fetch-Site rule and no secret", async () => {
+    const cases: [string, RequestInit][] = [
+      [`${ORIGIN}/api/loos/abc`, { headers: { "sec-fetch-site": "cross-site" } }],
+      [`${ORIGIN}/api/loos/abc`, {}],
+      [
+        `${ORIGIN}/api/feedback`,
+        { method: "POST", headers: { "content-type": "application/json" }, body: "{}" },
+      ],
+    ];
+    for (const [url, init] of cases) {
+      const { binding, calls } = makeBinding();
+      const res = await proxyApiRequest({
+        request: new Request(url, init),
+        env: { ...envWith(binding), SITE_PROXY_SECRET: SECRET },
+      });
+      expect(res.status, url).toBe(200);
+      expect(calls[0]?.headers.has(SITE_PROXY_HEADER), url).toBe(false);
+    }
+
+    const { binding, calls } = makeBinding();
+    const res = await proxyLegacyGraphqlRequest({
+      request: new Request(`${ORIGIN}/api?query=%7Bloos%7Bid%7D%7D`, {
+        headers: { "sec-fetch-site": "cross-site", origin: "https://example.com" },
+      }),
+      env: { ...envWith(binding), SITE_PROXY_SECRET: SECRET },
+    });
+    expect(res.status).toBe(200);
+    expect(calls[0]?.headers.has(SITE_PROXY_HEADER)).toBe(false);
+  });
 });

@@ -70,7 +70,8 @@ paths.
   Never import from `node_modules/.prisma/`.
 - **Routes stay thin**: validate with `validate()` and Zod, call a service, return its result.
 - **Geocoding follows Nominatim's usage policy**: `mode=suggest` never reaches Nominatim,
-  results with `attribution` show it, and the User-Agent stays fixed. See the
+  results with `attribution` show it, the User-Agent stays fixed, and the server may refuse
+  callers other than the site's worker (`SITE_PROXY_SECRET`). See the
   [server README](apps/toiletmap-server/README.md#geocoding).
 - **Tests make no network calls.** Mock `fetch` for geocoders, Slack and Auth0.
 - **Docs**: prefer naming the constant or config key. If you copy a number, name its source

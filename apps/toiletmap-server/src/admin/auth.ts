@@ -4,6 +4,7 @@ import type { Context } from "hono";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import { clearSessionCookies, setSessionCookies } from "../auth/session";
 import type { Env } from "../types";
+import { constantTimeEquals } from "../utils/constant-time";
 import { errorForLog, logger } from "../utils/logger";
 import { renderSignInError } from "./pages/errors/sign-in-error";
 
@@ -49,15 +50,6 @@ const setEphemeralCookie = (c: Context<{ Bindings: Env }>, name: string, value: 
 
 const clearEphemeralCookie = (c: Context<{ Bindings: Env }>, name: string) => {
   deleteCookie(c, name, cookieOptions);
-};
-
-const constantTimeEquals = (a: string, b: string) => {
-  if (a.length !== b.length) return false;
-  let diff = 0;
-  for (let i = 0; i < a.length; i += 1) {
-    diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
-  }
-  return diff === 0;
 };
 
 export const login = (c: Context<{ Bindings: Env }>) => {

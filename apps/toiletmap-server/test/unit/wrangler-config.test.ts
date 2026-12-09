@@ -152,6 +152,34 @@ describe.each([
   });
 });
 
+describe("place search secret (SITE_PROXY_SECRET)", () => {
+  const LOCAL_VALUE = "local-dev-only";
+
+  it("gives both workers the same local value in development only", () => {
+    expect(serverConfig.env.development?.vars?.SITE_PROXY_SECRET).toBe(LOCAL_VALUE);
+    expect(clientConfig.env.development?.vars?.SITE_PROXY_SECRET).toBe(LOCAL_VALUE);
+  });
+
+  it.each([
+    ["toiletmap-server", "apps/toiletmap-server/wrangler.jsonc", serverConfig],
+    ["toiletmap-client", "apps/toiletmap-client/wrangler.jsonc", clientConfig],
+  ])(
+    "is never a var outside development in %s (there it is only a secret)",
+    (_name, path, config) => {
+      const { env: _environments, ...topLevel } = config;
+      for (const [name, env] of [
+        ["top level", topLevel] as const,
+        ...Object.entries(config.env).filter(([name]) => name !== "development"),
+      ]) {
+        expect(env.vars ?? {}, name).not.toHaveProperty("SITE_PROXY_SECRET");
+        expect(JSON.stringify(env), name).not.toContain(LOCAL_VALUE);
+      }
+      // The local value appears once: in env.development.
+      expect(readRepoFile(path).split(LOCAL_VALUE)).toHaveLength(2);
+    },
+  );
+});
+
 describe("admin site links (PUBLIC_SITE_URL)", () => {
   it("has no fixed value in preview, so a preview admin never links to the production site", () => {
     expect(serverConfig.env.preview.vars ?? {}).not.toHaveProperty("PUBLIC_SITE_URL");

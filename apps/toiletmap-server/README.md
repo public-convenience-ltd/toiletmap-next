@@ -98,6 +98,11 @@ sets these rules:
 - Nominatim results carry `attribution` (OpenStreetMap, ODbL). The UI must show it.
 - Every upstream call sends the fixed `GEOCODER_USER_AGENT`.
 - The query is never logged.
+- Results are not for other applications. With `SITE_PROXY_SECRET` set (both workers;
+  [deployment](../../docs/deployment.md#where-secrets-live)) the server answers only the site's
+  worker, and refuses anyone else (403 `forbidden`) before the cache, the limits and Nominatim
+  (`src/middleware/require-site-proxy.ts`). The site's proxy forwards a search only from its
+  own pages.
 
 ### Legacy GraphQL compatibility endpoint
 

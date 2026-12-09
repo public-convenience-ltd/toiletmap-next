@@ -5,6 +5,7 @@
  * test/unit/geocode.test.ts.
  */
 import { randomBytes } from "node:crypto";
+import { SITE_PROXY_HEADER } from "@toiletmap/api-contract/limits";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { GEOCODE_CACHE_CONTROL } from "../../src/routes/geocode";
 import { OSM_ATTRIBUTION } from "../../src/services/geocode/geocode";
@@ -110,6 +111,36 @@ describe("GET /api/geocode", () => {
     expect(await response.json()).toMatchObject({ error: "geocoder_busy" });
     expect(budget.limit).toHaveBeenCalledWith({ key: "nominatim" });
     expect(calls).toHaveLength(0);
+  });
+
+  it("answers only the site's worker when SITE_PROXY_SECRET is set, after the read limit", async () => {
+    const calls = mockGeocoders([]);
+    const secret = `test-${randomBytes(8).toString("hex")}`;
+    const read = { limit: vi.fn(async () => ({ success: true })) };
+    const perIp = { limit: vi.fn(async () => ({ success: true })) };
+    const env = { SITE_PROXY_SECRET: secret, RATE_LIMIT_READ: read, RATE_LIMIT_WRITE: perIp };
+    const request = (headers: Record<string, string>) =>
+      callApi(
+        `/api/geocode?q=${encodeURIComponent(uniquePlace())}`,
+        { headers: { "cf-connecting-ip": IP, ...headers } },
+        { env },
+      );
+
+    const refused = await request({ [SITE_PROXY_HEADER]: "wrong" });
+    expect(refused.status).toBe(403);
+    expect(refused.headers.get("cache-control")).toBe("no-store");
+    expect(await refused.json()).toEqual({
+      message: "Place search is only available on the Toilet Map website.",
+      error: "forbidden",
+    });
+    expect(read.limit).toHaveBeenCalledTimes(1);
+    expect(perIp.limit).not.toHaveBeenCalled();
+    expect(calls).toHaveLength(0);
+
+    const allowed = await request({ [SITE_PROXY_HEADER]: secret });
+    expect(allowed.status).toBe(200);
+    expect(perIp.limit).toHaveBeenCalledTimes(1);
+    expect(calls).toHaveLength(1);
   });
 
   it("is limited by the shared read rate limiter", async () => {
