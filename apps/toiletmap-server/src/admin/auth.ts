@@ -203,5 +203,5 @@ export const callback = async (c: Context<{ Bindings: Env }>) => {
 export const logout = (c: Context<{ Bindings: Env }>) => {
   // Ends the session here only; the Auth0 session is left as it is.
   clearSessionCookies(c);
-  return c.redirect("/");
+  return c.redirect("/admin/signed-out");
 };

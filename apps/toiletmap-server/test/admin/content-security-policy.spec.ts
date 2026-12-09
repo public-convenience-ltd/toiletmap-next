@@ -206,6 +206,11 @@ describe("Content-Security-Policy", () => {
       }
     });
 
+    it("the signed-out page has the strict policy, signed out", async () => {
+      const html = await expectStrictPage(await callApi("/admin/signed-out"));
+      expect(html).toContain("You have signed out of the admin");
+    });
+
     it("the blocked cross-site request page has the strict policy", async () => {
       const response = await callApi("/admin/dataset/regenerate", {
         method: "POST",

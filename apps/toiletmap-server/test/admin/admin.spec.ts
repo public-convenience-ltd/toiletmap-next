@@ -880,11 +880,47 @@ describe("Admin Routes", () => {
     });
   });
 
-  it("should redirect to home when hitting /admin/logout", async () => {
-    const res = await app.request("/admin/logout", { headers: authenticatedHeaders() }, env);
-    expect(res.status).toBe(302);
-    const location = res.headers.get("Location");
-    expect(location).toBe("/");
+  describe("signing out", () => {
+    it("clears the session cookies and redirects to /admin/signed-out", async () => {
+      const res = await app.request("/admin/logout", { headers: authenticatedHeaders() }, env);
+      expect(res.status).toBe(302);
+      expect(res.headers.get("Location")).toBe("/admin/signed-out");
+      const cleared = res.headers.getSetCookie();
+      for (const name of ["access_token", "id_token"]) {
+        expect(cleared.find((cookie) => cookie.startsWith(`${name}=;`))).toMatch(/Max-Age=0/);
+      }
+    });
+
+    it("lands on a page that needs no session, with links to sign in and to the site", async () => {
+      const res = await app.request("/admin/signed-out", {}, env);
+      expect(res.status).toBe(200);
+      expect(res.headers.get("content-type")).toContain("text/html");
+      expect(res.headers.get("x-robots-tag")).toBe("noindex");
+      expect(res.headers.get("cache-control")).toBe("no-store");
+      const text = await res.text();
+      expect(text).toContain("<title>Signed out - Toilet Map Admin</title>");
+      expect(text).toContain("You have signed out of the admin");
+      expect(linkTo(text, "/admin/login")).toContain("Sign in again");
+      expect(linkTo(text, `${SITE_ORIGIN}/`)).toContain("Return to Toilet Map");
+      // No admin links: the visitor is signed out.
+      expect(text).not.toContain('<nav aria-label="Admin">');
+    });
+
+    it("leaves out the site link when PUBLIC_SITE_URL is unset", async () => {
+      const res = await app.request("/admin/signed-out", {}, { ...env, PUBLIC_SITE_URL: "" });
+      const text = await res.text();
+      expect(linkTo(text, "/admin/login")).toContain("Sign in again");
+      expect(text).not.toContain("Return to Toilet Map");
+    });
+
+    it("just shows the page to a visitor still signed in, signing no one out", async () => {
+      const res = await app.request("/admin/signed-out", { headers: authenticatedHeaders() }, env);
+      expect(res.status).toBe(200);
+      expect(await res.text()).toContain("You have signed out of the admin");
+      expect(res.headers.getSetCookie()).toEqual([]);
+      // It asks Auth0 nothing.
+      expect(mockGetUserPermissions).not.toHaveBeenCalled();
+    });
   });
 
   it.each(["/admin/users", "/admin/users/statistics", "/admin/users/statistics?handle=Testy"])(

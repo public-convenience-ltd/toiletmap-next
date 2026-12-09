@@ -16,6 +16,7 @@ import { feedbackDelete, feedbackDeleteRedirect, feedbackList } from "./pages/fe
 import { insightsOverview } from "./pages/insights";
 import { looDetail, looEdit, loosCreate, loosList } from "./pages/loos";
 import { pendingApprove, pendingList, pendingReadOnly, pendingReject } from "./pages/pending";
+import { signedOut } from "./pages/signed-out";
 
 const admin = new Hono<{ Bindings: Env; Variables: AppVariables }>();
 
@@ -47,6 +48,8 @@ admin.use("*", contextStorage());
 admin.get("/login", rateLimiters.auth, login);
 admin.get("/callback", rateLimiters.auth, callback);
 admin.get("/logout", requireAdminAuth, logout);
+// Where logout lands: no session needed, and it signs no one out.
+admin.get("/signed-out", signedOut);
 
 // Apply authentication middleware to all other routes
 admin.use("*", requireAdminAuth);
