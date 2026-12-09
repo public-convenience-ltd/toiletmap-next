@@ -214,7 +214,6 @@ export default function AreaCoverage({
 
       {!needle && !showAll && matching.length > AREAS_SHOWN && (
         <Button
-          htmlElement="a"
           href={showAllHref}
           class={styles.showAll}
           variant="secondary"

@@ -266,10 +266,10 @@ export default function ReportProblem({
         <p>Nobody needs to report it again.</p>
         <div className={styles.actions}>
           {/* Matches the toilet page's restore button: signed-in users restore it themselves. */}
-          <Button htmlElement="a" variant="primary" href={`${looHref}?restore=1`}>
+          <Button variant="primary" href={`${looHref}?restore=1`}>
             {trusted ? "It's still here — restore it" : "It's still here — ask to restore it"}
           </Button>
-          <Button htmlElement="a" variant="secondary" href="/">
+          <Button variant="secondary" href="/">
             Back to map
           </Button>
         </div>
@@ -354,12 +354,11 @@ export default function ReportProblem({
             )}
             {renderUndoResult()}
             <div className={styles.actions}>
-              <Button htmlElement="a" variant="primary" href="/">
+              <Button variant="primary" href="/">
                 Back to map
               </Button>
               {!undone && (
                 <Button
-                  htmlElement="button"
                   type="button"
                   variant="secondary"
                   onClick={onUndo}
@@ -382,10 +381,10 @@ export default function ReportProblem({
               </Notice>
             </div>
             <div className={styles.actions}>
-              <Button htmlElement="a" variant="primary" href={looHref}>
+              <Button variant="primary" href={looHref}>
                 Back to the toilet
               </Button>
-              <Button htmlElement="a" variant="secondary" href="/">
+              <Button variant="secondary" href="/">
                 Back to map
               </Button>
             </div>
@@ -406,7 +405,7 @@ export default function ReportProblem({
               </Notice>
             </div>
             <div className={styles.actions}>
-              <Button htmlElement="a" variant="primary" href="/">
+              <Button variant="primary" href="/">
                 Back to map
               </Button>
             </div>
@@ -423,12 +422,7 @@ export default function ReportProblem({
               </Notice>
             </div>
             <div className={styles.actions}>
-              <Button
-                htmlElement="button"
-                type="button"
-                variant="primary"
-                onClick={() => window.location.reload()}
-              >
+              <Button type="button" variant="primary" onClick={() => window.location.reload()}>
                 Reload page
               </Button>
             </div>
@@ -444,7 +438,7 @@ export default function ReportProblem({
               </Notice>
             </div>
             <div className={styles.actions}>
-              <Button htmlElement="a" variant="primary" href="/">
+              <Button variant="primary" href="/">
                 Back to map
               </Button>
             </div>
@@ -513,7 +507,6 @@ export default function ReportProblem({
         {/* Primary first, as on every outcome screen and the form's own Continue. */}
         <div className={styles.actions}>
           <Button
-            htmlElement="button"
             type="button"
             // Removing a toilet at once is destructive (even with Undo), and says so; a report
             // a moderator checks first is not.
@@ -525,7 +518,6 @@ export default function ReportProblem({
             {submitting ? (trusted ? "Removing…" : "Sending…") : submitLabel}
           </Button>
           <Button
-            htmlElement="button"
             type="button"
             variant="secondary"
             onClick={() => setStep("choose")}
@@ -638,7 +630,7 @@ export default function ReportProblem({
               the pin to where the toilet really is.
             </p>
             <div className={styles.actions}>
-              <Button htmlElement="a" variant="primary" href={`${editHref}#location`}>
+              <Button variant="primary" href={`${editHref}#location`}>
                 <Icon icon="map-location-dot" size="small" />
                 Move the pin
               </Button>
@@ -654,7 +646,7 @@ export default function ReportProblem({
               off.
             </p>
             <div className={styles.actions}>
-              <Button htmlElement="a" variant="primary" href={`${editHref}#hours`}>
+              <Button variant="primary" href={`${editHref}#hours`}>
                 <Icon icon="clock" size="small" />
                 Update opening hours or notes
               </Button>
@@ -677,7 +669,7 @@ export default function ReportProblem({
               and the toilet stays on the map.
             </p>
             <div className={styles.actions}>
-              <Button htmlElement="a" variant="primary" href={feedbackHref(loo.id)}>
+              <Button variant="primary" href={feedbackHref(loo.id)}>
                 <Icon icon="comments" size="small" />
                 Send us a message
               </Button>
@@ -731,11 +723,11 @@ export default function ReportProblem({
 
         <div className={styles.actions}>
           {!isFixInstead(choice) && (
-            <Button htmlElement="button" type="submit" variant="primary">
+            <Button type="submit" variant="primary">
               Continue
             </Button>
           )}
-          <Button htmlElement="a" variant="secondary" href={looHref}>
+          <Button variant="secondary" href={looHref}>
             Cancel
           </Button>
         </div>

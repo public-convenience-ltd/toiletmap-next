@@ -20,7 +20,6 @@ export default function LockedControls({
     <>
       <div class={styles.mapActions}>
         <Button
-          htmlElement="button"
           type="button"
           variant="primary"
           class={styles.movePin}
