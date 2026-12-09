@@ -16,15 +16,17 @@ import type { Coordinates, LooMutationAttributes } from "../../services/loo/type
  *   recorded reason.
  * - A new or changed location may be anywhere in the world (the map is
  *   worldwide) except exactly 0,0 ({@link isNullIsland}).
- * - `id` on create is refused: ids are generated.
  * - A move of an existing toilet by more than {@link MAX_DIRECT_MOVE_METRES}
  *   is queued, even for a trusted contributor (see {@link isLargeMove}).
+ *
+ * One refusal applies to everyone, admins included: a create may not name its
+ * `id` ({@link idNotAllowedRefusal}).
  */
 
 /** Body fields only admins may send to POST/PUT /loos. */
 const ADMIN_ONLY_MUTATION_FIELDS = ["active", "removalReason"] as const;
 
-/** A refused non-admin write: the 400 body. `issues` uses Zod's formatted shape, keyed by field. */
+/** A refused write: the 400 body. `issues` uses Zod's formatted shape, keyed by field. */
 export type WriteRefusal = {
   error: "admin_only_fields" | "location_required" | "location_invalid" | "id_not_allowed";
   message: string;
@@ -95,10 +97,14 @@ export const checkNonAdminLocation = (
   );
 };
 
-/** The refusal for a non-admin create that names its own id. */
+/**
+ * The refusal for a create that names its own id, whoever sends it: ids are
+ * generated. Not an admin-only rule, so the pipeline checks it before asking
+ * whether the caller is an admin.
+ */
 export const idNotAllowedRefusal = (): WriteRefusal =>
-  refusal("id_not_allowed", "Only admins can choose a toilet's id; leave id out.", {
-    id: "id can only be set by an admin",
+  refusal("id_not_allowed", "A new toilet's id is generated; leave id out.", {
+    id: "id cannot be set",
   });
 
 /**

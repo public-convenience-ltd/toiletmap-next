@@ -116,12 +116,13 @@ class LooFixtures {
     return record;
   }
 
-  async upsert(id: string, data: LooMutationAttributes, contributor: string): Promise<LooResponse> {
+  /** Updates a loo that exists, as a direct write by `contributor` (no version check). */
+  async update(id: string, data: LooMutationAttributes, contributor: string): Promise<LooResponse> {
     const service = this.getService();
-    await service.upsert(id, data, { contributor, sub: null });
-    const record = await service.getById(id);
+    const result = await service.updateExisting(id, data, { contributor, sub: null });
+    const record = result.status === "updated" ? result.loo : null;
     if (!record) {
-      throw new Error("Failed to load loo fixture after upsert");
+      throw new Error(`Failed to update loo fixture (${result.status})`);
     }
     cleanupManager.trackLoo(record.id);
     return record;

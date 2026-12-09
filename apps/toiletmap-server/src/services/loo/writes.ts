@@ -63,8 +63,8 @@ export async function createInTransaction(
 }
 
 /**
- * Strictly updates an existing loo. Unlike {@link upsert}, this never inserts:
- * if the loo does not exist the result is `not_found`.
+ * Strictly updates an existing loo. It never inserts: if the loo does not exist
+ * the result is `not_found`.
  *
  * @param options.expectedUpdatedAt - Optimistic-concurrency token (the
  *   `updatedAt` the change was computed against). When supplied and the row
@@ -116,56 +116,4 @@ export async function updateExisting(
   const result = await prisma.$transaction(run);
   if (result.status !== "updated") return result;
   return { status: "updated", loo: await service.getById(id) };
-}
-
-/**
- * Updates an existing loo, or creates it if it doesn't exist (Upsert).
- *
- * This method uses a "try update, then insert" strategy within a transaction
- * to ensure atomicity. This is preferred over `prisma.upsert` because we need
- * to handle custom audit logging logic via `updateLoo` and `insertLoo` helpers.
- *
- * @param id - The ID of the loo to upsert.
- * @param mutation - The attributes to update/set.
- * @param actor - Who the write is attributed to (contributor name and Auth0 sub).
- */
-export async function upsert(
-  prisma: PrismaClientInstance,
-  service: WriteService,
-  id: string,
-  mutation: LooMutationAttributes,
-  actor: WriteActor,
-): Promise<LooResponse | null> {
-  const dataForCreate = mapMutationToPrismaData(mutation, {
-    forCreate: true,
-  });
-  const dataForUpdate = mapMutationToPrismaData(mutation, {
-    forCreate: false,
-  });
-
-  await prisma.$transaction(async (tx) => {
-    // 1. Attempt to update the existing record.
-    //    The updateLoo helper handles the audit log creation.
-    const updatedCount = await updateLoo({
-      tx,
-      id,
-      data: dataForUpdate,
-      mutation,
-      actor,
-    });
-
-    // 2. If no rows were updated, it means the loo doesn't exist.
-    //    So we insert a new record instead.
-    if (updatedCount === 0) {
-      await insertLoo({
-        tx,
-        id,
-        data: dataForCreate,
-        mutation,
-        actor,
-      });
-    }
-  });
-
-  return service.getById(id);
 }

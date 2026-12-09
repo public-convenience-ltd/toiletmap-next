@@ -60,7 +60,7 @@ describe("toilet history index", () => {
 
   it("returns bigint ids and parsed JSON snapshots, oldest first", async () => {
     const loo = await fixtures.loos.create({ name: "History shape loo" });
-    await fixtures.loos.upsert(loo.id, { notes: "second" }, "history-tester");
+    await fixtures.loos.update(loo.id, { notes: "second" }, "history-tester");
 
     const rows = await getPrismaClient().$queryRaw<
       { id: unknown; record: Record<string, unknown>; old_record: unknown }[]
