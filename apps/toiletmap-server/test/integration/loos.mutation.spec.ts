@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { LOO_ID_LENGTH } from "../../src/common/constants";
 import { generateLooId } from "../../src/services/loo";
+import { getPrismaClient } from "./setup";
 import { cleanupManager } from "./utils/cleanup";
 import { createFixtureFactory } from "./utils/fixtures";
 import type {
@@ -163,6 +164,88 @@ describe("Loo mutation endpoints", () => {
       };
       const response = await callApi(`/api/loos/${id}`, authedJson("PUT", invalidPayload));
       expect(response.status).toBe(400);
+    });
+  });
+
+  describe("malformed JSON bodies", () => {
+    const routes = [
+      ["POST", () => "/api/loos"],
+      ["PUT", (id: string) => `/api/loos/${id}`],
+      ["POST", (id: string) => `/api/loos/${id}/report`],
+      ["POST", (id: string) => `/api/loos/${id}/restore`],
+    ] as const;
+    const callers = [
+      ["anonymous", () => ({})],
+      ["signed in", () => bearer()],
+    ] as const;
+
+    for (const [method, pathFor] of routes) {
+      it.each(callers)(
+        `${method} ${pathFor(":id")}: a 400 that changes nothing (%s)`,
+        async (_label, auth) => {
+          const prisma = getPrismaClient();
+          const existing = await fixtures.loos.create();
+          const before = await prisma.toilets.findUniqueOrThrow({ where: { id: existing.id } });
+          const since = new Date();
+
+          const response = await callApi(pathFor(existing.id), {
+            method,
+            headers: { "content-type": "application/json", ...auth() },
+            body: '{"name":',
+          });
+          expect(response.status).toBe(400);
+          expect(await readJson<ErrorBody>(response)).toEqual({
+            message: "Malformed JSON in request body",
+          });
+
+          // Integration specs run one at a time, so any row since `since` is this request's.
+          const queued = await prisma.pending_change.findMany({
+            where: { submitted_at: { gte: since } },
+          });
+          for (const row of queued) cleanupManager.trackPendingChange(row.id);
+          expect(queued).toEqual([]);
+          const after = await prisma.toilets.findUniqueOrThrow({ where: { id: existing.id } });
+          expect(after.updated_at).toEqual(before.updated_at);
+        },
+      );
+    }
+  });
+
+  describe("bodies that are not sent as JSON", () => {
+    const body = JSON.stringify({ name: "Not JSON", location: { lat: 51.4, lng: -0.1 } });
+
+    it.each([
+      ["anonymous", () => ({})],
+      ["signed in", () => bearer()],
+    ] as const)("POST /api/loos: a 415 that stores nothing (%s)", async (_label, auth) => {
+      const prisma = getPrismaClient();
+      const since = new Date();
+      const response = await callApi("/api/loos", {
+        method: "POST",
+        headers: { "content-type": "text/plain", ...auth() },
+        body,
+      });
+      expect(response.status).toBe(415);
+
+      const queued = await prisma.pending_change.findMany({
+        where: { submitted_at: { gte: since } },
+      });
+      for (const row of queued) cleanupManager.trackPendingChange(row.id);
+      expect(queued).toEqual([]);
+      const created = await prisma.toilets.findMany({ where: { created_at: { gte: since } } });
+      for (const row of created) cleanupManager.trackLoo(row.id);
+      expect(created).toEqual([]);
+    });
+
+    it("restore with no body at all still reaches the route", async () => {
+      const existing = await fixtures.loos.create();
+      const response = await callApi(`/api/loos/${existing.id}/restore`, {
+        method: "POST",
+        headers: bearer(),
+      });
+      // On the map already: the route's own answer, as before.
+      expect(response.status).toBe(409);
+      expect(await readJson<ErrorBody>(response)).toMatchObject({ error: "not_removed" });
     });
   });
 });
