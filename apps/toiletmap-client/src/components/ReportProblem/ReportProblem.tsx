@@ -147,6 +147,7 @@ export default function ReportProblem({
   const headingRef = useFocusOnChange(step);
   const submitErrorRef = useRef<HTMLDivElement>(null);
   const choiceRef = useRef<HTMLInputElement>(null);
+  const doesNotExistRef = useRef<HTMLInputElement>(null);
   const duplicateRef = useRef<HTMLFieldSetElement>(null);
   const detailsRef = useRef<HTMLTextAreaElement>(null);
   const undoResultRef = useRef<HTMLDivElement>(null);
@@ -186,6 +187,12 @@ export default function ReportProblem({
   const selectChoice = (value: ReportChoice) => {
     setChoice(value);
     setErrors({});
+  };
+
+  /** "Wrong place → no toilet near the pin": the same as choosing "It doesn't exist". */
+  const chooseDoesNotExist = () => {
+    selectChoice("does_not_exist");
+    doesNotExistRef.current?.focus();
   };
 
   const validate = (): boolean => {
@@ -614,7 +621,13 @@ export default function ReportProblem({
                   value={c.value}
                   checked={choice === c.value}
                   onChange={() => selectChoice(c.value)}
-                  ref={index === 0 ? choiceRef : undefined}
+                  ref={
+                    index === 0
+                      ? choiceRef
+                      : c.value === "does_not_exist"
+                        ? doesNotExistRef
+                        : undefined
+                  }
                   className={styles.radio}
                 />
                 <span>{c.label}</span>
@@ -624,16 +637,36 @@ export default function ReportProblem({
         </fieldset>
 
         {choice === "wrong_place" && (
-          <div className={styles.explain}>
-            <p>
-              If the toilet is there but its pin is in the wrong place, it stays on the map: move
-              the pin to where the toilet really is.
-            </p>
-            <div className={styles.actions}>
-              <Button variant="primary" href={`${editHref}#location`}>
-                <Icon icon="map-location-dot" size="small" />
-                Move the pin
-              </Button>
+          <div className={`${styles.explain} ${styles.options}`}>
+            <div className={styles.option}>
+              <h2 className={styles.optionHeading}>You know where it is</h2>
+              <div className={styles.actions}>
+                <Button variant="primary" href={`${editHref}#location`}>
+                  <Icon icon="map-location-dot" size="small" />
+                  Move the pin
+                </Button>
+              </div>
+            </div>
+            <div className={styles.option}>
+              <h2 className={styles.optionHeading}>You're not sure where it is</h2>
+              <p>
+                Tell us what you found, for example “it's inside the station”. A moderator will move
+                the pin.
+              </p>
+              <div className={styles.actions}>
+                <Button variant="secondary" href={feedbackHref(loo.id, "location")}>
+                  <Icon icon="comments" size="small" />
+                  Send us a message
+                </Button>
+              </div>
+            </div>
+            <div className={styles.option}>
+              <h2 className={styles.optionHeading}>There's no toilet near the pin</h2>
+              <div className={styles.actions}>
+                <Button variant="secondary" type="button" onClick={chooseDoesNotExist}>
+                  Report that it doesn't exist
+                </Button>
+              </div>
             </div>
           </div>
         )}

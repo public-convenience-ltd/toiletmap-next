@@ -63,7 +63,7 @@ const TRI_STATE_FIELDS = new Set<FieldKey>([
 /** Moderator-facing names for removal categories. */
 export const REMOVAL_CATEGORY_LABELS: Record<RemovalCategory, string> = {
   permanently_closed: "Permanently closed",
-  does_not_exist: "Does not exist or is in the wrong place",
+  does_not_exist: "Does not exist",
   not_public: "Not open to the public",
   duplicate: "Duplicate",
   other: "Something else",

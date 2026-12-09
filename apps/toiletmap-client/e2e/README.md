@@ -74,6 +74,8 @@ The `e2e` job in `.github/workflows/ci.yml` reserves the stack's fixed ports (Su
 browsers (cached) and runs `pnpm test:e2e` with `CI=true`. With `CI` set, Playwright never
 reuses servers, uses 2 workers and 1 retry, records traces on retry, and stops the whole run at
 `globalTimeout`. The job uploads the report, traces and server logs even when the run fails.
+A test that passed only on retry leaves the job green; the job lists it in its summary and as a
+warning (from the JSON report, `test-results/results.json`).
 
 ## Logs and restarts
 

@@ -193,13 +193,44 @@ describe("ReportProblem — step 1", () => {
   it("sends a toilet in the wrong place to move its pin, not to be removed", async () => {
     const user = setup();
     await choose(user, "It's in the wrong place on the map");
-    expect(screen.getByText(/it stays on the map/)).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "You know where it is" })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Move the pin" })).toHaveAttribute(
       "href",
       `/loos/${ID}/edit#location`,
     );
     expect(screen.queryByRole("button", { name: "Continue" })).not.toBeInTheDocument();
     expect(screen.queryByLabelText(/anything else/i)).not.toBeInTheDocument();
+  });
+
+  it("sends a toilet in the wrong place, when unsure where, to a message about this toilet", async () => {
+    const user = setup();
+    await choose(user, "It's in the wrong place on the map");
+    expect(
+      screen.getByRole("heading", { name: "You're not sure where it is" }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Send us a message" })).toHaveAttribute(
+      "href",
+      `/feedback?loo=${ID}&topic=location`,
+    );
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("turns a wrong-place report into 'It doesn't exist' when there's no toilet near the pin", async () => {
+    onReport(202, { queued: true, id: "p-dne" });
+    const user = setup();
+    await choose(user, "It's in the wrong place on the map");
+    expect(
+      screen.getByRole("heading", { name: "There's no toilet near the pin" }),
+    ).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Report that it doesn't exist" }));
+    const radio = screen.getByRole("radio", { name: "It doesn't exist" });
+    expect(radio).toBeChecked();
+    expect(radio).toHaveFocus();
+    expect(screen.queryByRole("link", { name: "Move the pin" })).not.toBeInTheDocument();
+    await continueToConfirm(user);
+    await user.click(submitButton());
+    await screen.findByRole("heading", { name: /moderator will review/ });
+    expect(posts("report")).toEqual([{ reason: "does_not_exist", baseUpdatedAt: UPDATED_AT }]);
   });
 
   it("reports a toilet that doesn't exist as does_not_exist", async () => {

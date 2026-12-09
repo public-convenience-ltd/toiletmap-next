@@ -1,26 +1,28 @@
 # Production deployment
 
-Production deploys automatically on every push to `main` (a merged pull request), through
+Production deploys automatically on every push to `main` (a merged pull request), once CI has
+passed on that commit, through
 [`.github/workflows/deploy-production.yml`](../.github/workflows/deploy-production.yml)
 ("Deploy Production"). It can also be run by hand: Actions, Deploy Production, Run workflow.
 
 ## What runs on merge, in order
 
 ```
-changes ─┐
-migrate ─┴─> deploy-server ─> deploy-client ─> smoke
+changes ───────────────────┐
+wait-for-ci ─> migrate ────┴─> deploy-server ─> deploy-client ─> smoke
 ```
 
-`changes` and `migrate` run in parallel. `smoke` runs after either worker deploys, so also
-after a client-only deploy.
+`changes` runs alongside `wait-for-ci` and `migrate`. `smoke` runs after either worker deploys,
+so also after a client-only deploy, and after a failed client deploy.
 
 | Job | What it does | When it runs |
 | --- | --- | --- |
+| `wait-for-ci` | Polls the check runs of the same commit (`gh api`) until the CI Checks jobs in its `CHECKS` list have finished: the required checks, `Client Checks` and `Cloudflare Build Check`. Fails if any finished other than successfully, or if they have not all finished within `WAIT_SECONDS`. | Always. |
 | `changes` | Compares the pushed commit with the commit of the last **successful** run of this workflow on `main` to decide which workers changed. | Always. |
-| `migrate` | `supabase db push` against the production Supabase project. A no-op when nothing is pending. | Always, only from `main`. The **only** place production migrations run. |
+| `migrate` | `supabase db push` against the production Supabase project. A no-op when nothing is pending. | After `wait-for-ci` passed, only from `main`. The **only** place production migrations run. |
 | `deploy-server` | `pnpm prisma:generate`, `pnpm build:client` (admin assets), the "Check required worker secrets" step (fails unless `AUTH0_MANAGEMENT_CLIENT_ID` and `AUTH0_MANAGEMENT_CLIENT_SECRET` are set on the worker), then `pnpm run deploy` in `apps/toiletmap-server`. | After `migrate`, when server code changed. |
 | `deploy-client` | `pnpm build:production`, the built-asset check, then `wrangler deploy --env production` in `apps/toiletmap-client`. | After `migrate`, and after the server deploy succeeded or was skipped, when client code changed. |
-| `smoke` | `curl`s the client home page, the server's `/health/ready`, the proximity API through the client and the Flutter app's legacy GraphQL URL through the client. Retries each for up to about 3 minutes. Fails unless each returns 200 with the expected body shape and no GraphQL `errors`. Uses no secrets and no environment. | After either worker deployed. |
+| `smoke` | `curl`s the client home page, the server's `/health/ready`, the proximity API through the client and the Flutter app's legacy GraphQL URL through the client. Retries each for up to about 3 minutes. Fails unless each returns 200 with the expected body shape and no GraphQL `errors`, and fails when the client deploy failed (production then still runs the previous client). Uses no secrets and no environment. | After either worker deployed, or the client deploy failed. |
 
 **What counts as a change.** Server: anything under `apps/toiletmap-server/`, and the
 client's `public/sprites/solid.svg` and `src/assets/logo.svg` (the admin build copies them).
@@ -45,10 +47,14 @@ server deploy.
 
 Runs are serialised (`concurrency: production`, never cancelled part-way). GitHub keeps at most
 one run waiting; a newer merge replaces the waiting run. Nothing is lost, because the next run
-compares with the last successful deploy.
+compares with the last successful deploy. A run holds the slot while `wait-for-ci` waits, so
+a merge that lands meanwhile waits for it, then for its own CI.
 
-**The deploy does not wait for CI.** CI runs on the same push, in parallel. Branch protection
-on `main` makes pull requests pass CI before they merge.
+**A failed CI deploys nothing.** When a check in `CHECKS` fails on the pushed commit,
+`wait-for-ci` fails and `migrate` and both deploys are skipped; the next push that passes
+deploys its changes too. After a flaky failure, re-run the failed CI job, then re-run Deploy
+Production (a re-run deploys both workers). A manual run waits for CI on the commit it
+deploys as well. To deploy without CI, deploy by hand (below).
 
 ### Deploying by hand
 

@@ -20,9 +20,21 @@ export { FEEDBACK_EMAIL_MAX_LENGTH, FEEDBACK_TEXT_MAX_LENGTH };
 export const FEEDBACK_PATH = "/feedback";
 export const FEEDBACK_LOO_PARAM = "loo";
 
-/** `/feedback?loo=<id>`: the feedback page, about one toilet. */
-export const feedbackHref = (looId?: string | null): string =>
-  looId ? `${FEEDBACK_PATH}?${FEEDBACK_LOO_PARAM}=${encodeURIComponent(looId)}` : FEEDBACK_PATH;
+/**
+ * `topic=location`: "Report a problem → wrong place → not sure where". It only changes the
+ * message box's hint; nothing about it is stored, and other values are ignored.
+ */
+export const FEEDBACK_TOPIC_PARAM = "topic";
+export type FeedbackTopic = "location";
+export const feedbackTopic = (value: string | null | undefined): FeedbackTopic | null =>
+  value === "location" ? value : null;
+
+/** `/feedback?loo=<id>`: the feedback page, about one toilet (and optionally a topic). */
+export const feedbackHref = (looId?: string | null, topic?: FeedbackTopic): string => {
+  if (!looId) return FEEDBACK_PATH;
+  const href = `${FEEDBACK_PATH}?${FEEDBACK_LOO_PARAM}=${encodeURIComponent(looId)}`;
+  return topic ? `${href}&${FEEDBACK_TOPIC_PARAM}=${topic}` : href;
+};
 
 /** What the form sends. `route` says where it came from: the toilet's page, or /feedback. */
 export interface FeedbackInput {

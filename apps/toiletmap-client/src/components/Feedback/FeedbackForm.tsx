@@ -6,8 +6,10 @@ import {
   FEEDBACK_LOO_PARAM,
   FEEDBACK_PATH,
   FEEDBACK_TEXT_MAX_LENGTH,
+  FEEDBACK_TOPIC_PARAM,
   type FeedbackErrors,
   type FeedbackField,
+  type FeedbackTopic,
   feedbackHref,
   feedbackRoute,
   hasErrors,
@@ -40,6 +42,8 @@ export interface FeedbackFormInitial {
 
 export interface FeedbackFormProps {
   loo?: FeedbackLoo | null;
+  /** Only changes the message box's hint, for a message about a toilet (`?topic=location`). */
+  topic?: FeedbackTopic | null;
   initial?: FeedbackFormInitial;
 }
 
@@ -78,7 +82,11 @@ export const FEEDBACK_INTRO_ATTRIBUTE = "data-feedback-intro";
  * Errors follow the add and edit forms: a summary at the top ("There's a problem") linking
  * to each field, which takes focus, plus the message by the field.
  */
-export default function FeedbackForm({ loo = null, initial = {} }: FeedbackFormProps) {
+export default function FeedbackForm({
+  loo = null,
+  topic = null,
+  initial = {},
+}: FeedbackFormProps) {
   const [text, setText] = useState(initial.text ?? "");
   const [email, setEmail] = useState(initial.email ?? "");
   const [errors, setErrors] = useState<FeedbackErrors>(initial.errors ?? {});
@@ -269,14 +277,18 @@ export default function FeedbackForm({ loo = null, initial = {} }: FeedbackFormP
 
       <form method="post" action={FEEDBACK_PATH} noValidate onSubmit={onSubmit}>
         {loo && <input type="hidden" name={FEEDBACK_LOO_PARAM} value={loo.id} />}
+        {loo && topic && <input type="hidden" name={FEEDBACK_TOPIC_PARAM} value={topic} />}
 
         <div class={styles.field}>
           <label for={FIELD_IDS.text} class={styles.label}>
             Your message
           </label>
           <p id={HINT_IDS.text} class={styles.hint}>
-            Tell us what's wrong, what's missing or what we could do better. The Toilet Map team
-            reads every message, so please don't include personal details such as your phone number.
+            {loo && topic === "location"
+              ? "Tell us where you think it is, for example “it's inside the station”. A moderator will move the pin."
+              : "Tell us what's wrong, what's missing or what we could do better."}{" "}
+            The Toilet Map team reads every message, so please don't include personal details such
+            as your phone number.
           </p>
           {errors.text && (
             <p id={errorId("text")} class={styles.error}>
