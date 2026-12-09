@@ -208,22 +208,6 @@ describe("GET /api/loos/dump caching", () => {
     );
   });
 
-  it("keeps ?rich=true working with its own ETag and a cursor", async () => {
-    const loo = await fixtures.loos.create({ name: "Rich caching loo" });
-    const response = await callApi("/api/loos/dump?rich=true");
-    expect(response.status).toBe(200);
-    const etag = response.headers.get("ETag") ?? "";
-    expect(etag).toMatch(/^W\/"dump-rich-\d+-\d+-\d+"$/);
-    const body = await readJson<{ data: LooResponse[]; count: number; cursor: string }>(response);
-    expect(body.data.find((row) => row.id === loo.id)?.name).toBe("Rich caching loo");
-    expect(Number.isNaN(Date.parse(body.cursor))).toBe(false);
-
-    const revalidated = await callApi("/api/loos/dump?rich=true", {
-      headers: { "If-None-Match": etag },
-    });
-    expect(revalidated.status).toBe(304);
-  });
-
   it("does not replay the first caller's CORS headers from the edge cache", async () => {
     await fixtures.loos.create();
     const allowed = "https://a.example,https://b.example";

@@ -81,10 +81,6 @@ export class LooService {
     return reads.getWithinGeohashCompressed(this.prisma, geohash, active);
   }
 
-  getAll() {
-    return reads.getAll(this.prisma);
-  }
-
   getByProximity(lat: number, lng: number, radius: number, options: ProximityOptions = {}) {
     return reads.getByProximity(this.prisma, lat, lng, radius, options);
   }

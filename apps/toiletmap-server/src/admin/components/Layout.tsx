@@ -30,8 +30,7 @@ const NAV_ITEMS: NavItem[] = [
   {
     href: "/admin",
     label: "Overview",
-    current: (path) =>
-      path === "/admin" || path === "/admin/" || path.startsWith("/admin/insights"),
+    current: (path) => path === "/admin" || path === "/admin/",
   },
   {
     href: "/admin/loos",

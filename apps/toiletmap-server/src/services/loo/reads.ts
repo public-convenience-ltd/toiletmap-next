@@ -164,22 +164,6 @@ export async function getWithinGeohashCompressed(
 }
 
 /**
- * Retrieves all active loos with full details.
- * WARNING: This is a heavy operation.
- */
-export async function getAll(prisma: PrismaClientInstance): Promise<LooResponse[]> {
-  const rows = await prisma.toilets.findMany({
-    where: {
-      active: true,
-      geohash: { not: null },
-    },
-    include: { areas: areaSelection },
-  });
-
-  return rows.map(mapLoo);
-}
-
-/**
  * Finds loos within a specified radius (in meters) of a coordinate, nearest
  * first. Active loos only unless `options.includeInactive`; `options.excludeId`
  * leaves one loo out. Uses PostGIS spherical distance calculation.

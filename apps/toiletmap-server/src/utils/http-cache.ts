@@ -66,13 +66,12 @@ export const etagMatches = (ifNoneMatch: string | undefined | null, etag: string
 /**
  * Dataset-version ETag for the dump:
  * `W/"dump-<max updated_at ms>-<row count>-<sum of updated_at µs>"`.
- * The rich variant gets its own prefix since it is a different representation.
  */
-export const dumpEtag = (
-  version: { maxUpdatedAt: number; count: number; updatedAtSum: string },
-  rich = false,
-): string =>
-  `W/"dump-${rich ? "rich-" : ""}${version.maxUpdatedAt}-${version.count}-${version.updatedAtSum}"`;
+export const dumpEtag = (version: {
+  maxUpdatedAt: number;
+  count: number;
+  updatedAtSum: string;
+}): string => `W/"dump-${version.maxUpdatedAt}-${version.count}-${version.updatedAtSum}"`;
 
 /**
  * 32-bit FNV-1a over a string's UTF-16 code units, as 8 hex digits. Not

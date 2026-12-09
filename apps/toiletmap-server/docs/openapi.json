@@ -1521,32 +1521,6 @@
           "cursor"
         ]
       },
-      "RichDumpResponse": {
-        "type": "object",
-        "properties": {
-          "data": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/Loo"
-            }
-          },
-          "count": {
-            "type": "number",
-            "example": 2
-          },
-          "cursor": {
-            "type": "string",
-            "format": "date-time",
-            "description": "Server sync cursor: the database clock minus 120 seconds, read before the data was queried. Pass it back unchanged as `since` to `/api/loos/updates`; never substitute the client clock. The overlap means a row can be delivered twice, so apply updates idempotently.",
-            "example": "2026-11-17T09:58:00.000Z"
-          }
-        },
-        "required": [
-          "data",
-          "count",
-          "cursor"
-        ]
-      },
       "UpdatesResponse": {
         "type": "object",
         "properties": {
@@ -3799,22 +3773,8 @@
           "Loos"
         ],
         "summary": "Dump all active loos",
-        "description": "Internal: serves the Toilet Map site and may change without notice. Every active loo with a location, as compressed `[id, geohash, filterMask]` tuples (or full records with `rich=true`), plus a sync `cursor` for `/api/loos/updates`. Browsers may cache it for 60s and revalidate in the background for 300s more; edits made meanwhile arrive through `/updates`. The ETag is a dataset version, so `If-None-Match` revalidation is cheap.",
+        "description": "Internal: serves the Toilet Map site and may change without notice. Every active loo with a location, as compressed `[id, geohash, filterMask]` tuples, plus a sync `cursor` for `/api/loos/updates`. Browsers may cache it for 60s and revalidate in the background for 300s more; edits made meanwhile arrive through `/updates`. The ETag is a dataset version, so `If-None-Match` revalidation is cheap.",
         "parameters": [
-          {
-            "name": "rich",
-            "in": "query",
-            "required": false,
-            "description": "Return full loo details instead of compressed tuples. WARNING: Large response size. Has its own ETag (`W/\"dump-rich-...\"`). `true` or `false`, case ignored; empty counts as `false`.",
-            "schema": {
-              "default": "false",
-              "type": "string",
-              "enum": [
-                "true",
-                "false"
-              ]
-            }
-          },
           {
             "name": "If-None-Match",
             "in": "header",
@@ -3827,7 +3787,7 @@
         ],
         "responses": {
           "200": {
-            "description": "All active loos (compressed or full) and a sync cursor.",
+            "description": "All active loos and a sync cursor.",
             "headers": {
               "ETag": {
                 "description": "Weak dataset version: `W/\"dump-<max updated_at epoch ms>-<row count>-<sum of updated_at epoch µs>\"`. Changes on every write, including out-of-order commits.",
@@ -3846,14 +3806,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "oneOf": [
-                    {
-                      "$ref": "#/components/schemas/DumpResponse"
-                    },
-                    {
-                      "$ref": "#/components/schemas/RichDumpResponse"
-                    }
-                  ]
+                  "$ref": "#/components/schemas/DumpResponse"
                 }
               }
             }

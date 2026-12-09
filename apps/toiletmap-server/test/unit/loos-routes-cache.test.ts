@@ -81,7 +81,6 @@ const createFakeService = () => {
     ),
     getSyncCursor: call("getSyncCursor", cursorAt),
     getAllCompressed: call("getAllCompressed", () => compressed),
-    getAll: call("getAll", () => [sampleLoo()]),
     getUpdates: call("getUpdates", () => ({ upserted: compressed, deleted: [] as string[] })),
     getById: call("getById", (_at, id: string) => sampleLoo(id)),
     getByIds: call("getByIds", (_at, ids: string[]) => ids.map((id) => sampleLoo(id))),
@@ -126,7 +125,6 @@ describe("Cache-Control constants", () => {
 describe("loo routes send their Cache-Control policy", () => {
   it.each([
     ["/api/loos/dump", DUMP_CACHE_CONTROL],
-    ["/api/loos/dump?rich=true", DUMP_CACHE_CONTROL],
     [`/api/loos/updates?since=${encodeURIComponent(RECENT_CURSOR)}`, UPDATES_CACHE_CONTROL],
     [`/api/loos/${LOO_ID}`, LOO_DETAIL_CACHE_CONTROL],
     [`/api/loos?ids=${LOO_ID}`, LOO_IDS_CACHE_CONTROL],
@@ -150,19 +148,16 @@ describe("loo routes send their Cache-Control policy", () => {
 });
 
 describe("sync cursor is read before the data query", () => {
-  it.each([
-    ["/api/loos/dump", "getAllCompressed"],
-    ["/api/loos/dump?rich=true", "getAll"],
-  ])("GET %s", async (path, dataQuery) => {
+  it("GET /api/loos/dump", async () => {
     const { service, atOf } = createFakeService();
-    const response = await get(service, path);
+    const response = await get(service, "/api/loos/dump");
     expect(response.status).toBe(200);
     const body = (await response.json()) as { cursor: string };
 
     const cursorTick = Date.parse(body.cursor) / 1000;
-    expect(cursorTick).toBeLessThan(atOf(dataQuery));
+    expect(cursorTick).toBeLessThan(atOf("getAllCompressed"));
     // The ETag / edge-cache key must describe a version no newer than the body.
-    expect(atOf("getDatasetVersion")).toBeLessThan(atOf(dataQuery));
+    expect(atOf("getDatasetVersion")).toBeLessThan(atOf("getAllCompressed"));
   });
 
   it("GET /api/loos/updates", async () => {

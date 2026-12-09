@@ -35,7 +35,6 @@ describe("ETag builders", () => {
   it("dumpEtag encodes the dataset version", () => {
     const version = { maxUpdatedAt: 123, count: 4, updatedAtSum: "4560000" };
     expect(dumpEtag(version)).toBe('W/"dump-123-4-4560000"');
-    expect(dumpEtag(version, true)).toBe('W/"dump-rich-123-4-4560000"');
   });
 
   it("dumpEtag changes when only the updated_at sum does", () => {

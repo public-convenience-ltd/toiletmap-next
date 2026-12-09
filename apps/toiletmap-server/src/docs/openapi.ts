@@ -697,11 +697,11 @@ export const buildOpenApiDocument = (): OpenAPIObject => {
           tags: ["Loos"],
           summary: "Dump all active loos",
           description:
-            "Every active loo with a location, as compressed `[id, geohash, filterMask]` tuples (or full records with `rich=true`), plus a sync `cursor` for `/api/loos/updates`. Browsers may cache it for 60s and revalidate in the background for 300s more; edits made meanwhile arrive through `/updates`. The ETag is a dataset version, so `If-None-Match` revalidation is cheap.",
+            "Every active loo with a location, as compressed `[id, geohash, filterMask]` tuples, plus a sync `cursor` for `/api/loos/updates`. Browsers may cache it for 60s and revalidate in the background for 300s more; edits made meanwhile arrive through `/updates`. The ETag is a dataset version, so `If-None-Match` revalidation is cheap.",
           parameters: [...parametersFrom(dumpQuerySchema, "query"), ifNoneMatchParameter],
           responses: {
             200: {
-              description: "All active loos (compressed or full) and a sync cursor.",
+              description: "All active loos and a sync cursor.",
               headers: {
                 ETag: etagHeader(
                   'Weak dataset version: `W/"dump-<max updated_at epoch ms>-<row count>-<sum of updated_at epoch µs>"`. Changes on every write, including out-of-order commits.',
@@ -710,13 +710,7 @@ export const buildOpenApiDocument = (): OpenAPIObject => {
                   "public, max-age=60, stale-while-revalidate=300",
                 ),
               },
-              content: {
-                "application/json": {
-                  schema: {
-                    oneOf: [schemaRef("DumpResponse"), schemaRef("RichDumpResponse")],
-                  },
-                },
-              },
+              content: jsonContent("DumpResponse"),
             },
             304: {
               description:
