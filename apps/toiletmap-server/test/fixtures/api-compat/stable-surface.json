@@ -1,0 +1,678 @@
+{
+  "GET /api/areas": {
+    "security": [],
+    "parameters": {},
+    "responses": {
+      "200": {
+        "headers": [],
+        "content": {
+          "application/json": {
+            "": {"types":["object"]},
+            "data": {"types":["array"],"required":true},
+            "data[]": {"types":["object"]},
+            "data[].name": {"types":["null","string"],"required":true},
+            "data[].type": {"types":["null","string"],"required":true},
+            "count": {"types":["number"],"required":true}
+          }
+        }
+      },
+      "429": {
+        "headers": [],
+        "content": {
+          "application/json": {
+            "": {"types":["object"]},
+            "message": {"types":["string"],"required":true},
+            "error": {"types":["string"]}
+          }
+        }
+      }
+    }
+  },
+  "GET /api/loos": {
+    "security": [],
+    "parameters": {
+      "query ids": {
+        "required": true,
+        "style": "form",
+        "explode": true,
+        "schema": {
+          "": {"branches":["0","1"]},
+          "<0>": {"types":["string"],"pattern":"^[\\s,]*[0-9a-fA-F]{24}(?:\\s*,[\\s,]*[0-9a-fA-F]{24})*[\\s,]*$"},
+          "<1>": {"types":["array"]},
+          "<1>[]": {"types":["string"],"pattern":"^[\\s,]*(?:[0-9a-fA-F]{24}(?:\\s*,[\\s,]*[0-9a-fA-F]{24})*[\\s,]*)?$"}
+        }
+      }
+    },
+    "responses": {
+      "200": {
+        "headers": ["Cache-Control"],
+        "content": {
+          "application/json": {
+            "": {"types":["object"]},
+            "data": {"types":["array"],"required":true},
+            "data[]": {"types":["object"]},
+            "data[].id": {"types":["string"],"required":true},
+            "data[].name": {"types":["null","string"],"required":true},
+            "data[].area": {"types":["array"],"required":true},
+            "data[].area[]": {"types":["object"]},
+            "data[].area[].name": {"types":["null","string"],"required":true},
+            "data[].area[].type": {"types":["null","string"],"required":true},
+            "data[].createdAt": {"types":["null","string"],"required":true,"format":"date-time"},
+            "data[].updatedAt": {"types":["null","string"],"required":true,"format":"date-time"},
+            "data[].verifiedAt": {"types":["null","string"],"required":true,"format":"date-time"},
+            "data[].reports": {"types":["array"],"required":true},
+            "data[].reports[]": {},
+            "data[].contributorsCount": {"types":["integer"],"required":true},
+            "data[].geohash": {"types":["null","string"],"required":true},
+            "data[].accessible": {"types":["boolean","null"],"required":true},
+            "data[].active": {"types":["boolean","null"],"required":true},
+            "data[].allGender": {"types":["boolean","null"],"required":true},
+            "data[].attended": {"types":["boolean","null"],"required":true},
+            "data[].automatic": {"types":["boolean","null"],"required":true},
+            "data[].babyChange": {"types":["boolean","null"],"required":true},
+            "data[].children": {"types":["boolean","null"],"required":true},
+            "data[].men": {"types":["boolean","null"],"required":true},
+            "data[].women": {"types":["boolean","null"],"required":true},
+            "data[].urinalOnly": {"types":["boolean","null"],"required":true},
+            "data[].notes": {"types":["null","string"],"required":true},
+            "data[].noPayment": {"types":["boolean","null"],"required":true},
+            "data[].paymentDetails": {"types":["null","string"],"required":true},
+            "data[].removalReason": {"types":["null","string"],"required":true},
+            "data[].removalCategory": {"types":["null","string"],"required":true,"enum":["permanently_closed","does_not_exist","not_public","duplicate","other",null]},
+            "data[].duplicateOf": {"types":["null","string"],"required":true},
+            "data[].radar": {"types":["boolean","null"],"required":true},
+            "data[].openingTimes": {"types":["array","null"],"required":true},
+            "data[].openingTimes[]": {"branches":["0","1"]},
+            "data[].openingTimes[]<0>": {"types":["array"]},
+            "data[].openingTimes[]<0>[0]": {"types":["string"]},
+            "data[].openingTimes[]<0>[1]": {"types":["string"]},
+            "data[].openingTimes[]<1>": {"types":["array"]},
+            "data[].location": {"types":["null","object"],"required":true},
+            "data[].location.lat": {"types":["number"],"required":true},
+            "data[].location.lng": {"types":["number"],"required":true},
+            "count": {"types":["number"],"required":true}
+          }
+        }
+      },
+      "400": {
+        "headers": [],
+        "content": {
+          "application/json": {
+            "": {"types":["object"]},
+            "message": {"types":["string"],"required":true},
+            "error": {"types":["string"]},
+            "issues": {}
+          }
+        }
+      },
+      "429": {
+        "headers": [],
+        "content": {
+          "application/json": {
+            "": {"types":["object"]},
+            "message": {"types":["string"],"required":true},
+            "error": {"types":["string"]}
+          }
+        }
+      }
+    }
+  },
+  "GET /api/loos/{id}": {
+    "security": [],
+    "parameters": {
+      "path id": {
+        "required": true,
+        "schema": {
+          "": {"types":["string"],"minLength":24,"maxLength":24,"pattern":"^[0-9a-fA-F]{24}$"}
+        }
+      },
+      "header If-None-Match": {
+        "required": false,
+        "schema": {
+          "": {"types":["string"]}
+        }
+      }
+    },
+    "responses": {
+      "200": {
+        "headers": ["ETag","Cache-Control"],
+        "content": {
+          "application/json": {
+            "": {"types":["object"]},
+            "id": {"types":["string"],"required":true},
+            "name": {"types":["null","string"],"required":true},
+            "area": {"types":["array"],"required":true},
+            "area[]": {"types":["object"]},
+            "area[].name": {"types":["null","string"],"required":true},
+            "area[].type": {"types":["null","string"],"required":true},
+            "createdAt": {"types":["null","string"],"required":true,"format":"date-time"},
+            "updatedAt": {"types":["null","string"],"required":true,"format":"date-time"},
+            "verifiedAt": {"types":["null","string"],"required":true,"format":"date-time"},
+            "reports": {"types":["array"],"required":true},
+            "reports[]": {},
+            "contributorsCount": {"types":["integer"],"required":true},
+            "geohash": {"types":["null","string"],"required":true},
+            "accessible": {"types":["boolean","null"],"required":true},
+            "active": {"types":["boolean","null"],"required":true},
+            "allGender": {"types":["boolean","null"],"required":true},
+            "attended": {"types":["boolean","null"],"required":true},
+            "automatic": {"types":["boolean","null"],"required":true},
+            "babyChange": {"types":["boolean","null"],"required":true},
+            "children": {"types":["boolean","null"],"required":true},
+            "men": {"types":["boolean","null"],"required":true},
+            "women": {"types":["boolean","null"],"required":true},
+            "urinalOnly": {"types":["boolean","null"],"required":true},
+            "notes": {"types":["null","string"],"required":true},
+            "noPayment": {"types":["boolean","null"],"required":true},
+            "paymentDetails": {"types":["null","string"],"required":true},
+            "removalReason": {"types":["null","string"],"required":true},
+            "removalCategory": {"types":["null","string"],"required":true,"enum":["permanently_closed","does_not_exist","not_public","duplicate","other",null]},
+            "duplicateOf": {"types":["null","string"],"required":true},
+            "radar": {"types":["boolean","null"],"required":true},
+            "openingTimes": {"types":["array","null"],"required":true},
+            "openingTimes[]": {"branches":["0","1"]},
+            "openingTimes[]<0>": {"types":["array"]},
+            "openingTimes[]<0>[0]": {"types":["string"]},
+            "openingTimes[]<0>[1]": {"types":["string"]},
+            "openingTimes[]<1>": {"types":["array"]},
+            "location": {"types":["null","object"],"required":true},
+            "location.lat": {"types":["number"],"required":true},
+            "location.lng": {"types":["number"],"required":true}
+          }
+        }
+      },
+      "304": {
+        "headers": [],
+        "content": {}
+      },
+      "400": {
+        "headers": [],
+        "content": {
+          "application/json": {
+            "": {"types":["object"]},
+            "message": {"types":["string"],"required":true},
+            "error": {"types":["string"]},
+            "issues": {}
+          }
+        }
+      },
+      "404": {
+        "headers": [],
+        "content": {
+          "application/json": {
+            "": {"types":["object"]},
+            "message": {"types":["string"],"required":true},
+            "error": {"types":["string"]}
+          }
+        }
+      },
+      "429": {
+        "headers": [],
+        "content": {
+          "application/json": {
+            "": {"types":["object"]},
+            "message": {"types":["string"],"required":true},
+            "error": {"types":["string"]}
+          }
+        }
+      }
+    }
+  },
+  "GET /api/loos/geohash/{geohash}": {
+    "security": [],
+    "parameters": {
+      "path geohash": {
+        "required": true,
+        "schema": {
+          "": {"types":["string"],"minLength":4,"maxLength":12,"pattern":"^[0-9bcdefghjkmnpqrstuvwxyzBCDEFGHJKMNPQRSTUVWXYZ]{4,12}$"}
+        }
+      },
+      "query active": {
+        "required": false,
+        "schema": {
+          "": {"types":["string"],"enum":["true","false","any","all"]}
+        }
+      },
+      "query compressed": {
+        "required": false,
+        "schema": {
+          "": {"types":["string"],"enum":["true","false"],"default":"false"}
+        }
+      },
+      "query summary": {
+        "required": false,
+        "schema": {
+          "": {"types":["string"],"enum":["true","false"],"default":"false"}
+        }
+      }
+    },
+    "responses": {
+      "200": {
+        "headers": [],
+        "content": {
+          "application/json": {
+            "": {"branches":["LooListResponse","CompressedLooListResponse"]},
+            "<LooListResponse>": {"types":["object"]},
+            "<LooListResponse>.data": {"types":["array"],"required":true},
+            "<LooListResponse>.data[]": {"types":["object"]},
+            "<LooListResponse>.data[].id": {"types":["string"],"required":true},
+            "<LooListResponse>.data[].name": {"types":["null","string"],"required":true},
+            "<LooListResponse>.data[].area": {"types":["array"],"required":true},
+            "<LooListResponse>.data[].area[]": {"types":["object"]},
+            "<LooListResponse>.data[].area[].name": {"types":["null","string"],"required":true},
+            "<LooListResponse>.data[].area[].type": {"types":["null","string"],"required":true},
+            "<LooListResponse>.data[].createdAt": {"types":["null","string"],"required":true,"format":"date-time"},
+            "<LooListResponse>.data[].updatedAt": {"types":["null","string"],"required":true,"format":"date-time"},
+            "<LooListResponse>.data[].verifiedAt": {"types":["null","string"],"required":true,"format":"date-time"},
+            "<LooListResponse>.data[].reports": {"types":["array"],"required":true},
+            "<LooListResponse>.data[].reports[]": {},
+            "<LooListResponse>.data[].contributorsCount": {"types":["integer"],"required":true},
+            "<LooListResponse>.data[].geohash": {"types":["null","string"],"required":true},
+            "<LooListResponse>.data[].accessible": {"types":["boolean","null"],"required":true},
+            "<LooListResponse>.data[].active": {"types":["boolean","null"],"required":true},
+            "<LooListResponse>.data[].allGender": {"types":["boolean","null"],"required":true},
+            "<LooListResponse>.data[].attended": {"types":["boolean","null"],"required":true},
+            "<LooListResponse>.data[].automatic": {"types":["boolean","null"],"required":true},
+            "<LooListResponse>.data[].babyChange": {"types":["boolean","null"],"required":true},
+            "<LooListResponse>.data[].children": {"types":["boolean","null"],"required":true},
+            "<LooListResponse>.data[].men": {"types":["boolean","null"],"required":true},
+            "<LooListResponse>.data[].women": {"types":["boolean","null"],"required":true},
+            "<LooListResponse>.data[].urinalOnly": {"types":["boolean","null"],"required":true},
+            "<LooListResponse>.data[].notes": {"types":["null","string"],"required":true},
+            "<LooListResponse>.data[].noPayment": {"types":["boolean","null"],"required":true},
+            "<LooListResponse>.data[].paymentDetails": {"types":["null","string"],"required":true},
+            "<LooListResponse>.data[].removalReason": {"types":["null","string"],"required":true},
+            "<LooListResponse>.data[].removalCategory": {"types":["null","string"],"required":true,"enum":["permanently_closed","does_not_exist","not_public","duplicate","other",null]},
+            "<LooListResponse>.data[].duplicateOf": {"types":["null","string"],"required":true},
+            "<LooListResponse>.data[].radar": {"types":["boolean","null"],"required":true},
+            "<LooListResponse>.data[].openingTimes": {"types":["array","null"],"required":true},
+            "<LooListResponse>.data[].openingTimes[]": {"branches":["0","1"]},
+            "<LooListResponse>.data[].openingTimes[]<0>": {"types":["array"]},
+            "<LooListResponse>.data[].openingTimes[]<0>[0]": {"types":["string"]},
+            "<LooListResponse>.data[].openingTimes[]<0>[1]": {"types":["string"]},
+            "<LooListResponse>.data[].openingTimes[]<1>": {"types":["array"]},
+            "<LooListResponse>.data[].location": {"types":["null","object"],"required":true},
+            "<LooListResponse>.data[].location.lat": {"types":["number"],"required":true},
+            "<LooListResponse>.data[].location.lng": {"types":["number"],"required":true},
+            "<LooListResponse>.count": {"types":["number"],"required":true},
+            "<CompressedLooListResponse>": {"types":["object"]},
+            "<CompressedLooListResponse>.data": {"types":["array"],"required":true},
+            "<CompressedLooListResponse>.data[]": {"types":["array"]},
+            "<CompressedLooListResponse>.data[][0]": {"types":["string"]},
+            "<CompressedLooListResponse>.data[][1]": {"types":["string"]},
+            "<CompressedLooListResponse>.data[][2]": {"types":["number"]},
+            "<CompressedLooListResponse>.count": {"types":["number"],"required":true}
+          }
+        }
+      },
+      "400": {
+        "headers": [],
+        "content": {
+          "application/json": {
+            "": {"types":["object"]},
+            "message": {"types":["string"],"required":true},
+            "error": {"types":["string"]},
+            "issues": {}
+          }
+        }
+      },
+      "429": {
+        "headers": [],
+        "content": {
+          "application/json": {
+            "": {"types":["object"]},
+            "message": {"types":["string"],"required":true},
+            "error": {"types":["string"]}
+          }
+        }
+      }
+    }
+  },
+  "GET /api/loos/proximity": {
+    "security": [],
+    "parameters": {
+      "query lat": {
+        "required": true,
+        "schema": {
+          "": {"types":["number"],"minimum":-90,"maximum":90}
+        }
+      },
+      "query lng": {
+        "required": true,
+        "schema": {
+          "": {"types":["number"],"minimum":-180,"maximum":180}
+        }
+      },
+      "query radius": {
+        "required": false,
+        "schema": {
+          "": {"types":["integer"],"exclusiveMinimum":0,"maximum":50000,"default":1000}
+        }
+      },
+      "query includeInactive": {
+        "required": false,
+        "schema": {
+          "": {"types":["string"],"enum":["true","false"],"default":"false"}
+        }
+      },
+      "query exclude": {
+        "required": false,
+        "schema": {
+          "": {"types":["string"],"minLength":24,"maxLength":24,"pattern":"^[0-9a-fA-F]{24}$"}
+        }
+      }
+    },
+    "responses": {
+      "200": {
+        "headers": [],
+        "content": {
+          "application/json": {
+            "": {"types":["object"]},
+            "data": {"types":["array"],"required":true},
+            "data[]": {"types":["object"]},
+            "data[].id": {"types":["string"],"required":true},
+            "data[].name": {"types":["null","string"],"required":true},
+            "data[].area": {"types":["array"],"required":true},
+            "data[].area[]": {"types":["object"]},
+            "data[].area[].name": {"types":["null","string"],"required":true},
+            "data[].area[].type": {"types":["null","string"],"required":true},
+            "data[].createdAt": {"types":["null","string"],"required":true,"format":"date-time"},
+            "data[].updatedAt": {"types":["null","string"],"required":true,"format":"date-time"},
+            "data[].verifiedAt": {"types":["null","string"],"required":true,"format":"date-time"},
+            "data[].reports": {"types":["array"],"required":true},
+            "data[].reports[]": {},
+            "data[].contributorsCount": {"types":["integer"],"required":true},
+            "data[].geohash": {"types":["null","string"],"required":true},
+            "data[].accessible": {"types":["boolean","null"],"required":true},
+            "data[].active": {"types":["boolean","null"],"required":true},
+            "data[].allGender": {"types":["boolean","null"],"required":true},
+            "data[].attended": {"types":["boolean","null"],"required":true},
+            "data[].automatic": {"types":["boolean","null"],"required":true},
+            "data[].babyChange": {"types":["boolean","null"],"required":true},
+            "data[].children": {"types":["boolean","null"],"required":true},
+            "data[].men": {"types":["boolean","null"],"required":true},
+            "data[].women": {"types":["boolean","null"],"required":true},
+            "data[].urinalOnly": {"types":["boolean","null"],"required":true},
+            "data[].notes": {"types":["null","string"],"required":true},
+            "data[].noPayment": {"types":["boolean","null"],"required":true},
+            "data[].paymentDetails": {"types":["null","string"],"required":true},
+            "data[].removalReason": {"types":["null","string"],"required":true},
+            "data[].removalCategory": {"types":["null","string"],"required":true,"enum":["permanently_closed","does_not_exist","not_public","duplicate","other",null]},
+            "data[].duplicateOf": {"types":["null","string"],"required":true},
+            "data[].radar": {"types":["boolean","null"],"required":true},
+            "data[].openingTimes": {"types":["array","null"],"required":true},
+            "data[].openingTimes[]": {"branches":["0","1"]},
+            "data[].openingTimes[]<0>": {"types":["array"]},
+            "data[].openingTimes[]<0>[0]": {"types":["string"]},
+            "data[].openingTimes[]<0>[1]": {"types":["string"]},
+            "data[].openingTimes[]<1>": {"types":["array"]},
+            "data[].location": {"types":["null","object"],"required":true},
+            "data[].location.lat": {"types":["number"],"required":true},
+            "data[].location.lng": {"types":["number"],"required":true},
+            "data[].distance": {"types":["number"],"required":true},
+            "count": {"types":["number"],"required":true}
+          }
+        }
+      },
+      "400": {
+        "headers": [],
+        "content": {
+          "application/json": {
+            "": {"types":["object"]},
+            "message": {"types":["string"],"required":true},
+            "error": {"types":["string"]},
+            "issues": {}
+          }
+        }
+      },
+      "429": {
+        "headers": [],
+        "content": {
+          "application/json": {
+            "": {"types":["object"]},
+            "message": {"types":["string"],"required":true},
+            "error": {"types":["string"]}
+          }
+        }
+      }
+    }
+  },
+  "GET /api/loos/search": {
+    "security": [],
+    "parameters": {
+      "query search": {
+        "required": false,
+        "schema": {
+          "": {"types":["string"],"maxLength":200}
+        }
+      },
+      "query areaName": {
+        "required": false,
+        "schema": {
+          "": {"types":["string"],"maxLength":200}
+        }
+      },
+      "query area": {
+        "required": false,
+        "schema": {
+          "": {"types":["string"],"maxLength":200}
+        }
+      },
+      "query areaType": {
+        "required": false,
+        "schema": {
+          "": {"types":["string"],"maxLength":100}
+        }
+      },
+      "query active": {
+        "required": false,
+        "schema": {
+          "": {"types":["string"],"enum":["true","false","unknown"]}
+        }
+      },
+      "query accessible": {
+        "required": false,
+        "schema": {
+          "": {"types":["string"],"enum":["true","false","unknown"]}
+        }
+      },
+      "query allGender": {
+        "required": false,
+        "schema": {
+          "": {"types":["string"],"enum":["true","false","unknown"]}
+        }
+      },
+      "query radar": {
+        "required": false,
+        "schema": {
+          "": {"types":["string"],"enum":["true","false","unknown"]}
+        }
+      },
+      "query babyChange": {
+        "required": false,
+        "schema": {
+          "": {"types":["string"],"enum":["true","false","unknown"]}
+        }
+      },
+      "query noPayment": {
+        "required": false,
+        "schema": {
+          "": {"types":["string"],"enum":["true","false","unknown"]}
+        }
+      },
+      "query verified": {
+        "required": false,
+        "schema": {
+          "": {"types":["string"],"enum":["any","true","false"],"default":"any"}
+        }
+      },
+      "query hasLocation": {
+        "required": false,
+        "schema": {
+          "": {"types":["string"],"enum":["any","true","false"],"default":"any"}
+        }
+      },
+      "query sort": {
+        "required": false,
+        "schema": {
+          "": {"types":["string"],"enum":["updated-desc","updated-asc","created-desc","created-asc","verified-desc","verified-asc","name-asc","name-desc"],"default":"updated-desc"}
+        }
+      },
+      "query limit": {
+        "required": false,
+        "schema": {
+          "": {"types":["integer"],"minimum":1,"maximum":200,"default":50}
+        }
+      },
+      "query page": {
+        "required": false,
+        "schema": {
+          "": {"types":["integer"],"minimum":1,"maximum":100001,"default":1}
+        }
+      }
+    },
+    "responses": {
+      "200": {
+        "headers": [],
+        "content": {
+          "application/json": {
+            "": {"types":["object"]},
+            "data": {"types":["array"],"required":true},
+            "data[]": {"types":["object"]},
+            "data[].id": {"types":["string"],"required":true},
+            "data[].name": {"types":["null","string"],"required":true},
+            "data[].area": {"types":["array"],"required":true},
+            "data[].area[]": {"types":["object"]},
+            "data[].area[].name": {"types":["null","string"],"required":true},
+            "data[].area[].type": {"types":["null","string"],"required":true},
+            "data[].createdAt": {"types":["null","string"],"required":true,"format":"date-time"},
+            "data[].updatedAt": {"types":["null","string"],"required":true,"format":"date-time"},
+            "data[].verifiedAt": {"types":["null","string"],"required":true,"format":"date-time"},
+            "data[].reports": {"types":["array"],"required":true},
+            "data[].reports[]": {},
+            "data[].contributorsCount": {"types":["integer"],"required":true},
+            "data[].geohash": {"types":["null","string"],"required":true},
+            "data[].accessible": {"types":["boolean","null"],"required":true},
+            "data[].active": {"types":["boolean","null"],"required":true},
+            "data[].allGender": {"types":["boolean","null"],"required":true},
+            "data[].attended": {"types":["boolean","null"],"required":true},
+            "data[].automatic": {"types":["boolean","null"],"required":true},
+            "data[].babyChange": {"types":["boolean","null"],"required":true},
+            "data[].children": {"types":["boolean","null"],"required":true},
+            "data[].men": {"types":["boolean","null"],"required":true},
+            "data[].women": {"types":["boolean","null"],"required":true},
+            "data[].urinalOnly": {"types":["boolean","null"],"required":true},
+            "data[].notes": {"types":["null","string"],"required":true},
+            "data[].noPayment": {"types":["boolean","null"],"required":true},
+            "data[].paymentDetails": {"types":["null","string"],"required":true},
+            "data[].removalCategory": {"types":["null","string"],"required":true,"enum":["permanently_closed","does_not_exist","not_public","duplicate","other",null]},
+            "data[].duplicateOf": {"types":["null","string"],"required":true},
+            "data[].radar": {"types":["boolean","null"],"required":true},
+            "data[].openingTimes": {"types":["array","null"],"required":true},
+            "data[].openingTimes[]": {"branches":["0","1"]},
+            "data[].openingTimes[]<0>": {"types":["array"]},
+            "data[].openingTimes[]<0>[0]": {"types":["string"]},
+            "data[].openingTimes[]<0>[1]": {"types":["string"]},
+            "data[].openingTimes[]<1>": {"types":["array"]},
+            "data[].location": {"types":["null","object"],"required":true},
+            "data[].location.lat": {"types":["number"],"required":true},
+            "data[].location.lng": {"types":["number"],"required":true},
+            "count": {"types":["number"],"required":true},
+            "total": {"types":["number"],"required":true},
+            "page": {"types":["number"],"required":true},
+            "pageSize": {"types":["number"],"required":true},
+            "hasMore": {"types":["boolean"],"required":true}
+          }
+        }
+      },
+      "400": {
+        "headers": [],
+        "content": {
+          "application/json": {
+            "": {"types":["object"]},
+            "message": {"types":["string"],"required":true},
+            "error": {"types":["string"]},
+            "issues": {}
+          }
+        }
+      },
+      "429": {
+        "headers": [],
+        "content": {
+          "application/json": {
+            "": {"types":["object"]},
+            "message": {"types":["string"],"required":true},
+            "error": {"types":["string"]}
+          }
+        }
+      }
+    }
+  },
+  "GET /api/loos/statistics": {
+    "security": [],
+    "parameters": {},
+    "responses": {
+      "200": {
+        "headers": [],
+        "content": {
+          "application/json": {
+            "": {"types":["object"]},
+            "generatedAt": {"types":["string"],"required":true,"format":"date-time"},
+            "verifiedWindowDays": {"types":["number"],"required":true},
+            "totals": {"types":["object"],"required":true},
+            "totals.active": {"types":["number"],"required":true},
+            "totals.removed": {"types":["number"],"required":true},
+            "totals.accessible": {"types":["number"],"required":true},
+            "totals.noPayment": {"types":["number"],"required":true},
+            "totals.babyChange": {"types":["number"],"required":true},
+            "totals.radar": {"types":["number"],"required":true},
+            "totals.allGender": {"types":["number"],"required":true},
+            "totals.verifiedRecently": {"types":["number"],"required":true},
+            "areas": {"types":["array"],"required":true},
+            "areas[]": {"types":["object"]},
+            "areas[].active": {"types":["number"],"required":true},
+            "areas[].removed": {"types":["number"],"required":true},
+            "areas[].accessible": {"types":["number"],"required":true},
+            "areas[].noPayment": {"types":["number"],"required":true},
+            "areas[].babyChange": {"types":["number"],"required":true},
+            "areas[].radar": {"types":["number"],"required":true},
+            "areas[].allGender": {"types":["number"],"required":true},
+            "areas[].verifiedRecently": {"types":["number"],"required":true},
+            "areas[].name": {"types":["null","string"],"required":true},
+            "areas[].type": {"types":["null","string"],"required":true},
+            "unassigned": {"types":["object"],"required":true},
+            "unassigned.active": {"types":["number"],"required":true},
+            "unassigned.removed": {"types":["number"],"required":true},
+            "unassigned.accessible": {"types":["number"],"required":true},
+            "unassigned.noPayment": {"types":["number"],"required":true},
+            "unassigned.babyChange": {"types":["number"],"required":true},
+            "unassigned.radar": {"types":["number"],"required":true},
+            "unassigned.allGender": {"types":["number"],"required":true},
+            "unassigned.verifiedRecently": {"types":["number"],"required":true}
+          }
+        }
+      },
+      "400": {
+        "headers": [],
+        "content": {
+          "application/json": {
+            "": {"types":["object"]},
+            "message": {"types":["string"],"required":true},
+            "error": {"types":["string"]},
+            "issues": {}
+          }
+        }
+      },
+      "429": {
+        "headers": [],
+        "content": {
+          "application/json": {
+            "": {"types":["object"]},
+            "message": {"types":["string"],"required":true},
+            "error": {"types":["string"]}
+          }
+        }
+      }
+    }
+  }
+}

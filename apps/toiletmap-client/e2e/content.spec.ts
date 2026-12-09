@@ -132,6 +132,40 @@ test.describe("app page", () => {
   });
 });
 
+test.describe("developers page", () => {
+  test("/developers fits a phone: code samples scroll in their own box and take focus", async ({
+    page,
+  }) => {
+    await page.setViewportSize(PHONE);
+    // Reached from the footer.
+    await page.goto("/about");
+    await page
+      .getByRole("contentinfo")
+      .getByRole("link", { name: "Developers", exact: true })
+      .click();
+    await expect(page).toHaveURL(/\/developers$/);
+    await expect(page).toHaveTitle("Developers – Toilet Map");
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("Toilet Map API");
+
+    // The page never scrolls sideways; only the code samples do.
+    const overflow = await measureOverflow(page);
+    expect(overflow.scrollWidth).toBeLessThanOrEqual(overflow.clientWidth);
+    // The code inside those samples (a curl call or the example answer) sticks out of the
+    // page by design: its box scrolls.
+    expect(
+      overflow.offenders.filter((s) => !/^<code> right=\d+px "(curl |\{ "data")/.test(s)),
+    ).toEqual([]);
+    expect(
+      overflow.sidewaysScrollers.filter((s) => !s.startsWith("<pre.developers-code>")),
+    ).toEqual([]);
+
+    const sample = page.locator("main pre").first();
+    expect(await sample.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true);
+    await sample.focus();
+    await expect(sample).toBeFocused();
+  });
+});
+
 test.describe("blog", () => {
   test("/posts lists the posts, newest first", async ({ page }) => {
     await page.goto("/posts");

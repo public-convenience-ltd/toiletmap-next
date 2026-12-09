@@ -27,6 +27,7 @@ and a mock Auth0 on http://127.0.0.1:44555. Full steps:
 | `pnpm auth:server` | The mock Auth0 alone ([local sign-in](../../docs/auth.md#local-development)) |
 | `pnpm token:issue` | A bearer token from the running mock Auth0 (`pnpm -s` keeps pnpm's banner out of `$(…)`) |
 | `pnpm docs:generate` | Regenerates `docs/openapi.json` from `src/docs/` (`test/unit/openapi-json.test.ts` fails while it is stale, including after a change to a schema it documents) |
+| `pnpm api:baseline` | Rewrites the stable API baseline ([compatibility](#compatibility)); only for a deliberate change |
 | `pnpm cf-typegen` | Regenerates `worker-configuration.d.ts` |
 | `pnpm run deploy` | `wrangler deploy --env production`. Normally CI does this ([deployment](../../docs/deployment.md)). |
 
@@ -54,6 +55,50 @@ documented body and parameters against the schemas it validates with.
 
 Who may write, and when a write is queued: [docs/write-safety.md](../../docs/write-safety.md).
 Rate limits: [docs/operations/rate-limiting.md](docs/operations/rate-limiting.md).
+
+### Compatibility
+
+Third parties may use the read API; the dataset export (`/dataset` on the site) is the route
+for bulk use. The site's `/developers` page introduces it
+(`apps/toiletmap-client/src/pages/developers.astro`). Each operation in the OpenAPI document
+carries `x-stability`, set in `operationStability` (`src/docs/config.ts`):
+
+- **stable**: the public reads (`GET /api/loos/{id}`, `?ids=`, `/geohash/{geohash}`,
+  `/proximity`, `/search`, `/statistics`, and `GET /api/areas`). Anyone may rely on them.
+- **internal**: the site's own. Every write, `/dump`, `/updates`, `/{id}/reports`,
+  `/api/geocode` (it relays to Nominatim, whose usage policy does not let us offer it on) and
+  the health checks. They may change in any release.
+- **frozen**: kept as they are for the installed app: `POST /api/feedback` and the
+  [legacy GraphQL endpoint](#legacy-graphql-compatibility-endpoint).
+
+**Breaking**, for a stable operation: removing or renaming an operation, parameter, response
+field or response header; making something required, including credentials; refusing input
+that was accepted; changing a field's type, format or meaning, or a parameter's default; adding
+a new shape to a response field; removing a documented status. **Additive** changes (a new
+operation, optional parameter, response field or header, enum value, error status or `error`
+code) can ship at any time, so clients must ignore fields they do not know. Error statuses and
+the error body's `message` field are kept.
+
+A breaking change gets 90 days' notice: the operation sends `Deprecation`, `Link` (to what
+replaces it) and `Sunset` headers. Nothing sends them yet; the pull request that starts a
+notice period adds them. The incompatible shape ships beside the old one, as a new operation
+or under `/api/v2/...`, never in place. The one exception: a change that stops abuse, protects
+privacy or protects the database may tighten input at once.
+
+`test/unit/api-compatibility.test.ts` requires `test/fixtures/api-compat/stable-surface.json`
+to equal the stable operations' facts exactly, so every change to them, additive or not, needs
+`pnpm api:baseline` and shows in the diff. A diff that only adds lines is additive. One that
+removes or changes a line is a break, and the test names it: it needs the notice period, or
+the exception, stated in the pull request. The checker is strict: some changes it names are
+harmless, such as a looser input pattern, an input widened from `integer` to `number`, or an
+output field that can no longer be null. For those, regenerate the baseline and say in the
+pull request why it is not a break. Never rewrite the baseline just to make the test pass.
+
+**Internal operations** change across two deploys: the server deploys before the site
+([deployment](../../docs/deployment.md#what-runs-on-merge-in-order)), and open tabs keep
+running the old site code. So add the new shape, switch the site to it, and remove the old one
+in a later pull request. If the `/dump` tuple changes, bump `MAP_CACHE_SCHEMA_VERSION`
+(`apps/toiletmap-client/src/api/mapCache.ts`).
 
 ### API input limits
 
