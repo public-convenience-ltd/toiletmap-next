@@ -179,19 +179,19 @@ export default function FeedbackForm({ loo = null, initial = {} }: FeedbackFormP
         <div class={styles.actions}>
           {looHref ? (
             <>
-              <Button htmlElement="a" variant="primary" href={looHref}>
+              <Button variant="primary" href={looHref}>
                 Back to the toilet
               </Button>
-              <Button htmlElement="a" variant="secondary" href="/">
+              <Button variant="secondary" href="/">
                 Back to the map
               </Button>
             </>
           ) : (
-            <Button htmlElement="a" variant="primary" href="/">
+            <Button variant="primary" href="/">
               Back to the map
             </Button>
           )}
-          <Button htmlElement="a" variant="secondary" href={feedbackHref(loo?.id)}>
+          <Button variant="secondary" href={feedbackHref(loo?.id)}>
             Send another message
           </Button>
         </div>
@@ -338,7 +338,6 @@ export default function FeedbackForm({ loo = null, initial = {} }: FeedbackFormP
 
         <div class={styles.actions}>
           <Button
-            htmlElement="button"
             type="submit"
             variant="primary"
             disabled={submitting}
@@ -347,7 +346,7 @@ export default function FeedbackForm({ loo = null, initial = {} }: FeedbackFormP
             {submitting ? "Sending…" : SUBMIT_LABEL}
           </Button>
           {looHref && (
-            <Button htmlElement="a" variant="secondary" href={looHref}>
+            <Button variant="secondary" href={looHref}>
               Back to the toilet
             </Button>
           )}

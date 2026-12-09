@@ -100,7 +100,13 @@ describe("review queue view", () => {
         }),
         current: loo,
       },
-      { row: row({ type: "create", loo_id: null, payload: { name: "New loo", radar: true } }) },
+      {
+        row: row({
+          type: "create",
+          loo_id: null,
+          payload: { name: "New loo", radar: true, location: { lat: 51.5, lng: -0.1 } },
+        }),
+      },
       {
         row: row({ type: "remove", payload: { reason: "duplicate", duplicateOf: "b".repeat(24) } }),
         current: loo,
@@ -141,6 +147,17 @@ describe("review queue view", () => {
     expect(html).toContain("Deleted toilet");
     expect(html).toContain("This toilet no longer exists.");
     expect(html).not.toContain(`/loos/${loo.id}`);
+  });
+
+  it("tells the moderator to reject a new toilet that has no location", async () => {
+    const html = await queue([
+      { row: row({ type: "create", loo_id: null, payload: { name: "Nowhere loo" } }) },
+    ]);
+    expect(html).toContain("Nowhere loo");
+    expect(html).toContain(
+      "This new toilet has no location, so it cannot be added. Approving leaves it in the queue;",
+    );
+    expect(html).not.toContain("<dt>Name</dt>");
   });
 
   it("shows why a toilet was removed on a restore", async () => {

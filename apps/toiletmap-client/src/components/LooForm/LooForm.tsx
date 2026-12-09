@@ -799,11 +799,11 @@ export default function LooForm({
         </div>
         <div class={styles.outcomeActions}>
           {toiletHref && (
-            <Button htmlElement="a" variant="primary" href={toiletHref}>
+            <Button variant="primary" href={toiletHref}>
               View this toilet
             </Button>
           )}
-          <Button htmlElement="a" variant={toiletHref ? "secondary" : "primary"} href="/">
+          <Button variant={toiletHref ? "secondary" : "primary"} href="/">
             Back to map
           </Button>
         </div>
@@ -944,20 +944,10 @@ export default function LooForm({
             announce="assertive"
             actions={
               <>
-                <Button
-                  htmlElement="button"
-                  type="button"
-                  variant="primary"
-                  onClick={() => setDraftConflicts(null)}
-                >
+                <Button type="button" variant="primary" onClick={() => setDraftConflicts(null)}>
                   Keep their version
                 </Button>
-                <Button
-                  htmlElement="button"
-                  type="button"
-                  variant="secondary"
-                  onClick={restoreMyDraftValues}
-                >
+                <Button type="button" variant="secondary" onClick={restoreMyDraftValues}>
                   Use my changes instead
                 </Button>
               </>
@@ -1059,12 +1049,7 @@ export default function LooForm({
             headingLevel={2}
             announce="assertive"
             actions={
-              <Button
-                htmlElement="button"
-                type="button"
-                variant="primary"
-                onClick={loadLatestKeepingChanges}
-              >
+              <Button type="button" variant="primary" onClick={loadLatestKeepingChanges}>
                 Load latest and keep my changes
               </Button>
             }
@@ -1281,7 +1266,6 @@ export default function LooForm({
             Cancel
           </a>
           <Button
-            htmlElement="button"
             type="submit"
             variant="primary"
             class={styles.saveButton}

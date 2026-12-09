@@ -9,8 +9,13 @@ interface VisuallyHiddenProps {
   class?: string;
 }
 
-const VisuallyHidden = ({ children, as: Tag = "div", ...props }: VisuallyHiddenProps) => (
-  <Tag class="visually-hidden" {...props}>
+const VisuallyHidden = ({
+  children,
+  as: Tag = "div",
+  class: className,
+  ...props
+}: VisuallyHiddenProps) => (
+  <Tag class={`visually-hidden${className ? ` ${className}` : ""}`} {...props}>
     {children}
   </Tag>
 );

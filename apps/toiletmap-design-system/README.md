@@ -18,8 +18,8 @@ import { Button, Notice, OpeningHoursInput } from "toiletmap-design-system";
 
 ## Components
 
-- **Actions**: `Button` (`primary`, `secondary`, `destructive`; renders a `button` or an
-  `a`), `IconButton`, `Tag` (a toggle).
+- **Actions**: `Button` (`primary`, `secondary`, `destructive`; an `a` when it has `href`,
+  otherwise a `button`), `IconButton`, `Tag` (a toggle).
 - **Messages**: `Notice` (info, success, warning, error), `Toast` and `ToastRegion`,
   `ConfirmDialog`, `Badge`.
 - **Panels**: `Sheet` (a modal panel from the bottom, left or right), `Drawer`.
@@ -29,8 +29,9 @@ import { Button, Notice, OpeningHoursInput } from "toiletmap-design-system";
   text (CSS only: `Prose.css`).
 - **Layout and utilities**: `Stack`, `Center`, `VisuallyHidden`, `Icon`.
 
-Props and behaviour are documented in each component's JSDoc. Opening-hours rules come from
-`@toiletmap/opening-hours`.
+Props and behaviour are documented in each component's JSDoc. A component that takes extra
+classes takes them as `class` (not `className`) and puts them after its own. Opening-hours
+rules come from `@toiletmap/opening-hours`.
 
 ## See them
 

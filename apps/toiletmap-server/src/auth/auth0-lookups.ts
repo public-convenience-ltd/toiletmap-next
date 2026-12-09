@@ -118,7 +118,8 @@ const logMissingManagementConfig = (env: Env) => {
 /**
  * Fetches the user's current permissions from the Auth0 Management API and
  * caches them. `null` when they cannot be confirmed: the API is not
- * configured, or the lookup failed and the last good answer is older than
+ * configured, or the lookup failed (including an answer of the wrong shape,
+ * which is never cached) and the last good answer is older than
  * {@link PERMISSION_GRACE_MS}.
  */
 const refreshPermissions = async (

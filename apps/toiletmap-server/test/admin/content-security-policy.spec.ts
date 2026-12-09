@@ -6,12 +6,13 @@
  * nothing loaded from a host the policy does not allow.
  */
 import { randomBytes } from "node:crypto";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { __adminRoleTestUtils } from "../../src/auth/auth0-lookups";
 import {
   API_DOCS_CONTENT_SECURITY_POLICY,
   strictContentSecurityPolicy,
 } from "../../src/middleware/security-headers";
+import { FeedbackService } from "../../src/services/feedback/feedback.service";
 import { getPrismaClient } from "../integration/setup";
 import { cleanupManager } from "../integration/utils/cleanup";
 import { buildTestEnv } from "../integration/utils/env";
@@ -178,6 +179,36 @@ describe("Content-Security-Policy", () => {
     it("the access-denied page has the strict policy", async () => {
       const html = await expectStrictPage(await callApi("/admin", { headers: session([]) }), 403);
       expect(html).toContain("Admin access required");
+    });
+
+    it("the not-found page has the strict policy", async () => {
+      const html = await expectStrictPage(
+        await callApi("/admin/no-such-page", { headers: adminHeaders() }),
+        404,
+      );
+      expect(html).toContain("Page not found");
+    });
+
+    it("the error page has the strict policy", async () => {
+      const list = vi
+        .spyOn(FeedbackService.prototype, "list")
+        .mockRejectedValue(new Error("test failure"));
+      const error = vi.spyOn(console, "error").mockImplementation(() => undefined);
+      try {
+        const html = await expectStrictPage(
+          await callApi("/admin/feedback", { headers: adminHeaders() }),
+          500,
+        );
+        expect(html).toContain("Something went wrong");
+      } finally {
+        list.mockRestore();
+        error.mockRestore();
+      }
+    });
+
+    it("the signed-out page has the strict policy, signed out", async () => {
+      const html = await expectStrictPage(await callApi("/admin/signed-out"));
+      expect(html).toContain("You have signed out of the admin");
     });
 
     it("the blocked cross-site request page has the strict policy", async () => {

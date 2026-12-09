@@ -113,6 +113,47 @@ describe("Admin pending-change review", () => {
       expect(newLoo).not.toBeNull();
       if (newLoo) cleanupManager.trackLoo(newLoo.id);
     });
+
+    // POST refuses these now; one queued before it did can still be in the queue.
+    it("never creates a toilet from a queued create without a location", async () => {
+      const prisma = getPrismaClient();
+      const name = `Nowhere Loo ${randomBytes(3).toString("hex")}`;
+      const changes = [
+        await seedPendingCreate({ name, location: undefined }),
+        await seedPendingCreate({ name, location: null }),
+      ];
+      const toiletsBefore = await prisma.toilets.count();
+
+      __adminRoleTestUtils.clearPermissionCache();
+      const list = await callApi("/admin/pending?order=newest", { headers: adminHeaders() });
+      const html = await list.text();
+      for (const change of changes) {
+        expect(cardFor(html, change.id)).toContain(
+          "This new toilet has no location, so it cannot be added.",
+        );
+      }
+
+      for (const change of changes) {
+        __adminRoleTestUtils.clearPermissionCache();
+        const response = await callApi(`/admin/pending/${change.id}/approve`, {
+          method: "POST",
+          headers: adminHeaders(),
+        });
+        expect(response.headers.get("location")).toBe("/admin/pending?notice=unreadable");
+        const row = await prisma.pending_change.findUnique({ where: { id: change.id } });
+        expect(row).toMatchObject({ status: "pending", reviewed_by: null, reviewed_at: null });
+      }
+      expect(await prisma.toilets.findFirst({ where: { name } })).toBeNull();
+      expect(await prisma.toilets.count()).toBe(toiletsBefore);
+
+      // The moderator rejects it instead.
+      __adminRoleTestUtils.clearPermissionCache();
+      const rejected = await callApi(`/admin/pending/${changes[0]?.id}/reject`, {
+        method: "POST",
+        headers: adminHeaders(),
+      });
+      expect(rejected.headers.get("location")).toBe("/admin/pending?notice=rejected");
+    });
   });
 
   describe("POST /admin/pending/:id/approve — update", () => {

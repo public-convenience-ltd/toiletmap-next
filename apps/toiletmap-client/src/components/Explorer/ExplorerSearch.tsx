@@ -298,7 +298,7 @@ export default function ExplorerSearch({
                 class={styles.input}
                 onInput={(event) => onType(event.currentTarget.value)}
               />
-              <Button htmlElement="button" type="submit" variant="primary">
+              <Button type="submit" variant="primary">
                 <Icon icon="magnifying-glass" size="small" />
                 <span>Search</span>
               </Button>
@@ -500,11 +500,10 @@ export default function ExplorerSearch({
         <nav class={styles.pagination} aria-label="Pages">
           {page > 1 ? (
             <Button
-              htmlElement="a"
               variant="secondary"
               href={explorerHref({ ...query, page: previous }, `#${TOILETS_ANCHOR}`)}
               rel="prev nofollow"
-              onClick={(event) => goToPage(event, previous)}
+              onClick={(event: MouseEvent) => goToPage(event, previous)}
             >
               Previous
             </Button>
@@ -516,11 +515,10 @@ export default function ExplorerSearch({
           </span>
           {page < pages ? (
             <Button
-              htmlElement="a"
               variant="secondary"
               href={explorerHref({ ...query, page: page + 1 }, `#${TOILETS_ANCHOR}`)}
               rel="next nofollow"
-              onClick={(event) => goToPage(event, page + 1)}
+              onClick={(event: MouseEvent) => goToPage(event, page + 1)}
             >
               Next
             </Button>

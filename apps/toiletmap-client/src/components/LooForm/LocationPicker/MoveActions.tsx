@@ -56,7 +56,6 @@ export default function MoveActions({
       {/* While the duplicate question is open, its answers take the place of this button. */}
       {!promptOpen && (
         <Button
-          htmlElement="button"
           type="button"
           // Adding, it is optional (carrying on with the form keeps the pin), so it doesn't
           // look like a step everyone must take; it is the answer when something blocks.
@@ -69,7 +68,7 @@ export default function MoveActions({
         </Button>
       )}
       {hasLocation && (
-        <Button htmlElement="button" type="button" variant="secondary" onClick={cancelMoving}>
+        <Button type="button" variant="secondary" onClick={cancelMoving}>
           Cancel move
         </Button>
       )}

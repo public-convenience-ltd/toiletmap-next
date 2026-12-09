@@ -20,7 +20,7 @@ describe("Button", () => {
   it("carries the .button class that the touch-size rule targets", () => {
     act(() =>
       render(
-        <Button htmlElement="button" variant="secondary" type="button">
+        <Button variant="secondary" type="button">
           Save
         </Button>,
         container,
@@ -34,7 +34,7 @@ describe("Button", () => {
   it("marks the destructive variant", () => {
     act(() =>
       render(
-        <Button htmlElement="button" variant="destructive" type="button">
+        <Button variant="destructive" type="button">
           Discard
         </Button>,
         container,
@@ -46,7 +46,7 @@ describe("Button", () => {
   it("keeps its own classes when given extra ones", () => {
     act(() =>
       render(
-        <Button htmlElement="a" variant="primary" href="/x" class="extra">
+        <Button variant="primary" href="/x" class="extra">
           Go
         </Button>,
         container,
@@ -55,16 +55,53 @@ describe("Button", () => {
     expect(container.querySelector("a")?.className).toBe("button extra");
   });
 
+  it("is a link when it has href and a button otherwise", () => {
+    act(() =>
+      render(
+        <>
+          <Button variant="primary" href="/x">
+            Link
+          </Button>
+          <Button variant="primary" type="submit">
+            Submit
+          </Button>
+        </>,
+        container,
+      ),
+    );
+    expect(container.innerHTML).toBe(
+      '<a href="/x" class="button">Link</a><button type="submit" class="button">Submit</button>',
+    );
+  });
+
+  it("rejects props that do not fit the element (type checks only)", () => {
+    const misuse = () => (
+      <>
+        {/* @ts-expect-error a link (it has href) takes no type, so cannot pose as a submit button */}
+        <Button variant="primary" href="/x" type="submit">
+          Go
+        </Button>
+        {/* @ts-expect-error class, not className */}
+        <Button variant="primary" className="extra">
+          Save
+        </Button>
+        {/* @ts-expect-error class, not className */}
+        <IconButton icon="xmark" aria-label="Close" className="extra" />
+      </>
+    );
+    expect(misuse).toBeTypeOf("function");
+  });
+
   it("forwards its ref to the rendered element", () => {
     const buttonRef = createRef<HTMLButtonElement>();
     const anchorRef = createRef<HTMLAnchorElement>();
     act(() =>
       render(
         <>
-          <Button htmlElement="button" variant="primary" ref={buttonRef}>
+          <Button variant="primary" ref={buttonRef}>
             One
           </Button>
-          <Button htmlElement="a" variant="primary" href="/two" ref={anchorRef}>
+          <Button variant="primary" href="/two" ref={anchorRef}>
             Two
           </Button>
         </>,

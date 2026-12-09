@@ -65,7 +65,6 @@ export default function DuplicatePrompt({
             {match.kind === "active" ? (
               onEditExisting ? (
                 <Button
-                  htmlElement="button"
                   type="button"
                   variant="primary"
                   onClick={() => onEditExisting(match.loo.id)}
@@ -73,17 +72,12 @@ export default function DuplicatePrompt({
                   Edit that toilet
                 </Button>
               ) : (
-                <Button
-                  htmlElement="a"
-                  variant="primary"
-                  href={`/loos/${encodeURIComponent(match.loo.id)}/edit`}
-                >
+                <Button variant="primary" href={`/loos/${encodeURIComponent(match.loo.id)}/edit`}>
                   Edit that toilet
                 </Button>
               )
             ) : onRestoreExisting ? (
               <Button
-                htmlElement="button"
                 type="button"
                 variant="primary"
                 onClick={() => onRestoreExisting(match.loo.id)}
@@ -91,15 +85,11 @@ export default function DuplicatePrompt({
                 Restore it
               </Button>
             ) : (
-              <Button
-                htmlElement="a"
-                variant="primary"
-                href={`/loos/${encodeURIComponent(match.loo.id)}`}
-              >
+              <Button variant="primary" href={`/loos/${encodeURIComponent(match.loo.id)}`}>
                 Restore it
               </Button>
             )}
-            <Button htmlElement="button" type="button" variant="secondary" onClick={notTheSame}>
+            <Button type="button" variant="secondary" onClick={notTheSame}>
               No, this is a different toilet
             </Button>
           </>

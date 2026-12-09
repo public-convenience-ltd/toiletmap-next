@@ -484,13 +484,7 @@ export default function ToiletDetailsPanel({
   ) : null;
 
   const directions = directionsHref ? (
-    <Button
-      htmlElement="a"
-      variant="primary"
-      href={directionsHref}
-      target="_blank"
-      rel="noopener noreferrer"
-    >
+    <Button variant="primary" href={directionsHref} target="_blank" rel="noopener noreferrer">
       <Icon icon="diamond-turn-right" size="medium" />
       <span>Directions</span>
     </Button>
@@ -499,7 +493,7 @@ export default function ToiletDetailsPanel({
   const restoreAction =
     canRestore && !restoreOpen && !restoreSucceeded ? (
       <div className={styles.restoreAction} ref={restoreActionRef}>
-        <Button htmlElement="button" type="button" variant="primary" onClick={openRestore}>
+        <Button type="button" variant="primary" onClick={openRestore}>
           {canWriteDirectly ? RESTORE_NOW_BUTTON_LABEL : RESTORE_BUTTON_LABEL}
         </Button>
       </div>
@@ -526,7 +520,6 @@ export default function ToiletDetailsPanel({
       <div className={styles.verifyButtons}>
         {verify.status !== "done" && (
           <Button
-            htmlElement="button"
             type="button"
             variant="primary"
             aria-label={VERIFY_LABEL}
@@ -540,7 +533,7 @@ export default function ToiletDetailsPanel({
         )}
         <p className={styles.no}>
           No?
-          <Button htmlElement="a" href={editHref} variant="secondary">
+          <Button href={editHref} variant="secondary">
             <Icon icon="pen-to-square" size="small" />
             <span>Edit</span>
           </Button>
@@ -617,13 +610,7 @@ export default function ToiletDetailsPanel({
 
   /** The collapsed panel's Close, which closes it. */
   const closePanelButton = (
-    <Button
-      htmlElement="button"
-      type="button"
-      variant="secondary"
-      class={styles.closeButton}
-      onClick={close}
-    >
+    <Button type="button" variant="secondary" class={styles.closeButton} onClick={close}>
       <Icon icon="xmark" size="small" />
       <span>Close</span>
     </Button>
@@ -633,7 +620,6 @@ export default function ToiletDetailsPanel({
     <div className={styles.expanded}>
       <Button
         ref={closeRef}
-        htmlElement="button"
         type="button"
         variant="secondary"
         class={styles.collapseButton}
@@ -692,7 +678,6 @@ export default function ToiletDetailsPanel({
         {restoreAction}
         <Button
           ref={detailsRef}
-          htmlElement="button"
           type="button"
           variant="secondary"
           onClick={expand}

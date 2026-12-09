@@ -226,7 +226,7 @@ const writeRequest = (c: AppContext): WriteRequest => {
   };
 };
 
-const conflictResponse = (c: AppContext, current: LooResponse | null) =>
+const conflictResponse = (c: AppContext, current: LooResponse) =>
   c.json({ message: CONFLICT_MESSAGE, error: "conflict", current } satisfies ConflictResponse, 409);
 
 /**
@@ -571,7 +571,8 @@ loosRouter.post(
  * mismatch returns 409 with the current record.
  *
  * Only confirmed admins may create a toilet with PUT (an unknown id is a 404
- * for everyone else) or use the admin-only fields; a non-admin move of more
+ * for everyone else; a PUT that creates needs a location, as a POST does) or
+ * use the admin-only fields; a non-admin move of more
  * than 50 m is queued even for a trusted caller (202, `reason: "large_move"`).
  * See write-guards.ts.
  */
@@ -590,6 +591,8 @@ loosRouter.put(
         return tooManySubmissions(c);
       case "queued":
         return queuedResponse(c, result);
+      case "invalid":
+        return badRequest(c, "Invalid upsert request body", result.issues);
       case "not_found":
         return notFound(c, "Loo not found");
       case "conflict":

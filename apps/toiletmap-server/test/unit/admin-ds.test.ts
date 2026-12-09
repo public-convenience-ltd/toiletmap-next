@@ -158,6 +158,14 @@ describe("admin design-system components", () => {
     expect(html).toContain('href="/admin/sprites/solid.svg#check"');
     expect(html).toContain('aria-hidden="true"');
   });
+
+  it("Button is a link when it has href, like the site's (a link takes no type)", async () => {
+    expect(await render(Button({ href: "/x", children: "Open" }))).toBe(
+      '<a href="/x" class="button">Open</a>',
+    );
+    // @ts-expect-error a link (it has href) takes no type, so cannot pose as a submit button
+    expect(Button({ href: "/x", type: "submit", children: "Go" })).toBeDefined();
+  });
 });
 
 describe("admin styles", () => {

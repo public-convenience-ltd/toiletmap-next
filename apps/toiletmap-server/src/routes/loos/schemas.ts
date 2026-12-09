@@ -125,28 +125,44 @@ export const proximitySchema = z
 
 /**
  * A location in a write: finite WGS84 degrees, anywhere in the world. The
- * route refuses exactly 0,0 from non-admins (see write-guards.ts).
+ * route refuses exactly 0,0 from non-admins (see write-guards.ts). `params`
+ * are the object's own Zod options (a new toilet's message for a missing one).
  */
-const mutationCoordinatesSchema = z
-  .object({
-    lat: z
-      .number()
-      .finite()
-      .min(-90, "lat must be within -90 and 90")
-      .max(90, "lat must be within -90 and 90")
-      .meta({ example: 51.5074 }),
-    lng: z
-      .number()
-      .finite()
-      .min(-180, "lng must be within -180 and 180")
-      .max(180, "lng must be within -180 and 180")
-      .meta({ example: -0.1278 }),
-  })
-  .strict()
-  .meta({
-    description:
-      'Geographic coordinates (WGS84). In writes, lat must be within -90..90 and lng within -180..180; any location in the world is accepted, but a non-admin\'s new or changed location of exactly 0,0 ("Null Island", what an unset or broken location produces) fails with 400 `location_invalid`.',
-  });
+const coordinatesSchema = (params?: Parameters<typeof z.object>[1]) =>
+  z
+    .object(
+      {
+        lat: z
+          .number()
+          .finite()
+          .min(-90, "lat must be within -90 and 90")
+          .max(90, "lat must be within -90 and 90")
+          .meta({ example: 51.5074 }),
+        lng: z
+          .number()
+          .finite()
+          .min(-180, "lng must be within -180 and 180")
+          .max(180, "lng must be within -180 and 180")
+          .meta({ example: -0.1278 }),
+      },
+      params,
+    )
+    .strict()
+    .meta({
+      description:
+        'Geographic coordinates (WGS84). In writes, lat must be within -90..90 and lng within -180..180; any location in the world is accepted, but a non-admin\'s new or changed location of exactly 0,0 ("Null Island", what an unset or broken location produces) fails with 400 `location_invalid`.',
+    });
+
+const mutationCoordinatesSchema = coordinatesSchema();
+
+/**
+ * A new toilet's location, which nobody may leave out or send as null: a toilet without one
+ * cannot be shown or found. Every other field of a new toilet may be left out (the table
+ * allows null in each, and stored toilets without a name exist).
+ */
+const newLooLocationSchema = coordinatesSchema({
+  error: (issue) => (issue.code === "invalid_type" ? "A new toilet needs a location" : undefined),
+});
 
 /** Trimming and empty-to-null, which JSON Schema cannot express. */
 const TRIMMED_TO_NULL = "Surrounding spaces are trimmed; an empty string means null.";
@@ -215,8 +231,28 @@ export const baseMutationSchema = z
   .strict()
   .meta({ description: "Attributes accepted when creating or updating a loo." });
 
+/**
+ * A new toilet: the base fields with a location required. What a queued create stores
+ * (services/pending-change/payloads.ts), and what a PUT that would create must carry.
+ */
+export const newLooSchema = baseMutationSchema.extend({
+  location: newLooLocationSchema.describe(
+    "Required: where the new loo is (WGS84; lat within -90..90, lng within -180..180). Leaving it out or sending null is a 400 for everyone. Anywhere in the world is accepted, but a non-admin's location of exactly 0,0 fails with 400 `location_invalid`.",
+  ),
+});
+
+/**
+ * Where `fields` fall short of a new toilet, in Zod's formatted tree (as validate() answers),
+ * or null when they do not. For a PUT that would create: its body was validated as an edit,
+ * which may leave the location out.
+ */
+export const newLooIssues = (fields: { location?: unknown }) => {
+  const result = newLooSchema.pick({ location: true }).safeParse({ location: fields.location });
+  return result.success ? null : z.formatError(result.error);
+};
+
 /** POST body. Only admins may choose the `id`; everyone else gets a generated one. */
-export const createMutationSchema = baseMutationSchema
+export const createMutationSchema = newLooSchema
   .extend({
     id: looIdSchema.optional().meta({
       description:
@@ -224,7 +260,7 @@ export const createMutationSchema = baseMutationSchema
       example: "0123456789abcdef01234567",
     }),
   })
-  .meta({ description: "Attributes accepted when creating or updating a loo." });
+  .meta({ description: "A new loo. `location` is required; every other field may be left out." });
 
 /**
  * PUT body. `baseUpdatedAt` is the `updatedAt` the client loaded before editing;

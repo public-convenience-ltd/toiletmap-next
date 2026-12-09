@@ -12,6 +12,7 @@
 import { z } from "zod";
 import {
   baseMutationSchema,
+  newLooSchema,
   reportPayloadSchema,
   restorePayloadSchema,
 } from "../../routes/loos/schemas";
@@ -19,17 +20,18 @@ import type { LooMutationAttributes } from "../loo/types";
 
 /**
  * A queued create or edit: what the mutation schema accepts. Writers store its output (a create
- * without `id`) or a diff of it (an edit, without `baseUpdatedAt`), which it accepts again. A
- * LooMutationAttributes key the schema does not list (`removalCategory`, `duplicateOf`) is
- * ruled out, so storing one does not compile.
+ * without `id`, which has a location: newLooSchema) or a diff of it (an edit, without
+ * `baseUpdatedAt`), which it accepts again. A LooMutationAttributes key the schema does not
+ * list (`removalCategory`, `duplicateOf`) is ruled out, so storing one does not compile.
  */
-type MutationPendingPayload = z.input<typeof baseMutationSchema> & {
-  [K in Exclude<keyof LooMutationAttributes, keyof z.input<typeof baseMutationSchema>>]?: never;
-};
+type MutationPendingPayload<Schema extends z.ZodType = typeof baseMutationSchema> =
+  z.input<Schema> & {
+    [K in Exclude<keyof LooMutationAttributes, keyof z.input<Schema>>]?: never;
+  };
 
 /** What each change type stores: what its reader below accepts. */
 export type PendingPayloads = {
-  create: MutationPendingPayload;
+  create: MutationPendingPayload<typeof newLooSchema>;
   update: MutationPendingPayload;
   remove: z.input<typeof reportPayloadSchema>;
   restore: z.input<typeof restorePayloadSchema>;
@@ -47,11 +49,12 @@ type RestorePendingPayload = z.output<typeof restorePayloadSchema>;
  * accepted and dropped, as approving it would hide the toilet without a decision. Between
  * 538c6e4 and 2bda7f2 the write schema also took any 24-character `areaId` (no hex check) and a
  * `location` with no range check; such rows are unreadable on purpose (a non-hex area id would
- * fail the foreign key anyway) and can be rejected by hand.
+ * fail the foreign key anyway) and can be rejected by hand. So is a create queued without a
+ * location, before POST required one: approving it would add a toilet nobody can find.
  */
-const storedMutationSchema = baseMutationSchema.extend({
-  active: z.boolean().nullable().optional(),
-});
+const legacyActive = { active: z.boolean().nullable().optional() };
+const storedMutationSchema = baseMutationSchema.extend(legacyActive);
+const storedCreateSchema = newLooSchema.extend(legacyActive);
 
 /** Where and how a stored payload failed: never its values, unknown key names or Zod's message. */
 export type PayloadIssue = { path: string; code: string };
@@ -71,9 +74,12 @@ const read = <T>(
         })),
       };
 
-/** A queued create's or edit's fields. A legacy `active: null` is dropped. */
-export const parseMutationPayload = (payload: unknown): ReadPayload<LooMutationAttributes> => {
-  const result = read(storedMutationSchema.safeParse(payload));
+/** Stored fields read with `schema`. A legacy `active: null` is dropped. */
+const readMutation = (
+  schema: typeof storedMutationSchema | typeof storedCreateSchema,
+  payload: unknown,
+): ReadPayload<LooMutationAttributes> => {
+  const result = read(schema.safeParse(payload));
   if (!result.ok) return result;
   const { active, ...fields } = result.fields;
   return {
@@ -81,6 +87,14 @@ export const parseMutationPayload = (payload: unknown): ReadPayload<LooMutationA
     fields: active === null || active === undefined ? fields : { ...fields, active },
   };
 };
+
+/** A queued edit's fields. A legacy `active: null` is dropped. */
+export const parseMutationPayload = (payload: unknown): ReadPayload<LooMutationAttributes> =>
+  readMutation(storedMutationSchema, payload);
+
+/** A queued create's fields, which must include a location. A legacy `active: null` is dropped. */
+export const parseCreatePayload = (payload: unknown): ReadPayload<LooMutationAttributes> =>
+  readMutation(storedCreateSchema, payload);
 
 /** A queued removal's report fields, read with the report schema's rules. */
 export const parseRemovePayload = (payload: unknown): ReadPayload<RemovePendingPayload> =>
@@ -100,6 +114,8 @@ export const pendingPayloadIssues = (change: {
       ? parseRemovePayload(change.payload)
       : change.type === "restore"
         ? parseRestorePayload(change.payload)
-        : parseMutationPayload(change.payload);
+        : change.type === "create"
+          ? parseCreatePayload(change.payload)
+          : parseMutationPayload(change.payload);
   return result.ok ? null : result.issues;
 };

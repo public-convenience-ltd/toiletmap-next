@@ -91,8 +91,12 @@ Non-admin writes are refused with 400 and one of these `error` codes
 | --- | --- |
 | `id_not_allowed` | A `POST` sends an `id`. |
 | `admin_only_fields` | The body sets `active` or `removalReason`. Use `report` and `restore`. |
-| `location_required` | `location: null`. |
+| `location_required` | A `PUT` sends `location: null`. |
 | `location_invalid` | A new or changed location at exactly 0,0. |
+
+A new toilet needs a `location` (`newLooSchema` in `src/routes/loos/schemas.ts`), whoever sends
+it: a `POST`, or an admin's `PUT` to an unknown id, without one (or with `null`) is a 400
+validation error with no `error` code, before anything is queued or written.
 
 Every loo id in a path, query or body must match `LOO_ID_PATTERN`; upper case is lower-cased.
 
@@ -127,7 +131,8 @@ after the change was sent. Approval is bound to the version the moderator saw
 (`reviewedUpdatedAt`): if the toilet changes in between, nothing is applied. A stored change is
 read with the current schemas (`src/services/pending-change/payloads.ts`); one they refuse is
 shown as unreadable and cannot be approved, so it stays in the queue until it is rejected or the
-reader is fixed. The page shows the submitter's contributor name or "Anonymous", never
+reader is fixed. A new toilet queued without a location is one of these; its card says to reject
+it. The page shows the submitter's contributor name or "Anonymous", never
 their IP or Auth0 sub. Approve and reject are refused while `write_mode` is `read-only`.
 
 ## Attribution

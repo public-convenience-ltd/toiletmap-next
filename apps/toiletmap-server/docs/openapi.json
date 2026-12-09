@@ -739,15 +739,8 @@
             "const": "conflict"
           },
           "current": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/Loo"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "The loo as it is now. Null only from `PUT`, when the loo went away while the update was being retried."
+            "description": "The loo as it is now.",
+            "$ref": "#/components/schemas/Loo"
           }
         },
         "required": [
@@ -2002,35 +1995,27 @@
             ]
           },
           "location": {
-            "description": "Optional location update. Null clears an existing location (admins only; anyone else gets 400 `location_required`). A non-admin move of more than 50 m is queued (202, `reason: large_move`).",
-            "anyOf": [
-              {
-                "type": "object",
-                "properties": {
-                  "lat": {
-                    "type": "number",
-                    "minimum": -90,
-                    "maximum": 90,
-                    "example": 51.5074
-                  },
-                  "lng": {
-                    "type": "number",
-                    "minimum": -180,
-                    "maximum": 180,
-                    "example": -0.1278
-                  }
-                },
-                "required": [
-                  "lat",
-                  "lng"
-                ],
-                "additionalProperties": false,
-                "description": "Geographic coordinates (WGS84). In writes, lat must be within -90..90 and lng within -180..180; any location in the world is accepted, but a non-admin's new or changed location of exactly 0,0 (\"Null Island\", what an unset or broken location produces) fails with 400 `location_invalid`."
+            "type": "object",
+            "properties": {
+              "lat": {
+                "type": "number",
+                "minimum": -90,
+                "maximum": 90,
+                "example": 51.5074
               },
-              {
-                "type": "null"
+              "lng": {
+                "type": "number",
+                "minimum": -180,
+                "maximum": 180,
+                "example": -0.1278
               }
-            ]
+            },
+            "required": [
+              "lat",
+              "lng"
+            ],
+            "additionalProperties": false,
+            "description": "Required: where the new loo is (WGS84; lat within -90..90, lng within -180..180). Leaving it out or sending null is a 400 for everyone. Anywhere in the world is accepted, but a non-admin's location of exactly 0,0 fails with 400 `location_invalid`."
           },
           "id": {
             "description": "Admins only; anyone else gets 400 `id_not_allowed` (omit it and an id is generated). Upper case is accepted and lowercased.",
@@ -2041,8 +2026,11 @@
             "maxLength": 24
           }
         },
+        "required": [
+          "location"
+        ],
         "additionalProperties": false,
-        "description": "Attributes accepted when creating or updating a loo."
+        "description": "A new loo. `location` is required; every other field may be left out."
       },
       "UpdateLooRequest": {
         "type": "object",
@@ -2849,7 +2837,7 @@
           "Loos"
         ],
         "summary": "Create a loo",
-        "description": "Signed-in callers create the loo directly (201) unless they are blocked in Auth0. Anonymous and blocked callers have the new loo queued for moderation (202), as does anyone whose block status cannot be confirmed. Loos may be placed anywhere in the world. Only admins may send `id`, `active`, `removalReason` or `location: null`, or place a loo at exactly 0,0; anyone else gets 400 with an `error` code (`id_not_allowed`, `admin_only_fields`, `location_required`, `location_invalid`).",
+        "description": "Signed-in callers create the loo directly (201) unless they are blocked in Auth0. Anonymous and blocked callers have the new loo queued for moderation (202), as does anyone whose block status cannot be confirmed. Every new loo needs a `location`: without one (or with `null`) the request is a 400 for everyone and nothing is queued. Loos may be placed anywhere in the world. Only admins may send `id`, `active` or `removalReason`, or place a loo at exactly 0,0; anyone else gets 400 with an `error` code (`id_not_allowed`, `admin_only_fields`, `location_invalid`).",
         "security": [
           {
             "bearerAuth": []
@@ -3130,7 +3118,7 @@
           "Loos"
         ],
         "summary": "Update a loo (admins: or create it)",
-        "description": "Signed-in callers write directly unless they are blocked in Auth0. Only admins may create a loo with PUT (an unknown id is a 404 for everyone else), send `active`, `removalReason` or `location: null` (400 `admin_only_fields` / `location_required`; use `/report` and `/restore`), or move a loo to exactly 0,0 (400 `location_invalid`); anywhere else in the world is accepted. A non-admin move of more than 50 m is queued even for a trusted caller (202, `reason: large_move`). Anonymous and blocked callers (and anyone whose block status cannot be confirmed) can only suggest changes to existing loos: the changed fields are queued for moderation (202). Only fields that differ from the stored record are applied or queued. Reactivating a removed loo also clears its `removalCategory` and `duplicateOf`.",
+        "description": "Signed-in callers write directly unless they are blocked in Auth0. Only admins may create a loo with PUT (an unknown id is a 404 for everyone else; a PUT that creates needs a `location`, as a POST does), send `active`, `removalReason` or `location: null` (400 `admin_only_fields` / `location_required`; use `/report` and `/restore`), or move a loo to exactly 0,0 (400 `location_invalid`); anywhere else in the world is accepted. A non-admin move of more than 50 m is queued even for a trusted caller (202, `reason: large_move`). Anonymous and blocked callers (and anyone whose block status cannot be confirmed) can only suggest changes to existing loos: the changed fields are queued for moderation (202). Only fields that differ from the stored record are applied or queued. Reactivating a removed loo also clears its `removalCategory` and `duplicateOf`.",
         "parameters": [
           {
             "name": "id",
@@ -3224,7 +3212,7 @@
             }
           },
           "404": {
-            "description": "No loo has this id (only admins create with PUT).",
+            "description": "No loo has this id (only admins create with PUT), or it went away while the update was being retried.",
             "content": {
               "application/json": {
                 "schema": {

@@ -10,11 +10,12 @@ import type { QueuedChangeResponse } from "@toiletmap/api-contract";
 import type { z } from "zod";
 import { extractContributor } from "../../auth/contributor";
 import type { Prisma } from "../../prisma";
-import type {
-  createMutationSchema,
-  reportSchema,
-  restoreSchema,
-  updateMutationSchema,
+import {
+  type createMutationSchema,
+  newLooIssues,
+  type reportSchema,
+  type restoreSchema,
+  type updateMutationSchema,
 } from "../../routes/loos/schemas";
 import {
   checkNonAdminFields,
@@ -108,7 +109,10 @@ type RateLimited = { status: "rate_limited" };
 type Refused = { status: "refused"; refusal: WriteRefusal };
 
 /** The toilet changed since the caller's version: 409 with it as it is now. */
-type Conflict = { status: "conflict"; current: LooResponse | null };
+type Conflict = { status: "conflict"; current: LooResponse };
+
+/** A PUT that would create a toilet without what a new one needs: 400, nothing written. */
+type NotANewLoo = { status: "invalid"; issues: NonNullable<ReturnType<typeof newLooIssues>> };
 
 export type CreateResult =
   | Refused
@@ -122,6 +126,7 @@ export type UpdateResult =
   | RateLimited
   | Queued
   | Conflict
+  | NotANewLoo
   | { status: "not_found" }
   /** A queued edit that would change nothing: nothing is queued. */
   | { status: "unchanged" }
@@ -311,6 +316,9 @@ export const updateLoo = async (
       // unknown id is a 404, as for queued edits. The client only PUTs
       // to toilets it loaded and creates with POST.
       if (!admin) return { status: "not_found" };
+      // A PUT that creates must carry what a POST must (newLooSchema).
+      const issues = newLooIssues(mutation);
+      if (issues) return { status: "invalid", issues };
       const saved = await looService.upsert(id, mutation, actor);
       if (!saved) throw new Error(`Failed to reload loo ${id} after upsert`);
       return { status: "created", loo: saved };
@@ -377,7 +385,11 @@ export const updateLoo = async (
     }
   }
 
-  return { status: "conflict", current: await looService.getById(id) };
+  // Every attempt lost. A toilet that has since gone is answered as an
+  // unknown id is to a non-admin or a queued edit: there is no current
+  // version to show, and the edit is not turned into a create.
+  const current = await looService.getById(id);
+  return current ? { status: "conflict", current } : { status: "not_found" };
 };
 
 /** POST /loos/:id/report */
