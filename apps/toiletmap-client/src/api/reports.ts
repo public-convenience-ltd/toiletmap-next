@@ -32,7 +32,7 @@ export type ReportReason = RemovalCategory;
 /** Short labels for a removal category, as shown on a removed toilet. */
 const REMOVAL_CATEGORY_LABELS: Record<ReportReason, string> = {
   permanently_closed: "Permanently closed or demolished",
-  does_not_exist: "Doesn't exist or is in the wrong place",
+  does_not_exist: "Doesn't exist",
   not_public: "Not open to the public",
   duplicate: "Duplicate of another toilet",
   other: "Other",
