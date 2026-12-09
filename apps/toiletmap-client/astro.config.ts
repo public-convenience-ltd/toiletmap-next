@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 import cloudflare from "@astrojs/cloudflare";
 import preact from "@astrojs/preact";
 import { defineConfig } from "astro/config";
+import { devCloudflareEnv } from "./src/integrations/devCloudflareEnv";
 import fontLicence from "./src/integrations/fontLicence";
 import securityHeaders from "./src/integrations/securityHeaders";
 
@@ -26,6 +27,10 @@ function buildCommit(): string {
 }
 
 process.env.PUBLIC_BUILD_COMMIT ??= buildCommit();
+
+// `astro dev` started any way at all (VS Code, a bare `astro dev`) uses env.development.
+const devEnv = devCloudflareEnv(process.argv, process.env);
+if (devEnv) process.env.CLOUDFLARE_ENV = devEnv;
 
 // https://astro.build/config
 export default defineConfig({
