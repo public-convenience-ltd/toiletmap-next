@@ -196,10 +196,10 @@ describe.skipIf(!built)("built content pages (dist/client)", () => {
       expect(fairUse).toContain(`All requests: ${API_LIMITS.readRequestsPerMinute} a minute.`);
       expect(fairUse).toContain(`Heavy requests: ${API_LIMITS.heavyRequestsPerMinute} a minute.`);
       // Plain about writes: at the top of the page and in the stability list.
-      const prose = decode(main)
-        .replace(/<[^>]+>/g, "")
-        .replace(/\s+/g, " ");
-      expect(prose).toContain("You cannot add or change toilets through the API.");
+      // The sentence has no markup inside it, so it is found without stripping tags.
+      expect(decode(main).replace(/\s+/g, " ")).toContain(
+        "You cannot add or change toilets through the API.",
+      );
       expect(main).toContain('href="/loos/add"');
       expect(section("changes")).toMatch(/<h2 id="changes"[^>]*>Stability and changes<\/h2>/);
       expect(decode(section("changes")).replace(/\s+/g, " ")).toContain(
