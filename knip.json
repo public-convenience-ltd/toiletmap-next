@@ -1,11 +1,11 @@
 {
   "$schema": "https://unpkg.com/knip@6/schema.json",
   "rules": {
-    "exports": "warn",
-    "types": "warn",
+    "exports": "error",
+    "types": "error",
     "nsExports": "warn",
     "nsTypes": "warn",
-    "duplicates": "warn",
+    "duplicates": "error",
     "enumMembers": "warn"
   },
   "ignoreBinaries": ["flutter"],
