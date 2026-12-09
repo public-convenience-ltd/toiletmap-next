@@ -143,9 +143,6 @@ importers:
 
   apps/toiletmap-server:
     dependencies:
-      '@hono/swagger-ui':
-        specifier: ^0.6.2
-        version: 0.6.2(hono@4.13.16)
       '@prisma/adapter-pg':
         specifier: ^7.10.1
         version: 7.10.1
@@ -922,11 +919,6 @@ packages:
 
   '@fontsource/open-sans@5.3.0':
     resolution: {integrity: sha512-V1bdMlGNyZrJwzrdusshMOw2YR0aqYDL7kOo9dkxUEKl8dFv66A9HLckOOXl572sG/7ohhDQrCrTFGSn9LZcSw==}
-
-  '@hono/swagger-ui@0.6.2':
-    resolution: {integrity: sha512-EDLlBS+LwpAhhh5K45YH85Yyk9GJuD2E7rKdjTZsBObksXaBz+8jPsen5XZqOS9unw6H1CDq0LKzp0c51K6lsA==}
-    peerDependencies:
-      hono: ^4.13.16
 
   '@img/colour@1.1.0':
     resolution: {integrity: sha512-Td76q7j57o/tLVdgS746cYARfSyxk8iEfRxewL9h4OMzYhbW4TAcppl0mT4eyqXddh6L/jwoM75mo7ixa/pCeQ==}
@@ -4484,10 +4476,6 @@ snapshots:
     optional: true
 
   '@fontsource/open-sans@5.3.0': {}
-
-  '@hono/swagger-ui@0.6.2(hono@4.13.16)':
-    dependencies:
-      hono: 4.13.16
 
   '@img/colour@1.1.0': {}
 
