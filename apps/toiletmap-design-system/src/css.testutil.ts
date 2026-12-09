@@ -43,6 +43,12 @@ export function parseCss(source: string): CssRule[] {
     while (i < to) {
       const open = css.indexOf("{", i);
       if (open < 0 || open >= to) return;
+      // A statement at-rule (`@import "…";`) has no block: skip it.
+      const semicolon = css.indexOf(";", i);
+      if (semicolon >= 0 && semicolon < open && css.slice(i, semicolon).trim().startsWith("@")) {
+        i = semicolon + 1;
+        continue;
+      }
       let depth = 0;
       let close = open;
       for (; close < to; close++) {
