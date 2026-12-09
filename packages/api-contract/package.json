@@ -3,11 +3,12 @@
   "version": "0.0.1",
   "private": true,
   "type": "module",
-  "description": "The REST API's response schemas (Zod) and the limits both workers share. `./limits` is zod-free, for browser code.",
+  "description": "The REST API's response schemas (Zod), the limits both workers share and geohash encoding. `./limits` and `./geohash` are zod-free, for browser code.",
   "main": "./src/index.ts",
   "exports": {
     ".": "./src/index.ts",
-    "./limits": "./src/limits.ts"
+    "./limits": "./src/limits.ts",
+    "./geohash": "./src/geohash.ts"
   },
   "sideEffects": false,
   "scripts": {

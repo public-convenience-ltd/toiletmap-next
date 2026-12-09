@@ -1,8 +1,8 @@
 // @vitest-environment node
 /**
  * Zod never ships to the browser. Browser code takes the API contract's types with
- * `import type` from `@toiletmap/api-contract`, and its limits from the Zod-free
- * `@toiletmap/api-contract/limits`. Only the server-only modules in SERVER_ONLY import
+ * `import type` from `@toiletmap/api-contract`, and values only from its Zod-free entries
+ * (ZOD_FREE: `@toiletmap/api-contract/limits` and `/geohash`). Only the server-only modules in SERVER_ONLY import
  * Zod or the schemas as values.
  *
  * Two checks. The source scan parses every module under src/ (and the frontmatter and
@@ -19,6 +19,9 @@ import { describe, expect, it } from "vitest";
 
 const SRC = import.meta.dirname;
 const CONTRACT_SRC = resolve(SRC, "../../../packages/api-contract/src");
+
+/** The contract's entries that import nothing, so browser code may import them as values. */
+const ZOD_FREE = ["limits", "geohash"];
 
 /** Modules that may import Zod or the schemas as values, and why that stays out of the browser. */
 const SERVER_ONLY = new Map([
@@ -91,12 +94,15 @@ const zodRisk = (specifier: string, file: string): string | null => {
   if (specifier === "<computed>") return "computed specifier";
   if (/^zod(\/|$)/.test(specifier) || specifier === "astro/zod") return "Zod";
   if (specifier.startsWith("@toiletmap/api-contract")) {
-    return specifier === "@toiletmap/api-contract/limits" ? null : "the schemas";
+    return ZOD_FREE.some((entry) => specifier === `@toiletmap/api-contract/${entry}`)
+      ? null
+      : "the schemas";
   }
   if (specifier.startsWith(".")) {
     const target = resolve(dirname(file), specifier);
     const inContract = target === CONTRACT_SRC || target.startsWith(CONTRACT_SRC + sep);
-    if (inContract && !/^limits(\.ts)?$/.test(relative(CONTRACT_SRC, target))) {
+    const entry = relative(CONTRACT_SRC, target).replace(/\.ts$/, "");
+    if (inContract && !ZOD_FREE.includes(entry)) {
       return "the schemas, by path";
     }
   }
@@ -161,6 +167,8 @@ describe("the import scan", () => {
     'export type { LooResponse } from "@toiletmap/api-contract"',
     'import { LOO_TEXT_MAX_LENGTH } from "@toiletmap/api-contract/limits"',
     'import { LOO_TEXT_MAX_LENGTH } from "../../../../packages/api-contract/src/limits"',
+    'import { decodeGeohash } from "@toiletmap/api-contract/geohash"',
+    'import { decodeGeohash } from "../../../../packages/api-contract/src/geohash.ts"',
     'type Z = typeof import("zod")',
     '// import { z } from "zod"',
     '/* const m = import("zod") */',
@@ -194,8 +202,8 @@ describe("the API contract in browser code", () => {
     for (const path of SERVER_ONLY.keys()) expect(existsSync(join(SRC, path)), path).toBe(true);
   });
 
-  it("the limits entry imports nothing", () => {
-    expect(moduleReferences(readFileSync(join(CONTRACT_SRC, "limits.ts"), "utf8"))).toEqual([]);
+  it.each(ZOD_FREE)("the %s entry imports nothing", (entry) => {
+    expect(moduleReferences(readFileSync(join(CONTRACT_SRC, `${entry}.ts`), "utf8"))).toEqual([]);
   });
 
   const built = resolve(SRC, "../dist/client");

@@ -1,6 +1,6 @@
 import { render, waitFor } from "@testing-library/preact";
+import { decodeGeohash } from "@toiletmap/api-contract/geohash";
 import L from "leaflet";
-import ngeohash from "ngeohash";
 import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from "vitest";
 import { clearLooDetailCache, type LooDetail, primeLooDetail } from "../../api/loos";
 import { DEFAULT_FILTERS } from "../../types/filters";
@@ -158,7 +158,7 @@ describe("MapMarkers", () => {
     expect(after).toHaveLength(2);
     const moved = after.find((m) => !before.has(m));
     expect(moved).toBeDefined();
-    const target = ngeohash.decode("u10hb0");
+    const target = decodeGeohash("u10hb0");
     expect(moved?.getLatLng().lat).toBeCloseTo(target.latitude, 6);
     expect(moved?.getLatLng().lng).toBeCloseTo(target.longitude, 6);
   });
@@ -234,7 +234,7 @@ describe("MapMarkers", () => {
       expect(markerIds()).toBe(2);
       const loose = looseMarkers();
       expect(loose).toHaveLength(1);
-      const target = ngeohash.decode(B[1]);
+      const target = decodeGeohash(B[1]);
       expect(loose[0].getLatLng().lat).toBeCloseTo(target.latitude, 6);
       expect(iconHeight(loose[0])[1]).toBe(44);
       expect(loose[0].options.zIndexOffset).toBeGreaterThan(1000);
@@ -278,7 +278,7 @@ describe("MapMarkers", () => {
       rerender(<MapMarkers {...props([A, movedB], { selectedToiletId: "b" })} />);
       const loose = looseMarkers();
       expect(loose).toHaveLength(1);
-      expect(loose[0].getLatLng().lat).toBeCloseTo(ngeohash.decode("u10hb0").latitude, 6);
+      expect(loose[0].getLatLng().lat).toBeCloseTo(decodeGeohash("u10hb0").latitude, 6);
       expect(markerIds()).toBe(1);
 
       rerender(<MapMarkers {...props([A], { selectedToiletId: "b" })} />);
@@ -337,14 +337,14 @@ describe("MapMarkers", () => {
 
     it("shows toilets a few metres apart as their own pins at the closest zoom, even if they overlap", () => {
       render(<MapMarkers {...props(rows)} />);
-      map.setView(ngeohashCentre(NEAR_1), 18, { animate: false });
+      map.setView(geohashCentre(NEAR_1), 18, { animate: false });
       expect(shownAs("n1")).toBe(marker("n1"));
       expect(shownAs("n2")).toBe(marker("n2"));
     });
 
     it("folds overlapping pins together one zoom out", () => {
       render(<MapMarkers {...props(rows)} />);
-      map.setView(ngeohashCentre(NEAR_1), 17, { animate: false });
+      map.setView(geohashCentre(NEAR_1), 17, { animate: false });
       const parent = shownAs("n1");
       expect(parent).toBeInstanceOf(L.MarkerCluster);
       expect(parent).toBe(shownAs("n2"));
@@ -352,7 +352,7 @@ describe("MapMarkers", () => {
 
     it("keeps stacked toilets reachable at the closest zoom: tapping spreads them out", () => {
       render(<MapMarkers {...props(rows)} />);
-      map.setView(ngeohashCentre(SAME_1), 18, { animate: false });
+      map.setView(geohashCentre(SAME_1), 18, { animate: false });
       const cluster = shownAs("s1") as L.MarkerCluster;
       expect(cluster).toBeInstanceOf(L.MarkerCluster);
       expect(cluster.getChildCount()).toBe(3);
@@ -366,7 +366,7 @@ describe("MapMarkers", () => {
 
     it("spreads stacked toilets out from the keyboard too (Enter on the cluster)", () => {
       render(<MapMarkers {...props(rows)} />);
-      map.setView(ngeohashCentre(SAME_1), 18, { animate: false });
+      map.setView(geohashCentre(SAME_1), 18, { animate: false });
       const cluster = shownAs("s1") as L.MarkerCluster;
       expect(cluster.getElement()?.tabIndex).toBe(0);
       expect(cluster.getElement()?.getAttribute("aria-label")).toBe("3 toilets");
@@ -376,7 +376,7 @@ describe("MapMarkers", () => {
   });
 });
 
-function ngeohashCentre(row: CompressedLoo): [number, number] {
-  const { latitude, longitude } = ngeohash.decode(row[1]);
+function geohashCentre(row: CompressedLoo): [number, number] {
+  const { latitude, longitude } = decodeGeohash(row[1]);
   return [latitude, longitude];
 }
