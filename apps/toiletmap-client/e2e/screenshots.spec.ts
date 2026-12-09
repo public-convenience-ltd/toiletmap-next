@@ -20,8 +20,19 @@ import {
  */
 
 const shot = async (page: Page, testInfo: TestInfo, name: string) => {
-  // Let entrance animations (toasts, dialogs, sheets) finish so the picture is settled.
-  await page.waitForTimeout(300);
+  // Let entrance animations (toasts, dialogs, sheets) start, then finish, so the picture is
+  // settled. Endless ones (a spinner) are left to the screenshot to stop.
+  await page.evaluate(async () => {
+    await new Promise<void>((resolve) =>
+      requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+    );
+    const finite = document
+      .getAnimations()
+      .filter(
+        (animation) => animation.effect?.getComputedTiming().endTime !== Number.POSITIVE_INFINITY,
+      );
+    await Promise.all(finite.map((animation) => animation.finished.catch(() => undefined)));
+  });
   await page.screenshot({
     path: `test-results/screenshots/${testInfo.project.name}/${name}.png`,
     animations: "disabled",

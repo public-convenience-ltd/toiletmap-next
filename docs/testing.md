@@ -77,6 +77,10 @@ Shared helpers: the client's JSON response, `fetch` stub and in-memory `localSto
 `apps/toiletmap-client/src/test/stubs.testutil.ts`. CSS tests in every package read rules with
 `apps/toiletmap-design-system/src/css.testutil.ts`, not by matching source text.
 
+No real waits: run a debounce on fake timers advanced by its exported constant (such as
+`NEARBY_DEBOUNCE_MS`), and to let a stubbed `fetch` settle use `nextTask()`
+(`apps/toiletmap-client/src/test/timers.testutil.ts`) inside `act()`.
+
 Browser tests (Playwright) run against the full local stack:
 [apps/toiletmap-client/e2e/README.md](../apps/toiletmap-client/e2e/README.md).
 

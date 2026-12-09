@@ -1,5 +1,31 @@
 import { expect, type Locator, type Page } from "@playwright/test";
 
+/**
+ * Waits until the page has stopped scrolling and `locator` has stopped moving: the scroll
+ * position and its box unchanged across two consecutive animation-frame pairs.
+ */
+export async function waitForStillLayout(locator: Locator): Promise<void> {
+  await locator.evaluate(async (el) => {
+    const frames = () =>
+      new Promise<void>((resolve) =>
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+      );
+    const read = () => {
+      const b = el.getBoundingClientRect();
+      return [window.scrollX, window.scrollY, b.x, b.y, b.width, b.height].join();
+    };
+    const deadline = performance.now() + 5_000;
+    let last = read();
+    for (;;) {
+      await frames();
+      const current = read();
+      if (current === last) return;
+      if (performance.now() > deadline) throw new Error("the layout did not settle within 5s");
+      last = current;
+    }
+  });
+}
+
 type Overflow = {
   clientWidth: number;
   scrollWidth: number;
