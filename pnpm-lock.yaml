@@ -16,9 +16,6 @@ importers:
       '@biomejs/biome':
         specifier: 2.6.4
         version: 2.6.4
-      husky:
-        specifier: ^9.1.7
-        version: 9.1.7
       knip:
         specifier: 6.44.1
         version: 6.44.1
@@ -174,9 +171,6 @@ importers:
       concurrently:
         specifier: ^10.0.6
         version: 10.0.6
-      dotenv:
-        specifier: ^17.4.2
-        version: 17.4.2
       openapi3-ts:
         specifier: ^4.6.2
         version: 4.6.2
@@ -2616,11 +2610,6 @@ packages:
 
   http-cache-semantics@4.3.0:
     resolution: {integrity: sha512-M5t5LlJpS1UHMjvwRQVdFHvPISGeLAxNcrWuJkeGh0KxsqCHZ1O3NXZU/8x7cD0BDcGW8kapxMKTvwlqrNkHkA==}
-
-  husky@9.1.7:
-    resolution: {integrity: sha512-5gs5ytaNjBrh5Ow3zrvdUUY+0VxIuWVL4i9irt6friV+BqdCfmV11CQTWMiBYWHbXhco+J1kHfTOUkePhCDvMA==}
-    engines: {node: '>=18'}
-    hasBin: true
 
   iconv-lite@0.7.3:
     resolution: {integrity: sha512-IKXpvIzjnC9XTAUbVBcMfGS0EPaIXtW6v+zr+RRp+hqULEpo0owZax6wyRwPOJbWbzjYspQwusTsfVr0ifh4uQ==}
@@ -6066,8 +6055,6 @@ snapshots:
   html-void-elements@3.0.0: {}
 
   http-cache-semantics@4.3.0: {}
-
-  husky@9.1.7: {}
 
   iconv-lite@0.7.3:
     dependencies:

@@ -41,7 +41,6 @@
     "@types/node": "26.6.6",
     "@types/pg": "^8.23.1",
     "concurrently": "^10.0.6",
-    "dotenv": "^17.4.2",
     "openapi3-ts": "^4.6.2",
     "pg": "^8.23.1",
     "prisma": "^7.10.1",
