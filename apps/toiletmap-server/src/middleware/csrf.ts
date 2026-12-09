@@ -21,7 +21,7 @@ const isProtectedPath = (path: string) =>
  * navigation). A request with neither header is refused: every browser that
  * sends cookies sends one of them on a POST.
  */
-export const isSameOriginRequest = (request: Request): boolean => {
+const isSameOriginRequest = (request: Request): boolean => {
   const origin = request.headers.get("origin");
   if (origin !== null) {
     try {

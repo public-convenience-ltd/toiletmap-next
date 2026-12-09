@@ -16,7 +16,7 @@ import { escapeXml, XML_DECLARATION } from "../utils/xml";
 import { type ApiEnv, fetchApi } from "./proxy";
 
 /** Google allows 50,000 URLs (and 50 MB) per file; stay well under it. */
-export const SITEMAP_URL_LIMIT = 45_000;
+const SITEMAP_URL_LIMIT = 45_000;
 
 /**
  * Pages that are always there (content pages come from the `pages` collection). `/dataset`
@@ -26,7 +26,7 @@ export const SITEMAP_URL_LIMIT = 45_000;
  * (src/pages/explorer/index.astro); its filtered views are noindex, so only it is listed.
  * `/developers` introduces the API (src/pages/developers.astro).
  */
-export const STATIC_SITEMAP_PATHS = [
+const STATIC_SITEMAP_PATHS = [
   "/",
   BLOG_PATH,
   "/feedback",
@@ -68,7 +68,7 @@ export function buildUrlset(entries: readonly SitemapEntry[]): string {
 }
 
 /** A `<sitemapindex>` document listing the chunk files. */
-export function buildSitemapIndex(sitemaps: readonly SitemapEntry[]): string {
+function buildSitemapIndex(sitemaps: readonly SitemapEntry[]): string {
   return [
     XML_DECLARATION,
     '<sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">',

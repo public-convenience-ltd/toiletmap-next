@@ -12,7 +12,7 @@ export const listAreas = (prisma: PrismaClientInstance) =>
     },
   });
 
-export type AreaToiletCount = { name: string | null; active: number; removed: number };
+type AreaToiletCount = { name: string | null; active: number; removed: number };
 
 export type ToiletStatistics = {
   /** Every toilets row. */

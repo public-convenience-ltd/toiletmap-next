@@ -49,7 +49,7 @@ export interface ExportBucket {
   }>;
 }
 
-export type ExportTrigger = RunState["trigger"];
+type ExportTrigger = RunState["trigger"];
 
 /**
  * Refuse to publish when the row count falls by more than this fraction
@@ -63,7 +63,7 @@ export const MAX_ROW_COUNT_DROP = 0.2;
  * run, and a run that started this recently and has not finished blocks the
  * scheduled one. A crashed run therefore blocks for at most this long.
  */
-export const RUN_GUARD_WINDOW_MS = 5 * 60 * 1000;
+const RUN_GUARD_WINDOW_MS = 5 * 60 * 1000;
 
 export type ExportOutcome =
   | { status: "published"; manifest: DatasetManifest; durationMs: number }

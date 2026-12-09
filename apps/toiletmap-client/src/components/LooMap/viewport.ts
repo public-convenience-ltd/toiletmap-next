@@ -42,14 +42,14 @@ export interface PanPadding {
 export const NO_INSETS: Insets = Object.freeze({ top: 0, right: 0, bottom: 0, left: 0 });
 
 /** Clear space kept between the marker and anything covering the map. */
-export const REVEAL_MARGIN = 16;
+const REVEAL_MARGIN = 16;
 
 /**
  * The selected marker's icon (see looIcon.ts LOO_ICON_SIZE.highlighted): 28×44, anchored at
  * its tip (bottom centre). `panInside` keeps the anchor point inside the padding, so the icon
  * itself needs room above the point and half its width either side.
  */
-export const SELECTED_MARKER_SIZE: readonly [number, number] = [28, 44];
+const SELECTED_MARKER_SIZE: readonly [number, number] = [28, 44];
 
 const clampPx = (n: number) => (Number.isFinite(n) && n > 0 ? Math.round(n) : 0);
 

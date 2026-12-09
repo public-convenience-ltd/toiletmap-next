@@ -37,13 +37,13 @@ import {
 import type { AppContext, AppVariables, Env } from "../../types";
 import { errorForLog, logger } from "../../utils/logger";
 
-export const GEOCODE_CACHE_TTL_SECONDS = 24 * 60 * 60;
+const GEOCODE_CACHE_TTL_SECONDS = 24 * 60 * 60;
 export const GEOCODE_CACHE_CONTROL = `public, max-age=${GEOCODE_CACHE_TTL_SECONDS}`;
 /** Bump to orphan every cached entry when the response shape changes. */
 const CACHE_KEY_VERSION = "2";
 
 /** The key every isolate shares on the Nominatim budget's rate-limit binding. */
-export const NOMINATIM_BUDGET_KEY = "nominatim";
+const NOMINATIM_BUDGET_KEY = "nominatim";
 
 export const geocodeQuerySchema = z.object({
   q: z

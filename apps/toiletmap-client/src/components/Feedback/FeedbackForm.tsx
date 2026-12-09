@@ -43,7 +43,7 @@ export interface FeedbackFormProps {
   initial?: FeedbackFormInitial;
 }
 
-export const FIELD_IDS: Record<FeedbackField, string> = {
+const FIELD_IDS: Record<FeedbackField, string> = {
   text: "feedback-text",
   email: "feedback-email",
 };
@@ -55,7 +55,7 @@ const HINT_IDS: Record<FeedbackField, string> = {
 
 const errorId = (field: FeedbackField) => `${FIELD_IDS[field]}-error`;
 
-export const SUBMIT_LABEL = "Send feedback";
+const SUBMIT_LABEL = "Send feedback";
 
 /** The page's titles, the same as src/pages/feedback.astro sets on the server. */
 export const FEEDBACK_TITLES = {

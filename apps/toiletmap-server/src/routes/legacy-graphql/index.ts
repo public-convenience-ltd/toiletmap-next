@@ -48,7 +48,7 @@ export { isLegacyGraphqlPath, LEGACY_GRAPHQL_PATH } from "./path";
  * Simple GET/POST responses get `Access-Control-Allow-Origin: *` instead: the
  * legacy API reflected every origin there, and nothing here uses cookies.
  */
-export const LEGACY_GRAPHQL_CORS_ORIGINS: readonly string[] = [
+const LEGACY_GRAPHQL_CORS_ORIGINS: readonly string[] = [
   "https://explorer.toiletmap.org.uk",
   "https://toiletmap-next-ui.vercel.app",
   "https://studio.apollographql.com",

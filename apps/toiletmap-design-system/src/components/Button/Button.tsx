@@ -9,7 +9,7 @@ interface ButtonBaseProps {
 }
 
 /** Without `href`: a `<button>`. */
-export interface ButtonElementProps
+interface ButtonElementProps
   extends ButtonBaseProps,
     Omit<JSX.IntrinsicElements["button"], "children" | "ref" | "className"> {
   href?: never;
@@ -17,7 +17,7 @@ export interface ButtonElementProps
 }
 
 /** With `href`: an `<a>`. It takes no `type`, so a link cannot pose as a submit button. */
-export interface AnchorElementProps
+interface AnchorElementProps
   extends ButtonBaseProps,
     Omit<JSX.IntrinsicElements["a"], "children" | "ref" | "className" | "type"> {
   href: string;

@@ -18,7 +18,7 @@ export function looDisplayName(loo: Pick<LooDetail, "name">): string {
 }
 
 /** The first area the API put the toilet in (e.g. a borough), if any. */
-export function looAreaName(loo: Pick<LooDetail, "area">): string | null {
+function looAreaName(loo: Pick<LooDetail, "area">): string | null {
   for (const { name } of loo.area) {
     const trimmed = name?.trim();
     if (trimmed) return trimmed;
@@ -65,7 +65,7 @@ function looHeading(loo: LooDetail): string {
   return area && !name.toLowerCase().includes(area.toLowerCase()) ? `${name}, ${area}` : name;
 }
 
-export function isRemovedLoo(loo: Pick<LooDetail, "active">): boolean {
+function isRemovedLoo(loo: Pick<LooDetail, "active">): boolean {
   return loo.active === false;
 }
 
@@ -140,7 +140,7 @@ export function openingHoursSpecification(
 }
 
 /** The `@id` of a toilet's PublicToilet node: its page URL plus a fragment. */
-export const looEntityId = (canonicalUrl: string): string => `${canonicalUrl}#toilet`;
+const looEntityId = (canonicalUrl: string): string => `${canonicalUrl}#toilet`;
 
 /**
  * JSON-LD for an active toilet, as a `@graph` of two nodes:

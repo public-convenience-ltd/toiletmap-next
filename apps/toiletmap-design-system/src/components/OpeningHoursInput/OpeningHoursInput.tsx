@@ -83,14 +83,14 @@ const allSame = (hours: OpeningTimes, indexes: readonly number[]) =>
   indexes.every((index) => sameDay(hours[index], hours[indexes[0]]));
 
 /** Whether the rows of `layout` can show `hours` without hiding a difference. */
-export function layoutFits(layout: OpeningHoursLayout, hours: OpeningTimes): boolean {
+function layoutFits(layout: OpeningHoursLayout, hours: OpeningTimes): boolean {
   if (layout === "same") return allSame(hours, ROWS.same[0].indexes);
   if (layout === "weekdays") return allSame(hours, WEEKDAYS) && allSame(hours, WEEKEND);
   return true;
 }
 
 /** The simplest layout that shows `hours` without hiding a difference. */
-export const simplestLayout = (hours: OpeningTimes): OpeningHoursLayout =>
+const simplestLayout = (hours: OpeningTimes): OpeningHoursLayout =>
   LAYOUT_ORDER.find((layout) => layoutFits(layout, hours)) ?? "custom";
 
 /**

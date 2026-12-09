@@ -19,7 +19,7 @@ import { errorForLog, logger } from "../utils/logger";
  */
 export type WriteMode = "open" | "queue" | "read-only";
 
-export const WRITE_MODE_KEY = "write_mode";
+const WRITE_MODE_KEY = "write_mode";
 
 /** How long an isolate keeps the value it read (KV itself may add up to about a minute). */
 export const WRITE_MODE_CACHE_MS = 10_000;
@@ -34,7 +34,7 @@ export const readOnlyBody = {
 } as const satisfies ErrorResponse;
 
 /** The part of a KV binding this module uses. */
-export type SettingsStore = Pick<KVNamespace, "get">;
+type SettingsStore = Pick<KVNamespace, "get">;
 
 const ALIASES: Record<string, WriteMode> = {
   open: "open",

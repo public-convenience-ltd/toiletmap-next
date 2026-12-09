@@ -34,9 +34,9 @@ jobs:
       - name: Run Biome CI check
         run: pnpm ci:check
 
-  # Not a required check yet. Fails on unused files, dependencies and
-  # unlisted dependencies; unused exports and types are only listed (warnings)
-  # until they are trimmed. Config: knip.json.
+  # Not a required check yet. Fails on unused files, dependencies, exports
+  # and exported types, unlisted dependencies and duplicate exports.
+  # Config: knip.json.
   knip:
     name: Knip (unused code)
     runs-on: ubuntu-latest

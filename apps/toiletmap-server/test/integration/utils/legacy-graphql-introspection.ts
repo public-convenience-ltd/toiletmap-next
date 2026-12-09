@@ -5,7 +5,7 @@
  */
 
 /** Types the legacy schema had and the read-only schema deliberately drops. */
-export const REMOVED_LEGACY_TYPES = [
+const REMOVED_LEGACY_TYPES = [
   "Mutation",
   "MutationResponse",
   "ReportMutationResponse",
@@ -15,7 +15,7 @@ export const REMOVED_LEGACY_TYPES = [
   "Permission",
 ] as const;
 
-export const REMOVED_LEGACY_DIRECTIVES = ["auth"] as const;
+const REMOVED_LEGACY_DIRECTIVES = ["auth"] as const;
 
 type Named = { name: string };
 type IntrospectionSchema = {

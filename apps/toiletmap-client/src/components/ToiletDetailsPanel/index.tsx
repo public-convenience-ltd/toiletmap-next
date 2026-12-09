@@ -37,7 +37,7 @@ import { type PanelState, SHORT_MEDIA_QUERY, useLayoutReporter, usePanelMode } f
 import { Features, FeeAndNotes, OpeningHours } from "./ToiletDetails";
 import styles from "./ToiletDetailsPanel.module.css";
 
-export { freshnessLine, REMOVED_MESSAGE, removalSummary } from "./format";
+export { REMOVED_MESSAGE, removalSummary } from "./format";
 
 export const PENDING_MESSAGE = "You suggested a change to this toilet — it's awaiting review.";
 export const RESTORED_MESSAGE = "Thanks — it's back on the map.";

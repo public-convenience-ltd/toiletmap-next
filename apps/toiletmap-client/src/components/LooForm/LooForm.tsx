@@ -156,14 +156,14 @@ const FIELD_ORDER: LooFormField[] = [
  * Deep links into the form (used by "Report a problem" and the details panel), and the field
  * each one focuses: `/loos/:id/edit#hours`, `#notes`, `#location`.
  */
-export const SECTION_ANCHORS = {
+const SECTION_ANCHORS = {
   location: "location",
   hours: "openingTimes",
   notes: "notes",
 } as const satisfies Record<string, LooFormField>;
 
 /** The element the error summary links to for each field. */
-export const fieldId = (field: LooFormField): string => `field-${field}`;
+const fieldId = (field: LooFormField): string => `field-${field}`;
 
 /**
  * Read `compressed`, the map row a 200/201 save returns, from a save response: a row, null

@@ -33,7 +33,7 @@ export type LooInput = Partial<Omit<ApiLoo, "id" | "updatedAt">> & {
 };
 
 /** Fields that legitimately change on every write and are ignored when diffing records. */
-export const VOLATILE_FIELDS = ["updatedAt", "contributorsCount", "reports"] as const;
+const VOLATILE_FIELDS = ["updatedAt", "contributorsCount", "reports"] as const;
 
 /**
  * A user the mock Auth0 server signs in ("Someone else" on its login page), for tokens other

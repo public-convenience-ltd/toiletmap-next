@@ -1,7 +1,7 @@
 import type { Env } from "../../../src/types";
 
 /** Connection string for the local Supabase stack started by `pnpm supabase:start`. */
-export const DEFAULT_TEST_DATABASE_URL = "postgresql://postgres:postgres@localhost:54322/postgres";
+const DEFAULT_TEST_DATABASE_URL = "postgresql://postgres:postgres@localhost:54322/postgres";
 
 /**
  * Database URL used by the integration suite.
@@ -57,7 +57,7 @@ const readEnvironment = (): EnvironmentName => {
 };
 
 /** Rate limiter binding that always allows the request, like a missing binding would. */
-export const allowAllRateLimiter: Env["RATE_LIMIT_READ"] = {
+const allowAllRateLimiter: Env["RATE_LIMIT_READ"] = {
   limit: async () => ({ success: true }),
 };
 

@@ -22,7 +22,7 @@ import { MAP_CACHE_KEY } from "./constants";
 /** `[id, geohash, filterMask]`, the tuple `/api/loos/dump` serves. */
 export type { CompressedLoo };
 
-export const MAP_CACHE_SCHEMA_VERSION = 2;
+const MAP_CACHE_SCHEMA_VERSION = 2;
 export const MAP_CACHE_CHANNEL = "toiletmap-loos";
 
 export interface MapCacheRecord {

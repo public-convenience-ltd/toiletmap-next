@@ -4,7 +4,7 @@ import { isValidLatLng, type LatLng } from "../geometry";
  * A generous box around the UK (incl. Northern Ireland, Scilly, Shetland and the Channel Islands).
  * The map is worldwide: this only spots UK coordinates typed longitude first.
  */
-export const UK_BOUNDS = { minLat: 49, maxLat: 61, minLng: -9, maxLng: 2.5 } as const;
+const UK_BOUNDS = { minLat: 49, maxLat: 61, minLng: -9, maxLng: 2.5 } as const;
 
 export const isInUk = (lat: number, lng: number): boolean =>
   Number.isFinite(lat) &&

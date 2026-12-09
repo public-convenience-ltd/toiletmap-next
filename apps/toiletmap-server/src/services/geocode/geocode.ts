@@ -43,8 +43,8 @@ import type { FetchLike } from "../../types";
 export const OSM_ATTRIBUTION =
   "Data © OpenStreetMap contributors, ODbL 1.0. https://osm.org/copyright";
 
-export const NOMINATIM_SEARCH_URL = "https://nominatim.openstreetmap.org/search";
-export const POSTCODES_IO_URL = "https://api.postcodes.io";
+const NOMINATIM_SEARCH_URL = "https://nominatim.openstreetmap.org/search";
+const POSTCODES_IO_URL = "https://api.postcodes.io";
 export const GEOCODER_USER_AGENT = "ToiletMap/1.0 (+https://www.toiletmap.org.uk)";
 export const GEOCODER_REFERER = "https://www.toiletmap.org.uk/";
 
@@ -88,9 +88,7 @@ export const normaliseQuery = (query: string): string =>
   query.normalize("NFKC").replace(/\s+/g, " ").trim().toLowerCase();
 
 /** "sw1a 1aa" → { kind: "postcode", code: "SW1A1AA" }, "m1" → outcode, else null. */
-export const classifyPostcode = (
-  query: string,
-): { type: "postcode" | "outcode"; code: string } | null => {
+const classifyPostcode = (query: string): { type: "postcode" | "outcode"; code: string } | null => {
   const compact = query.replace(/\s+/g, "").toUpperCase();
   if (FULL_POSTCODE_PATTERN.test(compact)) return { type: "postcode", code: compact };
   if (OUTCODE_PATTERN.test(compact)) return { type: "outcode", code: compact };
@@ -202,7 +200,7 @@ export interface GeocoderOptions {
 /** `search` may use Nominatim; `suggest` (typing) only ever looks postcodes up. */
 export type GeocodeMode = "search" | "suggest";
 
-export interface SearchOptions {
+interface SearchOptions {
   /** Defaults to `search`. */
   mode?: GeocodeMode;
   /**

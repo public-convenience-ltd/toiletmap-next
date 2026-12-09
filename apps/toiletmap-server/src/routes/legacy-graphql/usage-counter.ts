@@ -63,10 +63,7 @@ const knownFieldName = (name: string): string => {
 const IPV4 = /^\d{1,3}(\.\d{1,3}){3}$/;
 
 /** Root field names of the operation that runs, in query order. */
-export const rootFieldNames = (
-  document: DocumentNode,
-  operationName: string | undefined,
-): string[] => {
+const rootFieldNames = (document: DocumentNode, operationName: string | undefined): string[] => {
   const operation = getOperationAST(document, operationName);
   if (!operation) return [];
   return operation.selectionSet.selections.flatMap((selection) =>

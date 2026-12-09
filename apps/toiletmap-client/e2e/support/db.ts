@@ -14,6 +14,5 @@ export {
   getFeedbackContaining,
   getPendingChangesForLoo,
   isStaleE2eRow,
-  type PendingChangeRow,
   sweepE2eRows,
 } from "../../../toiletmap-server/scripts/e2e-db";

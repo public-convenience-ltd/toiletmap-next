@@ -78,7 +78,7 @@ const MAX_VISITED_SELECTIONS = 5_000;
 export const READ_ONLY_MESSAGE = "This API is read-only; use the REST API.";
 
 /** Rejects any mutation or subscription operation during validation. */
-export const ReadOnlyOperationsRule = (context: ValidationContext): ASTVisitor => ({
+const ReadOnlyOperationsRule = (context: ValidationContext): ASTVisitor => ({
   OperationDefinition(node) {
     if (node.operation !== "query") {
       context.reportError(new GraphQLError(READ_ONLY_MESSAGE, { nodes: node }));
@@ -95,7 +95,7 @@ class LimitExceeded extends Error {}
  * on each operation, expanding fragments (with a cycle guard; cycles are
  * reported by NoFragmentCyclesRule).
  */
-export const QueryLimitsRule = (context: ValidationContext): ASTVisitor => {
+const QueryLimitsRule = (context: ValidationContext): ASTVisitor => {
   const limits = LEGACY_GRAPHQL_LIMITS;
 
   const walk = (

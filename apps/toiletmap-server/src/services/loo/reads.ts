@@ -29,7 +29,7 @@ const GEOHASH_PREFIX_ANY_LENGTH = new RegExp(`^${GEOHASH_CHARACTER_CLASS}*$`);
  * `startsWith` (LIKE) match. The REST route validates this too; the legacy
  * GraphQL resolvers rely on this check.
  */
-export const isGeohashPrefix = (value: string): boolean => GEOHASH_PREFIX_ANY_LENGTH.test(value);
+const isGeohashPrefix = (value: string): boolean => GEOHASH_PREFIX_ANY_LENGTH.test(value);
 
 /** A mutation base without its `areaId`: the loo as API responses carry it. */
 export const stripAreaId = ({ areaId: _areaId, ...loo }: LooMutationBase): LooResponse => loo;

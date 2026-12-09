@@ -15,7 +15,7 @@ import { CLIENT_URL } from "./env";
 export type StorageState = Awaited<ReturnType<BrowserContext["storageState"]>>;
 
 /** Creates toilets for one test and deletes them (plus pending changes) afterwards. */
-export interface LooFactory {
+interface LooFactory {
   /** Creates a toilet via the API as the mock "Test User". Name and location are randomised. */
   create(input?: Partial<LooInput>, label?: string): Promise<ApiLoo>;
   /** Registers a toilet created some other way (e.g. through the UI) for clean-up. */
@@ -45,7 +45,7 @@ const BLANK_PNG = Buffer.from(
  * Never hit tile.openstreetmap.org from tests (usage policy, speed, flakiness).
  * Leaflet behaves the same with blank tiles.
  */
-export async function blockMapTiles(context: BrowserContext): Promise<void> {
+async function blockMapTiles(context: BrowserContext): Promise<void> {
   await context.route(/^https:\/\/([a-z]\.)?tile\.openstreetmap\.org\//, (route) =>
     route.fulfill({ status: 200, contentType: "image/png", body: BLANK_PNG }),
   );
@@ -56,7 +56,7 @@ export async function blockMapTiles(context: BrowserContext): Promise<void> {
  * → "Continue as Test User" → /auth/callback (sets access_token, id_token and
  * the signed_in flag) → /.
  */
-export async function signInThroughMockAuth(page: Page): Promise<void> {
+async function signInThroughMockAuth(page: Page): Promise<void> {
   await page.goto("/auth/login");
   await page.getByRole("button", { name: /^Continue as / }).click();
   await page.waitForURL(`${CLIENT_URL}/`);
@@ -72,7 +72,7 @@ export async function signInThroughMockAuth(page: Page): Promise<void> {
  * "Test User"), minus the `Secure` flag.
  * `id_token` is omitted: nothing in the client reads it after sign-in.
  */
-export async function injectedSessionState(user?: MockUser): Promise<StorageState> {
+async function injectedSessionState(user?: MockUser): Promise<StorageState> {
   const accessToken = await issueAccessToken(user);
   const { hostname } = new URL(CLIENT_URL);
   const expires = Math.floor(Date.now() / 1000) + 86_400;

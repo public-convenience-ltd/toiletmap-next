@@ -41,11 +41,11 @@ interface UsePlaceSearchOptions {
   maxZoom?: number;
 }
 
-export const GEOCODE_PATH = "/api/geocode";
+const GEOCODE_PATH = "/api/geocode";
 /** Typing waits this long before looking a postcode up. */
-export const SEARCH_DEBOUNCE_MS = 400;
+const SEARCH_DEBOUNCE_MS = 400;
 /** A busy geocoder (503) is asked once more after its Retry-After, capped at this. */
-export const MAX_RETRY_WAIT_MS = 3000;
+const MAX_RETRY_WAIT_MS = 3000;
 
 /** Shaped like a UK postcode ("SW1A 1AA") or outcode ("M1", "SW1A"): looked up while typing. */
 export function looksLikePostcode(value: string): boolean {

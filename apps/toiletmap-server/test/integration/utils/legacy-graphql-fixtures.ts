@@ -7,7 +7,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import type { PrismaClientInstance } from "../../../src/prisma";
 
-export const LEGACY_FIXTURE_DIR = fileURLToPath(
+const LEGACY_FIXTURE_DIR = fileURLToPath(
   new URL("../../fixtures/legacy-graphql/", import.meta.url),
 );
 
@@ -71,7 +71,7 @@ export const loadSeedToilets = (): SeedToilet[] =>
   ).toilets;
 
 /** Contributor written on seeded rows, so a crashed run's leftovers are recognisable. */
-export const SEED_CONTRIBUTOR = "legacy-graphql-fixture";
+const SEED_CONTRIBUTOR = "legacy-graphql-fixture";
 
 /** `+00:00` instead of `Z`, the way Postgres writes timestamptz into audit JSON. */
 const asPostgresJsonTimestamp = (value: string | null) =>

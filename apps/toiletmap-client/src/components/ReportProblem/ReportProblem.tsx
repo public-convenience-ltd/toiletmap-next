@@ -37,7 +37,7 @@ interface ChoiceDef {
   label: string;
 }
 
-export const REPORT_CHOICES: readonly ChoiceDef[] = [
+const REPORT_CHOICES: readonly ChoiceDef[] = [
   { value: "permanently_closed", label: "It's permanently closed or demolished" },
   { value: "wrong_place", label: "It's in the wrong place on the map" },
   { value: "does_not_exist", label: "It doesn't exist" },
@@ -51,7 +51,7 @@ const choiceLabel = (choice: ReportChoice) =>
   REPORT_CHOICES.find((c) => c.value === choice)?.label ?? choice;
 
 /** Radius searched for the toilet this one duplicates, in metres. */
-export const DUPLICATE_RADIUS = 100;
+const DUPLICATE_RADIUS = 100;
 
 export interface ReportProblemProps {
   loo: LooDetail;
@@ -73,9 +73,9 @@ type NearbyState =
   | { status: "loaded"; items: NearbyLoo[] };
 
 /** The check step's button for a report a moderator checks first. */
-export const REPORT_LABEL = "Report it";
+const REPORT_LABEL = "Report it";
 /** …and for one that removes the toilet straight away (any signed-in user). */
-export const REMOVE_LABEL = "Remove it from the map";
+const REMOVE_LABEL = "Remove it from the map";
 
 /** Where the error summary's links point. */
 const ERROR_ANCHORS = {
