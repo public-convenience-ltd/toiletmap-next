@@ -50,7 +50,9 @@ Rules:
 
 - An anonymous `POST` or `PUT /api/loos` returns 202 and queues a `pending_change`. Track its
   id with `cleanupManager.trackPendingChange(id)`.
-- Never call real services. Mock `fetch` for geocoders, Slack and Auth0.
+- Never call real services. Mock `fetch` for geocoders, Slack and Auth0. Both projects'
+  setup files install `test/network-guard.ts`: a real `fetch` to anything but the mock Auth0
+  fails the test, even when the code under test catches the error.
 - Rate limiters allow everything in tests. Limiter keys are unit-tested in
   `test/unit/rate-limit-keys.test.ts`.
 - The daily cap is set very high in `buildTestEnv`. `loos.daily-cap.spec.ts` sets its own.

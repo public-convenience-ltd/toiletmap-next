@@ -4,7 +4,15 @@
 import { generateKeyPairSync } from "node:crypto";
 import { authenticateToken } from "@toiletmap/auth";
 import { describe, expect, it } from "vitest";
-import { type AuthServer, startAuthServer } from "./auth-server";
+import { allowOrigin } from "../../network-guard";
+import { type AuthServer, startAuthServer as startMockAuth0 } from "./auth-server";
+
+/** Starts a mock Auth0 that this file may `fetch` (test/network-guard.ts). */
+const startAuthServer = async (options: Parameters<typeof startMockAuth0>[0]) => {
+  const server = await startMockAuth0(options);
+  allowOrigin(new URL(server.issuer).origin);
+  return server;
+};
 
 const audience = "https://example.test/api";
 const clientId = "custom-client";

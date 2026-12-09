@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { getTestContext } from "./setup";
 import { cleanupManager } from "./utils/cleanup";
 import type { QueuedBody } from "./utils/response-types";
@@ -166,8 +166,19 @@ describe("Authentication via Cookies", () => {
 });
 
 describe("Auth0 signing keys unavailable", () => {
-  /** Nothing listens here, so the JWKS fetch fails. */
+  /** An issuer whose JWKS fetch fails, as when Auth0 cannot be reached. */
   const OUTAGE_ENV = { AUTH0_ISSUER_BASE_URL: "http://127.0.0.1:9/" };
+
+  beforeEach(() => {
+    const guardedFetch = globalThis.fetch;
+    vi.spyOn(globalThis, "fetch").mockImplementation((input, init) =>
+      new URL(input instanceof Request ? input.url : input.toString()).origin ===
+      new URL(OUTAGE_ENV.AUTH0_ISSUER_BASE_URL).origin
+        ? Promise.reject(new TypeError("fetch failed"))
+        : guardedFetch(input, init),
+    );
+  });
+  afterEach(() => vi.restoreAllMocks());
 
   it("treats a bearer token as anonymous on optional-auth routes", async () => {
     const { issueToken } = getTestContext();
