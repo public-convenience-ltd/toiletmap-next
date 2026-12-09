@@ -11,13 +11,15 @@ import type { PrismaClientInstance } from "../../src/prisma";
 import { DATASET_EXPORT_CRON, handleScheduled } from "../../src/services/export";
 import { PendingChangeService } from "../../src/services/pending-change/pending-change.service";
 import { getPrismaClient } from "./setup";
-import { cleanupManager } from "./utils/cleanup";
 import { buildTestEnv } from "./utils/env";
+import { createFixtureFactory } from "./utils/fixtures";
 
 const HOUR = 60 * 60;
 const DAY = 24 * HOUR;
 /** Room for the time between seeding a row and reading its age. */
 const SLACK_SECONDS = 60;
+
+const fixtures = createFixtureFactory();
 
 /**
  * Queues a change that was submitted `ageSeconds` ago by the database's
@@ -25,11 +27,13 @@ const SLACK_SECONDS = 60;
  */
 const seedChange = async (ageSeconds: number, status: "pending" | "rejected" = "pending") => {
   const prisma = getPrismaClient();
-  const record = await prisma.pending_change.create({
-    data: { type: "create", loo_id: null, payload: {}, ip: null, status },
-    select: { id: true },
+  const record = await fixtures.pendingChanges.create({
+    type: "create",
+    loo_id: null,
+    payload: {},
+    ip: null,
+    status,
   });
-  cleanupManager.trackPendingChange(record.id);
   await prisma.$executeRaw`
     UPDATE pending_change
     SET submitted_at = now() - make_interval(secs => ${ageSeconds}::int)

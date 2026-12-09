@@ -136,15 +136,12 @@ describe("runbook: revert-by-account.sql", () => {
     const createdId = (await readJson<SavedLooBody>(created)).id;
     cleanupManager.trackLoo(createdId);
 
-    const pending = await getPrismaClient().pending_change.create({
-      data: {
-        type: "update",
-        loo_id: edited.id,
-        payload: { notes: "More vandalism" },
-        submitter_sub: vandal,
-      },
+    const pending = await fixtures.pendingChanges.create({
+      type: "update",
+      loo_id: edited.id,
+      payload: { notes: "More vandalism" },
+      submitter_sub: vandal,
     });
-    cleanupManager.trackPendingChange(pending.id);
 
     // Dry run: nothing changes.
     await runRunbook("revert-by-account.sql", { sub: vandal, since }, false);
@@ -201,16 +198,13 @@ describe("runbook: erase-contributor.sql", () => {
       (await put(shared.id, { notes: "By other" }, bearerFor(otherSub, "Keeper"))).status,
     ).toBe(200);
 
-    const pending = await getPrismaClient().pending_change.create({
-      data: {
-        type: "update",
-        loo_id: shared.id,
-        payload: { notes: "Queued by them" },
-        submitted_by: handle,
-        submitter_sub: sub,
-      },
+    const pending = await fixtures.pendingChanges.create({
+      type: "update",
+      loo_id: shared.id,
+      payload: { notes: "Queued by them" },
+      submitted_by: handle,
+      submitter_sub: sub,
     });
-    cleanupManager.trackPendingChange(pending.id);
 
     const vars = { handle, pseudonym, sub };
     await runRunbook("erase-contributor.sql", vars, false);

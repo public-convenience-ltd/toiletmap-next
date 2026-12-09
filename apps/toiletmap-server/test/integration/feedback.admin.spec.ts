@@ -10,10 +10,12 @@ import { describe, expect, it } from "vitest";
 import { __adminRoleTestUtils } from "../../src/auth/auth0-lookups";
 import { createPrismaClient } from "../../src/prisma";
 import { getPrismaClient } from "./setup";
-import { cleanupManager } from "./utils/cleanup";
 import { getTestDatabaseUrl } from "./utils/env";
+import { createFixtureFactory } from "./utils/fixtures";
 import { sessionHeaders } from "./utils/session";
 import { callApi } from "./utils/test-client";
+
+const fixtures = createFixtureFactory();
 
 const feedbackSessionHeaders = (permissions: string[]) =>
   sessionHeaders({
@@ -39,15 +41,12 @@ const seed = async (
   text: string,
   extra: { email?: string | null; route?: string; createdAt?: Date } = {},
 ) => {
-  const row = await getPrismaClient().feedback.create({
-    data: {
-      feedback_text: text,
-      email: extra.email ?? null,
-      route: extra.route ?? "/",
-      created_at: extra.createdAt ?? new Date(FUTURE),
-    },
+  const row = await fixtures.feedback.create({
+    feedback_text: text,
+    email: extra.email ?? null,
+    route: extra.route ?? "/",
+    created_at: extra.createdAt ?? new Date(FUTURE),
   });
-  cleanupManager.trackFeedback(row.id);
   return row;
 };
 

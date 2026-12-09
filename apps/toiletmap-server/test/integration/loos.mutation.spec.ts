@@ -271,6 +271,10 @@ describe("Legacy dataset write coverage", () => {
 
       if (payload.areaId) {
         try {
+          const existing = await prisma.areas.findUnique({
+            where: { id: payload.areaId },
+            select: { id: true },
+          });
           await prisma.areas.upsert({
             where: { id: payload.areaId },
             update: {},
@@ -283,6 +287,8 @@ describe("Legacy dataset write coverage", () => {
               priority: index + 1,
             },
           });
+          // Delete only the areas this test made.
+          if (!existing) cleanupManager.trackArea(payload.areaId);
         } catch (error) {
           if (error instanceof Error && /permission denied/i.test(error.message)) {
             payload.areaId = null;

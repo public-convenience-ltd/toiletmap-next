@@ -24,7 +24,7 @@ import type {
   SavedLooBody as SavedBody,
   UpdatesBody,
 } from "./utils/response-types";
-import { bearer, sessionHeaders } from "./utils/session";
+import { adminSessionHeaders, bearer } from "./utils/session";
 import { callApi, jsonRequest, readJson } from "./utils/test-client";
 
 const fixtures = createFixtureFactory();
@@ -320,19 +320,16 @@ describe("GET /api/loos/updates freshness", () => {
     const dump = await getDump();
     const dumpBody = await readJson<DumpBody>(dump.response);
 
-    const prisma = getPrismaClient();
-    const change = await prisma.pending_change.create({
-      data: { type: "update", loo_id: loo.id, payload: { radar: true }, ip: "127.0.0.1" },
+    const change = await fixtures.pendingChanges.create({
+      type: "update",
+      loo_id: loo.id,
+      payload: { radar: true },
+      ip: "127.0.0.1",
     });
-    cleanupManager.trackPendingChange(change.id);
 
     const approve = await callApi(`/admin/pending/${change.id}/approve`, {
       method: "POST",
-      headers: sessionHeaders({
-        sub: "auth0|test-admin",
-        permissions: ["access:admin"],
-        profile: { name: "Test Admin" },
-      }),
+      headers: adminSessionHeaders({ profile: { name: "Test Admin" } }),
     });
     expect(approve.headers.get("location")).toBe("/admin/pending?notice=approved");
 
