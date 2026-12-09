@@ -106,6 +106,26 @@ and `GITHUB_OAUTH_CLIENT_SECRET` (set in production; they turn on CMS sign-in,
 [cms.md](../apps/toiletmap-client/docs/cms.md)). Plain vars live in each
 `wrangler.jsonc`; a deploy replaces any var set in the dashboard, so change vars in the file.
 
+`SITE_PROXY_SECRET` (optional, on **both** workers, the same value) limits place search
+(`GET /api/geocode`) to the site's own worker. Unset, the server answers anyone and logs a
+warning once per isolate; deploys do not check for it. To turn it on, set it on the client first
+(the server ignores the header until it has the secret), then on the server:
+
+```bash
+SECRET=$(openssl rand -hex 32)
+(cd apps/toiletmap-client && printf '%s' "$SECRET" | pnpm exec wrangler secret put SITE_PROXY_SECRET --env production)
+(cd apps/toiletmap-server && printf '%s' "$SECRET" | pnpm exec wrangler secret put SITE_PROXY_SECRET --env production)
+unset SECRET
+```
+
+Then search for a place on the site: it should still find it. To rotate, delete the server's
+copy first (`pnpm exec wrangler secret delete SITE_PROXY_SECRET --env production` in
+`apps/toiletmap-server`), then run the commands above. Search keeps working throughout; from
+the delete to the last command the server answers anyone, as it does when unset. Changing the
+two values without the delete, in either order, refuses the site's searches (403) between the
+two commands instead. Previews get their own per-branch value
+([previews](#previews)); local development uses `local-dev-only` from `env.development`.
+
 The Management app behind `AUTH0_MANAGEMENT_CLIENT_ID` needs only the `read:users` scope
 ([admin access](auth.md#admin-access)). To trim an older, wider grant: Auth0 dashboard →
 Applications → APIs → **Auth0 Management API** → **Machine to Machine Applications** → that
@@ -160,7 +180,9 @@ deploys both workers.
 `deploy-preview.yml` deploys every pushed branch as `<branch>-toiletmap-server` and
 `<branch>-toiletmap-client`. It skips `main`, `postgres-staging`, `renovate/**` and
 `dependabot/**`. It sets their Auth0 client secrets with `wrangler secret put` and comments
-the URLs on the pull request. A newer push cancels an older run for the same branch.
+the URLs on the pull request. Both previews of a branch also get the same `SITE_PROXY_SECRET`,
+derived from `AUTH0_CLIENT_SECRET` and the branch name (an HMAC); without that GitHub secret
+they get none, and place search stays open. A newer push cancels an older run for the same branch.
 
 The server preview also gets `AUTH0_MANAGEMENT_CLIENT_ID` and `AUTH0_MANAGEMENT_CLIENT_SECRET`,
 from the `PREVIEW_AUTH0_MANAGEMENT_*` GitHub secrets. They belong to a separate Auth0

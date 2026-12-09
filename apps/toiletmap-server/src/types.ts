@@ -92,6 +92,14 @@ export interface Env {
   TURNSTILE_SECRET_KEY?: string;
 
   /**
+   * Optional secret shared with the site's worker, which sends it on the place
+   * searches its proxy forwards. When set, `GET /api/geocode` answers only those
+   * (src/middleware/require-site-proxy.ts). Unset leaves place search open to
+   * any caller. A worker secret in production and previews, never a var there.
+   */
+  SITE_PROXY_SECRET?: string;
+
+  /**
    * KV namespace for operational settings that must survive deploys. Key
    * `write_mode` is the write kill switch: `open` | `queue` | `read-only`
    * (src/services/write-mode.ts, docs/runbooks/kill-switch.md). Bound in
