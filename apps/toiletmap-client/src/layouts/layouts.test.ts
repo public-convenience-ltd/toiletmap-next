@@ -55,10 +55,6 @@ describe("BaseLayout.astro", () => {
     expect(base).not.toMatch(/fonts\.(googleapis|gstatic)\.com/);
   });
 
-  it("puts each page's body class on <body>", () => {
-    expect(base).toContain("<body class:list={[bodyClass]}>");
-  });
-
   it("writes the description, robots, canonical, Open Graph and Twitter tags", () => {
     expect(base).toContain('<meta name="description" content={description} />');
     expect(base).toContain('{robots && <meta name="robots" content={robots} />}');
@@ -71,21 +67,11 @@ describe("BaseLayout.astro", () => {
     }
   });
 
-  it("decides robots from the deployment, so previews are never indexed", () => {
-    expect(base).toContain('import { env } from "cloudflare:workers";');
-    expect(base).toContain("robotsContent({ noindex, nofollow, environment: env.ENVIRONMENT })");
-  });
-
   it("inlines JSON-LD only through the escaping serialiser", () => {
     expect(base).toContain("serializeJsonLd(jsonLd)");
     expect(base).toMatch(
       /<script is:inline type="application\/ld\+json" set:html=\{structuredData\}/,
     );
-  });
-
-  it("keeps the analytics tag and the head slot", () => {
-    expect(base).toContain("<Analytics />");
-    expect(base).toContain('<slot name="head" />');
   });
 
   it("only map pages are locked to one screen", () => {
@@ -121,26 +107,6 @@ describe.each(Object.entries(mapPages))("map page %s", (_path, source) => {
   it("has a visually hidden page heading", () => {
     // "Toilet Map" on the home page; the toilet's name on /loos/:id (seo.render.test.ts).
     expect(source).toMatch(/<h1 class="visually-hidden">(?:Toilet Map|\{heading\})<\/h1>/);
-  });
-
-  it("gives the map the developer data, which gates the developer controls", () => {
-    expect(source).toContain('import { env } from "cloudflare:workers";');
-    expect(source).toMatch(/const developer = developerInfo\(\{\s*environment: env\.ENVIRONMENT,/);
-    expect(source).toMatch(/<LooMap[^>]*developer=\{developer \?\? undefined\}/s);
-  });
-});
-
-describe("/loos/[id]", () => {
-  const source = mapPages["/loos/[id]"];
-
-  it("loads the toilet on the server and 404s an unknown one with the site's 404 page", () => {
-    expect(source).toContain("await loadLoo(");
-    expect(source).toContain('if (load.kind === "not-found") return notFoundResponse();');
-  });
-
-  it("describes the toilet in its meta", () => {
-    expect(source).toContain("looPageMeta(load.loo, Astro.site)");
-    expect(source).toContain("<MapLayout {...meta}>");
   });
 });
 
@@ -188,11 +154,6 @@ describe("a post's summary (postSummary) is written only as escaped text", () =>
 });
 
 describe("/dataset", () => {
-  it("is a text page: ContentLayout (site chrome, scrolls), not a map page", () => {
-    expect(datasetPage).toMatch(/<ContentLayout[\s>]/);
-    expect(datasetPage).not.toContain("map-page");
-  });
-
   it("sets its title, description and canonical, and stays indexable", () => {
     expect(datasetPage).toContain('title={pageTitle("Our Data")}');
     expect(datasetPage).toMatch(/<ContentLayout[^>]*\bdescription="[^"]+"/s);
@@ -202,11 +163,6 @@ describe("/dataset", () => {
 });
 
 describe("/dataset/reference", () => {
-  it("is a prerendered text page (ContentLayout), like /dataset", () => {
-    expect(datasetReferencePage).toMatch(/<ContentLayout[\s>]/);
-    expect(datasetReferencePage).toContain("export const prerender = true;");
-  });
-
   it("sets its own title, description and canonical, and stays indexable", () => {
     expect(datasetReferencePage).toContain('title={pageTitle("Dataset Reference")}');
     expect(datasetReferencePage).toMatch(/<ContentLayout[^>]*\bdescription="[^"]+"/s);

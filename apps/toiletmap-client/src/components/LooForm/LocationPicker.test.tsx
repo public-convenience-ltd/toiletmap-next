@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { useState } from "preact/hooks";
 import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from "vitest";
 import { SEARCH_DEBOUNCE_MS } from "../../hooks/usePlaceSearch";
+import { jsonResponse, stubFetch, stubLocalStorage } from "../../test/stubs.testutil";
 import { onTheWire } from "../../test/wire";
 import { MAP_VIEW_STORAGE_KEY } from "../LooMap/mapView";
 import type { LatLng } from "./geometry";
@@ -411,31 +412,9 @@ const statusText = () =>
     .map((el) => el.textContent)
     .join(" ");
 
-/** Node's own (non-functional) localStorage shadows happy-dom's here, so use a memory one. */
-const memoryStorage = (): Storage => {
-  const items = new Map<string, string>();
-  return {
-    get length() {
-      return items.size;
-    },
-    clear: () => items.clear(),
-    getItem: (key) => items.get(key) ?? null,
-    key: (index) => [...items.keys()][index] ?? null,
-    removeItem: (key) => {
-      items.delete(key);
-    },
-    setItem: (key, value) => {
-      items.set(key, String(value));
-    },
-  };
-};
-
 let fetchMock: Mock<typeof fetch>;
 /** Rows the fake `/api/loos/proximity` returns. */
 let proximityRows: unknown[];
-
-const json = (body: unknown, status = 200) =>
-  new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
 
 /** The attribution `/api/geocode` sends with Nominatim results. */
 const OSM = "Data © OpenStreetMap contributors, ODbL 1.0. https://osm.org/copyright";
@@ -455,16 +434,15 @@ beforeEach(() => {
   fake.state.zoom = 13;
   fake.state.resizeJitter = [0, 0];
   proximityRows = [];
-  fetchMock = vi.fn<typeof fetch>((input) => {
+  fetchMock = stubFetch((input) => {
     const url = String(input);
     if (url.includes("/api/loos/proximity")) {
-      return Promise.resolve(json({ data: proximityRows, count: 0 }));
+      return Promise.resolve(jsonResponse(200, { data: proximityRows, count: 0 }));
     }
-    return Promise.resolve(json([]));
+    return Promise.resolve(jsonResponse(200, []));
   });
-  vi.stubGlobal("fetch", fetchMock);
   window.history.replaceState(null, "", "/");
-  vi.stubGlobal("localStorage", memoryStorage());
+  stubLocalStorage();
 });
 
 afterEach(() => {
@@ -659,7 +637,6 @@ describe("LocationPicker: edit mode", () => {
     expect(within(mapWrap).queryByText("Locked")).toBeNull();
     expect(within(mapWrap).getByRole("button", { name: "Change location" })).toBeInTheDocument();
     expect(fake.containers[0]).toHaveAttribute("aria-label", LOCKED_MAP_LABEL);
-    expect(LOCKED_MAP_LABEL).toBe("Map of where the toilet is. Choose Change location to move it.");
     // Nothing under the map: the pin and Change location say it all.
     expect(line()).toBeNull();
     expect(screen.queryByText(/This is where the toilet is/)).toBeNull();
@@ -672,7 +649,7 @@ describe("LocationPicker: edit mode", () => {
     expect(screen.queryByText(/locked/i)).toBeNull();
   });
 
-  it("no longer overrides Leaflet's default (unpkg) marker icon", async () => {
+  it("gives every marker its own icon, so Leaflet's default (unpkg) icon is never set up", async () => {
     const L = (await import("leaflet")).default as unknown as {
       Icon: { Default: { mergeOptions: Mock } };
     };
@@ -712,7 +689,6 @@ describe("LocationPicker: edit mode", () => {
     expect(fake.containers[0]).toHaveAttribute("aria-label", MOVING_MAP_LABEL);
     expect(fake.containers[0]).toHaveAttribute("aria-describedby", "location-line");
     expect(lineText()).toBe(INSTRUCTION);
-    expect(INSTRUCTION).toBe("Move the map until the pin is on the toilet's entrance.");
     expect(announced()).toBe("");
     // Nothing kept yet away from the saved spot: Reset would only repeat Cancel move.
     expect(queryButton("Reset to original location")).toBeNull();
@@ -938,7 +914,6 @@ describe("LocationPicker: add mode", () => {
     expect(queryButton("Use this location")).toBeNull();
     const zoomIn = button(ZOOM_IN_LABEL);
     expect(zoomIn).toBeEnabled();
-    expect(ZOOM_IN_LABEL).toBe("Zoom in to place the pin");
     // The button is the message: the line still says only what to do.
     expect(lineText()).toBe(INSTRUCTION);
     expect(screen.getAllByText(/Zoom in/)).toHaveLength(1);
@@ -1357,7 +1332,7 @@ describe("LocationPicker: nearby toilets", () => {
 
   it("still confirms when the lookup fails", async () => {
     const user = userEvent.setup();
-    fetchMock.mockImplementation(() => Promise.resolve(json({ message: "nope" }, 500)));
+    fetchMock.mockImplementation(() => Promise.resolve(jsonResponse(500, { message: "nope" })));
     const onChange = renderAdd();
     await user.click(button("Use this location"));
     await waitFor(() => expect(onChange).toHaveBeenCalledWith(51.5, -0.12));
@@ -1557,7 +1532,6 @@ describe("LocationPicker: use my location", () => {
     expect(theMap().setView).toHaveBeenLastCalledWith([52.95, -1.15], 18, { animate: false });
     expect(onChange).not.toHaveBeenCalled();
     expect(lineText()).toBe(JUMP_ADD);
-    expect(JUMP_ADD).toBe("Pin placed. Check it's on the entrance.");
     expect(announced()).toBe("Pin placed at your location. Check it's on the entrance.");
     expect(button("Use my location")).toHaveFocus();
     expect(await resolveWith(controller)).toEqual({
@@ -1700,7 +1674,7 @@ describe("LocationPicker: search", () => {
       const url = String(input);
       if (url.startsWith("/api/geocode?")) {
         return Promise.resolve(
-          json({
+          jsonResponse(200, {
             results: [
               {
                 label: "Leeds Station",
@@ -1714,7 +1688,7 @@ describe("LocationPicker: search", () => {
           }),
         );
       }
-      return Promise.resolve(json({ data: [] }));
+      return Promise.resolve(jsonResponse(200, { data: [] }));
     });
     const onChange = vi.fn();
     render(<LocationPicker mode="add" location={null} onChange={onChange} />);
@@ -1737,13 +1711,13 @@ describe("LocationPicker: search", () => {
       const url = String(input);
       if (url.startsWith("/api/geocode?")) {
         return Promise.resolve(
-          json({
+          jsonResponse(200, {
             results: [{ label: "Leeds Station", lat: 53.7951, lng: -1.5481, kind: "place" }],
             attribution: OSM,
           }),
         );
       }
-      return Promise.resolve(json({ data: [] }));
+      return Promise.resolve(jsonResponse(200, { data: [] }));
     });
 
   it("the box stops naming the result once something else moves the map", async () => {
@@ -1835,9 +1809,9 @@ describe("LocationPicker: search keyboard and feedback", () => {
       const url = String(input);
       if (url.startsWith("/api/geocode?")) {
         calls.push(url);
-        return Promise.resolve(json({ results, attribution }));
+        return Promise.resolve(jsonResponse(200, { results, attribution }));
       }
-      return Promise.resolve(json({ data: [] }));
+      return Promise.resolve(jsonResponse(200, { data: [] }));
     });
     return calls;
   };
@@ -1880,12 +1854,12 @@ describe("LocationPicker: search keyboard and feedback", () => {
         ? new Promise<Response>((resolve) => {
             answer = resolve;
           })
-        : Promise.resolve(json({ data: [] })),
+        : Promise.resolve(jsonResponse(200, { data: [] })),
     );
     await user.keyboard("{Enter}");
     const status = await screen.findByText("Searching…");
     expect(status).toHaveAttribute("role", "status");
-    answer(json({ results: [], attribution: null }));
+    answer(jsonResponse(200, { results: [], attribution: null }));
     expect(
       await screen.findByText(
         "No places found. Search covers Great Britain only. Elsewhere, move the map or enter coordinates.",
@@ -1950,8 +1924,11 @@ describe("LocationPicker: search keyboard and feedback", () => {
     fetchMock.mockImplementation((input) =>
       Promise.resolve(
         String(input).startsWith("/api/geocode?")
-          ? json({ message: "Place search is unavailable.", error: "geocoder_unavailable" }, 502)
-          : json({ data: [] }),
+          ? jsonResponse(502, {
+              message: "Place search is unavailable.",
+              error: "geocoder_unavailable",
+            })
+          : jsonResponse(200, { data: [] }),
       ),
     );
     renderPicker();
@@ -2230,10 +2207,13 @@ describe("LocationPicker: a small move is kept when you carry on with the form",
     fetchMock.mockImplementation((input) => {
       if (String(input).startsWith("/api/geocode?")) {
         return Promise.resolve(
-          json({ results: [{ label: "Hyde Park", ...far, kind: "place" }], attribution: OSM }),
+          jsonResponse(200, {
+            results: [{ label: "Hyde Park", ...far, kind: "place" }],
+            attribution: OSM,
+          }),
         );
       }
-      return Promise.resolve(json({ data: [] }));
+      return Promise.resolve(jsonResponse(200, { data: [] }));
     });
     renderEdit({ canWriteDirectly: true });
     await user.click(button("Change location"));
@@ -2977,7 +2957,7 @@ describe("LocationPicker: what the strip and buttons look like", () => {
   });
 });
 
-describe("LocationPicker: one line, said once (second pass)", () => {
+describe("LocationPicker: one line, said once", () => {
   const stubGeolocation = (latitude: number, longitude: number, accuracy = 10) =>
     Object.defineProperty(navigator, "geolocation", {
       configurable: true,
@@ -3185,7 +3165,7 @@ describe("LocationPicker: one line, said once (second pass)", () => {
     });
   });
 
-  it("bug 1: a later jump or pan clears a rough fix's warning", async () => {
+  it("a later jump or pan clears a rough fix's warning", async () => {
     const user = userEvent.setup();
     stubGeolocation(52.95, -1.15, 400);
     render(
@@ -3204,7 +3184,7 @@ describe("LocationPicker: one line, said once (second pass)", () => {
     expect(screen.queryByText(/only accurate/)).toBeNull();
   });
 
-  it("bug 1: a pan clears a geolocation error and a rough fix while editing", async () => {
+  it("a pan clears a geolocation error and a rough fix while editing", async () => {
     const user = userEvent.setup();
     stubGeolocation(ORIGINAL.lat + 30 / 111_195, ORIGINAL.lng, 400);
     render(<Harness initial={ORIGINAL} originalLocation={ORIGINAL} onChange={vi.fn()} />);
@@ -3219,7 +3199,7 @@ describe("LocationPicker: one line, said once (second pass)", () => {
     expect(lineText()).toBe("Moved 31 m north.");
   });
 
-  it("bug 2: answering No after a jump clears the duplicate issue", async () => {
+  it("answering No after a jump clears the duplicate issue", async () => {
     const user = userEvent.setup();
     proximityRows = [
       { id: "next", name: "Women's toilets", location: offset(ORIGINAL, 25, 0), active: true },
@@ -3245,7 +3225,7 @@ describe("LocationPicker: one line, said once (second pass)", () => {
     expect(lineText()).toBe("Moved 22 m north. Check the pin is on the entrance.");
   });
 
-  it("bug 3: a zoom alone is not a move (the exact centre is put back)", async () => {
+  it("a zoom alone is not a move (the exact centre is put back)", async () => {
     const user = userEvent.setup();
     const onPendingChange = vi.fn();
     render(
@@ -3284,7 +3264,7 @@ describe("LocationPicker: one line, said once (second pass)", () => {
     expect(map.getCenter()).toEqual(fake.toLatLng(offset(ORIGINAL, 200, 0)));
   });
 
-  it("bug 4: adding, typed coordinates place the pin without naming Use this location", async () => {
+  it("adding, typed coordinates place the pin without naming Use this location", async () => {
     const user = userEvent.setup();
     render(
       <Harness
@@ -3341,7 +3321,7 @@ describe("LocationPicker: one line, said once (second pass)", () => {
   });
 });
 
-describe("LocationPicker: third pass review fixes", () => {
+describe("LocationPicker: messages, alerts and the line as the map moves", () => {
   const region = () =>
     document.querySelector<HTMLElement>('[class*="srOnly"][role="status"]') as HTMLElement;
   /** The node holding the live region's message now (a new one for each message). */

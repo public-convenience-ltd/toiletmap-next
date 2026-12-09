@@ -1,5 +1,6 @@
 import { clear } from "idb-keyval";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { jsonResponse, stubFetch, stubLocalStorage } from "../test/stubs.testutil";
 import { onTheWire } from "../test/wire";
 import { clearLooDetailCache, type LooDetail, peekLooDetail, primeLooDetail } from "./loos";
 import { blankLoo } from "./loos.testutil";
@@ -42,31 +43,6 @@ const loo = (overrides: Partial<LooDetail> = {}): LooDetail => ({
   ...overrides,
 });
 
-const jsonResponse = (status: number, body: unknown) =>
-  new Response(body === undefined ? null : JSON.stringify(body), {
-    status,
-    headers: { "content-type": "application/json" },
-  });
-
-/** Node's own (non-functional) localStorage shadows happy-dom's here, so use a memory one. */
-function memoryStorage(): Storage {
-  const map = new Map<string, string>();
-  return {
-    get length() {
-      return map.size;
-    },
-    clear: () => map.clear(),
-    getItem: (key) => map.get(key) ?? null,
-    key: (index) => Array.from(map.keys())[index] ?? null,
-    removeItem: (key) => {
-      map.delete(key);
-    },
-    setItem: (key, value) => {
-      map.set(key, String(value));
-    },
-  };
-}
-
 let fetchMock: ReturnType<typeof vi.fn>;
 
 const lastCall = () => {
@@ -78,9 +54,8 @@ beforeEach(async () => {
   resetMapCacheForTests();
   await clear();
   clearLooDetailCache();
-  vi.stubGlobal("localStorage", memoryStorage());
-  fetchMock = vi.fn();
-  vi.stubGlobal("fetch", fetchMock);
+  stubLocalStorage();
+  fetchMock = stubFetch();
 });
 
 afterEach(() => {
