@@ -1,5 +1,7 @@
 import { getLoo } from "./support/api";
 import { expect, test } from "./support/fixtures";
+import { box } from "./support/form";
+import { isOnTop } from "./support/layout";
 import {
   closeCollapsedWithEscape,
   collapseDetailsWithEscape,
@@ -13,10 +15,85 @@ import {
 
 /**
  * Ported from legacy cypress/e2e/{desktop,mobile}/index.cy.ts: the map renders
- * markers, a marker opens the details panel, and deep links work.
+ * markers, a marker opens the details panel, and deep links work. Also the map's place
+ * search and filters.
  */
 
+/**
+ * A random spot in the English Channel, for a test that counts the markers around it: no
+ * seed rows, and away from the other fixtures (support/api.ts, deepLinkSpot).
+ */
+const seaSpot = () => ({
+  lat: Number((49.9 + Math.random() * 0.2).toFixed(6)),
+  lng: Number((-4.0 + Math.random() * 1.0).toFixed(6)),
+});
+
 test.describe("map", () => {
+  test("a place search moves the map there; a filter hides the toilets without that feature", {
+    tag: "@desktop",
+  }, async ({ page, loos }) => {
+    const spot = seaSpot();
+    // About 450 m apart: two markers either side of the place, never one cluster at zoom 15.
+    await loos.create({ location: spot, accessible: true }, "map search accessible");
+    await loos.create(
+      { location: { lat: spot.lat + 0.004, lng: spot.lng }, accessible: false },
+      "map search other",
+    );
+    const place = { lat: spot.lat + 0.002, lng: spot.lng };
+    // Never the real geocoder: one place, with the attribution Nominatim's results carry.
+    const searches: URL[] = [];
+    await page.route(/\/api\/geocode(\?|$)/, (route) => {
+      searches.push(new URL(route.request().url()));
+      return route.fulfill({
+        json: {
+          results: [{ label: "Testport, Devon, England", ...place, kind: "place" }],
+          attribution: "© OpenStreetMap contributors",
+        },
+      });
+    });
+
+    await page.goto("/");
+    await waitForMap(page);
+    const searchbox = page.getByRole("searchbox", { name: "Search for a location" });
+    await searchbox.fill("Testport");
+    // A place name is only looked up on Enter (no autocomplete from Nominatim).
+    await searchbox.press("Enter");
+    const suggestion = page
+      .getByRole("list", { name: "Location suggestions" })
+      .getByRole("button", { name: "Testport, Devon, England" });
+    await expect(suggestion).toBeVisible();
+    await expect(page.getByText(/^Search results © OpenStreetMap contributors/)).toBeVisible();
+    expect(searches.map((url) => url.searchParams.get("mode"))).toEqual([null]);
+    await suggestion.click();
+
+    // The map is centred on the place: "Add a toilet here" follows its centre.
+    const add = page.getByRole("link", { name: "Add a toilet here" });
+    await expect
+      .poll(async () => {
+        const href = new URL((await add.getAttribute("href")) ?? "", page.url());
+        const lat = Number(href.searchParams.get("lat"));
+        const lng = Number(href.searchParams.get("lng"));
+        return Math.abs(lat - place.lat) < 1e-4 && Math.abs(lng - place.lng) < 1e-4;
+      })
+      .toBe(true);
+    const markers = page.locator("#map .loo-marker");
+    await expect(markers).toHaveCount(2);
+
+    // Accessible only: the other toilet (north of the place) goes.
+    await page.getByRole("button", { name: "Filters", exact: true }).click();
+    await page.getByRole("button", { name: "Accessible", exact: true }).click();
+    await expect(page.getByRole("button", { name: "Filters (1 active)" })).toBeVisible();
+    await expect(markers).toHaveCount(1);
+    const map = await box(page.locator("#map"));
+    const kept = await box(markers.first());
+    expect(kept.y + kept.height, "the accessible toilet, south of the place").toBeGreaterThan(
+      map.y + map.height / 2,
+    );
+
+    await page.getByRole("button", { name: "Reset filters" }).click();
+    await expect(markers).toHaveCount(2);
+  });
+
   test("home page renders the map with markers or clusters", async ({ page }) => {
     await page.goto("/");
     await expect(page).toHaveTitle("Toilet Map");
@@ -89,12 +166,9 @@ test.describe("map", () => {
     await expect(marker).toHaveCount(1);
     await waitForMapToSettle(page.locator("#map"));
     await expect(marker).toBeInViewport();
-    const box = await marker.boundingBox();
-    if (!box) throw new Error("highlighted marker has no bounding box");
-    const topmostIsMarker = await page.evaluate(
-      ({ x, y }) => !!document.elementFromPoint(x, y)?.closest(".loo-marker"),
-      { x: box.x + box.width / 2, y: box.y + box.height / 3 },
-    );
-    expect(topmostIsMarker, "the selected marker should not be covered by other UI").toBe(true);
+    expect(
+      await isOnTop(page.locator("#map .loo-marker").filter({ has: marker }), { x: 0.5, y: 1 / 3 }),
+      "the selected marker should not be covered by other UI",
+    ).toBe(true);
   });
 });

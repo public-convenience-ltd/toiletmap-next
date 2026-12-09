@@ -6,12 +6,11 @@ import { openEditForm } from "./support/form";
 /**
  * A signed-out edit survives signing in: the form keeps a sessionStorage draft, the
  * "Sign in" link carries returnTo, and the callback lands back on the edit page, which
- * restores the draft. Chromium only: WebKit drops the `Secure` auth cookies on
- * http://localhost, so the real sign-in flow can't complete there (see fixtures.ts).
+ * restores the draft. Desktop Chromium only (playwright.config.ts): WebKit drops the `Secure`
+ * auth cookies on http://localhost, so the real sign-in flow can't complete there (see
+ * fixtures.ts). The unsafe returnTo values are src/pages/auth/_auth.test.ts.
  */
 test.describe("drafts across sign-in", () => {
-  test.skip(({ browserName }) => browserName !== "chromium", "needs the real sign-in flow");
-
   test("a signed-out edit is restored on the edit page after signing in", async ({
     page,
     context,
@@ -49,17 +48,5 @@ test.describe("drafts across sign-in", () => {
     await expect(form.name).toHaveValue(loo.name ?? "");
     await expect(form.notes).toHaveValue("Original");
     await expect(form.save).toBeDisabled();
-  });
-
-  test("login ignores a returnTo that leaves the site", async ({ page }) => {
-    for (const bad of ["https://evil.example/", "//evil.example/", "/\\evil.example"]) {
-      const res = await page.request.get(`/auth/login?returnTo=${encodeURIComponent(bad)}`, {
-        maxRedirects: 0,
-      });
-      expect(res.status()).toBe(302);
-      const cookies = res.headersArray().filter((h) => h.name.toLowerCase() === "set-cookie");
-      // Nothing to come back to: any old returnTo cookie is cleared, none is set.
-      for (const { value } of cookies) expect(value).not.toMatch(/^auth_return_to=(?!deleted;)/);
-    }
   });
 });
