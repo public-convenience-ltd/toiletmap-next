@@ -10,10 +10,18 @@
  * Nothing in this module may be imported by browser islands.
  */
 
+import { SITE_PROXY_HEADER } from "@toiletmap/api-contract/limits";
+
 /** Minimal shape of the env this module needs (a subset of Cloudflare.Env). */
 export interface ApiEnv {
   PUBLIC_API_URL: string;
   API?: { fetch: (request: Request) => Promise<Response> };
+  /**
+   * Shared with toiletmap-server, which answers place search only to requests
+   * that carry it when it has the same secret. A worker secret (a var in
+   * `env.development` only); unset sends nothing.
+   */
+  SITE_PROXY_SECRET?: string;
 }
 
 /**
@@ -151,6 +159,48 @@ const PUBLIC_POST_PATHS = new Set(["/api/feedback"]);
 const PUBLIC_GET_PATHS = new Set(["/api/geocode"]);
 
 /**
+ * Paths forwarded only for this site's own pages ({@link isFromOwnPage}), with
+ * `SITE_PROXY_SECRET` attached. Place search may reach Nominatim, whose usage
+ * policy does not let us offer its results on to others, and spends a shared
+ * budget. Not the loo routes, feedback or legacy GraphQL: apps and other sites
+ * call those.
+ */
+const SITE_ONLY_PATHS = new Set(["/api/geocode"]);
+
+/**
+ * Whether the browser says this request came from one of this site's pages.
+ *
+ * `Sec-Fetch-Site` decides when it is present: only `same-origin` passes
+ * (`same-site`, `cross-site` and `none`, a typed-in URL, do not). Every browser
+ * the site's build targets sends it (Vite's default target: Chrome and Edge 111,
+ * Firefox 114, Safari 16.4; Safari added it in 16.4).
+ *
+ * Without it (an older browser), `Origin` or else `Referer` must name this
+ * origin. A same-origin `fetch` GET carries no `Origin`, so in practice it is
+ * `Referer`: the site's pages send `Referrer-Policy: strict-origin-when-cross-origin`
+ * (`/cms`: `same-origin`), and both send the page's full URL to its own origin.
+ * usePlaceSearch's fetch sets no referrer policy of its own. Such a browser with
+ * referrers turned off gets no place search.
+ *
+ * A script can send any of these headers. The check keeps other websites (whose
+ * visitors' browsers say `cross-site`) and casual direct use out; rate limits and
+ * the server's Nominatim budget remain the backstop.
+ */
+const isFromOwnPage = (request: Request, url: URL): boolean => {
+  const fetchSite = request.headers.get("sec-fetch-site");
+  if (fetchSite !== null) return fetchSite === "same-origin";
+  const origin = request.headers.get("origin");
+  if (origin !== null) return origin === url.origin;
+  const referer = request.headers.get("referer");
+  if (!referer) return false;
+  try {
+    return new URL(referer).origin === url.origin;
+  } catch {
+    return false;
+  }
+};
+
+/**
  * Returns true when `pathname` (a URL pathname, still percent-encoded) may be
  * proxied upstream. Rejects anything that could be reinterpreted as a
  * different path upstream: dot segments (raw or encoded), encoded slashes or
@@ -222,6 +272,9 @@ export interface ProxyOptions {
  *   only GET and HEAD.
  *   Public POST endpoints (`PUBLIC_POST_PATHS`, e.g. `/api/feedback`) also
  *   accept a missing `Origin` (native apps) and never get the token.
+ * - Place search (`SITE_ONLY_PATHS`) is forwarded only for this site's own
+ *   pages (see `isFromOwnPage`; else a `no-store` 403), with
+ *   `SITE_PROXY_SECRET` attached.
  * - Returns upstream status/body/headers (cache headers included) minus
  *   `set-cookie`, `access-control-*` and upstream CSP; every response gets a
  *   strict `content-security-policy` and `x-content-type-options: nosniff`.
@@ -246,6 +299,13 @@ export async function proxyApiRequest({
     return response;
   }
 
+  const siteOnly = SITE_ONLY_PATHS.has(url.pathname);
+  if (siteOnly && !isFromOwnPage(request, url)) {
+    const response = jsonResponse(403, { message: "Forbidden" });
+    response.headers.set("cache-control", "no-store");
+    return response;
+  }
+
   if (!isSafe && !passesOriginCheck(request, url, method)) {
     return jsonResponse(403, { message: "Forbidden" });
   }
@@ -259,6 +319,10 @@ export async function proxyApiRequest({
   if (!isSafe && accessToken && !PUBLIC_POST_PATHS.has(url.pathname)) {
     headers.set("authorization", `Bearer ${accessToken}`);
   }
+  // Only ever set here, from the worker's own secret: the browser's headers are
+  // copied from FORWARDED_REQUEST_HEADERS, so one it sent never gets through.
+  const siteProxySecret = env.SITE_PROXY_SECRET?.trim();
+  if (siteOnly && siteProxySecret) headers.set(SITE_PROXY_HEADER, siteProxySecret);
   if (clientIp) {
     headers.set("cf-connecting-ip", clientIp);
     // Do not trust any incoming X-Forwarded-For: the browser controls it.
