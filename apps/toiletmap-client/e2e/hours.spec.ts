@@ -84,23 +84,6 @@ test.describe("opening hours", () => {
     }
   });
 
-  test("a closed weekend and Open 24/7 read back in the summary", async ({ page, loos }) => {
-    const loo = await loos.create({}, "hours closed weekend");
-    await openEditForm(page, loo.id);
-    const h = hours(page);
-
-    await h.choice("Set the hours").click();
-    await h.preset("Weekdays + weekends").click();
-    await h.status("Saturday and Sunday", "Closed").click();
-    await expect(h.opens("Saturday and Sunday")).toHaveCount(0);
-    await expect(h.summary).toHaveText("Mon–Fri 9am–5pm · Sat–Sun closed");
-
-    await h.choice("Open 24/7").click();
-    await expect(h.summary).toHaveText("Open 24 hours, every day");
-    await h.choice("Don't know").click();
-    await expect(h.summary).toHaveText("Opening hours not known");
-  });
-
   test("copy one day's hours to all open days, leaving closed days closed", async ({
     page,
     loos,

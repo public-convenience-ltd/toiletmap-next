@@ -4,6 +4,7 @@ import { toast } from "toiletmap-design-system";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { LooDetail } from "../../api/loos";
 import { blankLoo } from "../../api/loos.testutil";
+import { stubLocalStorage } from "../../test/stubs.testutil";
 import { REMOVED_MESSAGE } from "../ToiletDetailsPanel";
 import LooMap from "./index";
 import {
@@ -322,6 +323,10 @@ function fakeTwoEntryHistory(id: string) {
   return { back, go };
 }
 
+/** Waits for the next frame, after which Preact has run the effects it had queued. */
+const afterNextFrame = () =>
+  act(() => new Promise<void>((resolve) => requestAnimationFrame(() => setTimeout(resolve))));
+
 /** Lets Preact render (a microtask) without running effects, which wait for the next frame. */
 const renderOnly = async () => {
   for (let i = 0; i < 3; i++) await Promise.resolve();
@@ -345,9 +350,7 @@ describe("LooMap Back/Forward races", () => {
 
     await panelHeading("Toilet aaa");
     // Let any deferred effect run: nothing may step back off the restored entry.
-    await act(async () => {
-      await new Promise((r) => setTimeout(r, 150));
-    });
+    await afterNextFrame();
     expect(back).not.toHaveBeenCalled();
     expect(window.location.pathname).toBe("/loos/aaa");
     expect(screen.getByRole("heading", { name: "Toilet aaa" })).toBeInTheDocument();
@@ -764,27 +767,9 @@ describe("LooMap empty state", () => {
 
 describe("LooMap view memory and 'Add a toilet here'", () => {
   const VIEW_KEY = "toiletmap-map-view";
-  /** Node's own (non-functional) localStorage shadows happy-dom's here, so use a memory one. */
-  const memoryStorage = (): Storage => {
-    const items = new Map<string, string>();
-    return {
-      get length() {
-        return items.size;
-      },
-      clear: () => items.clear(),
-      getItem: (key) => items.get(key) ?? null,
-      key: (index) => [...items.keys()][index] ?? null,
-      removeItem: (key) => {
-        items.delete(key);
-      },
-      setItem: (key, value) => {
-        items.set(key, String(value));
-      },
-    };
-  };
 
   beforeEach(() => {
-    vi.stubGlobal("localStorage", memoryStorage());
+    stubLocalStorage();
   });
 
   afterEach(() => {

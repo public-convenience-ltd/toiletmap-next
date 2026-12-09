@@ -11,6 +11,8 @@ import {
   resetMapCacheForTests,
   saveSnapshot,
 } from "../../api/mapCache";
+import { jsonResponse, stubFetch, stubLocalStorage } from "../../test/stubs.testutil";
+import { nextTask } from "../../test/timers.testutil";
 import { onTheWire } from "../../test/wire";
 import { draftKey } from "./draft";
 import LooForm, {
@@ -24,25 +26,6 @@ import LooForm, {
 import { formStateFromLoo } from "./payload";
 
 const pendingKey = (looId: string) => `toiletmap-pending:${looId}`;
-
-/** Node's own (non-functional) localStorage shadows happy-dom's here, so use a memory one. */
-function memoryStorage(): Storage {
-  const map = new Map<string, string>();
-  return {
-    get length() {
-      return map.size;
-    },
-    clear: () => map.clear(),
-    getItem: (key) => map.get(key) ?? null,
-    key: (index) => Array.from(map.keys())[index] ?? null,
-    removeItem: (key) => {
-      map.delete(key);
-    },
-    setItem: (key, value) => {
-      map.set(key, String(value));
-    },
-  };
-}
 
 // The real cache module runs (against fake-indexeddb); this spy wraps it so tests can
 // assert the read-your-writes call and simulate a cache failure.
@@ -265,12 +248,6 @@ const makeLoo = (overrides: Partial<LooDetail> = {}): LooDetail => ({
 /** A row for some other toilet, which a save must never touch. */
 const OTHER_ROW: CompressedLoo = ["fffffffffffffffffffffff0", "gcpvj0", 3];
 
-const jsonResponse = (status: number, body: unknown) =>
-  new Response(JSON.stringify(body), {
-    status,
-    headers: { "Content-Type": "application/json" },
-  });
-
 let fetchMock: Mock<typeof fetch>;
 let originalLocation: Location;
 let locationStub: { href: string; pathname: string; search: string };
@@ -287,9 +264,8 @@ beforeEach(async () => {
   await clearMapCache();
   resetMapCacheForTests();
   sessionStorage.clear();
-  vi.stubGlobal("localStorage", memoryStorage());
-  fetchMock = vi.fn<typeof fetch>();
-  vi.stubGlobal("fetch", fetchMock);
+  stubLocalStorage();
+  fetchMock = stubFetch();
   originalLocation = window.location;
   locationStub = { href: START_HREF, pathname: `/loos/${LOO_ID}/edit`, search: "" };
   Object.defineProperty(window, "location", {
@@ -1258,7 +1234,8 @@ describe("LooForm deep links", () => {
   it("ignores unknown hashes", async () => {
     Object.assign(locationStub, { hash: "#constructor" });
     renderEdit();
-    await new Promise((resolve) => setTimeout(resolve, 5));
+    // A known hash is focused on a 0 ms timer from the mount effect: let one run first.
+    await nextTask();
     expect(document.activeElement).toBe(document.body);
   });
 });

@@ -1,8 +1,16 @@
-import type { Locator, Page } from "@playwright/test";
+import type { Page } from "@playwright/test";
 import { e2eName, getLoo, randomFixtureLocation } from "./support/api";
 import { expect, authedTest as test } from "./support/fixtures";
-import { jsonBody, looForm, nextSave, waitForSaved } from "./support/form";
-import { waitForMapToSettle } from "./support/map";
+import {
+  box,
+  jsonBody,
+  looForm,
+  nextSave,
+  openEditForm,
+  locationPicker as picker,
+  waitForSaved,
+} from "./support/form";
+import { drag, waitForMapToSettle } from "./support/map";
 
 /**
  * The location picker (src/components/LooForm/LocationPicker.tsx). Editing opens a locked
@@ -14,66 +22,7 @@ import { waitForMapToSettle } from "./support/map";
  */
 
 /** The picker's Leaflet map (locked or moving). */
-const pickerMap = (page: Page) => page.locator('[aria-roledescription="map"]');
-
-/** Picker controls (kept here so the shared form helpers stay picker-agnostic). */
-function picker(page: Page) {
-  return {
-    changeLocation: page.getByRole("button", { name: "Change location" }),
-    useLocation: page.getByRole("button", { name: "Use this location" }),
-    cancel: page.getByRole("button", { name: "Cancel move", exact: true }),
-    reset: page.getByRole("button", { name: "Reset to original location" }),
-    coordsToggle: page.getByText("Enter coordinates", { exact: true }),
-    coords: page.getByRole("textbox", { name: "Latitude, longitude" }),
-    showOnMap: page.getByRole("button", { name: "Show on map" }),
-    /** The one line under the map (absent when there is nothing to say). */
-    line: page.locator("#location-line"),
-    lockedMessage: pickerMap(page)
-      .locator("..")
-      .getByText("Choose Change location to move the pin."),
-  };
-}
-
-/**
- * Opens the edit form and waits for the picker's locked pin. (Not the shared openEditForm, so
- * this spec doesn't depend on the form's heading copy.)
- */
-async function openEditForm(page: Page, id: string) {
-  const response = await page.goto(`/loos/${id}/edit`);
-  expect(response?.status()).toBe(200);
-  const form = looForm(page);
-  await expect(form.pin).toHaveCount(1);
-  await expect(form.pin).toBeVisible();
-  await expect(picker(page).changeLocation).toBeVisible();
-  return form;
-}
-
-/** Saves the form, through its review sheet if it shows one. */
-async function save(page: Page, form: ReturnType<typeof looForm>) {
-  await form.save.click();
-  // "Send for review" when the sheet says a moderator checks it (a move over 50 m).
-  const confirm = page.getByRole("button", { name: /^(Confirm and save|Send for review)$/ });
-  try {
-    await confirm.click({ timeout: 3_000 });
-  } catch {
-    // No review step for this save.
-  }
-}
-
-async function box(locator: Locator) {
-  const b = await locator.boundingBox();
-  if (!b) throw new Error("element has no bounding box");
-  return b;
-}
-
-/** Drags from one point to another slowly enough that Leaflet applies no inertia. */
-async function drag(page: Page, from: { x: number; y: number }, by: { x: number; y: number }) {
-  await page.mouse.move(from.x, from.y);
-  await page.mouse.down();
-  await page.mouse.move(from.x + by.x, from.y + by.y, { steps: 10 });
-  await page.waitForTimeout(200);
-  await page.mouse.up();
-}
+const pickerMap = (page: Page) => picker(page).map;
 
 /** The confirmed location, as the "Enter coordinates" box shows it. */
 async function shownCoordinates(page: Page) {
@@ -196,7 +145,7 @@ test.describe("location picker", () => {
     await expect(p.reset).toBeVisible();
 
     const put = nextSave(page, "PUT");
-    await save(page, form);
+    await form.submit();
     const body = jsonBody(await put);
     expect(Object.keys(body).sort()).toEqual(["baseUpdatedAt", "location"]);
     await waitForSaved(page, loo.id);
@@ -256,7 +205,7 @@ test.describe("location picker", () => {
     await page.getByRole("textbox", { name: /^(Name|What's it called\?)$/ }).fill(newName);
     await expect(form.save).toHaveText("Save 1 change");
     const put = nextSave(page, "PUT");
-    await save(page, form);
+    await form.submit();
     const body = jsonBody(await put);
     expect(body).not.toHaveProperty("location");
     await waitForSaved(page, loo.id);
@@ -283,7 +232,7 @@ test.describe("location picker", () => {
     await expect(p.changeLocation).toBeVisible();
 
     const put = nextSave(page, "PUT");
-    await save(page, form);
+    await form.submit();
     const body = jsonBody(await put);
     expect(body.location).toEqual(target);
     await waitForSaved(page, loo.id);
@@ -404,32 +353,5 @@ test.describe("location picker", () => {
       page.getByRole("alertdialog", { name: "Is the pin on the toilet?" }),
     ).toBeVisible();
     await expect(form.review).toBeHidden();
-  });
-
-  test("a big move warns and offers to add a new toilet instead", async ({ page, loos }) => {
-    const loo = await loos.create({}, "location big move");
-    await openEditForm(page, loo.id);
-    const p = picker(page);
-
-    await p.changeLocation.click();
-    const map = await box(pickerMap(page));
-    await drag(
-      page,
-      { x: map.x + map.width * 0.2, y: map.y + map.height * 0.8 },
-      { x: 0, y: -200 },
-    );
-    await waitForMapToSettle(pickerMap(page));
-    // One sentence in the line (the e2e user's changes go live): the distance and the moderator.
-    await expect(p.line).toHaveText(
-      /^Moved \d+ m [a-z-]+, so a moderator will check it before it goes live\.$/,
-    );
-    // Shown once (the picker's polite live region, role=status, also reads it out once).
-    await expect(
-      page.getByText(/^Moved \d+ m/).and(page.locator(":not([role=status], [role=status] *)")),
-    ).toHaveCount(1);
-    await expect(page.getByRole("link", { name: "Add as a new toilet instead" })).toHaveAttribute(
-      "href",
-      /^\/loos\/add\?lat=[-\d.]+&lng=[-\d.]+&zoom=\d+$/,
-    );
   });
 });

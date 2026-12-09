@@ -1,6 +1,8 @@
-import { render, screen, within } from "@testing-library/preact";
+import { act, render, screen, within } from "@testing-library/preact";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { SEARCH_DEBOUNCE_MS } from "../../hooks/usePlaceSearch";
+import { stubFetch } from "../../test/stubs.testutil";
 import { DEFAULT_FILTERS } from "../../types/filters";
 import MapControlsPanel from "./index";
 
@@ -18,6 +20,7 @@ const setup = (overrides: Partial<Parameters<typeof MapControlsPanel>[0]> = {}) 
 };
 
 afterEach(() => {
+  vi.useRealTimers();
   vi.unstubAllGlobals();
 });
 
@@ -28,10 +31,9 @@ const stubGeocode = (
   results: unknown[] = [{ label: "Leeds, West Yorkshire", lat: 53.8, lng: -1.55, kind: "place" }],
   attribution: string | null = OSM,
 ) => {
-  const fetchMock = vi.fn(
+  const fetchMock = stubFetch(
     async (_input: RequestInfo | URL) => new Response(JSON.stringify({ results, attribution })),
   );
-  vi.stubGlobal("fetch", fetchMock);
   return fetchMock;
 };
 
@@ -122,12 +124,16 @@ describe("MapControlsPanel", () => {
     const user = userEvent.setup();
     setup();
     const input = screen.getByRole("searchbox", { name: "Search for a location" });
-    await user.type(input, "Leeds");
+    vi.useFakeTimers();
+    await userEvent.setup({ advanceTimers: vi.advanceTimersByTime }).type(input, "Leeds");
     // Nominatim forbids autocomplete: typing a place name only says how to search.
     expect(screen.getByRole("status")).toHaveTextContent("Press Enter to search for places.");
     expect(input).toHaveAccessibleDescription("Press Enter to search for places.");
-    await new Promise((resolve) => setTimeout(resolve, 500));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(SEARCH_DEBOUNCE_MS);
+    });
     expect(fetchMock).not.toHaveBeenCalled();
+    vi.useRealTimers();
     await user.keyboard("{Enter}");
     expect(
       await screen.findByRole("button", { name: "Leeds, West Yorkshire" }),
@@ -160,12 +166,18 @@ describe("MapControlsPanel", () => {
       [{ label: "SW1A 1AA, Westminster", lat: 51.5, lng: -0.14, kind: "postcode" }],
       null,
     );
-    const user = userEvent.setup();
+    vi.useFakeTimers();
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
     setup();
     await user.type(screen.getByRole("searchbox", { name: "Search for a location" }), "SW1A 1AA");
-    expect(
-      await screen.findByRole("button", { name: "SW1A 1AA, Westminster" }),
-    ).toBeInTheDocument();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(SEARCH_DEBOUNCE_MS - 1);
+    });
+    expect(fetchMock).not.toHaveBeenCalled();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1);
+    });
+    expect(screen.getByRole("button", { name: "SW1A 1AA, Westminster" })).toBeInTheDocument();
     expect(fetchMock.mock.calls.map(([url]) => String(url))).toEqual([
       "/api/geocode?q=SW1A+1AA&mode=suggest",
     ]);

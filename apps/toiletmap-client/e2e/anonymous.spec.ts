@@ -1,12 +1,13 @@
-import { getLoo, stable } from "./support/api";
+import { e2eName, getLoo, randomFixtureLocation, stable } from "./support/api";
 import { getPendingChangesForLoo } from "./support/db";
 import { CLIENT_URL } from "./support/env";
 import { expect, test } from "./support/fixtures";
-import { jsonBody, nextSave, openEditForm } from "./support/form";
+import { jsonBody, looForm, nextSave, openEditForm, QUESTIONS } from "./support/form";
 
 /**
- * Logged-out suggestions are queued for moderation (pending_change) instead
- * of being applied, and only the changed field is queued.
+ * Logged-out suggestions are queued for moderation (pending_change, the API answers 202)
+ * instead of being applied: an edit queues only the changed field, and a new toilet waits
+ * off the map until a moderator approves it.
  */
 test.describe("anonymous edits", () => {
   test("a logged-out edit is queued for review with only the changed field", async ({
@@ -50,5 +51,40 @@ test.describe("anonymous edits", () => {
 
     // The toilet itself is untouched until a moderator approves.
     expect(stable(await getLoo(loo.id))).toEqual(stable(before));
+  });
+
+  test("a logged-out new toilet is queued for review, not put on the map", async ({
+    page,
+    loos,
+  }) => {
+    const target = randomFixtureLocation();
+    await page.goto(`/loos/add?lat=${target.lat}&lng=${target.lng}&zoom=18`);
+    const form = looForm(page);
+    await expect(form.heading).toHaveText("Add a toilet");
+    await form.picker.useLocation.click();
+    await expect(form.picker.changeLocation).toBeVisible();
+    const name = e2eName("anonymous add");
+    await form.name.fill(name);
+    await form.facility(QUESTIONS.babyChange, "Yes").click();
+
+    const answer = page.waitForResponse(
+      (res) => res.request().method() === "POST" && new URL(res.url()).pathname === "/api/loos",
+    );
+    await form.save.click();
+    await expect(form.review).toBeVisible();
+    // A moderator checks it first, and the sheet says so.
+    await expect(form.confirm).toHaveText("Send for review");
+    await form.confirm.click();
+    const response = await answer;
+    expect(response.status()).toBe(202);
+    const queued = (await response.json()) as { queued?: boolean; id?: string };
+    if (queued.id) loos.trackPendingChange(queued.id);
+    expect(queued).toMatchObject({ queued: true, id: expect.any(String) });
+    expect(jsonBody(response.request())).toMatchObject({ name, babyChange: true });
+
+    // The queued screen, with nothing to open: the toilet doesn't exist until it is approved.
+    await expect(page.getByText("Thanks — a moderator will review your suggestion")).toBeVisible();
+    await expect(page.getByRole("link", { name: "View this toilet" })).toHaveCount(0);
+    await expect(page).toHaveURL(/\/loos\/add(\?|$)/);
   });
 });

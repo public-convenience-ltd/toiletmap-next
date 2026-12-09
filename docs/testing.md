@@ -69,7 +69,17 @@ pnpm --filter @toiletmap/api-contract test
 ```
 
 The client's SSR render tests (`src/render.test.ts` and `src/*.render.test.ts`) need a build
-first: `pnpm --filter toiletmap-client build`. Without one they are skipped, not failed.
+first: `pnpm --filter toiletmap-client build`. Without one, or with one that lacks a route or
+page they test, they are skipped locally and fail when `CI` is set
+(`apps/toiletmap-client/src/test/builtWorker.testutil.ts`).
+
+Shared helpers: the client's JSON response, `fetch` stub and in-memory `localStorage` are in
+`apps/toiletmap-client/src/test/stubs.testutil.ts`. CSS tests in every package read rules with
+`apps/toiletmap-design-system/src/css.testutil.ts`, not by matching source text.
+
+No real waits: run a debounce on fake timers advanced by its exported constant (such as
+`NEARBY_DEBOUNCE_MS`), and to let a stubbed `fetch` settle use `nextTask()`
+(`apps/toiletmap-client/src/test/timers.testutil.ts`) inside `act()`.
 
 Browser tests (Playwright) run against the full local stack:
 [apps/toiletmap-client/e2e/README.md](../apps/toiletmap-client/e2e/README.md).

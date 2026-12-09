@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/preact";
+import { fireEvent, render, screen, within } from "@testing-library/preact";
 import { createRef } from "preact";
 import { describe, expect, it, vi } from "vitest";
 import SearchToolbar, { type SearchToolbarProps } from "./SearchToolbar";
@@ -31,71 +31,53 @@ const props = (overrides: Partial<SearchToolbarProps> = {}): SearchToolbarProps 
   locateMe: vi.fn(),
   ...overrides,
 });
-const show = (overrides: Partial<SearchToolbarProps> = {}) =>
-  render(<SearchToolbar {...props(overrides)} />).container.innerHTML;
+const show = (overrides: Partial<SearchToolbarProps> = {}) => {
+  const { container } = render(<SearchToolbar {...props(overrides)} />);
+  const view = within(container as HTMLElement);
+  return { view, box: view.getByRole("searchbox") };
+};
 
-// The markup is pinned whole: moving it out of LocationPicker.tsx changed none of it.
+// Typing, Enter, Escape and the status messages are covered by LocationPicker.test.tsx.
 describe("SearchToolbar", () => {
-  it("is the search box and Use my location", () => {
-    expect(show()).toMatchInlineSnapshot(
-      `"<div class="_toolbar_4ddc4d"><label for="p-search" class="_label_4ddc4d">Search for a place</label><div class="_searchRow_4ddc4d"><div class="_search_4ddc4d"><input id="p-search" type="search" placeholder="Place or postcode" autocomplete="off" aria-describedby="p-search-status" class="input _input_4ddc4d"><p id="p-search-status" role="status" aria-live="polite" class="_searchStatus_4ddc4d"></p></div><button type="button" aria-label="Use my location" title="Use my location" class="_locate_4ddc4d"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="7" fill="none" stroke="currentColor" stroke-width="2"></circle><circle cx="12" cy="12" r="2.5" fill="currentColor"></circle><path d="M12 1.5v4M12 18.5v4M1.5 12h4M18.5 12h4" stroke="currentColor" stroke-width="2" stroke-linecap="round"></path></svg></button></div></div>"`,
-    );
+  it("is the search box, described by its status, and Use my location", () => {
+    const { view, box } = show();
+    expect(view.getByRole("searchbox", { name: "Search for a place" })).toBe(box);
+    expect(box.id).toBe("p-search");
+    expect(box.getAttribute("aria-describedby")).toBe("p-search-status");
+    const status = view.getByRole("status");
+    expect(status.id).toBe("p-search-status");
+    expect(status.textContent).toBe("");
+    expect(view.queryByRole("list", { name: "Search results" })).toBeNull();
+    const locate = view.getByRole("button", { name: "Use my location" });
+    expect(locate.hasAttribute("aria-disabled")).toBe(false);
   });
 
   it("has no Use my location without geolocation, and says when it is finding you", () => {
-    expect(show({ canLocate: false })).toMatchInlineSnapshot(
-      `"<div class="_toolbar_4ddc4d"><label for="p-search" class="_label_4ddc4d">Search for a place</label><div class="_searchRow_4ddc4d"><div class="_search_4ddc4d"><input id="p-search" type="search" placeholder="Place or postcode" autocomplete="off" aria-describedby="p-search-status" class="input _input_4ddc4d"><p id="p-search-status" role="status" aria-live="polite" class="_searchStatus_4ddc4d"></p></div></div></div>"`,
-    );
-    expect(show({ locating: true })).toMatchInlineSnapshot(
-      `"<div class="_toolbar_4ddc4d"><label for="p-search" class="_label_4ddc4d">Search for a place</label><div class="_searchRow_4ddc4d"><div class="_search_4ddc4d"><input id="p-search" type="search" placeholder="Place or postcode" autocomplete="off" aria-describedby="p-search-status" class="input _input_4ddc4d"><p id="p-search-status" role="status" aria-live="polite" class="_searchStatus_4ddc4d"></p></div><button type="button" aria-disabled="true" aria-label="Finding you…" title="Use my location" class="_locate_4ddc4d"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="7" fill="none" stroke="currentColor" stroke-width="2"></circle><circle cx="12" cy="12" r="2.5" fill="currentColor"></circle><path d="M12 1.5v4M12 18.5v4M1.5 12h4M18.5 12h4" stroke="currentColor" stroke-width="2" stroke-linecap="round"></path></svg></button></div></div>"`,
-    );
+    expect(show({ canLocate: false }).view.queryByRole("button")).toBeNull();
+    const finding = show({ locating: true }).view.getByRole("button", { name: "Finding you…" });
+    // aria-disabled, not disabled: focus stays on it.
+    expect(finding.getAttribute("aria-disabled")).toBe("true");
+    expect(finding.hasAttribute("disabled")).toBe(false);
   });
 
   it("lists the results with their attribution", () => {
-    expect(
-      show({
-        search: fakeSearch({
-          query: "High",
-          suggestions: [RESULT],
-          attribution: "Data © OpenStreetMap contributors",
-        }),
-        searchOpen: true,
+    const { view } = show({
+      search: fakeSearch({
+        query: "High",
+        suggestions: [RESULT],
+        attribution: "Data © OpenStreetMap contributors",
       }),
-    ).toMatchInlineSnapshot(
-      `"<div class="_toolbar_4ddc4d"><label for="p-search" class="_label_4ddc4d">Search for a place</label><div class="_searchRow_4ddc4d"><div class="_search_4ddc4d"><input id="p-search" type="search" placeholder="Place or postcode" autocomplete="off" aria-describedby="p-search-status" class="input _input_4ddc4d"><p id="p-search-status" role="status" aria-live="polite" class="_searchStatus_4ddc4d"></p><div class="_suggestions_4ddc4d"><ul aria-label="Search results" class="_suggestionList_4ddc4d"><li><button type="button" class="_suggestion_4ddc4d">High Street, Testville</button></li></ul><p class="_searchAttribution_4ddc4d">Search results © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a> contributors (ODbL)</p></div></div><button type="button" aria-label="Use my location" title="Use my location" class="_locate_4ddc4d"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="7" fill="none" stroke="currentColor" stroke-width="2"></circle><circle cx="12" cy="12" r="2.5" fill="currentColor"></circle><path d="M12 1.5v4M12 18.5v4M1.5 12h4M18.5 12h4" stroke="currentColor" stroke-width="2" stroke-linecap="round"></path></svg></button></div></div>"`,
+      searchOpen: true,
+    });
+    const list = view.getByRole("list", { name: "Search results" });
+    expect(
+      within(list)
+        .getAllByRole("button")
+        .map((b) => b.textContent),
+    ).toEqual(["High Street, Testville"]);
+    expect(view.getByRole("link", { name: "OpenStreetMap" }).getAttribute("href")).toBe(
+      "https://www.openstreetmap.org/copyright",
     );
-  });
-
-  it("says what the search is doing", () => {
-    const status = (overrides: Partial<SearchToolbarProps["search"]>) => {
-      const { unmount } = render(<SearchToolbar {...props({ search: fakeSearch(overrides) })} />);
-      const text = screen.getByRole("status").textContent;
-      unmount();
-      return text;
-    };
-    expect(status({ isSearching: true })).toBe("Searching…");
-    expect(status({ noResults: true })).toBe(
-      "No places found. Search covers Great Britain only. Elsewhere, move the map or enter coordinates.",
-    );
-    expect(status({ failed: true })).toBe(
-      "Place search isn't working right now. Try again in a moment.",
-    );
-    expect(status({ awaitingSubmit: true })).toBe("Press Enter to search for places.");
-  });
-
-  it("Enter picks the first result, or searches now; Escape closes the results", () => {
-    const withResult = props({ search: fakeSearch({ suggestions: [RESULT] }), searchOpen: true });
-    const { unmount } = render(<SearchToolbar {...withResult} />);
-    fireEvent.keyDown(screen.getByRole("searchbox"), { key: "Enter" });
-    expect(withResult.selectSuggestion).toHaveBeenCalledWith(RESULT);
-    fireEvent.keyDown(screen.getByRole("searchbox"), { key: "Escape" });
-    expect(withResult.search.dismiss).toHaveBeenCalledTimes(1);
-    unmount();
-    const empty = props();
-    render(<SearchToolbar {...empty} />);
-    fireEvent.keyDown(screen.getByRole("searchbox"), { key: "Enter" });
-    expect(empty.search.searchNow).toHaveBeenCalledTimes(1);
-    expect(empty.selectSuggestion).not.toHaveBeenCalled();
   });
 
   it("focus leaving the box and its results closes them; moving within them does not", () => {

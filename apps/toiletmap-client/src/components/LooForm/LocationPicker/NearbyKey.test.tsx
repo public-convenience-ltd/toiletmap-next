@@ -3,19 +3,20 @@ import { describe, expect, it } from "vitest";
 import NearbyKey from "./NearbyKey";
 
 const show = (active: number, removed: number) =>
-  render(<NearbyKey shown={{ active, removed }} />).container.innerHTML;
+  render(<NearbyKey shown={{ active, removed }} />).container.firstElementChild as HTMLElement;
 
-// The markup is pinned whole: moving it out of LocationPicker.tsx changed none of it.
 describe("NearbyKey", () => {
-  it("names only the kinds of dot on the map", () => {
-    expect(show(3, 0)).toMatchInlineSnapshot(
-      `"<span class="_mapKey_4ddc4d" aria-hidden="true"><span class="_mapKeyItem_4ddc4d"><span class="_mapKeyDot_4ddc4d"></span>Other toilets</span></span>"`,
-    );
-    expect(show(0, 1)).toMatchInlineSnapshot(
-      `"<span class="_mapKey_4ddc4d" aria-hidden="true"><span class="_mapKeyItem_4ddc4d"><span class="_mapKeyDot_4ddc4d _mapKeyDotRemoved_4ddc4d"></span>Removed</span></span>"`,
-    );
-    expect(show(2, 1)).toMatchInlineSnapshot(
-      `"<span class="_mapKey_4ddc4d" aria-hidden="true"><span class="_mapKeyItem_4ddc4d"><span class="_mapKeyDot_4ddc4d"></span>Other toilets</span><span class="_mapKeyItem_4ddc4d"><span class="_mapKeyDot_4ddc4d _mapKeyDotRemoved_4ddc4d"></span>Removed</span></span>"`,
-    );
+  it("names only the kinds of dot on the map, out of screen readers' way", () => {
+    const items = (key: HTMLElement) => [...key.children].map((item) => item.textContent);
+    expect(items(show(3, 0))).toEqual(["Other toilets"]);
+    expect(items(show(0, 1))).toEqual(["Removed"]);
+    expect(items(show(2, 1))).toEqual(["Other toilets", "Removed"]);
+    expect(show(2, 1).getAttribute("aria-hidden")).toBe("true");
+  });
+
+  it("draws the removed dot differently from the others", () => {
+    const [other, removed] = [...show(2, 1).querySelectorAll("span > span > span")];
+    expect(other.className).not.toBe(removed.className);
+    expect(removed.className).toContain(other.className);
   });
 });
