@@ -1,5 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
+import { DATASET_REFERENCE_PATH } from "./legacyRedirects";
 import { robotsTxt } from "./robots";
 
 const SITE = "https://www.toiletmap.org.uk";
@@ -29,6 +30,10 @@ describe("robotsTxt", () => {
     expect(text).not.toMatch(/^Disallow: \/dataset/m);
     expect(lines).not.toContain("Disallow: /");
     expect(lines).toContain(`Sitemap: ${SITE}/sitemap.xml`);
+    // The dataset reference stays crawlable too: no rule is a prefix of it.
+    for (const line of lines.filter((l) => l.startsWith("Disallow: "))) {
+      expect(DATASET_REFERENCE_PATH.startsWith(line.slice("Disallow: ".length)), line).toBe(false);
+    }
   });
 
   it("treats an unset ENVIRONMENT as production", () => {

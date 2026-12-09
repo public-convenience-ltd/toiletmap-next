@@ -1,7 +1,8 @@
 /**
- * The fields of the open dataset, as the /dataset page documents them. The export
- * (toiletmap-server `src/services/export/format.ts`, columns allowlisted in
- * `LooService.getAllForExport`) decides what is in the files; this list follows it.
+ * The fields of the open dataset, as the dataset reference (/dataset/reference) documents
+ * them; /dataset sums them up. The export (toiletmap-server
+ * `src/services/export/format.ts`, columns allowlisted in `LooService.getAllForExport`)
+ * decides what is in the files; this list follows it.
  * `datasetFields.test.ts` compares the names with the server's `EXPORT_CSV_COLUMNS` and
  * with its pinned export fixtures (`apps/toiletmap-server/test/fixtures/dataset-export/`),
  * so a column added to or removed from the export's column list fails the client's tests

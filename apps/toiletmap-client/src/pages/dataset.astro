@@ -1,19 +1,20 @@
 ---
 import { env } from "cloudflare:workers";
+import DatasetSection from "../components/DatasetSection/DatasetSection.astro";
 import ContentLayout from "../layouts/ContentLayout.astro";
 import { formatMegabytes, formatUkDateTime, readDatasetManifest } from "../server/dataset";
-import { DATASET_COLUMNS, DATASET_FIELD_GROUPS, meaningParts } from "../utils/datasetFields";
-import { DATASET_PATH } from "../utils/legacyRedirects";
+import { DATASET_FIELD_GROUPS } from "../utils/datasetFields";
+import { DATASET_PATH, DATASET_REFERENCE_PATH } from "../utils/legacyRedirects";
 import { pageTitle } from "../utils/seo";
 
 /**
  * The open dataset, in the order someone downloading it needs: what it is, the
- * downloads (from the EXPORTS bucket's manifest), the licence, then the detail
- * (fields, file format, updates and the archive). Licence wording ported from
- * the legacy /dataset page. Downloads exist on the production worker only;
- * elsewhere the page says so. The fields come from `utils/datasetFields.ts`,
- * which a test checks against the export's fixtures. A text page
- * (ContentLayout): the site header and footer, one scrolling prose column.
+ * downloads (from the EXPORTS bucket's manifest), the licence, a short note of what is
+ * in the files, then updates and the archive. Every field and the exact file format are
+ * on the dataset reference (dataset/reference.astro), which the note links to. Licence
+ * wording ported from the legacy /dataset page. Downloads exist on the production worker
+ * only; elsewhere the page says so. A text page (ContentLayout): the site header and
+ * footer, one scrolling prose column.
  */
 export const prerender = false;
 
@@ -24,6 +25,12 @@ const csv = manifest?.files.find((file) => file.format === "csv");
 // The newest archives are listed; older ones follow the same URL pattern.
 const ARCHIVES_SHOWN = 30;
 const archives = manifest?.archives.slice(0, ARCHIVES_SHOWN) ?? [];
+// What is in the files: the JSON's field count (the CSV adds two) and the field groups.
+const jsonFieldCount = DATASET_FIELD_GROUPS.flatMap((group) => group.fields).filter(
+  (field) => !field.csvOnly,
+).length;
+const groupTitles = DATASET_FIELD_GROUPS.map((group) => group.title.toLowerCase());
+const groupList = `${groupTitles.slice(0, -1).join(", ")}, and ${groupTitles.at(-1)}`;
 ---
 
 <ContentLayout
@@ -37,7 +44,7 @@ const archives = manifest?.archives.slice(0, ARCHIVES_SHOWN) ?? [];
     copy is published every day.
   </p>
 
-  <section class="dataset-section" aria-labelledby="download-a-copy">
+  <DatasetSection labelledby="download-a-copy">
     <h2 id="download-a-copy">Download a copy</h2>
     {
       manifest && json && csv ? (
@@ -79,9 +86,9 @@ const archives = manifest?.archives.slice(0, ARCHIVES_SHOWN) ?? [];
         </p>
       )
     }
-  </section>
+  </DatasetSection>
 
-  <section id="licence" class="dataset-section" aria-labelledby="licence-info">
+  <DatasetSection id="licence" labelledby="licence-info">
     <h2 id="licence-info">Licence Information</h2>
     <p>
       The <strong>Toilet Map</strong> dataset is open data released under the{" "}
@@ -115,85 +122,23 @@ const archives = manifest?.archives.slice(0, ARCHIVES_SHOWN) ?? [];
         </tr>
       </tbody>
     </table>
-  </section>
+  </DatasetSection>
 
-  <section class="dataset-section" aria-labelledby="fields">
-    <h2 id="fields">Fields</h2>
+  <DatasetSection labelledby="file-contents">
+    <h2 id="file-contents">What is in the files</h2>
     <p>
-      Each toilet has the fields below, grouped by topic (the{" "}
-      <a href="#file-format">file format</a> gives their order). The CSV adds{" "}
-      <code>longitude</code> and <code>latitude</code>. <code>null</code> means not known. For a
-      yes-or-no field, <code>true</code> means yes and <code>false</code> means no. These are
-      contributors' answers, collected since 2014 under wording that has changed over time.
+      Both files hold one record per active toilet. Each record has {jsonFieldCount} fields, in{" "}
+      {DATASET_FIELD_GROUPS.length} groups: {groupList}. <code>null</code> means not known.
     </p>
-    {
-      DATASET_FIELD_GROUPS.map((group) => (
-        <>
-          <h3 id={group.id}>{group.title}</h3>
-          <dl class="dataset__fields">
-            {group.fields.map((field) => (
-              <div class="dataset__field">
-                <dt>
-                  <code>{field.name}</code> <span class="dataset__type">{field.type}</span>
-                </dt>
-                <dd>
-                  {meaningParts(field.meaning).map((part, index) =>
-                    index % 2 === 1 ? <code>{part}</code> : part,
-                  )}
-                </dd>
-                {field.example && (
-                  <dd class="dataset__example">
-                    Example: <code>{field.example}</code>
-                  </dd>
-                )}
-              </div>
-            ))}
-          </dl>
-        </>
-      ))
-    }
-  </section>
-
-  <section class="dataset-section" aria-labelledby="file-format">
-    <h2 id="file-format">File format</h2>
     <p>
-      Both files are UTF-8, with no byte-order mark, and hold one record per active toilet,
-      ordered by <code>id</code>.
-      Dates are ISO 8601 in UTC, such as <code>2016-09-14T08:29:33.237Z</code>.
+      The JSON file is one array of objects. The CSV file has a header row of field names, and
+      adds <code>longitude</code> and <code>latitude</code> columns. The{" "}
+      <a href={DATASET_REFERENCE_PATH} data-dataset-reference>dataset reference</a> lists every
+      field, with what it means, and the exact format of both files.
     </p>
-    <h3 id="format-json">JSON</h3>
-    <p>One array of objects, with no spaces or line breaks.</p>
-    <h3 id="format-csv">CSV</h3>
-    <p>A header row of field names, in this order:</p>
-    <pre class="dataset__header-row"><code>{DATASET_COLUMNS.join(",")}</code></pre>
-    <ul>
-      <li>
-        Every cell after the header row is in double quotes, with any <code>"</code> inside
-        doubled. A <code>notes</code> cell can hold line breaks.
-      </li>
-      <li>Rows end with a line feed (<code>\n</code>), with none after the last row.</li>
-      <li>
-        <code>true</code> and <code>false</code> are written as words. <code>null</code>, and
-        empty text, are an empty cell.
-      </li>
-      <li>
-        <code>opening_times</code>, <code>location</code> and <code>areas</code> hold JSON
-        text, in which a <code>null</code> is written as <code>""</code>.
-      </li>
-      <li>
-        <code>longitude</code> and <code>latitude</code> are two extra columns at the end, taken
-        from <code>location</code>.
-      </li>
-      <li>
-        A text cell starting with <code>=</code>, <code>+</code>, <code>-</code> or{" "}
-        <code>@</code> (or the full-width form of one of these), a tab or a carriage return
-        gets a leading <code>'</code>, so spreadsheets do not run it as a formula. Numbers,
-        such as a negative <code>longitude</code>, are not changed. The JSON is unchanged.
-      </li>
-    </ul>
-  </section>
+  </DatasetSection>
 
-  <section class="dataset-section" aria-labelledby="archive">
+  <DatasetSection labelledby="archive">
     <h2 id="archive">Updates and archive</h2>
     <p>
       A new copy is published every day shortly after midnight (UTC). The{" "}
@@ -206,8 +151,9 @@ const archives = manifest?.archives.slice(0, ARCHIVES_SHOWN) ?? [];
           "manifest"
         )
       }{" "}
-      describes the latest copy: when it was made, the number of toilets, each file's size and
-      SHA-256 checksum, and the credit line to use.
+      is a small JSON file describing the latest copy: when it was made, how many toilets it
+      holds, the size and SHA-256 checksum of each file, and the licence, with the attribution
+      text to show when you reuse the data.
     </p>
     {
       manifest && (
@@ -239,35 +185,10 @@ const archives = manifest?.archives.slice(0, ARCHIVES_SHOWN) ?? [];
       )
     }
     {/* A link to the developer page (/developers) goes here: one sentence in its own <p>, the page's last line. */}
-  </section>
+  </DatasetSection>
 </ContentLayout>
 
 <style>
-  /*
-   * The prose column (ContentLayout) spaces its direct children; inside each section the
-   * same rhythm is repeated here, with more room above a section than within one.
-   */
-  .dataset-section {
-    margin-block-start: var(--space-l);
-  }
-
-  .dataset-section > :global(*) {
-    margin-block: 0;
-  }
-
-  .dataset-section > :global(* + *) {
-    margin-block-start: var(--prose-flow);
-  }
-
-  .dataset-section > :global(* + h3) {
-    margin-block-start: var(--space-m);
-  }
-
-  .dataset-section > :global(h2 + *),
-  .dataset-section > :global(h3 + *) {
-    margin-block-start: var(--space-2xs);
-  }
-
   .dataset__buttons {
     display: flex;
     flex-wrap: wrap;
@@ -285,45 +206,6 @@ const archives = manifest?.archives.slice(0, ARCHIVES_SHOWN) ?? [];
   .dataset__table {
     display: table;
     width: 100%;
-  }
-
-  /*
-   * The field reference: one entry per field, its name and type on one line and its meaning
-   * below, so no entry is wider than a phone screen.
-   */
-  .dataset__fields {
-    border-block-start: 1px solid var(--color-neutral-grey);
-  }
-
-  .dataset__field {
-    padding-block: var(--space-2xs);
-    border-block-end: 1px solid var(--color-neutral-grey);
-  }
-
-  .dataset__field dt code {
-    font-weight: 700;
-  }
-
-  .dataset__type {
-    color: var(--color-text-muted);
-    font-size: var(--text--1);
-  }
-
-  .dataset__field dd {
-    margin: var(--space-3xs) 0 0;
-  }
-
-  .dataset__example {
-    font-size: var(--text--1);
-  }
-
-  /* Long values (JSON examples, the CSV header row) wrap rather than scroll. */
-  .dataset-section code {
-    overflow-wrap: anywhere;
-  }
-
-  .dataset__header-row {
-    white-space: pre-wrap;
   }
 
   .dataset__archives {

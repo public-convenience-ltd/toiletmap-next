@@ -9,7 +9,7 @@ import {
 import { DATASET_COLUMNS, DATASET_FIELD_GROUPS } from "./datasetFields";
 
 /**
- * The page's field list against what the export writes, two ways:
+ * The reference page's field list against what the export writes, two ways:
  * - the export's own column lists (`EXPORT_CSV_COLUMNS` and `EXPORT_JSON_COLUMNS` in the
  *   server's format.ts), so a column added to or removed from them fails here;
  * - the server's pinned export fixtures, the first records of the real export byte for
@@ -28,7 +28,7 @@ const documented = DATASET_FIELD_GROUPS.flatMap((group) => group.fields);
 const jsonFields = documented.filter((field) => !field.csvOnly).map((field) => field.name);
 const sorted = (names: readonly string[]) => [...names].sort();
 
-describe("the /dataset page's field list", () => {
+describe("the dataset reference's field list", () => {
   it("documents every column of the export, and no other", () => {
     expect(sorted(documented.map((field) => field.name))).toEqual(sorted(EXPORT_CSV_COLUMNS));
     expect(sorted(jsonFields)).toEqual(sorted(EXPORT_JSON_COLUMNS));

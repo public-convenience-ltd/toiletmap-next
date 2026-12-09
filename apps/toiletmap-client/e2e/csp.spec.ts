@@ -178,6 +178,15 @@ test.describe("Content Security Policy", () => {
     await expectNoViolations(page);
   });
 
+  test("the dataset reference, with its header row open", async ({ page }) => {
+    const response = await page.goto("/dataset/reference");
+    expectSitePolicy(response);
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("Dataset Reference");
+    await page.getByText(/^Show the header row/).click();
+    await expect(page.locator("details pre")).toBeVisible();
+    await expectNoViolations(page);
+  });
+
   test("the design system kitchen sink", async ({ page }) => {
     const response = await page.goto("/dev/components");
     expectSitePolicy(response);

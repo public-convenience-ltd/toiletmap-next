@@ -37,7 +37,7 @@ const ALLOWED: ReadonlyArray<readonly [string, string]> = [
     "pages/explorer/index.astro",
     "Explore the Toilet Map's data: how many public toilets are on the map, how many are accessible, free or have baby changing, coverage in every area, and a searchable list of every toilet.",
   ],
-  // The /dataset page's field meanings.
+  // The dataset reference's field meanings.
   ["utils/datasetFields.ts", "Has baby changing facilities."],
   ["utils/datasetFields.ts", "Has gender-neutral toilets."],
   [
