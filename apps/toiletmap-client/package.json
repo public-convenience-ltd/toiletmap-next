@@ -3,7 +3,8 @@
   "type": "module",
   "version": "0.0.1",
   "scripts": {
-    "dev": "concurrently --names \"ASTRO,AUTH\" -c \"cyan,green\" \"astro dev\" \"pnpm --filter toiletmap-server auth:server\"",
+    "dev": "concurrently --names \"AUTH,ASTRO\" -c \"green,cyan\" \"pnpm --filter toiletmap-server auth:server\" \"pnpm dev:astro\"",
+    "dev:astro": "CLOUDFLARE_ENV=development astro dev",
     "build": "astro build",
     "build:production": "CLOUDFLARE_ENV=production astro build",
     "build:preview": "CLOUDFLARE_ENV=preview astro build",

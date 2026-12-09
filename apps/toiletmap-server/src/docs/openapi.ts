@@ -88,6 +88,12 @@ const payloadTooLarge = {
   content: jsonContent("ErrorResponse"),
 };
 
+/** A JSON-body loo write sent with another content type (`validate("json", …)`). */
+const unsupportedMediaType = {
+  description: "The body is not sent as `application/json`.",
+  content: jsonContent("ErrorResponse"),
+};
+
 /** Every loo write while the write kill switch is read-only (src/services/write-mode.ts). */
 const readOnlyErrorResponse = {
   description:
@@ -385,7 +391,7 @@ export const buildOpenApiDocument = (): OpenAPIObject => {
             },
             400: {
               description:
-                "Invalid request payload, or a field or location only an admin may set (`error` names the rule).",
+                "Invalid request payload or a body that is not valid JSON, or a field or location only an admin may set (`error` names the rule).",
               content: jsonContent("ValidationErrorResponse"),
             },
             202: {
@@ -398,6 +404,7 @@ export const buildOpenApiDocument = (): OpenAPIObject => {
               content: jsonContent("ErrorResponse"),
             },
             413: payloadTooLarge,
+            415: unsupportedMediaType,
             429: rateLimited,
           },
         },
@@ -488,7 +495,7 @@ export const buildOpenApiDocument = (): OpenAPIObject => {
             },
             400: {
               description:
-                "Invalid identifier or payload, or a field or location only an admin may set (`error` names the rule).",
+                "Invalid identifier, invalid payload or a body that is not valid JSON, or a field or location only an admin may set (`error` names the rule).",
               content: jsonContent("ValidationErrorResponse"),
             },
             401: authErrorResponse,
@@ -501,6 +508,7 @@ export const buildOpenApiDocument = (): OpenAPIObject => {
               content: jsonContent("ConflictResponse"),
             },
             413: payloadTooLarge,
+            415: unsupportedMediaType,
             429: rateLimited,
           },
         },
@@ -525,7 +533,7 @@ export const buildOpenApiDocument = (): OpenAPIObject => {
             },
             400: {
               description:
-                "Invalid body: unknown reason, missing details for `other`, or a missing/invalid `duplicateOf` (unknown, removed, or this loo).",
+                "Invalid body: not valid JSON, an unknown reason, missing details for `other`, or a missing/invalid `duplicateOf` (unknown, removed, or this loo).",
               content: jsonContent("ValidationErrorResponse"),
             },
             404: { description: "Loo not found.", content: jsonContent("ErrorResponse") },
@@ -542,6 +550,7 @@ export const buildOpenApiDocument = (): OpenAPIObject => {
             },
             401: authErrorResponse,
             413: payloadTooLarge,
+            415: unsupportedMediaType,
             429: rateLimited,
           },
         },
@@ -566,7 +575,10 @@ export const buildOpenApiDocument = (): OpenAPIObject => {
               description: "Queued for moderation.",
               content: jsonContent("QueuedChangeResponse"),
             },
-            400: { description: "Invalid body.", content: jsonContent("ValidationErrorResponse") },
+            400: {
+              description: "Invalid body, or a body that is not valid JSON.",
+              content: jsonContent("ValidationErrorResponse"),
+            },
             404: { description: "Loo not found.", content: jsonContent("ErrorResponse") },
             409: {
               description:
@@ -581,6 +593,7 @@ export const buildOpenApiDocument = (): OpenAPIObject => {
             },
             401: authErrorResponse,
             413: payloadTooLarge,
+            415: unsupportedMediaType,
             429: rateLimited,
           },
         },

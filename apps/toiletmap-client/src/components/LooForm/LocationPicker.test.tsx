@@ -1661,6 +1661,26 @@ describe("LocationPicker: use my location", () => {
     render(<LocationPicker mode="add" location={null} onChange={vi.fn()} />);
     expect(queryButton("Use my location")).toBeNull();
   });
+
+  it("says it is finding you until the device answers", async () => {
+    const user = userEvent.setup();
+    let answer: PositionCallback | undefined;
+    const getCurrentPosition = stubGeolocation((success) => {
+      answer = success;
+    });
+    render(<LocationPicker mode="add" location={null} onChange={vi.fn()} />);
+    await user.click(button("Use my location"));
+    // No answer yet: the same button, renamed, and focus stays on it.
+    const waiting = button("Finding you…");
+    expect(waiting).toHaveAttribute("aria-disabled", "true");
+    expect(waiting).toHaveFocus();
+    expect(queryButton("Use my location")).toBeNull();
+    // Pressing it again while waiting asks nothing more of the device.
+    await user.click(waiting);
+    expect(getCurrentPosition).toHaveBeenCalledTimes(1);
+    act(() => answer?.(position(52.95, -1.15)));
+    expect(button("Use my location")).not.toHaveAttribute("aria-disabled");
+  });
 });
 
 describe("LocationPicker: search", () => {
@@ -2829,6 +2849,33 @@ describe("LocationPicker: nothing ticks while the map is dragged", () => {
     } finally {
       Element.prototype.scrollIntoView = original;
     }
+  });
+
+  it("typed coordinates bring the map into view only if Show on map stays on screen too", async () => {
+    const user = userEvent.setup();
+    render(<LocationPicker mode="add" location={null} onChange={vi.fn()} />);
+    const wrap = fake.containers[0].parentElement as HTMLElement;
+    const scrollIntoView = vi.fn();
+    wrap.scrollIntoView = scrollIntoView;
+    // The map's top is 100 px above the screen.
+    vi.spyOn(wrap, "getBoundingClientRect").mockImplementation(() => ({ top: -100 }) as DOMRect);
+    await user.click(screen.getByText("Enter coordinates"));
+    const field = screen.getByRole("textbox", { name: "Latitude, longitude" });
+    const row = button("Show on map").parentElement as HTMLElement;
+    const showAt = async (bottom: number, to: string) => {
+      vi.spyOn(row, "getBoundingClientRect").mockImplementation(() => ({ bottom }) as DOMRect);
+      await user.clear(field);
+      await user.type(field, to);
+      await user.click(button("Show on map"));
+    };
+
+    // Scrolling the map's top into view would push the button off the bottom: stay put.
+    await showAt(window.innerHeight, "51.5, -0.12");
+    expect(scrollIntoView).not.toHaveBeenCalled();
+    // Map and button fit on screen together: bring the map into view.
+    await showAt(window.innerHeight - 100, "51.501, -0.12");
+    expect(scrollIntoView).toHaveBeenCalledTimes(1);
+    expect(scrollIntoView).toHaveBeenCalledWith({ block: "nearest" });
   });
 });
 

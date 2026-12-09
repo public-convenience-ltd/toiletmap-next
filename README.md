@@ -25,19 +25,18 @@ by Public Convenience Ltd. This monorepo holds:
 
 1. Install Docker. Run `nvm use` (Node version from `.nvmrc`) and `corepack enable` (the pnpm
    version is pinned in `package.json`).
-2. `pnpm bootstrap`: installs dependencies, copies any missing env files from their examples
-   (server `.env` and `.dev.vars`, client `.dev.vars`), generates the Prisma clients, starts
-   the local Supabase database and applies new migrations. Safe to re-run.
+2. `pnpm bootstrap`: installs dependencies, copies the server's `.env` from its example if
+   missing, generates the Prisma clients, starts the local Supabase database and applies new
+   migrations. Safe to re-run.
 3. `pnpm dev`: the API and `/admin` on http://localhost:8787, the site on
    http://localhost:4321 and a mock Auth0 on http://127.0.0.1:44555, in one terminal.
-4. Sign in on the mock Auth0 page ("Continue as Test User"). For tokens and real Auth0, see
-   [docs/auth.md](docs/auth.md).
+4. Sign in on the mock Auth0 page: "Continue as Test User" (an admin) or "Sign in as Test
+   Contributor". For tokens and real Auth0, see [docs/auth.md](docs/auth.md#local-development).
 
 Notes:
 
-- Without `apps/toiletmap-client/.dev.vars` the client talks to the production API and Auth0.
-- The server's local values are in `env.development` in `apps/toiletmap-server/wrangler.jsonc`;
-  its env files only override them. With a server `.dev.vars`, Wrangler ignores `.env`.
+- Both workers' local values are in `env.development` of their `wrangler.jsonc`; a `.dev.vars`
+  only overrides them. `astro dev` picks `env.development` however it is started.
 - After pulling new migrations, re-run `pnpm bootstrap`, or
   `pnpm exec supabase migration up --local` in `apps/toiletmap-server`.
 - Stop or reset the database with `pnpm --filter toiletmap-server supabase:stop` or

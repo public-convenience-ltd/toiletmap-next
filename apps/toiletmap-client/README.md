@@ -8,15 +8,16 @@ toiletmap-server. How it fits with the rest: [docs/architecture.md](../../docs/a
 ## Run it
 
 Follow the [README](../../README.md#run-it-locally): `pnpm bootstrap`, then `pnpm dev` at the
-root runs the server and the client together. The client needs `.dev.vars` (bootstrap copies
-it from `.dev.vars.example`): without it, it uses the production API and Auth0. This
-package's `pnpm dev` starts only `astro dev` on http://localhost:4321 and the mock Auth0.
+root runs the server and the client together. This package's `pnpm dev` starts only the mock
+Auth0 and `astro dev` on http://localhost:4321, with `env.development` of `wrangler.jsonc`
+(the local server and the mock). Sign-in: [docs/auth.md](../../docs/auth.md#local-development).
 
 ## Scripts
 
 | Script | What it does |
 | --- | --- |
-| `pnpm dev` | `astro dev` and the mock Auth0 |
+| `pnpm dev` | The mock Auth0 and `dev:astro` |
+| `pnpm dev:astro` | `astro dev` with `CLOUDFLARE_ENV=development` (`astro.config.ts` defaults `astro dev` to it anyway) |
 | `pnpm build` | `astro build` with the top-level config (no `API` binding) |
 | `pnpm build:production`, `pnpm build:preview` | Builds for that Wrangler environment |
 | `pnpm run deploy` | `build:production`, then `wrangler deploy --env production` |
@@ -71,13 +72,14 @@ Unknown paths get the 404 page; unhandled errors the prerendered 500 page.
 
 ## Environment and bindings
 
-Set per environment in `wrangler.jsonc`. Locally, `.dev.vars` overrides them. The worker
+Set per environment in `wrangler.jsonc`, local ones in `env.development`; `.dev.vars`
+overrides them. The worker
 reads them server-side through `cloudflare:workers`; islands get no env.
 
 | Name | Kind | Notes |
 | --- | --- | --- |
 | `ENVIRONMENT` | var | `production`, `preview` or `development`. Not production means `noindex`. |
-| `PUBLIC_API_URL` | var | The server, when there is no `API` binding. Dev: `.dev.vars`. Previews: set per branch with `--var`. |
+| `PUBLIC_API_URL` | var | The server, when there is no `API` binding. Dev: http://localhost:8787. Previews: set per branch with `--var`. |
 | `AUTH0_ISSUER_BASE_URL`, `AUTH0_AUDIENCE`, `AUTH0_SCOPE` | var | |
 | `AUTH0_CLIENT_ID`, `AUTH0_CLIENT_SECRET` | secret | |
 | `PLAUSIBLE_DOMAIN` | var | Optional; unset turns analytics off |
@@ -139,8 +141,8 @@ The output should list `env.API`, `env.EXPORTS` and `env.CMS_OAUTH_RATE_LIMIT`.
 
 ## Troubleshooting
 
-- **Sign-in goes to the real Auth0, or the map shows production data**: there is no
-  `.dev.vars`. Copy it from `.dev.vars.example` and restart.
-- **"A test auth server is already running" on start**: the server's `pnpm dev` already
-  runs the mock Auth0, and the client uses that one. Harmless. Something else on port 44555
-  still fails the start.
+- **Sign-in goes to the real Auth0, or the map shows production data**: something overrides
+  `env.development`: `CLOUDFLARE_ENV` set in your shell, or `.dev.vars` (delete an old copy of
+  `.dev.vars.example`).
+- **"Mock Auth0 already running" on start**: another `pnpm dev` already runs it, and this
+  one uses it. Harmless. Something else on port 44555 stops the mock with a message saying so.

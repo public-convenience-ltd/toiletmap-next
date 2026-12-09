@@ -40,9 +40,9 @@ Usage:
 
 The token is the mock "Test User" token, which carries access:admin.
 
-Use the token with curl:
-  TOKEN=$(pnpm token:issue)
-  curl -H "Authorization: Bearer $TOKEN" http://localhost:8787/api/loos/search
+Use the token with curl (-s keeps pnpm's banner out of the variable):
+  TOKEN=$(pnpm -s token:issue)
+  curl -H "Authorization: Bearer $TOKEN" http://localhost:8787/admin
 `);
     process.exit(0);
   }
