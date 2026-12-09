@@ -14,7 +14,7 @@ const show = (describedBy: string | undefined, lockedMessage: boolean) => {
   );
   return {
     container,
-    button: within(container).getByRole("button", { name: CHANGE_LOCATION_LABEL }),
+    button: within(container as HTMLElement).getByRole("button", { name: CHANGE_LOCATION_LABEL }),
   };
 };
 
