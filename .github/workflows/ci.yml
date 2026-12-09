@@ -402,6 +402,9 @@ jobs:
         # missing or out of date, so CI builds exactly the committed versions.
         run: pnpm --filter toiletmap-app run setup
 
+      - name: Get Flutter dependencies
+        run: cd apps/toiletmap-app && flutter pub get
+
       - name: Run Flutter analyzer
         run: pnpm --filter toiletmap-app lint
 
