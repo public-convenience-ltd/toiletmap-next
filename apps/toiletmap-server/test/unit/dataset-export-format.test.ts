@@ -199,10 +199,19 @@ describe("dataset export encoding to bytes", () => {
     }),
   );
   const utf8 = (text: string) => new TextEncoder().encode(text);
+  /** Byte equality, as `toEqual` checks it, without walking a large array byte by byte. */
+  const expectSameBytes = (actual: Uint8Array, expected: Uint8Array) => {
+    if (Buffer.from(actual.buffer, actual.byteOffset, actual.byteLength).equals(expected)) return;
+    const index = actual.findIndex((byte, i) => byte !== expected[i]);
+    const at = index === -1 ? Math.min(actual.byteLength, expected.byteLength) : index;
+    expect.fail(
+      `bytes differ at offset ${at} (${actual.byteLength} bytes, expected ${expected.byteLength})`,
+    );
+  };
 
   it("gives the same bytes as encoding the whole file, across chunk boundaries", () => {
-    expect(encodeJson(many)).toEqual(utf8(buildJson(many)));
-    expect(encodeCsv(many)).toEqual(utf8(buildCsv(many)));
+    expectSameBytes(encodeJson(many), utf8(buildJson(many)));
+    expectSameBytes(encodeCsv(many), utf8(buildCsv(many)));
     expect(buildJson(many)).toBe(JSON.stringify(many));
     expect(buildCsv(many).split("\n").length).toBe(
       1 + many.length + many.filter((toilet) => toilet.notes).length,

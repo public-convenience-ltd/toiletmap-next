@@ -1,3 +1,4 @@
+import { QueuedChangeResponseSchema } from "@toiletmap/api-contract";
 import { describe, expect, it } from "vitest";
 import { LOO_ID_LENGTH } from "../../src/common/constants";
 import { generateLooId } from "../../src/services/loo";
@@ -11,7 +12,7 @@ import type {
   QueuedBody,
 } from "./utils/response-types";
 import { bearer } from "./utils/session";
-import { callApi, jsonRequest, readJson } from "./utils/test-client";
+import { callApi, jsonRequest, readContract, readJson } from "./utils/test-client";
 
 const fixtures = createFixtureFactory();
 
@@ -88,7 +89,7 @@ describe("Loo mutation endpoints", () => {
         }),
       );
       expect(response.status).toBe(202);
-      const body = await readJson<QueuedBody>(response);
+      const body = (await readContract(response, QueuedChangeResponseSchema)) as QueuedBody;
       expect(body.queued).toBe(true);
       expect(typeof body.id).toBe("string");
       cleanupManager.trackPendingChange(body.id);
