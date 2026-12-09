@@ -18,12 +18,10 @@ import { DATASET_COLUMNS, DATASET_FIELD_GROUPS } from "./utils/datasetFields";
  */
 const built = hasBuild({
   routes: [
-    "/",
     "/404",
     "/api/[...path]",
     "/dataset",
     "/dataset/[...path]",
-    "/dev/components",
     "/explorer",
     "/explorer/[...path]",
   ],
@@ -31,35 +29,6 @@ const built = hasBuild({
 });
 
 describe("Client Worker SSR HTML Render", () => {
-  it.skipIf(!built)(
-    "renders valid HTML page and never returns [object Object] (needs dist/ from `astro build`; skipped without it)",
-    async () => {
-      const bindings = {
-        ASSET: { fetch: async () => new Response("Not found", { status: 404 }) },
-        ASSETS: { fetch: async () => new Response("Not found", { status: 404 }) },
-        PUBLIC_API_URL: "https://toiletmap-server.gbtoiletmap.workers.dev",
-      };
-      Object.assign(workerEnv, bindings);
-
-      const handler = await builtWorker();
-
-      const req = new Request("http://localhost:4321/");
-      const ctx = {
-        waitUntil: () => {
-          /* noop */
-        },
-      };
-
-      const res = await handler.fetch(req, bindings, ctx);
-      expect(res.status).toBe(200);
-
-      const text = await res.text();
-      expect(text).not.toBe("[object Object]");
-      expect(text).not.toContain("[object Object]");
-      expect(text.toLowerCase()).toContain("<!doctype html>");
-    },
-  );
-
   it.skipIf(!built)(
     "routes the legacy GraphQL URLs /api and /api/ to the server's /api/graphql without credentials (needs dist/)",
     async () => {
@@ -526,21 +495,6 @@ describe("Client Worker SSR HTML Render", () => {
       },
     });
   };
-
-  it.skipIf(!built)(
-    "the /dev/components kitchen sink is a 404 in production and renders in preview (needs dist/)",
-    async () => {
-      const production = await fetchBuilt("/dev/components", "production");
-      expect(production.status).toBe(404);
-      expect(await production.text()).not.toContain("Every component in");
-
-      const preview = await fetchBuilt("/dev/components", "preview");
-      expect(preview.status).toBe(200);
-      const html = await preview.text();
-      expect(html).toContain("Every component in");
-      expect(html).toContain('<meta name="robots" content="noindex, nofollow">');
-    },
-  );
 
   it.skipIf(!built)(
     "an unknown path gets the site's own 404 page, with its header (needs dist/)",

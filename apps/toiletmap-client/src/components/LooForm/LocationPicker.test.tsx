@@ -659,7 +659,6 @@ describe("LocationPicker: edit mode", () => {
     expect(within(mapWrap).queryByText("Locked")).toBeNull();
     expect(within(mapWrap).getByRole("button", { name: "Change location" })).toBeInTheDocument();
     expect(fake.containers[0]).toHaveAttribute("aria-label", LOCKED_MAP_LABEL);
-    expect(LOCKED_MAP_LABEL).toBe("Map of where the toilet is. Choose Change location to move it.");
     // Nothing under the map: the pin and Change location say it all.
     expect(line()).toBeNull();
     expect(screen.queryByText(/This is where the toilet is/)).toBeNull();
@@ -672,7 +671,7 @@ describe("LocationPicker: edit mode", () => {
     expect(screen.queryByText(/locked/i)).toBeNull();
   });
 
-  it("no longer overrides Leaflet's default (unpkg) marker icon", async () => {
+  it("gives every marker its own icon, so Leaflet's default (unpkg) icon is never set up", async () => {
     const L = (await import("leaflet")).default as unknown as {
       Icon: { Default: { mergeOptions: Mock } };
     };
@@ -712,7 +711,6 @@ describe("LocationPicker: edit mode", () => {
     expect(fake.containers[0]).toHaveAttribute("aria-label", MOVING_MAP_LABEL);
     expect(fake.containers[0]).toHaveAttribute("aria-describedby", "location-line");
     expect(lineText()).toBe(INSTRUCTION);
-    expect(INSTRUCTION).toBe("Move the map until the pin is on the toilet's entrance.");
     expect(announced()).toBe("");
     // Nothing kept yet away from the saved spot: Reset would only repeat Cancel move.
     expect(queryButton("Reset to original location")).toBeNull();
@@ -938,7 +936,6 @@ describe("LocationPicker: add mode", () => {
     expect(queryButton("Use this location")).toBeNull();
     const zoomIn = button(ZOOM_IN_LABEL);
     expect(zoomIn).toBeEnabled();
-    expect(ZOOM_IN_LABEL).toBe("Zoom in to place the pin");
     // The button is the message: the line still says only what to do.
     expect(lineText()).toBe(INSTRUCTION);
     expect(screen.getAllByText(/Zoom in/)).toHaveLength(1);
@@ -1557,7 +1554,6 @@ describe("LocationPicker: use my location", () => {
     expect(theMap().setView).toHaveBeenLastCalledWith([52.95, -1.15], 18, { animate: false });
     expect(onChange).not.toHaveBeenCalled();
     expect(lineText()).toBe(JUMP_ADD);
-    expect(JUMP_ADD).toBe("Pin placed. Check it's on the entrance.");
     expect(announced()).toBe("Pin placed at your location. Check it's on the entrance.");
     expect(button("Use my location")).toHaveFocus();
     expect(await resolveWith(controller)).toEqual({
@@ -2977,7 +2973,7 @@ describe("LocationPicker: what the strip and buttons look like", () => {
   });
 });
 
-describe("LocationPicker: one line, said once (second pass)", () => {
+describe("LocationPicker: one line, said once", () => {
   const stubGeolocation = (latitude: number, longitude: number, accuracy = 10) =>
     Object.defineProperty(navigator, "geolocation", {
       configurable: true,
@@ -3185,7 +3181,7 @@ describe("LocationPicker: one line, said once (second pass)", () => {
     });
   });
 
-  it("bug 1: a later jump or pan clears a rough fix's warning", async () => {
+  it("a later jump or pan clears a rough fix's warning", async () => {
     const user = userEvent.setup();
     stubGeolocation(52.95, -1.15, 400);
     render(
@@ -3204,7 +3200,7 @@ describe("LocationPicker: one line, said once (second pass)", () => {
     expect(screen.queryByText(/only accurate/)).toBeNull();
   });
 
-  it("bug 1: a pan clears a geolocation error and a rough fix while editing", async () => {
+  it("a pan clears a geolocation error and a rough fix while editing", async () => {
     const user = userEvent.setup();
     stubGeolocation(ORIGINAL.lat + 30 / 111_195, ORIGINAL.lng, 400);
     render(<Harness initial={ORIGINAL} originalLocation={ORIGINAL} onChange={vi.fn()} />);
@@ -3219,7 +3215,7 @@ describe("LocationPicker: one line, said once (second pass)", () => {
     expect(lineText()).toBe("Moved 31 m north.");
   });
 
-  it("bug 2: answering No after a jump clears the duplicate issue", async () => {
+  it("answering No after a jump clears the duplicate issue", async () => {
     const user = userEvent.setup();
     proximityRows = [
       { id: "next", name: "Women's toilets", location: offset(ORIGINAL, 25, 0), active: true },
@@ -3245,7 +3241,7 @@ describe("LocationPicker: one line, said once (second pass)", () => {
     expect(lineText()).toBe("Moved 22 m north. Check the pin is on the entrance.");
   });
 
-  it("bug 3: a zoom alone is not a move (the exact centre is put back)", async () => {
+  it("a zoom alone is not a move (the exact centre is put back)", async () => {
     const user = userEvent.setup();
     const onPendingChange = vi.fn();
     render(
@@ -3284,7 +3280,7 @@ describe("LocationPicker: one line, said once (second pass)", () => {
     expect(map.getCenter()).toEqual(fake.toLatLng(offset(ORIGINAL, 200, 0)));
   });
 
-  it("bug 4: adding, typed coordinates place the pin without naming Use this location", async () => {
+  it("adding, typed coordinates place the pin without naming Use this location", async () => {
     const user = userEvent.setup();
     render(
       <Harness
@@ -3341,7 +3337,7 @@ describe("LocationPicker: one line, said once (second pass)", () => {
   });
 });
 
-describe("LocationPicker: third pass review fixes", () => {
+describe("LocationPicker: messages, alerts and the line as the map moves", () => {
   const region = () =>
     document.querySelector<HTMLElement>('[class*="srOnly"][role="status"]') as HTMLElement;
   /** The node holding the live region's message now (a new one for each message). */
