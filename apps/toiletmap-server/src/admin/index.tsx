@@ -6,15 +6,29 @@ import { requireAdminRole } from "../middleware/require-admin-role";
 import { writeModeGate } from "../middleware/write-mode";
 import type { AppVariables, Env } from "../types";
 import { PERSONAL_CACHE_CONTROL } from "../utils/http-cache";
+import { errorForLog, logger } from "../utils/logger";
 import { callback, login, logout } from "./auth";
 import { datasetRegenerate } from "./pages/dataset";
 import { renderAdminDenied } from "./pages/errors/access-denied";
+import { renderAdminNotFound } from "./pages/errors/not-found";
+import { renderAdminServerError } from "./pages/errors/server-error";
 import { feedbackDelete, feedbackDeleteRedirect, feedbackList } from "./pages/feedback";
 import { insightsOverview } from "./pages/insights";
 import { looDetail, looEdit, loosCreate, loosList } from "./pages/loos";
 import { pendingApprove, pendingList, pendingReadOnly, pendingReject } from "./pages/pending";
 
 const admin = new Hono<{ Bindings: Env; Variables: AppVariables }>();
+
+// An error nothing else handled: logged as the app's own handler logs it, then a page, not JSON.
+admin.onError((err, c) => {
+  logger.error("Unhandled error", {
+    method: c.req.method,
+    path: c.req.path,
+    error: errorForLog(err),
+    signedIn: Boolean(c.get("user")),
+  });
+  return renderAdminServerError(c);
+});
 
 // Every admin response is personal (the signed-in admin, pending changes,
 // feedback), so no browser or shared cache keeps one. Static files under
@@ -80,5 +94,9 @@ admin.post("/feedback/:id/delete", feedbackDelete);
 const toOverview = (c: Context) => c.redirect("/admin", 301);
 admin.get("/users", toOverview);
 admin.get("/users/statistics", toOverview);
+
+// Last: any other admin path, after the checks above (signed out, it still redirects to
+// sign in; signed in without access:admin, it is the access page).
+admin.all("*", renderAdminNotFound);
 
 export { admin };
