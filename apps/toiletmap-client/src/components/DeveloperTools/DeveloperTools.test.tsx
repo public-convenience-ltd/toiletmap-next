@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import userEvent from "@testing-library/user-event";
 import { clear, get, set } from "idb-keyval";
 import type L from "leaflet";
+import { render as renderNow } from "preact";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MAP_CACHE_KEY } from "../../api/constants";
 import DeveloperTools, {
@@ -67,7 +68,7 @@ function fakeMap() {
   return map;
 }
 
-const setup = (overrides: Partial<DeveloperToolsProps> = {}) => {
+const buildProps = (overrides: Partial<DeveloperToolsProps> = {}) => {
   const map = fakeMap();
   const refresh = vi.fn();
   const props: DeveloperToolsProps = {
@@ -81,6 +82,11 @@ const setup = (overrides: Partial<DeveloperToolsProps> = {}) => {
     canWriteDirectly: true,
     ...overrides,
   };
+  return { props, map, refresh };
+};
+
+const setup = (overrides: Partial<DeveloperToolsProps> = {}) => {
+  const { props, map, refresh } = buildProps(overrides);
   render(<DeveloperTools {...props} />);
   return { map, refresh };
 };
@@ -161,6 +167,23 @@ describe("DeveloperTools panel", () => {
     await waitFor(() => expect(dialog).not.toHaveAttribute("aria-modal"));
     // Not left on <body>, where the next Tab would leave the page.
     expect(document.activeElement).toBe(button());
+  });
+
+  it("answers Shift+D as soon as its button is in the page, before the next frame", async () => {
+    // Preact's own render, not Testing Library's: that one waits for effects, which run after
+    // the next paint. A key pressed before then must not be lost.
+    const host = document.body.appendChild(document.createElement("div"));
+    try {
+      renderNow(<DeveloperTools {...buildProps().props} />, host);
+      expect(button()).toBeInTheDocument();
+      document.body.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "D", shiftKey: true, bubbles: true, cancelable: true }),
+      );
+      await waitFor(() => expect(panel()).toHaveAttribute("aria-modal", "true"));
+    } finally {
+      renderNow(null, host);
+      host.remove();
+    }
   });
 
   it("gives focus back to what had it when Shift+D opened it", async () => {
