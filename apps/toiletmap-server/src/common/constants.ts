@@ -1,4 +1,4 @@
-export const RECENT_WINDOW_DAYS = 30;
+import { MAX_SEARCH_OFFSET } from "@toiletmap/api-contract/limits";
 
 /**
  * The required length for loo IDs.
@@ -25,14 +25,6 @@ export const DEFAULT_PROXIMITY_RADIUS = 1000;
  * Maximum proximity radius in meters for nearby loo searches
  */
 export const MAX_PROXIMITY_RADIUS = 50000;
-
-/**
- * Largest row offset (`(page - 1) * limit`) the search endpoint accepts. The
- * whole dataset, inactive loos included, is a few tens of thousands of rows,
- * so every page the admin explorer offers fits even at 10 per page; it only
- * stops absurd offsets.
- */
-export const MAX_SEARCH_OFFSET = 100_000;
 
 /** Highest `page` the search endpoint accepts (reachable only at `limit=1`). */
 export const MAX_SEARCH_PAGE = MAX_SEARCH_OFFSET + 1;
@@ -93,3 +85,6 @@ export const LOO_ID_PATTERN = /^[0-9a-f]{24}$/;
  * (matches the client's "big move" warning).
  */
 export const MAX_DIRECT_MOVE_METRES = 50;
+
+/** Methods that cannot change state: the CSRF check and the write kill switch let them through. */
+export const SAFE_METHODS: ReadonlySet<string> = new Set(["GET", "HEAD", "OPTIONS"]);

@@ -4,6 +4,7 @@ import {
   GEO_BLOCKED,
   GEO_FAILED,
   GEO_UNAVAILABLE,
+  geolocationErrorMessage,
   INSTRUCTION,
   JUMP_ACTION,
   JUMP_ADD,
@@ -197,5 +198,14 @@ describe("jumpAddAnnouncement", () => {
       "Pin placed at High Street. Check it's on the entrance.",
     );
     expect(JUMP_ADD).toBe("Pin placed. Check it's on the entrance.");
+  });
+});
+
+describe("geolocationErrorMessage", () => {
+  it("says access is blocked for code 1, and that it couldn't find you otherwise", () => {
+    expect(geolocationErrorMessage({ code: 1 })).toBe(GEO_BLOCKED);
+    expect(geolocationErrorMessage({ code: 2 })).toBe(GEO_UNAVAILABLE);
+    expect(geolocationErrorMessage({ code: 3 })).toBe(GEO_UNAVAILABLE);
+    expect(geolocationErrorMessage({})).toBe(GEO_UNAVAILABLE);
   });
 });

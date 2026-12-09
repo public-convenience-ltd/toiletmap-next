@@ -167,6 +167,29 @@ describe("admin styles", () => {
     );
   });
 
+  it("serves Open Sans from /admin, not Google Fonts", () => {
+    expect(readFileSync(path.join(root, "src/admin/styles.ts"), "utf8")).toContain(
+      'import "toiletmap-design-system/fonts.css"',
+    );
+    expect(readFileSync(path.join(root, "src/admin/components/Layout.tsx"), "utf8")).not.toMatch(
+      /fonts\.(googleapis|gstatic)\.com/,
+    );
+  });
+
+  // The policy has font-src 'self' (no data:), so the build must keep fonts as files under
+  // /admin/fonts/, with the licence the SIL Open Font License requires beside them.
+  it("builds the font files into /admin/fonts/ with their licence, never as data: URLs", () => {
+    const config = readFileSync(path.join(root, "vite.config.client.ts"), "utf8");
+    expect(config).toContain("base: '/admin/',");
+    expect(config).toContain("const isFont = (name: string | undefined) => /\\.woff2?$/.test(");
+    expect(config).toContain("assetsInlineLimit: (file) => (isFont(file) ? false : undefined),");
+    expect(config).toContain("isFont(asset.names[0]) ? 'fonts/[name].[ext]'");
+    expect(config).toContain(".resolve('@fontsource/open-sans/LICENSE')");
+    expect(config).toContain(
+      "[openSansLicence, path.join(outDir, 'fonts/open-sans-LICENSE.txt')],",
+    );
+  });
+
   it("admin.css uses design tokens: no hex colours or pixel font sizes", () => {
     const css = adminCss.replace(/\/\*[\s\S]*?\*\//g, "");
     expect(css).not.toMatch(/#[0-9a-fA-F]{3,8}\b/);

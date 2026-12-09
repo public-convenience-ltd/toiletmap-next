@@ -2,52 +2,25 @@
  * URL and API parameter builders for Loos List client components
  */
 
-import type { FilterMappings, ScriptState, SortOrder } from "./types";
+import { API_SORTS, FILTER_TO_API_PARAM } from "../../constants";
+import type { ScriptState } from "./types";
+
+/** The filter mappings, looked up by a key that `Object.entries` gives back as a string. */
+const FILTER_PARAMS: Readonly<
+  Record<string, (typeof FILTER_TO_API_PARAM)[keyof typeof FILTER_TO_API_PARAM] | undefined>
+> = FILTER_TO_API_PARAM;
 
 /**
- * Sanitize sort column to allowed values
+ * The search API's `sort`: the column and direction the URL asked for, or the explorer's
+ * default order (most recently updated first) when it asked for none.
  */
-const sanitizeSortColumn = (column: string): string => {
-  const allowed = ["name", "updated_at", "verified_at", "created_at"];
-  return allowed.indexOf(column) >= 0 ? column : "updated_at";
-};
-
-/**
- * Map UI sort column and order to API sort parameter
- */
-const mapSortToApiSort = (column: string, order: SortOrder): string => {
-  if (column === "name") {
-    return order === "asc" ? "name-asc" : "name-desc";
-  }
-  if (column === "created_at") {
-    return order === "asc" ? "created-asc" : "created-desc";
-  }
-  if (column === "verified_at") {
-    return order === "asc" ? "verified-asc" : "verified-desc";
-  }
-  return order === "asc" ? "updated-asc" : "updated-desc";
-};
-
-/**
- * Get the effective sort column and order (respecting custom sort flag)
- */
-const getEffectiveSort = (state: ScriptState): { column: string; order: SortOrder } => {
-  if (state.hasCustomSort) {
-    return {
-      column: sanitizeSortColumn(state.sortBy),
-      order: state.sortOrder,
-    };
-  }
-  return { column: "updated_at", order: "desc" };
-};
+const apiSort = (state: ScriptState) =>
+  state.hasCustomSort ? API_SORTS[state.sortBy][state.sortOrder] : API_SORTS.updated_at.desc;
 
 /**
  * Build URL search parameters for the API search endpoint
  */
-export const buildSearchParams = (
-  state: ScriptState,
-  filterMappings: FilterMappings,
-): URLSearchParams => {
+export const buildSearchParams = (state: ScriptState): URLSearchParams => {
   const params = new URLSearchParams();
   if (state.search) {
     params.set("search", state.search);
@@ -57,23 +30,18 @@ export const buildSearchParams = (
   }
   params.set("page", String(state.page));
   params.set("limit", String(state.pageSize));
-  const effectiveSort = getEffectiveSort(state);
-  params.set("sort", mapSortToApiSort(effectiveSort.column, effectiveSort.order));
+  params.set("sort", apiSort(state));
 
-  Object.keys(state.filters).forEach((key) => {
-    const value = state.filters[key];
+  for (const [key, value] of Object.entries(state.filters)) {
     if (!value || value === "all") {
-      return;
+      continue;
     }
-    const mapping = filterMappings[key];
-    if (!mapping?.mapping) {
-      return;
-    }
-    const mappedValue = mapping.mapping[value];
-    if (mappedValue) {
+    const mapping = FILTER_PARAMS[key];
+    const mappedValue = mapping?.mapping[value];
+    if (mapping && mappedValue) {
       params.set(mapping.param, mappedValue);
     }
-  });
+  }
 
   return params;
 };
@@ -99,12 +67,11 @@ export const buildNavigationUrl = (
   }
   params.set("pageSize", String(state.pageSize));
   params.set("page", String(state.page));
-  Object.keys(state.filters).forEach((key) => {
-    const value = state.filters[key];
+  for (const [key, value] of Object.entries(state.filters)) {
     if (value && value !== "all") {
       params.set(key, value);
     }
-  });
+  }
 
   Object.keys(overrides).forEach((key) => {
     const value = overrides[key];

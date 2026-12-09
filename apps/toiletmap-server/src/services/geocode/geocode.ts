@@ -26,26 +26,18 @@
  * so it isn't relied on.
  */
 
+import type { GeocodeResponse, GeocodeResult } from "@toiletmap/api-contract";
+import { FULL_POSTCODE_PATTERN, OUTCODE_PATTERN } from "@toiletmap/api-contract/limits";
 import { z } from "zod";
 import type { FetchLike } from "../../types";
 
-export type GeocodeKind = "postcode" | "place";
-
-export interface GeocodeResult {
-  /** Human-readable name, e.g. "SW1A 1AA, Westminster" or a Nominatim display name. */
-  label: string;
-  lat: number;
-  lng: number;
-  /** The result's extent as [west, south, east, north] (GeoJSON order), when known. */
-  bbox?: [number, number, number, number];
-  kind: GeocodeKind;
-}
-
-export interface GeocodeResponse {
-  results: GeocodeResult[];
-  /** Attribution the results require when shown (OpenStreetMap's for Nominatim), or null. */
-  attribution: string | null;
-}
+/*
+ * A result's `label` is a human-readable name ("SW1A 1AA, Westminster", or Nominatim's
+ * display name), and `bbox` its extent as [west, south, east, north] (GeoJSON order) when
+ * known. A response's `attribution` is what the results require when shown
+ * (OpenStreetMap's for Nominatim), or null. The shapes are `GeocodeResultSchema` and
+ * `GeocodeResponseSchema` in @toiletmap/api-contract.
+ */
 
 /** Nominatim's own licence string for its results. */
 export const OSM_ATTRIBUTION =
@@ -56,8 +48,6 @@ export const POSTCODES_IO_URL = "https://api.postcodes.io";
 export const GEOCODER_USER_AGENT = "ToiletMap/1.0 (+https://www.toiletmap.org.uk)";
 export const GEOCODER_REFERER = "https://www.toiletmap.org.uk/";
 
-export const GEOCODE_QUERY_MIN_LENGTH = 2;
-export const GEOCODE_QUERY_MAX_LENGTH = 200;
 const RESULT_LIMIT = 5;
 
 const NOMINATIM_TIMEOUT_MS = 5000;
@@ -72,9 +62,6 @@ const NOMINATIM_MAX_WAIT_MS = NOMINATIM_INTERVAL_MS;
 
 const MEMORY_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
 const MEMORY_CACHE_MAX_ENTRIES = 500;
-
-const FULL_POSTCODE = /^[A-Z]{1,2}[0-9][A-Z0-9]?[0-9][A-Z]{2}$/;
-const OUTCODE = /^[A-Z]{1,2}[0-9][A-Z0-9]?$/;
 
 /** An upstream geocoder failed (HTTP error, timeout, unreadable body). */
 export class GeocodeUpstreamError extends Error {
@@ -105,8 +92,8 @@ export const classifyPostcode = (
   query: string,
 ): { type: "postcode" | "outcode"; code: string } | null => {
   const compact = query.replace(/\s+/g, "").toUpperCase();
-  if (FULL_POSTCODE.test(compact)) return { type: "postcode", code: compact };
-  if (OUTCODE.test(compact)) return { type: "outcode", code: compact };
+  if (FULL_POSTCODE_PATTERN.test(compact)) return { type: "postcode", code: compact };
+  if (OUTCODE_PATTERN.test(compact)) return { type: "outcode", code: compact };
   return null;
 };
 

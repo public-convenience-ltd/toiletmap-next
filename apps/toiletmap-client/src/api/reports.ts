@@ -11,11 +11,20 @@
  * open of the toilet fetches the new version.
  */
 import type { RemovalCategory } from "@toiletmap/api-contract/limits";
-import { describeIssues } from "../components/LooForm/issues";
 import { isRecord } from "../lib/guards";
 import { evictLooDetail, type LooDetail } from "./loos";
 import { applyLocalMutation, type CompressedLoo, isCompressedLoo } from "./mapCache";
+import { fetchNearbyLoos, type NearbyLoo } from "./nearby";
 import { isEditingPaused } from "./writeMode";
+import {
+  conflictCurrent,
+  idOf,
+  invalidWrite,
+  messageFrom,
+  readJson,
+  sendWrite,
+  serverErrorMessage,
+} from "./writes";
 
 /** A report's `reason`: one of the API's `REMOVAL_CATEGORIES`. */
 export type ReportReason = RemovalCategory;
@@ -79,11 +88,6 @@ export type VerifyOutcome =
   | { kind: "paused" }
   | { kind: "error"; message: string };
 
-const messageFrom = (body: unknown, fallback: string): string =>
-  isRecord(body) && typeof body.message === "string" && body.message.trim()
-    ? body.message
-    : fallback;
-
 const NETWORK_MESSAGE = "We couldn't reach the server. Check your connection and try again.";
 
 const looPath = (id: string, action: string) => `/api/loos/${encodeURIComponent(id)}/${action}`;
@@ -93,22 +97,8 @@ async function post(
   body?: unknown,
 ): Promise<{ status: number; body: unknown } | null> {
   try {
-    const response = await fetch(path, {
-      method: "POST",
-      credentials: "same-origin",
-      headers: {
-        accept: "application/json",
-        ...(body === undefined ? {} : { "content-type": "application/json" }),
-      },
-      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-    });
-    let parsed: unknown = null;
-    try {
-      parsed = await response.json();
-    } catch {
-      parsed = null;
-    }
-    return { status: response.status, body: parsed };
+    const response = await sendWrite(path, { body });
+    return { status: response.status, body: await readJson(response) };
   } catch (error) {
     console.error(`Request to ${path} failed:`, error);
     return null;
@@ -144,18 +134,12 @@ function interpretChange(
   id: string,
   status: number,
   body: unknown,
-  fallback: string,
 ):
   | Exclude<ChangeOutcome, { kind: "applied" }>
   | { kind: "applied-raw"; body: Record<string, unknown> } {
-  if (status === 202) {
-    const pendingId = isRecord(body) && typeof body.id === "string" ? body.id : null;
-    return { kind: "queued", pendingId };
-  }
+  if (status === 202) return { kind: "queued", pendingId: idOf(body) };
   if (status >= 200 && status < 300) {
-    if (isRecord(body) && typeof body.id === "string" && body.id === id) {
-      return { kind: "applied-raw", body };
-    }
+    if (isRecord(body) && idOf(body) === id) return { kind: "applied-raw", body };
     return {
       kind: "error",
       message:
@@ -165,33 +149,19 @@ function interpretChange(
   if (status === 409 && isRecord(body)) {
     if (body.error === "already_removed") return { kind: "alreadyRemoved" };
     if (body.error === "not_removed") return { kind: "notRemoved" };
-    if (body.error === "conflict") {
-      const current =
-        isRecord(body.current) && typeof body.current.id === "string"
-          ? (body.current as LooDetail)
-          : null;
-      return { kind: "conflict", current };
-    }
+    if (body.error === "conflict") return { kind: "conflict", current: conflictCurrent(body) };
   }
   if (status === 404) return { kind: "notFound" };
   if (status === 401) return { kind: "auth" };
   if (status === 429) return { kind: "rateLimited" };
   if (isEditingPaused(status, body)) return { kind: "paused" };
   if (status === 400) {
-    const details = isRecord(body) ? describeIssues(body.issues) : [];
-    return {
-      kind: "error",
-      message: messageFrom(body, "Some of the details aren't valid."),
-      ...(details.length > 0 ? { details } : {}),
-    };
+    // The raw `issues` stay out: nothing here maps them onto fields.
+    const { message, details } = invalidWrite(body);
+    return { kind: "error", message, ...(details.length > 0 ? { details } : {}) };
   }
-  if (status >= 500) {
-    return {
-      kind: "error",
-      message: messageFrom(body, `Something went wrong on our side (error ${status}). ${fallback}`),
-    };
-  }
-  return { kind: "error", message: messageFrom(body, `Error ${status}. ${fallback}`) };
+  if (status >= 500) return { kind: "error", message: serverErrorMessage(status, body) };
+  return { kind: "error", message: messageFrom(body, `Error ${status}. Please try again.`) };
 }
 
 const trimmedOrUndefined = (text: string | undefined) => {
@@ -206,7 +176,7 @@ async function sendChange(
 ): Promise<ChangeOutcome> {
   const result = await post(looPath(id, action), payload);
   if (!result) return { kind: "error", message: NETWORK_MESSAGE };
-  const outcome = interpretChange(id, result.status, result.body, "Please try again.");
+  const outcome = interpretChange(id, result.status, result.body);
   if (outcome.kind !== "applied-raw") return outcome;
   await applyLocally(id, outcome.body, action === "report");
   return { kind: "applied", loo: outcome.body as LooDetail };
@@ -344,63 +314,17 @@ export function readPendingChange(looId: string, now: Date = new Date()): Pendin
 // Nearby toilets (duplicate picker)
 // ---------------------------------------------------------------------------
 
-export interface NearbyLoo {
-  id: string;
-  name: string | null;
-  distance: number;
-  active: boolean;
-  /** Where it is, when the server sent a usable location (for "12 m north"). */
-  location: { lat: number; lng: number } | null;
-}
-
-const readLatLng = (value: unknown): { lat: number; lng: number } | null => {
-  if (!isRecord(value)) return null;
-  const { lat, lng } = value;
-  return typeof lat === "number" &&
-    typeof lng === "number" &&
-    Number.isFinite(lat) &&
-    Number.isFinite(lng)
-    ? { lat, lng }
-    : null;
-};
-
 /**
- * Active toilets within `radius` metres of a point, nearest first, excluding `excludeId`.
- * Filters inactive/self client-side too, in case the server ignores the query options.
- * Throws on a network or server error.
+ * The choices for "it's a duplicate of": other active toilets within `radius` metres of a
+ * point, nearest first. Leaves out inactive toilets and `excludeId` here too, in case the
+ * server ignores the query options. Throws on a network or server error.
  */
-export async function fetchNearbyLoos(
+export async function fetchDuplicateCandidates(
   location: { lat: number; lng: number },
   { radius = 100, excludeId }: { radius?: number; excludeId?: string } = {},
 ): Promise<NearbyLoo[]> {
-  const params = new URLSearchParams({
-    lat: String(location.lat),
-    lng: String(location.lng),
-    radius: String(radius),
-  });
-  if (excludeId) params.set("exclude", excludeId);
-  const response = await fetch(`/api/loos/proximity?${params.toString()}`, {
-    headers: { accept: "application/json" },
-  });
-  if (!response.ok) throw new Error(`Nearby toilets request failed: ${response.status}`);
-  const body = (await response.json()) as { data?: unknown };
-  const rows = Array.isArray(body?.data) ? body.data : [];
+  const rows = await fetchNearbyLoos(location, { radius, excludeId });
   return rows
-    .filter(isRecord)
-    .filter((row) => typeof row.id === "string" && row.id !== excludeId && row.active !== false)
-    .map((row) => ({
-      id: row.id as string,
-      name: typeof row.name === "string" && row.name.trim() ? row.name.trim() : null,
-      distance: typeof row.distance === "number" ? row.distance : Number.NaN,
-      active: true,
-      location: readLatLng(row.location),
-    }))
+    .filter((row) => row.id !== excludeId && row.active)
     .sort((a, b) => (a.distance || 0) - (b.distance || 0));
-}
-
-/** "8 m away", "1.2 km away". */
-export function formatDistance(metres: number): string {
-  if (!Number.isFinite(metres)) return "";
-  if (metres < 1000) return `${Math.max(0, Math.round(metres))} m away`;
-  return `${(metres / 1000).toFixed(1)} km away`;
 }

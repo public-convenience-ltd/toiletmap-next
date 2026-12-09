@@ -4,23 +4,11 @@ import { Button, Icon, Notice, PageHeader, Stack } from "../../components/ds";
 import { Layout } from "../../components/Layout";
 import { siteUrl } from "../../utils/site-url";
 import { DatasetExportPanel, loadDatasetExportStatus } from "../dataset";
-import { CURRENT_PATH, FILTER_TO_API_PARAM, PAGE_SIZE_OPTIONS } from "./constants";
-import { parseLoosListQuery, serializeConfig } from "./helpers";
+import { loosPageConfig, serializeConfig } from "./helpers";
 
 export const loosList = async (c: Context<{ Bindings: Env }>) => {
   const url = new URL(c.req.url);
-
-  const pageConfig = {
-    api: {
-      search: "/api/loos/search",
-    },
-    currentPath: CURRENT_PATH,
-    query: parseLoosListQuery(url.searchParams),
-    pageSizeOptions: PAGE_SIZE_OPTIONS,
-    filterMappings: FILTER_TO_API_PARAM,
-  };
-
-  const serializedConfig = serializeConfig(pageConfig);
+  const serializedConfig = serializeConfig(loosPageConfig(url.searchParams));
   const exportStatus = await loadDatasetExportStatus(c.env);
   // Toilets are added on the public site; hidden when PUBLIC_SITE_URL is unset.
   const addUrl = siteUrl(c, "/loos/add");

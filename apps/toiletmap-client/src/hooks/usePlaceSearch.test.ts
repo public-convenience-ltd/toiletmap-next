@@ -1,21 +1,17 @@
 import { act, renderHook, waitFor } from "@testing-library/preact";
+import type { GeocodeResult } from "@toiletmap/api-contract";
 import type L from "leaflet";
 import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from "vitest";
-import {
-  looksLikePostcode,
-  type PlaceResult,
-  resultBounds,
-  usePlaceSearch,
-} from "./usePlaceSearch";
+import { looksLikePostcode, resultBounds, usePlaceSearch } from "./usePlaceSearch";
 
-const RESULT: PlaceResult = {
+const RESULT: GeocodeResult = {
   label: "Trafalgar Square, London",
   lat: 51.508039,
   lng: -0.128069,
   kind: "place",
 };
 
-const POSTCODE: PlaceResult = {
+const POSTCODE: GeocodeResult = {
   label: "SW1A 1AA, Westminster",
   lat: 51.501,
   lng: -0.1416,
@@ -25,7 +21,11 @@ const POSTCODE: PlaceResult = {
 const OSM = "Data © OpenStreetMap contributors, ODbL 1.0. https://osm.org/copyright";
 
 /** What `/api/geocode` answers. */
-const geocodeResponse = (results: PlaceResult[], attribution: string | null = OSM, status = 200) =>
+const geocodeResponse = (
+  results: GeocodeResult[],
+  attribution: string | null = OSM,
+  status = 200,
+) =>
   new Response(JSON.stringify({ results, attribution }), {
     status,
     headers: { "Content-Type": "application/json" },
@@ -300,7 +300,7 @@ describe("usePlaceSearch", () => {
   });
 
   describe("fitResultBounds", () => {
-    const WITH_BOX: PlaceResult = {
+    const WITH_BOX: GeocodeResult = {
       ...RESULT,
       bbox: [-0.1291, 51.5076, -0.127, 51.5085],
     };
@@ -382,6 +382,6 @@ describe("resultBounds", () => {
     ["inverted", [-1, 52, 0, 51]],
     ["out of range", [-1, 50, 0, 95]],
   ])("rejects a %s box", (_label, bbox) => {
-    expect(resultBounds({ bbox: bbox as PlaceResult["bbox"] })).toBeNull();
+    expect(resultBounds({ bbox: bbox as GeocodeResult["bbox"] })).toBeNull();
   });
 });

@@ -1,13 +1,12 @@
+import { DATASET_LATEST_MANIFEST_KEY } from "@toiletmap/api-contract";
 import {
   type DatasetManifest,
   type ExportOutcome,
-  LATEST_MANIFEST_KEY,
   parseManifest,
   runDatasetExport,
 } from "../../../services/export";
 import type { AppContext, Env } from "../../../types";
-import { getEnvironmentName } from "../../../utils/environment";
-import { createLogger } from "../../../utils/logger";
+import { logger } from "../../../utils/logger";
 import { runInBackground } from "../../../utils/run-in-background";
 import { Button, Notice } from "../../components/ds";
 import { findNotice, type NoticeTable } from "../../utils/notices";
@@ -65,7 +64,7 @@ export type DatasetExportStatus =
 export const loadDatasetExportStatus = async (env: Env): Promise<DatasetExportStatus> => {
   if (!env.EXPORTS) return { configured: false };
   try {
-    const object = await env.EXPORTS.get(LATEST_MANIFEST_KEY);
+    const object = await env.EXPORTS.get(DATASET_LATEST_MANIFEST_KEY);
     return { configured: true, manifest: parseManifest(object ? await object.text() : null) };
   } catch {
     return { configured: true, manifest: null, error: true };
@@ -134,7 +133,6 @@ export const datasetRegenerate = async (c: AppContext) => {
     return c.text("Cross-origin request refused", 403);
   }
 
-  const logger = createLogger(getEnvironmentName(c.env));
   logger.info("Dataset export requested from admin");
 
   const looService = c.get("looService");

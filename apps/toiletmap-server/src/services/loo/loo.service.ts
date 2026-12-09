@@ -1,10 +1,11 @@
+import type { StatisticsResponse } from "@toiletmap/api-contract";
 import {
   GEOHASH_CHARACTER_CLASS,
   MAX_SEARCH_LIMIT,
   MIN_SEARCH_LIMIT,
-  RECENT_WINDOW_DAYS,
 } from "../../common/constants";
 import { Prisma, type PrismaClientInstance } from "../../prisma";
+import type { SearchQuery } from "../../routes/loos/schemas";
 import { isStaleBase, type LooDiffBase } from "./diff";
 import { isLegacyLocationSnapshot } from "./legacy-location-report";
 import {
@@ -26,27 +27,19 @@ import {
   buildProximityQuery,
   buildSearchQueries,
   buildSelectByIdsQuery,
-  createSearchWhereBuilder,
   type ProximityOptions,
 } from "./sql";
-import { type DatasetStatistics, getDatasetStatistics } from "./statistics";
+import { getDatasetStatistics } from "./statistics";
 import type {
   CompressedLoo,
-  LooMetricsResponse,
   LooMutationAttributes,
   LooResponse,
-  LooSearchParams,
   NearbyLooResponse,
   RemovalCategory,
   ReportResponse,
   ReportSummaryResponse,
 } from "./types";
-import {
-  type RawLooRow,
-  RawLooRowSchema,
-  type RawNearbyLooRow,
-  RawNearbyLooRowSchema,
-} from "./types";
+import { RawLooRowSchema, RawNearbyLooRowSchema } from "./types";
 
 type DbClient = PrismaClientInstance | Prisma.TransactionClient;
 
@@ -111,7 +104,7 @@ const recordedSub = (record: unknown): string | null => {
 };
 
 /** How far the sync cursor trails the database clock. See {@link LooService.getSyncCursor}. */
-const SYNC_CURSOR_OVERLAP_SECONDS = 120;
+export const SYNC_CURSOR_OVERLAP_SECONDS = 120;
 const SYNC_CURSOR_OVERLAP = Prisma.raw(`interval '${SYNC_CURSOR_OVERLAP_SECONDS} seconds'`);
 
 /**
@@ -310,9 +303,10 @@ export class LooService {
     if (!ids.length) return [];
 
     const query = buildSelectByIdsQuery(ids);
-    const rows = (await this.prisma.$queryRaw<RawLooRow[]>(query)) ?? [];
+    // Rows are unknown until RawLooRowSchema has parsed them.
+    const rows = (await this.prisma.$queryRaw<unknown[]>(query)) ?? [];
 
-    return rows.map((loo: RawLooRow) => {
+    return rows.map((loo) => {
       const validated = RawLooRowSchema.parse(loo);
       return mapLoo({
         ...rawLooToToilets(validated),
@@ -326,7 +320,7 @@ export class LooService {
    * Searches for loos based on various criteria (text search, filters, etc.).
    * Supports pagination.
    */
-  async search(params: LooSearchParams): Promise<{ data: LooResponse[]; total: number }> {
+  async search(params: SearchQuery): Promise<{ data: LooResponse[]; total: number }> {
     const limit = Math.max(MIN_SEARCH_LIMIT, Math.min(params.limit, MAX_SEARCH_LIMIT));
     const page = Math.max(1, params.page);
     const offset = (page - 1) * limit;
@@ -337,7 +331,7 @@ export class LooService {
       offset,
     });
 
-    const rows = (await this.prisma.$queryRaw<RawLooRow[]>(dataQuery)) ?? [];
+    const rows = (await this.prisma.$queryRaw<unknown[]>(dataQuery)) ?? [];
 
     const countRows =
       (await this.prisma.$queryRaw<Array<{ count: bigint | number | string }>>(countQuery)) ?? [];
@@ -345,7 +339,7 @@ export class LooService {
     const total =
       countRows.length > 0 && countRows[0]?.count !== undefined ? Number(countRows[0].count) : 0;
 
-    const data = rows.map((loo: RawLooRow) => {
+    const data = rows.map((loo) => {
       const validated = RawLooRowSchema.parse(loo);
       return mapLoo({
         ...rawLooToToilets(validated),
@@ -361,115 +355,8 @@ export class LooService {
    * Public headline and per-area counts for the website's explorer page (see
    * statistics.ts). Aggregates only.
    */
-  getStatistics(): Promise<DatasetStatistics> {
+  getStatistics(): Promise<StatisticsResponse> {
     return getDatasetStatistics(this.prisma);
-  }
-
-  /**
-   * Computes aggregate insights for search filters to support admin dashboards.
-   */
-  async getSearchMetrics(
-    params: LooSearchParams,
-    options: { recentWindowDays?: number } = {},
-  ): Promise<LooMetricsResponse> {
-    const recentWindowDays = options.recentWindowDays ?? RECENT_WINDOW_DAYS;
-    const recentThreshold = new Date(Date.now() - recentWindowDays * 24 * 60 * 60 * 1000);
-    const buildWhere = createSearchWhereBuilder(params);
-    const fromClause = Prisma.sql`
-      FROM toilets loo
-      LEFT JOIN areas area ON area.id = loo.area_id
-    `;
-
-    const countQuery = (extra?: Prisma.Sql) => Prisma.sql`
-      SELECT COUNT(*)::bigint AS count
-      ${fromClause}
-      ${buildWhere(extra)}
-    `;
-
-    const areaQuery = Prisma.sql`
-      SELECT
-        loo.area_id,
-        area.name AS area_name,
-        COUNT(*)::bigint AS count
-      ${fromClause}
-      ${buildWhere()}
-      GROUP BY loo.area_id, area.name
-      ORDER BY count DESC
-      LIMIT 5
-    `;
-
-    const [
-      totalRows,
-      activeRows,
-      verifiedRows,
-      accessibleRows,
-      babyChangeRows,
-      radarRows,
-      freeRows,
-      recentRows,
-      areaRows,
-    ] = await this.prisma.$transaction([
-      this.prisma.$queryRaw<Array<{ count: bigint | number | string }>>(countQuery()),
-      this.prisma.$queryRaw<Array<{ count: bigint | number | string }>>(
-        countQuery(Prisma.sql`loo.active = TRUE`),
-      ),
-      this.prisma.$queryRaw<Array<{ count: bigint | number | string }>>(
-        countQuery(Prisma.sql`loo.verified_at IS NOT NULL`),
-      ),
-      this.prisma.$queryRaw<Array<{ count: bigint | number | string }>>(
-        countQuery(Prisma.sql`loo.accessible = TRUE`),
-      ),
-      this.prisma.$queryRaw<Array<{ count: bigint | number | string }>>(
-        countQuery(Prisma.sql`loo.baby_change = TRUE`),
-      ),
-      this.prisma.$queryRaw<Array<{ count: bigint | number | string }>>(
-        countQuery(Prisma.sql`loo.radar = TRUE`),
-      ),
-      this.prisma.$queryRaw<Array<{ count: bigint | number | string }>>(
-        countQuery(Prisma.sql`loo.no_payment = TRUE`),
-      ),
-      this.prisma.$queryRaw<Array<{ count: bigint | number | string }>>(
-        countQuery(Prisma.sql`loo.updated_at >= ${recentThreshold}`),
-      ),
-      this.prisma.$queryRaw<
-        Array<{
-          area_id: string | null;
-          area_name: string | null;
-          count: bigint | number | string;
-        }>
-      >(areaQuery),
-    ]);
-
-    const toNumber = (rows?: Array<{ count: bigint | number | string }> | null) => {
-      const list = rows ?? [];
-      const raw = list[0]?.count ?? 0;
-      return typeof raw === "bigint" ? Number(raw) : Number(raw ?? 0);
-    };
-
-    const parseAreaCount = (row: {
-      area_id: string | null;
-      area_name: string | null;
-      count: bigint | number | string;
-    }) => ({
-      areaId: row.area_id,
-      name: row.area_name ?? (row.area_id ? "Unknown area" : "Unassigned area"),
-      count: typeof row.count === "bigint" ? Number(row.count) : Number(row.count ?? 0),
-    });
-
-    return {
-      recentWindowDays,
-      totals: {
-        filtered: toNumber(totalRows),
-        active: toNumber(activeRows),
-        verified: toNumber(verifiedRows),
-        accessible: toNumber(accessibleRows),
-        babyChange: toNumber(babyChangeRows),
-        radar: toNumber(radarRows),
-        freeAccess: toNumber(freeRows),
-        recent: toNumber(recentRows),
-      },
-      areas: (areaRows ?? []).map(parseAreaCount),
-    };
   }
 
   /**
@@ -679,9 +566,9 @@ export class LooService {
     options: ProximityOptions = {},
   ): Promise<NearbyLooResponse[]> {
     const query = buildProximityQuery(lat, lng, radius, options);
-    const loos = (await this.prisma.$queryRaw<RawNearbyLooRow[]>(query)) ?? [];
+    const loos = (await this.prisma.$queryRaw<unknown[]>(query)) ?? [];
 
-    return loos.map((loo: RawNearbyLooRow) => {
+    return loos.map((loo) => {
       const validated = RawNearbyLooRowSchema.parse(loo);
       return mapNearbyLoo({
         ...rawLooToToilets(validated),

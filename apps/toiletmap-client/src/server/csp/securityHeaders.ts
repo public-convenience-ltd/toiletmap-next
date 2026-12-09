@@ -77,8 +77,6 @@ export const REMOTE_IMAGE_ORIGINS = [
   "https://avatars.githubusercontent.com",
   "https://upload.wikimedia.org",
 ] as const;
-const GOOGLE_FONTS_CSS = "https://fonts.googleapis.com";
-const GOOGLE_FONTS_FILES = "https://fonts.gstatic.com";
 
 export interface SiteCspOptions {
   /** `'sha256-…'` sources for the site's own inline scripts (src/server/csp/inlineScripts.ts). */
@@ -100,6 +98,7 @@ export interface SiteCspOptions {
  *   'unsafe-inline' off.
  * - img-src: OSM tiles, data: (Leaflet's and the design system's inline images), blob: and
  *   the remote image hosts blog posts use (REMOTE_IMAGE_ORIGINS).
+ * - font-src 'self' data:: Open Sans is served from /_astro/ (toiletmap-design-system/fonts.css).
  * - connect-src 'self': the API proxy (/api/*, including /api/geocode and the legacy
  *   GraphQL /api?query=), Plausible's /api/event and the CMS status check are all
  *   same-origin. Auth0 sign-in is a top-level navigation, which CSP doesn't govern.
@@ -113,9 +112,9 @@ export function siteContentSecurityPolicy({
   const directives = [
     "default-src 'self'",
     ["script-src 'self'", ...uniqueSorted(scriptHashes)].join(" "),
-    `style-src 'self' 'unsafe-inline' ${GOOGLE_FONTS_CSS}`,
+    "style-src 'self' 'unsafe-inline'",
     ["img-src 'self' data: blob:", OSM_TILE_ORIGIN, ...REMOTE_IMAGE_ORIGINS].join(" "),
-    `font-src 'self' data: ${GOOGLE_FONTS_FILES}`,
+    "font-src 'self' data:",
     dev ? "connect-src 'self' ws: wss:" : "connect-src 'self'",
     "worker-src 'self' blob:",
     "object-src 'none'",
@@ -283,18 +282,50 @@ const EXECUTABLE_SCRIPT_TYPES = new Set([
   "speculationrules",
 ]);
 
-const SCRIPT_ELEMENT = /<script\b([^>]*)>([\s\S]*?)<\/script\s*>/gi;
-const SRC_ATTRIBUTE = /(?:^|\s)src\s*=/i;
-const TYPE_ATTRIBUTE = /(?:^|\s)type\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))/i;
+/**
+ * A script element. The start tag is `<script` then a non-word character, up to the first `>`.
+ * The text ends, as in the HTML parser, at the first `</script` followed by whitespace, `/` or
+ * `>`; that end tag runs to the next `>` (or the end of the page).
+ */
+const SCRIPT_ELEMENT = /<script\b([^>]*)>([\s\S]*?)<\/script(?=[\t\n\f\r />])[^>]*>?/gi;
 
-/** The text of each inline script in `html` that a browser would run. */
+/**
+ * One attribute in a start tag, read as the HTML tokenizer reads it: a quote opens a value
+ * only straight after `=`. The third or fifth group is "" when that quote isn't closed.
+ */
+const ATTRIBUTE =
+  /[\t\n\f\r /]*([^\t\n\f\r />][^\t\n\f\r />=]*)(?:[\t\n\f\r ]*=[\t\n\f\r ]*(?:"([^"]*)("?)|'([^']*)('?)|([^\t\n\f\r >]*)))?/gy;
+
+/**
+ * A start tag's attributes by lower-case name (the first of a name wins, as in the parser), or
+ * null when a quoted value is still open at the tag's first `>`: the parser would read on, so
+ * the tag can't be read here.
+ */
+function startTagAttributes(tag: string): Map<string, string> | null {
+  const attributes = new Map<string, string>();
+  for (const [, name, double, doubleEnd, single, singleEnd, unquoted] of tag.matchAll(ATTRIBUTE)) {
+    if (doubleEnd === "" || singleEnd === "") return null;
+    const key = name.toLowerCase();
+    if (!attributes.has(key)) attributes.set(key, double ?? single ?? unquoted ?? "");
+  }
+  return attributes;
+}
+
+/**
+ * The text of each inline script in `html` that a browser would run, for the build's check
+ * that prerendered pages carry only known scripts (src/integrations/securityHeaders.ts). It is
+ * not a full HTML parser. Where it can't tell, it reports: a `>` inside a quoted attribute
+ * value, or a tag it can't read, gives text the check doesn't know, which fails the build.
+ * A script with a `src` attribute, or with a `type` that isn't JavaScript, a module, an import
+ * map or speculation rules, is left out.
+ */
 export function inlineScripts(html: string): string[] {
   const scripts: string[] = [];
-  for (const [, attributes = "", content = ""] of html.matchAll(SCRIPT_ELEMENT)) {
-    if (SRC_ATTRIBUTE.test(attributes)) continue;
-    const type = TYPE_ATTRIBUTE.exec(attributes);
-    const value = (type?.[1] ?? type?.[2] ?? type?.[3] ?? "").trim().toLowerCase();
-    if (!EXECUTABLE_SCRIPT_TYPES.has(value)) continue;
+  for (const [, tag = "", content = ""] of html.matchAll(SCRIPT_ELEMENT)) {
+    const attributes = startTagAttributes(tag);
+    if (attributes?.has("src")) continue;
+    const type = (attributes?.get("type") ?? "").trim().toLowerCase();
+    if (attributes && !EXECUTABLE_SCRIPT_TYPES.has(type)) continue;
     scripts.push(content);
   }
   return scripts;

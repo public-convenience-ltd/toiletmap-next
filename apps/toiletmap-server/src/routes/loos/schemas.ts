@@ -1,38 +1,44 @@
+import { OpeningTimesSchema } from "@toiletmap/api-contract";
 import {
   LOO_NAME_MAX_LENGTH,
+  LOO_SEARCH_SORTS,
   LOO_TEXT_MAX_LENGTH,
+  MAX_SEARCH_OFFSET,
   REMOVAL_CATEGORIES,
   REPORT_DETAILS_MAX_LENGTH,
+  SEARCH_AREA_TYPE_MAX_LENGTH,
+  SEARCH_TEXT_MAX_LENGTH,
 } from "@toiletmap/api-contract/limits";
 import { z } from "zod";
 import {
   DEFAULT_PROXIMITY_RADIUS,
   GEOHASH_CHARACTER_CLASS,
+  HEAVY_PROXIMITY_RADIUS,
   LOO_ID_LENGTH,
   LOO_ID_PATTERN,
   MAX_DIRECT_MOVE_METRES,
   MAX_GEOHASH_PREFIX_LENGTH,
   MAX_IDS_PER_REQUEST,
   MAX_PROXIMITY_RADIUS,
-  MAX_SEARCH_OFFSET,
+  MAX_SEARCH_LIMIT,
   MAX_SEARCH_PAGE,
   MIN_GEOHASH_PREFIX_LENGTH,
+  MIN_SEARCH_LIMIT,
   PROXIMITY_COORDINATE_DECIMALS,
-  RECENT_WINDOW_DAYS,
 } from "../../common/constants";
 import {
   booleanField,
   booleanFilterSchema,
   createNumberParam,
   normalizeOptionalOption,
-  normalizeOptionalString,
   nullableTrimmed,
-  openingTimesSchema,
   optionalTrimmedFilter,
+  QUERY_NUMBER_FORMAT,
+  QUERY_WHOLE_NUMBER_FORMAT,
+  queryNumber,
   triStateFilterSchema,
 } from "../../common/schemas";
 import { SYNC_CURSOR_FUTURE_ALLOWANCE_SECONDS, SYNC_CURSOR_MAX_AGE_DAYS } from "../../services/loo";
-import { LooSearchSortOptions } from "../../services/loo/types";
 
 const LOO_ID_MESSAGE = `must be a ${LOO_ID_LENGTH} character hexadecimal id`;
 
@@ -54,14 +60,15 @@ export const looIdSchema = z
     pattern: `^[0-9a-fA-F]{${LOO_ID_LENGTH}}$`,
   });
 
-/** An optional `true`/`false` query flag (case and surrounding spaces ignored); absent is false. */
-const queryFlag = () =>
+/**
+ * An optional `true`/`false` query flag, documented by `description`. Case and surrounding
+ * whitespace are ignored; absent or empty is false.
+ */
+const queryFlag = (description: string) =>
   z
-    .preprocess(
-      (value) => (typeof value === "string" ? value.trim().toLowerCase() : value),
-      z.enum(["true", "false"]).optional(),
-    )
-    .transform((value) => value === "true");
+    .preprocess(normalizeOptionalOption, z.enum(["true", "false"]).default("false"))
+    .transform((value) => value === "true")
+    .describe(`${description} \`true\` or \`false\`, case ignored; empty counts as \`false\`.`);
 
 const COORDINATE_SCALE = 10 ** PROXIMITY_COORDINATE_DECIMALS;
 
@@ -71,28 +78,41 @@ const roundCoordinate = (value: number) =>
 
 export const proximitySchema = z
   .object({
-    lat: z.coerce
-      .number()
-      .min(-90, "lat must be within -90 and 90")
-      .max(90, "lat must be within -90 and 90")
-      .transform(roundCoordinate)
-      .meta({ example: 51.5074 }),
-    lng: z.coerce
-      .number()
-      .min(-180, "lng must be within -180 and 180")
-      .max(180, "lng must be within -180 and 180")
-      .transform(roundCoordinate)
-      .meta({ example: -0.1278 }),
-    radius: z.coerce
-      .number()
-      .int()
-      .positive()
-      .max(MAX_PROXIMITY_RADIUS, `radius must be <= ${MAX_PROXIMITY_RADIUS} meters`)
-      .default(DEFAULT_PROXIMITY_RADIUS),
-    /** `true` also returns removed (inactive) loos, e.g. to offer "Is it back? Restore it". */
-    includeInactive: queryFlag(),
-    /** A loo id to leave out of the results (the loo being edited). */
-    exclude: looIdSchema.optional(),
+    lat: queryNumber(
+      z.coerce
+        .number()
+        .min(-90, "lat must be within -90 and 90")
+        .max(90, "lat must be within -90 and 90")
+        .transform(roundCoordinate),
+    ).meta({
+      description: `Latitude in decimal degrees. ${QUERY_NUMBER_FORMAT}`,
+      example: 51.5074,
+    }),
+    lng: queryNumber(
+      z.coerce
+        .number()
+        .min(-180, "lng must be within -180 and 180")
+        .max(180, "lng must be within -180 and 180")
+        .transform(roundCoordinate),
+    ).meta({
+      description: `Longitude in decimal degrees. ${QUERY_NUMBER_FORMAT}`,
+      example: -0.1278,
+    }),
+    radius: queryNumber(
+      z.coerce
+        .number()
+        .int()
+        .positive()
+        .max(MAX_PROXIMITY_RADIUS, `radius must be <= ${MAX_PROXIMITY_RADIUS} meters`)
+        .default(DEFAULT_PROXIMITY_RADIUS),
+    ).describe(
+      `Search radius in meters (default ${DEFAULT_PROXIMITY_RADIUS}). A radius over ${HEAVY_PROXIMITY_RADIUS} takes the stricter heavy-read rate limit. ${QUERY_WHOLE_NUMBER_FORMAT}`,
+    ),
+    // `true` lets the site offer "Is it back? Restore it" for a removed loo.
+    includeInactive: queryFlag(
+      "Also return removed (inactive) loos, flagged `active: false`. Default: active loos only.",
+    ),
+    exclude: looIdSchema.optional().describe("A loo id to leave out (e.g. the loo being edited)."),
   })
   .strict();
 
@@ -183,7 +203,7 @@ export const baseMutationSchema = z
     removalReason: nullableTrimmed(LOO_TEXT_MAX_LENGTH).describe(
       `Admins only (anyone else gets 400 \`admin_only_fields\`). ${TRIMMED_TO_NULL}`,
     ),
-    openingTimes: openingTimesSchema.optional(),
+    openingTimes: OpeningTimesSchema.optional(),
     // allow clearing with null (admins only) and omit with undefined
     location: mutationCoordinatesSchema
       .nullable()
@@ -299,27 +319,59 @@ export const restoreSchema = restorePayloadSchema.extend({
 /**
  * Every query schema below is `.strict()`: an unknown parameter is a 400, so
  * junk parameters cannot be used to vary cache keys or smuggle options.
+ *
+ * Like the bodies above, the query and path schemas carry their API documentation:
+ * each field's description becomes its parameter's (src/docs/components.ts).
  */
+const DEFAULT_SEARCH_LIMIT = 50;
+const ALL_OR_UNKNOWN = "Omit to include all values, or use `unknown` for records where";
+
 const searchQueryShape = z
   .object({
-    search: z.preprocess(normalizeOptionalString, optionalTrimmedFilter(200)),
-    areaName: z.preprocess(normalizeOptionalString, optionalTrimmedFilter(200)),
-    /** One area by its exact name (case-insensitive); `areaName` matches any part of a name. */
-    area: z.preprocess(normalizeOptionalString, optionalTrimmedFilter(200)),
-    areaType: z.preprocess(normalizeOptionalString, optionalTrimmedFilter(100)),
-    active: triStateFilterSchema,
-    accessible: triStateFilterSchema,
-    allGender: triStateFilterSchema,
-    radar: triStateFilterSchema,
-    babyChange: triStateFilterSchema,
-    noPayment: triStateFilterSchema,
-    verified: booleanFilterSchema,
-    hasLocation: booleanFilterSchema,
+    search: optionalTrimmedFilter(SEARCH_TEXT_MAX_LENGTH).describe(
+      "Keyword search across id, name, geohash, and notes.",
+    ),
+    areaName: optionalTrimmedFilter(SEARCH_TEXT_MAX_LENGTH).describe(
+      "Matches administrative area name (case-insensitive).",
+    ),
+    area: optionalTrimmedFilter(SEARCH_TEXT_MAX_LENGTH).describe(
+      "One administrative area by its exact name (case-insensitive). `areaName` matches any part of a name.",
+    ),
+    areaType: optionalTrimmedFilter(SEARCH_AREA_TYPE_MAX_LENGTH).describe(
+      "Matches administrative area type (case-insensitive).",
+    ),
+    active: triStateFilterSchema.describe(
+      `Active status. ${ALL_OR_UNKNOWN} active status is not available.`,
+    ),
+    accessible: triStateFilterSchema.describe(
+      `Whether the toilet is accessible. ${ALL_OR_UNKNOWN} accessibility information is not available.`,
+    ),
+    allGender: triStateFilterSchema.describe(
+      `Whether the toilet is all-gender. ${ALL_OR_UNKNOWN} this information is not available.`,
+    ),
+    radar: triStateFilterSchema.describe(
+      `Whether a RADAR key is required. ${ALL_OR_UNKNOWN} RADAR key information is not available.`,
+    ),
+    babyChange: triStateFilterSchema.describe(
+      `Whether baby change facilities are available. ${ALL_OR_UNKNOWN} this information is not available.`,
+    ),
+    noPayment: triStateFilterSchema.describe(
+      `Whether the toilet is free (no payment required). ${ALL_OR_UNKNOWN} payment information is not available.`,
+    ),
+    verified: booleanFilterSchema.describe("Verification status. Use `any` to include all values."),
+    hasLocation: booleanFilterSchema.describe(
+      "Filter by whether the record has a known location. Use `any` to include all values.",
+    ),
     sort: z
-      .preprocess(normalizeOptionalOption, z.enum(LooSearchSortOptions).default("updated-desc"))
-      .default("updated-desc"),
-    limit: createNumberParam(1, 200, 50),
-    page: createNumberParam(1, MAX_SEARCH_PAGE, 1),
+      .preprocess(normalizeOptionalOption, z.enum(LOO_SEARCH_SORTS).default("updated-desc"))
+      .default("updated-desc")
+      .describe("Sort order for results."),
+    limit: createNumberParam(MIN_SEARCH_LIMIT, MAX_SEARCH_LIMIT, DEFAULT_SEARCH_LIMIT).describe(
+      `Maximum results per page (${MIN_SEARCH_LIMIT}–${MAX_SEARCH_LIMIT}, default ${DEFAULT_SEARCH_LIMIT}). ${QUERY_WHOLE_NUMBER_FORMAT}`,
+    ),
+    page: createNumberParam(1, MAX_SEARCH_PAGE, 1).describe(
+      `Page number (1-indexed, default 1). \`(page - 1) * limit\` must be at most ${MAX_SEARCH_OFFSET}. ${QUERY_WHOLE_NUMBER_FORMAT}`,
+    ),
   })
   .strict();
 
@@ -334,17 +386,13 @@ export const searchQuerySchema = searchQueryShape.superRefine((value, ctx) => {
   }
 });
 
-export const metricsQuerySchema = searchQueryShape.extend({
-  recentWindowDays: createNumberParam(1, 365, RECENT_WINDOW_DAYS),
-});
-
 /** GET /loos/statistics takes no parameters (so none can vary its cache key). */
 export const statisticsQuerySchema = z.object({}).strict();
 
 // Path parameter validation schemas
 export const looIdParamSchema = z
   .object({
-    id: looIdSchema,
+    id: looIdSchema.describe(`${LOO_ID_LENGTH} character loo identifier.`),
   })
   .strict();
 
@@ -357,6 +405,12 @@ const GEOHASH_PREFIX_PATTERN = new RegExp(
   `^${GEOHASH_CHARACTER_CLASS}{${MIN_GEOHASH_PREFIX_LENGTH},${MAX_GEOHASH_PREFIX_LENGTH}}$`,
 );
 
+/** {@link GEOHASH_CHARACTER_CLASS} with its upper-case letters added, for the docs. */
+const ANY_CASE_GEOHASH_CLASS = GEOHASH_CHARACTER_CLASS.replace(
+  /[a-z]+/,
+  (letters) => letters + letters.toUpperCase(),
+);
+
 export const geohashParamSchema = z
   .object({
     geohash: z
@@ -366,7 +420,15 @@ export const geohashParamSchema = z
       .regex(
         GEOHASH_PREFIX_PATTERN,
         `geohash must be ${MIN_GEOHASH_PREFIX_LENGTH}-${MAX_GEOHASH_PREFIX_LENGTH} geohash (base32) characters`,
-      ),
+      )
+      // For the API docs, which describe what a caller may send: upper case is accepted.
+      .meta({
+        description: `Geohash prefix to match: ${MIN_GEOHASH_PREFIX_LENGTH}-${MAX_GEOHASH_PREFIX_LENGTH} geohash (base32) characters. Upper case is accepted and lowercased before the (case-sensitive) prefix match. Prefixes of exactly ${MIN_GEOHASH_PREFIX_LENGTH} characters take the stricter heavy-read rate limit.`,
+        minLength: MIN_GEOHASH_PREFIX_LENGTH,
+        maxLength: MAX_GEOHASH_PREFIX_LENGTH,
+        pattern: `^${ANY_CASE_GEOHASH_CLASS}{${MIN_GEOHASH_PREFIX_LENGTH},${MAX_GEOHASH_PREFIX_LENGTH}}$`,
+        example: "gcpvj",
+      }),
   })
   .strict();
 
@@ -386,20 +448,26 @@ export const geohashQuerySchema = z
         z.enum(["true", "false", "any"]).default("true"),
       )
       .transform((value) => (value === "any" ? null : value === "true")),
-    compressed: queryFlag(),
-    summary: queryFlag(),
+    compressed: queryFlag(
+      "Return compressed data optimized for map rendering. If true, returns CompressedLoo objects.",
+    ),
+    summary: queryFlag(
+      "Accepted for compatibility and ignored: the response is the same as without it (Loo objects, or CompressedLoo tuples with `compressed=true`).",
+    ),
   })
   .strict();
 
 export const dumpQuerySchema = z
   .object({
-    rich: queryFlag(),
+    rich: queryFlag(
+      'Return full loo details instead of compressed tuples. WARNING: Large response size. Has its own ETag (`W/"dump-rich-..."`).',
+    ),
   })
   .strict();
 
 export const reportsQuerySchema = z
   .object({
-    hydrate: queryFlag(),
+    hydrate: queryFlag("Set to true to include full report snapshots instead of diffs."),
   })
   .strict();
 
@@ -429,7 +497,6 @@ export const idsQuerySchema = z
   .strict();
 
 export type SearchQuery = z.infer<typeof searchQuerySchema>;
-export type MetricsQuery = z.infer<typeof metricsQuerySchema>;
 
 const SYNC_CURSOR_MAX_AGE_MS = SYNC_CURSOR_MAX_AGE_DAYS * 24 * 60 * 60 * 1000;
 const SYNC_CURSOR_FUTURE_ALLOWANCE_MS = SYNC_CURSOR_FUTURE_ALLOWANCE_SECONDS * 1000;
@@ -443,14 +510,23 @@ const REFETCH_DUMP = "Fetch /api/loos/dump again and use its cursor";
  */
 export const updatesQuerySchema = z
   .object({
-    since: z
-      .string()
-      .datetime({ message: "Invalid ISO date string for 'since' parameter" })
+    // The message replaces only the format error, so a missing or repeated `since` keeps
+    // Zod's "expected string" message.
+    since: z.iso
+      .datetime({
+        error: (issue) =>
+          issue.code === "invalid_format"
+            ? "Invalid ISO date string for 'since' parameter"
+            : undefined,
+      })
       .refine((since) => !(Date.now() - Date.parse(since) > SYNC_CURSOR_MAX_AGE_MS), {
         message: `'since' is more than ${SYNC_CURSOR_MAX_AGE_DAYS} days old. ${REFETCH_DUMP}`,
       })
       .refine((since) => !(Date.parse(since) - Date.now() > SYNC_CURSOR_FUTURE_ALLOWANCE_MS), {
         message: `'since' is in the future. ${REFETCH_DUMP}`,
-      }),
+      })
+      .describe(
+        "A `cursor` returned by `/api/loos/dump` or `/api/loos/updates` (ISO 8601 in UTC with a trailing `Z`; an offset such as `+00:00` is rejected). Do not send the client clock.",
+      ),
   })
   .strict();

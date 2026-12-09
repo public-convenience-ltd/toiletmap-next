@@ -1,29 +1,26 @@
 import L from "leaflet";
 import type { RefObject } from "preact";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { Button, InputField, Notice } from "toiletmap-design-system";
+import { fetchNearbyLoos } from "../../api/nearby";
 import { usePlaceSearch } from "../../hooks/usePlaceSearch";
-import { BRAND_PINK, getIconString, makeIcon, PIN_PATH } from "../LooMap/looIcon";
-import {
-  addFormView,
-  addToiletHref,
-  DEFAULT_MAP_VIEW,
-  type MapView,
-  mapViewFromSearch,
-  PIN_PLACE_ZOOM,
-  readMapView,
-  toMapView,
-  wrapLng,
-} from "../LooMap/mapView";
-import PlaceSearchAttribution from "../PlaceSearchAttribution";
-import { distanceMeters, isValidLatLng, type LatLng } from "./geometry";
+import { useStateRef } from "../../hooks/useStateRef";
+import { makeIcon } from "../LooMap/looIcon";
+import type { MapView } from "../LooMap/mapView";
+import { distanceMeters, type LatLng } from "./geometry";
+import CentrePin from "./LocationPicker/CentrePin";
+import CoordinatesEntry from "./LocationPicker/CoordinatesEntry";
+import { assessCandidate, candidateIssue, MIN_CONFIRM_ZOOM } from "./LocationPicker/candidate";
 import { formatCoordinates, isNullIsland, parseCoordinates } from "./LocationPicker/coordinates";
+import DuplicatePrompt from "./LocationPicker/DuplicatePrompt";
+import { LINE_ID } from "./LocationPicker/ids";
+import LocationLine from "./LocationPicker/LocationLine";
 import styles from "./LocationPicker/LocationPicker.module.css";
+import LockedControls from "./LocationPicker/LockedControls";
+import { LOCKED_MAP_LABEL, LOCKED_MESSAGE, MOVING_MAP_LABEL } from "./LocationPicker/labels";
 import {
   bigMoveText,
-  GEO_BLOCKED,
   GEO_FAILED,
-  GEO_UNAVAILABLE,
+  geolocationErrorMessage,
   type JumpKind,
   jumpAddAnnouncement,
   type Line,
@@ -31,26 +28,42 @@ import {
   lineFor,
   ZOOM_IN_LABEL,
 } from "./LocationPicker/line";
+import MoveActions from "./LocationPicker/MoveActions";
+import { describeMove, NOT_MOVED_METERS } from "./LocationPicker/move";
+import NearbyKey from "./LocationPicker/NearbyKey";
 import {
-  describeMove,
-  formatDistance,
-  type MoveSummary,
-  NOT_MOVED_METERS,
-} from "./LocationPicker/move";
-import {
-  buildProximityUrl,
   DUPLICATE_RADIUS_METERS,
   findNearbyMatch,
+  matchName,
   NEARBY_MIN_ZOOM,
   NEARBY_RADIUS_METERS,
-  type NearbyLoo,
   type NearbyMatch,
-  parseProximityResponse,
+  type PlacedNearbyLoo,
+  pickerNearbyQuery,
+  placedNearbyLoos,
+  questionText,
 } from "./LocationPicker/nearby";
+import SearchToolbar from "./LocationPicker/SearchToolbar";
+import type {
+  LocationChangeSource,
+  LocationPickerHandle,
+  PendingLocation,
+  PickerIssue,
+  PickerResolution,
+  ResolveOptions,
+} from "./LocationPicker/types";
+import {
+  hasValidLocation,
+  metersPerPixel,
+  resolveStartView,
+  round6,
+  toLatLng,
+} from "./LocationPicker/view";
 import { shouldOfferLocationReset } from "./pinActions";
 
 /** The picker never keeps a location from further out than this: the pin must be accurate. */
-export const MIN_CONFIRM_ZOOM = PIN_PLACE_ZOOM;
+export { MIN_CONFIRM_ZOOM };
+
 /** Zoom used for the locked preview of a placed pin. */
 const PLACED_ZOOM = 17;
 /** Zoom "Use my location" and "Enter coordinates" go to (at least). */
@@ -68,17 +81,7 @@ const LOCKED_MESSAGE_MS = 4000;
 /** A pointer that travels further than this (px) is a drag, not a tap. */
 const DRAG_THRESHOLD_PX = 6;
 
-/** The on-map button that unlocks the locked preview. */
-export const CHANGE_LOCATION_LABEL = "Change location";
-export const LOCKED_MESSAGE = "Choose Change location to move the pin.";
-/** The map's accessible names: the line under the map describes it. */
-export const LOCKED_MAP_LABEL = `Map of where the toilet is. Choose ${CHANGE_LOCATION_LABEL} to move it.`;
-export const MOVING_MAP_LABEL =
-  "Map with a pin in the centre. Use the arrow keys or drag to move the map.";
-/** The line under the map: its id is the map's (and Change location's) aria-describedby. */
-export const LINE_ID = "location-line";
-/** The line's id-carrying text when it is the location's inline error (Save was blocked). */
-export const LOCATION_ERROR_ID = "error-location";
+export { LOCKED_MAP_LABEL, LOCKED_MESSAGE, MOVING_MAP_LABEL };
 
 /** A mouse (or trackpad) is the main pointer: dragging the locked map unlocks it. */
 const DESKTOP_POINTER_QUERY = "(hover: hover) and (pointer: fine)";
@@ -92,23 +95,6 @@ const INTERACTION_HANDLERS = [
   "boxZoom",
   "keyboard",
 ] as const;
-
-/** The centre pin while the map is too far out to place it: an outline, not the solid pin. */
-const HOLLOW_PIN_SVG = `<svg viewBox="-1 -1 21 33" height="33" width="21" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false"><path d="${PIN_PATH}" fill="white" fill-opacity="0.85" stroke="${BRAND_PINK}" stroke-width="2" stroke-dasharray="3 2"/><circle cx="10" cy="10" r="4" fill="none" stroke="${BRAND_PINK}" stroke-width="1.5"/></svg>`;
-
-/** A crosshair: "Use my location" beside the search box. */
-const LocateIcon = () => (
-  <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" focusable="false">
-    <circle cx="12" cy="12" r="7" fill="none" stroke="currentColor" stroke-width="2" />
-    <circle cx="12" cy="12" r="2.5" fill="currentColor" />
-    <path
-      d="M12 1.5v4M12 18.5v4M1.5 12h4M18.5 12h4"
-      stroke="currentColor"
-      stroke-width="2"
-      stroke-linecap="round"
-    />
-  </svg>
-);
 
 type Phase = "locked" | "moving";
 type FocusTarget = "map" | "search" | "confirm" | "movePin" | "prompt" | null;
@@ -129,68 +115,19 @@ type MoveSource =
   /** Putting the exact centre back after a zoom (Leaflet rounds it to a pixel). */
   | "restore";
 
+export type {
+  LocationChangeSource,
+  LocationPickerHandle,
+  PendingLocation,
+  PickerIssue,
+  PickerResolution,
+  ResolveOptions,
+} from "./LocationPicker/types";
 /** A jump the picker made for the user: search, "Use my location" or typed coordinates. */
 export type { JumpKind };
 
 /** How a new toilet's pin was placed (add flow). */
 type Placement = "pan" | JumpKind;
-
-/** Why the picker can't keep the pin where it is without the user answering something. */
-export type PickerIssue = "zoom" | "bigMove" | "jump" | "duplicate";
-
-/** How a location reached the form: confirmed, kept automatically on moving on, or reset. */
-export type LocationChangeSource = "confirmed" | "auto" | "reset";
-
-/** The spot the pin is on while moving, not yet kept. */
-export interface PendingLocation {
-  location: LatLng;
-  /** True when moving on (or saving) would keep it with no question asked. */
-  keepable: boolean;
-  issue: PickerIssue | null;
-  /**
-   * The duplicate check has been done for this spot (no match, or the user said it's a
-   * different toilet), or it doesn't need one. Only a checked spot may be put in a draft: a
-   * restored draft's location is not checked again.
-   */
-  checked: boolean;
-}
-
-export type PickerResolution =
-  /** The form's location is settled: `location` is what it is now (null: no pin at all). */
-  | { kind: "ok"; location: LatLng | null; source: LocationChangeSource | null }
-  /**
-   * The pin can't be kept yet: the user has to answer `issue` (`name`: the possible duplicate;
-   * `jump`: what moved the map, for a jump while editing).
-   */
-  | { kind: "blocked"; issue: PickerIssue; name?: string; jump?: JumpKind }
-  /**
-   * A new toilet whose pin isn't placed: the map is where it opened, or (`accuracy`, in metres)
-   * at a rough "Use my location" fix.
-   */
-  | { kind: "unplaced"; accuracy?: number };
-
-export interface ResolveOptions {
-  /** Resolving for Save, which checks a kept move itself (see LocationPickerHandle.resolve). */
-  save?: boolean;
-}
-
-/** What the form can ask of the picker (LooForm holds it in a ref). */
-export interface LocationPickerHandle {
-  /**
-   * Keep a pending move if it is safe to, or say what blocks it. Moving on to another question
-   * resolves without options. Save passes `save: true`: a jump to typed coordinates or the
-   * device's position is then kept too (the review sheet lists it, as it does a dragged move),
-   * where moving on leaves it for "Use this location". A search
-   * jump, a big move, too little zoom and a duplicate question still block.
-   */
-  resolve: (options?: ResolveOptions) => Promise<PickerResolution>;
-  /** "Yes, it's on the toilet": keep a never-moved pin where the map opened. */
-  placeHere: () => LatLng | null;
-  /** Put focus on the map, moving if needed ("Move the map"). */
-  focusMap: () => void;
-  /** Take the user to (or fix) what blocks keeping the pin: the error summary's link. */
-  fixIssue: (issue: PickerIssue) => void;
-}
 
 export interface LocationPickerProps {
   /** Current pin position, or null when no pin has been placed yet. */
@@ -238,26 +175,6 @@ export interface LocationPickerProps {
   blockedIssue?: PickerIssue | null;
 }
 
-const round6 = (n: number) => Number(n.toFixed(6));
-/** A map centre as data: Leaflet doesn't wrap it, so on another copy of the world it reads 185. */
-const toLatLng = (value: { lat: number; lng: number }): LatLng => ({
-  lat: value.lat,
-  lng: wrapLng(value.lng),
-});
-const hasValidLocation = (value: LatLng | null | undefined): value is LatLng =>
-  !!value && isValidLatLng(value.lat, value.lng);
-
-function resolveStartView(mode: "add" | "edit", initialView?: MapView | null): MapView {
-  const given = initialView ? toMapView(initialView.lat, initialView.lng, initialView.zoom) : null;
-  const fromUrl =
-    !given && mode === "add" && typeof window !== "undefined"
-      ? mapViewFromSearch(window.location.search)
-      : null;
-  // The opening view is never a placed pin, wherever it came from (the "Add a toilet here"
-  // link carries the live map view): it only decides where the user starts looking.
-  return addFormView(given ?? fromUrl ?? readMapView() ?? DEFAULT_MAP_VIEW);
-}
-
 function setInteractive(map: L.Map, on: boolean, el: HTMLElement | null) {
   for (const name of INTERACTION_HANDLERS) {
     const handler = map[name] as L.Handler | undefined;
@@ -280,77 +197,8 @@ const isDesktopPointer = () => {
   }
 };
 
-const geolocationErrorMessage = (error: GeolocationPositionError | { code?: number }) =>
-  error.code === 1 ? GEO_BLOCKED : GEO_UNAVAILABLE;
-
-/** Metres per screen pixel at `zoom` (Web Mercator), at latitude `lat`. */
-const metersPerPixel = (lat: number, zoom: number) =>
-  (156_543.034 * Math.cos((lat * Math.PI) / 180)) / 2 ** zoom;
 /** A zoom that shifts the centre by no more than this many pixels only rounded it. */
 const ZOOM_ROUNDING_PX = 2;
-
-/** The name a duplicate question uses for the toilet it asks about. */
-const matchName = (match: NearbyMatch) =>
-  match.kind === "active" ? (match.loo.name ?? "an unnamed toilet") : "the removed toilet nearby";
-
-/** The duplicate question, as text (the same words as on screen, for the announcement). */
-const questionText = (match: NearbyMatch) =>
-  match.kind === "active"
-    ? `There's already a toilet ${formatDistance(match.distance)} away: ${matchName(match)}. Is it the same one?`
-    : `A removed toilet was recorded ${formatDistance(match.distance)} away. Is this the same toilet, back again?`;
-
-type Candidate =
-  /** The centre is where the form's location already is: nothing new to keep. */
-  | { kind: "same" }
-  /** A new toilet whose pin hasn't been placed: the map is where it opened. */
-  | { kind: "unplaced" }
-  /** A new spot, kept when moving on unless `issue` says why not. */
-  | { kind: "move"; move: MoveSummary | null; issue: PickerIssue | null };
-
-/** What stops keeping the pin for `candidate` at `zoom` (an unplaced pin can still be blocked). */
-const candidateIssue = (candidate: Candidate, zoom: number, promptOpen: boolean) =>
-  candidate.kind === "move"
-    ? candidate.issue
-    : candidate.kind === "unplaced"
-      ? zoom < MIN_CONFIRM_ZOOM
-        ? "zoom"
-        : promptOpen
-          ? "duplicate"
-          : null
-      : null;
-
-/** What keeping the pin at `at` would mean (pure, so render and async code agree). */
-function assessCandidate(args: {
-  at: LatLng;
-  zoom: number;
-  current: LatLng | null;
-  original: LatLng | null;
-  placed: boolean;
-  jump: boolean;
-  promptOpen: boolean;
-  /** Adding: the map is at a rough device fix, which never places the pin by itself. */
-  approximate?: boolean;
-}): Candidate {
-  const { at, zoom, current, original, placed, jump, promptOpen, approximate = false } = args;
-  if (current && distanceMeters(current, at) <= NOT_MOVED_METERS) return { kind: "same" };
-  // A rough fix leaves the pin not placed, even where an earlier spot was kept: keeping it
-  // would put the toilet wherever the device guessed.
-  if (!original && (approximate || (!current && !placed))) return { kind: "unplaced" };
-  const move = original ? describeMove(original, at) : null;
-  // Back at the saved location is always safe to keep, at any zoom.
-  const issue: PickerIssue | null = move?.unmoved
-    ? null
-    : zoom < MIN_CONFIRM_ZOOM
-      ? "zoom"
-      : move?.big
-        ? "bigMove"
-        : promptOpen
-          ? "duplicate"
-          : original && jump && !move?.unmoved
-            ? "jump"
-            : null;
-  return { kind: "move", move, issue };
-}
 
 /**
  * Where the toilet is. The pin is the centre of the map: move the map until it is on the toilet
@@ -425,15 +273,9 @@ export default function LocationPicker({
   const onIssueChangeRef = useRef(onIssueChange);
   onIssueChangeRef.current = onIssueChange;
 
-  const [phase, setPhase] = useState<Phase>(() =>
+  const [phase, setPhaseNow, phaseRef] = useStateRef<Phase>(() =>
     hasValidLocation(location) ? "locked" : "moving",
   );
-  const phaseRef = useRef(phase);
-  phaseRef.current = phase;
-  const setPhaseNow = (next: Phase) => {
-    phaseRef.current = next;
-    setPhase(next);
-  };
 
   // The map's zoom (for the hollow pin), and where the map last came to rest. The line under
   // the map follows where it rests, never the frames in between, so nothing ticks while the
@@ -450,33 +292,15 @@ export default function LocationPicker({
   const announce = (text: string) => setAnnouncementState((last) => ({ text, n: last.n + 1 }));
 
   /** A new toilet's pin has been placed (by panning, or a search / location / coordinates). */
-  const [placedBy, setPlacedByState] = useState<Placement | null>(null);
-  const placedByRef = useRef(placedBy);
-  placedByRef.current = placedBy;
-  const setPlacedBy = (next: Placement | null) => {
-    placedByRef.current = next;
-    setPlacedByState(next);
-  };
+  const [placedBy, setPlacedBy, placedByRef] = useStateRef<Placement | null>(null);
   /** Editing: the map jumped to a search result, the device's location or typed coordinates. */
-  const [jump, setJumpState] = useState<JumpKind | null>(null);
-  const jumpRef = useRef(jump);
-  jumpRef.current = jump;
-  const setJump = (next: JumpKind | null) => {
-    jumpRef.current = next;
-    setJumpState(next);
-  };
+  const [jump, setJump, jumpRef] = useStateRef<JumpKind | null>(null);
   /**
    * The map is at a "Use my location" fix worse than 50 m (its accuracy, in metres), until the
    * user pans or jumps elsewhere. Adding, the pin is not placed until then, whatever was kept
    * before.
    */
-  const [approximate, setApproximateState] = useState<number | null>(null);
-  const approximateRef = useRef(approximate);
-  approximateRef.current = approximate;
-  const setApproximate = (next: number | null) => {
-    approximateRef.current = next;
-    setApproximateState(next);
-  };
+  const [approximate, setApproximate, approximateRef] = useStateRef<number | null>(null);
   /** Where the duplicate check last came back clear (or was answered "a different toilet"). */
   const [checkedAt, setCheckedAt] = useState<LatLng | null>(null);
 
@@ -510,7 +334,7 @@ export default function LocationPicker({
   /** The coordinates row (its "Show on map" button keeps focus after a coordinates jump). */
   const showOnMapRef = useRef<HTMLDivElement>(null);
 
-  const nearbyRef = useRef<{ centre: LatLng; loos: NearbyLoo[] } | null>(null);
+  const nearbyRef = useRef<{ centre: LatLng; loos: PlacedNearbyLoo[] } | null>(null);
   /** The nearby dots drawn now, by kind (for the key on the map). */
   const [nearbyShown, setNearbyShown] = useState({ active: 0, removed: 0 });
   /** The last settled spot was a big move: the warning is announced only as a move crosses 50 m. */
@@ -532,24 +356,12 @@ export default function LocationPicker({
 
   const [checking, setChecking] = useState(false);
   /** The duplicate question. `explicit`: asked after "Use this location", so "No" keeps the pin. */
-  const [prompt, setPromptState] = useState<{
+  const [prompt, setPrompt, promptRef] = useStateRef<{
     match: NearbyMatch;
     target: LatLng;
     explicit: boolean;
   } | null>(null);
-  const promptRef = useRef(prompt);
-  promptRef.current = prompt;
-  const setPrompt = (next: typeof prompt) => {
-    promptRef.current = next;
-    setPromptState(next);
-  };
-  const [geo, setGeoState] = useState<GeoState>({ kind: "idle" });
-  const geoRef = useRef(geo);
-  geoRef.current = geo;
-  const setGeo = (next: GeoState) => {
-    geoRef.current = next;
-    setGeoState(next);
-  };
+  const [geo, setGeo, geoRef] = useStateRef<GeoState>({ kind: "idle" });
 
   const [lockedMessage, setLockedMessage] = useState(false);
   const lockedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -623,7 +435,7 @@ export default function LocationPicker({
 
   // ── Nearby toilets ───────────────────────────────────────────
 
-  const drawNearby = (loos: NearbyLoo[]) => {
+  const drawNearby = (loos: PlacedNearbyLoo[]) => {
     const layer = nearbyLayerRef.current;
     if (!layer) return;
     layer.clearLayers();
@@ -652,16 +464,13 @@ export default function LocationPicker({
   };
 
   /** Fetch the toilets around `at`. Null when the lookup failed (or was superseded). */
-  const fetchNearby = async (at: LatLng, signal?: AbortSignal): Promise<NearbyLoo[] | null> => {
+  const fetchNearby = async (
+    at: LatLng,
+    signal?: AbortSignal,
+  ): Promise<PlacedNearbyLoo[] | null> => {
     const { excludeId: exclude } = latest.current;
     try {
-      const res = await fetch(buildProximityUrl(at, exclude), {
-        signal,
-        credentials: "same-origin",
-        headers: { accept: "application/json" },
-      });
-      if (!res.ok) return null;
-      const loos = parseProximityResponse(await res.json());
+      const loos = placedNearbyLoos(await fetchNearbyLoos(at, pickerNearbyQuery(exclude), signal));
       nearbyRef.current = { centre: at, loos };
       return loos;
     } catch {
@@ -670,7 +479,7 @@ export default function LocationPicker({
   };
 
   /** Nearby toilets for a duplicate check at `target`: the last lookup if it covers it, else a new one. */
-  const nearbyFor = async (target: LatLng): Promise<NearbyLoo[]> => {
+  const nearbyFor = async (target: LatLng): Promise<PlacedNearbyLoo[]> => {
     const cached = nearbyRef.current;
     if (
       cached &&
@@ -682,7 +491,7 @@ export default function LocationPicker({
   };
 
   /** The toilet the pin at `target` may be a duplicate of (never one the user said isn't). */
-  const matchAt = (target: LatLng, nearby: NearbyLoo[]): NearbyMatch | null => {
+  const matchAt = (target: LatLng, nearby: PlacedNearbyLoo[]): NearbyMatch | null => {
     const saved = originalNow();
     return findNearbyMatch(
       target,
@@ -1738,168 +1547,11 @@ export default function LocationPicker({
   const nearbyCount = nearbyShown.active + nearbyShown.removed;
 
   const promptBlocked = blocked && liveIssue === "duplicate";
-  const renderPrompt = () => {
-    if (!prompt) return null;
-    const { match } = prompt;
-    const distance = formatDistance(match.distance);
-    const name = match.loo.name ?? "an unnamed toilet";
-    return (
-      // A group (fieldset) named by its question, focused when it appears.
-      <fieldset
-        class={styles.prompt}
-        // Save was blocked by it: it is the location's inline error.
-        id={promptBlocked ? LOCATION_ERROR_ID : undefined}
-        aria-labelledby={ids.prompt}
-        tabIndex={-1}
-        data-focus="prompt"
-      >
-        <Notice
-          tone={promptBlocked ? "error" : "info"}
-          size="compact"
-          announce="off"
-          title={
-            <span id={ids.prompt}>
-              {match.kind === "active" ? (
-                <>
-                  There's already a toilet {distance} away: <strong>{name}</strong>. Is it the same
-                  one?
-                </>
-              ) : (
-                <>
-                  A removed toilet was recorded {distance} away. Is this the same toilet, back
-                  again?
-                </>
-              )}
-            </span>
-          }
-          actions={
-            <>
-              {match.kind === "active" ? (
-                onEditExisting ? (
-                  <Button
-                    htmlElement="button"
-                    type="button"
-                    variant="primary"
-                    onClick={() => onEditExisting(match.loo.id)}
-                  >
-                    Edit that toilet
-                  </Button>
-                ) : (
-                  <Button
-                    htmlElement="a"
-                    variant="primary"
-                    href={`/loos/${encodeURIComponent(match.loo.id)}/edit`}
-                  >
-                    Edit that toilet
-                  </Button>
-                )
-              ) : onRestoreExisting ? (
-                <Button
-                  htmlElement="button"
-                  type="button"
-                  variant="primary"
-                  onClick={() => onRestoreExisting(match.loo.id)}
-                >
-                  Restore it
-                </Button>
-              ) : (
-                <Button
-                  htmlElement="a"
-                  variant="primary"
-                  href={`/loos/${encodeURIComponent(match.loo.id)}`}
-                >
-                  Restore it
-                </Button>
-              )}
-              <Button htmlElement="button" type="button" variant="secondary" onClick={notTheSame}>
-                No, this is a different toilet
-              </Button>
-            </>
-          }
-        />
-      </fieldset>
-    );
-  };
-
   const mapWrapClass = [styles.mapWrap, moving ? styles.mapWrapMoving : styles.mapWrapLocked]
     .filter(Boolean)
     .join(" ");
   const showKey = moving && nearbyCount > 0;
   const describedBy = line ? LINE_ID : undefined;
-
-  /** The one line under the map: plain text, or a compact warning / error Notice. */
-  const renderLine = () => {
-    if (!line) return null;
-    // The inline error for a blocked Save carries the error id; a geolocation error is an alert.
-    const text =
-      line.tone === "error" && !line.alert ? (
-        <span id={LOCATION_ERROR_ID}>{line.text}</span>
-      ) : (
-        line.text
-      );
-    return (
-      <div
-        id={LINE_ID}
-        class={styles.line}
-        data-tone={line.tone}
-        // Mid-drag the line keeps its last text, dimmed, until the map stops.
-        data-busy={moving && inMotion ? "true" : undefined}
-      >
-        {line.tone === "plain" ? (
-          <p class={styles.lineText}>{text}</p>
-        ) : (
-          <Notice
-            // A new node for an alert: an existing one that only gains role=alert isn't
-            // reliably read out.
-            key={line.alert ? "alert" : line.tone}
-            tone={line.tone}
-            size="compact"
-            announce={line.alert ? "assertive" : "off"}
-          >
-            {text}
-          </Notice>
-        )}
-      </div>
-    );
-  };
-
-  const actions = moving && (
-    <div class={styles.actions} ref={actionsRef}>
-      {/* While the duplicate question is open, its answers take the place of this button. */}
-      {!prompt && (
-        <Button
-          htmlElement="button"
-          type="button"
-          // Adding, it is optional (carrying on with the form keeps the pin), so it doesn't
-          // look like a step everyone must take; it is the answer when something blocks.
-          variant={addFlow && !zoomTooFar && liveIssue === null ? "secondary" : "primary"}
-          data-focus="confirm"
-          onClick={zoomTooFar ? zoomIn : confirm}
-          disabled={checking}
-        >
-          {zoomTooFar ? ZOOM_IN_LABEL : checking ? "Checking…" : "Use this location"}
-        </Button>
-      )}
-      {hasLocation && (
-        <Button htmlElement="button" type="button" variant="secondary" onClick={cancelMoving}>
-          Cancel move
-        </Button>
-      )}
-      {showReset && (
-        <button type="button" class={styles.linkButton} onClick={resetToOriginal}>
-          Reset to original location
-        </button>
-      )}
-      {move?.big && view && (
-        <a
-          class={styles.link}
-          href={addToiletHref({ lat: view.centre.lat, lng: view.centre.lng, zoom: view.zoom })}
-        >
-          Add as a new toilet instead
-        </a>
-      )}
-    </div>
-  );
 
   return (
     <div
@@ -1909,95 +1561,16 @@ export default function LocationPicker({
       ref={rootRef}
     >
       {moving && (
-        <div class={styles.toolbar}>
-          <label class={styles.label} for={ids.search}>
-            Search for a place
-          </label>
-          <div class={styles.searchRow}>
-            <div
-              class={styles.search}
-              ref={searchRef}
-              onFocusOut={(e) => {
-                // Tabbing out of the search box (and its results) closes them.
-                const next = e.relatedTarget;
-                if (next instanceof Node && !searchRef.current?.contains(next)) search.dismiss();
-              }}
-            >
-              <InputField
-                id={ids.search}
-                type="search"
-                class={styles.input}
-                // Place search (/api/geocode) only covers Great Britain (the no-results message
-                // says so); the map is worldwide.
-                placeholder="Place or postcode"
-                value={search.query}
-                autoComplete="off"
-                aria-describedby={ids.searchStatus}
-                onInput={(e) => search.handleSearchInput((e.target as HTMLInputElement).value)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter") {
-                    // Never submit the surrounding form from here. The keyboard's Go / Search
-                    // key picks the first result, or searches now if there are none yet.
-                    e.preventDefault();
-                    const first = search.suggestions[0];
-                    if (first) selectSuggestion(first);
-                    else search.searchNow();
-                  } else if (e.key === "Escape" && searchOpen) {
-                    e.preventDefault();
-                    search.dismiss();
-                  }
-                }}
-              />
-              <p id={ids.searchStatus} class={styles.searchStatus} role="status" aria-live="polite">
-                {search.isSearching
-                  ? "Searching…"
-                  : search.noResults
-                    ? "No places found. Search covers Great Britain only. Elsewhere, move the map or enter coordinates."
-                    : search.failed
-                      ? "Place search isn't working right now. Try again in a moment."
-                      : search.awaitingSubmit
-                        ? "Press Enter to search for places."
-                        : ""}
-              </p>
-              {searchOpen && (
-                <div class={styles.suggestions}>
-                  <ul class={styles.suggestionList} aria-label="Search results">
-                    {search.suggestions.map((s) => (
-                      <li key={`${s.label}@${s.lat},${s.lng}`}>
-                        <button
-                          type="button"
-                          class={styles.suggestion}
-                          onClick={() => selectSuggestion(s)}
-                        >
-                          {s.label}
-                        </button>
-                      </li>
-                    ))}
-                  </ul>
-                  <PlaceSearchAttribution
-                    attribution={search.attribution}
-                    class={styles.searchAttribution}
-                  />
-                </div>
-              )}
-            </div>
-            {geolocation && (
-              // In the search box's row: one compact line above the map, so on a phone the map
-              // and "Use this location" fit on screen together. aria-disabled, not disabled,
-              // while locating: focus stays on it.
-              <button
-                type="button"
-                class={styles.locate}
-                onClick={locateMe}
-                aria-disabled={geo.kind === "locating" ? "true" : undefined}
-                aria-label={geo.kind === "locating" ? "Finding you…" : "Use my location"}
-                title="Use my location"
-              >
-                <LocateIcon />
-              </button>
-            )}
-          </div>
-        </div>
+        <SearchToolbar
+          ids={ids}
+          search={search}
+          searchRef={searchRef}
+          searchOpen={searchOpen}
+          selectSuggestion={selectSuggestion}
+          canLocate={!!geolocation}
+          locating={geo.kind === "locating"}
+          locateMe={locateMe}
+        />
       )}
 
       <div class={mapWrapClass}>
@@ -2013,61 +1586,14 @@ export default function LocationPicker({
           aria-describedby={describedBy}
           tabIndex={moving ? 0 : -1}
         />
-        {moving && (
-          <>
-            <span
-              class={pinHollow ? `${styles.centrePin} ${styles.centrePinHollow}` : styles.centrePin}
-              aria-hidden="true"
-              data-hollow={pinHollow ? "true" : undefined}
-            >
-              <span
-                class={styles.centrePinIcon}
-                dangerouslySetInnerHTML={{
-                  __html: pinHollow ? HOLLOW_PIN_SVG : getIconString("default"),
-                }}
-              />
-            </span>
-            <span class={styles.centreDot} aria-hidden="true" />
-          </>
-        )}
-        {showKey && (
-          // What the grey dots are (the duplicate question covers a toilet right by the pin).
-          <span class={styles.mapKey} aria-hidden="true">
-            {nearbyShown.active > 0 && (
-              <span class={styles.mapKeyItem}>
-                <span class={styles.mapKeyDot} />
-                Other toilets
-              </span>
-            )}
-            {nearbyShown.removed > 0 && (
-              <span class={styles.mapKeyItem}>
-                <span class={`${styles.mapKeyDot} ${styles.mapKeyDotRemoved}`} />
-                Removed
-              </span>
-            )}
-          </span>
-        )}
+        {moving && <CentrePin hollow={pinHollow} />}
+        {showKey && <NearbyKey shown={nearbyShown} />}
         {!moving && (
-          <>
-            <div class={styles.mapActions}>
-              <Button
-                htmlElement="button"
-                type="button"
-                variant="primary"
-                class={styles.movePin}
-                data-focus="movePin"
-                aria-describedby={describedBy}
-                onClick={() => startMoving("map", { anchor: true, reveal: true })}
-              >
-                {CHANGE_LOCATION_LABEL}
-              </Button>
-            </div>
-            {lockedMessage && (
-              <p class={styles.lockedMessage} aria-hidden="true">
-                {LOCKED_MESSAGE}
-              </p>
-            )}
-          </>
+          <LockedControls
+            describedBy={describedBy}
+            lockedMessage={lockedMessage}
+            onChangeLocation={() => startMoving("map", { anchor: true, reveal: true })}
+          />
         )}
       </div>
 
@@ -2075,13 +1601,39 @@ export default function LocationPicker({
         {announcement.text && <span key={announcement.n}>{announcement.text}</span>}
       </div>
 
-      {(line || (moving && prompt) || actions || (!moving && showReset)) && (
+      {(line || moving || showReset) && (
         <div class={styles.panel}>
-          {renderLine()}
+          {line && <LocationLine line={line} busy={moving && inMotion} />}
 
-          {moving && renderPrompt()}
+          {moving && prompt && (
+            <DuplicatePrompt
+              match={prompt.match}
+              blocked={promptBlocked}
+              labelId={ids.prompt}
+              onEditExisting={onEditExisting}
+              onRestoreExisting={onRestoreExisting}
+              onNotTheSame={notTheSame}
+            />
+          )}
 
-          {actions}
+          {moving && (
+            <MoveActions
+              actionsRef={actionsRef}
+              addFlow={addFlow}
+              zoomTooFar={zoomTooFar}
+              liveIssue={liveIssue}
+              checking={checking}
+              promptOpen={!!prompt}
+              hasLocation={hasLocation}
+              showReset={showReset}
+              move={move}
+              view={view}
+              zoomIn={zoomIn}
+              confirm={confirm}
+              cancelMoving={cancelMoving}
+              resetToOriginal={resetToOriginal}
+            />
+          )}
 
           {!moving && showReset && (
             <div class={styles.actions}>
@@ -2093,55 +1645,16 @@ export default function LocationPicker({
         </div>
       )}
 
-      <details class={styles.coords}>
-        <summary class={styles.coordsSummary}>Enter coordinates</summary>
-        <div class={styles.coordsBody}>
-          <label class={styles.label} for={ids.coords}>
-            Latitude, longitude
-          </label>
-          <p id={ids.coordsHint} class={styles.hint}>
-            For example 51.5034, -0.1276. You can also paste a Google Maps link.
-          </p>
-          <div class={styles.coordsRow} ref={showOnMapRef}>
-            <InputField
-              id={ids.coords}
-              type="text"
-              class={styles.input}
-              autoComplete="off"
-              spellcheck={false}
-              value={coordText}
-              aria-invalid={coordError ? "true" : undefined}
-              aria-describedby={
-                coordError ? `${ids.coordsError} ${ids.coordsHint}` : ids.coordsHint
-              }
-              onInput={(e) => {
-                coordDirtyRef.current = true;
-                setCoordText((e.target as HTMLInputElement).value);
-                if (coordError) setCoordError(null);
-              }}
-              onKeyDown={(e) => {
-                if (e.key === "Enter") {
-                  e.preventDefault(); // never submit the surrounding form from here
-                  showCoordinates();
-                }
-              }}
-            />
-            <Button
-              htmlElement="button"
-              type="button"
-              variant="secondary"
-              onClick={showCoordinates}
-            >
-              Show on map
-            </Button>
-          </div>
-          {coordError && (
-            <p id={ids.coordsError} class={styles.error} role="alert">
-              {coordError}
-            </p>
-          )}
-        </div>
-      </details>
+      <CoordinatesEntry
+        ids={ids}
+        showOnMapRef={showOnMapRef}
+        coordText={coordText}
+        coordError={coordError}
+        coordDirtyRef={coordDirtyRef}
+        setCoordText={setCoordText}
+        setCoordError={setCoordError}
+        showCoordinates={showCoordinates}
+      />
     </div>
   );
 }

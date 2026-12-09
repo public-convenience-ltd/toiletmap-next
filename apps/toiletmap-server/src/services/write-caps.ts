@@ -1,6 +1,6 @@
 import type { Prisma } from "../prisma";
 import type { AppContext, RequestUser } from "../types";
-import { logger } from "../utils/logger";
+import { errorForLog, logger } from "../utils/logger";
 import { DailyCapCountError, type DailyCapResult } from "./loo/loo.service";
 
 /**
@@ -10,8 +10,8 @@ import { DailyCapCountError, type DailyCapResult } from "./loo/loo.service";
  * distance) at most {@link DEFAULT_ACCOUNT_DAILY_CAP} times in any
  * {@link DAILY_CAP_WINDOW_HOURS} hours, counted together. Past that, its
  * next removal or move is queued for moderation (202, `reason:
- * "daily_cap"`) instead of applied. Confirmed admins are exempt; the routes
- * check that before calling {@link runUnderDailyCap}.
+ * "daily_cap"`) instead of applied. Confirmed admins are exempt; the write
+ * pipeline (services/loo-write) checks that before calling {@link runUnderDailyCap}.
  *
  * Counted in the database from the audit trail by Auth0 sub (see
  * LooService.countRecentRemovalsAndMoves), so the cap holds across isolates
@@ -54,8 +54,10 @@ export const runUnderDailyCap = async <T>(
     return await c.get("looService").runUnderDailyCap(user.sub, DAILY_CAP_WINDOW_HOURS, cap, write);
   } catch (error) {
     if (!(error instanceof DailyCapCountError)) throw error;
+    // The count query's own error: this error's message repeats the query error's message,
+    // which can quote the query's arguments (the account's sub).
     logger.error("Could not count the account's recent removals and moves; queueing", {
-      errorMessage: error.message,
+      error: errorForLog(error.cause),
     });
     return { overCap: true };
   }

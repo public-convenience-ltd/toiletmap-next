@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import { admin } from "./admin";
-import { tokenClaimsAdmin } from "./auth/access";
 import { optionalAuth } from "./auth/middleware";
+import type { ErrorResponse } from "./common/responses";
 import { getOpenApiDocument } from "./docs/openapi";
 import { swaggerUiPage } from "./docs/swagger-ui";
 import { rateLimiters } from "./middleware/cloudflare-rate-limit";
@@ -17,7 +17,7 @@ import { services } from "./middleware/services";
 import { areasRouter } from "./routes/areas";
 import { feedbackRouter } from "./routes/feedback";
 import { geocodeRouter } from "./routes/geocode";
-import { healthRouter } from "./routes/health";
+import { type HealthResponse, healthRouter } from "./routes/health";
 import {
   isLegacyGraphqlPath,
   LEGACY_GRAPHQL_PATH,
@@ -28,8 +28,7 @@ import { loosRouter } from "./routes/loos";
 import { getDatabaseReadiness } from "./services/health/readiness";
 import type { AppVariables, Env } from "./types";
 import { isPublicEnvironment } from "./utils/environment";
-import { PERSONAL_CACHE_CONTROL } from "./utils/http-cache";
-import { createLogger, errorForLog } from "./utils/logger";
+import { configureLogger, errorForLog, logger } from "./utils/logger";
 
 /** The Swagger UI page: the one response with a permissive Content-Security-Policy. */
 const API_DOCS_PATH = "/api/docs";
@@ -49,10 +48,9 @@ export const createApp = (env: Env) => {
 
   // Determine if we're in a public-facing environment (production or preview)
   const isPublic = isPublicEnvironment(env);
-  const environment = env.ENVIRONMENT || "development";
 
-  // Create logger for error handling
-  const logger = createLogger(environment);
+  // The log format follows ENVIRONMENT (JSON in production and preview).
+  configureLogger(env);
 
   // CORS: exact origins only, never with credentials. No first-party page
   // needs it (the client reaches the API through its same-origin proxy and
@@ -64,12 +62,11 @@ export const createApp = (env: Env) => {
 
   // Apply request logging globally (except for health checks). It never logs
   // who the caller is (no IP, user agent or account).
-  const requestLoggingMiddleware = requestLogger(environment);
   app.use("*", (c, next) => {
     if (c.req.path.startsWith("/health")) {
       return next();
     }
-    return requestLoggingMiddleware(c, next);
+    return requestLogger(c, next);
   });
 
   // Inject services (not for /health, which needs none and must stay cheap)
@@ -119,51 +116,29 @@ export const createApp = (env: Env) => {
   // Health check routes (no rate limiting on health checks)
   app.route("/health", healthRouter);
 
-  // Root endpoint with user info (for backward compatibility)
-  app.get("/", optionalAuth, async (c) => {
-    const user = c.get("user");
-    const isAdmin = tokenClaimsAdmin(user);
-
+  // Root endpoint: service status. It never looks at the caller, so it is
+  // the same for everyone.
+  app.get("/", async (c) => {
     // Overall status from the same cached database check as /health/ready
     // (at most one query per isolate every few seconds, not one per request).
     const database = await getDatabaseReadiness(c.env);
     const dbHealthy = database.ok;
     if (!database.ok) {
-      const { error } = database;
       logger.warn("Database health check failed on root endpoint", {
-        error:
-          error instanceof Error
-            ? {
-                name: error.name,
-                message: error.message,
-                stack: error.stack,
-              }
-            : {
-                name: "UnknownError",
-                message: String(error),
-              },
+        error: errorForLog(database.error),
       });
     }
 
-    // It names the caller: no browser or shared cache may keep it.
-    c.header("Cache-Control", PERSONAL_CACHE_CONTROL);
-    return c.json({
-      status: dbHealthy ? "ok" : "degraded",
-      service: "toiletmap-server",
-      timestamp: new Date().toISOString(),
-      user: user
-        ? {
-            sub: user.sub,
-            name: user.name,
-            nickname: user.nickname,
-            email: user.email,
-            isAdmin,
-          }
-        : null,
-      message: user
-        ? `Logged in as ${user.name || user.nickname || user.email || user.sub}${isAdmin ? " (Admin)" : ""}`
-        : "Not logged in. Visit /admin/login to authenticate.",
-    });
+    // A status, like /health/ready: never cached.
+    return c.json(
+      {
+        status: dbHealthy ? "ok" : "degraded",
+        service: "toiletmap-server",
+        timestamp: new Date().toISOString(),
+      } satisfies HealthResponse,
+      200,
+      { "Cache-Control": "no-store" },
+    );
   });
 
   app.route("/admin", admin);
@@ -179,8 +154,9 @@ export const createApp = (env: Env) => {
   // looks at the caller, so its responses can be cached publicly.
   app.route(LEGACY_GRAPHQL_PATH, legacyGraphqlRouter);
 
-  // Optional auth for API routes. Anonymous writes are not refused: each write
-  // route queues or applies them through decideWrite.
+  // Optional auth for API routes. Anonymous writes are not refused: the loo
+  // write routes call the write pipeline (services/loo-write), which queues or
+  // applies them through decideWrite.
   app.use("/api/*", optionalAuth);
 
   app.route("/api/loos", loosRouter);
@@ -194,7 +170,7 @@ export const createApp = (env: Env) => {
     c.json(
       {
         message: "Route not found",
-      },
+      } satisfies ErrorResponse,
       404,
     ),
   );
@@ -214,7 +190,7 @@ export const createApp = (env: Env) => {
         {
           message: "Internal Server Error",
           error: "An unexpected error occurred. Please try again later.",
-        },
+        } satisfies ErrorResponse,
         500,
       );
     }
@@ -225,7 +201,7 @@ export const createApp = (env: Env) => {
         message: "Internal Server Error",
         error: String(err),
         stack: err instanceof Error ? err.stack : undefined,
-      },
+      } satisfies ErrorResponse & { stack: string | undefined },
       500,
     );
   });

@@ -1,4 +1,6 @@
-import { openingTimesSchema } from "../../common/schemas";
+import type { SearchLooResponse } from "@toiletmap/api-contract";
+import { FILTER_BITS } from "@toiletmap/api-contract/limits";
+import { openingTimesFromDbSchema } from "../../common/schemas";
 import type { areas, record_version, toilets } from "../../generated/prisma/client";
 import type {
   AdminGeo,
@@ -9,7 +11,6 @@ import type {
   NearbyLooResponse,
   RawLooRow,
   ReportResponse,
-  SearchLooResponse,
 } from "./types";
 import { ToiletsRecordSchema } from "./types";
 
@@ -102,7 +103,7 @@ const mapSharedLooFields = (source: Partial<toilets> | null | undefined): LooCom
   removalReason: source?.removal_reason ?? null,
   removalCategory: source?.removal_category ?? null,
   duplicateOf: source?.duplicate_of?.trim() ?? null,
-  openingTimes: openingTimesSchema.catch(null).parse(source?.opening_times ?? null),
+  openingTimes: openingTimesFromDbSchema.parse(source?.opening_times ?? null),
   radar: source?.radar ?? null,
   location: extractCoordinates(source?.location),
 });
@@ -148,15 +149,6 @@ export const mapNearbyLoo = (
   loo: Parameters<typeof mapLoo>[0] & { distance: number },
 ): NearbyLooResponse => ({ ...mapLoo(loo), distance: loo.distance });
 
-export enum FILTER_TYPE {
-  NO_PAYMENT = 0b00000001,
-  ALL_GENDER = 0b00000010,
-  AUTOMATIC = 0b00000100,
-  ACCESSIBLE = 0b00001000,
-  BABY_CHNG = 0b00010000,
-  RADAR = 0b00100000,
-}
-
 export const genLooFilterBitmask = (loo: {
   noPayment?: boolean | null;
   allGender?: boolean | null;
@@ -174,12 +166,12 @@ export const genLooFilterBitmask = (loo: {
     radar = false,
   } = loo;
 
-  const noPaymentValue = noPayment ? FILTER_TYPE.NO_PAYMENT : 0;
-  const allGenderValue = allGender ? FILTER_TYPE.ALL_GENDER : 0;
-  const automaticValue = automatic ? FILTER_TYPE.AUTOMATIC : 0;
-  const accessibleValue = accessible ? FILTER_TYPE.ACCESSIBLE : 0;
-  const babyChangeValue = babyChange ? FILTER_TYPE.BABY_CHNG : 0;
-  const radarValue = radar ? FILTER_TYPE.RADAR : 0;
+  const noPaymentValue = noPayment ? FILTER_BITS.NO_PAYMENT : 0;
+  const allGenderValue = allGender ? FILTER_BITS.ALL_GENDER : 0;
+  const automaticValue = automatic ? FILTER_BITS.AUTOMATIC : 0;
+  const accessibleValue = accessible ? FILTER_BITS.ACCESSIBLE : 0;
+  const babyChangeValue = babyChange ? FILTER_BITS.BABY_CHNG : 0;
+  const radarValue = radar ? FILTER_BITS.RADAR : 0;
 
   return (
     noPaymentValue |
@@ -349,7 +341,7 @@ export const mapAuditRecordToReport = ({
  * /explorer lists it, so it leaves the notes out. Other public reads (`/:id`, `?ids=`,
  * `/geohash` with `active=false|any`, `/proximity?includeInactive=true`) still return
  * them: the toilet page shows a removed toilet's note. Whether to hide them there too is
- * an open decision. The shape is SearchLooResponseSchema (./types).
+ * an open decision. The shape is `SearchLooResponseSchema` (@toiletmap/api-contract).
  */
 export const toSearchLoo = ({
   removalReason: _removalReason,

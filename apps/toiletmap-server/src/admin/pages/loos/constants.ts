@@ -1,4 +1,17 @@
+import type { LooSearchSort } from "@toiletmap/api-contract/limits";
+
 export const PAGE_SIZE_OPTIONS = [10, 25, 50, 100] as const;
+
+/** The columns the toilet list sorts by (`sortBy`). */
+export const SORT_COLUMNS = ["name", "updated_at", "verified_at", "created_at"] as const;
+
+/** The search API's `sort` for each column and direction. */
+export const API_SORTS = {
+  name: { asc: "name-asc", desc: "name-desc" },
+  updated_at: { asc: "updated-asc", desc: "updated-desc" },
+  verified_at: { asc: "verified-asc", desc: "verified-desc" },
+  created_at: { asc: "created-asc", desc: "created-desc" },
+} as const satisfies Record<(typeof SORT_COLUMNS)[number], Record<"asc" | "desc", LooSearchSort>>;
 
 export const TABLE_FILTERS = [
   {

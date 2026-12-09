@@ -4,6 +4,7 @@
  * isolate), the response shape, caching and upstream failures. Every upstream
  * call goes to a mocked fetch: nothing here touches the network.
  */
+import type { GeocodeResponse } from "@toiletmap/api-contract";
 import { Hono } from "hono";
 import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from "vitest";
 import { createGeocodeRouter, GEOCODE_CACHE_CONTROL } from "../../src/routes/geocode";
@@ -11,7 +12,6 @@ import {
   createGeocoder,
   GEOCODER_REFERER,
   GEOCODER_USER_AGENT,
-  type GeocodeResponse,
   type GeocoderOptions,
   GeocodeUpstreamError,
   mapNominatimResults,

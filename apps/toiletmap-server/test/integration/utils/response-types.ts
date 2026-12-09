@@ -1,11 +1,31 @@
 /**
- * JSON response shapes returned by the API, for use with `readJson<T>()`.
- * Entity types come from the service layer so tests track the real contract.
+ * JSON response shapes returned by the API, for use with `readJson<T>()`. Each is the
+ * type the route checks its body against with `satisfies` (from the route's module or
+ * @toiletmap/api-contract), so the tests track the real contract.
  */
 import type {
-  AdminGeo,
+  AreaListResponse,
+  LooSearchResponse,
+  listOf,
+  QueuedChangeResponse,
+} from "@toiletmap/api-contract";
+import type { z } from "zod";
+import type { ValidationErrorResponse } from "../../../src/common/responses";
+import type {
+  HealthResponse,
+  LivenessResponse,
+  ReadinessResponse,
+} from "../../../src/routes/health";
+import type {
+  ConflictResponse,
+  DumpResponse,
+  SavedLooResponse,
+  StateConflictResponse,
+  UpdatesResponse,
+  VerifyResponse,
+} from "../../../src/routes/loos/responses";
+import type {
   CompressedLoo,
-  LooMetricsResponse,
   LooResponse,
   NearbyLooResponse,
   ReportResponse,
@@ -14,105 +34,56 @@ import type {
 
 export type {
   CompressedLoo,
-  LooMetricsResponse,
   LooResponse,
   NearbyLooResponse,
   ReportResponse,
   ReportSummaryResponse,
 };
 
-/** Body of 4xx/5xx responses. `issues` is the Zod `error.format()` tree on 400s. */
-export type ErrorBody<Issues = unknown> = {
-  message: string;
-  error?: string;
+/** Body of 4xx/5xx responses. `issues` is the Zod `format()` tree on 400s, typed by the test. */
+export type ErrorBody<Issues = unknown> = Omit<ValidationErrorResponse, "issues"> & {
   issues?: Issues;
 };
 
-/** One node of a Zod `error.format()` tree. */
+/** One node of a Zod `format()` tree. */
 export type FormattedFieldError = { _errors: string[] };
 
-/** Envelope used by list endpoints: ids, dump, geohash, proximity, reports, areas. */
-export type ListBody<T> = {
-  data: T[];
-  count: number;
-};
+/** `{ data, count }` (`listOf`), with the items a test expects. */
+export type ListBody<T> = z.infer<ReturnType<typeof listOf<z.ZodType<T>>>>;
 
-export type SearchBody = ListBody<LooResponse> & {
-  total: number;
-  page: number;
-  pageSize: number;
-  hasMore: boolean;
-};
+/** GET /api/loos/search: items are loos without `removalReason`. */
+export type SearchBody = LooSearchResponse;
 
-export type AreasBody = ListBody<AdminGeo>;
+export type AreasBody = AreaListResponse;
 
 /** GET /api/loos/updates */
-export type UpdatesBody = {
-  upserted: CompressedLoo[];
-  deleted: string[];
-  /** Server sync cursor to send back as `since` next time. */
-  cursor: string;
-};
+export type UpdatesBody = UpdatesResponse;
 
 /** GET /api/loos/dump (compressed) */
-export type DumpBody = ListBody<CompressedLoo> & { cursor: string };
+export type DumpBody = DumpResponse;
 
-/** 200/201 from an authenticated create or update. */
-export type SavedLooBody = LooResponse & { compressed: CompressedLoo | null };
+/** 200/201 from a direct create or update. */
+export type SavedLooBody = SavedLooResponse;
 
 /** 409 from a report on a loo already off the map, or a restore of one on it. */
-export type StateConflictBody = {
-  message: string;
-  error: "already_removed" | "not_removed";
-  current: LooResponse;
-};
+export type StateConflictBody = StateConflictResponse;
 
 /** 200 from POST /api/loos/:id/verify */
-export type VerifyBody = { id: string; verifiedAt: string };
+export type VerifyBody = VerifyResponse;
 
-/** 202 from an anonymous create or update that was queued for moderation. */
-export type QueuedBody = { queued: true; id: string };
+/** 202: a write queued for moderation, which always carries the pending change's id. */
+export type QueuedBody = Omit<QueuedChangeResponse, "unchanged"> & { queued: true; id: string };
 
-/** 409 from an update whose `baseUpdatedAt` no longer matches the record. */
-export type ConflictBody = {
-  message: string;
-  error: "conflict";
-  current: LooResponse;
-};
+/** 409 from a write whose `baseUpdatedAt` no longer matches the record. */
+export type ConflictBody = ConflictResponse;
 
-export type HealthCheck = {
-  name: string;
-  status: "ok" | "error";
-  message?: string;
-  responseTime?: number;
-};
+export type HealthCheck = ReadinessResponse["checks"][number];
 
 /** GET /health/live */
-export type LivenessBody = {
-  status: "ok";
-  service: string;
-  timestamp: string;
-};
+export type LivenessBody = LivenessResponse;
 
 /** GET /health/ready */
-export type ReadinessBody = {
-  status: "ok" | "degraded";
-  service: string;
-  timestamp: string;
-  checks: HealthCheck[];
-};
+export type ReadinessBody = ReadinessResponse;
 
 /** GET / */
-export type ServiceInfoBody = {
-  status: "ok" | "degraded";
-  service: string;
-  timestamp: string;
-  user: {
-    sub: string;
-    name?: string;
-    nickname?: string;
-    email?: string;
-    isAdmin: boolean;
-  } | null;
-  message: string;
-};
+export type ServiceInfoBody = HealthResponse;

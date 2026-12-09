@@ -124,27 +124,47 @@ export function postAuthorNames(post: PostLike): string | undefined {
 }
 
 /**
+ * `text` without HTML: comments (`<!-->` is an empty one; a `<!--` with no end before the next
+ * `<!--` loses only itself), tags (a `<` inside one starts another), then every `<` left before a
+ * letter, `!`, `/` or `?`, so that no tag can start in what remains. A `<` that can't start a
+ * tag stays ("3 < 5", "<3", "<="); one that could goes ("a<b" gives "ab").
+ */
+function withoutHtml(text: string): string {
+  let previous: string;
+  let result = text;
+  // A second pass never changes anything, as no tag can start after the first. Repeating until
+  // nothing changes is the form code scanning recognises as complete.
+  do {
+    previous = result;
+    result = result.replace(
+      /<!--(?:-?>|(?:(?!<!--)[\s\S])*?--!?>)|<!--|<[a-z!/?][^<>]*>|(?<!<)<+(?=[a-z!/?])/gi,
+      "",
+    );
+  } while (result !== previous);
+  return result;
+}
+
+/**
  * Markdown to plain text, roughly: enough for a meta description or an RSS summary. Images,
  * footnotes, tables, HTML and rules are dropped; links keep their text.
  */
 export function markdownToText(markdown: string): string {
-  return (
-    markdown
-      .replace(/\r\n?/g, "\n")
-      // Footnote definitions, including their indented continuation lines.
-      .replace(/^\[\^[^\]]+\]:.*(?:\n(?: {2,}|\t).*)*/gm, "")
-      .replace(/!\[[^\]]*\]\([^)]*\)/g, "")
-      .replace(/\[\^[^\]]+\]/g, "")
-      .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
-      .replace(/<[^>]+>/g, "")
-      .replace(/^\s*\|.*$/gm, "")
-      .replace(/^\s*(?:[-*_]\s*){3,}$/gm, "")
-      .replace(/^\s{0,3}#{1,6}\s+/gm, "")
-      .replace(/^\s{0,3}>\s?/gm, "")
-      .replace(/^\s*(?:[-*+]|\d+\.)\s+/gm, "")
-      .replace(/(\*\*|__|\*|`)/g, "")
-      .replace(/[ \t]+\n/g, "\n")
-  );
+  const text = markdown
+    .replace(/\r\n?/g, "\n")
+    // Footnote definitions, including their indented continuation lines.
+    .replace(/^\[\^[^\]]+\]:.*(?:\n(?: {2,}|\t).*)*/gm, "")
+    .replace(/!\[[^\]]*\]\([^)]*\)/g, "")
+    .replace(/\[\^[^\]]+\]/g, "")
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1");
+  const plain = withoutHtml(text)
+    .replace(/^\s*\|.*$/gm, "")
+    .replace(/^\s*(?:[-*_]\s*){3,}$/gm, "")
+    .replace(/^\s{0,3}#{1,6}\s+/gm, "")
+    .replace(/^\s{0,3}>\s?/gm, "")
+    .replace(/^\s*(?:[-*+]|\d+\.)\s+/gm, "")
+    .replace(/(\*\*|__|\*|`)/g, "");
+  // Again, as dropping the emphasis can join a `<` to a tag name (`<**b**>`).
+  return withoutHtml(plain).replace(/[ \t]+\n/g, "\n");
 }
 
 /** Plain text of the post's opening paragraphs, up to about `max` characters. */

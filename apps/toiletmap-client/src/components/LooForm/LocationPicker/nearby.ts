@@ -1,4 +1,11 @@
-import { distanceMeters, isValidLatLng, type LatLng } from "../geometry";
+import type { NearbyLoo, NearbyQuery } from "../../../api/nearby";
+import {
+  distanceMeters,
+  formatDistance,
+  isValidLatLng,
+  type LatLng,
+  PICKER_DISTANCE,
+} from "../geometry";
 
 /** Radius (metres) of the nearby-toilets lookup around the map centre. */
 export const NEARBY_RADIUS_METERS = 150;
@@ -7,58 +14,30 @@ export const NEARBY_MIN_ZOOM = 15;
 /** An existing toilet this close (metres) to the chosen spot triggers the "same toilet?" prompt. */
 export const DUPLICATE_RADIUS_METERS = 30;
 
-export interface NearbyLoo {
-  id: string;
-  name: string | null;
-  location: LatLng;
-  active: boolean;
-}
+/** A nearby toilet the picker can draw and match: the lookup's row, with a valid location. */
+export type PlacedNearbyLoo = Pick<NearbyLoo, "id" | "name" | "active"> & { location: LatLng };
 
 export interface NearbyMatch {
   kind: "active" | "removed";
-  loo: NearbyLoo;
+  loo: PlacedNearbyLoo;
   /** Distance in metres from the chosen spot. */
   distance: number;
 }
 
-export function buildProximityUrl(
-  centre: LatLng,
-  excludeId?: string | null,
-  radius: number = NEARBY_RADIUS_METERS,
-): string {
-  const params = new URLSearchParams({
-    lat: String(Number(centre.lat.toFixed(6))),
-    lng: String(Number(centre.lng.toFixed(6))),
-    radius: String(radius),
-    includeInactive: "true",
-  });
-  if (excludeId) params.set("exclude", excludeId);
-  return `/api/loos/proximity?${params.toString()}`;
-}
+/** The picker's lookup: removed toilets too, around the centre rounded to 6 decimal places. */
+export const pickerNearbyQuery = (excludeId?: string | null): NearbyQuery => ({
+  radius: NEARBY_RADIUS_METERS,
+  excludeId,
+  includeInactive: true,
+  decimals: 6,
+});
 
-/**
- * Read the `GET /api/loos/proximity` body ({ data: [...] }) defensively: rows without a usable
- * id or location are dropped, and a missing `active` counts as active (older servers only
- * returned active toilets).
- */
-export function parseProximityResponse(body: unknown): NearbyLoo[] {
-  const rows =
-    body && typeof body === "object" && Array.isArray((body as { data?: unknown }).data)
-      ? (body as { data: unknown[] }).data
-      : [];
-  const result: NearbyLoo[] = [];
-  for (const row of rows) {
-    if (!row || typeof row !== "object") continue;
-    const { id, name, location, active } = row as Record<string, unknown>;
-    if (typeof id !== "string" || !location || typeof location !== "object") continue;
-    const { lat, lng } = location as Record<string, unknown>;
-    if (typeof lat !== "number" || typeof lng !== "number" || !isValidLatLng(lat, lng)) continue;
-    result.push({
-      id,
-      name: typeof name === "string" && name.trim() ? name.trim() : null,
-      location: { lat, lng },
-      active: active !== false,
-    });
+/** The rows the picker can use: those with a valid WGS84 location. */
+export function placedNearbyLoos(rows: readonly NearbyLoo[]): PlacedNearbyLoo[] {
+  const result: PlacedNearbyLoo[] = [];
+  for (const { id, name, location, active } of rows) {
+    if (!location || !isValidLatLng(location.lat, location.lng)) continue;
+    result.push({ id, name, location, active });
   }
   return result;
 }
@@ -75,7 +54,7 @@ export function parseProximityResponse(body: unknown): NearbyLoo[] {
  */
 export function findNearbyMatch(
   target: LatLng,
-  nearby: readonly NearbyLoo[],
+  nearby: readonly PlacedNearbyLoo[],
   excludeId?: string | null,
   radius: number = DUPLICATE_RADIUS_METERS,
   {
@@ -99,3 +78,13 @@ export function findNearbyMatch(
   }
   return active ?? removed;
 }
+
+/** The name a duplicate question uses for the toilet it asks about. */
+export const matchName = (match: NearbyMatch) =>
+  match.kind === "active" ? (match.loo.name ?? "an unnamed toilet") : "the removed toilet nearby";
+
+/** The duplicate question, as text (the same words as on screen, for the announcement). */
+export const questionText = (match: NearbyMatch) =>
+  match.kind === "active"
+    ? `There's already a toilet ${formatDistance(match.distance, PICKER_DISTANCE)} away: ${matchName(match)}. Is it the same one?`
+    : `A removed toilet was recorded ${formatDistance(match.distance, PICKER_DISTANCE)} away. Is this the same toilet, back again?`;

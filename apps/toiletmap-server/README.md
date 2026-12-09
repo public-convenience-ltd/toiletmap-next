@@ -23,7 +23,7 @@ and a mock Auth0 on http://127.0.0.1:44555. Full steps:
 | `pnpm test` | All tests: the unit project, then integration (`scripts/test.sh`; [testing](../../docs/testing.md)) |
 | `pnpm test:unit [file]` | Unit tests (`test/unit/`); no database or Docker |
 | `pnpm test:integration [file]` | Integration and admin tests (`test/integration/`, `test/admin/`); need the local database |
-| `pnpm typecheck`, `pnpm typecheck:test` | Type checks for `src/`, and for tests and scripts |
+| `pnpm typecheck`, `pnpm typecheck:test` | Type checks for `src/` (the admin island with `tsconfig.island.json`), and for tests and scripts |
 | `pnpm check` | `prisma:generate` and `build:client`, then both type checks and a dry-run deploy |
 | `pnpm auth:server` | The mock Auth0 alone |
 | `pnpm token:issue` | A bearer token from the running mock Auth0 |
@@ -35,17 +35,19 @@ and a mock Auth0 on http://127.0.0.1:44555. Full steps:
 
 The reference is Swagger UI at `/api/docs` on a running server, built from
 `src/docs/openapi.ts` (also saved as [docs/openapi.json](docs/openapi.json)). Paths and
-operations are written there. The request and response schemas, and some parameters, are
-generated (`src/docs/components.ts`) from the Zod schemas the routes validate with and
-`@toiletmap/api-contract`'s response schemas, so their descriptions and examples live on
-those schemas (`.describe()`, `.meta()`). Only bodies with no Zod schema are written by hand.
-`test/unit/openapi-schemas.test.ts` checks each route's documented body and parameters
-against the schemas it validates with.
+operations are written there. The request and response schemas, and the query and path
+parameters, are generated (`src/docs/components.ts`) from the Zod schemas the routes validate
+with and the response schemas each body is checked against with `satisfies` (in
+`@toiletmap/api-contract` when the site reads it), so their descriptions and examples live on
+those schemas (`.describe()`, `.meta()`). No component is written by hand, and only the
+parameters JSON Schema cannot describe are. `test/unit/openapi-schemas.test.ts` fails on any
+other (`HAND_WRITTEN_COMPONENTS`, `HAND_WRITTEN_PARAMETERS`), and checks each route's
+documented body and parameters against the schemas it validates with.
 
 | Group | Routes |
 | --- | --- |
 | Health | `GET /health/live`, `GET /health/ready` (503 `degraded` when the database fails), `GET /` |
-| Loos, read | `GET /api/loos/:id`, `?ids=`, `/dump`, `/updates`, `/geohash/:prefix`, `/proximity`, `/search`, `/metrics`, `/statistics`, `/:id/reports` |
+| Loos, read | `GET /api/loos/:id`, `?ids=`, `/dump`, `/updates`, `/geohash/:prefix`, `/proximity`, `/search`, `/statistics`, `/:id/reports` |
 | Loos, write | `POST /api/loos`, `PUT /api/loos/:id`, `POST /api/loos/:id/report`, `/restore`, `/verify` |
 | Other | `GET /api/areas`, `POST /api/feedback`, `GET /api/geocode` |
 | Legacy | `GET`/`POST /api/graphql` (below) |
@@ -56,10 +58,15 @@ Rate limits: [docs/operations/rate-limiting.md](docs/operations/rate-limiting.md
 
 ### API input limits
 
-These apply to every caller. Constants are in `src/common/constants.ts`.
+These apply to every caller. Constants are in `src/common/constants.ts`, or in
+`packages/api-contract/src/limits.ts` when the site uses them too (`MAX_SEARCH_OFFSET`).
 
 - Unknown query parameters on `GET /api/loos*` are a 400, so a cache-buster such as `?_=123`
   is refused. An unknown body field on `POST /api/feedback` is a 400 too.
+- An empty query value (or only whitespace) counts as absent for the `/search` filters, the
+  `true`/`false` flags and the numbers: it takes the default, and a blank `lat` or `lng` is a
+  400. Numbers are written in decimal, with an optional sign, fraction and exponent
+  (`queryNumber` in `src/common/schemas.ts`); hexadecimal, binary and octal are refused.
 - Loo ids are 24 hex characters everywhere (`LOO_ID_PATTERN`); upper case is lower-cased.
 - Geohash prefixes are `MIN_GEOHASH_PREFIX_LENGTH` to `MAX_GEOHASH_PREFIX_LENGTH` base32
   characters.
@@ -74,7 +81,7 @@ These apply to every caller. Constants are in `src/common/constants.ts`.
 - `/proximity`: `radius` at most `MAX_PROXIMITY_RADIUS`. Coordinates are rounded to
   `PROXIMITY_COORDINATE_DECIMALS` places (about 1 m) first.
 - **Heavy reads** take a stricter per-IP limit on top of the read limit: `/search` with
-  `limit` over `HEAVY_SEARCH_LIMIT` or starting past row `HEAVY_SEARCH_OFFSET`, `/metrics`, `/dump?rich=true`, the shortest geohash prefixes and `/proximity` beyond
+  `limit` over `HEAVY_SEARCH_LIMIT` or starting past row `HEAVY_SEARCH_OFFSET`, `/dump?rich=true`, the shortest geohash prefixes and `/proximity` beyond
   `HEAVY_PROXIMITY_RADIUS`. Wide legacy GraphQL queries share it. Confirmed admins skip it on
   REST routes.
 - Loo write bodies are capped at `LOO_WRITE_BODY_MAX_BYTES` (`src/routes/loos/index.ts`).
@@ -182,15 +189,23 @@ proxies exactly `/api` and `/api/` to it, with no cookies and no token. Code:
 open it: [admin access](../../docs/auth.md#admin-access).
 
 - **Islands.** Interactive parts are `hono/jsx/dom` islands (`*.client.tsx`).
-  `vite.config.client.ts` bundles them into `public/admin/`, served from `ASSETS`.
+  `vite.config.client.ts` bundles them into `public/admin/`, served from `ASSETS`. They
+  import no Zod, directly or through another module: `test/unit/admin-island-imports.test.ts`
+  fails if they do. Their types come from the server with `import type` (the page config
+  from `loosPageConfig()`, search results from `@toiletmap/api-contract`).
+  `tsconfig.island.json` checks them as the browser build sees them: DOM and ES2020 only,
+  no Node or Workers types, and `hono/jsx/dom` for every file they reach.
 - **Styling.** The admin looks like the site. `src/admin/styles.ts` imports the design
-  system's `stylesheet.css` and `src/admin/styles/admin.css` (page layout). The design
-  system's components are Preact, so `src/admin/components/ds.tsx` holds Hono JSX copies of
+  system's `fonts.css` (Open Sans, built into `public/admin/fonts/` with its licence,
+  `open-sans-LICENSE.txt`), its `stylesheet.css` and `src/admin/styles/admin.css` (page
+  layout). The font files keep fixed names, like `styles.css`, so they get Cloudflare's
+  default static-asset caching (`public, max-age=0, must-revalidate` with an ETag): each
+  admin page load revalidates them. The design system's components are Preact, so `src/admin/components/ds.tsx` holds Hono JSX copies of
   the ones the admin uses. `test/unit/admin-ds.test.ts` fails on a class the stylesheets do
   not define. Icons and the logo are copied from the client at build time, so a change to
   either redeploys the server. Pages have no `<style>` blocks or icon fonts. The only
-  third-party loads are Open Sans from Google Fonts (`src/admin/components/Layout.tsx`) and
-  the OpenStreetMap embed on a toilet's page (`src/admin/pages/loos/detail.tsx`).
+  third-party load is the OpenStreetMap embed on a toilet's page
+  (`src/admin/pages/loos/detail.tsx`).
 - **Links to the site.** The admin has no forms for toilets. `siteUrl()`
   (`src/admin/utils/site-url.ts`) builds links to the site's add, edit, remove and restore
   pages from the var `PUBLIC_SITE_URL`: `http://localhost:4321` in development, the branch's

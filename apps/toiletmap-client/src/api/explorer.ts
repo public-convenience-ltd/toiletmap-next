@@ -8,20 +8,22 @@
  * {@link parseStatistics}) before it is shown or passed to an island, so only public
  * fields ever reach the page: no contributors, removal reasons or pending changes.
  */
+import {
+  type LooSearchSort,
+  MAX_SEARCH_OFFSET,
+  SEARCH_TEXT_MAX_LENGTH,
+} from "@toiletmap/api-contract/limits";
 import type { IconName } from "toiletmap-design-system";
 import { isRecord } from "../lib/guards";
+import { FEATURE_LABELS } from "./looFeatures";
 
 export const EXPLORER_PATH = "/explorer";
 
 /** Toilets per page of the list. */
 export const EXPLORER_PAGE_SIZE = 25;
 
-/** The search API refuses an offset past this (toiletmap-server MAX_SEARCH_OFFSET). */
-const MAX_SEARCH_OFFSET = 100_000;
+/** The last page the search API serves at {@link EXPLORER_PAGE_SIZE} (it refuses a larger offset). */
 export const EXPLORER_MAX_PAGE = Math.floor(MAX_SEARCH_OFFSET / EXPLORER_PAGE_SIZE) + 1;
-
-/** The API's limit on a search term or area name. */
-export const EXPLORER_TEXT_MAX_LENGTH = 200;
 
 export const EXPLORER_STATUSES = ["active", "removed", "all"] as const;
 export type ExplorerStatus = (typeof EXPLORER_STATUSES)[number];
@@ -42,18 +44,23 @@ export const EXPLORER_SORTS = {
   "updated-oldest": { label: "Updated longest ago", api: "updated-asc" },
   "checked-oldest": { label: "Checked longest ago", api: "verified-asc" },
   name: { label: "Name (A to Z)", api: "name-asc" },
-} as const;
+} as const satisfies Record<string, { label: string; api: LooSearchSort }>;
 export type ExplorerSort = keyof typeof EXPLORER_SORTS;
 const isSort = (value: string | null): value is ExplorerSort =>
   value !== null && Object.hasOwn(EXPLORER_SORTS, value);
 
 /** The features a list can be narrowed to: each a `true` filter on the search API. */
 export const EXPLORER_FEATURES = [
-  { key: "accessible", label: "Accessible", icon: "wheelchair-move", api: "accessible" },
-  { key: "free", label: "Free", icon: "sterling-sign", api: "noPayment" },
-  { key: "baby-change", label: "Baby change", icon: "baby", api: "babyChange" },
-  { key: "radar", label: "RADAR key", icon: "key", api: "radar" },
-  { key: "all-gender", label: "All gender", icon: "person-dress", api: "allGender" },
+  {
+    key: "accessible",
+    label: FEATURE_LABELS.accessible,
+    icon: "wheelchair-move",
+    api: "accessible",
+  },
+  { key: "free", label: FEATURE_LABELS.noPayment, icon: "sterling-sign", api: "noPayment" },
+  { key: "baby-change", label: FEATURE_LABELS.babyChange, icon: "baby", api: "babyChange" },
+  { key: "radar", label: FEATURE_LABELS.radar, icon: "key", api: "radar" },
+  { key: "all-gender", label: FEATURE_LABELS.allGender, icon: "person-dress", api: "allGender" },
 ] as const satisfies ReadonlyArray<{ key: string; label: string; icon: IconName; api: string }>;
 export type ExplorerFeature = (typeof EXPLORER_FEATURES)[number]["key"];
 const FEATURE_KEYS = new Set<string>(EXPLORER_FEATURES.map((feature) => feature.key));
@@ -81,12 +88,13 @@ export const DEFAULT_EXPLORER_QUERY: ExplorerQuery = {
 };
 
 /**
- * Trimmed, spaces collapsed, and cut to the API's limit. The limit counts UTF-16 code
- * units (as the API's `max(200)` and the input's `maxLength` do), not characters; a cut
- * never splits an emoji in half.
+ * Trimmed, spaces collapsed, and cut to the API's limit. The cut counts UTF-16 code units
+ * (as the input's `maxLength` does), so it never keeps more than the API allows: the API's
+ * `max` counts code points, and a string has at least as many code units as code points. A
+ * cut never splits an emoji in half.
  */
 export const cleanText = (value: string | null | undefined): string => {
-  const cut = (value ?? "").trim().replace(/\s+/g, " ").slice(0, EXPLORER_TEXT_MAX_LENGTH);
+  const cut = (value ?? "").trim().replace(/\s+/g, " ").slice(0, SEARCH_TEXT_MAX_LENGTH);
   return (/[\uD800-\uDBFF]$/.test(cut) ? cut.slice(0, -1) : cut).trim();
 };
 

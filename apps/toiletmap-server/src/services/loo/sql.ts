@@ -1,5 +1,6 @@
+import type { LooSearchSort } from "@toiletmap/api-contract/limits";
 import { Prisma } from "../../prisma";
-import type { LooSearchParams, LooSearchSort } from "./types";
+import type { SearchQuery } from "../../routes/loos/schemas";
 
 // Centralised SQL fragments for read-heavy loo operations.
 
@@ -116,7 +117,7 @@ const addNullableBooleanCondition = (
 };
 
 type SearchFilterParams = Pick<
-  LooSearchParams,
+  SearchQuery,
   | "search"
   | "areaName"
   | "area"
@@ -189,7 +190,7 @@ const buildSearchFilterConditions = (params: SearchFilterParams) => {
 const buildWhereClauseFromConditions = (conditions: Prisma.Sql[]) =>
   conditions.length ? Prisma.sql`WHERE ${Prisma.join(conditions, " AND ")}` : Prisma.sql``;
 
-const extractSearchFilters = (params: LooSearchParams): SearchFilterParams => ({
+const extractSearchFilters = (params: SearchQuery): SearchFilterParams => ({
   search: params.search,
   areaName: params.areaName,
   area: params.area,
@@ -204,18 +205,11 @@ const extractSearchFilters = (params: LooSearchParams): SearchFilterParams => ({
   hasLocation: params.hasLocation,
 });
 
-export const createSearchWhereBuilder = (params: LooSearchParams) => {
-  const filterParams = extractSearchFilters(params);
-  const baseConditions = buildSearchFilterConditions(filterParams);
-
-  return (extra?: Prisma.Sql | Prisma.Sql[]) => {
-    const extras = extra ? (Array.isArray(extra) ? extra : [extra]) : [];
-    return buildWhereClauseFromConditions([...baseConditions, ...extras]);
-  };
-};
+const buildSearchWhereClause = (params: SearchQuery) =>
+  buildWhereClauseFromConditions(buildSearchFilterConditions(extractSearchFilters(params)));
 
 type BuildSearchQueryArgs = {
-  params: LooSearchParams;
+  params: SearchQuery;
   limit: number;
   offset: number;
 };
@@ -225,10 +219,9 @@ type BuildSearchQueryArgs = {
  * Returns both the data query and the count query.
  */
 export const buildSearchQueries = ({ params, limit, offset }: BuildSearchQueryArgs) => {
-  const buildWhere = createSearchWhereBuilder(params);
   const orderExpression = SORT_ORDER_SQL[params.sort] ?? SORT_ORDER_SQL["updated-desc"];
   const orderSql = Prisma.sql`ORDER BY ${Prisma.join([orderExpression, Prisma.sql`loo.id ASC`])}`;
-  const whereClause = buildWhere();
+  const whereClause = buildSearchWhereClause(params);
 
   const dataQuery = Prisma.sql`
     ${buildSelectClause()}

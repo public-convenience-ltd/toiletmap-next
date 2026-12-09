@@ -1,4 +1,5 @@
-import { formatDistance, type MoveSummary } from "./move";
+import { formatDistance, PICKER_DISTANCE } from "../geometry";
+import type { MoveSummary } from "./move";
 
 /**
  * The one line under the picker's map. Everything the picker says about where the pin is goes
@@ -30,6 +31,10 @@ export const GEO_BLOCKED =
   "Location access is blocked. Allow it in your browser settings, or move the map.";
 export const GEO_UNAVAILABLE = "We couldn't find your location. Move the map instead.";
 export const GEO_FAILED = "We couldn't get your location. Move the map instead.";
+
+/** The line's words for a failed "Use my location" (code 1: the user or browser said no). */
+export const geolocationErrorMessage = (error: GeolocationPositionError | { code?: number }) =>
+  error.code === 1 ? GEO_BLOCKED : GEO_UNAVAILABLE;
 
 /** How the pin was placed (adding), or what moved the map last (editing). */
 export type JumpKind = "search" | "gps" | "coords";
@@ -87,7 +92,7 @@ export const bigMoveText = (move: MoveSummary, canWriteDirectly: boolean) =>
     : `${move.label}.`;
 
 const accuracy = (meters: number) =>
-  `Your location is only accurate to about ${formatDistance(meters)}`;
+  `Your location is only accurate to about ${formatDistance(meters, PICKER_DISTANCE)}`;
 
 /** Adding, at a rough fix: the pin is not placed. */
 export const approximateAddText = (meters: number) =>

@@ -166,3 +166,22 @@ export const NearbyLooResponseSchema = LooResponseSchema.extend({
   ),
 });
 export type NearbyLooResponse = z.infer<typeof NearbyLooResponseSchema>;
+
+/** A toilet from `GET /api/loos/search`: a {@link LooResponseSchema} without `removalReason`. */
+export const SearchLooResponseSchema = LooResponseSchema.omit({ removalReason: true }).describe(
+  "A loo as search returns it: a `Loo` without `removalReason` (the free text given when a loo was removed).",
+);
+export type SearchLooResponse = z.infer<typeof SearchLooResponseSchema>;
+
+/**
+ * A toilet on the map, `[id, geohash, filterMask]` (`/api/loos/dump`, `/api/loos/updates`
+ * and the `compressed` of a write). The mask's bits are `FILTER_BITS` in ./limits.
+ */
+export const CompressedLooSchema = z
+  .tuple([
+    z.string().describe("ID"),
+    z.string().describe("Geohash"),
+    z.number().describe("Filter Mask"),
+  ])
+  .meta({ example: ["0123456789abcdef01234567", "gcpvj", 3] });
+export type CompressedLoo = z.infer<typeof CompressedLooSchema>;

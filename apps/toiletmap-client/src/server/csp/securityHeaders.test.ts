@@ -113,14 +113,10 @@ describe("siteContentSecurityPolicy", () => {
     expect(policy["script-src"]).not.toContain("'unsafe-eval'");
   });
 
-  it("covers Leaflet, OSM tiles, Google Fonts, the same-origin API and framing", () => {
+  it("covers Leaflet, OSM tiles, self-hosted fonts, the same-origin API and framing", () => {
     const policy = directives(siteContentSecurityPolicy());
     expect(policy["default-src"]).toEqual(["'self'"]);
-    expect(policy["style-src"]).toEqual([
-      "'self'",
-      "'unsafe-inline'",
-      "https://fonts.googleapis.com",
-    ]);
+    expect(policy["style-src"]).toEqual(["'self'", "'unsafe-inline'"]);
     expect(policy["img-src"]).toEqual([
       "'self'",
       "data:",
@@ -130,7 +126,8 @@ describe("siteContentSecurityPolicy", () => {
       "https://avatars.githubusercontent.com",
       "https://upload.wikimedia.org",
     ]);
-    expect(policy["font-src"]).toEqual(["'self'", "data:", "https://fonts.gstatic.com"]);
+    // Open Sans comes from this origin (toiletmap-design-system/fonts.css), not Google Fonts.
+    expect(policy["font-src"]).toEqual(["'self'", "data:"]);
     expect(policy["connect-src"]).toEqual(["'self'"]);
     expect(policy["object-src"]).toEqual(["'none'"]);
     expect(policy["base-uri"]).toEqual(["'self'"]);
@@ -231,6 +228,65 @@ describe("inline script hashes", () => {
       'import "/x.js";',
       "a()",
       '{"imports":{}}',
+    ]);
+  });
+
+  it("ends each script where the HTML parser does", () => {
+    const scripts = [
+      "<script>a()</script >",
+      "<script>b()</script\t\n bar>",
+      "<script>c()</script\n>",
+      '<script>d()</script data-x="1">',
+      "<script>e()</script/>",
+      "<script>f()</SCRIPT>",
+      "<script>g('</scripts>', '</script-x>')</script>",
+    ].join("\n");
+    expect(inlineScripts(scripts)).toEqual([
+      "a()",
+      "b()",
+      "c()",
+      "d()",
+      "e()",
+      "f()",
+      "g('</scripts>', '</script-x>')",
+    ]);
+  });
+
+  it("reads src and type as attributes, the way the HTML parser does", () => {
+    const one = (html: string) => inlineScripts(html).length;
+    // A quote opens a value only straight after `=`.
+    expect(inlineScripts(`<script a"b>a()</script><p title="x">t</p><script>b()</script>`)).toEqual(
+      ["a()", "b()"],
+    );
+    expect(one(`<script ">a()</script>`)).toBe(1);
+    expect(one(`<script data-x=it's>a()</script>`)).toBe(1);
+    // src= or type= inside another attribute's value is not that attribute.
+    expect(one(`<script data-x=" src=1">a()</script>`)).toBe(1);
+    expect(one(`<script data-x="/src=1">a()</script>`)).toBe(1);
+    expect(one(`<script x=/src=y>a()</script>`)).toBe(1);
+    expect(one(`<script data-x=" type=text/plain">a()</script>`)).toBe(1);
+    expect(one(`<script data-x="/type=text/plain">a()</script>`)).toBe(1);
+    expect(one(`<script data-src="x" xsrc="y">a()</script>`)).toBe(1);
+    // ...but these are: after a `/`, straight after a quoted value, or with no value.
+    expect(one(`<script/src="/x.js">a()</script>`)).toBe(0);
+    expect(one(`<script x="1"src="/x.js">a()</script>`)).toBe(0);
+    expect(one(`<script src>a()</script>`)).toBe(0);
+    expect(one(`<script/type="application/json">{}</script>`)).toBe(0);
+    expect(one(`<script x="1"type="application/json">{}</script>`)).toBe(0);
+    // The first of two attributes with one name counts.
+    expect(one(`<script type="application/json" type="module">{}</script>`)).toBe(0);
+    expect(one(`<script type = module >a()</script>`)).toBe(1);
+  });
+
+  it("reports a script whose start tag it can't read exactly", () => {
+    // A `>` in a quoted value ends the tag early here: the text is wrong, so it is unknown.
+    expect(inlineScripts(`<script data-x="a>b">a()</script>`)).toEqual([`b">a()`]);
+    expect(inlineScripts(`<script data-x="a>b" src="/x.js">a()</script>`)).toEqual([
+      `b" src="/x.js">a()`,
+    ]);
+    // A start tag that only looks like a script's.
+    expect(inlineScripts("<script-x>a()</script-x><script>b()</script>")).toEqual([
+      "a()</script-x><script>b()",
     ]);
   });
 

@@ -1,7 +1,8 @@
 import { zValidator } from "@hono/zod-validator";
-import type { ZodSchema } from "zod";
+import { z } from "zod";
+import type { ValidationErrorResponse } from "./responses";
 
-export const validate = <T extends ZodSchema>(
+export const validate = <T extends z.ZodType>(
   target: "json" | "query" | "param" | "form" | "header" | "cookie",
   schema: T,
   message: string = "Invalid request",
@@ -11,8 +12,8 @@ export const validate = <T extends ZodSchema>(
       return c.json(
         {
           message,
-          issues: (result as { error: { format: () => unknown } }).error.format(),
-        },
+          issues: z.formatError(result.error),
+        } satisfies ValidationErrorResponse,
         400,
       );
     }

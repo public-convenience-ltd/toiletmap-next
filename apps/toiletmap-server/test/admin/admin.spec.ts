@@ -354,13 +354,40 @@ describe("Admin Routes", () => {
     }
   });
 
-  it("GET / (the caller's own profile) is never cached", async () => {
+  it("the access-denied page (the caller's own profile) is never cached", async () => {
+    const res = await app.request(
+      "/admin",
+      { headers: authenticatedHeaders({ permissions: [] }) },
+      env,
+    );
+    expect(res.status).toBe(403);
+    expect(await res.text()).toContain("You are currently signed in as <strong>admin@example.com");
+    expect(res.headers.get("Cache-Control")).toBe("no-store");
+  });
+
+  it("GET / names no one, even for a signed-in admin, and is never cached", async () => {
     const res = await app.request("/", { headers: authenticatedHeaders() }, env);
     expect(res.status).toBe(200);
-    expect(((await res.json()) as { user: { email: string } }).user.email).toBe(
-      "admin@example.com",
-    );
+    const body = (await res.json()) as Record<string, unknown>;
+    expect(Object.keys(body).sort()).toEqual(["service", "status", "timestamp"]);
+    const text = JSON.stringify(body);
+    for (const leak of ["auth0|test-user", "admin@example.com", "Test Admin", "Testy", "isAdmin"]) {
+      expect(text).not.toContain(leak);
+    }
     expect(res.headers.get("Cache-Control")).toBe("no-store");
+  });
+
+  it("GET / runs no auth: a bad token is not refused and a broken session is not cleared", async () => {
+    for (const headers of [
+      { Authorization: "Bearer not-a-token" } as Record<string, string>,
+      { Cookie: "id_token=not-a-token; access_token=not-a-token" },
+    ]) {
+      const res = await app.request("/", { headers }, env);
+      expect(res.status).toBe(200);
+      const body = (await res.json()) as Record<string, unknown>;
+      expect(Object.keys(body).sort()).toEqual(["service", "status", "timestamp"]);
+      expect(res.headers.get("Set-Cookie")).toBeNull();
+    }
   });
 
   it("should show an access denied page when the user is authenticated without admin role", async () => {

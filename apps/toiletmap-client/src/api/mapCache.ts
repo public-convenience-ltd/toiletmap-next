@@ -15,11 +15,12 @@
  *   tabs over `BroadcastChannel('toiletmap-loos')` and to listeners in this
  *   tab directly; listeners compare `rev` to skip changes they already have.
  */
+import type { CompressedLoo } from "@toiletmap/api-contract";
 import { del, get, update } from "idb-keyval";
-import { LEGACY_CACHE_KEYS, MAP_CACHE_KEY } from "./constants";
+import { MAP_CACHE_KEY } from "./constants";
 
-/** `[id, geohash, filterMask]` — the tuple shape served by `/api/loos/dump`. */
-export type CompressedLoo = [string, string, number];
+/** `[id, geohash, filterMask]`, the tuple `/api/loos/dump` serves. */
+export type { CompressedLoo };
 
 export const MAP_CACHE_SCHEMA_VERSION = 2;
 export const MAP_CACHE_CHANNEL = "toiletmap-loos";
@@ -209,28 +210,14 @@ export function resetMapCacheForTests() {
   listeners.clear();
   channel?.close();
   channel = null;
-  legacyCleanup = null;
 }
 
 // ---------------------------------------------------------------------------
 // Storage
 // ---------------------------------------------------------------------------
 
-let legacyCleanup: Promise<void> | null = null;
-
-/** Deletes the pre-v2 keys (separate list + client-clock timestamp) once per page load. */
-function removeLegacyKeys(): Promise<void> {
-  legacyCleanup ??= Promise.all(LEGACY_CACHE_KEYS.map((key) => del(key)))
-    .then(() => undefined)
-    .catch((error) => {
-      console.error("Failed to remove legacy map cache keys:", error);
-    });
-  return legacyCleanup;
-}
-
 /** Reads the cached dataset, or null when there is none (or it has an old schema). */
 export async function loadMapCache(): Promise<MapCacheRecord | null> {
-  await removeLegacyKeys();
   const value = await get<unknown>(MAP_CACHE_KEY);
   return isValidRecord(value) ? value : null;
 }
@@ -256,7 +243,6 @@ export async function saveSnapshot(
   cursor: string | null,
   { replace = false }: SaveSnapshotOptions = {},
 ): Promise<MapCacheRecord> {
-  await removeLegacyKeys();
   let result: MapCacheRecord | undefined;
   let changed = false;
   await update<unknown>(MAP_CACHE_KEY, (current) => {
@@ -348,7 +334,6 @@ export async function applyLocalMutation(
   compressed: CompressedLoo | null,
   updatedAt?: string | null,
 ): Promise<MapCacheRecord | null> {
-  await removeLegacyKeys();
   let result: MapCacheRecord | null = null;
   let changed = false;
   await update<unknown>(MAP_CACHE_KEY, (current) => {
@@ -381,6 +366,6 @@ export async function applyLocalMutation(
 
 /** Removes the cached dataset (the next load fetches a fresh dump). */
 export async function clearMapCache(): Promise<void> {
-  await Promise.all([del(MAP_CACHE_KEY), ...LEGACY_CACHE_KEYS.map((key) => del(key))]);
+  await del(MAP_CACHE_KEY);
   broadcast({ type: "clear", rev: null, cursor: null });
 }
