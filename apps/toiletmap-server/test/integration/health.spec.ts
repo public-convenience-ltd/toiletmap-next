@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { createTestHyperdrive } from "./utils/env";
 import type {
   ErrorBody,
   HealthCheck,
@@ -20,25 +21,7 @@ describe("Root routes", () => {
       service: "toiletmap-server",
     });
     expect(new Date(body.timestamp).toString()).not.toBe("Invalid Date");
-    // Status should be 'ok' or 'degraded' based on actual health
-    expect(["ok", "degraded"]).toContain(body.status);
-  });
-
-  it("reflects degraded status when dependencies are unhealthy", async () => {
-    const response = await callApi("/");
-    const body = await readJson<ServiceInfoBody>(response);
-
-    // Status should match the actual health of the system
-    // In a healthy test environment, this should be 'ok'
-    // When database is down, it should be 'degraded'
-    expect(["ok", "degraded"]).toContain(body.status);
-
-    // If degraded, status should be consistent with health check
-    if (body.status === "degraded") {
-      const healthResponse = await callApi("/health/ready");
-      const healthBody = await readJson<ReadinessBody>(healthResponse);
-      expect(healthBody.status).toBe("degraded");
-    }
+    expect(body.status).toBe("ok");
   });
 
   it("responds with 404 for unknown routes", async () => {
@@ -100,47 +83,6 @@ describe("Health check endpoints", () => {
       expect(dbCheck?.status).toBe("ok");
       expect(dbCheck?.responseTime).toBeGreaterThanOrEqual(0);
     });
-
-    it("does not expose sensitive error information in development", async () => {
-      const response = await callApi("/health/ready");
-      const body = await readJson<ReadinessBody>(response);
-
-      // Even in development mode, health checks should not expose:
-      // - Database passwords
-      // - Connection strings
-      // - Internal paths
-      // - Stack traces
-      const bodyStr = JSON.stringify(body);
-      expect(bodyStr).not.toContain("password");
-      expect(bodyStr).not.toContain("Wrong password");
-      expect(bodyStr).not.toContain("Server connection attempt failed");
-
-      // In development, we may see "database check failed" or the actual error
-      // but never raw connection errors with credentials
-      if (body.status === "degraded") {
-        const dbCheck = findDatabaseCheck(body);
-        if (dbCheck?.message) {
-          // Message should be sanitized or generic
-          expect(dbCheck.message).toMatch(/database|connection|failed/i);
-        }
-      }
-    });
-
-    it("returns 503 when database check fails", async () => {
-      // Note: This test would require mocking database failures
-      // In real scenarios with a working database, this won't trigger
-      // This is a placeholder for when database mocking is implemented
-
-      // For now, just verify the endpoint structure is correct
-      const response = await callApi("/health/ready");
-      const body = await readJson<ReadinessBody>(response);
-
-      // Verify response structure supports degraded state
-      expect(["ok", "degraded"]).toContain(body.status);
-      if (body.status === "degraded") {
-        expect(response.status).toBe(503);
-      }
-    });
   });
 
   describe("GET /health (legacy endpoint)", () => {
@@ -155,62 +97,51 @@ describe("Health check endpoints", () => {
     });
   });
 
-  describe("Error sanitization in production mode", () => {
-    it("does not expose stack traces or sensitive details", async () => {
-      // This test verifies the error sanitization works correctly
-      // In production, ENVIRONMENT would be set to "production" or "preview"
+  describe("when the database cannot be reached", () => {
+    /** Bindings whose database is a closed port, so the readiness check fails. */
+    const downEnv = (environment: "production" | "development") => {
+      const hyperdrive = createTestHyperdrive(
+        `postgresql://health:unreachable-secret@127.0.0.1:1/${environment}`,
+      );
+      return {
+        env: { HYPERDRIVE: hyperdrive, TEST_HYPERDRIVE: hyperdrive, ENVIRONMENT: environment },
+      };
+    };
 
-      const response = await callApi("/health/ready");
+    it("in production, answers 503 with a generic message and no database detail", async () => {
+      const options = downEnv("production");
+      const response = await callApi("/health/ready", undefined, options);
+      expect(response.status).toBe(503);
+      expect(response.headers.get("cache-control")).toBe("no-store");
       const body = await readJson<ReadinessBody>(response);
-      const bodyStr = JSON.stringify(body);
-
-      // Verify no sensitive information is exposed:
-      // - No stack traces
-      expect(bodyStr).not.toContain("at PrismaPgAdapter");
-      expect(bodyStr).not.toContain("DriverAdapterError");
-      expect(bodyStr).not.toContain("index.js:");
-      expect(bodyStr).not.toContain("stack");
-
-      // - No database credentials or connection details
-      expect(bodyStr).not.toContain("e=Wrong password");
-      expect(bodyStr).not.toContain("postgresql://");
-      expect(bodyStr).not.toContain("connectionString");
-
-      // - No raw Prisma errors
-      expect(bodyStr).not.toContain("Invalid `prisma.");
-      expect(bodyStr).not.toContain("Raw query failed");
-      expect(bodyStr).not.toContain("Code: `58000`");
-    });
-
-    it("provides generic error messages for failed checks", async () => {
-      const response = await callApi("/health/ready");
-      const body = await readJson<ReadinessBody>(response);
-
-      // If there's a database error, the message should be generic
-      if (body.status === "degraded") {
-        const dbCheck = findDatabaseCheck(body);
-        if (dbCheck?.status === "error") {
-          // In production/preview: "database check failed"
-          // In development: might be more detailed but still sanitized
-          expect(dbCheck.message).toBeDefined();
-          expect(dbCheck.message).toMatch(/database|check|failed|connection/i);
-
-          // Should NOT contain specific database error details
-          expect(dbCheck.message).not.toContain("Wrong password");
-          expect(dbCheck.message).not.toContain("58000");
-        }
+      expect(body).toMatchObject({ status: "degraded", service: "toiletmap-server" });
+      expect(body.checks).toEqual([
+        {
+          name: "database",
+          status: "error",
+          message: "database check failed",
+          responseTime: expect.any(Number),
+        },
+      ]);
+      const text = JSON.stringify(body);
+      for (const detail of ["127.0.0.1", "unreachable-secret", "postgresql", "ECONNREFUSED"]) {
+        expect(text).not.toContain(detail);
       }
+
+      const root = await callApi("/", undefined, options);
+      expect(root.status).toBe(200);
+      expect((await readJson<ServiceInfoBody>(root)).status).toBe("degraded");
     });
 
-    it("maintains observability with response times", async () => {
-      const response = await callApi("/health/ready");
+    it("in development, answers 503 and names the error", async () => {
+      const response = await callApi("/health/ready", undefined, downEnv("development"));
+      expect(response.status).toBe(503);
       const body = await readJson<ReadinessBody>(response);
-
-      // Even with sanitized errors, we should still get timing info
-      const dbCheck = findDatabaseCheck(body);
-      expect(dbCheck).toBeDefined();
-      expect(typeof dbCheck?.responseTime).toBe("number");
-      expect(dbCheck?.responseTime).toBeGreaterThanOrEqual(0);
+      expect(body.status).toBe("degraded");
+      const check = findDatabaseCheck(body);
+      expect(check?.status).toBe("error");
+      expect(check?.message).toBeTruthy();
+      expect(check?.message).not.toBe("database check failed");
     });
   });
 });
