@@ -153,9 +153,9 @@ const refused = (refusal: WriteRefusal): Refused => ({ status: "refused", refusa
 /**
  * Whether a write goes straight to the map. In queue mode only confirmed
  * admins write directly (`isAdmin` is only called then); otherwise the trust
- * rule decides (canWriteDirectly).
+ * rule decides (canWriteDirectly). Exported for its unit test (loo-write.test.ts).
  */
-const decideWrite = async (
+export const decideWrite = async (
   req: WriteRequest,
   isAdmin: () => Promise<boolean>,
 ): Promise<{ direct: true } | { direct: false; reason?: QueueReason }> => {
