@@ -1,7 +1,7 @@
 /**
- * The Overview (`GET /admin`, also `/admin/insights`): what needs doing, and how the map is
- * doing. Server-rendered, no script. Aggregates only (InsightsService): the page never shows a
- * contributor, email, IP, Auth0 sub, removal reason or pending payload.
+ * The Overview (`GET /admin`): what needs doing, and how the map is doing. Server-rendered, no
+ * script. Aggregates only (InsightsService): the page never shows a contributor, email, IP,
+ * Auth0 sub, removal reason or pending payload.
  *
  * Numbers are tiles, tables and CSS bar meters. Every bar is decoration (aria-hidden): the
  * figure beside it is the text.

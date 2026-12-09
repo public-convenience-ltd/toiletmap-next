@@ -68,7 +68,7 @@ const exists = async (id: number) =>
   (await getPrismaClient().feedback.findUnique({ where: { id } })) !== null;
 
 describe("admin feedback: access control", () => {
-  it("redirects signed-out visitors to login on list, the old confirm URL and delete", async () => {
+  it("redirects signed-out visitors to login on the list and the delete URL", async () => {
     const row = await seed(tag());
     for (const [path, init] of [
       ["/admin/feedback", undefined],
@@ -208,11 +208,12 @@ describe("admin feedback: delete", () => {
     expect(await exists(row.id)).toBe(true);
   });
 
-  it("redirects the old confirmation URL to the message in the list", async () => {
+  it("answers a GET of the delete URL with the not-found page, and deletes nothing", async () => {
     const row = await seed(tag());
     const response = await callApi(`/admin/feedback/${row.id}/delete`, { headers: adminHeaders() });
-    expect(response.status).toBe(302);
-    expect(response.headers.get("location")).toBe(`/admin/feedback#feedback-${row.id}`);
+    expect(response.status).toBe(404);
+    expect(response.headers.get("location")).toBeNull();
+    expect(await response.text()).toContain("<title>Page not found - Toilet Map Admin</title>");
     expect(await exists(row.id)).toBe(true);
   });
 
@@ -277,8 +278,6 @@ describe("admin feedback: delete", () => {
 
   it("treats malformed ids as not found", async () => {
     for (const id of ["abc", "0", "-1", "1.5", "99999999999"]) {
-      const oldLink = await callApi(`/admin/feedback/${id}/delete`, { headers: adminHeaders() });
-      expect(oldLink.headers.get("location"), id).toBe("/admin/feedback");
       const init = confirmForm("delete");
       const del = await callApi(`/admin/feedback/${id}/delete`, {
         ...init,

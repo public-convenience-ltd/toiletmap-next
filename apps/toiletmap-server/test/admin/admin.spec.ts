@@ -304,12 +304,6 @@ describe("Admin Routes", () => {
       expect(text).not.toContain("loos-list.js");
     });
 
-    it("is also at /admin/insights", async () => {
-      const res = await app.request("/admin/insights", { headers: authenticatedHeaders() }, env);
-      expect(res.status).toBe(200);
-      expect(await res.text()).toContain("<title>Overview - Toilet Map Admin</title>");
-    });
-
     it("has the nav Overview, Toilets, Pending, Feedback, with Overview current", async () => {
       const res = await app.request("/admin", { headers: authenticatedHeaders() }, env);
       const text = await res.text();
@@ -705,6 +699,16 @@ describe("Admin Routes", () => {
       expect(getById).not.toHaveBeenCalled();
     });
 
+    it("answers /admin/loos/create as an id that is not one: a 404, with no query", async () => {
+      const { getById, getReports } = mockLooDetail();
+      const res = await detail("create");
+      expect(res.status).toBe(404);
+      expect(res.headers.get("location")).toBeNull();
+      expect(await res.text()).toContain("Invalid loo id");
+      expect(getById).not.toHaveBeenCalled();
+      expect(getReports).not.toHaveBeenCalled();
+    });
+
     // These once reached other API routes through the in-process fetch (a whole dump, a
     // search, the reports JSON read as a toilet). Now none is an id, so nothing is queried.
     it.each([
@@ -849,35 +853,6 @@ describe("Admin Routes", () => {
         expect(await list.text()).not.toContain("Add a toilet");
       }
     });
-
-    it.each([
-      ["/admin/loos/create", "/loos/add"],
-      ["/admin/loos/1e1a6eb93a725687459ff4cf/edit", "/loos/1e1a6eb93a725687459ff4cf/edit"],
-    ])("redirects the old admin form %s to the site's %s", async (path, sitePath) => {
-      const res = await app.request(path, { headers: authenticatedHeaders() }, env);
-      expect(res.status).toBe(302);
-      expect(res.headers.get("Location")).toBe(`${SITE_ORIGIN}${sitePath}`);
-    });
-
-    it("redirects the old admin forms to the toilet list when PUBLIC_SITE_URL is unset", async () => {
-      const siteless: Env = { ...env, PUBLIC_SITE_URL: undefined };
-      const sitelessApp = createApp(siteless);
-      for (const path of ["/admin/loos/create", "/admin/loos/1e1a6eb93a725687459ff4cf/edit"]) {
-        const res = await sitelessApp.request(
-          path,
-          { headers: authenticatedHeaders(undefined, siteless) },
-          siteless,
-        );
-        expect(res.status).toBe(302);
-        expect(res.headers.get("Location")).toBe("/admin/loos");
-      }
-    });
-
-    it("still needs an admin session for the old form URLs", async () => {
-      const res = await app.request("/admin/loos/create", {}, env);
-      expect(res.status).toBe(302);
-      expect(res.headers.get("Location")).toContain("/admin/login");
-    });
   });
 
   describe("signing out", () => {
@@ -923,15 +898,6 @@ describe("Admin Routes", () => {
     });
   });
 
-  it.each(["/admin/users", "/admin/users/statistics", "/admin/users/statistics?handle=Testy"])(
-    "sends the old user statistics page %s to the Overview (301)",
-    async (path) => {
-      const res = await app.request(path, { headers: authenticatedHeaders() }, env);
-      expect(res.status).toBe(301);
-      expect(res.headers.get("Location")).toBe("/admin");
-    },
-  );
-
   it.each([
     ["GET", "/admin/users/admin"],
     ["POST", "/admin/users/admin/permissions"],
@@ -962,19 +928,24 @@ describe("Admin Routes", () => {
   });
 
   describe("pages for a path that names nothing, and for an error", () => {
-    it.each(["/admin/no-such-page", "/admin/loos/1e1a6eb93a725687459ff4cf/no-such-tab"])(
-      "answers %s with the admin's not-found page (404)",
-      async (path) => {
-        const res = await app.request(path, { headers: authenticatedHeaders() }, env);
-        expect(res.status).toBe(404);
-        expect(res.headers.get("content-type")).toContain("text/html");
-        expect(res.headers.get("cache-control")).toBe("no-store");
-        const text = await res.text();
-        expect(text).toContain("<title>Page not found - Toilet Map Admin</title>");
-        expect(text).toContain("There is no admin page at this address.");
-        expect(text).toContain('href="/admin"');
-      },
-    );
+    it.each([
+      "/admin/no-such-page",
+      "/admin/loos/1e1a6eb93a725687459ff4cf/no-such-tab",
+      "/admin/insights",
+      "/admin/loos/1e1a6eb93a725687459ff4cf/edit",
+      "/admin/feedback/1/delete",
+      "/admin/users",
+      "/admin/users/statistics",
+    ])("answers %s with the admin's not-found page (404)", async (path) => {
+      const res = await app.request(path, { headers: authenticatedHeaders() }, env);
+      expect(res.status).toBe(404);
+      expect(res.headers.get("content-type")).toContain("text/html");
+      expect(res.headers.get("cache-control")).toBe("no-store");
+      const text = await res.text();
+      expect(text).toContain("<title>Page not found - Toilet Map Admin</title>");
+      expect(text).toContain("There is no admin page at this address.");
+      expect(text).toContain('href="/admin"');
+    });
 
     it("still sends a signed-out visitor at an unknown path to sign in", async () => {
       const res = await app.request("/admin/no-such-page", {}, env);

@@ -32,15 +32,6 @@ export const feedbackList = async (c: AppContext) => {
   );
 };
 
-/**
- * The old confirmation page's URL. Deleting now happens from the list, so old links go to the
- * message there (only a valid id reaches the URL).
- */
-export const feedbackDeleteRedirect = (c: AppContext) => {
-  const id = parseFeedbackId(c.req.param("id"));
-  return c.redirect(id === null ? "/admin/feedback" : `/admin/feedback#feedback-${id}`);
-};
-
 export const feedbackDelete = async (c: AppContext) => {
   const body = await c.req.parseBody();
   const page = pageNumber.parse(body.page);

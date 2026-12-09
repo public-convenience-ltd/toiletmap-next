@@ -116,11 +116,10 @@ paths.
 - `/admin` is the Overview (`src/admin/pages/insights/`, `src/services/insights/`): to do, map
   health, 30-day activity and areas needing attention, as aggregates only. Never add per-person
   data to it (names, emails, IPs, subs, removal reasons, pending payloads). The toilet list is
-  `/admin/loos`; the old `/admin/users` statistics URLs redirect to `/admin`.
+  `/admin/loos`.
 - `/admin/pending` (oldest first) and `/admin/feedback` are lists of cards. Never render a
   submitter's IP, Auth0 sub or `reviewed_by` there. Feedback is deleted from the list (a
-  `<details>` form posting `confirm=delete` to `POST /admin/feedback/:id/delete`); the old
-  `GET /admin/feedback/:id/delete` page only redirects to the list.
+  `<details>` form posting `confirm=delete` to `POST /admin/feedback/:id/delete`).
 - Local dev needs no `.dev.vars`: both workers use `env.development` of their `wrangler.jsonc`
   (local server, mock Auth0 on :44555), and the client's `astro.config.ts` sets
   `CLOUDFLARE_ENV=development` for `astro dev`. Sign-in: [docs/auth.md](docs/auth.md#local-development).
