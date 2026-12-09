@@ -97,4 +97,22 @@ describe("SearchToolbar", () => {
     expect(empty.search.searchNow).toHaveBeenCalledTimes(1);
     expect(empty.selectSuggestion).not.toHaveBeenCalled();
   });
+
+  it("focus leaving the box and its results closes them; moving within them does not", () => {
+    const given = props({ search: fakeSearch({ suggestions: [RESULT] }), searchOpen: true });
+    render(<SearchToolbar {...given} />);
+    const box = screen.getByRole("searchbox");
+    // Into a result: still inside the search box's area.
+    fireEvent.focusOut(box, {
+      relatedTarget: screen.getByRole("button", { name: "High Street, Testville" }),
+    });
+    // Nowhere (the window lost focus): nothing to compare, so the results stay.
+    fireEvent.focusOut(box, { relatedTarget: null });
+    expect(given.search.dismiss).not.toHaveBeenCalled();
+    // On to Use my location, outside the box: the results close.
+    fireEvent.focusOut(box, {
+      relatedTarget: screen.getByRole("button", { name: "Use my location" }),
+    });
+    expect(given.search.dismiss).toHaveBeenCalledTimes(1);
+  });
 });
