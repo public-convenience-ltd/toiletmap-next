@@ -118,8 +118,13 @@ export default defineConfig({
   // Ends the run (and writes the report) before the CI job's 30-minute timeout kills it.
   globalTimeout: isCI ? 20 * 60_000 : undefined,
   expect: { timeout: 10_000 },
+  // CI's JSON report feeds the job's list of tests that passed only on retry (ci.yml).
   reporter: isCI
-    ? [["github"], ["html", { open: "never", outputFolder: "playwright-report" }]]
+    ? [
+        ["github"],
+        ["html", { open: "never", outputFolder: "playwright-report" }],
+        ["json", { outputFile: "test-results/results.json" }],
+      ]
     : [["list"], ["html", { open: "never", outputFolder: "playwright-report" }]],
   use: {
     baseURL: CLIENT_URL,
