@@ -123,15 +123,17 @@ values in `apps/toiletmap-client/wrangler.jsonc`. Secrets are set with `wrangler
 
 - `pnpm dev` (at the root, or in the server or the client) starts a mock Auth0 on
   http://127.0.0.1:44555 (`apps/toiletmap-server/scripts/start-auth-server.ts`), or reuses
-  one already running there. Its routes are in `test/integration/utils/auth-server.ts` and its
-  login page in `auth-login-page.ts` beside it.
+  one already running there. Its routes and login page are in
+  `test/integration/utils/auth-server.ts`. It serves only what the workers and tests call, and
+  like Auth0 it exchanges a code once, for the client and `redirect_uri` that asked for it.
 - Both workers' `env.development` in `wrangler.jsonc` point at it, so nothing needs copying.
   `astro dev`, however it is started, uses that environment: `astro.config.ts` sets
   `CLOUDFLARE_ENV=development` when nothing else chose one. A client `.dev.vars` copied from the
   old `.dev.vars.example` is no longer needed: delete it.
 - Sign in at http://localhost:4321/auth/login (site) or http://localhost:8787/admin.
   "Continue as Test User" is an admin (`access:admin`), "Sign in as Test Contributor" has no
-  permissions, and the form signs in anyone else. Locally the development config trusts the
+  permissions, and "Someone else" signs in any name and email (the subject comes from the
+  email), with `access:admin` if ticked. Locally the development config trusts the
   token's permissions (see [admin access](#admin-access)); a blocked user cannot be tried.
 - The workers share cookies on `localhost` (cookies ignore the port) and use the same client
   id there, so signing in on the site signs you in to `/admin` too, and signing out of the

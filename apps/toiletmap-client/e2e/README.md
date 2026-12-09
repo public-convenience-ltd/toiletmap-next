@@ -108,7 +108,7 @@ cookies. On Chromium it uses the real flow through the mock Auth0 page. WebKit r
 **Who writes directly.** The e2e server runs with `ENVIRONMENT=development` and no Auth0
 Management API, so nobody counts as blocked: every signed-in write goes live. The mock "Test
 User" (`access:admin`) backs `authedTest` and the `loos` fixture. `contributorTest` signs in as
-`CONTRIBUTOR` (`support/api.ts`, no permissions). Plain `test` is signed out, so it exercises
+`CONTRIBUTOR` (`support/api.ts`) through the mock's "Someone else" form, with no permissions. Plain `test` is signed out, so it exercises
 the queued path. Blocked users are covered by the server's integration tests. See
 [write safety](../../../docs/write-safety.md).
 
