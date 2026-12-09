@@ -31,6 +31,8 @@ export interface StableOperation {
   summary: string;
   /** Path and query of the example call. */
   example: string;
+  /** A line after the example, if it needs one. */
+  note?: string;
 }
 
 /** The stable operations, most used first. */
@@ -52,12 +54,14 @@ export const STABLE_OPERATIONS: readonly StableOperation[] = [
     path: "/api/loos/{id}",
     summary: "One toilet, with an ETag to revalidate it cheaply.",
     example: `/api/loos/${EXAMPLE_ID}`,
+    note: "The id is a placeholder: take a real one from another answer, such as proximity.",
   },
   {
     method: "GET",
     path: "/api/loos",
     summary: "Several toilets by id. Ids that do not exist are left out.",
     example: `/api/loos?ids=${EXAMPLE_ID},89abcdef0123456701234567`,
+    note: "These ids are placeholders too.",
   },
   {
     method: "GET",
@@ -93,7 +97,7 @@ export const EXAMPLE_RESPONSE = {
     {
       id: EXAMPLE_ID,
       name: "Example Gardens",
-      distance: 212.4,
+      distance: 225.8,
       active: true,
       accessible: true,
       babyChange: true,
@@ -118,8 +122,9 @@ export const EXAMPLE_RESPONSE = {
 
 /**
  * The limits the page quotes, as the OpenAPI document states them (the server's
- * `MAX_SEARCH_LIMIT`, `MIN_GEOHASH_PREFIX_LENGTH`, `MAX_GEOHASH_PREFIX_LENGTH` and
- * `MAX_PROXIMITY_RADIUS` in src/common/constants.ts).
+ * `MAX_SEARCH_LIMIT`, `MIN_GEOHASH_PREFIX_LENGTH`, `MAX_GEOHASH_PREFIX_LENGTH`,
+ * `MAX_PROXIMITY_RADIUS`, `HEAVY_SEARCH_LIMIT`, `HEAVY_SEARCH_OFFSET` and
+ * `HEAVY_PROXIMITY_RADIUS` in src/common/constants.ts).
  */
 export const API_LIMITS = {
   searchLimitMax: 200,
@@ -128,6 +133,9 @@ export const API_LIMITS = {
   geohashPrefixMax: 12,
   proximityRadiusMax: 50_000,
   proximityRadiusDefault: 1000,
+  heavySearchLimit: 50,
+  heavySearchOffset: 1000,
+  heavyProximityRadius: 5000,
 } as const;
 
 /** The public repository, where problems with the API can be reported. */

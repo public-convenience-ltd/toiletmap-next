@@ -77,6 +77,7 @@ const format = (value: number) => value.toLocaleString("en-GB");
           </h3>
           <p>{operation.summary}</p>
           <pre class="developers-code" tabindex="0"><code>{curlCommand(operation)}</code></pre>
+          {operation.note && <p>{operation.note}</p>}
           {operation === first && (
             <>
               <p>An answer, trimmed to a few fields of one toilet:</p>
@@ -92,18 +93,18 @@ const format = (value: number) => value.toLocaleString("en-GB");
     <h2 id="data">Good to know</h2>
     <ul>
       <li>
-        <strong>Ids</strong> are 24 hexadecimal characters. A toilet's page on this site is{" "}{" "}
+        <strong>Ids</strong> are 24 hexadecimal characters. A toilet's page on this site is{" "}
         <code>{"/loos/{id}"}</code>.
       </li>
       <li>
-        <strong>Coordinates</strong> are decimal degrees (WGS 84): <code>lat</code> and{" "}{" "}
+        <strong>Coordinates</strong> are decimal degrees (WGS 84): <code>lat</code> and{" "}
         <code>lng</code> in queries, <code>{"location: {lat, lng}"}</code> in
         answers. Distances and <code>radius</code> are in metres (<code>radius</code> defaults
-        to {format(API_LIMITS.proximityRadiusDefault)} and goes up to{" "}{" "}
+        to {format(API_LIMITS.proximityRadiusDefault)} and goes up to{" "}
         {format(API_LIMITS.proximityRadiusMax)}).
       </li>
       <li>
-        <strong>Opening times</strong> are seven entries, Monday to Sunday, in UK time:{" "}{" "}
+        <strong>Opening times</strong> are seven entries, Monday to Sunday, in UK time:{" "}
         <code>["09:00", "17:00"]</code> when open and <code>[]</code> when closed. The same
         time twice, or <code>["00:00", "24:00"]</code>, means open all day; a closing time
         before the opening time runs past midnight. <code>null</code> means the hours are not
@@ -115,20 +116,23 @@ const format = (value: number) => value.toLocaleString("en-GB");
         unless you send <code>active=true</code>.
       </li>
       <li>
-        <strong>Paging</strong> is for search only: <code>limit</code> (up to{" "}{" "}
+        <strong>Paging</strong> is for search only: <code>limit</code> (up to{" "}
         {format(API_LIMITS.searchLimitMax)}, default {format(API_LIMITS.searchLimitDefault)})
-        and <code>page</code>, with <code>(page - 1) × limit</code> at most{" "}{" "}
-        {format(MAX_SEARCH_OFFSET)}. The answer says <code>total</code> and{" "}{" "}
+        and <code>page</code>, with <code>(page - 1) × limit</code> at most{" "}
+        {format(MAX_SEARCH_OFFSET)}. The answer says <code>total</code> and{" "}
         <code>hasMore</code>.
       </li>
       <li>
-        <strong>Geohash prefixes</strong> are {API_LIMITS.geohashPrefixMin} to{" "}{" "}
+        <strong>Geohash prefixes</strong> are {API_LIMITS.geohashPrefixMin} to{" "}
         {API_LIMITS.geohashPrefixMax} characters and match every toilet whose geohash starts
         with them. Upper case is accepted.
       </li>
       <li>
-        <strong>Unknown query parameters</strong> are refused with 400, so leave out
-        cache-busting ones. Unknown values are <code>null</code>.
+        <strong>Query parameters</strong>: most operations refuse ones they do not know with a
+        400, so send only documented ones (no cache-busting extras).
+      </li>
+      <li>
+        <strong>Unknown values</strong> are <code>null</code>.
       </li>
     </ul>
     <p>Every field and parameter is described in the <a href={OPENAPI_URL}>OpenAPI document</a>.</p>
@@ -138,12 +142,15 @@ const format = (value: number) => value.toLocaleString("en-GB");
     <h2 id="fair-use">Fair use</h2>
     <p>
       Requests are limited per IP address each minute, with a stricter limit for heavy ones:
-      large search pages, wide proximity searches and the shortest geohash prefixes. Over a
-      limit you get <code>429</code> with <code>"error": "rate_limit_exceeded"</code>; wait a
-      minute before trying again.
+      search pages of more than {format(API_LIMITS.heavySearchLimit)} rows or starting past row{" "}
+      {format(API_LIMITS.heavySearchOffset)}, proximity searches wider than{" "}
+      {format(API_LIMITS.heavyProximityRadius)} metres, and geohash prefixes of{" "}
+      {API_LIMITS.geohashPrefixMin} characters. Over a limit you get <code>429</code> with{" "}
+      <code>"error": "rate_limit_exceeded"</code>; wait a minute before trying again.
     </p>
     <p>
-      Follow each answer's <code>Cache-Control</code> rather than asking again. A single toilet
+      Where an answer has a <code>Cache-Control</code> header, follow it rather than asking
+      again. A single toilet
       comes with an <code>ETag</code>: send it back as <code>If-None-Match</code> and an
       unchanged toilet costs a <code>304</code> with no body. If you need many toilets
       regularly, use <a href={DATASET_PATH}>the dataset</a>.
@@ -154,16 +161,18 @@ const format = (value: number) => value.toLocaleString("en-GB");
     <h2 id="changes">Changes</h2>
     <p>
       The operations on this page are stable. They change by adding things (a new field, an
-      optional parameter), so ignore fields you do not know. Anything that would break a client
-      gets 90 days' notice, announced on the operation with <code>Deprecation</code>,{" "}
-      <code>Link</code> and <code>Sunset</code> headers, and the new form runs beside the old
-      one. A change that stops abuse, or protects privacy or the database, may take effect at
-      once.
+      optional parameter, a new error code), so ignore fields you do not know. Anything that
+      would break a client gets 90 days' notice, and the new form runs beside the old one.
+      During the notice the operation will send <code>Deprecation</code>, <code>Link</code>{" "}
+      and <code>Sunset</code> headers. The one exception: to stop abuse, or to protect privacy
+      or the database, we may tighten what the API accepts at once.
     </p>
     <p>
-      Everything else in the documentation is for this site and its app, and may change without
-      notice: adding and editing toilets, the map's download and sync calls, and place search,
-      which relies on OpenStreetMap's Nominatim, whose usage policy does not let us offer it on.
+      The other operations in the documentation are not for your use. Those marked internal
+      serve this site and may change without notice: adding and editing toilets, the map's
+      download and sync calls, and place search, which relies on OpenStreetMap's Nominatim,
+      whose usage policy does not let us offer it on. Those marked frozen (feedback and the old
+      GraphQL API) are kept unchanged for the Toilet Map app, not for new uses.
     </p>
   </section>
 
