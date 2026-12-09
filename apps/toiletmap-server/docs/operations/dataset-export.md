@@ -77,6 +77,9 @@ only, ordered by id.
   text. `longitude` and `latitude` are the last two columns.
 - `contributors` and `removal_reason` are never published. The query selects an allowlist of
   columns, so a new column stays private until someone adds it there.
+- The site's `/dataset` page documents each column from
+  `apps/toiletmap-client/src/utils/datasetFields.ts`. Its test compares that list with these
+  fixtures, so a column change fails the client's tests until the page is updated.
 
 Differences from legacy:
 
