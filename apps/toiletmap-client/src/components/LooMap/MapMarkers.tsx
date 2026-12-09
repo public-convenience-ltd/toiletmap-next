@@ -1,6 +1,6 @@
+import { decodeGeohash } from "@toiletmap/api-contract/geohash";
 import L from "leaflet";
 import "leaflet.markercluster";
-import ngeohash from "ngeohash";
 import { useEffect, useRef } from "preact/hooks";
 import { getLooById, type LooDetail, peekLooDetail } from "../../api/loos";
 import type { ActiveFilters } from "../../types/filters";
@@ -165,7 +165,7 @@ export default function MapMarkers({
     };
 
     const createMarker = (loo: CompressedLoo) => {
-      const { latitude, longitude } = ngeohash.decode(loo[1]);
+      const { latitude, longitude } = decodeGeohash(loo[1]);
       const id = loo[0];
       const marker = L.marker([latitude, longitude], {
         icon: getIcon(id === selectedToiletIdRef.current),

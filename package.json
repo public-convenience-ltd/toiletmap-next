@@ -20,8 +20,7 @@
     "check:all": "pnpm check && pnpm --filter toiletmap-server check",
     "ci:check": "biome ci .",
     "knip": "knip",
-    "docs:check": "node scripts/check-docs.mjs",
-    "prepare": "husky"
+    "docs:check": "node scripts/check-docs.mjs"
   },
   "pnpm": {
     "overrides": {
@@ -32,7 +31,6 @@
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.4",
-    "husky": "^9.1.7",
     "knip": "6.44.1",
     "typescript": "7.0.2",
     "wrangler": "4.156.1"
