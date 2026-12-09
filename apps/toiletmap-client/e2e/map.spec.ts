@@ -76,18 +76,6 @@ test.describe("map", () => {
     await expect(detailsPanelHeading(page)).toHaveText(loo.name ?? "Unnamed Toilet");
   });
 
-  test("legacy /loo/:id permanently redirects to /loos/:id", async ({ request, page, loos }) => {
-    const loo = await loos.create({}, "map legacy url");
-
-    const res = await request.get(`/loo/${loo.id}?utm=e2e`, { maxRedirects: 0 });
-    expect(res.status()).toBe(301);
-    expect(res.headers().location).toBe(`/loos/${loo.id}?utm=e2e`);
-
-    await page.goto(`/loo/${loo.id}`);
-    await expect(page).toHaveURL(new RegExp(`/loos/${loo.id}$`));
-    await expect(detailsPanelHeading(page)).toHaveText(loo.name ?? "");
-  });
-
   // The map pans the selected marker clear of the details panel and the floating controls
   // (LooMap revealSelected).
   test("deep-linked toilet's marker is not hidden behind the map controls", async ({

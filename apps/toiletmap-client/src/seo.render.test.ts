@@ -205,6 +205,17 @@ describe("/loos/:id in the built worker (needs dist/ from `astro build`; skipped
     expect(html).toContain('class="map-page"');
   });
 
+  it.skipIf(!built).each([`/loo/${ID}`, "/no-such-page"])(
+    "%s is a path the site does not serve: the 404 page, no redirect",
+    async (path) => {
+      const response = await fetchBuilt(path);
+      expect(response.status).toBe(404);
+      expect(response.headers.get("location")).toBeNull();
+      expect(await response.text()).toContain("<title>Page not found – Toilet Map</title>");
+      expect(apiCalls).toEqual([]);
+    },
+  );
+
   it.skipIf(!built)("the edit page 404s an unknown toilet with the site's 404 page", async () => {
     const response = await fetchBuilt(`/loos/${UNKNOWN_ID}/edit`);
     expect(response.status).toBe(404);
