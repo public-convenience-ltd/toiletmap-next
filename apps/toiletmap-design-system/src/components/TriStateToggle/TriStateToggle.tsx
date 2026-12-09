@@ -3,7 +3,7 @@ import "./TriStateToggle.css";
 export type TriStateValue = "true" | "false" | "";
 
 /** The default label of the "no answer" option (value `""`). */
-export const TRI_STATE_UNKNOWN_LABEL = "Don't know";
+const TRI_STATE_UNKNOWN_LABEL = "Don't know";
 
 export interface TriStateToggleProps {
   name: string;

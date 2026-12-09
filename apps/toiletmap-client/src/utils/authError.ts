@@ -79,7 +79,7 @@ const COPY: Record<AuthErrorKind, AuthErrorCopy> = {
   },
 };
 
-export function isAuthErrorKind(value: unknown): value is AuthErrorKind {
+function isAuthErrorKind(value: unknown): value is AuthErrorKind {
   return typeof value === "string" && (AUTH_ERROR_KINDS as readonly string[]).includes(value);
 }
 

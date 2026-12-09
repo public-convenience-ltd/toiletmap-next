@@ -26,12 +26,12 @@ import { rateLimitIpKey } from "./rateLimitIpKey";
 
 export const CMS_OAUTH_PROVIDER = "github";
 export const CMS_OAUTH_BASE_PATH = "/api/cms-oauth";
-export const CMS_OAUTH_CALLBACK_PATH = `${CMS_OAUTH_BASE_PATH}/callback`;
+const CMS_OAUTH_CALLBACK_PATH = `${CMS_OAUTH_BASE_PATH}/callback`;
 export const CMS_OAUTH_STATE_COOKIE = "cms_oauth_state";
 /** Long enough to sign in to GitHub (and pass two-factor), short enough not to linger. */
 export const CMS_OAUTH_STATE_MAX_AGE = 600;
 
-export const GITHUB_AUTHORIZE_URL = "https://github.com/login/oauth/authorize";
+const GITHUB_AUTHORIZE_URL = "https://github.com/login/oauth/authorize";
 export const GITHUB_TOKEN_URL = "https://github.com/login/oauth/access_token";
 
 /**
@@ -41,12 +41,12 @@ export const GITHUB_TOKEN_URL = "https://github.com/login/oauth/access_token";
  * asks for is ignored. A `repo` token would reach every private repository the editor can
  * see, which a public-repo CMS never needs.
  */
-export const CMS_OAUTH_SCOPE = "public_repo";
+const CMS_OAUTH_SCOPE = "public_repo";
 
 export const CMS_NOT_CONFIGURED_TITLE = "CMS sign-in isn't configured yet";
 
 /** The shape of a Cloudflare rate-limit binding (wrangler.jsonc `ratelimits`). */
-export interface CmsOAuthRateLimiter {
+interface CmsOAuthRateLimiter {
   limit(options: { key: string }): Promise<{ success: boolean }>;
 }
 
@@ -308,7 +308,7 @@ const escapeHtml = (value: string) =>
     .replace(/'/g, "&#39;");
 
 /** Headers for every OAuth response: never cached, never indexed, never leaks a referrer. */
-export function cmsOAuthHeaders(nonce?: string): Headers {
+function cmsOAuthHeaders(nonce?: string): Headers {
   const headers = new Headers({
     "Content-Type": "text/html; charset=utf-8",
     "Cache-Control": "no-store",

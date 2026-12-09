@@ -1,6 +1,6 @@
 import type L from "leaflet";
 import { createPortal } from "preact/compat";
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { IconButton } from "toiletmap-design-system";
 import { useMediaQuery } from "../../hooks/useMediaQuery";
 import type { DeveloperInfo } from "../../utils/developerControls";
@@ -60,7 +60,9 @@ export default function DeveloperTools(props: DeveloperToolsProps) {
   const closeRef = useRef(close);
   closeRef.current = close;
 
-  useEffect(() => {
+  // A layout effect, so the shortcut works from the moment the button is in the page. A plain
+  // effect waits for the next paint, and a Shift+D pressed before then would be lost.
+  useLayoutEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.defaultPrevented || !isDeveloperToolsShortcut(event)) return;
       // Another dialog (a confirmation, the add form's review) is in charge of the keyboard.

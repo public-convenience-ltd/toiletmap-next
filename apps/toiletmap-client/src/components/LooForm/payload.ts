@@ -6,7 +6,7 @@ import { distanceMeters, type LatLng } from "./geometry";
 export type LooFormMode = "edit" | "add";
 
 /** Location changes smaller than this are treated as map/rounding jitter. */
-export const LOCATION_CHANGE_THRESHOLD_METERS = 0.5;
+const LOCATION_CHANGE_THRESHOLD_METERS = 0.5;
 
 export const TRI_STATE_FIELDS = [
   "accessible",
@@ -64,8 +64,7 @@ export const FIELD_LABELS: Record<LooFormField, string> = {
   noPayment: FEATURE_LABELS.noPayment,
 };
 
-export const boolToTri = (v: unknown): TriStateValue =>
-  v === true ? "true" : v === false ? "false" : "";
+const boolToTri = (v: unknown): TriStateValue => (v === true ? "true" : v === false ? "false" : "");
 
 export const triToBool = (v: TriStateValue): boolean | null =>
   v === "true" ? true : v === "false" ? false : null;
@@ -107,7 +106,7 @@ export function formStateFromLoo(
   };
 }
 
-export const openingTimesEqual = (a: OpeningTimes | null, b: OpeningTimes | null): boolean =>
+const openingTimesEqual = (a: OpeningTimes | null, b: OpeningTimes | null): boolean =>
   JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 
 export const locationMoved = (from: LatLng | null, to: LatLng | null): boolean => {

@@ -29,7 +29,7 @@ import {
 import styles from "./Explorer.module.css";
 
 /** Typing waits this long for a pause before searching. */
-export const SEARCH_DEBOUNCE_MS = 400;
+const SEARCH_DEBOUNCE_MS = 400;
 
 /** Lists kept in memory, so going back and forth costs no request. */
 const CACHE_SIZE = 20;

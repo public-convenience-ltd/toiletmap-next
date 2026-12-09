@@ -80,7 +80,7 @@ export function describeMove(from: LatLng | null, to: LatLng): string {
   return describeLocationMove(from, to).label;
 }
 
-export const describeOpeningTimes = (value: OpeningTimes | null | undefined): string =>
+const describeOpeningTimes = (value: OpeningTimes | null | undefined): string =>
   summariseOpeningTimes(value ?? null);
 
 const fromValue = (field: LooPayloadKey, initialForm: LooFormState): string => {

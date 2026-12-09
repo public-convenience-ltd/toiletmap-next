@@ -54,7 +54,7 @@ export function publishedPosts<T extends PostLike>(posts: readonly T[]): T[] {
 }
 
 /** Posts per page of the blog index (/posts, then /posts/page/2, ...). */
-export const POSTS_PER_PAGE = 20;
+const POSTS_PER_PAGE = 20;
 
 /** The URL of a page of the blog index: page 1 is /posts itself. */
 export function postsIndexPath(page: number): string {

@@ -134,7 +134,7 @@ export const feedbackAlertText = (count: number, origin: string): string =>
   );
 
 /** The window the removal alert counts over. */
-export const REMOVAL_ALERT_WINDOW_HOURS = 24;
+const REMOVAL_ALERT_WINDOW_HOURS = 24;
 
 /** The removal alert: a count and the admin page of the toilet removed last. */
 export const removalAlertText = (count: number, origin: string, looId: string): string =>

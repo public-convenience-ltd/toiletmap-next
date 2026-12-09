@@ -27,17 +27,17 @@ export interface ReviewChangesProps {
 }
 
 /** The primary button for someone whose change is checked by a moderator first. */
-export const SEND_FOR_REVIEW_LABEL = "Send for review";
+const SEND_FOR_REVIEW_LABEL = "Send for review";
 /** The primary button for someone whose change goes live straight away. */
-export const CONFIRM_AND_SAVE_LABEL = "Confirm and save";
+const CONFIRM_AND_SAVE_LABEL = "Confirm and save";
 /** The note for a signed-in user's change that is only a move over 50 m. */
-export const MODERATOR_CHECKS_MOVE =
+const MODERATOR_CHECKS_MOVE =
   "A moderator will check the new location before it appears on the map.";
 /**
  * The note when a move over 50 m comes with other changes: the server holds back the whole
  * edit, not just the location, so none of it goes live until a moderator has checked it.
  */
-export const MODERATOR_CHECKS_MOVE_AND_CHANGES =
+const MODERATOR_CHECKS_MOVE_AND_CHANGES =
   "A moderator will check your changes, including the new location, before they appear on the map.";
 
 /**

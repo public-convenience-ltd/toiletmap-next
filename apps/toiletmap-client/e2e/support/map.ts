@@ -95,6 +95,8 @@ export async function closeDetailsWithEscape(page: Page): Promise<void> {
 
 /**
  * Closes the details panel with its buttons: Close (collapses), then Close again (closes).
+ * No spec calls it today; `e2e/README.md` lists it with the other panel helpers.
+ * @public
  */
 export async function closeDetails(page: Page): Promise<void> {
   await collapseDetails(page);

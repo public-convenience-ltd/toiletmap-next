@@ -16,7 +16,7 @@ import { toMapView } from "../components/LooMap/mapView";
 import { loginHref, safeReturnTo } from "./returnTo";
 
 /** The legacy map's default zoom (its MapState), for /map/:lng/:lat links without one. */
-export const LEGACY_MAP_ZOOM = 16;
+const LEGACY_MAP_ZOOM = 16;
 
 /** The dataset page (src/pages/dataset.astro): the open data downloads. */
 export const DATASET_PATH = "/dataset";

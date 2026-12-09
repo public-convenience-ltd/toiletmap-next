@@ -33,7 +33,7 @@ const FILTER_OPTIONS: Array<{ key: FilterKey; label: string; icon: IconName }> =
 ];
 
 /** What the search box is doing, for the status line under it (empty when nothing to say). */
-export function searchStatusText({
+function searchStatusText({
   isSearching,
   noResults,
   failed,

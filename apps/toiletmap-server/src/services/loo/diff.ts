@@ -4,7 +4,7 @@ import type { Coordinates, LooMutationAttributes, LooResponse, OpeningTimes } fr
  * Locations closer than this (in metres) are treated as the same point. This
  * absorbs float jitter from map widgets and coordinate rounding in clients.
  */
-export const LOCATION_TOLERANCE_METRES = 0.5;
+const LOCATION_TOLERANCE_METRES = 0.5;
 
 const EARTH_RADIUS_METRES = 6_371_008.8;
 

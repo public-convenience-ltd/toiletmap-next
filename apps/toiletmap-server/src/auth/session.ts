@@ -26,7 +26,7 @@ const baseCookieOptions = {
 };
 
 /** Seconds until `exp` (a JWT `exp`, in seconds), never negative. */
-export const secondsUntil = (exp: number, nowMs: number = Date.now()): number =>
+const secondsUntil = (exp: number, nowMs: number = Date.now()): number =>
   Math.max(0, Math.floor(exp - nowMs / 1000));
 
 export interface SessionCookieInput {
