@@ -12,9 +12,10 @@ import { describe, expect, it } from "vitest";
 import { __adminRoleTestUtils } from "../../src/auth/auth0-lookups";
 import worker from "../../src/index";
 import { looEtag } from "../../src/utils/http-cache";
+import { createTestExecutionContext } from "../helpers/worker";
 import { getPrismaClient } from "./setup";
 import { cleanupManager } from "./utils/cleanup";
-import { buildTestEnv, createTestExecutionContext, getTestDatabaseUrl } from "./utils/env";
+import { buildTestEnv, getTestDatabaseUrl } from "./utils/env";
 import { createFixtureFactory } from "./utils/fixtures";
 import type {
   DumpBody,

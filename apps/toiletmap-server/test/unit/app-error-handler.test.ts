@@ -8,35 +8,25 @@
 import { HTTPException } from "hono/http-exception";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createApp } from "../../src/app";
-import type { Env } from "../../src/types";
+import { captureLogEntries } from "../helpers/logs";
+import { offlineEnv } from "../helpers/worker";
 
 /** A Cloudflare rate limiter that lets everything through. */
 const allow = { limit: () => Promise.resolve({ success: true }) };
 
-const env = {
+// Never connected to: every request below is answered before any query.
+const env = offlineEnv({
   RATE_LIMIT_READ: allow,
   RATE_LIMIT_WRITE: allow,
-  ENVIRONMENT: "production",
   ALLOWED_ORIGINS: "https://allowed.example",
-  AUTH0_ISSUER_BASE_URL: "https://tenant.example/",
-  // Never connected to: every request below is answered before any query.
-  TEST_HYPERDRIVE: { connectionString: "postgres://test@localhost:1/none" },
-} as unknown as Env;
+});
 
 const LOO_ID = "0123456789abcdef01234567";
 const SECRET = "someone@example.com";
 
 /** Every console line written while `run` runs, by level. */
 const captureLogs = async (run: () => unknown) => {
-  const lines: { level: string; text: string }[] = [];
-  for (const level of ["log", "info", "warn", "error", "debug"] as const) {
-    vi.spyOn(console, level).mockImplementation((...args: unknown[]) => {
-      lines.push({
-        level,
-        text: args.map((arg) => (typeof arg === "string" ? arg : JSON.stringify(arg))).join(" "),
-      });
-    });
-  }
+  const lines = captureLogEntries();
   await run();
   return lines;
 };

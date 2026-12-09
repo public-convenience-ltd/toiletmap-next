@@ -2,7 +2,8 @@ import { expect } from "vitest";
 import type { z } from "zod";
 import worker from "../../../src/index";
 import type { Env } from "../../../src/types";
-import { buildTestEnv, createTestExecutionContext } from "./env";
+import { createTestExecutionContext } from "../../helpers/worker";
+import { buildTestEnv } from "./env";
 
 const baseUrl = "https://integration.test";
 
@@ -18,25 +19,6 @@ export const callApi = (
     buildTestEnv(options.env),
     options.ctx ?? createTestExecutionContext(),
   );
-};
-
-/**
- * An ExecutionContext that keeps everything passed to `waitUntil`, so a test
- * can await background work (e.g. moderation alerts).
- */
-export const createCapturingExecutionContext = () => {
-  const tasks: Promise<unknown>[] = [];
-  const ctx: ExecutionContext = {
-    waitUntil: (promise: Promise<unknown>) => {
-      tasks.push(promise);
-    },
-    passThroughOnException: () => undefined,
-    props: undefined,
-    get exports(): Cloudflare.Exports {
-      throw new Error("ctx.exports is not available in tests.");
-    },
-  };
-  return { ctx, settle: () => Promise.allSettled(tasks) };
 };
 
 /**

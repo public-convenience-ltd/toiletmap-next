@@ -94,17 +94,3 @@ export const buildTestEnv = (overrides: Partial<Env> = {}): Env => ({
   ACCOUNT_DAILY_CAP: testProcessEnv.ACCOUNT_DAILY_CAP ?? "1000000",
   ...overrides,
 });
-
-/** A no-op ExecutionContext: background work passed to `waitUntil` is not awaited. */
-export const createTestExecutionContext = (): ExecutionContext => ({
-  waitUntil: () => {
-    // No-op: tests do not wait on background work.
-  },
-  passThroughOnException: () => {
-    // No-op: there is no origin to fall back to.
-  },
-  get exports(): Cloudflare.Exports {
-    throw new Error("ctx.exports (loopback bindings) is not available in tests.");
-  },
-  props: undefined,
-});

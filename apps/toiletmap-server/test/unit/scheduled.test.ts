@@ -15,9 +15,9 @@ import {
 } from "../../src/services/export";
 import { type DailySummary, dailySummaryText } from "../../src/services/moderation-alert";
 import type { Env } from "../../src/types";
+import { createCapturingExecutionContext } from "../helpers/worker";
 import { buildTestEnv } from "../integration/utils/env";
 import { FakeR2Bucket } from "../integration/utils/r2-fake";
-import { createCapturingExecutionContext } from "../integration/utils/test-client";
 
 const WEBHOOK = "https://hooks.example/abc";
 const ORIGIN = "https://toiletmap-server.gbtoiletmap.workers.dev";

@@ -8,7 +8,8 @@ import { SITE_PROXY_HEADER } from "@toiletmap/api-contract/limits";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { GEOCODE_CACHE_CONTROL } from "../../src/routes/geocode";
 import { OSM_ATTRIBUTION } from "../../src/services/geocode/geocode";
-import { callApi, createCapturingExecutionContext } from "../integration/utils/test-client";
+import { createCapturingExecutionContext } from "../helpers/worker";
+import { callApi } from "../integration/utils/test-client";
 
 const IP = "203.0.113.91";
 const realFetch = globalThis.fetch;

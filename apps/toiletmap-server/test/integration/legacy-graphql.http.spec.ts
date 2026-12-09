@@ -9,6 +9,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { queryShapeHash } from "../../src/routes/legacy-graphql/usage-counter";
 import { LooService } from "../../src/services/loo";
 import { logger } from "../../src/utils/logger";
+import { captureLogs } from "../helpers/logs";
 import { getPrismaClient } from "./setup";
 import { cleanupManager } from "./utils/cleanup";
 import { createFixtureFactory } from "./utils/fixtures";
@@ -696,14 +697,7 @@ describe("legacy GraphQL: rate limiting, auth and logging", () => {
   });
 
   it("writes no IP or user agent to any log line, request and rate-limit logs included", async () => {
-    const lines: string[] = [];
-    for (const method of ["log", "info", "warn", "error", "debug"] as const) {
-      vi.spyOn(console, method).mockImplementation((...args: unknown[]) => {
-        lines.push(
-          args.map((arg) => (typeof arg === "string" ? arg : JSON.stringify(arg))).join(" "),
-        );
-      });
-    }
+    const lines = captureLogs();
     const caller = { "cf-connecting-ip": "203.0.113.9", "user-agent": "Dart/3.5 (dart:io)" };
     await get("{ __typename }", caller);
     await post({ query: "{ __typename }" }, caller);

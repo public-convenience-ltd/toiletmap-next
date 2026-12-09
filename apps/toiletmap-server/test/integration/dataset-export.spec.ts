@@ -3,11 +3,11 @@ import worker from "../../src/index";
 import { DATASET_EXPORT_CRON, type DatasetManifest } from "../../src/services/export";
 import { EXPORT_JSON_COLUMNS, type ExportToilet } from "../../src/services/export/format";
 import { LooService } from "../../src/services/loo";
+import { createCapturingExecutionContext } from "../helpers/worker";
 import { getPrismaClient } from "./setup";
 import { buildTestEnv } from "./utils/env";
 import { createFixtureFactory } from "./utils/fixtures";
 import { FakeR2Bucket } from "./utils/r2-fake";
-import { createCapturingExecutionContext } from "./utils/test-client";
 
 const fixtures = createFixtureFactory();
 

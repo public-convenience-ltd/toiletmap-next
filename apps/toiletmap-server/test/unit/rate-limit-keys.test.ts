@@ -2,6 +2,7 @@ import { Hono } from "hono";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { checkRateLimit, rateLimiters } from "../../src/middleware/cloudflare-rate-limit";
 import type { AppVariables, Env, RequestUser } from "../../src/types";
+import { captureLogs } from "../helpers/logs";
 
 type Limiter = keyof typeof rateLimiters;
 
@@ -112,19 +113,6 @@ describe("checkRateLimit", () => {
     return app.request("/api/loos", { method: "POST" }, {
       RATE_LIMIT_ANON_WRITE: limiter,
     } as unknown as Env);
-  };
-
-  /** Every console line written from now on, as text. */
-  const captureLogs = () => {
-    const lines: string[] = [];
-    for (const method of ["log", "info", "warn", "error", "debug"] as const) {
-      vi.spyOn(console, method).mockImplementation((...args: unknown[]) => {
-        lines.push(
-          args.map((arg) => (typeof arg === "string" ? arg : JSON.stringify(arg))).join(" "),
-        );
-      });
-    }
-    return lines;
   };
 
   it("lets a request under the limit through", async () => {

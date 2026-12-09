@@ -12,6 +12,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { optionalAuth, requireAdminAuth } from "../../src/auth/middleware";
 import { requestLogger } from "../../src/middleware/request-logger";
 import type { AppVariables, Env } from "../../src/types";
+import { captureLogs } from "../helpers/logs";
 
 const ISSUER = "https://tenant.example/";
 const AUDIENCE = "https://api.example";
@@ -56,15 +57,8 @@ const app = () => {
 };
 
 /** Every console line written while `run` runs. */
-const captureLogs = async (run: () => Promise<void>): Promise<string> => {
-  const lines: string[] = [];
-  for (const method of ["log", "info", "warn", "error", "debug"] as const) {
-    vi.spyOn(console, method).mockImplementation((...args: unknown[]) => {
-      lines.push(
-        args.map((arg) => (typeof arg === "string" ? arg : JSON.stringify(arg))).join(" "),
-      );
-    });
-  }
+const logsOf = async (run: () => Promise<void>): Promise<string> => {
+  const lines = captureLogs();
   await run();
   return lines.join("\n");
 };
@@ -134,7 +128,7 @@ describe("userinfo", () => {
 
 describe("a rejected token is never logged", () => {
   it.each(Object.entries(REJECTED))("bearer token: %s", async (_label, token) => {
-    const output = await captureLogs(async () => {
+    const output = await logsOf(async () => {
       const headers = { authorization: `Bearer ${token}` };
       const required = await app().request("/required", { headers }, env);
       expect(required.status).toBe(302);
@@ -147,7 +141,7 @@ describe("a rejected token is never logged", () => {
   });
 
   it.each(Object.entries(REJECTED))("session cookie: %s", async (_label, token) => {
-    const output = await captureLogs(async () => {
+    const output = await logsOf(async () => {
       const response = await app().request(
         "/optional",
         { headers: { cookie: `access_token=${token}; id_token=${token}` } },
@@ -162,7 +156,7 @@ describe("a rejected token is never logged", () => {
 
   it("session id_token: a bad one is ignored without being logged", async () => {
     const idToken = sign({ aud: CLIENT_ID, exp: now() - 60 });
-    const output = await captureLogs(async () => {
+    const output = await logsOf(async () => {
       const response = await app().request(
         "/optional",
         { headers: { cookie: `access_token=${sign({})}; id_token=${idToken}` } },

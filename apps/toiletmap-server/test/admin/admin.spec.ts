@@ -11,6 +11,7 @@ import { FeedbackService } from "../../src/services/feedback/feedback.service";
 import { LooService } from "../../src/services/loo";
 import type { LooResponse, ReportResponse } from "../../src/services/loo/types";
 import type { AppVariables, Env, RequestUser } from "../../src/types";
+import { captureLogs } from "../helpers/logs";
 import { getTestContext } from "../integration/setup";
 import { createTestHyperdrive } from "../integration/utils/env";
 
@@ -450,12 +451,7 @@ describe("Admin Routes", () => {
         }
         return Promise.resolve(jsonResponse({ message: "Not found" }, 404));
       });
-      const lines: string[] = [];
-      for (const method of ["log", "info", "warn", "error"] as const) {
-        vi.spyOn(console, method).mockImplementation((...args: unknown[]) => {
-          lines.push(args.map(String).join(" "));
-        });
-      }
+      const lines = captureLogs();
       const res = await app.request(
         "/admin/callback?code=abc&state=state-123",
         { headers: { Cookie: "auth_state=state-123; auth_nonce=nonce-123" } },

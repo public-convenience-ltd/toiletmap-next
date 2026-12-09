@@ -1,17 +1,8 @@
-/**
- * Route-level caching contract for the public loo endpoints, against a fake
- * LooService so it needs no database:
- *
- * - each route sends its pinned Cache-Control constant;
- * - `/dump` and `/updates` read their sync cursor (and the dump's dataset
- *   version) *before* the query whose results it describes.
- */
-import { Hono } from "hono";
 import { describe, expect, it } from "vitest";
 import { loosRouter } from "../../src/routes/loos";
 import type { DatasetVersion, LooService } from "../../src/services/loo/loo.service";
 import type { CompressedLoo, LooResponse } from "../../src/services/loo/types";
-import type { AppVariables, Env } from "../../src/types";
+import type { Env } from "../../src/types";
 import {
   DUMP_CACHE_CONTROL,
   dumpEtag,
@@ -20,6 +11,7 @@ import {
   looEtag,
   UPDATES_CACHE_CONTROL,
 } from "../../src/utils/http-cache";
+import { appWith, createTestExecutionContext } from "../helpers/worker";
 
 const LOO_ID = "0123456789abcdef01234567";
 
@@ -95,20 +87,9 @@ const createFakeService = () => {
   return { service: service as unknown as LooService, calls, atOf };
 };
 
-const ctx = {
-  waitUntil: () => undefined,
-  passThroughOnException: () => undefined,
-} as unknown as ExecutionContext;
+const ctx = createTestExecutionContext();
 
-const buildApp = (service: LooService) => {
-  const app = new Hono<{ Variables: AppVariables; Bindings: Env }>();
-  app.use("*", async (c, next) => {
-    c.set("looService", service);
-    await next();
-  });
-  app.route("/api/loos", loosRouter);
-  return app;
-};
+const buildApp = (service: LooService) => appWith("/api/loos", loosRouter, { looService: service });
 
 const get = (service: LooService, path: string, headers: Record<string, string> = {}) =>
   buildApp(service).fetch(new Request(`https://unit.test${path}`, { headers }), {} as Env, ctx);

@@ -4,17 +4,13 @@
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { fetchUserInfo } from "../../src/auth/userinfo";
+import { captureLogs } from "../helpers/logs";
 
 const ISSUER = "https://tenant.example/";
 
 /** Each call uses a new token, so the module's cache never answers. */
 const fetchWith = async (response: Response) => {
-  const lines: string[] = [];
-  for (const method of ["log", "info", "warn", "error"] as const) {
-    vi.spyOn(console, method).mockImplementation((...args: unknown[]) => {
-      lines.push(args.map(String).join(" "));
-    });
-  }
+  const lines = captureLogs();
   vi.stubGlobal(
     "fetch",
     vi.fn(async () => response),

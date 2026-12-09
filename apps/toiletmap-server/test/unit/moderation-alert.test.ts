@@ -22,6 +22,8 @@ import {
   waitPhrase,
 } from "../../src/services/moderation-alert";
 import type { AppContext, AppVariables, Env } from "../../src/types";
+import { captureLogs } from "../helpers/logs";
+import { createCapturingExecutionContext } from "../helpers/worker";
 
 const ORIGIN = "https://api.example";
 const WEBHOOK = "https://hooks.example/abc";
@@ -37,26 +39,13 @@ const okFetch = (): FetchMock => vi.fn(async () => new Response("ok"));
 const posted = (fetchImpl: FetchMock): string[] =>
   fetchImpl.mock.calls.map(([, init]) => (JSON.parse(String(init?.body)) as { text: string }).text);
 
-/** Every console line written from now on, as text. */
-const captureLogs = (): string[] => {
-  const lines: string[] = [];
-  for (const method of ["log", "info", "warn", "error", "debug"] as const) {
-    vi.spyOn(console, method).mockImplementation((...args: unknown[]) => {
-      lines.push(
-        args.map((arg) => (typeof arg === "string" ? arg : JSON.stringify(arg))).join(" "),
-      );
-    });
-  }
-  return lines;
-};
-
 /** Runs `schedule` inside a request to https://api.example and waits for its background work. */
 const inRequest = async (
   schedule: (c: AppContext) => void,
   services: Partial<AppVariables> = {},
   env: Partial<Env> = { MODERATION_SLACK_WEBHOOK: WEBHOOK },
 ) => {
-  const tasks: Promise<unknown>[] = [];
+  const { ctx, tasks } = createCapturingExecutionContext();
   const app = new Hono<{ Variables: AppVariables; Bindings: Env }>();
   app.get("/", (c) => {
     for (const [name, service] of Object.entries(services)) {
@@ -65,16 +54,7 @@ const inRequest = async (
     schedule(c);
     return c.text("ok");
   });
-  const response = await app.request(
-    `${ORIGIN}/`,
-    {},
-    env as Env,
-    {
-      waitUntil: (task: Promise<unknown>) => tasks.push(task),
-      passThroughOnException: () => undefined,
-      props: undefined,
-    } as unknown as ExecutionContext,
-  );
+  const response = await app.request(`${ORIGIN}/`, {}, env as Env, ctx);
   expect(response.status).toBe(200);
   await Promise.all(tasks);
   return tasks;

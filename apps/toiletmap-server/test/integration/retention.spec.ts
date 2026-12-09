@@ -11,11 +11,11 @@ import worker from "../../src/index";
 import { createPrismaClient } from "../../src/prisma";
 import { DATASET_EXPORT_CRON } from "../../src/services/export";
 import { clearExpiredIps } from "../../src/services/retention";
+import { createCapturingExecutionContext } from "../helpers/worker";
 import { getPrismaClient } from "./setup";
 import { cleanupManager } from "./utils/cleanup";
 import { buildTestEnv, getTestDatabaseUrl } from "./utils/env";
 import { FakeR2Bucket } from "./utils/r2-fake";
-import { createCapturingExecutionContext } from "./utils/test-client";
 
 const NOW = new Date("2026-06-01T00:17:00.000Z");
 const DAY = 24 * 60 * 60 * 1000;
