@@ -1,6 +1,10 @@
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+
 /**
  * A small CSS reader for tests: the style rules of a stylesheet with their at-rule context and
  * declarations, so tests can check what a rule says rather than how its source is formatted.
+ * The design system's, the client's and the server's CSS tests all use it.
  */
 
 export interface CssRule {
@@ -96,4 +100,49 @@ export function contrastRatio(a: string, b: string): number {
   };
   const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x);
   return (hi + 0.05) / (lo + 0.05);
+}
+
+/** Reads and parses a stylesheet. */
+export const readCss = (path: string): CssRule[] => parseCss(readFileSync(path, "utf8"));
+
+let tokens: Record<string, string> | null = null;
+
+/** The custom properties the design system's tokens.css sets on `:root`. */
+export function designTokens(): Record<string, string> {
+  tokens ??= declarationsFor(readCss(join(import.meta.dirname, "tokens.css")), ":root");
+  return tokens;
+}
+
+/**
+ * Resolves `var(--name)` (and chains of them) to the value tokens.css gives it, so a rule that
+ * uses a token can still be checked for contrast. Anything else is returned as it is.
+ */
+export function resolveToken(value: string): string {
+  const all = designTokens();
+  let current = value.trim();
+  for (let i = 0; i < 10; i++) {
+    const match = /^var\((--[\w-]+)(?:,[^)]*)?\)$/.exec(current);
+    if (!match) return current;
+    const next = all[match[1]];
+    if (next === undefined) return current;
+    current = next.trim();
+  }
+  return current;
+}
+
+/** A stylesheet's source with everything it @imports inlined, in order. */
+export const readWithImports = (file: string): string =>
+  readFileSync(file, "utf8").replace(/@import\s+"([^"]+)";/g, (_match, href: string) =>
+    readWithImports(join(dirname(file), href)),
+  );
+
+/** Every class name used in a selector of the stylesheet. */
+export function classesIn(css: string): Set<string> {
+  const classes = new Set<string>();
+  for (const rule of parseCss(css)) {
+    for (const selector of rule.selectors) {
+      for (const match of selector.matchAll(/\.(-?[_a-zA-Z][\w-]*)/g)) classes.add(match[1]);
+    }
+  }
+  return classes;
 }

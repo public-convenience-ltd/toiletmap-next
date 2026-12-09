@@ -2,7 +2,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { declarationsFor, parseCss } from "../Button/css.testutil";
+import { declarationsFor, parseCss } from "../../css.testutil";
 
 /** What Prose.css says, rule by rule (layout is about the rules, not the source formatting). */
 const read = (path: string) => readFileSync(join(import.meta.dirname, path), "utf8");
