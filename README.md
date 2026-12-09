@@ -68,6 +68,7 @@ server's typechecks and a Wrangler dry-run deploy. More in [docs/testing.md](doc
 | Deploying, secrets, previews, rollback | [docs/deployment.md](docs/deployment.md) |
 | Rate limits | [rate-limiting.md](apps/toiletmap-server/docs/operations/rate-limiting.md) |
 | Logs and health checks | [monitoring.md](apps/toiletmap-server/docs/operations/monitoring.md) |
+| Service dashboard (charts and their queries) | [dashboard.md](apps/toiletmap-server/docs/operations/dashboard.md) |
 | Daily dataset export | [dataset-export.md](apps/toiletmap-server/docs/operations/dataset-export.md) |
 | REST API reference | `/api/docs` on a running server; [openapi.json](apps/toiletmap-server/docs/openapi.json); for third parties, the site's `/developers` page and the [compatibility policy](apps/toiletmap-server/README.md#compatibility) |
 | API worker, input limits, legacy GraphQL | [apps/toiletmap-server/README.md](apps/toiletmap-server/README.md) |

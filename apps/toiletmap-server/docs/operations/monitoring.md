@@ -38,6 +38,8 @@ The logger is `src/utils/logger.ts`:
   code, a Zod error to its issue paths and codes, and an error whose message may quote a
   token, a response body or a secret to its name. Others keep their message and stack.
 
+The charts to build from these lines are in [dashboard.md](dashboard.md).
+
 Lines worth searching for:
 
 | Message | Means |
