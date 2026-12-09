@@ -142,7 +142,7 @@
       "automerge": false
     },
     {
-      "description": "The Supabase CLI runs an install script in the deploy jobs. Like the Cloudflare toolchain above, it never merges itself.",
+      "description": "The Supabase CLI is installed in the deploy jobs. It has no install script (its binary comes in a platform package, and pnpm-workspace.yaml does not let it build), but like the Cloudflare toolchain above it never merges itself.",
       "matchPackageNames": [
         "supabase"
       ],
