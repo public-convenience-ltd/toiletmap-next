@@ -14,6 +14,7 @@ import { pageSchema, postSchema } from "./utils/contentSchemas";
 import {
   API_BASE_URL,
   API_DOCS_URL,
+  API_LIMITS,
   curlCommand,
   DEVELOPERS_PATH,
   ISSUES_URL,
@@ -186,6 +187,24 @@ describe.skipIf(!built)("built content pages (dist/client)", () => {
         expect(main).toContain(`data-operation="${operation.method} ${operation.path}"`);
         expect(decode(main)).toContain(curlCommand(operation));
       }
+
+      // The rate limits are real numbers, in the Fair use section.
+      const section = (id: string) =>
+        main.match(new RegExp(`<section[^>]*aria-labelledby="${id}"[\\s\\S]*?</section>`))?.[0] ??
+        "";
+      const fairUse = decode(section("fair-use")).replace(/\s+/g, " ");
+      expect(fairUse).toContain(`All requests: ${API_LIMITS.readRequestsPerMinute} a minute.`);
+      expect(fairUse).toContain(`Heavy requests: ${API_LIMITS.heavyRequestsPerMinute} a minute.`);
+      // Plain about writes: at the top of the page and in the stability list.
+      const prose = decode(main)
+        .replace(/<[^>]+>/g, "")
+        .replace(/\s+/g, " ");
+      expect(prose).toContain("You cannot add or change toilets through the API.");
+      expect(main).toContain('href="/loos/add"');
+      expect(section("changes")).toMatch(/<h2 id="changes"[^>]*>Stability and changes<\/h2>/);
+      expect(decode(section("changes")).replace(/\s+/g, " ")).toContain(
+        "including adding and editing toilets",
+      );
 
       // Code samples scroll sideways in Prose's <pre> and can be reached by keyboard.
       const pres = [...main.matchAll(/<pre\b[^>]*>/g)].map((match) => match[0]);

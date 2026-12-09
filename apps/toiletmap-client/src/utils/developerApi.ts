@@ -4,6 +4,7 @@
  * `developerApi.test.ts` compares all of it with the server's committed OpenAPI document
  * (apps/toiletmap-server/docs/openapi.json), so the page cannot drift from it: the operations
  * must be exactly those stamped `x-stability: stable`, and the address and numbers must match.
+ * The rate limits are compared with the server's production configuration instead.
  */
 
 /** The page's path. */
@@ -124,7 +125,10 @@ export const EXAMPLE_RESPONSE = {
  * The limits the page quotes, as the OpenAPI document states them (the server's
  * `MAX_SEARCH_LIMIT`, `MIN_GEOHASH_PREFIX_LENGTH`, `MAX_GEOHASH_PREFIX_LENGTH`,
  * `MAX_PROXIMITY_RADIUS`, `HEAVY_SEARCH_LIMIT`, `HEAVY_SEARCH_OFFSET` and
- * `HEAVY_PROXIMITY_RADIUS` in src/common/constants.ts).
+ * `HEAVY_PROXIMITY_RADIUS` in src/common/constants.ts), and the production rate limits a
+ * minute per IP address (the server's wrangler.jsonc, `env.production.ratelimits`: the read
+ * limiter's binding and the heavy-read limiter's, both named in
+ * src/middleware/cloudflare-rate-limit.ts).
  */
 export const API_LIMITS = {
   searchLimitMax: 200,
@@ -136,6 +140,8 @@ export const API_LIMITS = {
   heavySearchLimit: 50,
   heavySearchOffset: 1000,
   heavyProximityRadius: 5000,
+  readRequestsPerMinute: 400,
+  heavyRequestsPerMinute: 20,
 } as const;
 
 /** The public repository, where problems with the API can be reported. */

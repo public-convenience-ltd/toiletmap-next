@@ -14,7 +14,8 @@ import {
  * The /developers page against the server's committed OpenAPI document (regenerated with
  * `pnpm docs:generate` in apps/toiletmap-server, and checked there against the code), so
  * the page's operations, examples, example answer, address and numbers cannot drift from
- * the API. A small schema check, enough for this document; no validator dependency.
+ * the API. A small schema check, enough for this document; no validator dependency. The
+ * rate limits are held to the server's production wrangler.jsonc.
  */
 
 interface Schema {
@@ -61,9 +62,54 @@ interface OpenApiDocument {
   components: { schemas: Record<string, Schema> };
 }
 
-const document: OpenApiDocument = JSON.parse(
-  readFileSync(resolve(import.meta.dirname, "../../../toiletmap-server/docs/openapi.json"), "utf8"),
-);
+const serverFile = (path: string) =>
+  readFileSync(resolve(import.meta.dirname, "../../../toiletmap-server", path), "utf8");
+
+const document: OpenApiDocument = JSON.parse(serverFile("docs/openapi.json"));
+
+/** Removes // and /* *\/ comments outside strings, then trailing commas (as wrangler-config.test.ts). */
+const parseJsonc = (text: string): unknown => {
+  let out = "";
+  let inString = false;
+  for (let i = 0; i < text.length; i++) {
+    const char = text[i];
+    if (inString) {
+      out += char;
+      if (char === "\\") out += text[++i] ?? "";
+      else if (char === '"') inString = false;
+    } else if (char === '"') {
+      inString = true;
+      out += char;
+    } else if (char === "/" && text[i + 1] === "/") {
+      while (i < text.length && text[i] !== "\n") i++;
+      out += "\n";
+    } else if (char === "/" && text[i + 1] === "*") {
+      i = text.indexOf("*/", i + 2) + 1;
+    } else {
+      out += char;
+    }
+  }
+  return JSON.parse(out.replace(/,(\s*[}\]])/g, "$1"));
+};
+
+interface RateLimit {
+  name: string;
+  simple: { limit: number; period: number };
+}
+
+/** A production rate-limit binding from the server's wrangler.jsonc. */
+const productionRateLimit = (binding: string): RateLimit | undefined =>
+  (
+    parseJsonc(serverFile("wrangler.jsonc")) as {
+      env: { production: { ratelimits: RateLimit[] } };
+    }
+  ).env.production.ratelimits.find((limit) => limit.name === binding);
+
+/** The binding a limiter in the server's `rateLimiters` uses. */
+const limiterBinding = (limiter: string): string | undefined =>
+  new RegExp(`\\b${limiter}: cloudflareRateLimit\\(\\{\\s*binding: "(\\w+)"`).exec(
+    serverFile("src/middleware/cloudflare-rate-limit.ts"),
+  )?.[1];
 
 const operationOf = ({ method, path }: StableOperation): Operation | undefined =>
   document.paths[path]?.[method.toLowerCase()];
@@ -320,6 +366,13 @@ describe("the /developers page's API facts", () => {
     const radius = parameterOf("/api/loos/proximity", "query", "radius")?.schema;
     expect(radius?.maximum).toBe(API_LIMITS.proximityRadiusMax);
     expect(radius?.default).toBe(API_LIMITS.proximityRadiusDefault);
+  });
+
+  it("quotes production's rate limits, a minute each", () => {
+    const read = productionRateLimit(limiterBinding("read") ?? "");
+    const heavy = productionRateLimit(limiterBinding("heavyRead") ?? "");
+    expect(read?.simple).toEqual({ limit: API_LIMITS.readRequestsPerMinute, period: 60 });
+    expect(heavy?.simple).toEqual({ limit: API_LIMITS.heavyRequestsPerMinute, period: 60 });
   });
 
   it("names the heavy requests as the document does", () => {

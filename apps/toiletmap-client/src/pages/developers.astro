@@ -43,6 +43,10 @@ const format = (value: number) => value.toLocaleString("en-GB");
     free to use and need no key.
   </p>
   <p>
+    You cannot add or change toilets through the API. To <a href="/loos/add">add a toilet</a>,
+    use this site. To correct one, use its page or the <a href="/feedback">feedback form</a>.
+  </p>
+  <p>
     If you want every toilet, or want to work offline, <a href={DATASET_PATH}>download the
     dataset</a> instead. It is published every day, and one file is kinder to the service
     than many requests.
@@ -140,40 +144,72 @@ const format = (value: number) => value.toLocaleString("en-GB");
 
   <section class="developers-section" aria-labelledby="fair-use">
     <h2 id="fair-use">Fair use</h2>
+    <p>Limits are counted per IP address (for IPv6, per /64 block).</p>
+    <ul>
+      <li>All requests: {format(API_LIMITS.readRequestsPerMinute)} a minute.</li>
+      <li>
+        Heavy requests: {format(API_LIMITS.heavyRequestsPerMinute)} a minute. They count
+        towards the first limit too. A request is heavy if it is
+        <ul>
+          <li>
+            a search asking for more than {format(API_LIMITS.heavySearchLimit)} rows, or
+            skipping more than {format(API_LIMITS.heavySearchOffset)} rows;
+          </li>
+          <li>a proximity search wider than {format(API_LIMITS.heavyProximityRadius)} metres; or</li>
+          <li>a geohash prefix of {API_LIMITS.geohashPrefixMin} characters.</li>
+        </ul>
+      </li>
+    </ul>
     <p>
-      Requests are limited per IP address each minute, with a stricter limit for heavy ones:
-      search pages of more than {format(API_LIMITS.heavySearchLimit)} rows or starting past row{" "}
-      {format(API_LIMITS.heavySearchOffset)}, proximity searches wider than{" "}
-      {format(API_LIMITS.heavyProximityRadius)} metres, and geohash prefixes of{" "}
-      {API_LIMITS.geohashPrefixMin} characters. Over a limit you get <code>429</code> with{" "}
-      <code>"error": "rate_limit_exceeded"</code>; wait a minute before trying again.
+      Each Cloudflare location keeps its own count, so the limits are approximate. Over a
+      limit the API answers <code>429</code> with <code>"error": "rate_limit_exceeded"</code>.
+      Wait a minute, then try again.
     </p>
-    <p>
-      Where an answer has a <code>Cache-Control</code> header, follow it rather than asking
-      again. A single toilet
-      comes with an <code>ETag</code>: send it back as <code>If-None-Match</code> and an
-      unchanged toilet costs a <code>304</code> with no body. If you need many toilets
-      regularly, use <a href={DATASET_PATH}>the dataset</a>.
-    </p>
+    <p>To stay well inside the limits:</p>
+    <ul>
+      <li>
+        <strong>Reuse answers.</strong> Many answers have a <code>Cache-Control</code> header
+        that says how many seconds (<code>max-age</code>) you can keep them. Keep your copy for
+        that long instead of asking again.
+      </li>
+      <li>
+        <strong>Check before you download a toilet again.</strong> An answer for a single
+        toilet has an <code>ETag</code> header. Next time, send that value back in an{" "}
+        <code>If-None-Match</code> header. If the toilet has not changed, you get an empty{" "}
+        <code>304</code> answer and can keep using your copy.
+      </li>
+      <li>
+        <strong>Need most of the toilets, or fresh copies often?</strong> Download{" "}
+        <a href={DATASET_PATH}>the dataset</a>: one file, JSON or CSV, updated every day.
+      </li>
+    </ul>
   </section>
 
   <section class="developers-section" aria-labelledby="changes">
-    <h2 id="changes">Changes</h2>
-    <p>
-      The operations on this page are stable. They change by adding things (a new field, an
-      optional parameter, a new error code), so ignore fields you do not know. Anything that
-      would break a client gets 90 days' notice, and the new form runs beside the old one.
-      During the notice the operation will send <code>Deprecation</code>, <code>Link</code>{" "}
-      and <code>Sunset</code> headers. The one exception: to stop abuse, or to protect privacy
-      or the database, we may tighten what the API accepts at once.
-    </p>
-    <p>
-      The other operations in the documentation are not for your use. Those marked internal
-      serve this site and may change without notice: adding and editing toilets, the map's
-      download and sync calls, and place search, which relies on OpenStreetMap's Nominatim,
-      whose usage policy does not let us offer it on. Those marked frozen (feedback and the old
-      GraphQL API) are kept unchanged for the Toilet Map app, not for new uses.
-    </p>
+    <h2 id="changes">Stability and changes</h2>
+    <ul>
+      <li>
+        The operations on this page are stable. We change them only by adding things (a
+        field, an optional parameter, an error code), so ignore anything you do not
+        recognise.
+      </li>
+      <li>
+        If a change would break your code, we give 90 days' notice and keep the old form
+        working until then. During a notice period the operation sends{" "}
+        <code>Deprecation</code>, <code>Link</code> and <code>Sunset</code> headers. No
+        notice period is running now.
+      </li>
+      <li>
+        To stop abuse, or to protect privacy or the database, we may tighten what the API
+        accepts without notice.
+      </li>
+      <li>
+        Everything else in the documentation, including adding and editing toilets, is marked
+        internal or frozen. Internal operations serve this site and can change without
+        notice. Frozen ones are kept as they are for the Toilet Map app, not for new uses. Do
+        not build on either.
+      </li>
+    </ul>
   </section>
 
   <section class="developers-section" aria-labelledby="licence">
@@ -187,9 +223,8 @@ const format = (value: number) => value.toLocaleString("en-GB");
   <section class="developers-section" aria-labelledby="contact">
     <h2 id="contact">Get in touch</h2>
     <p>
-      To correct a toilet, use its page or the <a href="/feedback">feedback form</a>. For
-      anything else, see <a href="/contact">contact us</a>. To report a problem with the API,
-      open an issue in the <a href={ISSUES_URL}>public repository</a>.
+      To ask us something, see <a href="/contact">contact us</a>. To report a problem with the
+      API, open an issue in the <a href={ISSUES_URL}>public repository</a>.
     </p>
   </section>
 </ContentLayout>
