@@ -18,7 +18,7 @@ const props = (overrides: Partial<CoordinatesEntryProps> = {}): CoordinatesEntry
 const show = (overrides: Partial<CoordinatesEntryProps> = {}) => {
   const given = props(overrides);
   const { container } = render(<CoordinatesEntry {...given} />);
-  const view = within(container);
+  const view = within(container as HTMLElement);
   return {
     container,
     given,
@@ -36,7 +36,9 @@ describe("CoordinatesEntry", () => {
     expect(box.getAttribute("aria-describedby")).toBe("p-coords-hint");
     expect(box.hasAttribute("aria-invalid")).toBe(false);
     expect(container.querySelector("#p-coords-hint")?.textContent).toContain("Google Maps link");
-    expect(within(container).getByRole("button", { name: "Show on map" })).toBeTruthy();
+    expect(
+      within(container as HTMLElement).getByRole("button", { name: "Show on map" }),
+    ).toBeTruthy();
     // The row holding the box and Show on map, for the picker to keep in view.
     expect(given.showOnMapRef.current?.contains(box)).toBe(true);
     expect(container.querySelector('[role="alert"]')).toBeNull();

@@ -33,7 +33,7 @@ const props = (overrides: Partial<SearchToolbarProps> = {}): SearchToolbarProps 
 });
 const show = (overrides: Partial<SearchToolbarProps> = {}) => {
   const { container } = render(<SearchToolbar {...props(overrides)} />);
-  const view = within(container);
+  const view = within(container as HTMLElement);
   return { view, box: view.getByRole("searchbox") };
 };
 
