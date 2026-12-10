@@ -1,4 +1,4 @@
-import { expect, type Page } from "@playwright/test";
+import { expect, type Locator, type Page } from "@playwright/test";
 
 type Overflow = {
   clientWidth: number;
@@ -104,4 +104,16 @@ export async function expectNoHorizontalOverflow(page: Page) {
   ).toBeLessThanOrEqual(clientWidth);
   expect(offenders, `elements extend past the ${clientWidth}px layout viewport`).toEqual([]);
   expect(sidewaysScrollers, "scroll containers have content wider than themselves").toEqual([]);
+}
+
+/**
+ * Whether `locator` is what a pointer would hit at a point inside it (its middle, or `at`, a
+ * fraction of its width and height): nothing else is drawn over it there.
+ */
+export function isOnTop(locator: Locator, at = { x: 0.5, y: 0.5 }): Promise<boolean> {
+  return locator.evaluate((el, f) => {
+    const r = el.getBoundingClientRect();
+    const hit = document.elementFromPoint(r.left + r.width * f.x, r.top + r.height * f.y);
+    return !!hit && el.contains(hit);
+  }, at);
 }

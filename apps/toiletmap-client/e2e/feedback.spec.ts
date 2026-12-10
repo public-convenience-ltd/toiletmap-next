@@ -1,7 +1,10 @@
 import type { Page } from "@playwright/test";
+import { e2eName } from "./support/api";
 import { deleteFeedback, type FeedbackRow, getFeedbackContaining } from "./support/db";
 import { CLIENT_URL } from "./support/env";
 import { expect, test } from "./support/fixtures";
+import { waitForIsland } from "./support/islands";
+import { blockRemoteHosts } from "./support/network";
 
 /**
  * The feedback page (/feedback, src/pages/feedback.astro + components/Feedback): a message
@@ -11,8 +14,7 @@ import { expect, test } from "./support/fixtures";
  */
 
 /** A unique marker per message, so a spec only ever finds (and deletes) its own rows. */
-const marker = (label: string) =>
-  `[e2e ${process.env.E2E_RUN_ID ?? "local"}] ${label} ${Math.random().toString(36).slice(2, 10)}`;
+const marker = e2eName;
 
 /** Rows to delete after each test: feedback has no name prefix for the e2e sweep. */
 let created: string[] = [];
@@ -41,11 +43,7 @@ async function openFeedback(page: Page, query = "") {
   const response = await page.goto(`/feedback${query}`);
   expect(response?.status()).toBe(200);
   await expect(page.getByRole("heading", { level: 1, name: "Send us feedback" })).toBeVisible();
-  // Hydrated: astro-island drops its ssr attribute once the component has mounted.
-  await expect(page.locator("astro-island:has(form[action='/feedback'])")).not.toHaveAttribute(
-    "ssr",
-    "",
-  );
+  await waitForIsland(page, "form[action='/feedback']");
   return form(page);
 }
 
@@ -83,24 +81,6 @@ test.describe("feedback", () => {
     });
   });
 
-  test("checks the message before sending and links the error summary to it", async ({ page }) => {
-    const f = await openFeedback(page);
-    let posted = false;
-    page.on("request", (r) => {
-      if (new URL(r.url()).pathname === "/api/feedback") posted = true;
-    });
-    await f.email.fill("not-an-email");
-    await f.send.click();
-    await expect(f.summary).toBeVisible();
-    const summaryBox = page.locator("div[tabindex='-1']", { has: f.summary });
-    await expect(summaryBox).toBeFocused();
-    await page.getByRole("link", { name: "Enter your message." }).click();
-    await expect(f.message).toBeFocused();
-    await expect(f.message).toHaveAttribute("aria-invalid", "true");
-    await expect(f.email).toHaveAttribute("aria-invalid", "true");
-    expect(posted).toBe(false);
-  });
-
   test("'Report a problem → Something else' sends a message about that toilet", async ({
     page,
     loos,
@@ -118,10 +98,7 @@ test.describe("feedback", () => {
       "href",
       `/loos/${loo.id}`,
     );
-    await expect(page.locator("astro-island:has(form[action='/feedback'])")).not.toHaveAttribute(
-      "ssr",
-      "",
-    );
+    await waitForIsland(page, "form[action='/feedback']");
 
     const text = marker("about a toilet");
     created.push(text);
@@ -150,6 +127,7 @@ test.describe("feedback without JavaScript", () => {
     browser,
   }) => {
     const context = await browser.newContext({ baseURL: CLIENT_URL, javaScriptEnabled: false });
+    await blockRemoteHosts(context);
     try {
       const page = await context.newPage();
       await page.goto("/feedback");

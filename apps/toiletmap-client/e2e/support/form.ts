@@ -20,6 +20,11 @@ export function locationPicker(page: Page) {
      * there is nothing to say.
      */
     line: page.locator("#location-line"),
+    /** What a click or tap on the locked map says. */
+    lockedMessage: page
+      .locator('[aria-roledescription="map"]')
+      .locator("..")
+      .getByText("Choose Change location to move the pin."),
     /** A move over 50 m, for someone whose changes go live: the line's one sentence. */
     bigMoveLine: page
       .locator("#location-line")
