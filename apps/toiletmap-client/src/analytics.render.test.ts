@@ -1,23 +1,17 @@
 // @vitest-environment node
-import { existsSync, readFileSync } from "node:fs";
-import { resolve } from "node:path";
-import { pathToFileURL } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { builtWorker, hasBuild } from "./test/builtWorker.testutil";
 import { env as workerEnv } from "./test/cloudflare-workers.stub";
 
 /**
  * Plausible wiring in the built worker (dist/server/entry.mjs): the script tag on pages,
  * and /api/event reaching its own route rather than the generic /api proxy.
  *
- * Like render.test.ts this needs `astro build` output. It is skipped when dist/ is
- * missing or was built before the analytics routes existed (no /api/event route in the
- * build manifest), so a stale dist/ can't fail it.
+ * Like render.test.ts this needs `astro build` output: without it, or with a build from
+ * before the analytics routes, it is skipped locally and fails in CI
+ * (src/test/builtWorker.testutil.ts).
  */
-const entryPath = resolve(import.meta.dirname, "../dist/server/entry.mjs");
-const builtWithAnalytics =
-  existsSync(entryPath) && readFileSync(entryPath, "utf8").includes('"route":"/api/event"');
-
-type Handler = { fetch: (req: Request, env: unknown, ctx: unknown) => Promise<Response> };
+const builtWithAnalytics = hasBuild({ routes: ["/", "/api/event", "/js/p.js"] });
 
 const fetchBuilt = async (request: Request, extra: Record<string, unknown> = {}) => {
   const bindings = {
@@ -28,10 +22,7 @@ const fetchBuilt = async (request: Request, extra: Record<string, unknown> = {})
     ...extra,
   };
   Object.assign(workerEnv, bindings);
-  const entry = (await import(/* @vite-ignore */ pathToFileURL(entryPath).href)) as {
-    default: Handler;
-  };
-  return entry.default.fetch(request, bindings, { waitUntil: () => undefined });
+  return (await builtWorker()).fetch(request, bindings, { waitUntil: () => undefined });
 };
 
 afterEach(() => {

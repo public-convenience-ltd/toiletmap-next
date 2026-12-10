@@ -72,7 +72,9 @@ pnpm --filter @toiletmap/api-contract test
 ```
 
 The client's SSR render tests (`src/render.test.ts` and `src/*.render.test.ts`) need a build
-first: `pnpm --filter toiletmap-client build`. Without one they are skipped, not failed.
+first: `pnpm --filter toiletmap-client build`. Without one, or with one that lacks a route or
+page they test, they are skipped locally and fail when `CI` is set
+(`apps/toiletmap-client/src/test/builtWorker.testutil.ts`).
 
 Browser tests (Playwright) run against the full local stack:
 [apps/toiletmap-client/e2e/README.md](../apps/toiletmap-client/e2e/README.md).

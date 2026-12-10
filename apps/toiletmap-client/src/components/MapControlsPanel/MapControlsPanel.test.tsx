@@ -1,6 +1,7 @@
-import { render, screen, within } from "@testing-library/preact";
+import { act, render, screen, within } from "@testing-library/preact";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { SEARCH_DEBOUNCE_MS } from "../../hooks/usePlaceSearch";
 import { DEFAULT_FILTERS } from "../../types/filters";
 import MapControlsPanel from "./index";
 
@@ -18,6 +19,7 @@ const setup = (overrides: Partial<Parameters<typeof MapControlsPanel>[0]> = {}) 
 };
 
 afterEach(() => {
+  vi.useRealTimers();
   vi.unstubAllGlobals();
 });
 
@@ -122,12 +124,16 @@ describe("MapControlsPanel", () => {
     const user = userEvent.setup();
     setup();
     const input = screen.getByRole("searchbox", { name: "Search for a location" });
-    await user.type(input, "Leeds");
+    vi.useFakeTimers();
+    await userEvent.setup({ advanceTimers: vi.advanceTimersByTime }).type(input, "Leeds");
     // Nominatim forbids autocomplete: typing a place name only says how to search.
     expect(screen.getByRole("status")).toHaveTextContent("Press Enter to search for places.");
     expect(input).toHaveAccessibleDescription("Press Enter to search for places.");
-    await new Promise((resolve) => setTimeout(resolve, 500));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(SEARCH_DEBOUNCE_MS);
+    });
     expect(fetchMock).not.toHaveBeenCalled();
+    vi.useRealTimers();
     await user.keyboard("{Enter}");
     expect(
       await screen.findByRole("button", { name: "Leeds, West Yorkshire" }),
