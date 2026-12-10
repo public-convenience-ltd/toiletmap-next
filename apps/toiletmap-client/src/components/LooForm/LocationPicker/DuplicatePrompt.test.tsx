@@ -1,8 +1,10 @@
-import { fireEvent, render, screen } from "@testing-library/preact";
+import { render, within } from "@testing-library/preact";
 import { describe, expect, it, vi } from "vitest";
 import DuplicatePrompt, { type DuplicatePromptProps } from "./DuplicatePrompt";
+import { LOCATION_ERROR_ID } from "./ids";
 import type { NearbyMatch } from "./nearby";
 
+// The form's handlers (Edit, Restore, No) are covered by LocationPicker.test.tsx.
 const ACTIVE: NearbyMatch = {
   kind: "active",
   loo: { id: "abc/1", name: "Station toilets", active: true, location: { lat: 51.5, lng: -0.1 } },
@@ -14,8 +16,8 @@ const REMOVED: NearbyMatch = {
   distance: 8,
 };
 
-const show = (props: Partial<DuplicatePromptProps> = {}) =>
-  render(
+const show = (props: Partial<DuplicatePromptProps> = {}) => {
+  const { container } = render(
     <DuplicatePrompt
       match={ACTIVE}
       blocked={false}
@@ -23,57 +25,48 @@ const show = (props: Partial<DuplicatePromptProps> = {}) =>
       onNotTheSame={vi.fn()}
       {...props}
     />,
-  ).container.innerHTML;
+  );
+  const group = container.querySelector("fieldset") as HTMLFieldSetElement;
+  return { group, view: within(group) };
+};
 
-// The markup is pinned whole: moving it out of LocationPicker.tsx changed none of it.
 describe("DuplicatePrompt", () => {
-  it("asks about an active toilet, linking to its edit page", () => {
-    expect(show()).toMatchInlineSnapshot(
-      `"<fieldset aria-labelledby="p-prompt" tabindex="-1" data-focus="prompt" class="_prompt_4ddc4d"><div class="notice notice--info notice--compact"><span aria-hidden="true" class="notice__icon notice__disc"><span data-glyph="i" class="notice__glyph"></span></span><div class="notice__body"><p id="P0-0" class="notice__title"><span id="p-prompt">There's already a toilet 12 m away: <strong>Station toilets</strong>. Is it the same one?</span></p><div class="notice__actions"><a href="/loos/abc%2F1/edit" class="button">Edit that toilet</a><button type="button" class="button button--secondary">No, this is a different toilet</button></div></div></div></fieldset>"`,
+  it("asks about an active toilet in a focusable group named by the question", () => {
+    const { group, view } = show();
+    expect(group.getAttribute("aria-labelledby")).toBe("p-prompt");
+    expect(group.tabIndex).toBe(-1);
+    expect(group.dataset.focus).toBe("prompt");
+    expect(group.id).toBe("");
+    expect(group.querySelector("#p-prompt")?.textContent).toBe(
+      "There's already a toilet 12 m away: Station toilets. Is it the same one?",
     );
+    expect(group.querySelector(".notice")?.classList).toContain("notice--info");
+    expect(group.querySelector(".notice")?.hasAttribute("role")).toBe(false);
+    expect(view.getByRole("link", { name: "Edit that toilet" }).getAttribute("href")).toBe(
+      "/loos/abc%2F1/edit",
+    );
+    expect(view.getByRole("button", { name: "No, this is a different toilet" })).toBeTruthy();
   });
 
   it("is the location's inline error when Save was blocked by it", () => {
-    expect(show({ blocked: true })).toMatchInlineSnapshot(
-      `"<fieldset id="error-location" aria-labelledby="p-prompt" tabindex="-1" data-focus="prompt" class="_prompt_4ddc4d"><div class="notice notice--error notice--compact"><span aria-hidden="true" class="notice__icon notice__disc"><span class="icon"><svg fill="currentColor" aria-hidden="true" class="small"><use href="/sprites/solid.svg#xmark"></use></svg></span></span><div class="notice__body"><p id="P0-0" class="notice__title"><span id="p-prompt">There's already a toilet 12 m away: <strong>Station toilets</strong>. Is it the same one?</span></p><div class="notice__actions"><a href="/loos/abc%2F1/edit" class="button">Edit that toilet</a><button type="button" class="button button--secondary">No, this is a different toilet</button></div></div></div></fieldset>"`,
-    );
+    const { group } = show({ blocked: true });
+    expect(group.id).toBe(LOCATION_ERROR_ID);
+    expect(group.querySelector(".notice")?.classList).toContain("notice--error");
   });
 
   it("asks about a removed toilet, linking to its page", () => {
-    expect(show({ match: REMOVED })).toMatchInlineSnapshot(
-      `"<fieldset aria-labelledby="p-prompt" tabindex="-1" data-focus="prompt" class="_prompt_4ddc4d"><div class="notice notice--info notice--compact"><span aria-hidden="true" class="notice__icon notice__disc"><span data-glyph="i" class="notice__glyph"></span></span><div class="notice__body"><p id="P0-0" class="notice__title"><span id="p-prompt">A removed toilet was recorded 8 m away. Is this the same toilet, back again?</span></p><div class="notice__actions"><a href="/loos/gone" class="button">Restore it</a><button type="button" class="button button--secondary">No, this is a different toilet</button></div></div></div></fieldset>"`,
+    const { group, view } = show({ match: REMOVED });
+    expect(group.querySelector("#p-prompt")?.textContent).toBe(
+      "A removed toilet was recorded 8 m away. Is this the same toilet, back again?",
     );
+    expect(view.getByRole("link", { name: "Restore it" }).getAttribute("href")).toBe("/loos/gone");
   });
 
-  it("uses the form's handlers when it has them", () => {
-    const onEditExisting = vi.fn();
-    const onRestoreExisting = vi.fn();
-    const onNotTheSame = vi.fn();
-    const { unmount } = render(
-      <DuplicatePrompt
-        match={ACTIVE}
-        blocked={false}
-        labelId="p-prompt"
-        onEditExisting={onEditExisting}
-        onRestoreExisting={onRestoreExisting}
-        onNotTheSame={onNotTheSame}
-      />,
-    );
-    fireEvent.click(screen.getByRole("button", { name: "Edit that toilet" }));
-    fireEvent.click(screen.getByRole("button", { name: "No, this is a different toilet" }));
-    expect(onEditExisting).toHaveBeenCalledWith("abc/1");
-    expect(onNotTheSame).toHaveBeenCalledTimes(1);
-    unmount();
-    render(
-      <DuplicatePrompt
-        match={REMOVED}
-        blocked={false}
-        labelId="p-prompt"
-        onRestoreExisting={onRestoreExisting}
-        onNotTheSame={onNotTheSame}
-      />,
-    );
-    fireEvent.click(screen.getByRole("button", { name: "Restore it" }));
-    expect(onRestoreExisting).toHaveBeenCalledWith("gone");
+  it("uses buttons, not links, when the form has handlers", () => {
+    const handlers = { onEditExisting: vi.fn(), onRestoreExisting: vi.fn() };
+    expect(show(handlers).view.getByRole("button", { name: "Edit that toilet" })).toBeTruthy();
+    expect(
+      show({ ...handlers, match: REMOVED }).view.getByRole("button", { name: "Restore it" }),
+    ).toBeTruthy();
   });
 });

@@ -2,6 +2,7 @@ import { act, renderHook, waitFor } from "@testing-library/preact";
 import type { GeocodeResult } from "@toiletmap/api-contract";
 import type L from "leaflet";
 import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from "vitest";
+import { stubFetch } from "../test/stubs.testutil";
 import {
   looksLikePostcode,
   resultBounds,
@@ -51,8 +52,7 @@ const asMapRef = (map: ReturnType<typeof fakeMap> | null) => ({
 let fetchMock: Mock<typeof fetch>;
 
 beforeEach(() => {
-  fetchMock = vi.fn<typeof fetch>();
-  vi.stubGlobal("fetch", fetchMock);
+  fetchMock = stubFetch();
 });
 
 afterEach(() => {
