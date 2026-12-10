@@ -1,6 +1,7 @@
 import { chromium, type FullConfig } from "@playwright/test";
 import { checkDatabase, e2eDatabaseUrl, sweepE2eRows } from "./support/db";
 import { AUTH_URL, CLIENT_URL, SERVER_URL } from "./support/env";
+import { blockRemoteHosts } from "./support/network";
 import { CLIENT_PORT } from "./support/ports";
 
 const fail = (message: string): never => {
@@ -68,7 +69,9 @@ async function warmUp(): Promise<void> {
 
   const browser = await chromium.launch();
   try {
-    const page = await browser.newPage({ baseURL: CLIENT_URL });
+    const context = await browser.newContext({ baseURL: CLIENT_URL });
+    await blockRemoteHosts(context);
+    const page = await context.newPage();
     for (const path of ["/", "/loos/add"]) {
       // The first visit can trigger Vite's "optimized dependencies changed. reloading".
       for (let attempt = 0; attempt < 2; attempt++) {

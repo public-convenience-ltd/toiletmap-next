@@ -1,10 +1,11 @@
-// Tests for the /auth/login and /auth/callback endpoints. The leading underscore keeps
+// Tests for the /auth/login, /auth/callback and /auth/logout endpoints. The leading underscore keeps
 // Astro from treating this file as a route.
 import { env } from "cloudflare:workers";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { RETURN_TO_COOKIE } from "../../utils/returnTo";
 import { GET as callback } from "./callback";
 import { GET as login } from "./login";
+import { GET as logout } from "./logout";
 
 // A name outside Latin-1: btoa() of it would throw.
 vi.mock("@toiletmap/auth", () => ({
@@ -167,6 +168,60 @@ describe("GET /auth/callback", () => {
       expect(value).not.toContain("ukasz");
     }
     expect(cookies.set.mock.calls.map(([name]) => name)).not.toContain("user_info");
+  });
+});
+
+describe("GET /auth/logout", () => {
+  const SESSION = ["id_token", "access_token", "signed_in", "user_info"];
+  const logoutWith = async () => {
+    const cookies = makeCookies(Object.fromEntries(SESSION.map((name) => [name, "x"])));
+    const res = (await call(logout, {
+      cookies,
+      redirect,
+      url: new URL("https://site.example/loos/abc?x=1"),
+    })) as Response;
+    return { res, cookies };
+  };
+
+  it("clears every session cookie: the tokens httpOnly, the flags readable, all secure on /", async () => {
+    const { cookies } = await logoutWith();
+    expect(cookies.delete.mock.calls.map(([name]) => name).sort()).toEqual([...SESSION].sort());
+    expect(cookies.jar.size).toBe(0);
+    const opts = (name: string) => cookies.delete.mock.calls.find(([n]) => n === name)?.[1];
+    for (const name of ["id_token", "access_token"]) {
+      expect(opts(name), name).toEqual({
+        httpOnly: true,
+        secure: true,
+        sameSite: "lax",
+        path: "/",
+      });
+    }
+    for (const name of ["signed_in", "user_info"]) {
+      expect(opts(name), name).toEqual({
+        httpOnly: false,
+        secure: true,
+        sameSite: "lax",
+        path: "/",
+      });
+    }
+  });
+
+  it("ends the Auth0 session too, returning to the site's origin", async () => {
+    const { res } = await logoutWith();
+    expect(res.status).toBe(302);
+    const location = new URL(res.headers.get("Location") ?? "");
+    expect(`${location.origin}${location.pathname}`).toBe("https://tenant.example/v2/logout");
+    expect(Object.fromEntries(location.searchParams)).toEqual({
+      client_id: "client",
+      returnTo: "https://site.example",
+    });
+  });
+
+  it("goes home when Auth0 isn't configured, still clearing the cookies", async () => {
+    Object.assign(env, { AUTH0_ISSUER_BASE_URL: undefined, AUTH0_CLIENT_ID: undefined });
+    const { res, cookies } = await logoutWith();
+    expect(res.headers.get("Location")).toBe("/");
+    expect(cookies.jar.size).toBe(0);
   });
 });
 

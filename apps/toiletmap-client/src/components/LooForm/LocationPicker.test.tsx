@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import userEvent from "@testing-library/user-event";
 import { useState } from "preact/hooks";
 import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from "vitest";
+import { SEARCH_DEBOUNCE_MS } from "../../hooks/usePlaceSearch";
 import { onTheWire } from "../../test/wire";
 import { MAP_VIEW_STORAGE_KEY } from "../LooMap/mapView";
 import type { LatLng } from "./geometry";
@@ -12,6 +13,7 @@ import LocationPicker, {
   type LocationPickerProps,
   MIN_CONFIRM_ZOOM,
   MOVING_MAP_LABEL,
+  NEARBY_DEBOUNCE_MS,
   type PickerResolution,
   ZOOM_IN_GUARD_MS,
 } from "./LocationPicker";
@@ -466,9 +468,16 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.useRealTimers();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
+
+/** Moves fake timers on by `ms`, running whatever that sets off. */
+const advance = (ms: number) =>
+  act(async () => {
+    await vi.advanceTimersByTimeAsync(ms);
+  });
 
 describe("LocationPicker: never moves by accident", () => {
   it.each([
@@ -1158,9 +1167,10 @@ describe("LocationPicker: nearby toilets", () => {
     await user.click(button("Change location"));
     await waitFor(() => expect(nearbyDots()).toHaveLength(2));
     const calls = proximityCalls().length;
+    vi.useFakeTimers();
     pan(offset(SPOT, 500, 0), 14);
     expect(nearbyDots()).toHaveLength(0);
-    await new Promise((resolve) => setTimeout(resolve, 500));
+    await advance(NEARBY_DEBOUNCE_MS);
     expect(proximityCalls()).toHaveLength(calls);
   });
 
@@ -1906,9 +1916,13 @@ describe("LocationPicker: search keyboard and feedback", () => {
     expect(calls).toEqual(["/api/geocode?q=M1&mode=suggest"]);
 
     await user.clear(searchbox());
-    await user.type(searchbox(), "Manchester");
-    await new Promise((resolve) => setTimeout(resolve, 500));
+    vi.useFakeTimers();
+    await userEvent
+      .setup({ advanceTimers: vi.advanceTimersByTime })
+      .type(searchbox(), "Manchester");
+    await advance(SEARCH_DEBOUNCE_MS);
     expect(calls).toHaveLength(1);
+    vi.useRealTimers();
     await user.keyboard("{Enter}");
     expect(calls).toEqual(["/api/geocode?q=M1&mode=suggest", "/api/geocode?q=Manchester"]);
   });
@@ -2509,8 +2523,14 @@ describe("LocationPicker: duplicate check as the map stops", () => {
     expect(onChange).not.toHaveBeenCalled();
     expect(button("Use this location")).toHaveFocus();
 
+    const checks = proximityCalls().length;
+    vi.useFakeTimers();
     pan(offset(SPOT, 2, 0));
-    await new Promise((resolve) => setTimeout(resolve, 600));
+    await advance(NEARBY_DEBOUNCE_MS);
+    expect(proximityCalls()).toHaveLength(checks + 1);
+    vi.useRealTimers();
+    // The check runs once that answer is read: give it the turn it needs.
+    await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
     expect(screen.queryByRole("group", { name: /There's already a toilet/ })).toBeNull();
     expect(await resolveWith(controller)).toMatchObject({ kind: "ok", source: "auto" });
   });

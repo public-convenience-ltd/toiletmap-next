@@ -85,25 +85,39 @@ function clientWranglerConfig(): string {
   return path;
 }
 
-/** Specs that also run on the phone-sized projects. */
+/**
+ * Specs that also run on both phones: what they check depends on the screen, touch or the
+ * browser's layout. Specs about data and saving (edit, report, freshness, …) run on desktop
+ * Chromium only, apart from one save journey on mobile WebKit (below).
+ */
 const MOBILE_SPECS = [
   "map.spec.ts",
-  "edit.spec.ts",
   "layout.spec.ts",
-  "freshness.spec.ts",
   "picker.spec.ts",
-  "report.spec.ts",
   "panel.spec.ts",
   // The developer tools panel, opened by touch on a phone.
   "devtools.spec.ts",
-  // Content pages, the blog and the CMS: text pages must scroll on phones.
+  // Content pages: text pages must scroll on phones (the blog and CMS tests are @desktop).
   "content.spec.ts",
-  // Key-state screenshots (test-results/screenshots), on phones too.
-  "screenshots.spec.ts",
 ];
 
 /** Specs that also run on a phone in landscape. */
 const LANDSCAPE_SPECS = ["panel.spec.ts", "layout.spec.ts"];
+
+/**
+ * Tags that keep a test to some projects, so no test is started only to skip itself:
+ * `@desktop` desktop-chromium only, `@pixel` mobile-chromium only, `@iphone` mobile-webkit
+ * only, `@landscape` the landscape projects only, `@not-landscape` all but the landscape
+ * projects (tests that set their own viewport size, which would repeat the portrait run on the
+ * same device), `@not-iphone` all but mobile-webkit. A test takes the tag in its details
+ * (`{ tag: "@desktop" }`); a describe in its title, which Biome's Playwright rules expect.
+ */
+const ONLY_ELSEWHERE = {
+  desktop: /@pixel|@iphone|@landscape/,
+  mobileChromium: /@desktop|@iphone|@landscape/,
+  mobileWebkit: /@desktop|@pixel|@landscape|@not-iphone/,
+  landscape: /@desktop|@pixel|@iphone|@not-landscape/,
+};
 
 export default defineConfig({
   testDir: "./e2e",
@@ -136,16 +150,21 @@ export default defineConfig({
     {
       name: "desktop-chromium",
       use: { ...devices["Desktop Chrome"] },
+      grepInvert: ONLY_ELSEWHERE.desktop,
     },
     {
       name: "mobile-chromium",
       use: { ...devices["Pixel 7"] },
-      testMatch: MOBILE_SPECS,
+      // Key-state screenshots (test-results/screenshots) on one phone too.
+      testMatch: [...MOBILE_SPECS, "screenshots.spec.ts"],
+      grepInvert: ONLY_ELSEWHERE.mobileChromium,
     },
     {
       name: "mobile-webkit",
       use: { ...devices["iPhone 13"] },
-      testMatch: MOBILE_SPECS,
+      // One save journey in WebKit: freshness.spec.ts's untagged test (the rest is @desktop).
+      testMatch: [...MOBILE_SPECS, "freshness.spec.ts"],
+      grepInvert: ONLY_ELSEWHERE.mobileWebkit,
     },
     {
       // A phone on its side: ≥768px wide but only 360px tall, so the panel is the card
@@ -153,12 +172,14 @@ export default defineConfig({
       name: "mobile-landscape",
       use: { ...devices["Pixel 7 landscape"] },
       testMatch: LANDSCAPE_SPECS,
+      grepInvert: ONLY_ELSEWHERE.landscape,
     },
     {
       // An iPhone on its side: under 768px wide (750×342) but short, so it gets the card too.
       name: "mobile-landscape-webkit",
       use: { ...devices["iPhone 13 landscape"] },
       testMatch: LANDSCAPE_SPECS,
+      grepInvert: ONLY_ELSEWHERE.landscape,
     },
   ],
   // Started in order: the server before the client, so wrangler gets the
