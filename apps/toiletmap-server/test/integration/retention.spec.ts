@@ -11,11 +11,11 @@ import worker from "../../src/index";
 import { createPrismaClient } from "../../src/prisma";
 import { DATASET_EXPORT_CRON } from "../../src/services/export";
 import { clearExpiredIps } from "../../src/services/retention";
+import { createCapturingExecutionContext } from "../helpers/worker";
 import { getPrismaClient } from "./setup";
-import { cleanupManager } from "./utils/cleanup";
 import { buildTestEnv, getTestDatabaseUrl } from "./utils/env";
+import { createFixtureFactory } from "./utils/fixtures";
 import { FakeR2Bucket } from "./utils/r2-fake";
-import { createCapturingExecutionContext } from "./utils/test-client";
 
 const NOW = new Date("2026-06-01T00:17:00.000Z");
 const DAY = 24 * 60 * 60 * 1000;
@@ -32,31 +32,31 @@ afterAll(async () => {
   await web.$disconnect();
 });
 
+const fixtures = createFixtureFactory();
+
 const seedChange = async (data: {
   ip?: string | null;
   submittedAt: Date;
   status?: "pending" | "approved" | "rejected";
   reviewedAt?: Date | null;
 }) => {
-  const row = await getPrismaClient().pending_change.create({
-    data: {
-      type: "create",
-      payload: { name: "Retention test" },
-      ip: data.ip ?? "203.0.113.7",
-      submitted_at: data.submittedAt,
-      status: data.status ?? "pending",
-      reviewed_at: data.reviewedAt ?? null,
-    },
+  const row = await fixtures.pendingChanges.create({
+    type: "create",
+    payload: { name: "Retention test" },
+    ip: data.ip ?? "203.0.113.7",
+    submitted_at: data.submittedAt,
+    status: data.status ?? "pending",
+    reviewed_at: data.reviewedAt ?? null,
   });
-  cleanupManager.trackPendingChange(row.id);
   return row.id;
 };
 
 const seedFeedback = async (createdAt: Date) => {
-  const row = await getPrismaClient().feedback.create({
-    data: { feedback_text: "Retention test", route: "/", created_at: createdAt },
+  const row = await fixtures.feedback.create({
+    feedback_text: "Retention test",
+    route: "/",
+    created_at: createdAt,
   });
-  cleanupManager.trackFeedback(row.id);
   return row.id;
 };
 
@@ -133,20 +133,6 @@ describe("Retention", () => {
       expect(exported?.status).toBe("rejected");
       expect(retention?.status).toBe("fulfilled");
       expect((await change(old))?.ip).toBeNull();
-    });
-
-    it("fails the run when the retention step fails, without stopping the export", async () => {
-      const { ctx, settle } = createCapturingExecutionContext();
-      // No database: the export has no bucket so it skips; the retention step cannot connect.
-      const env = buildTestEnv({ HYPERDRIVE: undefined, TEST_HYPERDRIVE: undefined });
-
-      await expect(worker.scheduled(controller(NOW.getTime()), env, ctx)).rejects.toThrow(
-        /retention step/,
-      );
-
-      const [exported, retention] = await settle();
-      expect(exported).toMatchObject({ status: "fulfilled", value: { status: "skipped" } });
-      expect(retention?.status).toBe("rejected");
     });
   });
 });

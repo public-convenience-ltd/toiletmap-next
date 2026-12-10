@@ -4,26 +4,18 @@
  */
 import { randomBytes } from "node:crypto";
 import { describe, expect, it } from "vitest";
-import { __adminRoleTestUtils } from "../../src/auth/auth0-lookups";
 import type { Prisma } from "../../src/prisma";
 import { PendingChangeService } from "../../src/services/pending-change/pending-change.service";
 import { getPrismaClient } from "./setup";
 import { cleanupManager } from "./utils/cleanup";
 import { createFixtureFactory } from "./utils/fixtures";
 import type { LooResponse } from "./utils/response-types";
-import { bearer, sessionHeaders } from "./utils/session";
+import { adminSessionHeaders, bearer } from "./utils/session";
 import { callApi, jsonRequest, readJson } from "./utils/test-client";
 
 const fixtures = createFixtureFactory();
 
-const adminHeaders = () => {
-  __adminRoleTestUtils.clearPermissionCache();
-  return sessionHeaders({
-    sub: "auth0|test-admin",
-    permissions: ["access:admin"],
-    profile: { email: "admin@example.com", name: "Test Admin" },
-  });
-};
+const adminHeaders = () => adminSessionHeaders();
 
 const seedPending = async (
   type: "remove" | "restore" | "update" | "create",
@@ -31,17 +23,14 @@ const seedPending = async (
   payload: Record<string, unknown>,
   extra: { submittedBy?: string; submittedAt?: Date } = {},
 ) => {
-  const record = await getPrismaClient().pending_change.create({
-    data: {
-      type,
-      loo_id: looId,
-      payload: payload as Prisma.InputJsonValue,
-      ip: "127.0.0.1",
-      submitted_by: extra.submittedBy ?? null,
-      ...(extra.submittedAt ? { submitted_at: extra.submittedAt } : {}),
-    },
+  const record = await fixtures.pendingChanges.create({
+    type,
+    loo_id: looId,
+    payload: payload as Prisma.InputJsonValue,
+    ip: "127.0.0.1",
+    submitted_by: extra.submittedBy ?? null,
+    ...(extra.submittedAt ? { submitted_at: extra.submittedAt } : {}),
   });
-  cleanupManager.trackPendingChange(record.id);
   return record;
 };
 

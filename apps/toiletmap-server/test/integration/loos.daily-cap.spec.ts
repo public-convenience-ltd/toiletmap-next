@@ -17,17 +17,13 @@ import { __adminRoleTestUtils } from "../../src/auth/auth0-lookups";
 import { __moderationAlertTestUtils } from "../../src/services/moderation-alert";
 import { DEFAULT_ACCOUNT_DAILY_CAP } from "../../src/services/write-caps";
 import type { Env } from "../../src/types";
+import { createCapturingExecutionContext } from "../helpers/worker";
 import { getPrismaClient } from "./setup";
 import { cleanupManager } from "./utils/cleanup";
 import { createFixtureFactory, uniqueLocation } from "./utils/fixtures";
 import type { QueuedBody } from "./utils/response-types";
 import { bearer, sessionHeaders } from "./utils/session";
-import {
-  callApi,
-  createCapturingExecutionContext,
-  jsonRequest,
-  readJson,
-} from "./utils/test-client";
+import { callApi, jsonRequest, readJson } from "./utils/test-client";
 
 const fixtures = createFixtureFactory();
 

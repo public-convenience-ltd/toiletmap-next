@@ -10,7 +10,6 @@
  * - heavy reads take the stricter `heavy:<ip>` limit, confirmed admins excepted.
  */
 import { MAX_SEARCH_OFFSET } from "@toiletmap/api-contract/limits";
-import { Hono } from "hono";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { __adminRoleTestUtils } from "../../src/auth/auth0-lookups";
 import {
@@ -26,7 +25,13 @@ import {
   SYNC_CURSOR_MAX_AGE_DAYS,
 } from "../../src/services/loo";
 import type { LooService } from "../../src/services/loo/loo.service";
-import type { AppVariables, Env, RequestUser } from "../../src/types";
+import type { Env, RequestUser } from "../../src/types";
+import {
+  appWith,
+  createCapturingExecutionContext,
+  createTestExecutionContext,
+  installEdgeCache,
+} from "../helpers/worker";
 
 const LOO_ID = "0123456789abcdef01234567";
 
@@ -66,21 +71,10 @@ const createFakeService = () => {
   return { service: service as unknown as LooService, calls };
 };
 
-const ctx = {
-  waitUntil: () => undefined,
-  passThroughOnException: () => undefined,
-} as unknown as ExecutionContext;
+const ctx = createTestExecutionContext();
 
-const buildApp = (service: LooService, user?: RequestUser) => {
-  const app = new Hono<{ Variables: AppVariables; Bindings: Env }>();
-  app.use("*", async (c, next) => {
-    c.set("looService", service);
-    if (user) c.set("user", user);
-    await next();
-  });
-  app.route("/api/loos", loosRouter);
-  return app;
-};
+const buildApp = (service: LooService, user?: RequestUser) =>
+  appWith("/api/loos", loosRouter, { looService: service, user });
 
 const request = (
   service: LooService,
@@ -448,40 +442,19 @@ describe("write body limit", () => {
 });
 
 describe("edge-cache keys", () => {
-  const store = new Map<string, Response>();
-  let pending: Promise<unknown>[] = [];
-  let original: PropertyDescriptor | undefined;
-  const cachingCtx = {
-    waitUntil: (p: Promise<unknown>) => {
-      pending.push(p);
-    },
-    passThroughOnException: () => undefined,
-  } as unknown as ExecutionContext;
+  let edge: ReturnType<typeof installEdgeCache>;
+  let store: Map<string, Response>;
+  let cachingCtx: ExecutionContext;
+  let pending: Promise<unknown>[];
 
   beforeEach(() => {
-    store.clear();
-    pending = [];
-    original = Object.getOwnPropertyDescriptor(globalThis, "caches");
-    const keyOf = (req: RequestInfo | URL) =>
-      typeof req === "string" ? req : req instanceof URL ? req.href : req.url;
-    Object.defineProperty(globalThis, "caches", {
-      configurable: true,
-      writable: true,
-      value: {
-        default: {
-          match: (req: RequestInfo | URL) => Promise.resolve(store.get(keyOf(req))?.clone()),
-          put: (req: RequestInfo | URL, res: Response) => {
-            store.set(keyOf(req), res.clone());
-            return Promise.resolve();
-          },
-        },
-      },
-    });
+    edge = installEdgeCache();
+    store = edge.store;
+    ({ ctx: cachingCtx, tasks: pending } = createCapturingExecutionContext());
   });
 
   afterEach(() => {
-    if (original) Object.defineProperty(globalThis, "caches", original);
-    else Reflect.deleteProperty(globalThis, "caches");
+    edge.restore();
   });
 
   const fetchCached = (service: LooService, path: string) =>

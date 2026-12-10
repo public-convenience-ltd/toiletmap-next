@@ -64,7 +64,7 @@ const SERVICE = "toiletmap-api";
  * Context fields that would identify a person. The logger drops them, so a
  * call site that adds one by mistake logs nothing personal.
  */
-export const PERSONAL_DATA_KEYS: ReadonlySet<string> = new Set([
+const PERSONAL_DATA_KEYS: ReadonlySet<string> = new Set([
   "ip",
   "clientIp",
   "userAgent",

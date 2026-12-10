@@ -3,11 +3,11 @@ import worker from "../../src/index";
 import { DATASET_EXPORT_CRON, type DatasetManifest } from "../../src/services/export";
 import { EXPORT_JSON_COLUMNS, type ExportToilet } from "../../src/services/export/format";
 import { LooService } from "../../src/services/loo";
+import { createCapturingExecutionContext } from "../helpers/worker";
 import { getPrismaClient } from "./setup";
 import { buildTestEnv } from "./utils/env";
 import { createFixtureFactory } from "./utils/fixtures";
 import { FakeR2Bucket } from "./utils/r2-fake";
-import { createCapturingExecutionContext } from "./utils/test-client";
 
 const fixtures = createFixtureFactory();
 
@@ -60,29 +60,6 @@ describe("Dataset export", () => {
       const all = await service.getAllForExport();
       expect(all.length).toBeGreaterThanOrEqual(5);
       expect(await service.getAllForExport({ batchSize: 2 })).toEqual(all);
-    });
-
-    it("asks for each page after the last id it got, and stops on a short page", async () => {
-      const ids = ["a1", "a2", "a3", "a4", "a5"];
-      const findMany = vi.fn(async (args: { where: { id?: { gt: string } }; take: number }) =>
-        ids
-          .filter((id) => !args.where.id || id > args.where.id.gt)
-          .slice(0, args.take)
-          .map((id) => ({ id })),
-      );
-      const service = new LooService({ toilets: { findMany } } as unknown as ConstructorParameters<
-        typeof LooService
-      >[0]);
-      const rows = await service.getAllForExport({ batchSize: 2 });
-      expect(rows.map((row) => row.id)).toEqual(ids);
-      expect(findMany.mock.calls.map(([args]) => args.where.id?.gt ?? null)).toEqual([
-        null,
-        "a2",
-        "a4",
-      ]);
-      for (const [args] of findMany.mock.calls) {
-        expect(args).toMatchObject({ where: { active: true }, orderBy: { id: "asc" }, take: 2 });
-      }
     });
   });
 

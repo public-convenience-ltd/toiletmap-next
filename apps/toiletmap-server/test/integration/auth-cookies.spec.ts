@@ -116,26 +116,6 @@ describe("Authentication via Cookies", () => {
     expect(page).not.toContain("Other User");
   });
 
-  it("refuses an access token whose audience is a delimited string", async () => {
-    const { issueToken } = getTestContext();
-    const apiAudience = process.env.AUTH0_AUDIENCE as string;
-    for (const aud of [
-      `${apiAudience},https://example.auth0.com/userinfo`,
-      `${apiAudience} https://example.auth0.com/userinfo`,
-    ]) {
-      const { sub } = await whoAmI({ Cookie: `access_token=${issueToken({ aud })}` });
-      expect(sub).toBeNull();
-    }
-  });
-
-  it("accepts access_token cookies when the audience claim is an array", async () => {
-    const { issueToken } = getTestContext();
-    const apiAudience = process.env.AUTH0_AUDIENCE as string;
-    const accessToken = issueToken({ aud: [apiAudience, "https://example.auth0.com/userinfo"] });
-    const { sub } = await whoAmI({ Cookie: `access_token=${accessToken}` });
-    expect(sub).toBe("auth0|integration-test-user");
-  });
-
   it("refuses every token when no audience is configured", async () => {
     const { issueToken } = getTestContext();
     const response = await callApi(

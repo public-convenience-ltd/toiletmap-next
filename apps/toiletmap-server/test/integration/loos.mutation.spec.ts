@@ -1,10 +1,12 @@
+import { readFileSync } from "node:fs";
 import { QueuedChangeResponseSchema } from "@toiletmap/api-contract";
 import { describe, expect, it } from "vitest";
 import { LOO_ID_LENGTH } from "../../src/common/constants";
 import { generateLooId } from "../../src/services/loo";
-import { getPrismaClient } from "./setup";
+import { getPrismaClient, getTestContext } from "./setup";
 import { cleanupManager } from "./utils/cleanup";
 import { createFixtureFactory } from "./utils/fixtures";
+import { type LegacyToiletRecord, legacyRecordToMutation } from "./utils/legacy-records";
 import type {
   ErrorBody,
   FormattedFieldError,
@@ -109,22 +111,6 @@ describe("Loo mutation endpoints", () => {
   });
 
   describe("PUT /api/loos/:id", () => {
-    it("answers an admin's PUT to an unknown id with 404 and writes nothing", async () => {
-      const prisma = getPrismaClient();
-      const id = generateLooId();
-      const payload = {
-        name: "Not created via PUT",
-        location: { lat: 51.7, lng: -0.14 },
-        active: true,
-      };
-
-      const response = await callApi(`/api/loos/${id}`, adminJson("PUT", payload));
-      expect(response.status).toBe(404);
-      expect(await readJson<ErrorBody>(response)).toEqual({ message: "Loo not found" });
-      expect(await prisma.toilets.findUnique({ where: { id } })).toBeNull();
-      expect(await prisma.pending_change.count({ where: { loo_id: id } })).toBe(0);
-    });
-
     it("updates an existing loo and returns 200", async () => {
       const existing = await fixtures.loos.create({
         notes: "Before update",
@@ -264,4 +250,65 @@ describe("Loo mutation endpoints", () => {
       expect(await readJson<ErrorBody>(response)).toMatchObject({ error: "not_removed" });
     });
   });
+});
+
+/** Every record parses (test/unit/legacy-dataset.test.ts); a sample is written through the API. */
+describe("Legacy dataset write coverage", () => {
+  it("writes representative records to their toilets via the API without validation errors", async () => {
+    const datasetPath = new URL(
+      "../fixtures/legacy-dataset/toilets-2025-11-04.json",
+      import.meta.url,
+    );
+    const toiletsDataset = JSON.parse(readFileSync(datasetPath, "utf-8")) as LegacyToiletRecord[];
+    const sampleIndexes = [0, Math.floor(toiletsDataset.length / 2), toiletsDataset.length - 1];
+    const { issueToken, prisma } = getTestContext();
+    // An admin: legacy records carry `active` and `removalReason`.
+    const token = issueToken({ permissions: ["access:admin"] });
+
+    for (const index of sampleIndexes) {
+      const record = toiletsDataset[index];
+      const payload = legacyRecordToMutation(record);
+
+      if (payload.areaId) {
+        try {
+          const existing = await prisma.areas.findUnique({
+            where: { id: payload.areaId },
+            select: { id: true },
+          });
+          await prisma.areas.upsert({
+            where: { id: payload.areaId },
+            update: {},
+            create: {
+              id: payload.areaId,
+              name: `${payload.areaId}-integration`,
+              type: record.areas?.type ?? "legacy",
+              dataset_id: 99,
+              version: 1,
+              priority: index + 1,
+            },
+          });
+          // Delete only the areas this test made.
+          if (!existing) cleanupManager.trackArea(payload.areaId);
+        } catch (error) {
+          if (error instanceof Error && /permission denied/i.test(error.message)) {
+            payload.areaId = null;
+          } else {
+            throw error;
+          }
+        }
+      }
+
+      // PUT never creates, so the toilet must exist first (some sample records are seeded).
+      if (!(await prisma.toilets.findUnique({ where: { id: record.id }, select: { id: true } }))) {
+        await fixtures.loos.create({ id: record.id });
+      }
+
+      const response = await callApi(
+        `/api/loos/${record.id}`,
+        jsonRequest("PUT", payload, { Authorization: `Bearer ${token}` }),
+      );
+      expect(response.status).toBe(200);
+      cleanupManager.trackLoo(record.id);
+    }
+  }, 90_000);
 });

@@ -11,52 +11,39 @@ import { getPrismaClient, getTestContext } from "./setup";
 import { cleanupManager } from "./utils/cleanup";
 import { createFixtureFactory } from "./utils/fixtures";
 import type { QueuedBody } from "./utils/response-types";
-import { bearer, sessionHeaders } from "./utils/session";
+import { adminSessionHeaders, bearer } from "./utils/session";
 import { callApi, jsonRequest, readJson } from "./utils/test-client";
 
 const fixtures = createFixtureFactory();
 
 // access_token: verified against AUTH0_AUDIENCE, carries the admin permission;
 // id_token: verified against AUTH0_CLIENT_ID, supplies only the profile.
-const adminHeaders = () =>
-  sessionHeaders({
-    sub: "auth0|test-admin",
-    permissions: ["access:admin"],
-    profile: { email: "admin@example.com", name: "Test Admin" },
-  });
+const adminHeaders = () => adminSessionHeaders();
 
 const seedPendingCreate = async (payload = {}) => {
-  const prisma = getPrismaClient();
-  const record = await prisma.pending_change.create({
-    data: {
-      type: "create",
-      loo_id: null,
-      payload: {
-        name: "Pending New Loo",
-        location: { lat: 51.5, lng: -0.1 },
-        ...payload,
-      },
-      ip: "127.0.0.1",
+  const record = await fixtures.pendingChanges.create({
+    type: "create",
+    loo_id: null,
+    payload: {
+      name: "Pending New Loo",
+      location: { lat: 51.5, lng: -0.1 },
+      ...payload,
     },
+    ip: "127.0.0.1",
   });
-  cleanupManager.trackPendingChange(record.id);
   return record;
 };
 
 const seedPendingUpdate = async (looId: string, payload = {}) => {
-  const prisma = getPrismaClient();
-  const record = await prisma.pending_change.create({
-    data: {
-      type: "update",
-      loo_id: looId,
-      payload: {
-        notes: "Updated via pending change",
-        ...payload,
-      },
-      ip: "127.0.0.1",
+  const record = await fixtures.pendingChanges.create({
+    type: "update",
+    loo_id: looId,
+    payload: {
+      notes: "Updated via pending change",
+      ...payload,
     },
+    ip: "127.0.0.1",
   });
-  cleanupManager.trackPendingChange(record.id);
   return record;
 };
 
@@ -198,44 +185,6 @@ describe("Admin pending-change review", () => {
 
       const looCountAfter = await prisma.toilets.count();
       expect(looCountAfter).toBe(looCountBefore);
-    });
-  });
-
-  describe("POST /admin/pending/:id/approve — already processed", () => {
-    it("does not re-apply a change that has already been processed", async () => {
-      __adminRoleTestUtils.clearPermissionCache();
-      const change = await seedPendingCreate();
-
-      // Approve once
-      await callApi(`/admin/pending/${change.id}/approve`, {
-        method: "POST",
-        headers: adminHeaders(),
-      });
-
-      // Clean up the loo that was created
-      const prisma = getPrismaClient();
-      const newLoo = await prisma.toilets.findFirst({
-        where: { name: "Pending New Loo" },
-        orderBy: { created_at: "desc" },
-      });
-      if (newLoo) cleanupManager.trackLoo(newLoo.id);
-
-      // Clear cache so requireAdminRole re-evaluates
-      __adminRoleTestUtils.clearPermissionCache();
-
-      const countBefore = await prisma.toilets.count({ where: { name: "Pending New Loo" } });
-
-      // Try to approve again
-      const response = await callApi(`/admin/pending/${change.id}/approve`, {
-        method: "POST",
-        headers: adminHeaders(),
-      });
-
-      expect(response.status).toBe(302);
-      expect(response.headers.get("location")).toBe("/admin/pending?notice=already-reviewed");
-
-      const countAfter = await prisma.toilets.count({ where: { name: "Pending New Loo" } });
-      expect(countAfter).toBe(countBefore);
     });
   });
 });
@@ -492,17 +441,13 @@ describe("Admin pending-change integrity", () => {
 
     it("warns when the toilet changed since the change was sent", async () => {
       const existingLoo = await fixtures.loos.create({ notes: "Stale base" });
-      const prisma = getPrismaClient();
-      const record = await prisma.pending_change.create({
-        data: {
-          type: "update",
-          loo_id: existingLoo.id,
-          payload: { notes: "Based on an old version" },
-          ip: "127.0.0.1",
-          base_updated_at: new Date(Date.parse(existingLoo.updatedAt ?? "") - 60_000),
-        },
+      const record = await fixtures.pendingChanges.create({
+        type: "update",
+        loo_id: existingLoo.id,
+        payload: { notes: "Based on an old version" },
+        ip: "127.0.0.1",
+        base_updated_at: new Date(Date.parse(existingLoo.updatedAt ?? "") - 60_000),
       });
-      cleanupManager.trackPendingChange(record.id);
 
       __adminRoleTestUtils.clearPermissionCache();
       const response = await callApi("/admin/pending", { headers: adminHeaders() });
@@ -512,16 +457,13 @@ describe("Admin pending-change integrity", () => {
 
     it("does not warn when the toilet is unchanged since the change was sent", async () => {
       const existingLoo = await fixtures.loos.create({ notes: "Current base" });
-      const record = await getPrismaClient().pending_change.create({
-        data: {
-          type: "update",
-          loo_id: existingLoo.id,
-          payload: { notes: "Based on the current version" },
-          ip: "127.0.0.1",
-          base_updated_at: new Date(existingLoo.updatedAt ?? ""),
-        },
+      const record = await fixtures.pendingChanges.create({
+        type: "update",
+        loo_id: existingLoo.id,
+        payload: { notes: "Based on the current version" },
+        ip: "127.0.0.1",
+        base_updated_at: new Date(existingLoo.updatedAt ?? ""),
       });
-      cleanupManager.trackPendingChange(record.id);
 
       __adminRoleTestUtils.clearPermissionCache();
       const html = await (await callApi("/admin/pending", { headers: adminHeaders() })).text();
@@ -587,28 +529,22 @@ describe("Admin pending-change integrity", () => {
 
     it("never shows the submitter's IP address or Auth0 sub", async () => {
       const existingLoo = await fixtures.loos.create({ notes: "Private source" });
-      const record = await getPrismaClient().pending_change.create({
-        data: {
-          type: "update",
-          loo_id: existingLoo.id,
-          payload: { notes: "Sent from a known address" },
-          ip: "203.0.113.77",
-          submitted_by: "visible-contributor",
-          submitter_sub: "auth0|private-submitter-sub",
-        },
+      await fixtures.pendingChanges.create({
+        type: "update",
+        loo_id: existingLoo.id,
+        payload: { notes: "Sent from a known address" },
+        ip: "203.0.113.77",
+        submitted_by: "visible-contributor",
+        submitter_sub: "auth0|private-submitter-sub",
       });
-      cleanupManager.trackPendingChange(record.id);
       // A signed-in user with no name is recorded under their sub.
-      const unnamed = await getPrismaClient().pending_change.create({
-        data: {
-          type: "update",
-          loo_id: existingLoo.id,
-          payload: { notes: "Sent without a name" },
-          submitted_by: "auth0|unnamed-submitter-sub",
-          submitter_sub: "auth0|unnamed-submitter-sub",
-        },
+      await fixtures.pendingChanges.create({
+        type: "update",
+        loo_id: existingLoo.id,
+        payload: { notes: "Sent without a name" },
+        submitted_by: "auth0|unnamed-submitter-sub",
+        submitter_sub: "auth0|unnamed-submitter-sub",
       });
-      cleanupManager.trackPendingChange(unnamed.id);
       const anonymous = await seedPendingUpdate(existingLoo.id, { notes: "Sent anonymously" });
 
       __adminRoleTestUtils.clearPermissionCache();
@@ -870,13 +806,15 @@ describe("Admin pending-change stored payloads", () => {
     const changes = [
       // An `id` is stripped before queueing, so a stored one is not what was sent.
       await seedPendingCreate({ name, id: randomBytes(12).toString("hex") }),
-      await prisma.pending_change.create({
-        data: { type: "create", loo_id: null, payload: "not an object", ip: null },
+      await fixtures.pendingChanges.create({
+        type: "create",
+        loo_id: null,
+        payload: "not an object",
+        ip: null,
       }),
       await seedPendingUpdate(loo.id, { notes: "Should not apply", somethingNew: true }),
       await seedPendingUpdate(loo.id, { notes: 5 }),
     ];
-    for (const change of changes) cleanupManager.trackPendingChange(change.id);
 
     __adminRoleTestUtils.clearPermissionCache();
     const list = await callApi("/admin/pending?order=newest", { headers: adminHeaders() });

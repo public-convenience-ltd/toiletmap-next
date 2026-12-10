@@ -10,7 +10,6 @@
 import { randomBytes } from "node:crypto";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { areaExplorerHref } from "../../src/admin/pages/insights";
-import { __adminRoleTestUtils } from "../../src/auth/auth0-lookups";
 import { createPrismaClient, type PrismaClientInstance } from "../../src/prisma";
 import {
   AREAS_NEEDING_ATTENTION,
@@ -20,13 +19,17 @@ import {
 import { getPrismaClient } from "./setup";
 import { cleanupManager } from "./utils/cleanup";
 import { getTestDatabaseUrl } from "./utils/env";
-import { sessionHeaders } from "./utils/session";
+import { createFixtureFactory } from "./utils/fixtures";
+import { adminSessionHeaders } from "./utils/session";
 import { callApi } from "./utils/test-client";
 
 const DAY = 24 * 60 * 60 * 1000;
 
 /** A privileged client: tests write audit rows, which the worker's role may not. */
 let admin: PrismaClientInstance;
+
+/** Seeds with the privileged client. */
+const fixtures = createFixtureFactory(() => admin);
 
 const seeded = {
   toilets: [] as string[],
@@ -146,34 +149,28 @@ const insertPending = async (data: {
   submitterSub?: string;
   payload?: Record<string, string>;
 }) => {
-  const row = await admin.pending_change.create({
-    data: {
-      type: "update",
-      loo_id: hexId(),
-      payload: data.payload ?? { notes: "x" },
-      ip: data.ip ?? null,
-      submitted_at: data.submittedAt,
-      status: data.status,
-      reviewed_at: data.reviewedAt ?? null,
-      reviewed_by: data.reviewedAt ? "moderator" : null,
-      submitted_by: data.submittedBy ?? null,
-      submitter_sub: data.submitterSub ?? null,
-    },
+  const row = await fixtures.pendingChanges.create({
+    type: "update",
+    loo_id: hexId(),
+    payload: data.payload ?? { notes: "x" },
+    ip: data.ip ?? null,
+    submitted_at: data.submittedAt,
+    status: data.status,
+    reviewed_at: data.reviewedAt ?? null,
+    reviewed_by: data.reviewedAt ? "moderator" : null,
+    submitted_by: data.submittedBy ?? null,
+    submitter_sub: data.submitterSub ?? null,
   });
-  cleanupManager.trackPendingChange(row.id);
   return row;
 };
 
 const insertFeedback = async (createdAt: Date, extra: { email?: string; text?: string } = {}) => {
-  const row = await admin.feedback.create({
-    data: {
-      feedback_text: extra.text ?? `Insights feedback ${tag()}`,
-      email: extra.email ?? null,
-      route: "/",
-      created_at: createdAt,
-    },
+  await fixtures.feedback.create({
+    feedback_text: extra.text ?? `Insights feedback ${tag()}`,
+    email: extra.email ?? null,
+    route: "/",
+    created_at: createdAt,
   });
-  cleanupManager.trackFeedback(row.id);
 };
 
 const overview = (now: Date, areaLimit?: number) =>
@@ -471,14 +468,8 @@ describe("InsightsService: database role", () => {
 });
 
 describe("GET /admin: the Overview page", () => {
-  const adminHeaders = () => {
-    __adminRoleTestUtils.clearPermissionCache();
-    return sessionHeaders({
-      sub: "auth0|insights-admin",
-      permissions: ["access:admin"],
-      profile: { name: "Insights Admin" },
-    });
-  };
+  const adminHeaders = () =>
+    adminSessionHeaders({ sub: "auth0|insights-admin", profile: { name: "Insights Admin" } });
 
   it("shows no contributor, email, IP, sub, removal reason or pending payload", async () => {
     const now = new Date();

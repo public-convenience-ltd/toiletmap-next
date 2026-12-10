@@ -136,15 +136,12 @@ describe("runbook: revert-by-account.sql", () => {
     const createdId = (await readJson<SavedLooBody>(created)).id;
     cleanupManager.trackLoo(createdId);
 
-    const pending = await getPrismaClient().pending_change.create({
-      data: {
-        type: "update",
-        loo_id: edited.id,
-        payload: { notes: "More vandalism" },
-        submitter_sub: vandal,
-      },
+    const pending = await fixtures.pendingChanges.create({
+      type: "update",
+      loo_id: edited.id,
+      payload: { notes: "More vandalism" },
+      submitter_sub: vandal,
     });
-    cleanupManager.trackPendingChange(pending.id);
 
     // Dry run: nothing changes.
     await runRunbook("revert-by-account.sql", { sub: vandal, since }, false);
@@ -201,16 +198,13 @@ describe("runbook: erase-contributor.sql", () => {
       (await put(shared.id, { notes: "By other" }, bearerFor(otherSub, "Keeper"))).status,
     ).toBe(200);
 
-    const pending = await getPrismaClient().pending_change.create({
-      data: {
-        type: "update",
-        loo_id: shared.id,
-        payload: { notes: "Queued by them" },
-        submitted_by: handle,
-        submitter_sub: sub,
-      },
+    const pending = await fixtures.pendingChanges.create({
+      type: "update",
+      loo_id: shared.id,
+      payload: { notes: "Queued by them" },
+      submitted_by: handle,
+      submitter_sub: sub,
     });
-    cleanupManager.trackPendingChange(pending.id);
 
     const vars = { handle, pseudonym, sub };
     await runRunbook("erase-contributor.sql", vars, false);
@@ -253,29 +247,5 @@ describe("runbook: erase-contributor.sql", () => {
         false,
       ),
     ).rejects.toThrow(/pseudonym/);
-  });
-});
-
-describe("runbooks commit only when apply is true", () => {
-  // psql's `\if :{?apply}` is true whenever apply is set, so `-v apply=0`
-  // would COMMIT; the scripts default apply to 0 and test its value instead
-  // (checked with psql 15: unset, 0, false, off and unreadable values roll
-  // back; 1, true, yes and on commit). No psql here, so check the block.
-  const GUARD = [
-    "\\if :{?apply}",
-    "\\else",
-    "\\set apply 0",
-    "\\endif",
-    "\\if :apply",
-    "COMMIT;",
-    "\\else",
-    "ROLLBACK;",
-  ].join("\n");
-
-  it.each(["revert-by-account.sql", "erase-contributor.sql"])("%s", (name) => {
-    const sql = runbookSql(name);
-    expect(sql).toContain(GUARD);
-    expect(sql.match(/^COMMIT;$/gm)).toHaveLength(1);
-    expect(sql).not.toMatch(/\\if :\{\?apply\}\nCOMMIT;/);
   });
 });

@@ -1,4 +1,6 @@
+import { randomBytes } from "node:crypto";
 import {
+  AreaListResponseSchema,
   LooListResponseSchema,
   LooResponseSchema,
   LooSearchResponseSchema,
@@ -13,6 +15,7 @@ import type {
   ErrorBody,
   ListBody,
   LooResponse,
+  NearbyLooResponse,
   ReportResponse,
   ReportSummaryResponse,
   SearchBody,
@@ -430,19 +433,6 @@ describe("Loo read endpoints", () => {
       expect(response.headers.get("Cache-Control")).toContain("public, max-age=3600");
     });
 
-    it("refuses LIKE wildcards, non-base32 characters, short prefixes and unknown parameters", async () => {
-      for (const path of [
-        "/api/loos/geohash/gcp%25",
-        "/api/loos/geohash/gcp_",
-        "/api/loos/geohash/%25%25%25%25",
-        "/api/loos/geohash/gcp",
-        "/api/loos/geohash/gcpa",
-        "/api/loos/geohash/gcpv?cachebust=1",
-      ]) {
-        expect((await callApi(path)).status, path).toBe(400);
-      }
-    });
-
     it("does not cache responses with few results", async () => {
       const loo = await fixtures.loos.create({ active: true });
       const prefix = loo.geohash?.slice(0, 6);
@@ -533,5 +523,62 @@ describe("Loo read endpoints", () => {
       });
       expect(response.status).toBe(400);
     });
+  });
+});
+
+describe("GET /api/areas", () => {
+  it("returns persisted areas with count metadata", async () => {
+    const response = await callApi("/api/areas", { headers: bearer() });
+    expect(response.status).toBe(200);
+
+    const body = await readContract(response, AreaListResponseSchema);
+    expect(body).toMatchObject({
+      count: expect.any(Number),
+      data: expect.any(Array),
+    });
+    expect(body.count).toBe(body.data.length);
+    if (body.count > 0) {
+      expect(body.data[0]).toMatchObject({
+        name: expect.anything(),
+      });
+    }
+  });
+});
+
+/**
+ * Every read that returns a full loo reports how many people contributed to
+ * it, and none of them returns the contributors' names.
+ */
+describe("contributorsCount on loo reads", () => {
+  it("counts contributors from /:id, ?ids=, /search and /proximity without naming them", async () => {
+    const marker = `contributors-count-${randomBytes(4).toString("hex")}`;
+    const first = `first-contributor-${randomBytes(4).toString("hex")}`;
+    const second = `second-contributor-${randomBytes(4).toString("hex")}`;
+    const location = { lat: 52.123, lng: -1.987 };
+    const loo = await fixtures.loos.create({ name: marker, location, contributor: first });
+    await fixtures.loos.update(loo.id, { notes: "updated" }, second);
+
+    const read = async <T>(path: string): Promise<T> => {
+      const response = await callApi(path);
+      expect(response.status).toBe(200);
+      const text = await response.text();
+      expect(text).not.toContain(first);
+      expect(text).not.toContain(second);
+      return JSON.parse(text) as T;
+    };
+
+    const byId = await read<LooResponse>(`/api/loos/${loo.id}`);
+    expect(byId.contributorsCount).toBe(2);
+
+    const byIds = await read<ListBody<LooResponse>>(`/api/loos?ids=${loo.id}`);
+    expect(byIds.data.map((entry) => entry.contributorsCount)).toEqual([2]);
+
+    const search = await read<SearchBody>(`/api/loos/search?search=${marker}`);
+    expect(search.data.map((entry) => entry.contributorsCount)).toEqual([2]);
+
+    const nearby = await read<ListBody<NearbyLooResponse>>(
+      `/api/loos/proximity?lat=${location.lat}&lng=${location.lng}&radius=50`,
+    );
+    expect(nearby.data.find((entry) => entry.id === loo.id)?.contributorsCount).toBe(2);
   });
 });

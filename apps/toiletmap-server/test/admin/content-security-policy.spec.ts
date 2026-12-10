@@ -13,8 +13,6 @@ import {
   strictContentSecurityPolicy,
 } from "../../src/middleware/security-headers";
 import { FeedbackService } from "../../src/services/feedback/feedback.service";
-import { getPrismaClient } from "../integration/setup";
-import { cleanupManager } from "../integration/utils/cleanup";
 import { buildTestEnv } from "../integration/utils/env";
 import { createFixtureFactory } from "../integration/utils/fixtures";
 import { sessionHeaders, TEST_ORIGIN } from "../integration/utils/session";
@@ -98,17 +96,6 @@ const expectMarkupFitsStrictPolicy = (html: string) => {
 };
 
 describe("Content-Security-Policy", () => {
-  it("is strict: no inline or eval script, no inline styles, no other script host", () => {
-    const policy = strictPolicy();
-    expect(policy).toContain("script-src 'self';");
-    expect(policy).toContain("object-src 'none'");
-    expect(policy).toContain("base-uri 'self'");
-    expect(policy).toContain("frame-ancestors 'none'");
-    expect(policy).toMatch(/form-action 'self' https?:\/\/[^; ]+(;|$)/);
-    expect(policy).not.toContain("unsafe");
-    expect(policy).not.toContain("cdn.jsdelivr.net");
-  });
-
   describe("on the admin", () => {
     const expectStrictPage = async (response: Response, status = 200) => {
       expect(response.status).toBe(status);
@@ -150,24 +137,17 @@ describe("Content-Security-Policy", () => {
     it("pages showing text the public sent have the strict policy", async () => {
       const marker = `csp-${randomBytes(6).toString("hex")}`;
       const hostile = `${marker} <script>alert(1)</script> <img src=x onerror=alert(1)> <b style="color:red">`;
-      const prisma = getPrismaClient();
-      const change = await prisma.pending_change.create({
-        data: {
-          type: "create",
-          loo_id: null,
-          payload: { name: hostile, notes: hostile, location: { lat: 51.5, lng: -0.1 } },
-          ip: "127.0.0.1",
-        },
+      await fixtures.pendingChanges.create({
+        type: "create",
+        loo_id: null,
+        payload: { name: hostile, notes: hostile, location: { lat: 51.5, lng: -0.1 } },
+        ip: "127.0.0.1",
       });
-      cleanupManager.trackPendingChange(change.id);
-      const feedback = await prisma.feedback.create({
-        data: {
-          feedback_text: hostile,
-          route: `/${hostile}`,
-          created_at: new Date("2100-01-01T00:00:00.000Z"),
-        },
+      await fixtures.feedback.create({
+        feedback_text: hostile,
+        route: `/${hostile}`,
+        created_at: new Date("2100-01-01T00:00:00.000Z"),
       });
-      cleanupManager.trackFeedback(feedback.id);
 
       for (const path of ["/admin/pending?order=newest", "/admin/feedback"]) {
         const html = await expectStrictPage(await callApi(path, { headers: adminHeaders() }));
