@@ -9,6 +9,7 @@ import {
 import { securityHeaders } from "../../src/middleware/security-headers";
 import { toCompressedLoo } from "../../src/services/loo/mappers";
 import { dumpEtag, etagMatches, fnv1a32, looEtag } from "../../src/utils/http-cache";
+import { createCapturingExecutionContext, installEdgeCache } from "../helpers/worker";
 
 describe("etagMatches", () => {
   const etag = 'W/"dump-1700000000000-42"';
@@ -100,40 +101,17 @@ describe("toCompressedLoo", () => {
 });
 
 describe("edge cache middleware", () => {
-  const store = new Map<string, Response>();
-  let pending: Promise<unknown>[] = [];
-  let original: PropertyDescriptor | undefined;
-
-  const ctx = {
-    waitUntil: (p: Promise<unknown>) => {
-      pending.push(p);
-    },
-    passThroughOnException: () => undefined,
-  } as unknown as ExecutionContext;
+  let edge: ReturnType<typeof installEdgeCache>;
+  let ctx: ExecutionContext;
+  let pending: Promise<unknown>[];
 
   beforeEach(() => {
-    store.clear();
-    pending = [];
-    original = Object.getOwnPropertyDescriptor(globalThis, "caches");
-    const keyOf = (req: RequestInfo | URL) =>
-      typeof req === "string" ? req : req instanceof URL ? req.href : req.url;
-    Object.defineProperty(globalThis, "caches", {
-      configurable: true,
-      writable: true,
-      value: {
-        default: {
-          match: (req: RequestInfo | URL) => Promise.resolve(store.get(keyOf(req))?.clone()),
-          put: (req: RequestInfo | URL, res: Response) => {
-            store.set(keyOf(req), res.clone());
-            return Promise.resolve();
-          },
-        },
-      },
-    });
+    edge = installEdgeCache();
+    ({ ctx, tasks: pending } = createCapturingExecutionContext());
   });
 
   afterEach(() => {
-    if (original) Object.defineProperty(globalThis, "caches", original);
+    edge.restore();
   });
 
   const buildApp = () => {
@@ -171,7 +149,7 @@ describe("edge cache middleware", () => {
     expect(first.headers.get("Access-Control-Allow-Origin")).toBe("https://a.example");
     await Promise.all(pending);
 
-    const stored = store.get("https://api.test/__cache/cached");
+    const stored = edge.store.get("https://api.test/__cache/cached");
     expect(stored).toBeDefined();
     for (const name of stored?.headers.keys() ?? []) {
       expect(name).not.toMatch(/^access-control-|^vary$|^set-cookie$|^x-ratelimit-/);
@@ -197,7 +175,9 @@ describe("edge cache middleware", () => {
     const first = await get(app, "/cached", {});
     expect(first.headers.get(EDGE_CACHE_HEADER)).toBe("miss");
     await Promise.all(pending);
-    expect(store.get("https://api.test/__cache/cached")?.headers.get(EDGE_CACHE_HEADER)).toBeNull();
+    expect(
+      edge.store.get("https://api.test/__cache/cached")?.headers.get(EDGE_CACHE_HEADER),
+    ).toBeNull();
 
     const second = await get(app, "/cached", {});
     expect(calls()).toBe(1);

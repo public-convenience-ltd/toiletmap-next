@@ -114,7 +114,13 @@ function overlappingMapControls(page: Page): Promise<string[]> {
   });
 }
 
-test.describe("map page layout on phones", () => {
+/*
+ * Tests that set their own viewport size are tagged @not-landscape: the size replaces the
+ * device's own, so on the landscape projects they would repeat the portrait projects' run on
+ * the same device (playwright.config.ts).
+ */
+
+test.describe("map page layout on phones @not-landscape", () => {
   for (const width of [360, 430]) {
     test(`the floating map controls don't overlap at ${width}px`, async ({ page }) => {
       await page.setViewportSize({ width, height: 800 });
@@ -144,14 +150,6 @@ test.describe("map page layout on phones", () => {
     await expect.poll(() => overlappingMapControls(page)).toEqual([]);
     await collapseDetails(page);
     await expect.poll(() => overlappingMapControls(page)).toEqual([]);
-  });
-
-  test("the page asks for an unzoomed, edge-to-edge viewport", async ({ page }) => {
-    await page.goto("/");
-    await expect(page.locator('meta[name="viewport"]')).toHaveAttribute(
-      "content",
-      "width=device-width, initial-scale=1, viewport-fit=cover",
-    );
   });
 
   test("below 768px map pages hide the footer and list its links in the menu", async ({
@@ -276,7 +274,10 @@ test.describe("page shell", () => {
     }
   });
 
-  test("form pages scroll the document, not <main>", async ({ page, loos }) => {
+  test("form pages scroll the document, not <main>", { tag: "@not-landscape" }, async ({
+    page,
+    loos,
+  }) => {
     const loo = await loos.create({}, "shell forms");
     // Short enough that every form is taller than the screen.
     await page.setViewportSize({ width: 360, height: 480 });
@@ -305,7 +306,9 @@ test.describe("page shell", () => {
     }
   });
 
-  test("the dataset page scrolls the document (no export bucket in dev)", async ({ page }) => {
+  test("the dataset page scrolls the document (no export bucket in dev)", {
+    tag: "@not-landscape",
+  }, async ({ page }) => {
     await page.setViewportSize({ width: 360, height: 480 });
     await page.goto("/dataset");
     await expect(page.getByRole("heading", { level: 1, name: "Toilet Data" })).toBeVisible();
@@ -320,7 +323,9 @@ test.describe("page shell", () => {
     expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
   });
 
-  test("the dataset reference scrolls the document", async ({ page }) => {
+  test("the dataset reference scrolls the document", { tag: "@not-landscape" }, async ({
+    page,
+  }) => {
     await page.setViewportSize({ width: 360, height: 480 });
     await page.goto("/dataset/reference");
     await expect(page.getByRole("heading", { level: 1, name: "Dataset Reference" })).toBeVisible();
@@ -337,7 +342,7 @@ test.describe("page shell", () => {
  * they sit to the left of them instead, and must never cover the search bar, the filter button
  * or the buttons beside it.
  */
-test.describe("map notices on a landscape phone", () => {
+test.describe("map notices on a landscape phone @not-landscape", () => {
   /** Somewhere with no toilets at all: the North Sea. */
   const EMPTY_VIEW = { lat: 54.8, lng: 3.5, zoom: 15 };
 
@@ -389,7 +394,7 @@ test.describe("map notices on a landscape phone", () => {
  * bottom one, so the map's floating controls must not add them again. Emulation has no
  * insets, so they are stubbed on :root (where the design system defines --safe-*).
  */
-test.describe("map controls and the safe-area insets", () => {
+test.describe("map controls and the safe-area insets @not-landscape", () => {
   const setInsets = (page: Page, insets: { top?: string; bottom?: string }) =>
     page.evaluate(({ top, bottom }) => {
       const root = document.documentElement.style;

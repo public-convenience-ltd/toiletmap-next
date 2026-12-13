@@ -11,6 +11,7 @@ import {
 } from "./api";
 import { deleteLoos, deletePendingChanges } from "./db";
 import { CLIENT_URL } from "./env";
+import { blockRemoteHosts } from "./network";
 
 export type StorageState = Awaited<ReturnType<BrowserContext["storageState"]>>;
 
@@ -34,22 +35,6 @@ type WorkerFixtures = {
   /** Cookies of a browser session that went through the real /auth/login flow. */
   authState: StorageState;
 };
-
-/** 1×1 transparent PNG served instead of OpenStreetMap tiles. */
-const BLANK_PNG = Buffer.from(
-  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=",
-  "base64",
-);
-
-/**
- * Never hit tile.openstreetmap.org from tests (usage policy, speed, flakiness).
- * Leaflet behaves the same with blank tiles.
- */
-async function blockMapTiles(context: BrowserContext): Promise<void> {
-  await context.route(/^https:\/\/([a-z]\.)?tile\.openstreetmap\.org\//, (route) =>
-    route.fulfill({ status: 200, contentType: "image/png", body: BLANK_PNG }),
-  );
-}
 
 /**
  * Signs in through the client's real flow: /auth/login → mock Auth0 login page
@@ -88,7 +73,7 @@ async function injectedSessionState(user?: MockUser): Promise<StorageState> {
 
 export const test = base.extend<TestFixtures, WorkerFixtures>({
   context: async ({ context }, use) => {
-    await blockMapTiles(context);
+    await blockRemoteHosts(context);
     await use(context);
   },
 
@@ -110,7 +95,7 @@ export const test = base.extend<TestFixtures, WorkerFixtures>({
         return;
       }
       const context = await browser.newContext({ baseURL: CLIENT_URL });
-      await blockMapTiles(context);
+      await blockRemoteHosts(context);
       const page = await context.newPage();
       await signInThroughMockAuth(page);
       const state = await context.storageState();
@@ -159,7 +144,7 @@ export const authedTest = test.extend<AuthedTestFixtures>({
   secondEditor: async ({ browser, authState }, use) => {
     const context = await browser.newContext({ baseURL: CLIENT_URL, storageState: authState });
     try {
-      await blockMapTiles(context);
+      await blockRemoteHosts(context);
       await use(await context.newPage());
     } finally {
       await context.close();

@@ -3,6 +3,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative, resolve, sep } from "node:path";
 import { parseFrontmatter } from "astro/markdown";
 import { describe, expect, it } from "vitest";
+import { DIST_CLIENT, hasBuild } from "./test/builtWorker.testutil";
 import {
   APP_PRIVACY_PATH,
   APP_STORE_URL,
@@ -27,13 +28,12 @@ import {
  * post rendered at its URL (legacy slugs included), with its heading, title and canonical,
  * no signed-in state baked in, and no broken links in the page body.
  *
- * Like render.test.ts this needs `astro build` output; it is skipped when dist/ is missing
- * or was built before these pages existed.
+ * Like render.test.ts this needs `astro build` output: without it, or with a build from before
+ * these pages, it is skipped locally and fails in CI (src/test/builtWorker.testutil.ts).
  */
 const root = resolve(import.meta.dirname, "..");
-const client = join(root, "dist/client");
-const built =
-  existsSync(join(client, "posts.html")) && existsSync(join(client, "app/privacy.html"));
+const client = DIST_CLIENT;
+const built = hasBuild({ files: ["posts.html", "app/privacy.html"] });
 const SITE = "https://www.toiletmap.org.uk";
 
 function entries(collection: "posts" | "pages") {
@@ -165,7 +165,7 @@ describe.skipIf(!built)("built content pages (dist/client)", () => {
     expect(mainLinks(out).filter((href) => !linkResolves(href))).toEqual([]);
   });
 
-  it.skipIf(!existsSync(join(client, "developers.html")))(
+  it.skipIf(!hasBuild({ files: ["developers.html"] }))(
     "/developers introduces the API: every stable operation with a curl call, keyboard-scrollable code, no inline style or script",
     () => {
       const out = html(DEVELOPERS_PATH);

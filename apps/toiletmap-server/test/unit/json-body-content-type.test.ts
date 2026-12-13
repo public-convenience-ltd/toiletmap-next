@@ -6,17 +6,10 @@
  */
 import { describe, expect, it } from "vitest";
 import { createApp } from "../../src/app";
-import type { Env } from "../../src/types";
+import { offlineEnv } from "../helpers/worker";
 
 const allow = { limit: () => Promise.resolve({ success: true }) };
-const env = {
-  RATE_LIMIT_READ: allow,
-  RATE_LIMIT_WRITE: allow,
-  ENVIRONMENT: "production",
-  ALLOWED_ORIGINS: "",
-  AUTH0_ISSUER_BASE_URL: "https://tenant.example/",
-  TEST_HYPERDRIVE: { connectionString: "postgres://test@localhost:1/none" },
-} as unknown as Env;
+const env = offlineEnv({ RATE_LIMIT_READ: allow, RATE_LIMIT_WRITE: allow });
 
 const LOO_ID = "0123456789abcdef01234567";
 const BODY = '{"name":"A loo","location":{"lat":51.5,"lng":-0.1}}';

@@ -95,10 +95,17 @@ Defined in `playwright.config.ts`:
 | Project | Device | Specs |
 | --- | --- | --- |
 | `desktop-chromium` | Desktop Chrome | all |
-| `mobile-chromium` | Pixel 7 | `MOBILE_SPECS` |
-| `mobile-webkit` | iPhone 13 | `MOBILE_SPECS` |
+| `mobile-chromium` | Pixel 7 | `MOBILE_SPECS` and `screenshots.spec.ts` |
+| `mobile-webkit` | iPhone 13 | `MOBILE_SPECS` and one save journey in `freshness.spec.ts` |
 | `mobile-landscape` | Pixel 7 landscape | `LANDSCAPE_SPECS` |
 | `mobile-landscape-webkit` | iPhone 13 landscape | `LANDSCAPE_SPECS` |
+
+`MOBILE_SPECS` are the specs whose checks depend on the screen, touch or the browser's layout.
+Specs about data and saving run on desktop only. A test meant for some projects only carries a
+tag (`@desktop`, `@pixel`, `@iphone`, `@landscape`, `@not-landscape`, `@not-iphone`), which each
+project filters with `grepInvert`, rather than calling `test.skip` in its body. Tests that set
+their own viewport size are `@not-landscape`: on a landscape project they would repeat the
+portrait project's run on the same device.
 
 ## How the tests work
 
@@ -133,7 +140,15 @@ coordinates" box.
   pnpm --filter toiletmap-server exec tsx scripts/e2e-db.ts sweep [--all]
   ```
 
-**Map tiles** are stubbed with a blank PNG.
+**No network.** `blockRemoteHosts` (`support/network.ts`) answers every browser request to a
+host outside the local stack, in every context: images (map tiles, blog photos) get a blank
+PNG, pages an empty document, and anything else (Swagger UI's CDN) is refused. A context a
+spec opens itself needs `blockRemoteHosts(context)` too. Place search is mocked per test with
+`page.route` on `/api/geocode` (`map.spec.ts`, `panel.spec.ts`).
+
+**Shared helpers.** `drag`, `markerAt` and `markerWithTipAt` are in `support/map.ts`,
+`isOnTop` in `support/layout.ts`, and `waitForIsland` (an island has hydrated) in
+`support/islands.ts`.
 
 **Map freshness.** `freshness.spec.ts` triggers a sync with a `visibilitychange` event
 (`triggerMapSync`) instead of waiting for the poll, and reads the IndexedDB cache directly

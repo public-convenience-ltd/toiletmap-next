@@ -43,7 +43,7 @@ interface UsePlaceSearchOptions {
 
 const GEOCODE_PATH = "/api/geocode";
 /** Typing waits this long before looking a postcode up. */
-const SEARCH_DEBOUNCE_MS = 400;
+export const SEARCH_DEBOUNCE_MS = 400;
 /** A busy geocoder (503) is asked once more after its Retry-After, capped at this. */
 const MAX_RETRY_WAIT_MS = 3000;
 

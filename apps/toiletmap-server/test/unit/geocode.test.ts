@@ -6,7 +6,6 @@
  */
 import type { GeocodeResponse } from "@toiletmap/api-contract";
 import { SITE_PROXY_HEADER } from "@toiletmap/api-contract/limits";
-import { Hono } from "hono";
 import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from "vitest";
 import { createGeocodeRouter, GEOCODE_CACHE_CONTROL } from "../../src/routes/geocode";
 import {
@@ -21,8 +20,10 @@ import {
   OSM_ATTRIBUTION,
   toBbox,
 } from "../../src/services/geocode/geocode";
-import type { AppVariables, Env } from "../../src/types";
+import type { Env } from "../../src/types";
 import { logger } from "../../src/utils/logger";
+import { captureLogs } from "../helpers/logs";
+import { appWith, createCapturingExecutionContext, installEdgeCache } from "../helpers/worker";
 
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), {
@@ -66,56 +67,13 @@ const NOMINATIM_BODY = [
 type FetchFn = (input: string, init?: RequestInit) => Promise<Response>;
 type FetchMock = Mock<FetchFn>;
 
-/** In-memory stand-in for `caches.default`, fresh for every test. */
-const installEdgeCache = () => {
-  const store = new Map<string, Response>();
-  const key = (request: RequestInfo | URL) =>
-    typeof request === "string" ? request : request instanceof URL ? request.href : request.url;
-  const previous = Object.getOwnPropertyDescriptor(globalThis, "caches");
-  Object.defineProperty(globalThis, "caches", {
-    value: {
-      default: {
-        match: (request: RequestInfo | URL) => Promise.resolve(store.get(key(request))?.clone()),
-        put: (request: RequestInfo | URL, response: Response) => {
-          store.set(key(request), response.clone());
-          return Promise.resolve();
-        },
-      },
-    },
-    configurable: true,
-    writable: true,
-  });
-  return {
-    store,
-    restore: () => {
-      if (previous) Object.defineProperty(globalThis, "caches", previous);
-      else Reflect.deleteProperty(globalThis, "caches");
-    },
-  };
-};
-
-const createContext = () => {
-  const tasks: Promise<unknown>[] = [];
-  const ctx = {
-    waitUntil: (promise: Promise<unknown>) => {
-      tasks.push(promise);
-    },
-    passThroughOnException: () => undefined,
-    props: undefined,
-  } as unknown as ExecutionContext;
-  return { ctx, settle: () => Promise.allSettled(tasks) };
-};
-
-const buildApp = (fetchImpl: FetchMock, options: Omit<GeocoderOptions, "fetchImpl"> = {}) => {
-  const app = new Hono<{ Variables: AppVariables; Bindings: Env }>();
-  app.route(
+const buildApp = (fetchImpl: FetchMock, options: Omit<GeocoderOptions, "fetchImpl"> = {}) =>
+  appWith(
     "/api/geocode",
     createGeocodeRouter(
       createGeocoder({ fetchImpl, now: () => 0, sleep: () => Promise.resolve(), ...options }),
     ),
   );
-  return app;
-};
 
 let edge: ReturnType<typeof installEdgeCache>;
 let fetchMock: FetchMock;
@@ -130,7 +88,7 @@ afterEach(() => {
 });
 
 const search = async (
-  app: Hono<{ Variables: AppVariables; Bindings: Env }>,
+  app: ReturnType<typeof appWith>,
   q: string | null,
   {
     mode,
@@ -142,7 +100,7 @@ const search = async (
     headers?: Record<string, string>;
   } = {},
 ) => {
-  const { ctx, settle } = createContext();
+  const { ctx, settle } = createCapturingExecutionContext();
   const params = new URLSearchParams();
   if (q !== null) params.set("q", q);
   if (mode !== undefined) params.set("mode", mode);
@@ -640,12 +598,7 @@ describe("GET /api/geocode: upstream failures", () => {
     fetchMock.mockImplementation((input) =>
       Promise.reject(new TypeError(`fetch failed: ${String(input)}`)),
     );
-    const lines: string[] = [];
-    for (const method of ["log", "info", "warn", "error", "debug"] as const) {
-      vi.spyOn(console, method).mockImplementation((...args: unknown[]) => {
-        lines.push(args.map((arg) => String(arg)).join(" "));
-      });
-    }
+    const lines = captureLogs();
     try {
       expect((await search(buildApp(fetchMock), "SW1A 1AA")).status).toBe(502);
       expect((await search(buildApp(fetchMock), "12 Acacia Avenue")).status).toBe(502);

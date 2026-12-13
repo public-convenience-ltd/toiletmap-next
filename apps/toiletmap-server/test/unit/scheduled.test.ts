@@ -7,6 +7,7 @@
  * The first group has no database to read, so its runs post no summary.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import worker from "../../src/index";
 import {
   DATASET_EXPORT_CRON,
   type ExportOutcome,
@@ -14,6 +15,8 @@ import {
 } from "../../src/services/export";
 import { type DailySummary, dailySummaryText } from "../../src/services/moderation-alert";
 import type { Env } from "../../src/types";
+import { createCapturingExecutionContext } from "../helpers/worker";
+import { buildTestEnv } from "../integration/utils/env";
 import { FakeR2Bucket } from "../integration/utils/r2-fake";
 
 const WEBHOOK = "https://hooks.example/abc";
@@ -328,5 +331,21 @@ describe("handleScheduled: the daily summary", () => {
     ).rejects.toThrow(/failed/);
     expect(loadSummary).not.toHaveBeenCalled();
     expect(fetchImpl).not.toHaveBeenCalled();
+  });
+});
+
+describe("scheduled(): the retention step", () => {
+  it("fails the run when the retention step fails, without stopping the export", async () => {
+    const { ctx, settle } = createCapturingExecutionContext();
+    // No database: the export has no bucket so it skips; the retention step cannot connect.
+    const env = buildTestEnv({ HYPERDRIVE: undefined, TEST_HYPERDRIVE: undefined });
+
+    await expect(
+      worker.scheduled({ ...controller, noRetry: () => undefined }, env, ctx),
+    ).rejects.toThrow(/retention step/);
+
+    const [exported, retention] = await settle();
+    expect(exported).toMatchObject({ status: "fulfilled", value: { status: "skipped" } });
+    expect(retention?.status).toBe("rejected");
   });
 });

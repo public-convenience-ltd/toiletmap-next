@@ -5,28 +5,22 @@ import { ADMIN_PERMISSION } from "../../src/common/permissions";
 import type { ExportSourceRecord } from "../../src/services/export/format";
 import { LooService } from "../../src/services/loo";
 import type { Env } from "../../src/types";
-import { getTestContext } from "../integration/setup";
 import { buildTestEnv } from "../integration/utils/env";
 import { FakeR2Bucket } from "../integration/utils/r2-fake";
+import { sessionHeaders } from "../integration/utils/session";
 
 const ADMIN_SUB = "auth0|dataset-export-admin";
 
-const sessionHeaders = (env: Env, permissions: string[] = [ADMIN_PERMISSION]) => {
-  const { issueToken } = getTestContext();
-  const claims = { sub: ADMIN_SUB, permissions };
-  const accessToken = issueToken(claims);
-  const idToken = issueToken({
-    ...claims,
-    aud: env.AUTH0_CLIENT_ID,
-    name: "Export Admin",
-    email: "export-admin@example.com",
-  });
-  // Same-origin, as the admin's own form post sends.
-  return {
-    Cookie: `id_token=${idToken}; access_token=${accessToken}`,
-    Origin: "https://admin.test",
-  };
-};
+// Same-origin, as the admin's own form post sends.
+const adminHeaders = (permissions: string[] = [ADMIN_PERMISSION]) =>
+  sessionHeaders(
+    {
+      sub: ADMIN_SUB,
+      permissions,
+      profile: { name: "Export Admin", email: "export-admin@example.com" },
+    },
+    "https://admin.test",
+  );
 
 const exportRows = (count: number): ExportSourceRecord[] =>
   Array.from({ length: count }, (_, index) => ({
@@ -71,7 +65,7 @@ const setup = (overrides: Partial<Env> = {}) => {
 
 const regenerate = (
   { env, app }: ReturnType<typeof setup>,
-  headers: Record<string, string> = sessionHeaders(env),
+  headers: Record<string, string> = adminHeaders(),
 ) => app.request("https://admin.test/admin/dataset/regenerate", { method: "POST", headers }, env);
 
 beforeEach(() => {
@@ -102,7 +96,7 @@ describe("Admin: regenerate dataset", () => {
     const executionCtx = { waitUntil, passThroughOnException: () => undefined, props: {} };
     const res = await context.app.request(
       "https://admin.test/admin/dataset/regenerate",
-      { method: "POST", headers: sessionHeaders(context.env) },
+      { method: "POST", headers: adminHeaders() },
       context.env,
       executionCtx,
     );
@@ -132,7 +126,7 @@ describe("Admin: regenerate dataset", () => {
 
   it("is admin-only", async () => {
     const context = setup({ EXPORTS: bucket.asBinding() });
-    const denied = await regenerate(context, sessionHeaders(context.env, []));
+    const denied = await regenerate(context, adminHeaders([]));
     expect(denied.status).toBe(403);
 
     const anonymous = await regenerate(context, {});
@@ -146,7 +140,7 @@ describe("Admin: regenerate dataset", () => {
   it("refuses a cross-site form post", async () => {
     const context = setup({ EXPORTS: bucket.asBinding() });
     const res = await regenerate(context, {
-      ...sessionHeaders(context.env),
+      ...adminHeaders(),
       Origin: "https://evil.example",
     });
     expect(res.status).toBe(403);
@@ -172,7 +166,7 @@ describe("Admin: dataset panel on the dataset explorer", () => {
     await regenerate(context);
     const res = await context.app.request(
       "https://admin.test/admin/loos?export=published",
-      { headers: sessionHeaders(context.env) },
+      { headers: adminHeaders() },
       context.env,
     );
     expect(res.status).toBe(200);
@@ -188,7 +182,7 @@ describe("Admin: dataset panel on the dataset explorer", () => {
     const context = setup();
     const res = await context.app.request(
       "https://admin.test/admin/loos?export=%3Cscript%3E",
-      { headers: sessionHeaders(context.env) },
+      { headers: adminHeaders() },
       context.env,
     );
     const html = await res.text();

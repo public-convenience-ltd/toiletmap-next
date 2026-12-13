@@ -4,6 +4,7 @@ class CleanupManager {
   private looIds: Set<string> = new Set();
   private pendingChangeIds: Set<string> = new Set();
   private feedbackIds: Set<number> = new Set();
+  private areaIds: Set<string> = new Set();
 
   trackLoo(id: string) {
     this.looIds.add(id);
@@ -15,6 +16,10 @@ class CleanupManager {
 
   trackFeedback(id: number) {
     this.feedbackIds.add(id);
+  }
+
+  trackArea(id: string) {
+    this.areaIds.add(id);
   }
 
   async cleanup(prisma: PrismaClientInstance) {
@@ -33,6 +38,11 @@ class CleanupManager {
         where: { id: { in: Array.from(this.looIds) } },
       });
       this.looIds.clear();
+    }
+    // After the toilets that may point at them.
+    if (this.areaIds.size > 0) {
+      await prisma.areas.deleteMany({ where: { id: { in: Array.from(this.areaIds) } } });
+      this.areaIds.clear();
     }
   }
 }

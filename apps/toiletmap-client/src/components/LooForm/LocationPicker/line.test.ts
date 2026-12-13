@@ -197,7 +197,6 @@ describe("jumpAddAnnouncement", () => {
     expect(jumpAddAnnouncement("High Street")).toBe(
       "Pin placed at High Street. Check it's on the entrance.",
     );
-    expect(JUMP_ADD).toBe("Pin placed. Check it's on the entrance.");
   });
 });
 

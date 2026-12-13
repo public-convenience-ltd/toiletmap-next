@@ -2,10 +2,9 @@
  * The review queue and feedback pages, rendered without a database: empty states, the classes
  * they emit (all defined by the design system or admin.css), and escaping.
  */
-import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { parseCss } from "../../../toiletmap-design-system/src/components/Button/css.testutil";
+import { classesIn, readWithImports } from "../../../toiletmap-design-system/src/css.testutil";
 import { FeedbackPageView, mailtoHref } from "../../src/admin/pages/feedback/view";
 import { PendingPageView, type QueueItem } from "../../src/admin/pages/pending/view";
 import type { FeedbackRow } from "../../src/services/feedback/feedback.service";
@@ -13,22 +12,12 @@ import type { LooResponse } from "../../src/services/loo/types";
 import type { PendingChangeRow } from "../../src/services/pending-change/pending-change.service";
 
 const root = path.resolve(import.meta.dirname, "../..");
-const readWithImports = (file: string): string =>
-  readFileSync(file, "utf8").replace(/@import\s+"([^"]+)";/g, (_match, href: string) =>
-    readWithImports(path.resolve(path.dirname(file), href)),
-  );
-const definedClasses = new Set(
-  [
+const definedClasses = new Set([
+  ...classesIn(
     readWithImports(path.resolve(root, "../toiletmap-design-system/src/stylesheet.css")),
-    readFileSync(path.join(root, "src/admin/styles/admin.css"), "utf8"),
-  ].flatMap((css) =>
-    parseCss(css).flatMap((rule) =>
-      rule.selectors.flatMap((selector) =>
-        [...selector.matchAll(/\.(-?[_a-zA-Z][\w-]*)/g)].map((match) => match[1]),
-      ),
-    ),
   ),
-);
+  ...classesIn(readWithImports(path.join(root, "src/admin/styles/admin.css"))),
+]);
 const classesOf = (html: string) =>
   [...html.matchAll(/\sclass="([^"]*)"/g)]
     .flatMap((match) => match[1].split(/\s+/))

@@ -1,6 +1,6 @@
 import { e2eName, getLoo } from "./support/api";
 import { expect, authedTest as test } from "./support/fixtures";
-import { looForm, openEditForm, QUESTIONS, waitForSaved } from "./support/form";
+import { openEditForm, waitForSaved } from "./support/form";
 
 /**
  * Optimistic concurrency (baseUpdatedAt → 409): two people edit the same
@@ -28,6 +28,8 @@ test.describe("edit conflicts", () => {
     await bobForm.submit();
     await expect(bobForm.conflictBanner).toBeVisible();
     await expect(bob.getByText("None of the fields you changed were affected")).toBeVisible();
+    // The form stays usable: Save still offers the user's own change.
+    await expect(bobForm.save).toBeEnabled();
     // Nothing was written by the refused save.
     expect((await getLoo(loo.id)).notes).toBe("Original notes");
 
@@ -73,32 +75,5 @@ test.describe("edit conflicts", () => {
     await waitForSaved(bob, loo.id);
 
     expect((await getLoo(loo.id)).notes).toBe("Closed Sundays, key at café");
-  });
-
-  test("the form keeps the conflict state usable: the save button still reflects the user's edits", async ({
-    page,
-    secondEditor: other,
-    loos,
-  }) => {
-    const loo = await loos.create({ accessible: true }, "conflict save state");
-    const form = await openEditForm(page, loo.id);
-    const otherForm = await openEditForm(other, loo.id);
-
-    await otherForm.notes.fill("Someone else's note");
-    await otherForm.submit();
-    await waitForSaved(other, loo.id);
-
-    await form.facility(QUESTIONS.accessible, "No").click();
-    await form.submit();
-    await expect(form.conflictBanner).toBeVisible();
-    await expect(looForm(page).save).toBeEnabled();
-    await form.loadLatest.click();
-    await expect(form.notes).toHaveValue("Someone else's note");
-    await form.submit();
-    await waitForSaved(page, loo.id);
-
-    const after = await getLoo(loo.id);
-    expect(after.accessible).toBe(false);
-    expect(after.notes).toBe("Someone else's note");
   });
 });

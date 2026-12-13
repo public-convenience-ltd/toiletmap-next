@@ -1,6 +1,8 @@
 import type { Page } from "@playwright/test";
 import { reportLooViaApi } from "./support/api";
 import { expect, test } from "./support/fixtures";
+import { waitForIsland } from "./support/islands";
+import { blockRemoteHosts } from "./support/network";
 
 /**
  * The explorer page (/explorer, src/pages/explorer/index.astro): the overview, the toilet list
@@ -19,10 +21,7 @@ async function openExplorer(page: Page, path = "/explorer") {
   const response = await page.goto(path);
   expect(response?.status()).toBe(200);
   await expect(page.getByRole("heading", { level: 1, name: "Explore the data" })).toBeVisible();
-  await expect(page.locator("astro-island:has([data-explorer-search])")).not.toHaveAttribute(
-    "ssr",
-    "",
-  );
+  await waitForIsland(page, "[data-explorer-search]");
 }
 
 test.describe("explorer", () => {
@@ -99,6 +98,7 @@ test.describe("explorer", () => {
   test("works without JavaScript", async ({ browser, loos }) => {
     const loo = await loos.create({ babyChange: true }, "explorer no-js");
     const context = await browser.newContext({ javaScriptEnabled: false });
+    await blockRemoteHosts(context);
     const page = await context.newPage();
     try {
       await page.goto("/explorer");
@@ -119,6 +119,7 @@ test.describe("explorer", () => {
   test("fits a 320px screen", async ({ page }) => {
     await page.setViewportSize({ width: 320, height: 640 });
     await openExplorer(page);
+    // Only the page's own width: the area table scrolls sideways on purpose (checked below).
     const overflow = await page.evaluate(
       () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
     );

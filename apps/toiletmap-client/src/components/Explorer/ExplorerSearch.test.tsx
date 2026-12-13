@@ -8,6 +8,7 @@ import {
   type ExplorerQuery,
   type ExplorerResults,
 } from "../../api/explorer";
+import { jsonResponse, stubFetch } from "../../test/stubs.testutil";
 import ExplorerSearch, { ERROR_MESSAGE, RATE_LIMITED_MESSAGE } from "./ExplorerSearch";
 
 const loo = (n: number, change: Partial<ExplorerLoo> = {}): ExplorerLoo => ({
@@ -39,14 +40,10 @@ const apiBody = (loos: ExplorerLoo[], total: number, page = 1) => ({
   hasMore: false,
 });
 
-const json = (status: number, body: unknown) =>
-  new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
-
 let fetchMock: ReturnType<typeof vi.fn>;
 
 beforeEach(() => {
-  fetchMock = vi.fn(async () => json(200, apiBody([loo(99)], 1)));
-  vi.stubGlobal("fetch", fetchMock);
+  fetchMock = stubFetch(async () => jsonResponse(200, apiBody([loo(99)], 1)));
   window.history.replaceState(null, "", "/explorer");
 });
 
@@ -254,7 +251,7 @@ describe("ExplorerSearch — filters", () => {
 
 describe("ExplorerSearch — pages and history", () => {
   it("pages in place and comes back from memory", async () => {
-    fetchMock.mockImplementation(async () => json(200, apiBody([loo(26), loo(27)], 51, 2)));
+    fetchMock.mockImplementation(async () => jsonResponse(200, apiBody([loo(26), loo(27)], 51, 2)));
     const user = setup();
     await user.click(screen.getByRole("link", { name: "Next" }));
     expect(await screen.findByRole("link", { name: "Toilet 26" })).toBeInTheDocument();
@@ -270,7 +267,7 @@ describe("ExplorerSearch — pages and history", () => {
   });
 
   it("shows an error, keeps the last list, and retries", async () => {
-    fetchMock.mockImplementationOnce(async () => json(503, {}));
+    fetchMock.mockImplementationOnce(async () => jsonResponse(503, {}));
     const user = setup();
     await user.click(screen.getByRole("checkbox", { name: "Accessible" }));
     expect(await screen.findByText(ERROR_MESSAGE)).toBeInTheDocument();
@@ -292,14 +289,14 @@ describe("ExplorerSearch — pages and history", () => {
             );
           }),
       )
-      .mockImplementationOnce(async () => json(200, apiBody([loo(42)], 1)));
+      .mockImplementationOnce(async () => jsonResponse(200, apiBody([loo(42)], 1)));
     const user = setup();
     await user.click(screen.getByRole("checkbox", { name: "Accessible" }));
     await user.click(screen.getByRole("checkbox", { name: "Free" }));
     expect(await screen.findByRole("link", { name: "Toilet 42" })).toBeInTheDocument();
     // The first request was cancelled; its late answer changes nothing.
     expect((fetchMock.mock.calls[0]?.[1] as RequestInit | undefined)?.signal?.aborted).toBe(true);
-    releaseSlow(json(200, apiBody([loo(7)], 1)));
+    releaseSlow(jsonResponse(200, apiBody([loo(7)], 1)));
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(screen.queryByRole("link", { name: "Toilet 7" })).not.toBeInTheDocument();
   });

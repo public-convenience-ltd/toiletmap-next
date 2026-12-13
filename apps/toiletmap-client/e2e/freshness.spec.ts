@@ -29,6 +29,10 @@ import {
  *
  * Syncs are triggered with a `visibilitychange` event (what returning to the
  * tab does) rather than by waiting for the 60s poll.
+ *
+ * Nothing here depends on the screen size: the tests tagged @desktop run on desktop Chromium
+ * only, and the untagged one is the suite's save journey on mobile WebKit too (IndexedDB is
+ * the browser's own; playwright.config.ts).
  */
 
 /** ToiletDetailsPanel REMOVED_MESSAGE. */
@@ -63,6 +67,7 @@ function recordMapRequests(page: Page) {
 authedTest.describe("freshness after a signed-in edit", () => {
   authedTest(
     "the save lands on /loos/:id?saved=1 with the banner and the new name, then drops the param",
+    { tag: "@desktop" },
     async ({ page, loos }) => {
       const loo = await loos.create({}, "fresh saved banner");
       const form = await openEditForm(page, loo.id);
@@ -139,6 +144,7 @@ authedTest.describe("freshness after a signed-in edit", () => {
 
   authedTest(
     "another browser with a warm cache sees the edit after a sync, via /updates and the server cursor",
+    { tag: "@desktop" },
     async ({ page, secondEditor: other, loos }) => {
       const loo = await loos.create({}, "fresh other tab");
 
@@ -183,7 +189,7 @@ authedTest.describe("freshness after a signed-in edit", () => {
   );
 });
 
-test.describe("freshness of the cached map", () => {
+test.describe("freshness of the cached map @desktop", () => {
   test("a toilet deactivated elsewhere leaves this browser's map, and its open panel says so", async ({
     page,
     apiToken,
@@ -245,13 +251,11 @@ test.describe("freshness of the cached map", () => {
     });
   });
 
+  // Needs two unclustered seed markers in the default view, which phone viewports may not
+  // have: one more reason this describe is @desktop.
   test("Back and Forward follow the panel after opening two toilets from the map", async ({
     page,
-  }, testInfo) => {
-    test.skip(
-      testInfo.project.name !== "desktop-chromium",
-      "needs two unclustered seed markers in the default view, which phone viewports may not have",
-    );
+  }) => {
     await page.goto("/");
     await waitForMap(page);
     const historyLength = () => page.evaluate(() => history.length);

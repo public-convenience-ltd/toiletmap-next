@@ -7,6 +7,10 @@ import { readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import type { PrismaClientInstance } from "../../../src/prisma";
 
+/** The Flutter app's query template (lib/.../api: loosByProximity). */
+export const flutterQuery = (lat: number, lng: number, radius: number) =>
+  `{loosByProximity(from: {lat: ${lat}, lng: ${lng}, maxDistance: ${radius}}){ id name active location{lat lng} notes accessible allGender men women openingTimes babyChange noPayment urinalOnly radar attended}}`;
+
 const LEGACY_FIXTURE_DIR = fileURLToPath(
   new URL("../../fixtures/legacy-graphql/", import.meta.url),
 );

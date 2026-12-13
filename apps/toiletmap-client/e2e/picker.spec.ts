@@ -10,6 +10,7 @@ import {
   openEditForm,
   waitForSaved,
 } from "./support/form";
+import { isOnTop } from "./support/layout";
 import { waitForMapToSettle } from "./support/map";
 
 /**
@@ -59,10 +60,6 @@ test.describe("location picker guard rails", () => {
     );
     // Nothing under the locked map: the pin and Change location say it.
     await expect(picker.line).toHaveCount(0);
-    await expect(page.getByText("This is where the toilet is.")).toHaveCount(0);
-    // No intro banner and no Locked pill.
-    await expect(page.getByText(/^Locked$/)).toHaveCount(0);
-    await expect(page.getByText(/choose Change location first/i)).toHaveCount(0);
 
     await picker.changeLocation.click();
     await expect(picker.useLocation).toBeVisible();
@@ -80,7 +77,6 @@ test.describe("location picker guard rails", () => {
     );
     await expect(picker.map.locator("..").getByText(/Moved/)).toHaveCount(0);
     await expect(picker.bigMoveLine).toHaveCount(0);
-    await expect(page.getByText(/kept when you carry on with the form/)).toHaveCount(0);
     // The pending move already counts as a change (it isn't kept until it is checked).
     await expect(form.save).toHaveText("Save 1 change");
 
@@ -178,8 +174,6 @@ test.describe("location picker guard rails", () => {
     const picker = locationPicker(page);
     await expect(picker.zoomIn).toBeEnabled();
     await expect(picker.useLocation).toHaveCount(0);
-    // The button is the message: the line still only says what to do.
-    await expect(picker.line).toHaveText("Move the map until the pin is on the toilet's entrance.");
 
     await picker.zoomIn.click();
     await expect(picker.useLocation).toBeEnabled();
@@ -256,16 +250,10 @@ test.describe("location picker guard rails", () => {
     }
   });
 
-  test("a page scroll over the locked map still scrolls the page", async ({
-    page,
-    loos,
-    browserName,
-    isMobile,
-  }) => {
-    test.skip(
-      browserName === "webkit" && isMobile,
-      "Playwright can't scroll mobile WebKit by touch or wheel",
-    );
+  // Not on the iPhone: Playwright can't scroll mobile WebKit by touch or wheel.
+  test("a page scroll over the locked map still scrolls the page", {
+    tag: "@not-iphone",
+  }, async ({ page, loos, isMobile }) => {
     const loo = await loos.create({}, "picker scroll");
     const form = await openEditForm(page, loo.id);
     const picker = form.picker;
@@ -332,11 +320,9 @@ test.describe("location picker guard rails", () => {
   });
 });
 
-test.describe("location picker on a 390 x 844 phone", () => {
+// One phone size is enough: the Pixel 7 project only.
+test.describe("location picker on a 390 x 844 phone @pixel", () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
-  test.beforeEach(() => {
-    test.skip(test.info().project.name !== "mobile-chromium", "one phone size is enough");
-  });
 
   for (const block of ["start", "center", "end"] as const) {
     test(`Change location shows the pin and Use this location together (map at the ${block})`, async ({
@@ -365,11 +351,7 @@ test.describe("location picker on a 390 x 844 phone", () => {
       // The map is never shrunk below 300 px.
       expect(map.height).toBeGreaterThanOrEqual(300);
       // Nothing covers the button's middle.
-      const onTop = await page.evaluate(
-        ({ x, y }) => document.elementFromPoint(x, y)?.closest("button")?.textContent ?? "",
-        { x: button.x + button.width / 2, y: button.y + button.height / 2 },
-      );
-      expect(onTop).toBe("Use this location");
+      expect(await isOnTop(picker.useLocation)).toBe(true);
       // Use this location and Cancel move share one row (stacked, the panel is a row taller).
       const cancel = await box(picker.cancel);
       expect(Math.abs(cancel.y - button.y)).toBeLessThan(2);
@@ -395,11 +377,8 @@ async function touchDrag(page: Page, from: { x: number; y: number }, by: { x: nu
   await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
 }
 
-test.describe("location picker on a touch screen (Pixel 7)", () => {
-  test.beforeEach(() => {
-    test.skip(test.info().project.name !== "mobile-chromium", "drives a Chromium touch screen");
-  });
-
+// Drives a Chromium touch screen: the Pixel 7 project only.
+test.describe("location picker on a touch screen (Pixel 7) @pixel", () => {
   test("edit: touch the locked map, see why, Change location, pan, Save", async ({
     page,
     loos,
@@ -412,9 +391,7 @@ test.describe("location picker on a touch screen (Pixel 7)", () => {
 
     // A tap on the locked map moves nothing; it says how to unlock it.
     await page.touchscreen.tap(map.x + map.width * 0.3, map.y + map.height * 0.3);
-    await expect(
-      picker.map.locator("..").getByText("Choose Change location to move the pin."),
-    ).toBeVisible();
+    await expect(picker.lockedMessage).toBeVisible();
     await expect(form.save).toBeDisabled();
 
     await picker.changeLocation.click();

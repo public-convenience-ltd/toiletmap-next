@@ -1,25 +1,35 @@
 // @vitest-environment node
 import { existsSync, readFileSync, statSync } from "node:fs";
-import { join, resolve } from "node:path";
-import { pathToFileURL } from "node:url";
+import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { LooDetail } from "./api/loos";
 import { blankLoo } from "./api/loos.testutil";
+import { CSP_HEADER, inlineScripts, scriptHash } from "./server/csp/securityHeaders";
+import { builtWorker, DIST_CLIENT, hasBuild } from "./test/builtWorker.testutil";
 import { env as workerEnv } from "./test/cloudflare-workers.stub";
+import { jsonResponse } from "./test/stubs.testutil";
 
 /**
  * Pages, statuses and meta from the built worker (dist/server/entry.mjs): the real 404 on
- * /loos/:id, the toilet's meta and JSON-LD, the 500 page, robots.txt, the sitemap and RSS.
+ * /loos/:id, the toilet's meta and JSON-LD, the 500 page, the CSP's script hashes, robots.txt,
+ * the sitemap and RSS.
  *
- * Like render.test.ts this needs `astro build` output. It is skipped when dist/ is missing
- * or was built before these routes existed (no /robots.txt in the build manifest), so a stale
- * dist/ can't fail it. The API is a fake service binding (env.API), so nothing leaves the
- * machine; ASSETS serves dist/client, which is where the prerendered 500 page and RSS live.
+ * Like render.test.ts this needs `astro build` output: without it, or with a build from before
+ * these routes, it is skipped locally and fails in CI (src/test/builtWorker.testutil.ts). The
+ * API is a fake service binding (env.API), so nothing leaves the machine; ASSETS serves dist/client, which is where the prerendered 500 page and RSS live.
  */
-const distDir = resolve(import.meta.dirname, "../dist");
-const entryPath = join(distDir, "server/entry.mjs");
-const built =
-  existsSync(entryPath) && readFileSync(entryPath, "utf8").includes('"route":"/robots.txt"');
+const built = hasBuild({
+  routes: [
+    "/",
+    "/404",
+    "/loos/[id]",
+    "/loos/[id]/edit",
+    "/loos/[id]/remove",
+    "/robots.txt",
+    "/sitemap.xml",
+  ],
+  files: ["500.html", "posts/rss.xml"],
+});
 
 const SITE = "https://www.toiletmap.org.uk";
 const ID = "0123456789abcdef01234567";
@@ -52,25 +62,22 @@ const activeLoo: LooDetail = {
 
 /** The active toilet with fields the contract does not allow, valued so a leak would show. */
 const offContract = (fields: Record<string, unknown>) => () =>
-  json(200, { ...activeLoo, ...fields });
+  jsonResponse(200, { ...activeLoo, ...fields });
 const SECRET = "secret-value@example.com";
 
 type ApiHandler = (request: Request) => Response | Promise<Response>;
 
-const json = (status: number, body: unknown) =>
-  new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
-
 /** The fake toiletmap-server: one active and one removed toilet, everything else 404. */
 const defaultApi: ApiHandler = (request) => {
   const { pathname } = new URL(request.url);
-  if (pathname === `/api/loos/${ID}`) return json(200, activeLoo);
+  if (pathname === `/api/loos/${ID}`) return jsonResponse(200, activeLoo);
   if (pathname === "/api/loos/bbbbbbbbbbbbbbbbbbbbbbbb") {
-    return json(200, { ...activeLoo, id: "bbbbbbbbbbbbbbbbbbbbbbbb", active: false });
+    return jsonResponse(200, { ...activeLoo, id: "bbbbbbbbbbbbbbbbbbbbbbbb", active: false });
   }
   if (pathname === "/api/loos/dump") {
-    return json(200, { data: [[ID, "gcpvn", 9]], count: 1, cursor: "x" });
+    return jsonResponse(200, { data: [[ID, "gcpvn", 9]], count: 1, cursor: "x" });
   }
-  return json(404, { message: "Not Found" });
+  return jsonResponse(404, { message: "Not Found" });
 };
 
 /** ASSETS: files from dist/client, the way the Workers assets binding serves them. */
@@ -78,7 +85,7 @@ const assets = {
   fetch: (input: Request | string): Promise<Response> => {
     const { pathname } = new URL(typeof input === "string" ? input : input.url);
     for (const candidate of [pathname, `${pathname}.html`, `${pathname}/index.html`]) {
-      const file = join(distDir, "client", candidate);
+      const file = join(DIST_CLIENT, candidate);
       if (existsSync(file) && statSync(file).isFile()) {
         return Promise.resolve(
           new Response(readFileSync(file), {
@@ -110,10 +117,7 @@ const fetchBuilt = async (
     },
   };
   Object.assign(workerEnv, bindings);
-  const entry = (await import(/* @vite-ignore */ pathToFileURL(entryPath).href)) as {
-    default: { fetch: (req: Request, env: unknown, ctx: unknown) => Promise<Response> };
-  };
-  return entry.default.fetch(new Request(`http://localhost:4321${path}`), bindings, {
+  return (await builtWorker()).fetch(new Request(`http://localhost:4321${path}`), bindings, {
     waitUntil: () => undefined,
   });
 };
@@ -197,7 +201,7 @@ describe("/loos/:id in the built worker (needs dist/ from `astro build`; skipped
 
   it.skipIf(!built)("when the API is down the map still renders, with generic meta", async () => {
     vi.spyOn(console, "error").mockImplementation(() => undefined);
-    const response = await fetchBuilt(`/loos/${ID}`, { api: () => json(503, {}) });
+    const response = await fetchBuilt(`/loos/${ID}`, { api: () => jsonResponse(503, {}) });
     expect(response.status).toBe(200);
     const html = await response.text();
     expect(html).toContain("<title>Toilet Map</title>");
@@ -226,7 +230,7 @@ describe("/loos/:id in the built worker (needs dist/ from `astro build`; skipped
     "the edit page answers 500 with the site's error page when the API fails",
     async () => {
       vi.spyOn(console, "error").mockImplementation(() => undefined);
-      const response = await fetchBuilt(`/loos/${ID}/edit`, { api: () => json(500, {}) });
+      const response = await fetchBuilt(`/loos/${ID}/edit`, { api: () => jsonResponse(500, {}) });
       expect(response.status).toBe(500);
       const html = await response.text();
       expect(html).toContain("Something went wrong");
@@ -303,6 +307,29 @@ describe("/loos/:id in the built worker (needs dist/ from `astro build`; skipped
   });
 });
 
+describe("inline scripts in the built worker (needs dist/; skipped without it)", () => {
+  // The build checks prerendered pages' inline scripts (src/integrations/securityHeaders.ts);
+  // these pages are rendered by the worker, whose CSP comes from src/middleware.ts.
+  it.skipIf(!built).each(["/", `/loos/${ID}`])(
+    "%s: the CSP allows every inline script the page carries",
+    async (path) => {
+      const response = await fetchBuilt(path);
+      expect(response.status).toBe(200);
+      const scripts = inlineScripts(await response.text());
+      // Astro's island loader at least: without one the check below proves nothing.
+      expect(scripts.length).toBeGreaterThan(0);
+      const scriptSrc =
+        response.headers
+          .get(CSP_HEADER)
+          ?.split(";")
+          .map((directive) => directive.trim().split(/\s+/))
+          .find(([name]) => name === "script-src") ?? [];
+      const hashes = await Promise.all(scripts.map(scriptHash));
+      expect(hashes.filter((hash) => !scriptSrc.includes(hash))).toEqual([]);
+    },
+  );
+});
+
 describe("robots.txt, sitemap and RSS in the built worker (needs dist/; skipped without it)", () => {
   it.skipIf(!built)("robots.txt points at the sitemap in production", async () => {
     const response = await fetchBuilt("/robots.txt");
@@ -334,13 +361,13 @@ describe("robots.txt, sitemap and RSS in the built worker (needs dist/; skipped 
 
   it.skipIf(!built)("the sitemap is a 503 to retry when the API is down", async () => {
     vi.spyOn(console, "error").mockImplementation(() => undefined);
-    const response = await fetchBuilt("/sitemap.xml", { api: () => json(500, {}) });
+    const response = await fetchBuilt("/sitemap.xml", { api: () => jsonResponse(500, {}) });
     expect(response.status).toBe(503);
     expect(response.headers.get("retry-after")).toBeTruthy();
   });
 
   it.skipIf(!built)("the RSS feed is built as a well-formed channel", () => {
-    const xml = readFileSync(join(distDir, "client/posts/rss.xml"), "utf8");
+    const xml = readFileSync(join(DIST_CLIENT, "posts/rss.xml"), "utf8");
     expect(xml.startsWith('<?xml version="1.0" encoding="UTF-8"?>')).toBe(true);
     expect(xml).toContain("<channel>");
     expect(xml).toContain(`<atom:link href="${SITE}/posts/rss.xml"`);

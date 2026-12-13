@@ -2,6 +2,7 @@ import { Hono } from "hono";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { checkRateLimit, rateLimiters } from "../../src/middleware/cloudflare-rate-limit";
 import type { AppVariables, Env, RequestUser } from "../../src/types";
+import { captureLogs } from "../helpers/logs";
 
 type Limiter = keyof typeof rateLimiters;
 
@@ -114,19 +115,6 @@ describe("checkRateLimit", () => {
     } as unknown as Env);
   };
 
-  /** Every console line written from now on, as text. */
-  const captureLogs = () => {
-    const lines: string[] = [];
-    for (const method of ["log", "info", "warn", "error", "debug"] as const) {
-      vi.spyOn(console, method).mockImplementation((...args: unknown[]) => {
-        lines.push(
-          args.map((arg) => (typeof arg === "string" ? arg : JSON.stringify(arg))).join(" "),
-        );
-      });
-    }
-    return lines;
-  };
-
   it("lets a request under the limit through", async () => {
     const limit = vi.fn().mockResolvedValue({ success: true });
     const response = await check({ limit });
@@ -134,31 +122,24 @@ describe("checkRateLimit", () => {
     expect(limit).toHaveBeenCalledWith({ key: "anon-write:203.0.113.7" });
   });
 
-  it("answers 429 over the limit and logs Rate limit exceeded, without the key", async () => {
-    const lines = captureLogs();
+  // What the limiter logs, and that it never logs the key: request-logger.test.ts.
+  it("answers 429 over the limit", async () => {
+    captureLogs();
     const response = await check({ limit: vi.fn().mockResolvedValue({ success: false }) });
     expect(response.status).toBe(429);
     expect(await response.json()).toEqual({
       message: "Too many submissions, please try again in a minute",
       error: "rate_limit_exceeded",
     });
-    const output = lines.join("\n");
-    expect(output).toContain("Rate limit exceeded");
-    expect(output).toContain("anon-write");
-    expect(output).not.toContain("203.0.113.7");
   });
 
   it.each([
     ["an Error", new Error("limiter down")],
     ["something else", "limiter down"],
-  ])("fails open, and logs it, when the binding throws %s", async (_label, failure) => {
-    const lines = captureLogs();
+  ])("fails open when the binding throws %s", async (_label, failure) => {
+    captureLogs();
     const response = await check({ limit: vi.fn().mockRejectedValue(failure) });
     expect(response.status).toBe(200);
-    const output = lines.join("\n");
-    expect(output).toContain("limiter down");
-    expect(output).toContain("anon-write");
-    expect(output).not.toContain("203.0.113.7");
   });
 
   it("fails open when the binding is missing", async () => {

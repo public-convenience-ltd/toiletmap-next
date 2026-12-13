@@ -172,5 +172,7 @@ anything a person typed.
 
 `test/integration/loos.trust.spec.ts`, `loos.write-guards.spec.ts`, `loos.daily-cap.spec.ts`,
 `loos.write-mode.spec.ts`, `write-attribution.spec.ts` and the `pending-change.*` specs.
+`test/unit/write-routes.test.ts` lists every route of the app that is not a GET, so a new one
+fails until it is reviewed against this page.
 Tests set the daily cap very high (`test/integration/utils/env.ts`) and fake KV with
 `test/integration/utils/kv-fake.ts`.

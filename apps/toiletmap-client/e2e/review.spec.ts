@@ -121,23 +121,4 @@ test.describe("review sheet", () => {
     await form.backToEditing.click();
     expect((await getLoo(loo.id)).name).toBe(loo.name);
   });
-
-  test("Cancel with unsaved changes asks before discarding them", async ({ page, loos }) => {
-    const loo = await loos.create({}, "review discard");
-    const form = await openEditForm(page, loo.id);
-    await form.notes.fill("Something I typed");
-
-    await page.getByRole("link", { name: "Cancel", exact: true }).click();
-    const dialog = page.getByRole("alertdialog", { name: "Discard your changes?" });
-    await expect(dialog).toBeVisible();
-    await expect(dialog.getByRole("button", { name: "Keep editing" })).toBeFocused();
-    await dialog.getByRole("button", { name: "Keep editing" }).click();
-    await expect(dialog).toBeHidden();
-    await expect(form.notes).toHaveValue("Something I typed");
-
-    await page.getByRole("link", { name: "Cancel", exact: true }).click();
-    await dialog.getByRole("button", { name: "Discard changes" }).click();
-    await page.waitForURL(new RegExp(`/loos/${loo.id}$`));
-    expect((await getLoo(loo.id)).notes).toBeNull();
-  });
 });

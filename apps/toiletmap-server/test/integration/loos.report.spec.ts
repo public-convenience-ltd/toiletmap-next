@@ -5,6 +5,7 @@
 import { randomBytes } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { __moderationAlertTestUtils } from "../../src/services/moderation-alert";
+import { createCapturingExecutionContext } from "../helpers/worker";
 import { getPrismaClient } from "./setup";
 import { BLOCKED_SUB, useAuth0ManagementStub } from "./utils/auth0-management";
 import { cleanupManager } from "./utils/cleanup";
@@ -23,12 +24,7 @@ import type {
   VerifyBody,
 } from "./utils/response-types";
 import { bearer } from "./utils/session";
-import {
-  callApi,
-  createCapturingExecutionContext,
-  jsonRequest,
-  readJson,
-} from "./utils/test-client";
+import { callApi, jsonRequest, readJson } from "./utils/test-client";
 
 const fixtures = createFixtureFactory();
 

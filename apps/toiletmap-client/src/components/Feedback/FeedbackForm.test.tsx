@@ -2,6 +2,7 @@ import { render, screen, waitFor, within } from "@testing-library/preact";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ERROR_MESSAGES, RATE_LIMITED_MESSAGE, VERIFICATION_MESSAGE } from "../../api/feedback";
+import { jsonResponse, stubFetch } from "../../test/stubs.testutil";
 import FeedbackForm, {
   FEEDBACK_INTRO_ATTRIBUTE,
   FEEDBACK_TITLES,
@@ -10,14 +11,10 @@ import FeedbackForm, {
 
 const ID = "0123456789abcdef01234567";
 
-const jsonResponse = (status: number, body: unknown) =>
-  new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
-
 let fetchMock: ReturnType<typeof vi.fn>;
 
 beforeEach(() => {
-  fetchMock = vi.fn(async () => jsonResponse(200, { ok: true, message: "Thank you" }));
-  vi.stubGlobal("fetch", fetchMock);
+  fetchMock = stubFetch(async () => jsonResponse(200, { ok: true, message: "Thank you" }));
 });
 
 afterEach(() => {

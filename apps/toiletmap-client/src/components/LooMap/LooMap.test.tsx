@@ -4,6 +4,7 @@ import { toast } from "toiletmap-design-system";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { LooDetail } from "../../api/loos";
 import { blankLoo } from "../../api/loos.testutil";
+import { stubLocalStorage } from "../../test/stubs.testutil";
 import { REMOVED_MESSAGE } from "../ToiletDetailsPanel";
 import LooMap from "./index";
 import {
@@ -764,27 +765,9 @@ describe("LooMap empty state", () => {
 
 describe("LooMap view memory and 'Add a toilet here'", () => {
   const VIEW_KEY = "toiletmap-map-view";
-  /** Node's own (non-functional) localStorage shadows happy-dom's here, so use a memory one. */
-  const memoryStorage = (): Storage => {
-    const items = new Map<string, string>();
-    return {
-      get length() {
-        return items.size;
-      },
-      clear: () => items.clear(),
-      getItem: (key) => items.get(key) ?? null,
-      key: (index) => [...items.keys()][index] ?? null,
-      removeItem: (key) => {
-        items.delete(key);
-      },
-      setItem: (key, value) => {
-        items.set(key, String(value));
-      },
-    };
-  };
 
   beforeEach(() => {
-    vi.stubGlobal("localStorage", memoryStorage());
+    stubLocalStorage();
   });
 
   afterEach(() => {

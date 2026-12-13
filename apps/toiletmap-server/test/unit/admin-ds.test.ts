@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { parseCss } from "../../../toiletmap-design-system/src/components/Button/css.testutil";
+import { classesIn, readWithImports } from "../../../toiletmap-design-system/src/css.testutil";
 import {
   Badge,
   Button,
@@ -28,23 +28,6 @@ const root = path.resolve(import.meta.dirname, "../..");
 const designSystem = path.resolve(root, "../toiletmap-design-system/src");
 const adminCssPath = path.join(root, "src/admin/styles/admin.css");
 const spritePath = path.resolve(root, "../toiletmap-client/public/sprites/solid.svg");
-
-/** A stylesheet and everything it @imports, in order. */
-const readWithImports = (file: string): string =>
-  readFileSync(file, "utf8").replace(/@import\s+"([^"]+)";/g, (_match, href: string) =>
-    readWithImports(path.resolve(path.dirname(file), href)),
-  );
-
-/** Every class name used in a selector of the stylesheet. */
-const classesIn = (css: string) => {
-  const classes = new Set<string>();
-  for (const rule of parseCss(css)) {
-    for (const selector of rule.selectors) {
-      for (const match of selector.matchAll(/\.(-?[_a-zA-Z][\w-]*)/g)) classes.add(match[1]);
-    }
-  }
-  return classes;
-};
 
 const designSystemCss = readWithImports(path.join(designSystem, "stylesheet.css"));
 const adminCss = readFileSync(adminCssPath, "utf8");

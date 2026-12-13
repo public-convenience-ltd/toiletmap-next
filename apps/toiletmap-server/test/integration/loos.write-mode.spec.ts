@@ -176,10 +176,12 @@ describe("write_mode = read-only", () => {
   it("stops moderators approving or rejecting queued changes", async () => {
     const loo = await fixtures.loos.create({ notes: "Before review" });
     const prisma = getPrismaClient();
-    const change = await prisma.pending_change.create({
-      data: { type: "update", loo_id: loo.id, payload: { notes: "After review" }, ip: "127.0.0.1" },
+    const change = await fixtures.pendingChanges.create({
+      type: "update",
+      loo_id: loo.id,
+      payload: { notes: "After review" },
+      ip: "127.0.0.1",
     });
-    cleanupManager.trackPendingChange(change.id);
     const adminSession = sessionHeaders({
       sub: "auth0|write-mode-moderator",
       permissions: ["access:admin"],

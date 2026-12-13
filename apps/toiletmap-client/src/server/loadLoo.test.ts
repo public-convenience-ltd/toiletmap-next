@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { blankLoo } from "../api/loos.testutil";
+import { jsonResponse } from "../test/stubs.testutil";
 import { EDIT_PAGE_EXACT, loadLoo, REPORT_PAGE_EXACT } from "./loadLoo";
 
 const ID = "0123456789abcdef01234567";
@@ -22,16 +23,13 @@ const envWith = (respond: (request: Request) => Response | Promise<Response>) =>
   return { env, requests };
 };
 
-const json = (status: number, body: unknown) =>
-  new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
-
 afterEach(() => {
   vi.restoreAllMocks();
 });
 
 describe("loadLoo", () => {
   it("fetches GET /api/loos/:id upstream, forwarding the visitor's IP", async () => {
-    const { env, requests } = envWith(() => json(200, LOO));
+    const { env, requests } = envWith(() => jsonResponse(200, LOO));
     const result = await loadLoo({ env, url: PAGE_URL, id: ID, clientIp: "203.0.113.7" });
     expect(result).toEqual({ kind: "found", loo: LOO, degraded: [] });
     expect(requests).toHaveLength(1);
@@ -45,7 +43,7 @@ describe("loadLoo", () => {
 
   it("ignores fields it does not know", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
-    const { env } = envWith(() => json(200, { ...LOO, somethingNew: { a: 1 } }));
+    const { env } = envWith(() => jsonResponse(200, { ...LOO, somethingNew: { a: 1 } }));
     expect(await loadLoo({ env, url: PAGE_URL, id: ID })).toEqual({
       kind: "found",
       loo: LOO,
@@ -57,7 +55,12 @@ describe("loadLoo", () => {
   it("accepts any body with a string id, reading missing or malformed fields as unknown", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
     const { env } = envWith(() =>
-      json(200, { id: ID, name: "Victoria Park", active: true, openingTimes: "secret value" }),
+      jsonResponse(200, {
+        id: ID,
+        name: "Victoria Park",
+        active: true,
+        openingTimes: "secret value",
+      }),
     );
     const result = await loadLoo({ env, url: PAGE_URL, id: ID, purpose: "the details page" });
     expect(result).toMatchObject({ kind: "found", loo: LOO });
@@ -70,7 +73,7 @@ describe("loadLoo", () => {
     expect(message).toContain("area (invalid_type)");
     expect(message).not.toContain("secret value");
 
-    const { env: idOnly } = envWith(() => json(200, { id: ID }));
+    const { env: idOnly } = envWith(() => jsonResponse(200, { id: ID }));
     expect(await loadLoo({ env: idOnly, url: PAGE_URL, id: ID })).toMatchObject({
       kind: "found",
       loo: blankLoo(ID),
@@ -79,7 +82,7 @@ describe("loadLoo", () => {
 
   it("is not-found for an unknown id (404) or one the API rejects (400)", async () => {
     for (const status of [404, 400]) {
-      const { env } = envWith(() => json(status, { message: "nope" }));
+      const { env } = envWith(() => jsonResponse(status, { message: "nope" }));
       expect(await loadLoo({ env, url: PAGE_URL, id: ID }), String(status)).toEqual({
         kind: "not-found",
       });
@@ -87,7 +90,7 @@ describe("loadLoo", () => {
   });
 
   it("does not ask the API about ids that can't exist", async () => {
-    const { env, requests } = envWith(() => json(200, {}));
+    const { env, requests } = envWith(() => jsonResponse(200, {}));
     for (const id of [undefined, "", "a".repeat(65), "../admin", "abc def", "x%2Fy"]) {
       expect(await loadLoo({ env, url: PAGE_URL, id }), String(id)).toEqual({ kind: "not-found" });
     }
@@ -96,7 +99,7 @@ describe("loadLoo", () => {
 
   it("is unavailable (not a 404) when the API fails or can't be reached", async () => {
     vi.spyOn(console, "error").mockImplementation(() => undefined);
-    const failing = envWith(() => json(503, { message: "down" }));
+    const failing = envWith(() => jsonResponse(503, { message: "down" }));
     expect(await loadLoo({ env: failing.env, url: PAGE_URL, id: ID })).toEqual({
       kind: "unavailable",
       status: 503,
@@ -110,9 +113,9 @@ describe("loadLoo", () => {
       status: null,
     });
 
-    const garbage = envWith(() => json(200, ["not", "a", "loo"]));
+    const garbage = envWith(() => jsonResponse(200, ["not", "a", "loo"]));
     expect((await loadLoo({ env: garbage.env, url: PAGE_URL, id: ID })).kind).toBe("unavailable");
-    const noId = envWith(() => json(200, { ...LOO, id: 7 }));
+    const noId = envWith(() => jsonResponse(200, { ...LOO, id: 7 }));
     expect((await loadLoo({ env: noId.env, url: PAGE_URL, id: ID })).kind).toBe("unavailable");
   });
 
@@ -146,7 +149,7 @@ describe("loadLoo", () => {
   });
 
   it("leaves a quick answer alone when there is a timeout", async () => {
-    const { env } = envWith(() => json(200, LOO));
+    const { env } = envWith(() => jsonResponse(200, LOO));
     expect(await loadLoo({ env, url: PAGE_URL, id: ID, timeoutMs: 1000 })).toEqual({
       kind: "found",
       loo: LOO,
@@ -162,13 +165,13 @@ describe("loadLoo", () => {
       vi.spyOn(console, "warn").mockImplementation(() => undefined);
       const error = vi.spyOn(console, "error").mockImplementation(() => undefined);
       for (const body of [degradedNotes, degradedUpdatedAt, { id: ID }]) {
-        const { env } = envWith(() => json(200, body));
+        const { env } = envWith(() => jsonResponse(200, body));
         expect(
           await loadLoo({ env, url: PAGE_URL, id: ID, purpose: "editing", exact: EDIT_PAGE_EXACT }),
         ).toEqual({ kind: "unavailable", status: 200 });
       }
       expect(String(error.mock.calls[0]?.[0])).toContain("needs notes");
-      const { env } = envWith(() => json(200, LOO));
+      const { env } = envWith(() => jsonResponse(200, LOO));
       expect(await loadLoo({ env, url: PAGE_URL, id: ID, exact: EDIT_PAGE_EXACT })).toEqual({
         kind: "found",
         loo: LOO,
@@ -180,13 +183,13 @@ describe("loadLoo", () => {
       vi.spyOn(console, "warn").mockImplementation(() => undefined);
       vi.spyOn(console, "error").mockImplementation(() => undefined);
       for (const body of [degradedUpdatedAt, { ...LOO, active: "yes" }]) {
-        const { env } = envWith(() => json(200, body));
+        const { env } = envWith(() => jsonResponse(200, body));
         expect(await loadLoo({ env, url: PAGE_URL, id: ID, exact: REPORT_PAGE_EXACT })).toEqual({
           kind: "unavailable",
           status: 200,
         });
       }
-      const { env } = envWith(() => json(200, degradedNotes));
+      const { env } = envWith(() => jsonResponse(200, degradedNotes));
       expect(await loadLoo({ env, url: PAGE_URL, id: ID, exact: REPORT_PAGE_EXACT })).toEqual({
         kind: "found",
         loo: LOO,
@@ -196,7 +199,7 @@ describe("loadLoo", () => {
 
     it("the toilet and feedback pages (no exact fields) take any field as unknown", async () => {
       vi.spyOn(console, "warn").mockImplementation(() => undefined);
-      const { env } = envWith(() => json(200, degradedUpdatedAt));
+      const { env } = envWith(() => jsonResponse(200, degradedUpdatedAt));
       expect(await loadLoo({ env, url: PAGE_URL, id: ID })).toEqual({
         kind: "found",
         loo: LOO,

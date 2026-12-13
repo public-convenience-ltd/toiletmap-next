@@ -68,7 +68,8 @@ export { MIN_CONFIRM_ZOOM };
 const PLACED_ZOOM = 17;
 /** Zoom "Use my location" and "Enter coordinates" go to (at least). */
 const FOCUS_ZOOM = 18;
-const NEARBY_DEBOUNCE_MS = 400;
+/** The map has to stay still this long before nearby toilets are fetched and checked. */
+export const NEARBY_DEBOUNCE_MS = 400;
 /** A device fix less accurate than this (metres) never places the pin by itself. */
 const APPROXIMATE_FIX_METERS = 50;
 /**

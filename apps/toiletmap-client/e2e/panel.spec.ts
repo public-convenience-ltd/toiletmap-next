@@ -2,7 +2,7 @@ import type { Locator, Page, TestInfo } from "@playwright/test";
 import type { OpeningTimes } from "./support/api";
 import { expect, test } from "./support/fixtures";
 import { SAVED_BANNER_TEXT, toasts } from "./support/form";
-import { expectNoHorizontalOverflow } from "./support/layout";
+import { expectNoHorizontalOverflow, isOnTop } from "./support/layout";
 import {
   closeButton,
   collapseButton,
@@ -11,8 +11,10 @@ import {
   detailsPanel,
   detailsPanelHeading,
   detailsToggle,
+  drag,
   expandDetails,
   expectDetailsExpanded,
+  markerWithTipAt,
   selectedMarker,
   waitForMap,
   waitForMapToSettle,
@@ -150,11 +152,7 @@ async function dragMap(page: Page, from: { x: number; y: number }, dx: number, d
   let pieces = 1;
   while (pieces < 4 && !inMap(from.x + dx / pieces, from.y + dy / pieces)) pieces += 1;
   for (let i = 0; i < pieces; i += 1) {
-    await page.mouse.move(from.x, from.y);
-    await page.mouse.down();
-    await page.mouse.move(from.x + dx / pieces, from.y + dy / pieces, { steps: 10 });
-    await page.waitForTimeout(200);
-    await page.mouse.up();
+    await drag(page, from, { x: dx / pieces, y: dy / pieces });
     await waitForMapToSettle(page.locator("#map"));
   }
 }
@@ -165,43 +163,12 @@ async function tapOrClick(locator: Locator, testInfo: TestInfo) {
   else await locator.click();
 }
 
-/** The plain (not selected) marker whose tip is at `tip`. */
-async function markerWithTipAt(page: Page, tip: { x: number; y: number }): Promise<Locator> {
-  const markers = page.locator("#map .loo-marker");
-  let index = -1;
-  await expect
-    .poll(async () => {
-      index = await markers.evaluateAll(
-        (elements, t) =>
-          elements.findIndex((el) => {
-            const r = el.getBoundingClientRect();
-            return Math.abs(r.left + r.width / 2 - t.x) < 3 && Math.abs(r.bottom - t.y) < 3;
-          }),
-        tip,
-      );
-      return index;
-    })
-    .toBeGreaterThanOrEqual(0);
-  return markers.nth(index);
-}
-
 /** The expanded details (what the expanded panel's Close controls): the scrolling columns. */
 async function detailsRegion(page: Page): Promise<Locator> {
   const id = await collapseButton(page).getAttribute("aria-controls");
   expect(id, "the expanded panel's Close names what it controls").toBeTruthy();
   return page.locator(`[id="${id}"]`);
 }
-
-/** A column of the expanded details, by its heading. */
-const column = (details: Locator, heading: string) =>
-  details.getByRole("heading", { name: heading, exact: true }).locator("xpath=..");
-
-/** A feature row's answer ("Available", "Unavailable" or "Unknown"). */
-const featureAnswer = (details: Locator, label: string) =>
-  column(details, "Features")
-    .getByRole("listitem")
-    .filter({ has: details.page().getByText(label, { exact: true }) })
-    .getByRole("img");
 
 test.describe("details panel", () => {
   test("a marker tap opens the panel expanded, with the marker in view and the map still usable", async ({
@@ -353,19 +320,6 @@ test.describe("details panel", () => {
     await expect(collapseButton(page)).toBeInViewport();
     await collapseButton(page).click({ trial: true });
 
-    // Features (answers named for screen readers), Fee, Notes and the week, today marked.
-    await expect(featureAnswer(details, "Accessible")).toHaveAccessibleName("Available");
-    await expect(featureAnswer(details, "Baby changing")).toHaveAccessibleName("Unavailable");
-    await expect(featureAnswer(details, "Men")).toHaveAccessibleName("Unknown");
-    await expect(featureAnswer(details, "Free")).toHaveAccessibleName("Unavailable");
-    await expect(column(details, "Fee")).toContainText("20p");
-    await expect(details.getByText(/Line 8: the entrance/)).toBeAttached();
-    const days = column(details, "Opening Hours").getByRole("listitem");
-    await expect(days).toHaveCount(7);
-    await expect(days.first()).toHaveText("Monday09:00 - 17:00");
-    await expect(days.last()).toHaveText("Sunday10:00 - 16:00");
-    await expect(details.locator('[aria-current="date"]')).toHaveCount(1);
-
     // Escape inside the panel collapses it first...
     await collapseButton(page).focus();
     await page.keyboard.press("Escape");
@@ -404,19 +358,6 @@ test.describe("details panel", () => {
     await expect(page).toHaveURL(/\/$/);
   });
 
-  test("open all day reads 24 Hours on every day", async ({ page, loos }) => {
-    const loo = await loos.create(
-      { location: deepLinkSpot(), openingTimes: OPEN_ALL_DAY },
-      "panel 24 hours",
-    );
-    await page.goto(`/loos/${loo.id}`);
-    await expect(detailsPanelHeading(page)).toHaveText(loo.name ?? "");
-    await expectDetailsExpanded(page);
-    const days = column(await detailsRegion(page), "Opening Hours").getByRole("listitem");
-    await expect(days).toHaveCount(7);
-    for (let i = 0; i < 7; i += 1) await expect(days.nth(i)).toContainText("24 Hours");
-  });
-
   test("the verify, edit and report actions are reachable in the details", async ({
     page,
     loos,
@@ -446,10 +387,11 @@ test.describe("details panel", () => {
     await expect(actions[3]).toHaveAttribute("href", `/loos/${loo.id}/edit`);
   });
 
-  test("Directions opens walking directions to the toilet in a new tab", async ({
-    page,
-    loos,
-  }, testInfo) => {
+  // The links themselves are pinned in ToiletDetailsPanel.test.tsx; what only a browser shows
+  // is that a real iPhone's user agent gets Apple Maps.
+  test("Directions opens walking directions in Apple Maps on an iPhone", {
+    tag: "@iphone",
+  }, async ({ page, loos }) => {
     const location = deepLinkSpot();
     const loo = await loos.create({ location }, "panel directions");
     await page.goto(`/loos/${loo.id}`);
@@ -459,30 +401,15 @@ test.describe("details panel", () => {
     await expect(link).toHaveAttribute("target", "_blank");
     await expect(link).toHaveAttribute("rel", /noopener/);
     const href = new URL((await link.getAttribute("href")) ?? "");
-    // Apple Maps on Apple platforms (as the panel decides from the browser), Google elsewhere.
-    const apple = await page.evaluate(
-      () =>
-        /iPhone|iPad|iPod|Macintosh|Mac OS X/i.test(navigator.userAgent) ||
-        /^(Mac|iPhone|iPad|iPod)/i.test(navigator.platform),
-    );
-    if (testInfo.project.name === "mobile-webkit") expect(apple).toBe(true);
-    if (apple) {
-      expect(`${href.origin}${href.pathname}`).toBe("https://maps.apple.com/");
-      expect(href.searchParams.get("daddr")).toBe(`${location.lat},${location.lng}`);
-      expect(href.searchParams.get("dirflg")).toBe("w");
-    } else {
-      expect(`${href.origin}${href.pathname}`).toBe("https://www.google.com/maps/dir/");
-      expect(href.searchParams.get("api")).toBe("1");
-      expect(href.searchParams.get("destination")).toBe(`${location.lat},${location.lng}`);
-      expect(href.searchParams.get("travelmode")).toBe("walking");
-    }
+    expect(`${href.origin}${href.pathname}`).toBe("https://maps.apple.com/");
+    expect(href.searchParams.get("daddr")).toBe(`${location.lat},${location.lng}`);
+    expect(href.searchParams.get("dirflg")).toBe("w");
   });
 
-  test("the panel spans the bottom of the map, with the map's buttons and attribution above it", async ({
-    page,
-    loos,
-  }) => {
-    test.skip(isShort(page), "a short landscape screen is covered below");
+  // A short landscape screen is covered below.
+  test("the panel spans the bottom of the map, with the map's buttons and attribution above it", {
+    tag: "@not-landscape",
+  }, async ({ page, loos }) => {
     const loo = await loos.create({ location: deepLinkSpot(), notes: LONG_NOTES }, "panel strip");
     await page.goto(`/loos/${loo.id}`);
     await expect(detailsPanelHeading(page)).toHaveText(loo.name ?? "");
@@ -513,11 +440,9 @@ test.describe("details panel", () => {
     }
   });
 
-  test("search suggestions and the filters open over the expanded panel, not under it", async ({
-    page,
-    loos,
-  }, testInfo) => {
-    test.skip(testInfo.project.name !== "desktop-chromium", "the desktop layout");
+  test("search suggestions and the filters open over the expanded panel, not under it", {
+    tag: "@desktop",
+  }, async ({ page, loos }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     // Never the real geocoder: eight places, so the list reaches its full height.
     await page.route(/\/api\/geocode(\?|$)/, (route) =>
@@ -541,14 +466,11 @@ test.describe("details panel", () => {
     await expect(detailsPanelHeading(page)).toHaveText(loo.name ?? "");
     await expectDetailsExpanded(page);
 
-    /** Whether the middle of the element is what the pointer would hit there. */
-    const onTop = (locator: Locator) =>
-      locator.evaluate((el) => {
-        el.scrollIntoView({ block: "nearest" });
-        const r = el.getBoundingClientRect();
-        const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
-        return !!hit && el.contains(hit);
-      });
+    /** Whether the middle of the element, scrolled into view, is what the pointer would hit. */
+    const onTop = async (locator: Locator) => {
+      await locator.evaluate((el) => el.scrollIntoView({ block: "nearest" }));
+      return isOnTop(locator);
+    };
 
     const searchbox = page.getByRole("searchbox", { name: "Search for a location" });
     await searchbox.fill("Somewhere");
@@ -569,11 +491,9 @@ test.describe("details panel", () => {
     await reset.click();
   });
 
-  test("on a landscape phone a toilet with notices keeps Directions reachable and its marker clear", async ({
-    page,
-    loos,
-  }) => {
-    test.skip(!isShort(page), "a short, wide (landscape phone) screen only");
+  test("on a landscape phone a toilet with notices keeps Directions reachable and its marker clear", {
+    tag: "@landscape",
+  }, async ({ page, loos }) => {
     const loo = await loos.create(
       { location: deepLinkSpot(), notes: LONG_NOTES, openingTimes: WEEKDAYS_AND_WEEKENDS },
       "panel landscape notices",

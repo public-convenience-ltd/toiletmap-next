@@ -5,7 +5,6 @@ import {
   CSP_REPORT_ONLY_HEADER,
   cmsContentSecurityPolicy,
   crossOriginOpenerPolicy,
-  REMOTE_IMAGE_ORIGINS,
   SITE_CSP_ENFORCED,
 } from "../src/server/csp/securityHeaders";
 import { AUTH_URL, SERVER_URL } from "./support/env";
@@ -39,11 +38,6 @@ declare global {
     __cspViolations?: Violation[];
   }
 }
-
-const ONE_PIXEL_PNG = Buffer.from(
-  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=",
-  "base64",
-);
 
 const SITE_CSP = SITE_CSP_ENFORCED ? CSP_HEADER : CSP_REPORT_ONLY_HEADER;
 const CMS_CSP = CMS_CSP_ENFORCED ? CSP_HEADER : CSP_REPORT_ONLY_HEADER;
@@ -151,12 +145,8 @@ test.describe("Content Security Policy", () => {
   test("the blog and every post (images, avatars and the inline share script)", async ({
     page,
   }) => {
-    // Remote post images are answered locally (no network in tests). The browser checks the
+    // Remote post images are answered locally (support/network.ts). The browser checks the
     // CSP before a request is made, so a host img-src doesn't allow is still reported.
-    await page.route(
-      (url) => (REMOTE_IMAGE_ORIGINS as readonly string[]).includes(url.origin),
-      (route) => route.fulfill({ contentType: "image/png", body: ONE_PIXEL_PNG }),
-    );
     expectSitePolicy(await page.goto("/posts"));
     await expectNoViolations(page);
     const links = page.locator(".post-list__title a");
@@ -244,11 +234,8 @@ test.describe("Content Security Policy on the server worker", () => {
     await context.addCookies([
       { name: "access_token", value: apiToken, url: SERVER_URL, httpOnly: true },
     ]);
-    // The toilet page's map embed: never loaded from tests. The browser checks frame-src
-    // before the request is made.
-    await context.route("https://www.openstreetmap.org/**", (route) =>
-      route.fulfill({ contentType: "text/html", body: "<!doctype html><title>map</title>" }),
-    );
+    // The toilet page's map embed (www.openstreetmap.org) gets an empty page from
+    // support/network.ts. The browser checks frame-src before the request is made.
   });
 
   function expectStrictPolicy(response: Response | null): void {
@@ -322,7 +309,17 @@ test.describe("Content Security Policy on the server worker", () => {
     const policy = response?.headers()[CSP_HEADER.toLowerCase()] ?? "";
     expect(policy).toContain("'unsafe-inline'");
     expect(policy).toContain("https://cdn.jsdelivr.net");
-    await expect(page.locator("#swagger-ui .info .title")).toContainText("Toilet Map");
+    // Swagger UI itself comes from the CDN, which tests never reach (support/network.ts): the
+    // page asks for it with Subresource Integrity, and the policy lets it, inline start-up
+    // script included (the browser checks the CSP before the request is refused).
+    const cdn = /^https:\/\/cdn\.jsdelivr\.net\//;
+    const script = page.locator("script[src]");
+    const stylesheet = page.locator("link[rel=stylesheet]");
+    await expect(script).toHaveAttribute("src", cdn);
+    await expect(stylesheet).toHaveAttribute("href", cdn);
+    for (const asset of [script, stylesheet]) {
+      await expect(asset).toHaveAttribute("integrity", /^sha384-/);
+    }
     await expectNoViolations(page);
   });
 });

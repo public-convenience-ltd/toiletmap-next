@@ -11,6 +11,7 @@ import {
   queryShapeHash,
   recordLegacyGraphqlUsage,
 } from "../../src/routes/legacy-graphql/usage-counter";
+import { flutterQuery } from "../integration/utils/legacy-graphql-fixtures";
 
 const base = { method: "GET", errored: false };
 
@@ -24,6 +25,12 @@ describe("queryShapeHash", () => {
   it("treats lists of any length as one shape", () => {
     const one = queryShapeHash(parse('{ looNamesByIds(idList: ["a"]) { id } }'));
     expect(queryShapeHash(parse('{ looNamesByIds(idList: ["a", "b"]) { id } }'))).toBe(one);
+  });
+
+  it("has the shape hash the README names for the app", () => {
+    // Literals are replaced, so the coordinates do not change the hash.
+    expect(queryShapeHash(parse(flutterQuery(51.5, -0.12, 2000)))).toBe("bdd1f39a");
+    expect(queryShapeHash(parse(flutterQuery(53.4, -2.2, 500)))).toBe("bdd1f39a");
   });
 });
 

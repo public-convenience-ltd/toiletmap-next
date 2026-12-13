@@ -1,39 +1,48 @@
 import { render } from "@testing-library/preact";
 import { describe, expect, it } from "vitest";
+import { LINE_ID, LOCATION_ERROR_ID } from "./ids";
 import LocationLine from "./LocationLine";
 import { GEO_BLOCKED, INSTRUCTION, type Line } from "./line";
 
-const show = (line: Line, busy = false) =>
-  render(<LocationLine line={line} busy={busy} />).container.innerHTML;
+const show = (line: Line, busy = false) => {
+  const { container } = render(<LocationLine line={line} busy={busy} />);
+  return container.firstElementChild as HTMLElement;
+};
 
-// The markup is pinned whole: moving it out of LocationPicker.tsx changed none of it.
 describe("LocationLine", () => {
-  it("is plain text, dimmed while the map moves", () => {
-    expect(show({ text: INSTRUCTION, tone: "plain" })).toMatchInlineSnapshot(
-      `"<div id="location-line" data-tone="plain" class="_line_4ddc4d"><p class="_lineText_4ddc4d">Move the map until the pin is on the toilet's entrance.</p></div>"`,
-    );
-    expect(show({ text: INSTRUCTION, tone: "plain" }, true)).toMatchInlineSnapshot(
-      `"<div id="location-line" data-tone="plain" data-busy="true" class="_line_4ddc4d"><p class="_lineText_4ddc4d">Move the map until the pin is on the toilet's entrance.</p></div>"`,
-    );
+  it("is plain text with its tone, dimmed while the map moves", () => {
+    const line = show({ text: INSTRUCTION, tone: "plain" });
+    expect(line.id).toBe(LINE_ID);
+    expect(line.dataset.tone).toBe("plain");
+    expect(line.dataset.busy).toBeUndefined();
+    expect(line.querySelector("p")?.textContent).toBe(INSTRUCTION);
+    expect(line.querySelector(".notice")).toBeNull();
+    expect(show({ text: INSTRUCTION, tone: "plain" }, true).dataset.busy).toBe("true");
   });
 
-  it("is a compact warning", () => {
-    expect(
-      show({ text: "Moved 30 m north. Check the pin.", tone: "warning" }),
-    ).toMatchInlineSnapshot(
-      `"<div id="location-line" data-tone="warning" class="_line_4ddc4d"><div class="notice notice--warning notice--compact"><span aria-hidden="true" class="notice__icon notice__disc"><span data-glyph="!" class="notice__glyph"></span></span><div class="notice__body"><div class="notice__content">Moved 30 m north. Check the pin.</div></div></div></div>"`,
-    );
+  it("is a compact warning Notice that is not announced", () => {
+    const line = show({ text: "Moved 30 m north. Check the pin.", tone: "warning" });
+    const notice = line.querySelector(".notice");
+    expect(notice?.classList).toContain("notice--warning");
+    expect(notice?.classList).toContain("notice--compact");
+    expect(notice?.hasAttribute("role")).toBe(false);
+    expect(notice?.textContent).toBe("Moved 30 m north. Check the pin.");
+    expect(line.querySelector(`#${LOCATION_ERROR_ID}`)).toBeNull();
   });
 
   it("carries the location's error id when Save was blocked by it", () => {
-    expect(show({ text: "Moved 80 m north. Do this.", tone: "error" })).toMatchInlineSnapshot(
-      `"<div id="location-line" data-tone="error" class="_line_4ddc4d"><div class="notice notice--error notice--compact"><span aria-hidden="true" class="notice__icon notice__disc"><span class="icon"><svg fill="currentColor" aria-hidden="true" class="small"><use href="/sprites/solid.svg#xmark"></use></svg></span></span><div class="notice__body"><div class="notice__content"><span id="error-location">Moved 80 m north. Do this.</span></div></div></div></div>"`,
+    const line = show({ text: "Moved 80 m north. Do this.", tone: "error" });
+    expect(line.querySelector(".notice")?.classList).toContain("notice--error");
+    expect(line.querySelector(".notice")?.hasAttribute("role")).toBe(false);
+    expect(line.querySelector(`#${LOCATION_ERROR_ID}`)?.textContent).toBe(
+      "Moved 80 m north. Do this.",
     );
   });
 
   it("is an alert, without the error id, for a geolocation error", () => {
-    expect(show({ text: GEO_BLOCKED, tone: "error", alert: true })).toMatchInlineSnapshot(
-      `"<div id="location-line" data-tone="error" class="_line_4ddc4d"><div role="alert" class="notice notice--error notice--compact"><span aria-hidden="true" class="notice__icon notice__disc"><span class="icon"><svg fill="currentColor" aria-hidden="true" class="small"><use href="/sprites/solid.svg#xmark"></use></svg></span></span><div class="notice__body"><div class="notice__content">Location access is blocked. Allow it in your browser settings, or move the map.</div></div></div></div>"`,
-    );
+    const line = show({ text: GEO_BLOCKED, tone: "error", alert: true });
+    expect(line.querySelector(".notice")?.getAttribute("role")).toBe("alert");
+    expect(line.querySelector(".notice")?.textContent).toBe(GEO_BLOCKED);
+    expect(line.querySelector(`#${LOCATION_ERROR_ID}`)).toBeNull();
   });
 });

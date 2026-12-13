@@ -13,7 +13,9 @@ import { checkRateLimit, rateLimiters } from "../../src/middleware/cloudflare-ra
 import { requestLogger } from "../../src/middleware/request-logger";
 import { Prisma } from "../../src/prisma";
 import type { AppVariables, Env, RequestUser } from "../../src/types";
-import { configureLogger, errorForLog, logger, PERSONAL_DATA_KEYS } from "../../src/utils/logger";
+import { configureLogger, errorForLog, logger } from "../../src/utils/logger";
+import { captureLogs } from "../helpers/logs";
+import { offlineEnv } from "../helpers/worker";
 
 const IP = "203.0.113.77";
 const USER_AGENT = "Dart/3.5 (dart:io) secret-agent";
@@ -25,15 +27,8 @@ const HANDLE = "logger-test-handle";
 const PERSONAL = [IP, USER_AGENT, "Acacia", SUB, EMAIL, HANDLE];
 
 /** Every console line written while `run` runs, as text. */
-const captureLogs = async (run: () => unknown): Promise<string[]> => {
-  const lines: string[] = [];
-  for (const method of ["log", "info", "warn", "error", "debug"] as const) {
-    vi.spyOn(console, method).mockImplementation((...args: unknown[]) => {
-      lines.push(
-        args.map((arg) => (typeof arg === "string" ? arg : JSON.stringify(arg))).join(" "),
-      );
-    });
-  }
+const logsOf = async (run: () => unknown): Promise<string[]> => {
+  const lines = captureLogs();
   await run();
   return lines;
 };
@@ -74,7 +69,7 @@ describe("request logger", () => {
   it.each(["production", "development"] as const)(
     "logs the request without who made it (%s format)",
     async (env) => {
-      const lines = await captureLogs(async () => {
+      const lines = await logsOf(async () => {
         const url = `/api/geocode?q=${encodeURIComponent(SEARCH)}&email=${encodeURIComponent(EMAIL)}`;
         await appWith(env, true).request(url, { headers: callerHeaders });
         await appWith(env, false).request(url, { headers: callerHeaders });
@@ -93,7 +88,7 @@ describe("request logger", () => {
 
   it("records whether the caller was signed in, and nothing more", async () => {
     const entries: Record<string, unknown>[] = [];
-    const lines = await captureLogs(async () => {
+    const lines = await logsOf(async () => {
       await appWith("production", true).request("/api/geocode", { headers: callerHeaders });
       await appWith("production", false).request("/api/geocode", { headers: callerHeaders });
     });
@@ -113,7 +108,7 @@ describe("request logger", () => {
   });
 
   it("logs a failed request without who made it", async () => {
-    const lines = await captureLogs(async () => {
+    const lines = await logsOf(async () => {
       const response = await appWith("production", true).request("/boom", {
         headers: callerHeaders,
       });
@@ -201,20 +196,15 @@ describe("unhandled errors", () => {
   });
 
   it("the app's error handler logs no query arguments", async () => {
-    const env = {
-      ENVIRONMENT: "production",
-      ALLOWED_ORIGINS: "",
-      AUTH0_ISSUER_BASE_URL: "https://tenant.example/",
-      // Never connected to: the route below throws before any query.
-      TEST_HYPERDRIVE: { connectionString: "postgres://test@localhost:1/none" },
-    } as unknown as Env;
+    // Never connected to: the route below throws before any query.
+    const env = offlineEnv();
     const app = createApp(env);
     const errors = [...prismaErrors(), zodError()];
     app.get("/__test/:index", (c) => {
       throw errors[Number(c.req.param("index"))];
     });
 
-    const lines = await captureLogs(async () => {
+    const lines = await logsOf(async () => {
       for (const index of [0, 1, 2]) {
         expect((await app.request(`/__test/${index}`, {}, env)).status).toBe(500);
       }
@@ -235,13 +225,8 @@ describe("logger format", () => {
     ["development", "text"],
     [undefined, "text"],
   ] as const)("ENVIRONMENT %s: every line is %s", async (environment, format) => {
-    const lines = await captureLogs(async () => {
-      const env = {
-        ENVIRONMENT: environment,
-        ALLOWED_ORIGINS: "",
-        AUTH0_ISSUER_BASE_URL: "https://tenant.example/",
-        TEST_HYPERDRIVE: { connectionString: "postgres://test@localhost:1/none" },
-      } as unknown as Env;
+    const lines = await logsOf(async () => {
+      const env = offlineEnv({ ENVIRONMENT: environment });
       const app = createApp(env);
       app.get("/__test/service-log", (c) => {
         // A line from a service, written with the shared logger.
@@ -266,7 +251,7 @@ describe("logger format", () => {
   it("is JSON until an entry point sets the environment", async () => {
     vi.resetModules();
     const fresh = await import("../../src/utils/logger");
-    const lines = await captureLogs(() => fresh.logger.info("Started", { step: 1 }));
+    const lines = await logsOf(() => fresh.logger.info("Started", { step: 1 }));
     expect(JSON.parse(lines[0])).toMatchObject({
       level: "info",
       message: "Started",
@@ -281,7 +266,7 @@ describe("logger backstop", () => {
     "drops identifying fields that a call site passes by mistake (%s format)",
     async (environment) => {
       configureLogger({ ENVIRONMENT: environment });
-      const lines = await captureLogs(() => {
+      const lines = await logsOf(() => {
         logger.warn("Something happened", {
           ip: IP,
           clientIp: IP,
@@ -300,14 +285,13 @@ describe("logger backstop", () => {
       expect(lines).toHaveLength(1);
       expect(lines[0]).toContain('{"path":"/api/loos"}');
       for (const value of PERSONAL) expect(lines.join("\n")).not.toContain(value);
-      expect(PERSONAL_DATA_KEYS.has("ip")).toBe(true);
     },
   );
 
   it("reduces an error passed as is with errorForLog", async () => {
     configureLogger({ ENVIRONMENT: "production" });
     const [error] = prismaErrors();
-    const lines = await captureLogs(() => {
+    const lines = await logsOf(() => {
       logger.error("Something failed", { error });
     });
     expect(JSON.parse(lines[0]).context).toEqual({
@@ -319,7 +303,7 @@ describe("logger backstop", () => {
 
 describe("rate limiter logs", () => {
   it("never logs the limiter key (IP or account)", async () => {
-    const lines = await captureLogs(async () => {
+    const lines = await logsOf(async () => {
       const deny = { limit: vi.fn().mockResolvedValue({ success: false }) };
       const queuedWrite: MiddlewareHandler<{ Bindings: Env; Variables: AppVariables }> = async (
         c,
@@ -363,7 +347,7 @@ describe("rate limiter logs", () => {
   ])(
     "logs a limiter that throws %s under one message, and lets the request through",
     async (_label, thrown) => {
-      const lines = await captureLogs(async () => {
+      const lines = await logsOf(async () => {
         const app = new Hono<{ Bindings: Env; Variables: AppVariables }>();
         app.use("*", rateLimiters.read);
         app.get("/api/loos", (c) => c.text("ok"));

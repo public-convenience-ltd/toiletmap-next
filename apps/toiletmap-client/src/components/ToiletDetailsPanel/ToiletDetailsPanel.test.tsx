@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { clearLooDetailCache, type LooDetail, primeLooDetail } from "../../api/loos";
 import { blankLoo } from "../../api/loos.testutil";
 import { PENDING_KEY_PREFIX, PENDING_TTL_MS } from "../../api/reports";
+import { jsonResponse, stubFetch, stubLocalStorage } from "../../test/stubs.testutil";
 import ToiletDetailsPanel, {
   type PanelControl,
   PENDING_MESSAGE,
@@ -80,25 +81,6 @@ const collapseButton = () => screen.getByRole("button", { name: "Close", expande
 /** The collapsed panel's Close button, which closes it. */
 const closeButton = () => screen.getByRole("button", { name: "Close", expanded: undefined });
 
-/** Node's own (non-functional) localStorage shadows happy-dom's here, so use a memory one. */
-function memoryStorage(): Storage {
-  const map = new Map<string, string>();
-  return {
-    get length() {
-      return map.size;
-    },
-    clear: () => map.clear(),
-    getItem: (key) => map.get(key) ?? null,
-    key: (index) => Array.from(map.keys())[index] ?? null,
-    removeItem: (key) => {
-      map.delete(key);
-    },
-    setItem: (key, value) => {
-      map.set(key, String(value));
-    },
-  };
-}
-
 /** Desktop (card) or mobile (sheet): stubs the ≥768px media query. */
 function setViewport(kind: "card" | "sheet") {
   vi.stubGlobal(
@@ -111,9 +93,6 @@ function setViewport(kind: "card" | "sheet") {
     })),
   );
 }
-
-const jsonResponse = (status: number, body: unknown) =>
-  new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
 
 let fetchMock: ReturnType<typeof vi.fn>;
 
@@ -130,9 +109,8 @@ const renderCollapsed = (props: Partial<ToiletDetailsPanelProps> = {}) => {
 };
 
 beforeEach(() => {
-  vi.stubGlobal("localStorage", memoryStorage());
-  fetchMock = vi.fn();
-  vi.stubGlobal("fetch", fetchMock);
+  stubLocalStorage();
+  fetchMock = stubFetch();
   setViewport("card");
   clearLooDetailCache();
   history.replaceState(null, "", "/");

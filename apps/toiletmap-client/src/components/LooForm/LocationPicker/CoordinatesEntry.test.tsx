@@ -1,8 +1,9 @@
-import { fireEvent, render, screen } from "@testing-library/preact";
+import { render, within } from "@testing-library/preact";
 import { createRef } from "preact";
 import { describe, expect, it, vi } from "vitest";
 import CoordinatesEntry, { type CoordinatesEntryProps } from "./CoordinatesEntry";
 
+// Typing, Enter and Show on map are covered by LocationPicker.test.tsx.
 const props = (overrides: Partial<CoordinatesEntryProps> = {}): CoordinatesEntryProps => ({
   ids: { coords: "p-coords", coordsHint: "p-coords-hint", coordsError: "p-coords-error" },
   showOnMapRef: createRef(),
@@ -14,34 +15,41 @@ const props = (overrides: Partial<CoordinatesEntryProps> = {}): CoordinatesEntry
   showCoordinates: vi.fn(),
   ...overrides,
 });
-const show = (overrides: Partial<CoordinatesEntryProps> = {}) =>
-  render(<CoordinatesEntry {...props(overrides)} />).container.innerHTML;
+const show = (overrides: Partial<CoordinatesEntryProps> = {}) => {
+  const given = props(overrides);
+  const { container } = render(<CoordinatesEntry {...given} />);
+  const view = within(container as HTMLElement);
+  return {
+    container,
+    given,
+    box: view.getByRole("textbox", { name: "Latitude, longitude" }) as HTMLInputElement,
+  };
+};
 
-// The markup is pinned whole: moving it out of LocationPicker.tsx changed none of it.
 describe("CoordinatesEntry", () => {
-  it("is a box for a latitude, longitude", () => {
-    expect(show()).toMatchInlineSnapshot(
-      `"<details class="_coords_4ddc4d"><summary class="_coordsSummary_4ddc4d">Enter coordinates</summary><div class="_coordsBody_4ddc4d"><label for="p-coords" class="_label_4ddc4d">Latitude, longitude</label><p id="p-coords-hint" class="_hint_4ddc4d">For example 51.5034, -0.1276. You can also paste a Google Maps link.</p><div class="_coordsRow_4ddc4d"><input id="p-coords" type="text" autocomplete="off" aria-describedby="p-coords-hint" class="input _input_4ddc4d"><button type="button" class="button button--secondary">Show on map</button></div></div></details>"`,
-    );
+  it("is a closed 'Enter coordinates' section with a box described by its hint", () => {
+    const { container, box, given } = show();
+    expect(container.querySelector("details")?.open).toBe(false);
+    expect(container.querySelector("summary")?.textContent).toBe("Enter coordinates");
+    expect(box.id).toBe("p-coords");
+    expect(box.value).toBe("51.5034, -0.1276");
+    expect(box.getAttribute("aria-describedby")).toBe("p-coords-hint");
+    expect(box.hasAttribute("aria-invalid")).toBe(false);
+    expect(container.querySelector("#p-coords-hint")?.textContent).toContain("Google Maps link");
+    expect(
+      within(container as HTMLElement).getByRole("button", { name: "Show on map" }),
+    ).toBeTruthy();
+    // The row holding the box and Show on map, for the picker to keep in view.
+    expect(given.showOnMapRef.current?.contains(box)).toBe(true);
+    expect(container.querySelector('[role="alert"]')).toBeNull();
   });
 
-  it("shows an error, and the box points to it", () => {
-    expect(show({ coordError: "Enter a latitude and a longitude." })).toMatchInlineSnapshot(
-      `"<details class="_coords_4ddc4d"><summary class="_coordsSummary_4ddc4d">Enter coordinates</summary><div class="_coordsBody_4ddc4d"><label for="p-coords" class="_label_4ddc4d">Latitude, longitude</label><p id="p-coords-hint" class="_hint_4ddc4d">For example 51.5034, -0.1276. You can also paste a Google Maps link.</p><div class="_coordsRow_4ddc4d"><input id="p-coords" type="text" autocomplete="off" aria-invalid="true" aria-describedby="p-coords-error p-coords-hint" class="input _input_4ddc4d"><button type="button" class="button button--secondary">Show on map</button></div><p id="p-coords-error" role="alert" class="_error_4ddc4d">Enter a latitude and a longitude.</p></div></details>"`,
-    );
-  });
-
-  it("typing marks the box as edited and clears the error; Enter shows the place", () => {
-    const given = props({ coordError: "Enter a latitude and a longitude." });
-    render(<CoordinatesEntry {...given} />);
-    const box = screen.getByRole("textbox", { name: "Latitude, longitude" });
-    fireEvent.input(box, { target: { value: "51.5, -0.1" } });
-    expect(given.coordDirtyRef.current).toBe(true);
-    expect(given.setCoordText).toHaveBeenCalledWith("51.5, -0.1");
-    expect(given.setCoordError).toHaveBeenCalledWith(null);
-    fireEvent.keyDown(box, { key: "Enter" });
-    expect(given.showCoordinates).toHaveBeenCalledTimes(1);
-    fireEvent.click(screen.getByRole("button", { name: "Show on map" }));
-    expect(given.showCoordinates).toHaveBeenCalledTimes(2);
+  it("shows an error, and the box points to it first", () => {
+    const { container, box } = show({ coordError: "Enter a latitude and a longitude." });
+    expect(box.getAttribute("aria-invalid")).toBe("true");
+    expect(box.getAttribute("aria-describedby")).toBe("p-coords-error p-coords-hint");
+    const error = container.querySelector("#p-coords-error");
+    expect(error?.getAttribute("role")).toBe("alert");
+    expect(error?.textContent).toBe("Enter a latitude and a longitude.");
   });
 });
