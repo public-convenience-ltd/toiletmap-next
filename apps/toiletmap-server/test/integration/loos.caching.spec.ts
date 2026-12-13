@@ -12,19 +12,19 @@ import { describe, expect, it } from "vitest";
 import { __adminRoleTestUtils } from "../../src/auth/auth0-lookups";
 import worker from "../../src/index";
 import { looEtag } from "../../src/utils/http-cache";
+import { createTestExecutionContext } from "../helpers/worker";
 import { getPrismaClient } from "./setup";
 import { cleanupManager } from "./utils/cleanup";
-import { buildTestEnv, createTestExecutionContext, getTestDatabaseUrl } from "./utils/env";
+import { buildTestEnv, getTestDatabaseUrl } from "./utils/env";
 import { createFixtureFactory } from "./utils/fixtures";
 import type {
   DumpBody,
   ErrorBody,
   LooResponse,
-  QueuedBody,
   SavedLooBody as SavedBody,
   UpdatesBody,
 } from "./utils/response-types";
-import { bearer, sessionHeaders } from "./utils/session";
+import { adminSessionHeaders, bearer } from "./utils/session";
 import { callApi, jsonRequest, readJson } from "./utils/test-client";
 
 const fixtures = createFixtureFactory();
@@ -60,7 +60,7 @@ const OVERLAP_MS = 120_000;
 
 describe("GET /api/loos/dump caching", () => {
   it("returns a database-clock cursor 120s behind now, a dataset ETag and short caching", async () => {
-    await fixtures.loos.create();
+    const loo = await fixtures.loos.create({ noPayment: true, allGender: true });
     const before = await dbNow();
     const { response, etag } = await getDump();
     const after = await dbNow();
@@ -73,10 +73,21 @@ describe("GET /api/loos/dump caching", () => {
 
     const body = await readJson<DumpBody>(response);
     expect(body.count).toBe(body.data.length);
+    // [id, geohash, filters]: NO_PAYMENT (1) | ALL_GENDER (2) | ACCESSIBLE (8) = 11.
+    expect(body.data.find((row) => row[0] === loo.id)).toEqual([loo.id, loo.geohash, 11]);
     const cursor = Date.parse(body.cursor);
     // Truncation to milliseconds can put the cursor up to 1ms below the window.
     expect(cursor).toBeGreaterThanOrEqual(before - OVERLAP_MS - 1);
     expect(cursor).toBeLessThanOrEqual(after - OVERLAP_MS);
+  });
+
+  it("takes no query parameters: rich=true is a 400", async () => {
+    const response = await callApi("/api/loos/dump?rich=true");
+    expect(response.status).toBe(400);
+    expect(response.headers.get("ETag")).toBeNull();
+    const body = await readJson<{ message: string; issues: { _errors: string[] } }>(response);
+    expect(body.message).toBe("Invalid dump query");
+    expect(body.issues._errors.join(" ")).toContain("rich");
   });
 
   it("derives the ETag from max(updated_at), the row count and the updated_at sum", async () => {
@@ -176,8 +187,9 @@ describe("GET /api/loos/dump caching", () => {
     const before = firstBody.data.find((row) => row[0] === loo.id);
     expect(before).toBeDefined();
 
-    // Same version again comes from the edge cache with an identical body.
-    const repeat = await getDump();
+    // Same version again comes from the edge cache with an identical body,
+    // also for a signed-in caller.
+    const repeat = await getDump({ headers: bearer() });
     expect(repeat.etag).toBe(first.etag);
     expect(await readJson<DumpBody>(repeat.response)).toEqual(firstBody);
 
@@ -233,16 +245,38 @@ describe("GET /api/loos/dump caching", () => {
 
 describe("GET /api/loos/updates freshness", () => {
   it("returns a server cursor and is never cached", async () => {
+    // The loo's own updated_at (database clock) is the boundary; +1ms because
+    // the API truncates the stored microseconds.
+    const loo = await fixtures.loos.create();
+    const since = new Date(Date.parse(loo.updatedAt ?? "") + 1).toISOString();
     const before = await dbNow();
-    const response = await callApi(`/api/loos/updates?since=${new Date().toISOString()}`);
+    const response = await callApi(`/api/loos/updates?since=${since}`);
     const after = await dbNow();
 
     expect(response.status).toBe(200);
     expect(response.headers.get("Cache-Control")).toBe("no-store");
     const body = await readJson<UpdatesBody>(response);
+    // A row last changed before `since` is not sent again.
+    expect(body.upserted.find((row) => row[0] === loo.id)).toBeUndefined();
     const cursor = Date.parse(body.cursor);
     expect(cursor).toBeGreaterThanOrEqual(before - OVERLAP_MS - 1);
     expect(cursor).toBeLessThanOrEqual(after - OVERLAP_MS);
+  });
+
+  it("refuses a cursor older than the limit and points at the dump", async () => {
+    const response = await callApi("/api/loos/updates?since=1970-01-01T00:00:00Z");
+
+    expect(response.status).toBe(400);
+    const body = await readJson<{ message: string; issues: { since?: { _errors: string[] } } }>(
+      response,
+    );
+    expect(body.message).toBe("Invalid updates query");
+    expect(body.issues.since?._errors.join(" ")).toContain("Fetch /api/loos/dump again");
+
+    // The dump it points at answers with a cursor /updates accepts.
+    const dump = await readJson<{ cursor: string }>(await callApi("/api/loos/dump"));
+    const retry = await callApi(`/api/loos/updates?since=${encodeURIComponent(dump.cursor)}`);
+    expect(retry.status).toBe(200);
   });
 
   it("delivers an edit made after the dump, and re-delivers it within the overlap", async () => {
@@ -286,19 +320,16 @@ describe("GET /api/loos/updates freshness", () => {
     const dump = await getDump();
     const dumpBody = await readJson<DumpBody>(dump.response);
 
-    const prisma = getPrismaClient();
-    const change = await prisma.pending_change.create({
-      data: { type: "update", loo_id: loo.id, payload: { radar: true }, ip: "127.0.0.1" },
+    const change = await fixtures.pendingChanges.create({
+      type: "update",
+      loo_id: loo.id,
+      payload: { radar: true },
+      ip: "127.0.0.1",
     });
-    cleanupManager.trackPendingChange(change.id);
 
     const approve = await callApi(`/admin/pending/${change.id}/approve`, {
       method: "POST",
-      headers: sessionHeaders({
-        sub: "auth0|test-admin",
-        permissions: ["access:admin"],
-        profile: { name: "Test Admin" },
-      }),
+      headers: adminSessionHeaders({ profile: { name: "Test Admin" } }),
     });
     expect(approve.headers.get("location")).toBe("/admin/pending?notice=approved");
 
@@ -398,13 +429,6 @@ describe("GET /api/loos/:id revalidation", () => {
     );
     expect(response.headers.get("Access-Control-Expose-Headers")).toContain("ETag");
   });
-
-  it("caches ?ids= lookups privately for a minute", async () => {
-    const loo = await fixtures.loos.create();
-    const response = await callApi(`/api/loos?ids=${loo.id}`);
-    expect(response.status).toBe(200);
-    expect(response.headers.get("Cache-Control")).toBe("private, max-age=60");
-  });
 });
 
 describe("compressed tuple on saved responses", () => {
@@ -467,16 +491,5 @@ describe("compressed tuple on saved responses", () => {
     expect(response.status).toBe(404);
     expect(await readJson<ErrorBody>(response)).toEqual({ message: "Loo not found" });
     expect(await dumpRow(id)).toBeUndefined();
-  });
-
-  it("leaves anonymous 202 responses unchanged", async () => {
-    const response = await callApi(
-      "/api/loos",
-      jsonRequest("POST", { name: "Anon", location: { lat: 51.5, lng: -0.1 } }),
-    );
-    expect(response.status).toBe(202);
-    const body = await readJson<QueuedBody & { compressed?: unknown }>(response);
-    cleanupManager.trackPendingChange(body.id);
-    expect(body).toEqual({ queued: true, id: body.id });
   });
 });

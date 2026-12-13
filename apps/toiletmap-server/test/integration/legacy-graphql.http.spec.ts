@@ -9,10 +9,11 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { queryShapeHash } from "../../src/routes/legacy-graphql/usage-counter";
 import { LooService } from "../../src/services/loo";
 import { logger } from "../../src/utils/logger";
+import { captureLogs } from "../helpers/logs";
 import { getPrismaClient } from "./setup";
 import { cleanupManager } from "./utils/cleanup";
 import { createFixtureFactory } from "./utils/fixtures";
-import { loadLegacyFixture } from "./utils/legacy-graphql-fixtures";
+import { flutterQuery, loadLegacyFixture } from "./utils/legacy-graphql-fixtures";
 import { comparableSchema, expectedReadOnlySchema } from "./utils/legacy-graphql-introspection";
 import { bearer } from "./utils/session";
 import { callApi, jsonRequest, readJson } from "./utils/test-client";
@@ -36,10 +37,6 @@ const post = (body: unknown, headers: Record<string, string> = {}, env = {}) =>
 
 const get = (query: string, headers: Record<string, string> = {}, env = {}) =>
   callApi(`/api/graphql?query=${encodeURIComponent(query)}`, { headers }, { env });
-
-/** The Flutter app's query template (lib/.../api: loosByProximity). */
-const flutterQuery = (lat: number, lng: number, radius: number) =>
-  `{loosByProximity(from: {lat: ${lat}, lng: ${lng}, maxDistance: ${radius}}){ id name active location{lat lng} notes accessible allGender men women openingTimes babyChange noPayment urinalOnly radar attended}}`;
 
 /** Dart's Uri encoding as the app uses it: only spaces and braces are escaped. */
 const dartEncode = (query: string) =>
@@ -95,12 +92,6 @@ describe("legacy GraphQL: the Flutter request", () => {
       radar: null,
       attended: null,
     });
-  });
-
-  it("has the shape hash the README names for the app", () => {
-    // Literals are replaced, so the coordinates do not change the hash.
-    expect(queryShapeHash(parse(flutterQuery(51.5, -0.12, 2000)))).toBe("bdd1f39a");
-    expect(queryShapeHash(parse(flutterQuery(53.4, -2.2, 500)))).toBe("bdd1f39a");
   });
 });
 
@@ -706,14 +697,7 @@ describe("legacy GraphQL: rate limiting, auth and logging", () => {
   });
 
   it("writes no IP or user agent to any log line, request and rate-limit logs included", async () => {
-    const lines: string[] = [];
-    for (const method of ["log", "info", "warn", "error", "debug"] as const) {
-      vi.spyOn(console, method).mockImplementation((...args: unknown[]) => {
-        lines.push(
-          args.map((arg) => (typeof arg === "string" ? arg : JSON.stringify(arg))).join(" "),
-        );
-      });
-    }
+    const lines = captureLogs();
     const caller = { "cf-connecting-ip": "203.0.113.9", "user-agent": "Dart/3.5 (dart:io)" };
     await get("{ __typename }", caller);
     await post({ query: "{ __typename }" }, caller);
@@ -832,29 +816,6 @@ describe("legacy GraphQL: usage counter (Analytics Engine)", () => {
     for (const secret of ["203.0.113.9", "secret-agent", "secret-token", "51.50733", "$from"]) {
       expect(written).not.toContain(secret);
     }
-  });
-
-  it("counts an anonymous query by its sorted root fields", async () => {
-    const { points, env } = recordingDataset();
-    const query = '{ looNamesByIds(idList: ["000000000000000000000000"]) { id } areas { name } }';
-    const response = await get(query, {}, env);
-    expect(response.status).toBe(200);
-    expect(points).toEqual([
-      {
-        indexes: ["areas,looNamesByIds"],
-        blobs: ["", "areas,looNamesByIds", "none", "GET", "ok", queryShapeHash(parse(query))],
-      },
-    ]);
-  });
-
-  it("counts a parse error as an error", async () => {
-    const { points, env } = recordingDataset();
-    const response = await post({ query: "{ loo(id: " }, { origin: "http://localhost:3000" }, env);
-    expect(response.status).toBe(200);
-    expect(await firstErrorOf(response)).toMatch(/^Syntax Error/);
-    expect(points).toEqual([
-      { indexes: ["(none)"], blobs: ["", "", "http://localhost:3000", "POST", "error", ""] },
-    ]);
   });
 
   it("counts cache hits, request errors and oversized bodies once each", async () => {

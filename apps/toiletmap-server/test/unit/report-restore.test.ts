@@ -17,6 +17,7 @@ import {
   shouldSendModerationAlert,
 } from "../../src/services/moderation-alert";
 import type { AppVariables, Env, RequestUser } from "../../src/types";
+import { createCapturingExecutionContext } from "../helpers/worker";
 
 const LOO_ID = "0123456789abcdef01234567";
 
@@ -397,7 +398,7 @@ describe("moderation alerts", () => {
       fetchImpl?: ReturnType<typeof vi.fn<(url: string, init?: RequestInit) => Promise<Response>>>;
     } = {},
   ) => {
-    const tasks: Promise<unknown>[] = [];
+    const { ctx, tasks } = createCapturingExecutionContext();
     const app = new Hono<{ Variables: AppVariables; Bindings: Env }>();
     app.get("/", (c) => {
       c.set("pendingChangeService", {
@@ -406,16 +407,7 @@ describe("moderation alerts", () => {
       scheduleModerationAlert(c, fetchImpl, now);
       return c.text("ok");
     });
-    await app.request(
-      "/",
-      {},
-      env as Env,
-      {
-        waitUntil: (task: Promise<unknown>) => tasks.push(task),
-        passThroughOnException: () => undefined,
-        props: undefined,
-      } as unknown as ExecutionContext,
-    );
+    await app.request("/", {}, env as Env, ctx);
     await Promise.all(tasks);
     return { fetchImpl, tasks };
   };

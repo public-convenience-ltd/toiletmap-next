@@ -8,7 +8,11 @@
 import { describe, expect, it, vi } from "vitest";
 import type { LooMutationBase, LooService } from "../../src/services/loo/loo.service";
 import { approvePendingChange } from "../../src/services/loo-write/approval";
-import { updateLoo, type WriteRequest } from "../../src/services/loo-write/write-pipeline";
+import {
+  decideWrite,
+  updateLoo,
+  type WriteRequest,
+} from "../../src/services/loo-write/write-pipeline";
 import type {
   PendingChangeRow,
   PendingChangeService,
@@ -42,6 +46,42 @@ const writeRequest = (looService: Partial<LooService>): WriteRequest => ({
   runUnderDailyCap: () => Promise.reject(new Error("not a move")),
   queuedWriteLimited: async () => false,
   alerts: { queued: vi.fn(), dailyCap: vi.fn(), removal: vi.fn() },
+});
+
+describe("decideWrite", () => {
+  // Every input it reads. In queue mode only a confirmed admin writes directly, and the trust
+  // rule is not asked; otherwise the trust rule decides, and admin status is not asked. (A
+  // read-only write never gets here: writeModeGate answers 503 first.)
+  it.each([
+    [undefined, true, false, { direct: true }],
+    [undefined, true, true, { direct: true }],
+    [undefined, false, false, { direct: false }],
+    [undefined, false, true, { direct: false }],
+    ["open", true, false, { direct: true }],
+    ["open", true, true, { direct: true }],
+    ["open", false, false, { direct: false }],
+    ["open", false, true, { direct: false }],
+    ["read-only", true, false, { direct: true }],
+    ["read-only", true, true, { direct: true }],
+    ["read-only", false, false, { direct: false }],
+    ["read-only", false, true, { direct: false }],
+    ["queue", true, true, { direct: true }],
+    ["queue", false, true, { direct: true }],
+    ["queue", true, false, { direct: false, reason: "queue_mode" }],
+    ["queue", false, false, { direct: false, reason: "queue_mode" }],
+  ] as const)(
+    "write mode %s, may write directly %s, confirmed admin %s: %j",
+    async (writeMode, trusted, admin, expected) => {
+      const canWriteDirectly = vi.fn(async () => trusted);
+      const isAdmin = vi.fn(async () => admin);
+      const req = { ...writeRequest({}), writeMode, canWriteDirectly };
+
+      expect(await decideWrite(req, isAdmin)).toEqual(expected);
+      const queueMode = writeMode === "queue";
+      expect(isAdmin).toHaveBeenCalledTimes(queueMode ? 1 : 0);
+      expect(canWriteDirectly).toHaveBeenCalledTimes(queueMode ? 0 : 1);
+    },
+  );
 });
 
 describe("updateLoo (direct)", () => {

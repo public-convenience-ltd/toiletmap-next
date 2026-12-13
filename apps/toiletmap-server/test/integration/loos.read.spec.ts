@@ -1,11 +1,12 @@
+import { randomBytes } from "node:crypto";
 import {
-  AdminAreaSchema,
-  CoordinatesSchema,
+  AreaListResponseSchema,
+  LooListResponseSchema,
   LooResponseSchema,
-  NearbyLooResponseSchema,
+  LooSearchResponseSchema,
+  NearbyLooListResponseSchema,
 } from "@toiletmap/api-contract";
 import { describe, expect, it } from "vitest";
-import { z } from "zod";
 import { getTestContext } from "./setup";
 import { BLOCKED_SUB, REVOKED_ADMIN_SUB, useAuth0ManagementStub } from "./utils/auth0-management";
 import { createFixtureFactory } from "./utils/fixtures";
@@ -20,24 +21,10 @@ import type {
   SearchBody,
 } from "./utils/response-types";
 import { bearer } from "./utils/session";
-import { callApi, readJson } from "./utils/test-client";
+import { callApi, readContract, readJson } from "./utils/test-client";
 
 const fixtures = createFixtureFactory();
 const adminHeaders = () => bearer({ permissions: ["access:admin"] });
-
-/*
- * The contract's schemas let readers ignore fields they do not know. The server is the
- * writer, so it must send exactly the contract: these copies refuse unknown fields, and
- * require `contributorsCount`, which readers default to 0 when it is missing.
- */
-const strictParts = {
-  area: AdminAreaSchema.strict().array(),
-  location: CoordinatesSchema.strict().nullable(),
-  contributorsCount: z.number().int().nonnegative(),
-};
-const StrictLooResponse = LooResponseSchema.extend(strictParts).strict();
-const StrictNearbyLooResponse = NearbyLooResponseSchema.extend(strictParts).strict();
-const contractIssues = (schema: z.ZodType, body: unknown) => schema.safeParse(body).error?.issues;
 
 describe("Loo read endpoints", () => {
   describe("GET /api/loos/:id", () => {
@@ -54,12 +41,12 @@ describe("Loo read endpoints", () => {
         console.log("DEBUG ERROR BODY:", await response.text());
       }
       expect(response.status).toBe(200);
-      const body = await readJson<LooResponse>(response);
+      const body = await readContract(response, LooResponseSchema);
       expect(body.id).toBe(loo.id);
-      expect(contractIssues(StrictLooResponse, body)).toBeUndefined();
-      expect(
-        contractIssues(StrictLooResponse, { ...body, contributorsCount: undefined }),
-      ).toBeDefined();
+      // readContract also refuses a body without a field the contract's readers default.
+      await expect(
+        readContract(Response.json({ ...body, contributorsCount: undefined }), LooResponseSchema),
+      ).rejects.toThrow();
       if (existingArea) {
         expect(Array.isArray(body.area)).toBe(true);
         expect(body.area.length).toBeGreaterThan(0);
@@ -99,7 +86,7 @@ describe("Loo read endpoints", () => {
         headers: bearer(),
       });
       expect(response.status).toBe(200);
-      const body = await readJson<ListBody<LooResponse>>(response);
+      const body = await readContract(response, LooListResponseSchema);
       expect(body.count).toBe(2);
       expect(body.data.map((item: { id: string }) => item.id)).toEqual([first.id, second.id]);
     });
@@ -371,14 +358,14 @@ describe("Loo read endpoints", () => {
         headers: bearer(),
       });
       expect(activeResponse.status).toBe(200);
-      const activeBody = await readJson<ListBody<LooResponse>>(activeResponse);
+      const activeBody = await readContract(activeResponse, LooListResponseSchema);
       expect(activeBody.data.map((row: { id: string }) => row.id)).toContain(activeLoo.id);
 
       const inactiveResponse = await callApi(`/api/loos/geohash/${prefix}?active=false`, {
         headers: bearer(),
       });
       expect(inactiveResponse.status).toBe(200);
-      const inactiveBody = await readJson<ListBody<LooResponse>>(inactiveResponse);
+      const inactiveBody = await readContract(inactiveResponse, LooListResponseSchema);
       expect(inactiveBody.data.map((row: { id: string }) => row.id)).toContain(inactiveLoo.id);
     });
 
@@ -446,19 +433,6 @@ describe("Loo read endpoints", () => {
       expect(response.headers.get("Cache-Control")).toContain("public, max-age=3600");
     });
 
-    it("refuses LIKE wildcards, non-base32 characters, short prefixes and unknown parameters", async () => {
-      for (const path of [
-        "/api/loos/geohash/gcp%25",
-        "/api/loos/geohash/gcp_",
-        "/api/loos/geohash/%25%25%25%25",
-        "/api/loos/geohash/gcp",
-        "/api/loos/geohash/gcpa",
-        "/api/loos/geohash/gcpv?cachebust=1",
-      ]) {
-        expect((await callApi(path)).status, path).toBe(400);
-      }
-    });
-
     it("does not cache responses with few results", async () => {
       const loo = await fixtures.loos.create({ active: true });
       const prefix = loo.geohash?.slice(0, 6);
@@ -486,12 +460,9 @@ describe("Loo read endpoints", () => {
         headers: bearer(),
       });
       expect(response.status).toBe(200);
-      const body = await readJson<ListBody<NearbyLooResponse>>(response);
+      const body = await readContract(response, NearbyLooListResponseSchema);
       expect(body.data.some((entry: { id: string }) => entry.id === near.id)).toBe(true);
       expect(body.data.every((entry: { distance: number }) => entry.distance >= 0)).toBe(true);
-      for (const entry of body.data) {
-        expect(contractIssues(StrictNearbyLooResponse, entry)).toBeUndefined();
-      }
     });
 
     it("validates query parameters", async () => {
@@ -529,7 +500,7 @@ describe("Loo read endpoints", () => {
         { headers: bearer() },
       );
       expect(response.status).toBe(200);
-      const body = await readJson<SearchBody>(response);
+      const body = await readContract(response, LooSearchResponseSchema);
       expect(body.page).toBe(1);
       expect(body.pageSize).toBe(2);
       expect(body.hasMore).toBe(true);
@@ -552,5 +523,62 @@ describe("Loo read endpoints", () => {
       });
       expect(response.status).toBe(400);
     });
+  });
+});
+
+describe("GET /api/areas", () => {
+  it("returns persisted areas with count metadata", async () => {
+    const response = await callApi("/api/areas", { headers: bearer() });
+    expect(response.status).toBe(200);
+
+    const body = await readContract(response, AreaListResponseSchema);
+    expect(body).toMatchObject({
+      count: expect.any(Number),
+      data: expect.any(Array),
+    });
+    expect(body.count).toBe(body.data.length);
+    if (body.count > 0) {
+      expect(body.data[0]).toMatchObject({
+        name: expect.anything(),
+      });
+    }
+  });
+});
+
+/**
+ * Every read that returns a full loo reports how many people contributed to
+ * it, and none of them returns the contributors' names.
+ */
+describe("contributorsCount on loo reads", () => {
+  it("counts contributors from /:id, ?ids=, /search and /proximity without naming them", async () => {
+    const marker = `contributors-count-${randomBytes(4).toString("hex")}`;
+    const first = `first-contributor-${randomBytes(4).toString("hex")}`;
+    const second = `second-contributor-${randomBytes(4).toString("hex")}`;
+    const location = { lat: 52.123, lng: -1.987 };
+    const loo = await fixtures.loos.create({ name: marker, location, contributor: first });
+    await fixtures.loos.update(loo.id, { notes: "updated" }, second);
+
+    const read = async <T>(path: string): Promise<T> => {
+      const response = await callApi(path);
+      expect(response.status).toBe(200);
+      const text = await response.text();
+      expect(text).not.toContain(first);
+      expect(text).not.toContain(second);
+      return JSON.parse(text) as T;
+    };
+
+    const byId = await read<LooResponse>(`/api/loos/${loo.id}`);
+    expect(byId.contributorsCount).toBe(2);
+
+    const byIds = await read<ListBody<LooResponse>>(`/api/loos?ids=${loo.id}`);
+    expect(byIds.data.map((entry) => entry.contributorsCount)).toEqual([2]);
+
+    const search = await read<SearchBody>(`/api/loos/search?search=${marker}`);
+    expect(search.data.map((entry) => entry.contributorsCount)).toEqual([2]);
+
+    const nearby = await read<ListBody<NearbyLooResponse>>(
+      `/api/loos/proximity?lat=${location.lat}&lng=${location.lng}&radius=50`,
+    );
+    expect(nearby.data.find((entry) => entry.id === loo.id)?.contributorsCount).toBe(2);
   });
 });

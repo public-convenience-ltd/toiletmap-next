@@ -11,14 +11,11 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { TURNSTILE_SITEVERIFY_URL } from "../../src/services/feedback/turnstile";
 import { __moderationAlertTestUtils } from "../../src/services/moderation-alert";
 import type { Env } from "../../src/types";
+import { captureLogs } from "../helpers/logs";
+import { createCapturingExecutionContext } from "../helpers/worker";
 import { getPrismaClient } from "./setup";
 import { cleanupManager } from "./utils/cleanup";
-import {
-  callApi,
-  createCapturingExecutionContext,
-  jsonRequest,
-  readJson,
-} from "./utils/test-client";
+import { callApi, jsonRequest, readJson } from "./utils/test-client";
 
 const WEBHOOK = "https://hooks.slack.test/services/T000/B000/FEEDBACK";
 const IP = "203.0.113.77";
@@ -418,21 +415,8 @@ describe("POST /api/feedback: Turnstile", () => {
 });
 
 describe("POST /api/feedback: logging", () => {
-  const captureConsole = () => {
-    const lines: string[] = [];
-    const record = (...args: unknown[]) => {
-      lines.push(
-        args.map((arg) => (typeof arg === "string" ? arg : JSON.stringify(arg))).join(" "),
-      );
-    };
-    for (const method of ["log", "info", "warn", "error", "debug"] as const) {
-      vi.spyOn(console, method).mockImplementation(record);
-    }
-    return lines;
-  };
-
   it("never logs the email address or IP: success, rate limits, Slack failure, Turnstile failure", async () => {
-    const lines = captureConsole();
+    const lines = captureLogs();
     interceptFetch({
       [WEBHOOK]: () => new Response("nope", { status: 500 }),
       [TURNSTILE_SITEVERIFY_URL]: () =>

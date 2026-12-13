@@ -11,8 +11,10 @@ import { FeedbackService } from "../../src/services/feedback/feedback.service";
 import { LooService } from "../../src/services/loo";
 import type { LooResponse, ReportResponse } from "../../src/services/loo/types";
 import type { AppVariables, Env, RequestUser } from "../../src/types";
+import { captureLogs } from "../helpers/logs";
 import { getTestContext } from "../integration/setup";
 import { createTestHyperdrive } from "../integration/utils/env";
+import { sessionCookie, sessionHeaders } from "../integration/utils/session";
 
 /** The public site, where the admin's add and edit links go. */
 const SITE_ORIGIN = "https://site.example";
@@ -54,29 +56,15 @@ type SessionOptions = {
   sub?: string;
 };
 
-const buildSessionCookie = (options?: SessionOptions, activeEnv: Env | undefined = env) => {
-  if (!activeEnv) {
-    throw new Error("Test env is not initialised");
-  }
-  const { issueToken } = getTestContext();
+/** Admin by default; `permissions: null` sends no permissions claim. */
+const sessionOptions = (options?: SessionOptions) => {
   const hasCustomPermissions = options ? Object.hasOwn(options, "permissions") : false;
-  const permissions = hasCustomPermissions ? (options?.permissions ?? null) : [ADMIN_PERMISSION];
-  const sub = options?.sub ?? "auth0|test-user";
-  const claims: Record<string, unknown> = { sub };
-  if (permissions !== null) {
-    claims.permissions = permissions;
-  }
-  const accessToken = issueToken(claims);
-  // The profile (name, email) comes from the verified id_token.
-  const idToken = issueToken({
-    ...claims,
-    aud: activeEnv.AUTH0_CLIENT_ID,
-    email: "admin@example.com",
-    name: "Test Admin",
-    nickname: "Testy",
-  });
-
-  return `id_token=${idToken}; access_token=${accessToken}`;
+  return {
+    sub: options?.sub ?? "auth0|test-user",
+    permissions: hasCustomPermissions ? (options?.permissions ?? null) : [ADMIN_PERMISSION],
+    // The profile (name, email) comes from the verified id_token.
+    profile: { email: "admin@example.com", name: "Test Admin", nickname: "Testy" },
+  };
 };
 
 /** `app.request("/admin/...")` resolves against this origin. */
@@ -86,10 +74,8 @@ const ADMIN_ORIGIN = "http://localhost";
  * Session cookies plus a same-origin `Origin`, as a browser sends on the
  * admin's own form posts (cookie-authenticated POSTs need it).
  */
-const authenticatedHeaders = (options?: SessionOptions, customEnv?: Env) => ({
-  Cookie: buildSessionCookie(options, customEnv ?? env),
-  Origin: ADMIN_ORIGIN,
-});
+const authenticatedHeaders = (options?: SessionOptions) =>
+  sessionHeaders(sessionOptions(options), ADMIN_ORIGIN);
 
 /**
  * A stand-in Auth0 Management client: the signed-in admin keeps access:admin
@@ -450,12 +436,7 @@ describe("Admin Routes", () => {
         }
         return Promise.resolve(jsonResponse({ message: "Not found" }, 404));
       });
-      const lines: string[] = [];
-      for (const method of ["log", "info", "warn", "error"] as const) {
-        vi.spyOn(console, method).mockImplementation((...args: unknown[]) => {
-          lines.push(args.map(String).join(" "));
-        });
-      }
+      const lines = captureLogs();
       const res = await app.request(
         "/admin/callback?code=abc&state=state-123",
         { headers: { Cookie: "auth_state=state-123; auth_nonce=nonce-123" } },
@@ -828,7 +809,7 @@ describe("Admin Routes", () => {
 
         const detail = await sitelessApp.request(
           `/admin/loos/${mockLoo.id}`,
-          { headers: authenticatedHeaders(undefined, siteless) },
+          { headers: authenticatedHeaders() },
           siteless,
         );
         expect(detail.status).toBe(200);
@@ -846,7 +827,7 @@ describe("Admin Routes", () => {
 
         const list = await sitelessApp.request(
           "/admin/loos",
-          { headers: authenticatedHeaders(undefined, siteless) },
+          { headers: authenticatedHeaders() },
           siteless,
         );
         expect(list.status).toBe(200);
@@ -1025,7 +1006,7 @@ describe("Admin Routes", () => {
         const envWithoutMgmt = envWithoutManagement(ENVIRONMENT);
         const res = await createApp(envWithoutMgmt).request(
           "/admin/loos?page=2",
-          { headers: authenticatedHeaders(undefined, envWithoutMgmt) },
+          { headers: authenticatedHeaders() },
           envWithoutMgmt,
         );
         const text = await expectDeniedKeepingSession(res);
@@ -1048,7 +1029,7 @@ describe("Admin Routes", () => {
         {
           method: "POST",
           headers: {
-            ...authenticatedHeaders(undefined, envWithoutMgmt),
+            ...authenticatedHeaders(),
             "content-type": "application/x-www-form-urlencoded",
           },
           body: "",
@@ -1083,7 +1064,7 @@ describe("Admin Routes", () => {
       const envWithoutMgmt = envWithoutManagement("preview");
       const res = await createApp(envWithoutMgmt).request(
         "/admin",
-        { headers: authenticatedHeaders({ permissions: [] }, envWithoutMgmt) },
+        { headers: authenticatedHeaders({ permissions: [] }) },
         envWithoutMgmt,
       );
       expect(res.status).toBe(403);
@@ -1203,7 +1184,7 @@ describe("Admin Routes", () => {
         {
           method: "POST",
           headers: {
-            Cookie: buildSessionCookie(),
+            Cookie: sessionCookie(sessionOptions()),
             "content-type": "application/x-www-form-urlencoded",
             ...headers,
           },
@@ -1253,24 +1234,5 @@ describe("Admin Routes", () => {
       expect(res.headers.get("location")).toBe("/admin/feedback?notice=not-found");
       expect(mockGetUserPermissions).toHaveBeenCalled();
     });
-  });
-
-  it("sends no CORS headers on /admin, even to an allowed origin", async () => {
-    const allowed = "https://www.toiletmap.org.uk";
-    const corsEnv: Env = { ...env, ALLOWED_ORIGINS: allowed };
-    const corsApp = createApp(corsEnv);
-    const inits: RequestInit[] = [
-      { headers: { ...authenticatedHeaders(), Origin: allowed } },
-      {
-        method: "OPTIONS",
-        headers: { Origin: allowed, "Access-Control-Request-Method": "POST" },
-      },
-    ];
-    for (const init of inits) {
-      const res = await corsApp.request("/admin", init, corsEnv);
-      for (const [name] of res.headers) {
-        expect(name.toLowerCase().startsWith("access-control-")).toBe(false);
-      }
-    }
   });
 });

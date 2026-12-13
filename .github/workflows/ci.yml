@@ -326,14 +326,24 @@ jobs:
           path: ~/.cache/ms-playwright
           key: playwright-${{ runner.os }}-${{ steps.playwright-version.outputs.version }}-chromium-webkit
 
+      # The runner's package mirror sometimes stalls for minutes on one download, which has
+      # taken the install past the job's time limit. Give up on a stalled connection after
+      # 15 s, so apt's retries carry on, and stop either install at 10 minutes.
+      - name: Stop apt waiting on a stalled download
+        run: |
+          echo 'Acquire::http::Timeout "15"; Acquire::https::Timeout "15"; Acquire::Retries "10";' \
+            | sudo tee /etc/apt/apt.conf.d/99-stalled-downloads
+
       - name: Install Playwright browsers
         if: steps.playwright-cache.outputs.cache-hit != 'true'
         working-directory: apps/toiletmap-client
+        timeout-minutes: 10
         run: pnpm exec playwright install --with-deps chromium webkit
 
       - name: Install Playwright system dependencies
         if: steps.playwright-cache.outputs.cache-hit == 'true'
         working-directory: apps/toiletmap-client
+        timeout-minutes: 10
         run: pnpm exec playwright install-deps chromium webkit
 
       # With CI set, Playwright starts the server (wrangler + mock Auth0) and the

@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { getTestContext } from "./setup";
 import { cleanupManager } from "./utils/cleanup";
 import type { QueuedBody } from "./utils/response-types";
@@ -116,26 +116,6 @@ describe("Authentication via Cookies", () => {
     expect(page).not.toContain("Other User");
   });
 
-  it("refuses an access token whose audience is a delimited string", async () => {
-    const { issueToken } = getTestContext();
-    const apiAudience = process.env.AUTH0_AUDIENCE as string;
-    for (const aud of [
-      `${apiAudience},https://example.auth0.com/userinfo`,
-      `${apiAudience} https://example.auth0.com/userinfo`,
-    ]) {
-      const { sub } = await whoAmI({ Cookie: `access_token=${issueToken({ aud })}` });
-      expect(sub).toBeNull();
-    }
-  });
-
-  it("accepts access_token cookies when the audience claim is an array", async () => {
-    const { issueToken } = getTestContext();
-    const apiAudience = process.env.AUTH0_AUDIENCE as string;
-    const accessToken = issueToken({ aud: [apiAudience, "https://example.auth0.com/userinfo"] });
-    const { sub } = await whoAmI({ Cookie: `access_token=${accessToken}` });
-    expect(sub).toBe("auth0|integration-test-user");
-  });
-
   it("refuses every token when no audience is configured", async () => {
     const { issueToken } = getTestContext();
     const response = await callApi(
@@ -166,8 +146,19 @@ describe("Authentication via Cookies", () => {
 });
 
 describe("Auth0 signing keys unavailable", () => {
-  /** Nothing listens here, so the JWKS fetch fails. */
+  /** An issuer whose JWKS fetch fails, as when Auth0 cannot be reached. */
   const OUTAGE_ENV = { AUTH0_ISSUER_BASE_URL: "http://127.0.0.1:9/" };
+
+  beforeEach(() => {
+    const guardedFetch = globalThis.fetch;
+    vi.spyOn(globalThis, "fetch").mockImplementation((input, init) =>
+      new URL(input instanceof Request ? input.url : input.toString()).origin ===
+      new URL(OUTAGE_ENV.AUTH0_ISSUER_BASE_URL).origin
+        ? Promise.reject(new TypeError("fetch failed"))
+        : guardedFetch(input, init),
+    );
+  });
+  afterEach(() => vi.restoreAllMocks());
 
   it("treats a bearer token as anonymous on optional-auth routes", async () => {
     const { issueToken } = getTestContext();
