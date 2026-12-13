@@ -300,7 +300,6 @@ describe("MapMarkers", () => {
       expect(markerIds()).toBe(0);
       expect(looseMarkers()).toHaveLength(1);
     });
-
   });
 
   describe("clustering by zoom", () => {
