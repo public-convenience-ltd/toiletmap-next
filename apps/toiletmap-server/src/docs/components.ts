@@ -83,7 +83,7 @@ const NearbyLooListDocsSchema = listOf(NearbyLooDocsSchema);
 /** The queued-write body with the reasons spelt out, using the server's limits. */
 const QueuedChangeDocsSchema = QueuedChangeResponseSchema.extend({
   reason: QueuedChangeResponseSchema.shape.reason.describe(
-    `Why a write from a caller who could otherwise write directly was queued: \`large_move\` when a non-admin moves a loo more than ${MAX_DIRECT_MOVE_METRES} m; \`daily_cap\` when the account has already made its daily allowance of removals and moves (default ${DEFAULT_ACCOUNT_DAILY_CAP} in any ${DAILY_CAP_WINDOW_HOURS} hours; admins exempt); \`queue_mode\` while the write kill switch queues every non-admin write.`,
+    `Why a write from a caller who could otherwise write directly was queued: \`large_move\` when a non-admin moves a loo more than ${MAX_DIRECT_MOVE_METRES} m; \`daily_cap\` when the account has already made its daily allowance of removals, restores and moves (default ${DEFAULT_ACCOUNT_DAILY_CAP} in any ${DAILY_CAP_WINDOW_HOURS} hours; admins exempt); \`queue_mode\` while the write kill switch queues every non-admin write.`,
   ),
 });
 

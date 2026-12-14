@@ -1,3 +1,4 @@
+import { AUTH0_TIMEOUT_MS } from "@toiletmap/auth/fetch-timeout";
 import { Hono } from "hono";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { __adminRoleTestUtils, isBlocked } from "../../src/auth/auth0-lookups";
@@ -177,6 +178,43 @@ describe("Auth0ManagementClient token", () => {
       fetchImpl,
     });
     await expect(client.getUserPermissions("auth0|a")).rejects.toBeInstanceOf(Auth0ManagementError);
+  });
+
+  /** Rejects only when the request's signal aborts, as a real fetch that never answers does. */
+  const never = (_input: RequestInfo | URL, init?: RequestInit) =>
+    new Promise<Response>((_resolve, reject) => {
+      init?.signal?.addEventListener("abort", () =>
+        reject(new DOMException("aborted", "AbortError")),
+      );
+    });
+
+  it.each([
+    ["the token request", (_input: RequestInfo | URL) => true],
+    ["the API call", (input: RequestInfo | URL) => !isTokenRequest(input)],
+  ])("fails as an Auth0ManagementError when %s never answers", async (_label, hangs) => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      const fetchImpl = vi.fn((input: RequestInfo | URL, init?: RequestInit) =>
+        hangs(input)
+          ? never(input, init)
+          : Promise.resolve(Response.json({ access_token: "token", expires_in: 3600 })),
+      );
+      const client = new Auth0ManagementClient({
+        issuerBaseUrl: `https://auth-${crypto.randomUUID()}.example`,
+        clientId: "management-client",
+        clientSecret: "secret",
+        fetchImpl,
+      });
+      const lookup = client.isUserBlocked("auth0|a");
+      const failed = expect(lookup).rejects.toBeInstanceOf(Auth0ManagementError);
+      await vi.waitFor(() =>
+        expect(fetchImpl.mock.calls.some(([input]) => hangs(input))).toBe(true),
+      );
+      await vi.advanceTimersByTimeAsync(AUTH0_TIMEOUT_MS);
+      await failed;
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   /**

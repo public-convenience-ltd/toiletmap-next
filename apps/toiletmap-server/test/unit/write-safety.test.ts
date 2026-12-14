@@ -127,7 +127,7 @@ describe("alert texts", () => {
   });
   it("daily-cap alert: the cap and links to the toilet and the queue", () => {
     expect(dailyCapAlertText(10, origin, id)).toBe(
-      `*An account reached its daily limit of 10 removals and moves.* Its change to <${origin}/admin/loos/${id}|this toilet> was queued. <${origin}/admin/pending|Review the queue>`,
+      `*An account reached its daily limit of 10 removals, restores and moves.* Its change to <${origin}/admin/loos/${id}|this toilet> was queued. <${origin}/admin/pending|Review the queue>`,
     );
   });
 });

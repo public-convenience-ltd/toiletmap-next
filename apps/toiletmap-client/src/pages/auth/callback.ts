@@ -1,5 +1,6 @@
 import { env } from "cloudflare:workers";
 import { authenticateToken } from "@toiletmap/auth";
+import { fetchWithTimeout } from "@toiletmap/auth/fetch-timeout";
 import { auth0TokenResponseSchema } from "@toiletmap/auth/token-response";
 import type { APIContext, APIRoute } from "astro";
 import { constantTimeEquals } from "../../server/crypto";
@@ -72,7 +73,8 @@ export const GET: APIRoute = async (context) => {
 
   try {
     const tokenUrl = new URL(`${env.AUTH0_ISSUER_BASE_URL}oauth/token`);
-    const tokenResponse = await fetch(tokenUrl.toString(), {
+    // Gives up after AUTH0_TIMEOUT_MS, and then shows the error page as a failed fetch does.
+    const tokenResponse = await fetchWithTimeout(tokenUrl.toString(), {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({

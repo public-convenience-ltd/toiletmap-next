@@ -14,6 +14,10 @@ and their caches are in `src/auth/auth0-lookups.ts`.
   waits at least `JWKS_REFETCH_COOLDOWN_MS`. If Auth0 cannot be reached, stale keys are used
   for up to `JWKS_STALE_MAX_MS`. With no keys at all, `optionalAuth` routes treat the caller
   as anonymous.
+- **Every request to Auth0** (signing keys, `/userinfo`, the Management API and both
+  callbacks' token exchange) gives up after `AUTH0_TIMEOUT_MS`
+  (`packages/auth/src/fetch-timeout.ts`), reading the body included. A timeout counts as
+  Auth0 not answering: the fallbacks on this page run, and a callback shows its sign-in error.
 - **Permissions** come from the token's `permissions` claim. The only one the code checks is
   `access:admin` (`src/common/permissions.ts`).
 

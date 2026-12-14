@@ -5,6 +5,7 @@
   "main": "./src/index.ts",
   "exports": {
     ".": "./src/index.ts",
+    "./fetch-timeout": "./src/fetch-timeout.ts",
     "./token-response": "./src/token-response.ts"
   },
   "scripts": {

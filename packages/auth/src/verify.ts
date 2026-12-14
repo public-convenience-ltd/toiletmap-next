@@ -1,4 +1,5 @@
 import { decode, verifyWithJwks } from "hono/jwt";
+import { fetchWithTimeout } from "./fetch-timeout";
 import type { Auth0User, AuthEnv, RequestUser } from "./types";
 
 type Jwk = NonNullable<Parameters<typeof verifyWithJwks>[1]["keys"]>[number];
@@ -91,7 +92,8 @@ const inflight = new Map<string, Promise<Jwk[]>>();
 const fetchJwks = async (uri: string): Promise<Jwk[]> => {
   let response: Response;
   try {
-    response = await fetch(uri);
+    // Gives up after AUTH0_TIMEOUT_MS, and then fails like any other failed fetch.
+    response = await fetchWithTimeout(uri);
   } catch (error) {
     throw new JwksUnavailableError(`Failed to fetch JWKS from ${uri}`, { cause: error });
   }

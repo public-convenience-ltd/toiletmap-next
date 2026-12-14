@@ -6,10 +6,10 @@ import { DailyCapCountError, type DailyCapResult } from "./loo/loo.service";
 /**
  * Per-account daily caps, which limit how much of the map one account can
  * change before a moderator looks: an account may remove toilets from the
- * map and move toilets (change the location of a toilet that has one, by any
- * distance) at most {@link DEFAULT_ACCOUNT_DAILY_CAP} times in any
- * {@link DAILY_CAP_WINDOW_HOURS} hours, counted together. Past that, its
- * next removal or move is queued for moderation (202, `reason:
+ * map, restore removed ones and move toilets (change the location of a
+ * toilet that has one, by any distance) at most {@link DEFAULT_ACCOUNT_DAILY_CAP}
+ * times in any {@link DAILY_CAP_WINDOW_HOURS} hours, counted together. Past
+ * that, its next removal, restore or move is queued for moderation (202, `reason:
  * "daily_cap"`) instead of applied. Confirmed admins are exempt; the write
  * pipeline (services/loo-write) checks that before calling {@link runUnderDailyCap}.
  *

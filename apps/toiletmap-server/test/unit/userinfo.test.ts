@@ -2,6 +2,7 @@
  * `fetchUserInfo`: Auth0's /userinfo body is read for its `sub` and profile claims only, a
  * body without a `sub` is no profile, and no failure logs the body.
  */
+import { AUTH0_TIMEOUT_MS } from "@toiletmap/auth/fetch-timeout";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { fetchUserInfo } from "../../src/auth/userinfo";
 import { captureLogs } from "../helpers/logs";
@@ -73,6 +74,29 @@ describe("fetchUserInfo", () => {
     expect(logs).toContain("Failed to fetch Auth0 userinfo");
     expect(logs).toContain("SyntaxError");
     expect(logs).not.toContain("someone");
+  });
+
+  it("is null after AUTH0_TIMEOUT_MS when Auth0 never answers", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      const lines = captureLogs();
+      const fetchMock = vi.fn(
+        (_input: RequestInfo | URL, init?: RequestInit) =>
+          new Promise<Response>((_resolve, reject) => {
+            init?.signal?.addEventListener("abort", () =>
+              reject(new DOMException("aborted", "AbortError")),
+            );
+          }),
+      );
+      vi.stubGlobal("fetch", fetchMock);
+      const result = fetchUserInfo(`token-${crypto.randomUUID()}`, ISSUER);
+      await vi.waitFor(() => expect(fetchMock).toHaveBeenCalled());
+      await vi.advanceTimersByTimeAsync(AUTH0_TIMEOUT_MS);
+      expect(await result).toBeNull();
+      expect(lines.join("\n")).toContain("Auth0TimeoutError");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("is null when Auth0 answers an error", async () => {

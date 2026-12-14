@@ -27,6 +27,7 @@ import {
   updatesQuerySchema,
 } from "../routes/loos/schemas";
 import { SYNC_CURSOR_MAX_AGE_DAYS } from "../services/loo";
+import { REPEAT_CREATE_WINDOW_MINUTES } from "../services/loo/writes";
 import { DAILY_CAP_WINDOW_HOURS, DEFAULT_ACCOUNT_DAILY_CAP } from "../services/write-caps";
 import { generateComponentSchemas, parametersFrom } from "./components";
 import {
@@ -424,8 +425,7 @@ export const buildOpenApiDocument = (): OpenAPIObject => {
         post: {
           tags: ["Loos"],
           summary: "Create a loo",
-          description:
-            "Signed-in callers create the loo directly (201) unless they are blocked in Auth0. Anonymous and blocked callers have the new loo queued for moderation (202), as does anyone whose block status cannot be confirmed. Every new loo needs a `location`: without one (or with `null`) the request is a 400 for everyone and nothing is queued. Loos may be placed anywhere in the world. The id is always generated: a body that carries `id` is a 400 `id_not_allowed` for everyone, admins included. Only admins may send `active` or `removalReason`, or place a loo at exactly 0,0; anyone else gets 400 with an `error` code (`admin_only_fields`, `location_invalid`).",
+          description: `Signed-in callers create the loo directly (201) unless they are blocked in Auth0. Anonymous and blocked callers have the new loo queued for moderation (202), as does anyone whose block status cannot be confirmed. Every new loo needs a \`location\`: without one (or with \`null\`) the request is a 400 for everyone and nothing is queued. Loos may be placed anywhere in the world. The id is always generated: a body that carries \`id\` is a 400 \`id_not_allowed\` for everyone, admins included. Only admins may send \`active\` or \`removalReason\`, or place a loo at exactly 0,0; anyone else gets 400 with an \`error\` code (\`admin_only_fields\`, \`location_invalid\`). The same request sent again by the same caller within ${REPEAT_CREATE_WINDOW_MINUTES} minutes (every field equal, the same place) adds nothing: it is answered with the loo the first one created, or the change it queued.`,
           security: [{ bearerAuth: [] }, { cookieAuth: [] }, {}],
           requestBody: {
             required: true,
@@ -559,7 +559,7 @@ export const buildOpenApiDocument = (): OpenAPIObject => {
         post: {
           tags: ["Loos"],
           summary: "Report a problem (remove a loo from the map)",
-          description: `Signed-in callers who are not blocked in Auth0 remove the loo immediately: \`active=false\`, \`removalCategory=reason\`, \`removalReason=details\` (or a default sentence) and, for duplicates, \`duplicateOf\`. Everyone else queues a \`remove\` change for moderation, limited to one queued change a minute per caller. A non-admin account that has already made its daily allowance of removals and moves (default ${DEFAULT_ACCOUNT_DAILY_CAP} in any ${DAILY_CAP_WINDOW_HOURS} hours) is queued too (202, \`reason: daily_cap\`), and while the write kill switch is in queue mode every non-admin report is (\`reason: queue_mode\`).`,
+          description: `Signed-in callers who are not blocked in Auth0 remove the loo immediately: \`active=false\`, \`removalCategory=reason\`, \`removalReason=details\` (or a default sentence) and, for duplicates, \`duplicateOf\`. Everyone else queues a \`remove\` change for moderation, limited to one queued change a minute per caller. A non-admin account that has already made its daily allowance of removals, restores and moves (default ${DEFAULT_ACCOUNT_DAILY_CAP} in any ${DAILY_CAP_WINDOW_HOURS} hours) is queued too (202, \`reason: daily_cap\`), and while the write kill switch is in queue mode every non-admin report is (\`reason: queue_mode\`).`,
           parameters: idPathParameters,
           security: [{ bearerAuth: [] }, { cookieAuth: [] }, {}],
           requestBody: { required: true, content: jsonContent("ReportLooRequest") },
@@ -601,8 +601,7 @@ export const buildOpenApiDocument = (): OpenAPIObject => {
         post: {
           tags: ["Loos"],
           summary: "Restore a removed loo",
-          description:
-            "Signed-in callers who are not blocked in Auth0 put the loo back on the map and clear its removal category, reason and duplicate link (kept in the audit history). Everyone else queues a `restore` change. The body is optional.",
+          description: `Signed-in callers who are not blocked in Auth0 put the loo back on the map and clear its removal category, reason and duplicate link (kept in the audit history). Everyone else queues a \`restore\` change. A non-admin account that has already made its daily allowance of removals, restores and moves (default ${DEFAULT_ACCOUNT_DAILY_CAP} in any ${DAILY_CAP_WINDOW_HOURS} hours) is queued too (202, \`reason: daily_cap\`). The body is optional.`,
           parameters: idPathParameters,
           security: [{ bearerAuth: [] }, { cookieAuth: [] }, {}],
           requestBody: { required: false, content: jsonContent("RestoreLooRequest") },
