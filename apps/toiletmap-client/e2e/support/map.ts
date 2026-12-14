@@ -288,6 +288,14 @@ export async function markerWithTipAt(page: Page, tip: { x: number; y: number })
 }
 
 /**
+ * How long a drag holds still before letting go, so Leaflet flings nothing. Leaflet works out
+ * the speed from the pointer positions of the last 50 ms before release (`_prunePositions` in
+ * leaflet/src/map/handler/Map.Drag.js), recorded on animation frames: a pause well past that
+ * leaves no speed. It is a span of the page's time with no state to wait for instead.
+ */
+export const NO_FLING_PAUSE_MS = 200;
+
+/**
  * Drags with the mouse from `from` by `by`, slowly enough (and pausing before letting go) that
  * Leaflet applies no inertia.
  */
@@ -299,7 +307,7 @@ export async function drag(
   await page.mouse.move(from.x, from.y);
   await page.mouse.down();
   await page.mouse.move(from.x + by.x, from.y + by.y, { steps: 10 });
-  await page.waitForTimeout(200);
+  await page.waitForTimeout(NO_FLING_PAUSE_MS);
   await page.mouse.up();
 }
 

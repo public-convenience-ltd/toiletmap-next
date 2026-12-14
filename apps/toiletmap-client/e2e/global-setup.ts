@@ -77,7 +77,11 @@ async function warmUp(): Promise<void> {
       for (let attempt = 0; attempt < 2; attempt++) {
         await page.goto(path, { waitUntil: "load" });
         await page.locator(".leaflet-container").first().waitFor({ timeout: 60_000 });
-        await page.waitForTimeout(1_500);
+        // Every module the page asks for (lazy chunks too) has been served, so Vite has seen
+        // the dependencies it needs; a reload it starts for them is taken by the next visit.
+        await page.waitForLoadState("networkidle", { timeout: 15_000 }).catch(() => {
+          // A busy network only means the next visit warms up the rest.
+        });
       }
     }
   } finally {

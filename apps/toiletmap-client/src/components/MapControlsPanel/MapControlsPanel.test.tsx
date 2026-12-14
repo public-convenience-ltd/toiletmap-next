@@ -166,12 +166,18 @@ describe("MapControlsPanel", () => {
       [{ label: "SW1A 1AA, Westminster", lat: 51.5, lng: -0.14, kind: "postcode" }],
       null,
     );
-    const user = userEvent.setup();
+    vi.useFakeTimers();
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
     setup();
     await user.type(screen.getByRole("searchbox", { name: "Search for a location" }), "SW1A 1AA");
-    expect(
-      await screen.findByRole("button", { name: "SW1A 1AA, Westminster" }),
-    ).toBeInTheDocument();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(SEARCH_DEBOUNCE_MS - 1);
+    });
+    expect(fetchMock).not.toHaveBeenCalled();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1);
+    });
+    expect(screen.getByRole("button", { name: "SW1A 1AA, Westminster" })).toBeInTheDocument();
     expect(fetchMock.mock.calls.map(([url]) => String(url))).toEqual([
       "/api/geocode?q=SW1A+1AA&mode=suggest",
     ]);
