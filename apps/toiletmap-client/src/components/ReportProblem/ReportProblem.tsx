@@ -15,6 +15,7 @@ import {
 } from "../../api/reports";
 import { EDITING_PAUSED_MESSAGE, EDITING_PAUSED_TITLE } from "../../api/writeMode";
 import { currentPath, loginHref } from "../../utils/returnTo";
+import { sessionEndedSinceLoad } from "../../utils/siteNav";
 import { formatDistance, NEARBY_LIST_DISTANCE } from "../LooForm/geometry";
 import { compassDirection } from "../ReviewChanges/describeChanges";
 import styles from "./ReportProblem.module.css";
@@ -229,6 +230,12 @@ export default function ReportProblem({
 
   const onSubmit = async () => {
     if (!choice || isFixInstead(choice) || submitting) return;
+    // Signed in at page load but the session has ended since: sent now, the report would be
+    // queued as anonymous. Ask the visitor to sign in again instead.
+    if (sessionEndedSinceLoad(isAuthenticated)) {
+      setSubmitError({ kind: "auth" });
+      return;
+    }
     setSubmitting(true);
     setSubmitError(null);
     const result = await reportLoo(loo.id, {
@@ -254,6 +261,11 @@ export default function ReportProblem({
 
   const onUndo = async () => {
     if (outcome?.kind !== "applied" || undo.status === "sending") return;
+    // As for the report: an ended session would be queued, so it isn't sent.
+    if (sessionEndedSinceLoad(isAuthenticated)) {
+      setUndo({ status: "done", outcome: { kind: "auth" } });
+      return;
+    }
     setUndo({ status: "sending" });
     const result = await restoreLoo(loo.id, {
       details: "Undone straight after reporting it by mistake.",
