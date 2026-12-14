@@ -1,3 +1,4 @@
+import { fetchWithTimeout } from "@toiletmap/auth/fetch-timeout";
 import { z } from "zod";
 import { errorForLog, logger } from "../utils/logger";
 
@@ -72,7 +73,7 @@ export const fetchUserInfo = async (
     }
 
     const userInfoUrl = `${normalizeIssuer(issuerBaseUrl)}userinfo`;
-    const response = await fetch(userInfoUrl, {
+    const response = await fetchWithTimeout(userInfoUrl, {
       headers: {
         Authorization: `Bearer ${accessToken}`,
       },

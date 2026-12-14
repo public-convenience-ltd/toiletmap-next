@@ -1,4 +1,5 @@
 import { authenticateToken } from "@toiletmap/auth";
+import { fetchWithTimeout } from "@toiletmap/auth/fetch-timeout";
 import { auth0TokenResponseSchema } from "@toiletmap/auth/token-response";
 import type { Context } from "hono";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
@@ -102,7 +103,7 @@ export const callback = async (c: Context<{ Bindings: Env }>) => {
   try {
     // Exchange code for access token using client secret
     const tokenUrl = new URL(`${c.env.AUTH0_ISSUER_BASE_URL}oauth/token`);
-    const tokenResponse = await fetch(tokenUrl.toString(), {
+    const tokenResponse = await fetchWithTimeout(tokenUrl.toString(), {
       method: "POST",
       headers: {
         "Content-Type": "application/json",

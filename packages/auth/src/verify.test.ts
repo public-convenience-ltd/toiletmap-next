@@ -1,5 +1,6 @@
 import { createSign, generateKeyPairSync } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { AUTH0_TIMEOUT_MS } from "./fetch-timeout";
 import {
   __jwksTestUtils,
   authenticateToken,
@@ -108,7 +109,7 @@ describe("authenticateToken", () => {
   it("accepts a valid token", async () => {
     const user = await authenticateToken(sign(validClaims()), env);
     expect(user.sub).toBe("auth0|abc");
-    expect(fetchMock).toHaveBeenCalledWith(JWKS_URI);
+    expect(fetchMock).toHaveBeenCalledWith(JWKS_URI, expect.anything());
   });
 
   it("requires exp", async () => {
@@ -199,6 +200,45 @@ describe("authenticateToken", () => {
     } finally {
       warn.mockRestore();
     }
+  });
+
+  describe("when Auth0 accepts the request and never answers", () => {
+    /** Serves nothing: rejects only when the request's signal aborts, as a real fetch does. */
+    const hang = () =>
+      fetchMock.mockImplementation(
+        (_uri: string, init?: RequestInit) =>
+          new Promise((_resolve, reject) => {
+            init?.signal?.addEventListener("abort", () =>
+              reject(new DOMException("aborted", "AbortError")),
+            );
+          }),
+      );
+
+    it("gives up after AUTH0_TIMEOUT_MS with JwksUnavailableError", async () => {
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      hang();
+      const result = authenticateToken(sign(validClaims()), env);
+      const rejected = expect(result).rejects.toBeInstanceOf(JwksUnavailableError);
+      await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+      await vi.advanceTimersByTimeAsync(AUTH0_TIMEOUT_MS);
+      await rejected;
+    });
+
+    it("keeps verifying with earlier keys", async () => {
+      vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+      try {
+        await authenticateToken(sign(validClaims()), env);
+        vi.setSystemTime(Date.now() + 11 * 60 * 1000);
+        hang();
+        const result = authenticateToken(sign(validClaims()), env);
+        await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+        await vi.advanceTimersByTimeAsync(AUTH0_TIMEOUT_MS);
+        expect((await result).sub).toBe("auth0|abc");
+      } finally {
+        warn.mockRestore();
+      }
+    });
   });
 
   it("retries once itself when a shared fetch it joined fails", async () => {
