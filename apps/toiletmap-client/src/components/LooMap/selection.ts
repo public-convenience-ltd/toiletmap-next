@@ -166,9 +166,20 @@ const formatClock = (when: number): string | null => {
 
 /**
  * The small map notice for useMapData's status, or null when the data is fresh/loading.
- * `lastSyncedAt` is when the shown data was last confirmed with the server.
+ * `lastSyncedAt` is when the shown data was last confirmed with the server. `hasData`: false
+ * when there is nothing on the map (a first visit whose load failed), so no saved data to
+ * speak of.
  */
-export function freshnessNotice(status: MapDataStatus, lastSyncedAt: number | null): string | null {
+export function freshnessNotice(
+  status: MapDataStatus,
+  lastSyncedAt: number | null,
+  hasData = true,
+): string | null {
+  if (!hasData && status !== "ok") {
+    return status === "offline"
+      ? "You're offline — toilets couldn't be loaded"
+      : "Couldn't load toilets";
+  }
   if (status === "offline") return "Offline — showing saved data";
   if (status === "stale") {
     const time = lastSyncedAt !== null ? formatClock(lastSyncedAt) : null;

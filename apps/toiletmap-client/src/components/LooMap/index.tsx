@@ -28,6 +28,7 @@ import {
   ADDED_MESSAGE,
   EMPTY_FILTERED_MESSAGE,
   EMPTY_MESSAGE,
+  LOADING_MESSAGE,
   NOT_FOUND_MESSAGE,
   SAVED_MESSAGE,
 } from "./messages";
@@ -82,6 +83,11 @@ const SELECTED_MIN_ZOOM = 15;
 const NEAR_ME_ZOOM = 16;
 /** Room kept between the bottom-right buttons and the search bar (--space-2xs). */
 const CROWDED_GAP = 8;
+/**
+ * How long the first load may run before the map says it is loading: a saved map shows well
+ * within it, so a returning visitor never sees the notice flash.
+ */
+const LOADING_NOTICE_DELAY_MS = 500;
 
 /**
  * How to bring the selected toilet into view once the panel has rendered:
@@ -163,6 +169,8 @@ export default function LooMap({
   });
   /** The map's visible bounds, for the empty state (null until the map is created). */
   const [viewBounds, setViewBounds] = useState<Pick<L.LatLngBounds, "contains"> | null>(null);
+  /** The first load has run long enough to say so (LOADING_NOTICE_DELAY_MS). */
+  const [loadingNoticeDue, setLoadingNoticeDue] = useState(false);
 
   const [activeFilters, setActiveFilters] = useState<ActiveFilters>(DEFAULT_FILTERS);
 
@@ -431,7 +439,18 @@ export default function LooMap({
     });
   }, [data, mapData.lastChange]);
 
-  const notice = freshnessNotice(mapData.status, mapData.lastSyncedAt);
+  // Say the map is loading once the first load has run a moment with nothing on screen (also
+  // while a Retry runs); a saved map shows before then.
+  useEffect(() => {
+    const timer = setTimeout(() => setLoadingNoticeDue(true), LOADING_NOTICE_DELAY_MS);
+    return () => clearTimeout(timer);
+  }, []);
+  const hasData = data.length > 0;
+  const loadingShown = mapData.loading && !hasData && loadingNoticeDue;
+  const notice = loadingShown
+    ? null
+    : freshnessNotice(mapData.status, mapData.lastSyncedAt, hasData);
+  const mapNoticeShown = (notice !== null || loadingShown) && !selectedToilet;
 
   const filtersActive = Object.values(activeFilters).some(Boolean);
   /**
@@ -766,12 +785,28 @@ export default function LooMap({
         <div className="map-notices">
           <div
             role="status"
-            className={`map-freshness-notice${notice && !selectedToilet ? " map-freshness-notice--shown" : ""}`}
-            data-map-control={notice && !selectedToilet ? "" : undefined}
+            className={`map-freshness-notice${mapNoticeShown ? " map-freshness-notice--shown" : ""}`}
+            data-map-control={mapNoticeShown ? "" : undefined}
           >
             {notice && (
-              <Notice tone="warning" size="compact" announce="off">
+              <Notice
+                tone="warning"
+                size="compact"
+                announce="off"
+                // Nothing loaded: Retry rather than wait for the next automatic try. Not while
+                // the region is hidden behind an open panel (no invisible button to tab to).
+                action={
+                  hasData || selectedToilet
+                    ? undefined
+                    : { label: "Retry", onClick: mapData.refresh }
+                }
+              >
                 {notice}
+              </Notice>
+            )}
+            {loadingShown && (
+              <Notice tone="info" size="compact" announce="off">
+                {LOADING_MESSAGE}
               </Notice>
             )}
           </div>

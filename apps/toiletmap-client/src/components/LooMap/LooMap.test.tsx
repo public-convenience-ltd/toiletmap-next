@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor } from "@testing-library/preact";
+import { act, render, screen, waitFor, within } from "@testing-library/preact";
 import userEvent from "@testing-library/user-event";
 import { toast } from "toiletmap-design-system";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -11,6 +11,7 @@ import {
   ADDED_MESSAGE,
   EMPTY_FILTERED_MESSAGE,
   EMPTY_MESSAGE,
+  LOADING_MESSAGE,
   NOT_FOUND_MESSAGE,
   SAVED_MESSAGE,
 } from "./messages";
@@ -716,15 +717,16 @@ describe("LooMap empty state", () => {
   });
 
   it.each([
-    ["offline", "Offline — showing saved data"],
-    ["stale", "Couldn't refresh"],
+    ["offline", "You're offline — toilets couldn't be loaded"],
+    ["stale", "Couldn't load toilets"],
   ] as const)(
     "doesn't claim the area is empty when the first load failed (%s) and nothing is cached",
     (status, freshness) => {
       nothingInView();
       setMapData({ loading: false, status, data: [], lastSyncedAt: null });
       render(<LooMap />);
-      expect(screen.getByText(new RegExp(freshness))).toBeInTheDocument();
+      expect(screen.getByText(freshness)).toBeInTheDocument();
+      expect(screen.queryByText(/saved data/)).not.toBeInTheDocument();
       expect(screen.queryByText(EMPTY_MESSAGE)).not.toBeInTheDocument();
       expect(screen.queryByText(EMPTY_FILTERED_MESSAGE)).not.toBeInTheDocument();
     },
@@ -865,5 +867,95 @@ describe("LooMap view memory and 'Add a toilet here'", () => {
     fakeMap.getCenter.mockReturnValue({ lat: 52.2, lng: 0.12 });
     expect(() => act(() => fakeMap.fire("moveend"))).not.toThrow();
     expect(addLink()).toHaveAttribute("href", "/loos/add?lat=52.2&lng=0.12&zoom=13");
+  });
+});
+
+describe("LooMap first load", () => {
+  const NOTHING_LOADED = { data: [], lastSyncedAt: null, version: 0 };
+
+  it("offers Retry when nothing could be loaded, and it syncs again", async () => {
+    const user = userEvent.setup();
+    const refresh = vi.fn();
+    setMapData({ ...NOTHING_LOADED, loading: false, status: "stale", refresh });
+    render(<LooMap />);
+    const notice = screen.getByText("Couldn't load toilets").closest(".notice") as HTMLElement;
+    expect(notice.closest(".map-freshness-notice")).toHaveClass("map-freshness-notice--shown");
+    await user.click(within(notice).getByRole("button", { name: "Retry" }));
+    expect(refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it("has no Retry in the notice while it is hidden behind an open panel", async () => {
+    setMapData({ ...NOTHING_LOADED, loading: false, status: "stale" });
+    window.history.replaceState(null, "", "/loos/aaa");
+    const { container } = render(<LooMap initialToiletId="aaa" />);
+    await panelHeading("Toilet aaa");
+    const region = container.querySelector(".map-freshness-notice");
+    expect(region).not.toHaveClass("map-freshness-notice--shown");
+    expect(region).toHaveTextContent("Couldn't load toilets");
+    expect(region?.querySelector("button")).toBeNull();
+  });
+
+  it("has no Retry while saved data is on the map (the automatic retry is enough)", () => {
+    setMapData({ status: "stale" });
+    render(<LooMap />);
+    expect(screen.getByText(/^Couldn't refresh/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Retry" })).not.toBeInTheDocument();
+  });
+
+  describe("loading state", () => {
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    });
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it("says the toilets are loading once the first load has taken a moment", () => {
+      setMapData({ ...NOTHING_LOADED, loading: true });
+      const { container, rerender } = render(<LooMap />);
+      const region = container.querySelector(".map-freshness-notice");
+      expect(region).toBeEmptyDOMElement();
+
+      act(() => {
+        vi.advanceTimersByTime(500);
+      });
+      // In the live region that was on the page all along, so it is announced.
+      expect(container.querySelector(".map-freshness-notice")).toBe(region);
+      expect(region).toHaveAttribute("role", "status");
+      expect(region).toHaveTextContent(LOADING_MESSAGE);
+      expect(region).toHaveClass("map-freshness-notice--shown");
+
+      setMapData({ loading: false });
+      rerender(<LooMap />);
+      expect(region).toBeEmptyDOMElement();
+      expect(region).not.toHaveClass("map-freshness-notice--shown");
+    });
+
+    it("never shows it when a saved map comes up at once", () => {
+      setMapData({ ...NOTHING_LOADED, loading: true });
+      const { rerender } = render(<LooMap />);
+      expect(screen.queryByText(LOADING_MESSAGE)).not.toBeInTheDocument();
+      // The saved map is read before the delay is up.
+      setMapData({ loading: false });
+      rerender(<LooMap />);
+      act(() => {
+        vi.advanceTimersByTime(5_000);
+      });
+      expect(screen.queryByText(LOADING_MESSAGE)).not.toBeInTheDocument();
+    });
+
+    it("shows it, not the failure, while a Retry runs", () => {
+      setMapData({ ...NOTHING_LOADED, loading: false, status: "stale" });
+      const { rerender } = render(<LooMap />);
+      act(() => {
+        vi.advanceTimersByTime(500);
+      });
+      expect(screen.getByText("Couldn't load toilets")).toBeInTheDocument();
+
+      setMapData({ ...NOTHING_LOADED, loading: true, status: "stale" });
+      rerender(<LooMap />);
+      expect(screen.getByText(LOADING_MESSAGE)).toBeInTheDocument();
+      expect(screen.queryByText("Couldn't load toilets")).not.toBeInTheDocument();
+    });
   });
 });

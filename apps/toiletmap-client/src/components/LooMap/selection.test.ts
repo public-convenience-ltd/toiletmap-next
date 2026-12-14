@@ -248,4 +248,13 @@ describe("freshnessNotice", () => {
     expect(freshnessNotice("stale", null)).toBe("Couldn't refresh — showing saved data");
     expect(freshnessNotice("stale", Number.NaN)).toBe("Couldn't refresh — showing saved data");
   });
+
+  it("says the toilets couldn't be loaded when there is nothing on the map to fall back on", () => {
+    expect(freshnessNotice("stale", null, false)).toBe("Couldn't load toilets");
+    expect(freshnessNotice("offline", null, false)).toBe(
+      "You're offline — toilets couldn't be loaded",
+    );
+    // Still loading, or loaded and empty: nothing went wrong.
+    expect(freshnessNotice("ok", null, false)).toBeNull();
+  });
 });

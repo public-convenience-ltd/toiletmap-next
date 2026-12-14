@@ -1,4 +1,4 @@
-import { renderHook, waitFor } from "@testing-library/preact";
+import { act, renderHook, waitFor } from "@testing-library/preact";
 import { clear } from "idb-keyval";
 import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from "vitest";
 import {
@@ -232,6 +232,77 @@ describe("useMapData", () => {
     const { result } = renderHook(() => useMapData());
     await waitFor(() => expect(result.current.status).toBe("stale"));
     expect(result.current).toMatchObject({ data: [], loading: false, lastSyncedAt: null });
+  });
+
+  it("without cache, retries a failed dump soon rather than after a backed-off poll", async () => {
+    fetchMock
+      .mockResolvedValueOnce(jsonResponse(503, { message: "boom" }))
+      .mockResolvedValueOnce(jsonResponse(200, { data: [A], cursor: SERVER_T0 }))
+      .mockResolvedValue(jsonResponse(200, { upserted: [], deleted: [], cursor: SERVER_T0 }));
+    // Default poll interval and back-off: only the quick first-load retry lands in time.
+    const { result } = renderHook(() => useMapData({ firstLoadRetryMs: 20 }));
+    await waitFor(() => expect(result.current.data).toEqual([A]));
+    expect(result.current.status).toBe("ok");
+    expect(
+      calls()
+        .map((u) => u.pathname)
+        .slice(0, 2),
+    ).toEqual(["/api/loos/dump", "/api/loos/dump"]);
+  });
+
+  it("with saved data on screen, a failure waits for the backed-off poll", async () => {
+    await saveSnapshot([A], SERVER_T0);
+    fetchMock.mockImplementation(async () => jsonResponse(503, { message: "boom" }));
+    const { result } = renderHook(() => useMapData({ firstLoadRetryMs: 5 }));
+    await waitFor(() => expect(result.current.status).toBe("stale"));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("gives up on a stalled request after the timeout, so the next sync can run", async () => {
+    const signals: AbortSignal[] = [];
+    fetchMock
+      // A request that never answers (and, like a stalled body, ignores the abort).
+      .mockImplementationOnce((_url: string, init?: RequestInit) => {
+        if (init?.signal) signals.push(init.signal);
+        return new Promise(() => undefined);
+      })
+      .mockResolvedValueOnce(jsonResponse(200, { data: [A, B], cursor: SERVER_T0 }))
+      .mockResolvedValue(jsonResponse(200, { upserted: [], deleted: [], cursor: SERVER_T0 }));
+    const { result } = renderHook(() => useMapData({ timeoutMs: 20, firstLoadRetryMs: 10 }));
+
+    // The stalled request failed (and was aborted), then the retry brought the map.
+    await waitFor(() => expect(result.current.data).toEqual([A, B]));
+    expect(result.current.status).toBe("ok");
+    expect(signals[0]?.aborted).toBe(true);
+    expect(console.error).toHaveBeenCalledWith(
+      "Map data sync failed:",
+      expect.objectContaining({ message: "Timed out after 20 ms" }),
+    );
+  });
+
+  it("a refresh with nothing on screen is loading again until it settles", async () => {
+    fetchMock.mockResolvedValueOnce(jsonResponse(503, { message: "boom" }));
+    const { result } = renderHook(() => useMapData());
+    await waitFor(() => expect(result.current.status).toBe("stale"));
+    expect(result.current.loading).toBe(false);
+
+    let answer: (response: Response) => void = () => undefined;
+    fetchMock.mockReturnValueOnce(
+      new Promise<Response>((resolve) => {
+        answer = resolve;
+      }),
+    );
+    act(() => result.current.refresh());
+    expect(result.current.loading).toBe(true);
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+
+    fetchMock.mockResolvedValue(
+      jsonResponse(200, { upserted: [], deleted: [], cursor: SERVER_T0 }),
+    );
+    answer(jsonResponse(200, { data: [A], cursor: SERVER_T0 }));
+    await waitFor(() => expect(result.current.data).toEqual([A]));
+    expect(result.current).toMatchObject({ loading: false, status: "ok" });
   });
 
   it("falls back to a dump when the server rejects the cursor (400)", async () => {
