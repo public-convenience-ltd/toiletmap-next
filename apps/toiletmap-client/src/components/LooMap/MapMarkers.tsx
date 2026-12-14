@@ -17,8 +17,9 @@ interface MapMarkersProps {
   onToiletSelect: (loo: LooDetail) => void;
   /**
    * Filled with a function that moves keyboard focus to a toilet's marker (or the cluster
-   * it is folded into), returning false when it isn't drawn. LooMap uses it to put focus
-   * back on the marker when the details panel closes.
+   * it is folded into), returning false when it isn't drawn or isn't wholly in view (it
+   * never moves the map). LooMap uses it to put focus back on the marker when the details
+   * panel closes.
    */
   focusMarkerRef?: { current: ((id: string) => boolean) | null };
 }
@@ -80,6 +81,25 @@ const FULL_REBUILD_RATIO = 0.5;
 
 /** Draws the selected marker above every other marker and cluster icon. */
 const SELECTED_Z_OFFSET = 10_000;
+
+/**
+ * Whether the whole icon of `marker` (a toilet's, or a cluster's) is inside the map's view.
+ * Leaflet pans the map to a focused marker that is not (its `autoPanOnFocus`), with the same
+ * sum: the anchor point, inside the view shrunk by the icon's size around its anchor.
+ */
+const iconInView = (map: L.Map, marker: L.Marker) => {
+  const { iconSize, iconAnchor } = marker.options.icon?.options ?? {};
+  const size = L.point(iconSize ?? [0, 0]);
+  const anchor = L.point(iconAnchor ?? [0, 0]);
+  const at = map.latLngToContainerPoint(marker.getLatLng());
+  const view = map.getSize();
+  return (
+    at.x >= anchor.x &&
+    at.y >= anchor.y &&
+    at.x <= view.x - (size.x - anchor.x) &&
+    at.y <= view.y - (size.y - anchor.y)
+  );
+};
 
 export default function MapMarkers({
   map,
@@ -275,17 +295,20 @@ export default function MapMarkers({
       const marker = markersById.current.get(id);
       const group = markerClusterGroup.current;
       if (!marker) return false;
-      const shown =
-        detachedRef.current?.marker === marker ? marker : group?.getVisibleParent(marker);
-      const element = (shown as L.Marker | null | undefined)?.getElement?.();
-      if (!element?.isConnected) return false;
+      const shown = (
+        detachedRef.current?.marker === marker ? marker : group?.getVisibleParent(marker)
+      ) as L.Marker | null | undefined;
+      const element = shown?.getElement?.();
+      // Only a marker already in view: Leaflet would move the map to show any other, and the
+      // user may have gone to look somewhere else since they opened the toilet.
+      if (!map || !shown || !element?.isConnected || !iconInView(map, shown)) return false;
       element.focus({ preventScroll: true });
       return document.activeElement === element;
     };
     return () => {
       focusMarkerRef.current = null;
     };
-  }, [focusMarkerRef]);
+  }, [focusMarkerRef, map]);
 
   return null;
 }

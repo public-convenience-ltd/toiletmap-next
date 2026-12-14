@@ -24,7 +24,7 @@ const fakeMap = vi.hoisted(() => {
     addLayer: vi.fn(),
     removeLayer: vi.fn(),
     remove: vi.fn(),
-    getBounds: vi.fn(() => ({ contains: () => true })),
+    getBounds: vi.fn(() => ({ contains: (): boolean => true })),
     on: vi.fn((_event: string, _handler: () => void) => m),
   };
   m.setView.mockReturnValue(m);
@@ -214,6 +214,7 @@ beforeEach(() => {
   getLooById.mockImplementation(async (id: string) => looFor(id));
   for (const fn of Object.values(fakeMap)) if (vi.isMockFunction(fn)) fn.mockClear();
   fakeMap.getZoom.mockReturnValue(13);
+  fakeMap.getBounds.mockReturnValue({ contains: () => true });
   fakeLayers.length = 0;
   focusMarker.mockClear();
   panel.props = null;
@@ -337,6 +338,34 @@ describe("LooMap keeps the selected marker in view", () => {
       paddingBottomRight: [SIDE, 216],
       animate: true,
     });
+  });
+
+  it("leaves the map alone when the panel collapses or expands with the toilet moved off it", async () => {
+    panel.firstLayout = EXPANDED_SHEET;
+    const user = userEvent.setup();
+    render(<LooMap />);
+    await user.click(screen.getByRole("button", { name: "Marker bbb" }));
+    await screen.findByRole("heading", { name: "Toilet bbb" });
+    await waitFor(() => expect(fakeMap.panInside).toHaveBeenCalledTimes(1));
+    await nextFrame();
+
+    // The user pans the toilet off the map, then collapses the panel (Escape, Close).
+    fakeMap.getBounds.mockReturnValue({ contains: () => false });
+    act(() =>
+      panel.props?.onLayoutChange?.({
+        mode: "sheet",
+        state: "peek",
+        occludes: { top: 0, right: 0, bottom: 200, left: 0 },
+      }),
+    );
+    act(() => panel.props?.onLayoutChange?.(EXPANDED_SHEET));
+    await nextFrame();
+    expect(fakeMap.panInside).toHaveBeenCalledTimes(1);
+
+    // Another toilet tapped: the map goes to that one as usual.
+    await user.click(screen.getByRole("button", { name: "Marker aaa" }));
+    await screen.findByRole("heading", { name: "Toilet aaa" });
+    await waitFor(() => expect(fakeMap.panInside).toHaveBeenCalledTimes(2));
   });
 
   it("keeps the marker clear of the expanded sheet when switching toilets", async () => {
