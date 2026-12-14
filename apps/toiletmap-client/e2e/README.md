@@ -147,8 +147,13 @@ spec opens itself needs `blockRemoteHosts(context)` too. Place search is mocked 
 `page.route` on `/api/geocode` (`map.spec.ts`, `panel.spec.ts`).
 
 **Shared helpers.** `drag`, `markerAt` and `markerWithTipAt` are in `support/map.ts`,
-`isOnTop` in `support/layout.ts`, and `waitForIsland` (an island has hydrated) in
-`support/islands.ts`.
+`isOnTop` and `waitForStillLayout` (scrolling and layout have stopped) in `support/layout.ts`,
+and `waitForIsland` (an island has hydrated) in `support/islands.ts`.
+
+**No fixed waits.** Wait for the state the test needs: a locator assertion, `expect.poll`,
+`waitForMapToSettle`, or `page.clock.fastForward` past a time the page measures itself. Two
+pauses are left: `NO_FLING_PAUSE_MS` before a drag lets go (Leaflet's inertia is a span of
+time), and `serverFetch`'s retry while the server restarts (`support/api.ts`).
 
 **Map freshness.** `freshness.spec.ts` triggers a sync with a `visibilitychange` event
 (`triggerMapSync`) instead of waiting for the poll, and reads the IndexedDB cache directly

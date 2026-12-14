@@ -3,6 +3,7 @@ import type { GeocodeResult } from "@toiletmap/api-contract";
 import type L from "leaflet";
 import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from "vitest";
 import { stubFetch } from "../test/stubs.testutil";
+import { nextTask } from "../test/timers.testutil";
 import {
   looksLikePostcode,
   resultBounds,
@@ -241,8 +242,11 @@ describe("usePlaceSearch", () => {
     await waitFor(() =>
       expect(result.current.suggestions.map((s) => s.label)).toEqual(["Trafalgar Road, Greenwich"]),
     );
-    answerFirst(geocodeResponse([RESULT]));
-    await new Promise((resolve) => setTimeout(resolve, 0));
+    // act() renders whatever the late answer set before it returns.
+    await act(async () => {
+      answerFirst(geocodeResponse([RESULT]));
+      await nextTask();
+    });
     expect(result.current.suggestions.map((s) => s.label)).toEqual(["Trafalgar Road, Greenwich"]);
   });
 

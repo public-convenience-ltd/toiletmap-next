@@ -3,6 +3,7 @@ import { decodeGeohash } from "@toiletmap/api-contract/geohash";
 import L from "leaflet";
 import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from "vitest";
 import { clearLooDetailCache, type LooDetail, primeLooDetail } from "../../api/loos";
+import { nextTask } from "../../test/timers.testutil";
 import { DEFAULT_FILTERS } from "../../types/filters";
 import MapMarkers, { diffMarkers, filterLoos } from "./MapMarkers";
 import type { CompressedLoo } from "./useMapData";
@@ -209,7 +210,8 @@ describe("MapMarkers", () => {
     render(<MapMarkers {...props([A], { onToiletSelect })} />);
     clusterGroup().getLayers()[0].fire("click");
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
-    await new Promise((r) => setTimeout(r, 10));
+    // Let the 304 be read.
+    await nextTask();
     expect(onToiletSelect).toHaveBeenCalledTimes(1);
   });
 
