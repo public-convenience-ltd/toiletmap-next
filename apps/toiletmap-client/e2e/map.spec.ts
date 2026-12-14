@@ -101,6 +101,27 @@ test.describe("map", () => {
     await expect(page.locator("#map .loo-marker, #map .marker-cluster").first()).toBeVisible();
   });
 
+  test("a first visit whose map data fails to load says so, and Retry brings the toilets", {
+    tag: "@desktop",
+  }, async ({ page }) => {
+    // A new context: nothing saved, so the map has only the dump to show.
+    await page.route(/\/api\/loos\/(updates|dump)(\?|$)/, (route) =>
+      route.fulfill({ status: 503, json: { message: "unavailable" } }),
+    );
+    await page.goto("/");
+    await waitForMap(page);
+    const notice = page.locator(".map-freshness-notice");
+    await expect(notice).toContainText("Couldn't load toilets");
+    await expect(notice).not.toContainText("saved data");
+    const markers = page.locator("#map .loo-marker, #map .marker-cluster");
+    await expect(markers).toHaveCount(0);
+
+    await page.unrouteAll();
+    await notice.getByRole("button", { name: "Retry" }).click();
+    await expect(markers.first()).toBeVisible();
+    await expect(notice).toHaveText("");
+  });
+
   test("/loos/:id deep link opens the details panel; Escape collapses, then closes it; a marker reopens it", async ({
     page,
     loos,

@@ -11,6 +11,7 @@
  * needs only the `read:users` scope. Admin access (`access:admin`) is granted
  * and revoked in the Auth0 dashboard, never from this server.
  */
+import { Auth0TimeoutError, fetchWithTimeout } from "@toiletmap/auth/fetch-timeout";
 import { z } from "zod";
 import type { Env } from "../../types";
 
@@ -106,6 +107,16 @@ export class Auth0ManagementClient {
     return new URL(trimmed, this.apiBaseUrl).toString();
   }
 
+  /** One request, given up after AUTH0_TIMEOUT_MS: a timeout fails as an Auth0ManagementError. */
+  private async send(url: string, init: RequestInit): Promise<Response> {
+    try {
+      return await fetchWithTimeout(url, init, { fetchImpl: this.fetchImpl });
+    } catch (error) {
+      if (error instanceof Auth0TimeoutError) throw new Auth0ManagementError(error.message);
+      throw error;
+    }
+  }
+
   private async request(path: string, init: RequestInit = {}, retry = true): Promise<Response> {
     const token = await this.getAccessToken();
     const headers = new Headers(init.headers ?? {});
@@ -115,7 +126,7 @@ export class Auth0ManagementClient {
     if (!headers.has("Accept")) {
       headers.set("Accept", "application/json");
     }
-    const response = await this.fetchImpl(this.resolveUrl(path), {
+    const response = await this.send(this.resolveUrl(path), {
       ...init,
       headers,
     });
@@ -147,7 +158,7 @@ export class Auth0ManagementClient {
       }
     }
 
-    const response = await this.fetchImpl(`${this.issuerBaseUrl}/oauth/token`, {
+    const response = await this.send(`${this.issuerBaseUrl}/oauth/token`, {
       method: "POST",
       headers: {
         "content-type": "application/json",

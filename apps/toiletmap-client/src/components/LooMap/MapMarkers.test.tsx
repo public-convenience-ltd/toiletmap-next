@@ -1,11 +1,13 @@
-import { render, waitFor } from "@testing-library/preact";
+import { act, render, waitFor } from "@testing-library/preact";
 import { decodeGeohash } from "@toiletmap/api-contract/geohash";
 import L from "leaflet";
+import { toast } from "toiletmap-design-system";
 import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from "vitest";
 import { clearLooDetailCache, type LooDetail, primeLooDetail } from "../../api/loos";
 import { nextTask } from "../../test/timers.testutil";
 import { DEFAULT_FILTERS } from "../../types/filters";
 import MapMarkers, { diffMarkers, filterLoos } from "./MapMarkers";
+import { LOAD_FAILED_MESSAGE, NOT_FOUND_MESSAGE } from "./messages";
 import type { CompressedLoo } from "./useMapData";
 
 const A: CompressedLoo = ["a", "gcpvj0", 0b001000]; // accessible
@@ -213,6 +215,112 @@ describe("MapMarkers", () => {
     // Let the 304 be read.
     await nextTask();
     expect(onToiletSelect).toHaveBeenCalledTimes(1);
+  });
+
+  describe("a tap whose details aren't cached", () => {
+    let sizedContainer: HTMLDivElement;
+    beforeEach(() => {
+      // happy-dom has no layout: give the map a real size so the tapped pin is drawn.
+      map.remove();
+      sizedContainer = document.createElement("div");
+      Object.defineProperty(sizedContainer, "clientWidth", { value: 400 });
+      Object.defineProperty(sizedContainer, "clientHeight", { value: 400 });
+      document.body.appendChild(sizedContainer);
+      map = L.map(sizedContainer, { maxZoom: 18 }).setView(geohashCentre(A), 17);
+      vi.spyOn(console, "error").mockImplementation(() => undefined);
+    });
+    afterEach(() => {
+      act(() => toast.clear());
+      sizedContainer.remove();
+    });
+
+    /** A fetch the test answers later. */
+    const deferredFetch = () => {
+      let answer: (response: Response | Error) => void = () => undefined;
+      fetchMock.mockReturnValueOnce(
+        new Promise<Response>((resolve, reject) => {
+          answer = (response) => (response instanceof Error ? reject(response) : resolve(response));
+        }),
+      );
+      return (response: Response | Error) => answer(response);
+    };
+    const loo = (name: string) => new Response(JSON.stringify({ id: "a", name }), { status: 200 });
+    const pin = () => markerFor("a", [A]) as L.Marker;
+    const messages = () => toast.getAll().map((t) => t.message);
+
+    it("marks the pin until the details arrive, then opens them", async () => {
+      const answer = deferredFetch();
+      const onToiletSelect = vi.fn();
+      render(<MapMarkers {...props([A], { onToiletSelect })} />);
+      pin().fire("click");
+      expect(pin().getElement()).toHaveClass("loo-marker--loading");
+      expect(onToiletSelect).not.toHaveBeenCalled();
+
+      answer(loo("Fresh"));
+      await waitFor(() => expect(onToiletSelect).toHaveBeenCalledTimes(1));
+      // No move in between: the panel reveals the toilet as usual (no options).
+      expect(onToiletSelect.mock.calls[0]).toEqual([expect.objectContaining({ name: "Fresh" })]);
+      expect(pin().getElement()).not.toHaveClass("loo-marker--loading");
+      expect(messages()).toEqual([]);
+    });
+
+    it("says the toilet couldn't be loaded when the request fails; tapping again retries", async () => {
+      const answer = deferredFetch();
+      const onToiletSelect = vi.fn();
+      render(<MapMarkers {...props([A], { onToiletSelect })} />);
+      pin().fire("click");
+      answer(new TypeError("Failed to fetch"));
+      await waitFor(() => expect(messages()).toEqual([LOAD_FAILED_MESSAGE]));
+      expect(toast.getAll()[0].tone).toBe("warning");
+      expect(pin().getElement()).not.toHaveClass("loo-marker--loading");
+      expect(onToiletSelect).not.toHaveBeenCalled();
+
+      fetchMock.mockResolvedValueOnce(loo("Second try"));
+      pin().fire("click");
+      await waitFor(() => expect(onToiletSelect).toHaveBeenCalledTimes(1));
+      expect(onToiletSelect.mock.calls[0][0]).toMatchObject({ name: "Second try" });
+    });
+
+    it("says the same for a server error, and 'not found' for a 404", async () => {
+      fetchMock.mockResolvedValueOnce(new Response("", { status: 503 }));
+      render(<MapMarkers {...props([A])} />);
+      pin().fire("click");
+      await waitFor(() => expect(messages()).toEqual([LOAD_FAILED_MESSAGE]));
+
+      fetchMock.mockResolvedValueOnce(new Response("", { status: 404 }));
+      pin().fire("click");
+      // The same toast, replaced: never two at once.
+      await waitFor(() => expect(messages()).toEqual([NOT_FOUND_MESSAGE]));
+    });
+
+    it("opens the panel without moving the map back when the map moved meanwhile", async () => {
+      const answer = deferredFetch();
+      const onToiletSelect = vi.fn();
+      render(<MapMarkers {...props([A], { onToiletSelect })} />);
+      pin().fire("click");
+      map.panBy([200, 0], { animate: false });
+      answer(loo("Fresh"));
+      await waitFor(() => expect(onToiletSelect).toHaveBeenCalledTimes(1));
+      expect(onToiletSelect.mock.calls[0][1]).toEqual({ keepView: true });
+
+      // The next tap, with no move: revealed as usual.
+      fetchMock.mockResolvedValueOnce(loo("Again"));
+      onToiletSelect.mockClear();
+      clearLooDetailCache();
+      pin().fire("click");
+      await waitFor(() => expect(onToiletSelect).toHaveBeenCalledTimes(1));
+      expect(onToiletSelect.mock.calls[0]).toHaveLength(1);
+    });
+
+    it("doesn't mark a pin whose cached details show at once", () => {
+      primeLooDetail({ id: "a", name: "Cached" } as unknown as LooDetail);
+      fetchMock.mockReturnValueOnce(new Promise(() => undefined));
+      const onToiletSelect = vi.fn();
+      render(<MapMarkers {...props([A], { onToiletSelect })} />);
+      pin().fire("click");
+      expect(onToiletSelect).toHaveBeenCalledTimes(1);
+      expect(pin().getElement()).not.toHaveClass("loo-marker--loading");
+    });
   });
 
   describe("the selected marker", () => {

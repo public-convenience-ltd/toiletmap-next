@@ -63,7 +63,6 @@ vi.mock("./useMapData", () => ({
   }),
 }));
 vi.mock("../../api/loos", () => ({
-  getLooById: vi.fn(async () => null),
   getLooDetail: vi.fn(async () => ({ loo: null, fresh: false })),
   peekLooDetail: vi.fn(() => null),
 }));

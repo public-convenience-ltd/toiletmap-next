@@ -486,7 +486,7 @@ describe("the shared throttle", () => {
     expect(fetchImpl).toHaveBeenCalledTimes(3);
     for (const text of posted(fetchImpl)) {
       expect(text).toBe(
-        `*An account reached its daily limit of 100 removals and moves.* Its change to <${ORIGIN}/admin/loos/${LOO_ID}|this toilet> was queued. <${ORIGIN}/admin/pending|Review the queue>`,
+        `*An account reached its daily limit of 100 removals, restores and moves.* Its change to <${ORIGIN}/admin/loos/${LOO_ID}|this toilet> was queued. <${ORIGIN}/admin/pending|Review the queue>`,
       );
       expect(text).not.toContain("auth0|");
     }

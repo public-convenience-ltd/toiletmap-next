@@ -381,7 +381,7 @@ test.describe("map notices on a landscape phone @not-landscape", () => {
       );
       await page.goto("/");
       await waitForMap(page);
-      await expect(page.locator(".map-freshness-notice")).toContainText(/^Couldn't refresh/);
+      await expect(page.locator(".map-freshness-notice")).toContainText(/^Couldn't load toilets/);
       // Nothing loaded, so it can't say the area is empty ("zoom out" wouldn't help).
       await expect(page.locator(".map-empty-notice")).toBeEmpty();
       expect(await overlappingMapControls(page)).toEqual([]);

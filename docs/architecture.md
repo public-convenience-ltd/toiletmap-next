@@ -59,10 +59,15 @@ value in KV, which can hold or stop writes ([write safety](write-safety.md#kill-
 3. It then asks `GET /api/loos/updates?since=<cursor>` for what changed, every
    `POLL_INTERVAL_MS` and whenever the tab becomes visible again. The cursor always comes
    from the server, which rewinds it by `SYNC_CURSOR_OVERLAP_SECONDS` so a slow transaction
-   is never missed.
+   is never missed. A request that fails, or outlasts `SYNC_TIMEOUT_MS`, leaves the saved
+   dataset on screen and backs off. With nothing saved, the map says the toilets couldn't be
+   loaded, offers Retry, and tries again after `FIRST_LOAD_RETRY_MS`.
 4. The whole dataset stays in the browser, so panning, clustering and filtering need no
    requests. Tabs share updates over a `BroadcastChannel`.
-5. Clicking a toilet fetches `GET /api/loos/:id`, revalidated with its ETag.
+5. Clicking a toilet fetches `GET /api/loos/:id`, revalidated with its ETag. A `/loos/:id`
+   page hands the island the toilet its server-side load found, which opens at once and is
+   then checked with the API. Only a 404 counts as "not found": any other failure keeps the
+   address and offers Retry.
 
 Code: `apps/toiletmap-client/src/api/mapCache.ts` and `src/components/LooMap/useMapData.ts`;
 the server side is `getAllCompressed` and `getUpdates` in

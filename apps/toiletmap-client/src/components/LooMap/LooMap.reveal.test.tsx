@@ -68,7 +68,7 @@ vi.mock("./MapMarkers", () => ({
     focusMarkerRef,
   }: {
     data: CompressedLoo[];
-    onToiletSelect: (loo: LooDetail) => void;
+    onToiletSelect: (loo: LooDetail, options?: { keepView?: boolean }) => void;
     focusMarkerRef?: { current: ((id: string) => boolean) | null };
   }) {
     if (focusMarkerRef) focusMarkerRef.current = focusMarker;
@@ -77,6 +77,16 @@ vi.mock("./MapMarkers", () => ({
         {data.map(([id]) => (
           <button key={id} type="button" onClick={() => onToiletSelect(looFor(id))}>
             Marker {id}
+          </button>
+        ))}
+        {/* A tap whose details arrived after the visitor moved the map (MapMarkers). */}
+        {data.map(([id]) => (
+          <button
+            key={`${id}-moved`}
+            type="button"
+            onClick={() => onToiletSelect(looFor(id), { keepView: true })}
+          >
+            Marker {id} after a move
           </button>
         ))}
       </div>
@@ -122,11 +132,11 @@ vi.mock("../ToiletDetailsPanel", () => ({
 const mapState = vi.hoisted(() => ({ current: null as unknown as MapDataState }));
 vi.mock("./useMapData", () => ({ useMapData: () => mapState.current }));
 
-const getLooById = vi.hoisted(() => vi.fn());
+const getLooDetail = vi.hoisted(() => vi.fn());
 vi.mock("../../api/loos", () => ({
-  getLooById,
-  getLooDetail: vi.fn(async () => ({ loo: null, fresh: false })),
+  getLooDetail,
   peekLooDetail: vi.fn(() => null),
+  primeLooDetail: vi.fn(),
 }));
 
 const looFor = (id: string): LooDetail =>
@@ -210,8 +220,8 @@ beforeEach(() => {
     lastChange: null,
     refresh: () => undefined,
   };
-  getLooById.mockReset();
-  getLooById.mockImplementation(async (id: string) => looFor(id));
+  getLooDetail.mockReset();
+  getLooDetail.mockImplementation(async (id: string) => ({ loo: looFor(id), fresh: true }));
   for (const fn of Object.values(fakeMap)) if (vi.isMockFunction(fn)) fn.mockClear();
   fakeMap.getZoom.mockReturnValue(13);
   fakeMap.getBounds.mockReturnValue({ contains: () => true });
@@ -367,6 +377,29 @@ describe("LooMap keeps the selected marker in view", () => {
     await screen.findByRole("heading", { name: "Toilet aaa" });
     await waitFor(() => expect(fakeMap.panInside).toHaveBeenCalledTimes(2));
   });
+
+  it.each([
+    ["reports its first layout", EXPANDED_SHEET],
+    ["is measured instead", null],
+  ])(
+    "leaves the map where the visitor moved it while the tapped toilet loaded (the panel %s)",
+    async (_, firstLayout) => {
+      panel.firstLayout = firstLayout;
+      const user = userEvent.setup();
+      render(<LooMap />);
+      await user.click(screen.getByRole("button", { name: "Marker bbb after a move" }));
+      await screen.findByRole("heading", { name: "Toilet bbb" });
+      await nextFrame();
+      expect(fakeMap.panInside).not.toHaveBeenCalled();
+      expect(fakeMap.panBy).not.toHaveBeenCalled();
+      expect(window.location.pathname).toBe("/loos/bbb");
+
+      // Another toilet tapped with no move in between: revealed as usual.
+      await user.click(screen.getByRole("button", { name: "Marker aaa" }));
+      await screen.findByRole("heading", { name: "Toilet aaa" });
+      await waitFor(() => expect(fakeMap.panInside).toHaveBeenCalledTimes(1));
+    },
+  );
 
   it("keeps the marker clear of the expanded sheet when switching toilets", async () => {
     panel.firstLayout = EXPANDED_SHEET;
