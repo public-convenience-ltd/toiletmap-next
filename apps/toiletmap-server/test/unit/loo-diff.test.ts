@@ -5,6 +5,7 @@ import {
   isEmptyMutation,
   isStaleBase,
   type LooDiffBase,
+  matchesCreate,
 } from "../../src/services/loo/diff";
 import type { OpeningTimes } from "../../src/services/loo/types";
 
@@ -172,6 +173,46 @@ describe("diffMutation", () => {
     diffMutation(mutation, existing);
     expect(mutation).toEqual({ notes: "New", radar: true });
     expect(existing).toEqual(snapshot);
+  });
+});
+
+describe("matchesCreate", () => {
+  /** The create that would have given `buildExisting()`, without `areaId` (the database sets it). */
+  const sameCreate = () => {
+    const {
+      id: _id,
+      area: _area,
+      areaId: _areaId,
+      createdAt: _createdAt,
+      updatedAt: _updatedAt,
+      verifiedAt: _verifiedAt,
+      reports: _reports,
+      contributorsCount: _contributorsCount,
+      geohash: _geohash,
+      active: _active,
+      removalCategory: _removalCategory,
+      ...fields
+    } = buildExisting();
+    return { ...fields, removalCategory: null };
+  };
+
+  it("matches the same fields, with the place within the diff's tolerance", () => {
+    expect(matchesCreate(sameCreate(), buildExisting())).toBe(true);
+    const nearby = { ...sameCreate(), location: { lat: 51.530802, lng: -0.1238 } };
+    expect(matchesCreate(nearby, buildExisting())).toBe(true);
+  });
+
+  it.each([
+    ["one field differs", { notes: "By the platform" }],
+    ["a field set on the toilet is left out", { paymentDetails: undefined }],
+    ["the place is metres away", { location: { lat: 51.5309, lng: -0.1238 } }],
+    ["the area differs", { areaId: "c".repeat(24) }],
+  ])("does not match when %s", (_label, change) => {
+    expect(matchesCreate({ ...sameCreate(), ...change }, buildExisting())).toBe(false);
+  });
+
+  it("does not match a toilet that has since been removed", () => {
+    expect(matchesCreate(sameCreate(), buildExisting({ active: false }))).toBe(false);
   });
 });
 

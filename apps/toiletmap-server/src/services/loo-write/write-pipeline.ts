@@ -36,6 +36,7 @@ import {
 } from "../loo/loo.service";
 import type { WriteActor } from "../loo/persistence";
 import type { LooResponse } from "../loo/types";
+import { REPEAT_CREATE_WINDOW_MINUTES } from "../loo/writes";
 import type { PendingPayloads } from "../pending-change/payloads";
 import type {
   PendingChangeService,
@@ -238,11 +239,20 @@ export const createLoo = async (req: WriteRequest, body: CreateBody): Promise<Cr
   const decision = await decideWrite(req, async () => admin);
   if (!decision.direct) {
     // Anonymous, blocked, block status unknown, or queue mode: queue for
-    // approval. Approval generates the id.
+    // approval. Approval generates the id. The same create queued moments ago
+    // by the same submitter (a save repeated after a lost answer) is answered
+    // with that change, before the queued-write limit is spent.
+    const repeat = await req.pendingChangeService.findPendingCreate(
+      rest,
+      { ip: req.ip, submitterSub: user?.sub ?? null },
+      REPEAT_CREATE_WINDOW_MINUTES,
+    );
+    if (repeat) return { status: "queued", id: repeat.id, reason: decision.reason };
     return queueForModeration(req, "create", rest, null, null, decision.reason);
   }
 
-  // Signed in and not blocked: direct write
+  // Signed in and not blocked: direct write. A repeat of a create this
+  // account made moments ago returns that toilet (LooService.create).
   const id = generateLooId();
   const created = await looService.create(id, rest, writeActor(user, req.env));
   if (!created) throw new Error(`Failed to reload loo ${id} after creation`);
