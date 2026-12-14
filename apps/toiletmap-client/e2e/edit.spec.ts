@@ -83,8 +83,10 @@ test.describe("edit (signed in)", () => {
     // review sheet left busy, with every button disabled.
     await page.goBack();
     await expect(page).toHaveURL(new RegExp(`/loos/${loo.id}$`));
-    await expect(detailsPanelHeading(page)).toBeVisible();
-    await expect(form.heading).toBeHidden();
+    await expect(detailsPanelHeading(page)).toHaveText(newName);
+    // The map page has a heading of its own (the toilet's name), so check the form's is gone.
+    await expect(form.heading).not.toHaveText("Edit toilet");
+    await expect(form.save).toHaveCount(0);
   });
 
   test("the edit page never contains the access token", async ({ page, context, loos }) => {
