@@ -2,19 +2,26 @@ import { decodeGeohash } from "@toiletmap/api-contract/geohash";
 import L from "leaflet";
 import "leaflet.markercluster";
 import { useEffect, useRef } from "preact/hooks";
-import { getLooById, type LooDetail, peekLooDetail } from "../../api/loos";
+import { toast } from "toiletmap-design-system";
+import { getLooDetail, type LooDetail, peekLooDetail } from "../../api/loos";
 import type { ActiveFilters } from "../../types/filters";
 import { clusterRadiusForZoom } from "./clustering";
 import { filterLoos } from "./filterLoos";
 import { labelledDivIcon, makeIcon } from "./looIcon";
+import { LOAD_FAILED_MESSAGE, LOAD_FAILED_TOAST_ID, NOT_FOUND_MESSAGE } from "./messages";
 import type { CompressedLoo } from "./useMapData";
+
+export interface ToiletSelectOptions {
+  /** The map moved while the details loaded: open the panel without moving the map back. */
+  keepView?: boolean;
+}
 
 interface MapMarkersProps {
   map: L.Map | null;
   data: CompressedLoo[];
   activeFilters: ActiveFilters;
   selectedToiletId: string | null;
-  onToiletSelect: (loo: LooDetail) => void;
+  onToiletSelect: (loo: LooDetail, options?: ToiletSelectOptions) => void;
   /**
    * Filled with a function that moves keyboard focus to a toilet's marker (or the cluster
    * it is folded into), returning false when it isn't drawn or isn't wholly in view (it
@@ -81,6 +88,9 @@ const FULL_REBUILD_RATIO = 0.5;
 
 /** Draws the selected marker above every other marker and cluster icon. */
 const SELECTED_Z_OFFSET = 10_000;
+
+/** On a tapped marker while its details load (LooMap.css), so the tap shows it registered. */
+const LOADING_CLASS = "loo-marker--loading";
 
 /**
  * Whether the whole icon of `marker` (a toilet's, or a cluster's) is inside the map's view.
@@ -173,15 +183,47 @@ export default function MapMarkers({
 
     // Stale-while-revalidate: show the cached detail at once, then replace it
     // if the server has a newer version (a 304 returns the same object).
-    const handleClick = async (id: string) => {
+    const handleClick = async (id: string, marker: L.Marker) => {
       lastClickedIdRef.current = id;
       const cached = peekLooDetail(id);
       if (cached) onToiletSelectRef.current(cached);
-      const fresh = await getLooById(id);
-      if (!fresh || fresh === cached || lastClickedIdRef.current !== id) return;
+      // Nothing to show yet: mark the marker until the details arrive, and note whether the
+      // visitor moves the map meanwhile (then the panel opens without moving it back).
+      let moved = false;
+      const onMove = () => {
+        moved = true;
+      };
+      if (!cached) {
+        marker.getElement()?.classList.add(LOADING_CLASS);
+        map?.on("movestart", onMove);
+      }
+      let result: Awaited<ReturnType<typeof getLooDetail>>;
+      try {
+        result = await getLooDetail(id);
+      } finally {
+        // The icon may have been redrawn meanwhile: whichever element it has now.
+        marker.getElement()?.classList.remove(LOADING_CLASS);
+        map?.off("movestart", onMove);
+      }
+      const { loo: fresh } = result;
+      if (lastClickedIdRef.current !== id) return;
+      if (!fresh) {
+        // With a copy on screen the panel already says enough (a 404 shows as removed when
+        // the map data drops it). Otherwise say why nothing opened; tapping again retries.
+        if (!cached) {
+          toast.show({
+            id: LOAD_FAILED_TOAST_ID,
+            tone: "warning",
+            message: result.fresh ? NOT_FOUND_MESSAGE : LOAD_FAILED_MESSAGE,
+          });
+        }
+        return;
+      }
+      if (fresh === cached) return;
       // Don't reopen a panel the user closed while we were revalidating.
       if (cached && selectedToiletIdRef.current !== id) return;
-      onToiletSelectRef.current(fresh);
+      if (moved) onToiletSelectRef.current(fresh, { keepView: true });
+      else onToiletSelectRef.current(fresh);
     };
 
     const createMarker = (loo: CompressedLoo) => {
@@ -191,7 +233,7 @@ export default function MapMarkers({
         icon: getIcon(id === selectedToiletIdRef.current),
       });
       marker.on("click", () => {
-        handleClick(id).catch((error) => console.error("Marker click failed:", error));
+        handleClick(id, marker).catch((error) => console.error("Marker click failed:", error));
       });
       return marker;
     };

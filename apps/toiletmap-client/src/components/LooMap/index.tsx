@@ -20,7 +20,7 @@ import "./LooMap.css";
 import type { DeveloperInfo } from "../../utils/developerControls";
 import { MAP_MAX_ZOOM } from "./clustering";
 import { filterLoos } from "./filterLoos";
-import MapMarkers from "./MapMarkers";
+import MapMarkers, { type ToiletSelectOptions } from "./MapMarkers";
 import {
   addToiletHref,
   DEFAULT_MAP_VIEW,
@@ -103,6 +103,11 @@ const LOADING_NOTICE_DELAY_MS = 500;
  * - "inside": pan only as far as needed to keep it clear of the panel and controls.
  */
 type Reveal = "centre" | "inside";
+/**
+ * A reveal waiting for the panel, or "keep": the visitor moved the map while the toilet's
+ * details loaded, so the panel's first layout leaves the map where they put it.
+ */
+type PendingReveal = Reveal | "keep";
 
 interface LooMapProps {
   initialToiletId?: string;
@@ -143,8 +148,8 @@ export default function LooMap({
   const movedSinceRevealRef = useRef(false);
   /** True while revealSelected itself moves the map. */
   const revealingRef = useRef(false);
-  /** A reveal waiting for the panel to render (see Reveal). */
-  const pendingRevealRef = useRef<Reveal | null>(null);
+  /** A reveal waiting for the panel to render (see PendingReveal). */
+  const pendingRevealRef = useRef<PendingReveal | null>(null);
   /** Filled by MapMarkers: focuses a toilet's marker (see focusMarkerRef there). */
   const focusMarkerRef = useRef<((id: string) => boolean) | null>(null);
   /** The toilet whose panel was just closed, to put focus back on its marker. */
@@ -333,13 +338,18 @@ export default function LooMap({
    * here rather than in an effect, because effects run after the next paint, by which time
    * a Back/Forward may have moved the URL on and the stale change would be written over it.
    */
-  const selectToilet = (toilet: LooDetail | null) => {
+  const selectToilet = (
+    toilet: LooDetail | null,
+    { keepView = false }: ToiletSelectOptions = {},
+  ) => {
     const prevId = shownIdRef.current;
     const nextId = toilet?.id ?? null;
     navigationRef.current++;
     takeOverSelection(toilet);
-    // A newly tapped toilet: once the panel is up, nudge the map so it isn't hidden under it.
-    if (nextId !== null && nextId !== prevId) pendingRevealRef.current = "inside";
+    // A newly tapped toilet: once the panel is up, nudge the map so it isn't hidden under it,
+    // unless the visitor has moved the map since tapping it.
+    if (nextId !== null && nextId !== prevId)
+      pendingRevealRef.current = keepView ? "keep" : "inside";
     // Unchanged (a revalidated copy, or a second close before Back has landed): the address
     // bar is, or is on its way to being, right already.
     if (prevId === nextId) return;
@@ -658,7 +668,12 @@ export default function LooMap({
     const changed = layoutChanged(prev, layout);
     // Expanding (or switching to the card) can cover the marker: keep it in view. A toilet the
     // user has moved off the map stays off it: collapsing the panel must not bring the map back.
-    if (pending || (changed && selectedOnMap())) revealSelected(pending ?? "inside");
+    // Nor does a panel opening where the visitor moved the map while it loaded ("keep").
+    if (pending === "keep") {
+      // Leave the map where it is.
+    } else if (pending || (changed && selectedOnMap())) {
+      revealSelected(pending ?? "inside");
+    }
     if (changed) measureToasts();
   };
 
@@ -670,9 +685,13 @@ export default function LooMap({
   // Once the panel for a new selection has rendered, bring its marker into view (unless the
   // panel's first layout report already did).
   useEffect(() => {
-    if (!selectedToilet || !pendingRevealRef.current) return;
+    // "keep" is left for the panel's first layout report, which it stops from revealing.
+    if (!selectedToilet || !pendingRevealRef.current || pendingRevealRef.current === "keep") {
+      return;
+    }
     const frame = requestAnimationFrame(() => {
       const pending = pendingRevealRef.current;
+      if (pending === "keep") return;
       pendingRevealRef.current = null;
       if (pending) revealSelected(pending);
     });
