@@ -4,7 +4,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { clearLooDetailCache, type LooDetail } from "../../api/loos";
 import { blankLoo } from "../../api/loos.testutil";
 import { PENDING_KEY_PREFIX } from "../../api/reports";
-import { jsonResponse, stubFetch, stubLocalStorage } from "../../test/stubs.testutil";
+import {
+  jsonResponse,
+  setSignedInCookie,
+  stubFetch,
+  stubLocalStorage,
+} from "../../test/stubs.testutil";
 import { onTheWire } from "../../test/wire";
 import ReportProblem from "./ReportProblem";
 
@@ -53,9 +58,12 @@ beforeEach(() => {
   });
   clearLooDetailCache();
   history.replaceState(null, "", `/loos/${ID}/remove`);
+  // Signed-in renders have a live session unless a test ends it.
+  setSignedInCookie(true);
 });
 
 afterEach(() => {
+  setSignedInCookie(false);
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
@@ -566,6 +574,53 @@ describe("ReportProblem — confirm and submit", () => {
       "href",
       `/auth/login?returnTo=${encodeURIComponent(`/loos/${ID}/remove`)}`,
     );
+  });
+});
+
+describe("ReportProblem — session ended since the page loaded", () => {
+  it("sends no report and asks the visitor to sign in again", async () => {
+    onReport(202, { queued: true, id: "pending-anon" });
+    const user = setup({ isAuthenticated: true, canWriteDirectly: true });
+    await choose(user, /permanently closed/);
+    await continueToConfirm(user);
+    setSignedInCookie(false);
+    await user.click(submitButton());
+
+    expect(await screen.findByRole("link", { name: "Sign in again" })).toHaveAttribute(
+      "href",
+      `/auth/login?returnTo=${encodeURIComponent(`/loos/${ID}/remove`)}`,
+    );
+    expect(posts("report")).toEqual([]);
+    expect(submitButton()).toBeEnabled();
+  });
+
+  it("sends no undo either", async () => {
+    onReport(200, { ...loo, active: false, compressed: null });
+    onRestore(202, { queued: true, id: "pending-anon" });
+    const user = setup({ isAuthenticated: true, canWriteDirectly: true });
+    await choose(user, /permanently closed/);
+    await continueToConfirm(user);
+    await user.click(submitButton());
+    await screen.findByRole("heading", { name: "Removed — thanks." });
+    setSignedInCookie(false);
+    await user.click(screen.getByRole("button", { name: "Undo" }));
+
+    expect(await screen.findByText(/We couldn't undo that/)).toBeInTheDocument();
+    expect(posts("restore")).toEqual([]);
+  });
+
+  it("still sends an anonymous visitor's report", async () => {
+    onReport(202, { queued: true, id: "pending-anon" });
+    setSignedInCookie(false);
+    const user = setup();
+    await choose(user, /permanently closed/);
+    await continueToConfirm(user);
+    await user.click(submitButton());
+
+    expect(
+      await screen.findByRole("heading", { name: "Thanks — a moderator will review your report" }),
+    ).toBeInTheDocument();
+    expect(posts("report")).toHaveLength(1);
   });
 });
 

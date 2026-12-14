@@ -4,7 +4,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { clearLooDetailCache, type LooDetail, primeLooDetail } from "../../api/loos";
 import { blankLoo } from "../../api/loos.testutil";
 import { PENDING_KEY_PREFIX, PENDING_TTL_MS } from "../../api/reports";
-import { jsonResponse, stubFetch, stubLocalStorage } from "../../test/stubs.testutil";
+import {
+  jsonResponse,
+  setSignedInCookie,
+  stubFetch,
+  stubLocalStorage,
+} from "../../test/stubs.testutil";
 import ToiletDetailsPanel, {
   type PanelControl,
   PENDING_MESSAGE,
@@ -114,9 +119,12 @@ beforeEach(() => {
   setViewport("card");
   clearLooDetailCache();
   history.replaceState(null, "", "/");
+  // Signed-in renders have a live session unless a test ends it.
+  setSignedInCookie(true);
 });
 
 afterEach(() => {
+  setSignedInCookie(false);
   vi.useRealTimers();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
@@ -945,7 +953,8 @@ describe("ToiletDetailsPanel", () => {
       });
 
       it("says a moderator will review when a restore expected to apply is queued", async () => {
-        // A user blocked in Auth0 looks signed in to the client; the API queues their restore.
+        // A user blocked in Auth0 looks signed in to the client (their session cookie is still
+        // there); the API queues their restore.
         const user = userEvent.setup();
         fetchMock.mockResolvedValue(jsonResponse(202, { queued: true, id: "pending-blocked" }));
         render(<ToiletDetailsPanel toilet={removedToilet} onClose={noop} canWriteDirectly />);
@@ -959,6 +968,40 @@ describe("ToiletDetailsPanel", () => {
         expect(
           screen.queryByRole("button", { name: /^It's still here — (ask to restore|restore it)$/ }),
         ).not.toBeInTheDocument();
+      });
+
+      it("sends nothing and asks to sign in again when the session has ended since load", async () => {
+        const user = userEvent.setup();
+        fetchMock.mockResolvedValue(jsonResponse(202, { queued: true, id: "pending-anon" }));
+        render(<ToiletDetailsPanel toilet={removedToilet} onClose={noop} canWriteDirectly />);
+
+        await openPrompt(user);
+        setSignedInCookie(false);
+        await user.click(screen.getByRole("button", { name: "Restore it" }));
+
+        const link = await screen.findByRole("link", { name: "Sign in again" });
+        expect(screen.getByRole("alertdialog", { name: "Is it still here?" })).toContainElement(
+          link,
+        );
+        expect(link).toHaveAttribute(
+          "href",
+          `/auth/login?returnTo=${encodeURIComponent(`/loos/${ID}?restore=1`)}`,
+        );
+        expect(fetchMock).not.toHaveBeenCalled();
+        expect(screen.queryByText(RESTORE_QUEUED_MESSAGE)).toBeNull();
+      });
+
+      it("still sends a visitor's request to restore when they were not signed in", async () => {
+        const user = userEvent.setup();
+        setSignedInCookie(false);
+        fetchMock.mockResolvedValue(jsonResponse(202, { queued: true, id: "pending-anon" }));
+        render(<ToiletDetailsPanel toilet={removedToilet} onClose={noop} />);
+
+        await openPrompt(user);
+        await user.click(screen.getByRole("button", { name: "Restore it" }));
+
+        expect(await screen.findByText(RESTORE_QUEUED_MESSAGE)).toBeInTheDocument();
+        expect(fetchMock).toHaveBeenCalledTimes(1);
       });
 
       it("keeps the prompt open with an error when the request fails", async () => {

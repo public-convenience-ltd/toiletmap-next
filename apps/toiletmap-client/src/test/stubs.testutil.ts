@@ -47,3 +47,14 @@ export const stubLocalStorage = (): Storage => {
   vi.stubGlobal("localStorage", storage);
   return storage;
 };
+
+/**
+ * Sets or clears the `signed_in` flag cookie as page JavaScript sees it: there while a session
+ * lasts, gone once it has expired (it expires with the access token).
+ */
+export const setSignedInCookie = (present: boolean) => {
+  // biome-ignore lint/suspicious/noDocumentCookie: the forms read document.cookie; tests set it
+  document.cookie = present
+    ? "signed_in=1; path=/"
+    : "signed_in=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/";
+};
