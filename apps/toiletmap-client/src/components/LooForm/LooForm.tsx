@@ -21,6 +21,7 @@ import { readJson, sendWrite } from "../../api/writes";
 import { useSoftKeyboardOpen } from "../../hooks/useSoftKeyboardOpen";
 import { isRecord } from "../../lib/guards";
 import { currentPath, loginHref } from "../../utils/returnTo";
+import { sessionEndedSinceLoad } from "../../utils/siteNav";
 import { type MapView, mapViewFromSearch } from "../LooMap/mapView";
 import { describeChanges } from "../ReviewChanges/describeChanges";
 import ReviewChanges from "../ReviewChanges/ReviewChanges";
@@ -564,6 +565,16 @@ export default function LooForm({
             form: toSave,
             mode,
           }).payload;
+    // Signed in at page load, but the session has ended since (its cookies expire with the
+    // access token): sent now, the change would be queued as anonymous. Keep the draft and ask
+    // the visitor to sign in again instead.
+    if (sessionEndedSinceLoad(isAuthenticated)) {
+      persistDraft();
+      setReviewOpen(false);
+      setSubmitError({ kind: "auth" });
+      focusLater(alertsRef);
+      return;
+    }
     setSubmitting(true);
     setSubmitError(null);
     setOutcome(null);

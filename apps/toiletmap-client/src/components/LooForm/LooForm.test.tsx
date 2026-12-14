@@ -11,7 +11,12 @@ import {
   resetMapCacheForTests,
   saveSnapshot,
 } from "../../api/mapCache";
-import { jsonResponse, stubFetch, stubLocalStorage } from "../../test/stubs.testutil";
+import {
+  jsonResponse,
+  setSignedInCookie,
+  stubFetch,
+  stubLocalStorage,
+} from "../../test/stubs.testutil";
 import { nextTask } from "../../test/timers.testutil";
 import { onTheWire } from "../../test/wire";
 import { draftKey } from "./draft";
@@ -268,6 +273,8 @@ beforeEach(async () => {
   fetchMock = stubFetch();
   originalLocation = window.location;
   locationStub = { href: START_HREF, pathname: `/loos/${LOO_ID}/edit`, search: "" };
+  // Signed-in renders have a live session unless a test ends it.
+  setSignedInCookie(true);
   Object.defineProperty(window, "location", {
     configurable: true,
     value: locationStub,
@@ -281,6 +288,7 @@ afterEach(async () => {
   // "Saving…" stays on the buttons until the submit handler has fully finished.
   await waitFor(() => expect(screen.queryByText("Saving…")).not.toBeInTheDocument());
   vi.unstubAllGlobals();
+  setSignedInCookie(false);
   Object.defineProperty(window, "location", { configurable: true, value: originalLocation });
 });
 
@@ -861,6 +869,8 @@ describe("LooForm (edit)", () => {
   });
 
   it("on 401 offers sign-in that returns to this page, and keeps the changes", async () => {
+    // The session cookie is still there but the API refuses the token. A session that has
+    // ended since the page loaded never gets this far (see the "session ended" tests).
     const user = userEvent.setup();
     fetchMock.mockResolvedValue(jsonResponse(401, { message: "Unauthorized" }));
     renderEdit();
@@ -879,6 +889,68 @@ describe("LooForm (edit)", () => {
     expect(nameInput()).toHaveValue("Needs auth");
     const draft = JSON.parse(sessionStorage.getItem(draftKey(LOO_ID)) ?? "null");
     expect(draft?.form?.name).toBe("Needs auth");
+  });
+
+  describe("session ended since the page loaded", () => {
+    it("sends nothing, asks to sign in again and keeps the changes", async () => {
+      const user = userEvent.setup();
+      renderEdit();
+      await changeName(user, "After expiry");
+      // The session cookies expire with the access token while the visitor is editing.
+      setSignedInCookie(false);
+      await saveAndConfirm(user);
+
+      expect(await screen.findByText("Your sign-in has expired")).toBeInTheDocument();
+      expect(fetchMock).not.toHaveBeenCalled();
+      expect(screen.queryByRole("dialog")).toBeNull();
+      expect(screen.getByRole("link", { name: "Sign in again" })).toHaveAttribute(
+        "href",
+        `/auth/login?returnTo=${encodeURIComponent(`/loos/${LOO_ID}/edit`)}`,
+      );
+      expect(screen.queryByText(/moderator will review/)).toBeNull();
+      expect(nameInput()).toHaveValue("After expiry");
+      const draft = JSON.parse(sessionStorage.getItem(draftKey(LOO_ID)) ?? "null");
+      expect(draft?.form?.name).toBe("After expiry");
+      expect(locationStub.href).toBe(START_HREF);
+    });
+
+    it("sends nothing when the review sheet is skipped either", async () => {
+      const user = userEvent.setup();
+      renderEdit(makeLoo(), true, { skipReview: true });
+      await changeName(user, "After expiry");
+      setSignedInCookie(false);
+      await user.click(saveButton());
+
+      expect(await screen.findByText("Your sign-in has expired")).toBeInTheDocument();
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    it("sends as before while the session lasts", async () => {
+      const user = userEvent.setup();
+      fetchMock.mockResolvedValue(jsonResponse(200, makeLoo({ name: "Still signed in" })));
+      renderEdit(makeLoo(), true, { canWriteDirectly: true });
+      await changeName(user, "Still signed in");
+      await saveAndConfirm(user);
+
+      await waitFor(() => expect(locationStub.href).toBe(`/loos/${LOO_ID}?saved=1`));
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(screen.queryByText("Your sign-in has expired")).toBeNull();
+    });
+
+    it("sends as before for a visitor who was anonymous at page load", async () => {
+      const user = userEvent.setup();
+      setSignedInCookie(false);
+      fetchMock.mockResolvedValue(jsonResponse(202, { queued: true, id: "pending-anon" }));
+      renderEdit(makeLoo(), false);
+      await changeName(user, "Anonymous");
+      await saveAndConfirm(user);
+
+      expect(
+        await screen.findByText("Thanks — a moderator will review your suggestion"),
+      ).toBeInTheDocument();
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(screen.queryByText("Your sign-in has expired")).toBeNull();
+    });
   });
 
   it("on 503 read_only says editing is paused and keeps the changes", async () => {
@@ -1327,7 +1399,9 @@ describe("LooForm review sheet", () => {
   });
 
   it("shows the queued screen when the server queues a save it was expected to apply", async () => {
-    // A user blocked in Auth0 looks signed in to the client; the API queues their change.
+    // A user blocked in Auth0 looks signed in to the client (their session cookie is still
+    // there); the API queues their change. An ended session is not sent at all: see the
+    // "session ended" tests.
     const user = userEvent.setup();
     fetchMock.mockResolvedValue(jsonResponse(202, { queued: true, id: "pending-blocked" }));
     renderEdit(makeLoo(), true, { canWriteDirectly: true });

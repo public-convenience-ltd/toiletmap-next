@@ -43,8 +43,9 @@ export function siteFooterLinks(): FooterLink[] {
 
 /**
  * Whether a `document.cookie` string holds a signed-in session: the value-less, non-httpOnly
- * `signed_in` flag set at sign-in (see src/utils/session.ts). Only for the header's Sign in /
- * Sign out link on prerendered pages; it decides nothing else.
+ * `signed_in` flag set at sign-in (see src/utils/session.ts). For the header's Sign in /
+ * Sign out link on prerendered pages, and {@link sessionEndedSinceLoad}; it decides nothing
+ * about access.
  */
 export function hasSessionCookie(cookieString: string | null | undefined): boolean {
   if (!cookieString) return false;
@@ -52,4 +53,14 @@ export function hasSessionCookie(cookieString: string | null | undefined): boole
     const [name, ...rest] = part.trim().split("=");
     return name === SIGNED_IN_COOKIE && rest.join("=").trim().length > 0;
   });
+}
+
+/**
+ * Whether a visitor who was signed in when the page loaded has lost their session since: the
+ * `signed_in` flag expires with the access token, and there is no refresh. A write sent now
+ * would go without a token and be queued as anonymous, so contribution forms ask the visitor to
+ * sign in again instead of sending it.
+ */
+export function sessionEndedSinceLoad(signedInAtLoad: boolean): boolean {
+  return signedInAtLoad && typeof document !== "undefined" && !hasSessionCookie(document.cookie);
 }

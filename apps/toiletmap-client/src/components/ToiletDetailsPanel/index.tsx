@@ -24,6 +24,7 @@ import {
 import { EDITING_PAUSED_MESSAGE, EDITING_PAUSED_TITLE } from "../../api/writeMode";
 import { useMediaQuery } from "../../hooks/useMediaQuery";
 import { loginHref } from "../../utils/returnTo";
+import { sessionEndedSinceLoad } from "../../utils/siteNav";
 import type { LatLng } from "../LooForm/geometry";
 import type { PanelLayout } from "../LooMap/viewport";
 import {
@@ -342,6 +343,12 @@ export default function ToiletDetailsPanel({
   /** The restore dialog's confirm: busy until the request settles, then closed. */
   const onRestore = async () => {
     if (restore.status === "sending") return;
+    // Told it goes back at once, but the session has ended since the page loaded: sent now, it
+    // would be queued as anonymous. Ask the visitor to sign in again instead.
+    if (sessionEndedSinceLoad(canWriteDirectly)) {
+      setRestore({ status: "done", outcome: { kind: "auth" } });
+      return;
+    }
     setRestore({ status: "sending" });
     const result = await restoreLoo(toilet.id, {
       details: canWriteDirectly ? undefined : restoreDetails,
