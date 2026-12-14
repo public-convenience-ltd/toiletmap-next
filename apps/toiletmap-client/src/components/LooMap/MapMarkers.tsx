@@ -138,167 +138,173 @@ export default function MapMarkers({
   const selectedToiletIdRef = useRef(selectedToiletId);
   selectedToiletIdRef.current = selectedToiletId;
 
-  useEffect(() => {
-    if (!map) return;
+  useEffect(
+    function createClusterGroup() {
+      if (!map) return;
 
-    // Clusters shrink as the map zooms in (see clustering.ts). At the closest zoom only pins
-    // that would sit on top of each other share a cluster, and tapping it spreads them out
-    // (spiderfyOnMaxZoom, on by default).
-    const group = L.markerClusterGroup({
-      showCoverageOnHover: false,
-      maxClusterRadius: clusterRadiusForZoom,
-      animate: false,
-      animateAddingMarkers: false,
-      iconCreateFunction: (cluster) => {
-        const count = cluster.getChildCount();
-        return labelledDivIcon(
-          {
-            html: `<div><span>${count}</span></div>`,
-            className: "marker-cluster",
-            iconSize: new L.Point(40, 40),
-          },
-          `${count} toilets`,
-        );
-      },
-    });
-    markerClusterGroup.current = group;
-    markersById.current = new Map();
-    shownById.current = new Map();
-
-    map.addLayer(group);
-
-    return () => {
-      map.removeLayer(group);
-      if (detachedRef.current) map.removeLayer(detachedRef.current.marker);
-      detachedRef.current = null;
-      if (markerClusterGroup.current === group) markerClusterGroup.current = null;
+      // Clusters shrink as the map zooms in (see clustering.ts). At the closest zoom only pins
+      // that would sit on top of each other share a cluster, and tapping it spreads them out
+      // (spiderfyOnMaxZoom, on by default).
+      const group = L.markerClusterGroup({
+        showCoverageOnHover: false,
+        maxClusterRadius: clusterRadiusForZoom,
+        animate: false,
+        animateAddingMarkers: false,
+        iconCreateFunction: (cluster) => {
+          const count = cluster.getChildCount();
+          return labelledDivIcon(
+            {
+              html: `<div><span>${count}</span></div>`,
+              className: "marker-cluster",
+              iconSize: new L.Point(40, 40),
+            },
+            `${count} toilets`,
+          );
+        },
+      });
+      markerClusterGroup.current = group;
       markersById.current = new Map();
       shownById.current = new Map();
-    };
-  }, [map]);
 
-  useEffect(() => {
-    const group = markerClusterGroup.current;
-    if (!group) return;
+      map.addLayer(group);
 
-    // Stale-while-revalidate: show the cached detail at once, then replace it
-    // if the server has a newer version (a 304 returns the same object).
-    const handleClick = async (id: string, marker: L.Marker) => {
-      lastClickedIdRef.current = id;
-      const cached = peekLooDetail(id);
-      if (cached) onToiletSelectRef.current(cached);
-      // Nothing to show yet: mark the marker until the details arrive, and note whether the
-      // visitor moves the map meanwhile (then the panel opens without moving it back).
-      let moved = false;
-      const onMove = () => {
-        moved = true;
-      };
-      if (!cached) {
-        marker.getElement()?.classList.add(LOADING_CLASS);
-        map?.on("movestart", onMove);
-      }
-      let result: Awaited<ReturnType<typeof getLooDetail>>;
-      try {
-        result = await getLooDetail(id);
-      } finally {
-        // The icon may have been redrawn meanwhile: whichever element it has now.
-        marker.getElement()?.classList.remove(LOADING_CLASS);
-        map?.off("movestart", onMove);
-      }
-      const { loo: fresh } = result;
-      if (lastClickedIdRef.current !== id) return;
-      if (!fresh) {
-        // With a copy on screen the panel already says enough (a 404 shows as removed when
-        // the map data drops it). Otherwise say why nothing opened; tapping again retries.
-        if (!cached) {
-          toast.show({
-            id: LOAD_FAILED_TOAST_ID,
-            tone: "warning",
-            message: result.fresh ? NOT_FOUND_MESSAGE : LOAD_FAILED_MESSAGE,
-          });
-        }
-        return;
-      }
-      if (fresh === cached) return;
-      // Don't reopen a panel the user closed while we were revalidating.
-      if (cached && selectedToiletIdRef.current !== id) return;
-      if (moved) onToiletSelectRef.current(fresh, { keepView: true });
-      else onToiletSelectRef.current(fresh);
-    };
-
-    const createMarker = (loo: CompressedLoo) => {
-      const { latitude, longitude } = decodeGeohash(loo[1]);
-      const id = loo[0];
-      const marker = L.marker([latitude, longitude], {
-        icon: getIcon(id === selectedToiletIdRef.current),
-      });
-      marker.on("click", () => {
-        handleClick(id, marker).catch((error) => console.error("Marker click failed:", error));
-      });
-      return marker;
-    };
-
-    const next = filterLoos(data, activeFilters);
-    const shown = shownById.current;
-    const markers = markersById.current;
-    const shownBefore = shown.size;
-    const diff = diffMarkers(shown, next);
-
-    const toRemove: L.Marker[] = [];
-    const toAdd: L.Marker[] = [];
-    // The detached (selected) marker isn't in the group: take it off the map instead.
-    const retire = (marker: L.Marker) => {
-      if (detachedRef.current?.marker === marker) {
-        map?.removeLayer(marker);
+      return () => {
+        map.removeLayer(group);
+        if (detachedRef.current) map.removeLayer(detachedRef.current.marker);
         detachedRef.current = null;
-      } else {
-        toRemove.push(marker);
+        if (markerClusterGroup.current === group) markerClusterGroup.current = null;
+        markersById.current = new Map();
+        shownById.current = new Map();
+      };
+    },
+    [map],
+  );
+
+  useEffect(
+    function syncMarkersWithData() {
+      const group = markerClusterGroup.current;
+      if (!group) return;
+
+      // Stale-while-revalidate: show the cached detail at once, then replace it
+      // if the server has a newer version (a 304 returns the same object).
+      const handleClick = async (id: string, marker: L.Marker) => {
+        lastClickedIdRef.current = id;
+        const cached = peekLooDetail(id);
+        if (cached) onToiletSelectRef.current(cached);
+        // Nothing to show yet: mark the marker until the details arrive, and note whether the
+        // visitor moves the map meanwhile (then the panel opens without moving it back).
+        let moved = false;
+        const onMove = () => {
+          moved = true;
+        };
+        if (!cached) {
+          marker.getElement()?.classList.add(LOADING_CLASS);
+          map?.on("movestart", onMove);
+        }
+        let result: Awaited<ReturnType<typeof getLooDetail>>;
+        try {
+          result = await getLooDetail(id);
+        } finally {
+          // The icon may have been redrawn meanwhile: whichever element it has now.
+          marker.getElement()?.classList.remove(LOADING_CLASS);
+          map?.off("movestart", onMove);
+        }
+        const { loo: fresh } = result;
+        if (lastClickedIdRef.current !== id) return;
+        if (!fresh) {
+          // With a copy on screen the panel already says enough (a 404 shows as removed when
+          // the map data drops it). Otherwise say why nothing opened; tapping again retries.
+          if (!cached) {
+            toast.show({
+              id: LOAD_FAILED_TOAST_ID,
+              tone: "warning",
+              message: result.fresh ? NOT_FOUND_MESSAGE : LOAD_FAILED_MESSAGE,
+            });
+          }
+          return;
+        }
+        if (fresh === cached) return;
+        // Don't reopen a panel the user closed while we were revalidating.
+        if (cached && selectedToiletIdRef.current !== id) return;
+        if (moved) onToiletSelectRef.current(fresh, { keepView: true });
+        else onToiletSelectRef.current(fresh);
+      };
+
+      const createMarker = (loo: CompressedLoo) => {
+        const { latitude, longitude } = decodeGeohash(loo[1]);
+        const id = loo[0];
+        const marker = L.marker([latitude, longitude], {
+          icon: getIcon(id === selectedToiletIdRef.current),
+        });
+        marker.on("click", () => {
+          handleClick(id, marker).catch((error) => console.error("Marker click failed:", error));
+        });
+        return marker;
+      };
+
+      const next = filterLoos(data, activeFilters);
+      const shown = shownById.current;
+      const markers = markersById.current;
+      const shownBefore = shown.size;
+      const diff = diffMarkers(shown, next);
+
+      const toRemove: L.Marker[] = [];
+      const toAdd: L.Marker[] = [];
+      // The detached (selected) marker isn't in the group: take it off the map instead.
+      const retire = (marker: L.Marker) => {
+        if (detachedRef.current?.marker === marker) {
+          map?.removeLayer(marker);
+          detachedRef.current = null;
+        } else {
+          toRemove.push(marker);
+        }
+      };
+
+      for (const id of diff.removed) {
+        const marker = markers.get(id);
+        if (marker) retire(marker);
+        markers.delete(id);
+        shown.delete(id);
       }
-    };
+      for (const loo of diff.updated) {
+        const id = loo[0];
+        const previous = shown.get(id);
+        shown.set(id, loo);
+        // A filter-mask-only change doesn't alter how the marker looks.
+        if (previous && previous[1] === loo[1] && markers.has(id)) continue;
+        const old = markers.get(id);
+        if (old) retire(old);
+        const marker = createMarker(loo);
+        markers.set(id, marker);
+        toAdd.push(marker);
+      }
+      for (const loo of diff.added) {
+        const marker = createMarker(loo);
+        markers.set(loo[0], marker);
+        shown.set(loo[0], loo);
+        toAdd.push(marker);
+      }
 
-    for (const id of diff.removed) {
-      const marker = markers.get(id);
-      if (marker) retire(marker);
-      markers.delete(id);
-      shown.delete(id);
-    }
-    for (const loo of diff.updated) {
-      const id = loo[0];
-      const previous = shown.get(id);
-      shown.set(id, loo);
-      // A filter-mask-only change doesn't alter how the marker looks.
-      if (previous && previous[1] === loo[1] && markers.has(id)) continue;
-      const old = markers.get(id);
-      if (old) retire(old);
-      const marker = createMarker(loo);
-      markers.set(id, marker);
-      toAdd.push(marker);
-    }
-    for (const loo of diff.added) {
-      const marker = createMarker(loo);
-      markers.set(loo[0], marker);
-      shown.set(loo[0], loo);
-      toAdd.push(marker);
-    }
+      // A new marker for the selected toilet is detached below, not clustered.
+      const selectedId = selectedToiletIdRef.current;
+      const clustered = (marker: L.Marker) => !selectedId || markers.get(selectedId) !== marker;
 
-    // A new marker for the selected toilet is detached below, not clustered.
-    const selectedId = selectedToiletIdRef.current;
-    const clustered = (marker: L.Marker) => !selectedId || markers.get(selectedId) !== marker;
-
-    if (toRemove.length > 0 && toRemove.length > shownBefore * FULL_REBUILD_RATIO) {
-      group.clearLayers();
-      group.addLayers(
-        Array.from(markers.values()).filter(
-          (m) => clustered(m) && m !== detachedRef.current?.marker,
-        ),
-      );
-    } else {
-      if (toRemove.length > 0) group.removeLayers(toRemove);
-      const adding = toAdd.filter(clustered);
-      if (adding.length > 0) group.addLayers(adding);
-    }
-    syncSelected();
-  }, [map, data, activeFilters]);
+      if (toRemove.length > 0 && toRemove.length > shownBefore * FULL_REBUILD_RATIO) {
+        group.clearLayers();
+        group.addLayers(
+          Array.from(markers.values()).filter(
+            (m) => clustered(m) && m !== detachedRef.current?.marker,
+          ),
+        );
+      } else {
+        if (toRemove.length > 0) group.removeLayers(toRemove);
+        const adding = toAdd.filter(clustered);
+        if (adding.length > 0) group.addLayers(adding);
+      }
+      syncSelected();
+    },
+    [map, data, activeFilters],
+  );
 
   /**
    * Makes the drawn markers match the selection: the selected toilet's marker detached and
@@ -327,30 +333,36 @@ export default function MapMarkers({
     }
   };
 
-  useEffect(() => {
-    syncSelected();
-  }, [map, selectedToiletId]);
+  useEffect(
+    function detachSelectedMarker() {
+      syncSelected();
+    },
+    [map, selectedToiletId],
+  );
 
-  useEffect(() => {
-    if (!focusMarkerRef) return;
-    focusMarkerRef.current = (id: string) => {
-      const marker = markersById.current.get(id);
-      const group = markerClusterGroup.current;
-      if (!marker) return false;
-      const shown = (
-        detachedRef.current?.marker === marker ? marker : group?.getVisibleParent(marker)
-      ) as L.Marker | null | undefined;
-      const element = shown?.getElement?.();
-      // Only a marker already in view: Leaflet would move the map to show any other, and the
-      // user may have gone to look somewhere else since they opened the toilet.
-      if (!map || !shown || !element?.isConnected || !iconInView(map, shown)) return false;
-      element.focus({ preventScroll: true });
-      return document.activeElement === element;
-    };
-    return () => {
-      focusMarkerRef.current = null;
-    };
-  }, [focusMarkerRef, map]);
+  useEffect(
+    function provideMarkerFocus() {
+      if (!focusMarkerRef) return;
+      focusMarkerRef.current = (id: string) => {
+        const marker = markersById.current.get(id);
+        const group = markerClusterGroup.current;
+        if (!marker) return false;
+        const shown = (
+          detachedRef.current?.marker === marker ? marker : group?.getVisibleParent(marker)
+        ) as L.Marker | null | undefined;
+        const element = shown?.getElement?.();
+        // Only a marker already in view: Leaflet would move the map to show any other, and the
+        // user may have gone to look somewhere else since they opened the toilet.
+        if (!map || !shown || !element?.isConnected || !iconInView(map, shown)) return false;
+        element.focus({ preventScroll: true });
+        return document.activeElement === element;
+      };
+      return () => {
+        focusMarkerRef.current = null;
+      };
+    },
+    [focusMarkerRef, map],
+  );
 
   return null;
 }
