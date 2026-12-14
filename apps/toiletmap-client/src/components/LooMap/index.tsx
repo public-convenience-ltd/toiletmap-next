@@ -113,7 +113,7 @@ interface LooMapProps {
   initialToiletId?: string;
   /**
    * The toilet the page's own server-side load found for `initialToiletId`, if it did: shown
-   * without asking the API again.
+   * at once, then checked with the API in the background (the page may be a stored copy).
    */
   initialToilet?: LooDetail;
   /** Passed to the details panel for its restore copy (see ToiletDetailsPanel). */
@@ -364,6 +364,20 @@ export default function LooMap({
     }
   };
 
+  /**
+   * Applies a refetch of the open toilet (see interpretRefetch) to its panel, in place: the
+   * map doesn't move. `gone`: the map data says it has left the map.
+   */
+  const applyRefetch = (id: string, result: LooDetailResult, gone: boolean) => {
+    const outcome = interpretRefetch(result, gone);
+    if (outcome.kind === "update") {
+      setSelectedToilet(outcome.toilet);
+      setRemovedId(null);
+    } else if (outcome.kind === "removed") {
+      setRemovedId(id);
+    }
+  };
+
   // Pre-select toilet when navigating directly to /loos/{id} and pan the map to it
   useEffect(() => {
     if (!initialToiletId) return;
@@ -417,10 +431,25 @@ export default function LooMap({
         }
         select(outcome.toilet);
       });
-    // The page's server-side load hands over the toilet it found: no need to ask again.
+    // The page's server-side load hands over the toilet it found: open it at once.
     const handed = initialToilet?.id === id ? initialToilet : null;
-    if (handed) primeLooDetail(handed);
-    load(handed ? Promise.resolve({ loo: handed, fresh: true }) : getLooDetail(id));
+    if (!handed) {
+      load(getLooDetail(id));
+      return;
+    }
+    primeLooDetail(handed);
+    load(Promise.resolve({ loo: handed, fresh: true })).then(() => {
+      // The page may be a stored copy (Back/Forward, the HTTP cache): check the toilet with the
+      // server, as a tap on a cached toilet does, unless the visitor has moved on meanwhile.
+      if (!mountedRef.current || shownIdRef.current !== id) return;
+      const navigation = navigationRef.current;
+      getLooDetail(id).then((result) => {
+        if (!mountedRef.current || navigationRef.current !== navigation) return;
+        if (shownIdRef.current !== id) return;
+        // Not gone from the map as far as we know: a failed check leaves the copy as it is.
+        applyRefetch(id, result, false);
+      });
+    });
   }, [initialToiletId]);
 
   // Back/Forward: make the selection follow the address bar. This never writes to history
@@ -488,13 +517,7 @@ export default function LooMap({
     const gone = isGoneFromMap(id, data, change);
     getLooDetail(id).then((result) => {
       if (!mountedRef.current || selectedRef.current?.id !== id) return;
-      const outcome = interpretRefetch(result, gone);
-      if (outcome.kind === "update") {
-        setSelectedToilet(outcome.toilet);
-        setRemovedId(null);
-      } else if (outcome.kind === "removed") {
-        setRemovedId(id);
-      }
+      applyRefetch(id, result, gone);
     });
   }, [data, mapData.lastChange]);
 

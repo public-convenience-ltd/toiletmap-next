@@ -552,15 +552,81 @@ describe("LooMap initial /loos/:id load", () => {
     expect(window.location.pathname).toBe("/loos/aaa");
   });
 
-  it("opens the toilet the page's server-side load handed over, without fetching it", async () => {
+  describe("the toilet the page's server-side load handed over", () => {
     const handed = looFor("aaa", { name: "From the page" });
-    window.history.replaceState(null, "", "/loos/aaa");
-    render(<LooMap initialToiletId="aaa" initialToilet={handed} />);
-    await panelHeading("From the page");
-    expect(getLooDetail).not.toHaveBeenCalled();
-    // Kept for a later tap or Back/Forward to show at once.
-    expect(primeLooDetail).toHaveBeenCalledWith(handed);
-    expect(fakeMap.setView).toHaveBeenCalledWith([51.5, -0.1], 15, { animate: false });
+    const openHanded = async () => {
+      window.history.replaceState(null, "", "/loos/aaa");
+      const view = render(<LooMap initialToiletId="aaa" initialToilet={handed} />);
+      await panelHeading("From the page");
+      return view;
+    };
+    /** How often the map has been moved so far. */
+    const moves = () =>
+      fakeMap.setView.mock.calls.length +
+      fakeMap.panBy.mock.calls.length +
+      fakeMap.panInside.mock.calls.length;
+
+    it("opens at once, then is checked with one background request", async () => {
+      deferredDetail();
+      await openHanded();
+      // Kept for a later tap or Back/Forward to show at once.
+      expect(primeLooDetail).toHaveBeenCalledWith(handed);
+      expect(fakeMap.setView).toHaveBeenCalledWith([51.5, -0.1], 15, { animate: false });
+      await waitFor(() => expect(getLooDetail).toHaveBeenCalledTimes(1));
+      expect(getLooDetail).toHaveBeenCalledWith("aaa");
+    });
+
+    it("is replaced by a newer copy from the server, without moving the map again", async () => {
+      const answer = deferredDetail();
+      await openHanded();
+      await afterNextFrame();
+      const before = moves();
+
+      await act(async () => {
+        answer(looFor("aaa", { name: "Edited since" }));
+        await Promise.resolve();
+      });
+      await panelHeading("Edited since");
+      await afterNextFrame();
+      expect(moves()).toBe(before);
+      expect(window.location.pathname).toBe("/loos/aaa");
+    });
+
+    it("shows the removed state when the server now says 404", async () => {
+      getLooDetail.mockResolvedValueOnce({ loo: null, fresh: true });
+      await openHanded();
+      expect(await screen.findByText(new RegExp(REMOVED_MESSAGE))).toBeInTheDocument();
+      expect(screen.getByRole("heading", { name: "From the page" })).toBeInTheDocument();
+      expect(window.location.pathname).toBe("/loos/aaa");
+    });
+
+    it("stays as it is, with no message, when the check fails", async () => {
+      // getLooDetail falls back to the primed copy when the request fails.
+      getLooDetail.mockResolvedValueOnce({ loo: handed, fresh: false });
+      await openHanded();
+      await waitFor(() => expect(getLooDetail).toHaveBeenCalledTimes(1));
+      await afterNextFrame();
+      expect(screen.getByRole("heading", { name: "From the page" })).toBeInTheDocument();
+      expect(screen.queryByText(new RegExp(REMOVED_MESSAGE))).not.toBeInTheDocument();
+      expect(screen.getByRole("list", { name: "Notifications" })).toBeEmptyDOMElement();
+    });
+
+    it("doesn't overwrite a toilet the visitor opened before the check came back", async () => {
+      const user = userEvent.setup();
+      const answer = deferredDetail();
+      await openHanded();
+      await user.click(screen.getByRole("button", { name: "Marker bbb" }));
+      await panelHeading("Toilet bbb");
+
+      await act(async () => {
+        answer(looFor("aaa", { name: "Edited since" }));
+        await Promise.resolve();
+      });
+      await afterNextFrame();
+      expect(screen.getByRole("heading", { name: "Toilet bbb" })).toBeInTheDocument();
+      expect(screen.queryByRole("heading", { name: "Edited since" })).not.toBeInTheDocument();
+      expect(window.location.pathname).toBe("/loos/bbb");
+    });
   });
 
   it("fetches the toilet when the page handed over a different one", async () => {

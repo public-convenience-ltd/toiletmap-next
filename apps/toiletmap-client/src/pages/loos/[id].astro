@@ -53,8 +53,9 @@ const meta =
 // The panel (client:only) renders nothing on the server, so the heading carries the toilet's
 // name for crawlers and screen readers before it loads (with the meta description and JSON-LD).
 const heading = load.kind === "found" ? looPageHeading(load.loo) : "Toilet Map";
-// The island opens the toilet found here rather than fetch it again, unless a field was read
-// as unknown (degraded): then it asks the API itself, as it does when this load failed.
+// The island opens the toilet found here at once, then checks it with the API in the background
+// (Back/Forward may show a stored copy of this page). If a field was read as unknown
+// (degraded), it is not handed over: the island fetches it, as it does when this load failed.
 const initialToilet = load.kind === "found" && load.degraded.length === 0 ? load.loo : undefined;
 ---
 
