@@ -337,7 +337,7 @@ jobs:
       # the server. The URLs can be overridden with repository variables. The API checks
       # go through the client, as browsers and the Flutter app do (client /api proxy, then
       # the service binding to the server).
-      - name: Client pages, server health, proximity API and legacy GraphQL
+      - name: Client pages, server health, map data, proximity API and legacy GraphQL
         env:
           CLIENT_URL: ${{ vars.PRODUCTION_CLIENT_URL || 'https://toiletmap-client.gbtoiletmap.workers.dev' }}
           SERVER_URL: ${{ vars.PRODUCTION_SERVER_URL || 'https://toiletmap-server.gbtoiletmap.workers.dev' }}
@@ -373,6 +373,13 @@ jobs:
           # The add/edit forms' nearby-loos lookup.
           check "${client}/api/loos/proximity?lat=51.5072&lng=-0.1276" \
             '(.data | type == "array") and (.count | type == "number")' || failed=1
+          # The map's data: every toilet on the map as [id, geohash, filterMask]. Production
+          # has about 16,000 toilets (docs/operations/dataset-export.md, "Cost and limits"), so a
+          # dump with fewer than 5,000 rows is broken or near empty. It is about a megabyte.
+          check "${client}/api/loos/dump" \
+            '(.data | type == "array") and (.count == (.data | length)) and (.count >= 5000)
+            and (.data[0] | type == "array" and length == 3) and (.cursor | type == "string")' \
+            || failed=1
           # The exact URL shape the Flutter app sends (legacy GraphQL over GET on /api/).
           # Any GraphQL error fails, even with a 200.
           query='{loosByProximity(from:{lat:51.5072,lng:-0.1276,maxDistance:500}){id name}}'
