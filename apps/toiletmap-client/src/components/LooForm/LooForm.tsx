@@ -21,6 +21,7 @@ import { readJson, sendWrite } from "../../api/writes";
 import { useSoftKeyboardOpen } from "../../hooks/useSoftKeyboardOpen";
 import { isRecord } from "../../lib/guards";
 import { currentPath, loginHref } from "../../utils/returnTo";
+import { sessionEndedSinceLoad } from "../../utils/siteNav";
 import { type MapView, mapViewFromSearch } from "../LooMap/mapView";
 import { describeChanges } from "../ReviewChanges/describeChanges";
 import ReviewChanges from "../ReviewChanges/ReviewChanges";
@@ -483,9 +484,11 @@ export default function LooForm({
     return () => clearTimeout(timer);
   }, []);
 
-  const navigate = (href: string) => {
+  /** Go to `href`; `replace` takes the form out of history, so Back can't return to it. */
+  const navigate = (href: string, { replace = false } = {}) => {
     allowUnloadRef.current = true;
-    window.location.href = href;
+    if (replace) window.location.replace(href);
+    else window.location.href = href;
   };
 
   /** Leave for `href`, asking first when there are unsaved changes. */
@@ -564,6 +567,16 @@ export default function LooForm({
             form: toSave,
             mode,
           }).payload;
+    // Signed in at page load, but the session has ended since (its cookies expire with the
+    // access token): sent now, the change would be queued as anonymous. Keep the draft and ask
+    // the visitor to sign in again instead.
+    if (sessionEndedSinceLoad(isAuthenticated)) {
+      persistDraft();
+      setReviewOpen(false);
+      setSubmitError({ kind: "auth" });
+      focusLater(alertsRef);
+      return;
+    }
     setSubmitting(true);
     setSubmitError(null);
     setOutcome(null);
@@ -596,9 +609,12 @@ export default function LooForm({
           clearDraft(storageKey);
           setLeaving(true);
           await applySavedLocally(body, action.id);
-          // The map confirms it in a toast: "added" says a new toilet is on the map.
+          // The map confirms it in a toast: "added" says a new toilet is on the map. Replaced,
+          // not pushed: Back would otherwise restore this finished form, busy and disabled,
+          // from the browser's back/forward cache.
           navigate(
             `/loos/${encodeURIComponent(action.id)}?saved=${mode === "add" ? "added" : "1"}`,
+            { replace: true },
           );
           return;
         case "conflict":
