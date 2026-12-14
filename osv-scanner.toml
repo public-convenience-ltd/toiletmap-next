@@ -2,21 +2,26 @@
 # Prefer a fix. Add an entry only when the advisory cannot reach production or has no
 # installable fix yet. Each entry needs a reason and an effectiveUntil date.
 
-# cross-spawn 7.0.6: three Windows-only command and argument injection advisories.
-# Only the prisma CLI uses it (via @prisma/dev), never a worker bundle; CI runs on Linux.
-# The fix (7.1.1) was published on 2026-11-28, so the 14-day minimumReleaseAge
-# allows it from 2026-12-13. Take it then and delete these entries.
+# css-what 6.2.2 and 7.0.0: three advisories published on 2026-12-10, all about selectors
+# from an untrusted source (a stack overflow on deep nesting in parse() and stringify(), and
+# rule delimiters passed through to a stylesheet). Only build tools use it here: svgo (through
+# astro) and node-html-parser (through @preact/preset-vite), on this repository's own files.
+# It is in no worker bundle. The only fix is 8.1.0 (2026-12-02, installable from 2026-12-16),
+# a major version that css-select 5 and 6, which pull css-what in, do not accept.
+# When these expire, run `pnpm why css-what -r`: take the fix if svgo and node-html-parser
+# accept it by then, or a 6.x or 7.x backport exists; otherwise check the two uses are still
+# build-only and move the date on.
 [[IgnoredVulns]]
-id = "GHSA-ghv9-86vm-4v8m"
-effectiveUntil = 2026-12-20
-reason = "cross-spawn, Windows only, prisma CLI only. Fix 7.1.1 is installable from 2026-12-13."
+id = "GHSA-2xp8-p559-r942"
+effectiveUntil = 2027-01-15
+reason = "css-what, build tools only (svgo, node-html-parser), our own files. Fix 8.1.0 is a major its parents do not accept."
 
 [[IgnoredVulns]]
-id = "GHSA-m6qr-m48x-3xhh"
-effectiveUntil = 2026-12-20
-reason = "cross-spawn, Windows only, prisma CLI only. Fix 7.1.1 is installable from 2026-12-13."
+id = "GHSA-4x64-245j-54h4"
+effectiveUntil = 2027-01-15
+reason = "css-what, build tools only (svgo, node-html-parser), our own files. Fix 8.1.0 is a major its parents do not accept."
 
 [[IgnoredVulns]]
-id = "GHSA-w3gc-668g-rf8f"
-effectiveUntil = 2026-12-20
-reason = "cross-spawn, Windows only, prisma CLI only. Fix 7.1.1 is installable from 2026-12-13."
+id = "GHSA-9j36-46c5-8qff"
+effectiveUntil = 2027-01-15
+reason = "css-what, build tools only (svgo, node-html-parser), our own files. Fix 8.1.0 is a major its parents do not accept."
