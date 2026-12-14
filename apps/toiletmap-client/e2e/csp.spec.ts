@@ -60,12 +60,18 @@ async function collectViolations(page: Page): Promise<void> {
   });
 }
 
-/** Lets late loads (tiles, lazy chunks, fonts) and the async violation events land. */
+/**
+ * Lets late loads (tiles, lazy chunks, fonts) finish, then lets the page run the tasks it has
+ * queued, which include the violation events those loads raised.
+ */
 async function settle(page: Page): Promise<void> {
   await page.waitForLoadState("networkidle").catch(() => {
-    // Polling (the map's sync) can keep the network busy: the timeout below still applies.
+    // Polling (the map's sync) can keep the network busy: check what has landed so far.
   });
-  await page.waitForTimeout(500);
+  await page.evaluate(
+    () =>
+      new Promise<void>((resolve) => requestAnimationFrame(() => setTimeout(() => resolve(), 0))),
+  );
 }
 
 async function expectNoViolations(page: Page): Promise<void> {

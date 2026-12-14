@@ -10,8 +10,11 @@ import {
   openEditForm,
   waitForSaved,
 } from "./support/form";
-import { isOnTop } from "./support/layout";
-import { waitForMapToSettle } from "./support/map";
+import { isOnTop, waitForStillLayout } from "./support/layout";
+import { NO_FLING_PAUSE_MS, waitForMapToSettle } from "./support/map";
+
+/** ZOOM_IN_GUARD_MS in src/components/LooForm/LocationPicker.tsx. */
+const ZOOM_IN_GUARD_MS = 500;
 
 /**
  * The location picker's guard rails, mostly driven without drags (by "Enter coordinates" and
@@ -170,6 +173,8 @@ test.describe("location picker guard rails", () => {
     page,
   }) => {
     const target = randomFixtureLocation();
+    // The page's clock runs as usual, but can be moved on past the guard below.
+    await page.clock.install();
     await page.goto(`/loos/add?lat=${target.lat}&lng=${target.lng}&zoom=13`);
     const picker = locationPicker(page);
     await expect(picker.zoomIn).toBeEnabled();
@@ -179,7 +184,7 @@ test.describe("location picker guard rails", () => {
     await expect(picker.useLocation).toBeEnabled();
     await expect(picker.zoomIn).toHaveCount(0);
     // The same button ignores presses for half a second after "Zoom in" (no double-tap confirm).
-    await page.waitForTimeout(600);
+    await page.clock.fastForward(ZOOM_IN_GUARD_MS);
     await picker.useLocation.click();
     await expect(picker.changeLocation).toBeVisible();
   });
@@ -237,7 +242,7 @@ test.describe("location picker guard rails", () => {
     await picker.changeLocation.click();
     await expect(page.getByRole("searchbox", { name: "Search for a place" })).toBeVisible();
     await expect(picker.map).toHaveAttribute("tabindex", "0");
-    await page.waitForTimeout(300);
+    await waitForStillLayout(picker.map);
     const after = await box(picker.map);
     // Never pushed down by the search box. On a short screen the page then scrolls up just
     // enough to show Use this location above the sticky Save bar, and no further.
@@ -336,7 +341,7 @@ test.describe("location picker on a 390 x 844 phone @pixel", () => {
       await picker.changeLocation.tap();
       await expect(picker.useLocation).toBeVisible();
       // Let the scroll that brings the buttons into view finish.
-      await page.waitForTimeout(300);
+      await waitForStillLayout(picker.useLocation);
 
       const bar = await box(page.locator("[data-action-bar]"));
       const map = await box(picker.map);
@@ -373,7 +378,7 @@ async function touchDrag(page: Page, from: { x: number; y: number }, by: { x: nu
       touchPoints: [point(i / 10)],
     });
   }
-  await page.waitForTimeout(200);
+  await page.waitForTimeout(NO_FLING_PAUSE_MS);
   await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
 }
 

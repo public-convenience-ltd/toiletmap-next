@@ -12,6 +12,7 @@ import {
   saveSnapshot,
 } from "../../api/mapCache";
 import { jsonResponse, stubFetch, stubLocalStorage } from "../../test/stubs.testutil";
+import { nextTask } from "../../test/timers.testutil";
 import { onTheWire } from "../../test/wire";
 import { draftKey } from "./draft";
 import LooForm, {
@@ -1233,7 +1234,8 @@ describe("LooForm deep links", () => {
   it("ignores unknown hashes", async () => {
     Object.assign(locationStub, { hash: "#constructor" });
     renderEdit();
-    await new Promise((resolve) => setTimeout(resolve, 5));
+    // A known hash is focused on a 0 ms timer from the mount effect: let one run first.
+    await nextTask();
     expect(document.activeElement).toBe(document.body);
   });
 });
