@@ -536,6 +536,12 @@ export default function LooMap({
     movedSinceRevealRef.current = false;
   };
 
+  /** The selected toilet is in the area the map shows, under the panel or not. */
+  const selectedOnMap = () => {
+    const location = selectedRef.current?.location;
+    return !!location && !!map.current?.getBounds().contains(location);
+  };
+
   /**
    * Lifts the bottom-right buttons and Leaflet's attribution above the panel (LooMap.css):
    * straight on the DOM, so a reveal measuring them right after sees them in place.
@@ -581,9 +587,11 @@ export default function LooMap({
     setPanelCover(layout.occludes.bottom);
     const pending = pendingRevealRef.current;
     pendingRevealRef.current = null;
-    // Expanding (or switching to the card) can cover the marker: keep it in view.
-    if (pending || layoutChanged(prev, layout)) revealSelected(pending ?? "inside");
-    if (layoutChanged(prev, layout)) measureToasts();
+    const changed = layoutChanged(prev, layout);
+    // Expanding (or switching to the card) can cover the marker: keep it in view. A toilet the
+    // user has moved off the map stays off it: collapsing the panel must not bring the map back.
+    if (pending || (changed && selectedOnMap())) revealSelected(pending ?? "inside");
+    if (changed) measureToasts();
   };
 
   // The panel opened, closed or changed mode: move the toasts with it.

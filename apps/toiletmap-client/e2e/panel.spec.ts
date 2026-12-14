@@ -358,6 +358,52 @@ test.describe("details panel", () => {
     await expect(page).toHaveURL(/\/$/);
   });
 
+  test("a map dragged off the open toilet stays put when the panel collapses and closes", async ({
+    page,
+    loos,
+  }) => {
+    const loo = await loos.create(
+      { location: deepLinkSpot(), openingTimes: OPEN_ALL_DAY },
+      "panel moved away",
+    );
+    await page.goto(`/loos/${loo.id}`);
+    await waitForMap(page);
+    await expectDetailsExpanded(page);
+    const mapElement = page.locator("#map");
+    await waitForMapToSettle(mapElement);
+
+    // Drag the map sideways, from the free area above the panel, until the marker is off it.
+    const map = (await mapElement.boundingBox()) as Box;
+    const search = (await page.locator("search").boundingBox()) as Box;
+    const panel = await settledBox(detailsPanel(page));
+    const free = { x: map.x + 30, y: (search.y + search.height + panel.y) / 2 };
+    await dragMap(page, free, map.width - 60, 0);
+    const pane = page.locator("#map .leaflet-map-pane");
+    const paneAt = () => pane.evaluate((el) => (el as HTMLElement).style.transform);
+    const dragged = await paneAt();
+    const expectMapUnmoved = async (when: string) => {
+      await waitForMapToSettle(mapElement);
+      expect(await paneAt(), `${when}: the map is where the drag left it`).toBe(dragged);
+    };
+    const { marker } = await measureOcclusion(page);
+    expect(marker, "the selected marker is drawn").not.toBeNull();
+    expect((marker as Box).x, "the marker is off the map").toBeGreaterThanOrEqual(
+      map.x + map.width,
+    );
+
+    // The drag left focus on the map: Escape there collapses the panel...
+    await page.keyboard.press("Escape");
+    await expect(detailsPanel(page)).toHaveAttribute("data-state", "peek");
+    await settledBox(detailsPanel(page));
+    await expectMapUnmoved("collapsed");
+
+    // ...and closes it. The marker is out of view, so focus stays on the map.
+    await page.keyboard.press("Escape");
+    await expect(detailsPanel(page)).toHaveCount(0);
+    await expectMapUnmoved("closed");
+    await expect(mapElement).toBeFocused();
+  });
+
   test("the verify, edit and report actions are reachable in the details", async ({
     page,
     loos,
