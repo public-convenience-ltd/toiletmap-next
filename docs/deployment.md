@@ -250,9 +250,8 @@ docker run --rm -v "$PWD:/repo:ro" --workdir /repo ghcr.io/zizmorcore/zizmor:1.3
   real secret must be rotated: removing the commit does not help once it is pushed. Add a
   false positive to `.gitleaksignore` by fingerprint, with a reason.
 - **Dependency Scan (OSV)** checks `pnpm-lock.yaml` and the app's `pubspec.lock`, and also runs
-  weekly. Fix an advisory by updating the package (the fix must be 14 days old, see
-  `minimumReleaseAge`). If it cannot reach production or has no installable fix yet, add it to
-  `osv-scanner.toml` with a reason and an `effectiveUntil` date.
+  weekly, so it can start failing on a branch that changed no dependency: a new advisory was
+  published. See [When the dependency scan fails](#when-the-dependency-scan-fails).
 
 Bump the image digests by hand, as for the linters above. To run both scans locally, use a
 normal clone, not a git worktree:
@@ -262,3 +261,32 @@ docker run --rm -v "$PWD:/repo:ro" ghcr.io/gitleaks/gitleaks:v8.30.1 git /repo -
 docker run --rm -v "$PWD:/repo:ro" --workdir /repo ghcr.io/google/osv-scanner:v2.7.1 \
   scan source --config osv-scanner.toml --lockfile pnpm-lock.yaml --lockfile apps/toiletmap-app/pubspec.lock
 ```
+
+### When the dependency scan fails
+
+The job's log ends with a table: package, installed version, fixed version and a link to each
+advisory. For each package in it:
+
+1. **Find who uses it**: `pnpm why <package> -r`. Read the advisory for what input it needs
+   (often "untrusted input to function X"), and work out whether that can happen here: is the
+   package in a worker bundle, or only in build and test tools?
+2. **Take the fix if it installs.** It must be at least 14 days old (`minimumReleaseAge` in
+   `pnpm-workspace.yaml`; `npm view <package> time` gives the dates).
+   - A fix inside the range its parents ask for: `pnpm update <package> -r --depth Infinity`.
+     Only `pnpm-lock.yaml` changes.
+   - A fix its parents' ranges exclude, but that is compatible: add it to `pnpm.overrides` in
+     the root `package.json` (as for `ws`), run `pnpm install`, and remove the override once
+     the parents ask for the fixed version themselves.
+   - A direct dependency: update it in its `package.json`.
+3. **Otherwise accept it for a while**: when the fix is younger than 14 days, is a major
+   version the parents cannot use, or does not exist, and the advisory cannot be reached in
+   production. Add one `[[IgnoredVulns]]` entry per advisory id to `osv-scanner.toml`, with
+   the reason and an `effectiveUntil` date: a week after the fix becomes installable, or about
+   a month ahead when there is no fix to wait for. The job fails again on that date, which is
+   the reminder to look again. Write above the entries what to check then.
+4. **If it can be reached in production and has no fix**, do not ignore it: replace or remove
+   the package, or guard the input, and treat it as a vulnerability
+   ([SECURITY.md](../SECURITY.md)).
+5. **Check and tidy**: run the scan locally (the command above) until it prints
+   `No issues found`, run the tests of whatever uses the package, and delete any
+   `osv-scanner.toml` entries whose advisory the update fixed.
