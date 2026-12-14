@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { AUTH0_TIMEOUT_MS } from "@toiletmap/auth/fetch-timeout";
 import { Hono } from "hono";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createApp } from "../../src/app";
@@ -491,6 +492,35 @@ describe("Admin Routes", () => {
       expect(logs).toContain("Admin auth callback error");
       expect(logs).toContain("SyntaxError");
       expect(logs).not.toContain("token.value");
+    });
+
+    it("shows the error page (500) when Auth0's token endpoint never answers", async () => {
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      try {
+        // Rejects only when the request's signal aborts, as a real fetch that never answers does.
+        const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(
+          (_input, init) =>
+            new Promise<Response>((_resolve, reject) => {
+              init?.signal?.addEventListener("abort", () =>
+                reject(new DOMException("aborted", "AbortError")),
+              );
+            }),
+        );
+        const lines = captureLogs();
+        const pending = app.request(
+          "/admin/callback?code=abc&state=state-123",
+          { headers: { Cookie: "auth_state=state-123; auth_nonce=nonce-123" } },
+          env,
+        );
+        await vi.waitFor(() => expect(fetchMock).toHaveBeenCalled());
+        await vi.advanceTimersByTimeAsync(AUTH0_TIMEOUT_MS);
+        const res = await pending;
+        expect(res.status).toBe(500);
+        expect(await res.text()).toContain("Authentication error");
+        expect(lines.join("\n")).toContain("Auth0TimeoutError");
+      } finally {
+        vi.useRealTimers();
+      }
     });
 
     it("does not echo anything from the request", async () => {

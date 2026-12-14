@@ -1,4 +1,4 @@
-import type { Prisma, PrismaClientInstance } from "../../prisma";
+import { Prisma, type PrismaClientInstance } from "../../prisma";
 import type { PendingPayloads } from "./payloads";
 
 /** What each type stores, and how it is read back: payloads.ts. */
@@ -92,6 +92,37 @@ export class PendingChangeService {
       select: { id: true },
     });
     return { id: result.id };
+  }
+
+  /**
+   * A `create` still awaiting review that the same submitter queued with exactly this payload in
+   * the last `windowMinutes` (database clock), or null: saving the same new toilet again after a
+   * lost answer then gets the change already queued. A signed-in submitter is matched by Auth0
+   * sub, an anonymous one by IP; an anonymous change without an IP never matches.
+   */
+  async findPendingCreate(
+    payload: PendingPayloads["create"],
+    { ip, submitterSub }: { ip: string | null; submitterSub: string | null },
+    windowMinutes: number,
+  ): Promise<{ id: string } | null> {
+    const submitter = submitterSub
+      ? Prisma.sql`submitter_sub = ${submitterSub}`
+      : ip
+        ? Prisma.sql`submitter_sub IS NULL AND ip = ${ip}`
+        : null;
+    if (!submitter) return null;
+    const [row] = await this.prisma.$queryRaw<Array<{ id: string }>>(Prisma.sql`
+      SELECT id::text AS id
+      FROM pending_change
+      WHERE type = 'create'
+        AND status = 'pending'
+        AND submitted_at >= now() - make_interval(mins => ${windowMinutes}::int)
+        AND payload = ${JSON.stringify(payload)}::jsonb
+        AND ${submitter}
+      ORDER BY submitted_at DESC
+      LIMIT 1
+    `);
+    return row ? { id: row.id } : null;
   }
 
   /** Number of changes awaiting review (indexed on status; cheap enough for every admin page). */

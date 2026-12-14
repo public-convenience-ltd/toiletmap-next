@@ -36,6 +36,7 @@ import {
 } from "../loo/loo.service";
 import type { WriteActor } from "../loo/persistence";
 import type { LooResponse } from "../loo/types";
+import { REPEAT_CREATE_WINDOW_MINUTES } from "../loo/writes";
 import type { PendingPayloads } from "../pending-change/payloads";
 import type {
   PendingChangeService,
@@ -91,7 +92,7 @@ export type WriteRequest = {
  * Why a write that the caller could otherwise have applied was queued (the
  * 202 body's `reason`):
  * - `large_move`: a non-admin moved a toilet more than 50 m;
- * - `daily_cap`: the account reached its daily cap of removals and moves
+ * - `daily_cap`: the account reached its daily cap of removals, restores and moves
  *   (services/write-caps.ts);
  * - `queue_mode`: the write kill switch is in queue mode (services/write-mode.ts).
  * Writes queued because the caller is anonymous or blocked carry no reason.
@@ -166,7 +167,7 @@ export const decideWrite = async (
 };
 
 /**
- * Runs a removal or move by the caller, who could write directly, under their
+ * Runs a removal, restore or move by the caller, who could write directly, under their
  * account's daily cap (services/write-caps.ts): `{ overCap: true }` means
  * nothing was written and the change must be queued. Confirmed admins are
  * exempt, and their write runs on its own.
@@ -238,11 +239,20 @@ export const createLoo = async (req: WriteRequest, body: CreateBody): Promise<Cr
   const decision = await decideWrite(req, async () => admin);
   if (!decision.direct) {
     // Anonymous, blocked, block status unknown, or queue mode: queue for
-    // approval. Approval generates the id.
+    // approval. Approval generates the id. The same create queued moments ago
+    // by the same submitter (a save repeated after a lost answer) is answered
+    // with that change, before the queued-write limit is spent.
+    const repeat = await req.pendingChangeService.findPendingCreate(
+      rest,
+      { ip: req.ip, submitterSub: user?.sub ?? null },
+      REPEAT_CREATE_WINDOW_MINUTES,
+    );
+    if (repeat) return { status: "queued", id: repeat.id, reason: decision.reason };
     return queueForModeration(req, "create", rest, null, null, decision.reason);
   }
 
-  // Signed in and not blocked: direct write
+  // Signed in and not blocked: direct write. A repeat of a create this
+  // account made moments ago returns that toilet (LooService.create).
   const id = generateLooId();
   const created = await looService.create(id, rest, writeActor(user, req.env));
   if (!created) throw new Error(`Failed to reload loo ${id} after creation`);
@@ -419,16 +429,26 @@ export const restoreLoo = async (
   const { user, looService } = req;
   const { baseUpdatedAt, details } = body;
 
-  const decision = await decideWrite(req, req.isConfirmedAdmin);
+  const isAdmin = req.isConfirmedAdmin;
+  const decision = await decideWrite(req, isAdmin);
+  let reason = decision.direct ? undefined : decision.reason;
   if (decision.direct) {
-    const result = await looService.restore(id, writeActor(user, req.env), { baseUpdatedAt });
-    // `details` is a note for moderators; a direct restore has no
-    // moderator and no field to store it in, so it is not kept. Say so
-    // rather than drop it silently.
-    if (result.status === "updated" && details) {
-      return { status: "details_ignored", loo: result.loo };
+    // A restore counts toward the daily cap, as a removal does.
+    const actor = writeActor(user, req.env);
+    const capped = await writeUnderDailyCap(req, await isAdmin(), (tx) =>
+      looService.restore(id, actor, { baseUpdatedAt, tx }),
+    );
+    if (!capped.overCap) {
+      const result = capped.result;
+      // `details` is a note for moderators; a direct restore has no
+      // moderator and no field to store it in, so it is not kept. Say so
+      // rather than drop it silently.
+      if (result.status === "updated" && details) {
+        return { status: "details_ignored", loo: result.loo };
+      }
+      return result;
     }
-    return result;
+    reason = "daily_cap";
   }
 
   const checked = await looService.checkRestore(id, { baseUpdatedAt });
@@ -440,7 +460,7 @@ export const restoreLoo = async (
     details ? { details } : {},
     id,
     baseUpdatedAt ?? checked.base.updatedAt,
-    decision.reason,
+    reason,
   );
 };
 

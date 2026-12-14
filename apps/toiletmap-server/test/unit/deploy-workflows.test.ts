@@ -157,6 +157,15 @@ describe("deploy-production.yml", () => {
     expect(smoke).toContain('has("errors") | not');
   });
 
+  it("smoke checks the map's data through the client, with a floor on its rows", () => {
+    const script = stepScript(
+      jobBlock(workflow, "smoke"),
+      "Client pages, server health, map data, proximity API and legacy GraphQL",
+    );
+    expect(script).toMatch(/^check "\$\{client\}\/api\/loos\/dump" /m);
+    expect(script).toContain("(.count == (.data | length)) and (.count >= 5000)");
+  });
+
   it("does not require SITE_PROXY_SECRET: it is optional, and deploys work before it is set", () => {
     expect(workflow).not.toContain("SITE_PROXY_SECRET");
   });

@@ -117,6 +117,25 @@ export const diffMutation = <M extends LooMutationAttributes>(
   return changes;
 };
 
+/**
+ * Whether creating `mutation` would give a toilet equal to `existing`, every field compared as
+ * {@link diffMutation} compares them. A field the create leaves out counts as a create stores
+ * it: null, and `active` true. So a create that leaves out a field `existing` has set does not
+ * match. `areaId` is compared only when sent: the database fills it in from the location.
+ */
+export const matchesCreate = (mutation: LooMutationAttributes, existing: LooDiffBase): boolean => {
+  const asCreated: Record<string, unknown> = {
+    openingTimes: null,
+    location: null,
+    ...Object.fromEntries(SCALAR_KEYS.map((key) => [key, null])),
+    active: true,
+  };
+  for (const [key, value] of Object.entries(mutation)) {
+    if (value !== undefined) asCreated[key] = value;
+  }
+  return isEmptyMutation(diffMutation(asCreated as LooMutationAttributes, existing));
+};
+
 /** True when a mutation (typically the result of {@link diffMutation}) has no fields. */
 export const isEmptyMutation = (mutation: LooMutationAttributes): boolean =>
   Object.values(mutation).every((value) => value === undefined);

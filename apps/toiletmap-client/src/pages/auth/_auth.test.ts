@@ -1,6 +1,7 @@
 // Tests for the /auth/login, /auth/callback and /auth/logout endpoints. The leading underscore keeps
 // Astro from treating this file as a route.
 import { env } from "cloudflare:workers";
+import { AUTH0_TIMEOUT_MS } from "@toiletmap/auth/fetch-timeout";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { stubFetch } from "../../test/stubs.testutil";
 import { RETURN_TO_COOKIE } from "../../utils/returnTo";
@@ -391,6 +392,35 @@ describe("GET /auth/callback errors: the friendly error page", () => {
       url: new URL("https://site.example/auth/callback?code=abc&state=state-1"),
     });
     expect(locals.authError).toMatchObject({ kind: "error" });
+  });
+
+  it("reports a token exchange that never answers as our error, after AUTH0_TIMEOUT_MS", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      // Rejects only when the request's signal aborts, as a real fetch that never answers does.
+      const fetchMock = stubFetch(
+        (_input, init) =>
+          new Promise<Response>((_resolve, reject) => {
+            init?.signal?.addEventListener("abort", () =>
+              reject(new DOMException("aborted", "AbortError")),
+            );
+          }),
+      );
+      const locals: Record<string, unknown> = {};
+      const result = call(callback, {
+        cookies: makeCookies({ auth_state: "state-1", auth_nonce: "nonce-123" }),
+        redirect,
+        locals,
+        rewrite: vi.fn(),
+        url: new URL("https://site.example/auth/callback?code=abc&state=state-1"),
+      });
+      await vi.waitFor(() => expect(fetchMock).toHaveBeenCalled());
+      await vi.advanceTimersByTimeAsync(AUTH0_TIMEOUT_MS);
+      await result;
+      expect(locals.authError).toMatchObject({ kind: "error" });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("never keeps an unsafe remembered returnTo for Try again", async () => {

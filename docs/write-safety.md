@@ -102,9 +102,20 @@ anything is queued or written.
 
 Every loo id in a path, query or body must match `LOO_ID_PATTERN`; upper case is lower-cased.
 
+## A new toilet sent twice
+
+A `POST` that repeats one the same caller made in the last `REPEAT_CREATE_WINDOW_MINUTES`
+(`src/services/loo/writes.ts`) gets the first one's answer, so saving the form again after a
+lost answer adds nothing. Written directly, a repeat comes from the same account, at the same
+place, with every field equal as an edit compares them (`matchesCreate` in
+`src/services/loo/diff.ts`): it returns the toilet already added, 201. Two different toilets
+at one spot differ in some field and are both kept. Queued, a repeat is the same body from the
+same submitter (Auth0 sub, or IP when anonymous) still pending: it returns that change's id,
+202, without spending the queued-write limit.
+
 ## Daily cap
 
-`ACCOUNT_DAILY_CAP` limits one account's direct removals and moves in any 24 hours
+`ACCOUNT_DAILY_CAP` limits one account's direct removals, restores and moves, counted together, in any 24 hours
 (`src/services/write-caps.ts`; default `DEFAULT_ACCOUNT_DAILY_CAP`, set per environment in
 `wrangler.jsonc`). Past it, the change is queued with `reason: "daily_cap"`. Confirmed admins
 are exempt.
