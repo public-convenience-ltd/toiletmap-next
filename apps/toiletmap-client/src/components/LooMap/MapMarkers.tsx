@@ -334,7 +334,7 @@ export default function MapMarkers({
   };
 
   useEffect(
-    function detachSelectedMarker() {
+    function syncSelectedMarker() {
       syncSelected();
     },
     [map, selectedToiletId],

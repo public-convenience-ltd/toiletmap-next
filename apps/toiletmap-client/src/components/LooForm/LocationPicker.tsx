@@ -805,7 +805,7 @@ export default function LocationPicker({
     (phase === "moving" || shouldOfferLocationReset(originalLocation, location));
 
   useLayoutEffect(
-    function applyMovingPhase() {
+    function syncMapWithPhase() {
       const map = mapRef.current;
       if (!map) return;
       const moving = phase === "moving";
@@ -1205,7 +1205,7 @@ export default function LocationPicker({
 
   // Touching the locked map explains the lock. With a mouse, dragging it unlocks it and keeps
   // panning (as the old map did); a tap or click never moves anything.
-  useEffect(function explainLockedMapOnTouch() {
+  useEffect(function respondToLockedMapGestures() {
     const el = container.current;
     if (!el) return;
     let gesture: {
