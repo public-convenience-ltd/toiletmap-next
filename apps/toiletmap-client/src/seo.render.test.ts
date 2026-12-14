@@ -128,6 +128,9 @@ const jsonLd = (html: string) =>
     (match) => JSON.parse(match[1]) as Record<string, unknown>,
   );
 
+/** Whether the map island's serialised props carry the toilet (`initialToilet`). */
+const islandHandsOverToilet = (html: string) => /initialToilet&quot;:\[0,\{/.test(html);
+
 afterEach(() => {
   apiCalls.length = 0;
   vi.restoreAllMocks();
@@ -185,6 +188,8 @@ describe("/loos/:id in the built worker (needs dist/ from `astro build`; skipped
       // Still the map page, with the panel opening on this toilet.
       expect(html).toContain('class="map-page"');
       expect(html).toContain(ID);
+      // Handed to the island, which opens it without fetching it again.
+      expect(islandHandsOverToilet(html)).toBe(true);
     },
   );
 
@@ -207,6 +212,8 @@ describe("/loos/:id in the built worker (needs dist/ from `astro build`; skipped
     expect(html).toContain("<title>Toilet Map</title>");
     expect(html).toContain(`<link rel="canonical" href="${SITE}/loos/${ID}">`);
     expect(html).toContain('class="map-page"');
+    // Nothing to hand over: the island asks the API itself.
+    expect(islandHandsOverToilet(html)).toBe(false);
   });
 
   it.skipIf(!built).each([`/loo/${ID}`, "/no-such-page"])(
@@ -246,9 +253,10 @@ describe("/loos/:id in the built worker (needs dist/ from `astro build`; skipped
         api: offContract({ accessible: SECRET, notes: { text: SECRET } }),
       });
       expect(response.status).toBe(200);
-      expect(await response.text()).toContain(
-        "<title>Victoria Park, Tower Hamlets – Toilet Map</title>",
-      );
+      const html = await response.text();
+      expect(html).toContain("<title>Victoria Park, Tower Hamlets – Toilet Map</title>");
+      // Fields read as unknown aren't handed to the island: it fetches the toilet itself.
+      expect(islandHandsOverToilet(html)).toBe(false);
       expect(warn).toHaveBeenCalledTimes(1);
       const message = warn.mock.calls[0].join(" ");
       expect(message).toBe(

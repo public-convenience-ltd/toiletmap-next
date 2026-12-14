@@ -84,30 +84,43 @@ describe("historyOpFor", () => {
 });
 
 describe("initialLoadOutcome", () => {
+  const found = (detail: LooDetail) => ({ loo: detail, fresh: true });
+  const notFound = { loo: null, fresh: true };
+  const failed = { loo: null, fresh: false };
+
   it("selects the loaded toilet when nothing was selected meanwhile", () => {
     const detail = loo();
-    expect(initialLoadOutcome("aaa", detail, false, "/loos/aaa")).toEqual({
+    expect(initialLoadOutcome("aaa", found(detail), false, "/loos/aaa")).toEqual({
       kind: "select",
       toilet: detail,
     });
   });
 
   it("is ignored when the user selected something while it loaded", () => {
-    expect(initialLoadOutcome("aaa", loo(), true, "/loos/bbb")).toEqual({ kind: "ignore" });
+    expect(initialLoadOutcome("aaa", found(loo()), true, "/loos/bbb")).toEqual({
+      kind: "ignore",
+    });
     // Even if the URL still names the initial toilet (e.g. the panel was closed again).
-    expect(initialLoadOutcome("aaa", loo(), true, "/loos/aaa")).toEqual({ kind: "ignore" });
+    expect(initialLoadOutcome("aaa", found(loo()), true, "/loos/aaa")).toEqual({
+      kind: "ignore",
+    });
   });
 
   it("is ignored when the address bar moved on (Back/Forward)", () => {
-    expect(initialLoadOutcome("aaa", loo(), false, "/")).toEqual({ kind: "ignore" });
+    expect(initialLoadOutcome("aaa", found(loo()), false, "/")).toEqual({ kind: "ignore" });
   });
 
-  it("resets the address bar to the map when the toilet couldn't be loaded", () => {
-    expect(initialLoadOutcome("aaa", null, false, "/loos/aaa")).toEqual({
+  it("resets the address bar to the map when the server says there is no such toilet", () => {
+    expect(initialLoadOutcome("aaa", notFound, false, "/loos/aaa")).toEqual({
       kind: "reset",
       url: "/",
     });
-    expect(initialLoadOutcome("aaa", null, true, "/loos/bbb")).toEqual({ kind: "ignore" });
+    expect(initialLoadOutcome("aaa", notFound, true, "/loos/bbb")).toEqual({ kind: "ignore" });
+  });
+
+  it("keeps the address when the request failed: the toilet may well be there", () => {
+    expect(initialLoadOutcome("aaa", failed, false, "/loos/aaa")).toEqual({ kind: "failed" });
+    expect(initialLoadOutcome("aaa", failed, true, "/loos/bbb")).toEqual({ kind: "ignore" });
   });
 });
 
@@ -247,5 +260,14 @@ describe("freshnessNotice", () => {
   it("falls back when the last sync time is unknown or invalid", () => {
     expect(freshnessNotice("stale", null)).toBe("Couldn't refresh — showing saved data");
     expect(freshnessNotice("stale", Number.NaN)).toBe("Couldn't refresh — showing saved data");
+  });
+
+  it("says the toilets couldn't be loaded when there is nothing on the map to fall back on", () => {
+    expect(freshnessNotice("stale", null, false)).toBe("Couldn't load toilets");
+    expect(freshnessNotice("offline", null, false)).toBe(
+      "You're offline — toilets couldn't be loaded",
+    );
+    // Still loading, or loaded and empty: nothing went wrong.
+    expect(freshnessNotice("ok", null, false)).toBeNull();
   });
 });

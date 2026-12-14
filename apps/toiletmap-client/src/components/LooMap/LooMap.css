@@ -330,11 +330,28 @@
   pointer-events: none;
 }
 
+/* A tapped toilet whose details are on their way (MapMarkers): its pin pulses. */
+.loo-marker.loo-marker--loading svg {
+  animation: loo-marker-loading 0.6s ease-in-out infinite alternate;
+}
+
+@keyframes loo-marker-loading {
+  to {
+    opacity: 0.45;
+  }
+}
+
 /* With reduced motion, the map's own fades and zoom transitions don't animate either. */
 @media (prefers-reduced-motion: reduce) {
   .loo-map-container .leaflet-fade-anim .leaflet-tile,
   .loo-map-container .leaflet-zoom-anim .leaflet-zoom-animated,
   .loo-map-container .leaflet-pan-anim {
     transition: none;
+  }
+
+  /* The loading pin is dimmed instead of pulsing. */
+  .loo-marker.loo-marker--loading svg {
+    animation: none;
+    opacity: 0.6;
   }
 }
