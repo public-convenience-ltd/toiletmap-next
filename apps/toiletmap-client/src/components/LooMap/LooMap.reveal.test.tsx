@@ -122,11 +122,11 @@ vi.mock("../ToiletDetailsPanel", () => ({
 const mapState = vi.hoisted(() => ({ current: null as unknown as MapDataState }));
 vi.mock("./useMapData", () => ({ useMapData: () => mapState.current }));
 
-const getLooById = vi.hoisted(() => vi.fn());
+const getLooDetail = vi.hoisted(() => vi.fn());
 vi.mock("../../api/loos", () => ({
-  getLooById,
-  getLooDetail: vi.fn(async () => ({ loo: null, fresh: false })),
+  getLooDetail,
   peekLooDetail: vi.fn(() => null),
+  primeLooDetail: vi.fn(),
 }));
 
 const looFor = (id: string): LooDetail =>
@@ -210,8 +210,8 @@ beforeEach(() => {
     lastChange: null,
     refresh: () => undefined,
   };
-  getLooById.mockReset();
-  getLooById.mockImplementation(async (id: string) => looFor(id));
+  getLooDetail.mockReset();
+  getLooDetail.mockImplementation(async (id: string) => ({ loo: looFor(id), fresh: true }));
   for (const fn of Object.values(fakeMap)) if (vi.isMockFunction(fn)) fn.mockClear();
   fakeMap.getZoom.mockReturnValue(13);
   fakeMap.getBounds.mockReturnValue({ contains: () => true });

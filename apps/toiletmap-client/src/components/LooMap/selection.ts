@@ -55,25 +55,29 @@ export function historyOpFor(
 export type InitialLoadOutcome =
   /** Select the toilet the page was opened for. */
   | { kind: "select"; toilet: LooDetail }
-  /** Couldn't load it: point the address bar at the plain map instead. */
+  /** The server says there is no such toilet: point the address bar at the plain map instead. */
   | { kind: "reset"; url: string }
+  /** The request failed (offline, a 5xx): keep the address, so a retry or reload can open it. */
+  | { kind: "failed" }
   /** The user picked something (or navigated) meanwhile: leave the selection and URL alone. */
   | { kind: "ignore" };
 
 /**
- * What to do with the result of the initial `/loos/<id>` fetch. It only applies when the
- * user hasn't selected anything since the page loaded and the address bar still names
- * that toilet; otherwise a slow response would override a marker tapped meanwhile.
+ * What to do with the result of the initial `/loos/<id>` fetch (getLooDetail's). It only
+ * applies when the user hasn't selected anything since the page loaded and the address bar
+ * still names that toilet; otherwise a slow response would override a marker tapped
+ * meanwhile. Only the server's own answer (a 404) means the toilet isn't there.
  */
 export function initialLoadOutcome(
   initialId: string,
-  detail: LooDetail | null,
+  result: LooDetailResult,
   selectionMade: boolean,
   currentPath: string,
 ): InitialLoadOutcome {
   if (selectionMade || idFromPath(currentPath) !== initialId) return { kind: "ignore" };
-  if (detail) return { kind: "select", toilet: detail };
-  return { kind: "reset", url: looPath(null) };
+  if (result.loo) return { kind: "select", toilet: result.loo };
+  if (result.fresh) return { kind: "reset", url: looPath(null) };
+  return { kind: "failed" };
 }
 
 // ── `?saved=1` toast ────────────────────────────────────────────────────────

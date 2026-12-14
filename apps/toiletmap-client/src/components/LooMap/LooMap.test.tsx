@@ -11,6 +11,7 @@ import {
   ADDED_MESSAGE,
   EMPTY_FILTERED_MESSAGE,
   EMPTY_MESSAGE,
+  LOAD_FAILED_MESSAGE,
   LOADING_MESSAGE,
   NOT_FOUND_MESSAGE,
   SAVED_MESSAGE,
@@ -98,10 +99,21 @@ vi.mock("../DeveloperTools", () => ({ default: () => null }));
 const mapState = vi.hoisted(() => ({ current: null as unknown as MapDataState }));
 vi.mock("./useMapData", () => ({ useMapData: () => mapState.current }));
 
-const getLooById = vi.hoisted(() => vi.fn());
 const getLooDetail = vi.hoisted(() => vi.fn());
 const peekLooDetail = vi.hoisted(() => vi.fn());
-vi.mock("../../api/loos", () => ({ getLooById, getLooDetail, peekLooDetail }));
+const primeLooDetail = vi.hoisted(() => vi.fn());
+vi.mock("../../api/loos", () => ({ getLooDetail, peekLooDetail, primeLooDetail }));
+
+/** Makes the next getLooDetail wait; the function returned answers it with the server's copy. */
+const deferredDetail = () => {
+  let resolve: (loo: LooDetail) => void = () => undefined;
+  getLooDetail.mockReturnValueOnce(
+    new Promise((r) => {
+      resolve = (loo) => r({ loo, fresh: true });
+    }),
+  );
+  return (loo: LooDetail) => resolve(loo);
+};
 
 const looFor = (id: string, overrides: Partial<LooDetail> = {}): LooDetail => ({
   ...blankLoo(id),
@@ -145,8 +157,7 @@ const panelHeading = (name: string) => screen.findByRole("heading", { name });
 
 beforeEach(() => {
   setMapData();
-  getLooById.mockReset();
-  getLooById.mockImplementation(async (id: string) => looFor(id));
+  primeLooDetail.mockReset();
   peekLooDetail.mockReset();
   peekLooDetail.mockReturnValue(null);
   getLooDetail.mockReset();
@@ -297,7 +308,7 @@ describe("LooMap history", () => {
       window.dispatchEvent(new PopStateEvent("popstate"));
     });
     await panelHeading("Toilet bbb");
-    expect(getLooById).toHaveBeenLastCalledWith("bbb");
+    expect(getLooDetail).toHaveBeenLastCalledWith("bbb");
     // Following the address bar never writes to history itself.
     expect(push).not.toHaveBeenCalled();
     expect(window.location.pathname).toBe("/loos/bbb");
@@ -368,12 +379,7 @@ describe("LooMap Back/Forward races", () => {
       expect(screen.queryByRole("heading", { name: "Toilet aaa" })).not.toBeInTheDocument(),
     );
 
-    let resolveForward: (loo: LooDetail) => void = () => undefined;
-    getLooById.mockReturnValueOnce(
-      new Promise<LooDetail>((r) => {
-        resolveForward = r;
-      }),
-    );
+    const resolveForward = deferredDetail();
     act(() => go("toilet"));
     act(() => go("/"));
     await act(async () => {
@@ -392,12 +398,7 @@ describe("LooMap Back/Forward races", () => {
     const { go } = fakeTwoEntryHistory("aaa");
     act(() => go("/"));
 
-    let resolveForward: (loo: LooDetail) => void = () => undefined;
-    getLooById.mockReturnValueOnce(
-      new Promise<LooDetail>((r) => {
-        resolveForward = r;
-      }),
-    );
+    const resolveForward = deferredDetail();
     peekLooDetail.mockReturnValue(looFor("aaa", { name: "Cached copy" }));
     act(() => go("toilet"));
     await panelHeading("Cached copy");
@@ -416,7 +417,7 @@ describe("LooMap Back/Forward races", () => {
     await panelHeading("Toilet aaa");
     const { back, go } = fakeTwoEntryHistory("aaa");
     act(() => go("/"));
-    getLooById.mockReturnValueOnce(new Promise(() => undefined));
+    getLooDetail.mockReturnValueOnce(new Promise(() => undefined));
     peekLooDetail.mockReturnValue(looFor("aaa"));
 
     go("toilet");
@@ -432,7 +433,7 @@ describe("LooMap Back/Forward races", () => {
     await waitFor(() => expect(window.location.pathname).toBe("/"));
   });
 
-  it("resets the address bar to / when the toilet Forward lands on can't be loaded", async () => {
+  it("resets the address bar to / when the toilet Forward lands on doesn't exist (404)", async () => {
     const user = userEvent.setup();
     render(<LooMap />);
     await user.click(screen.getByRole("button", { name: "Marker aaa" }));
@@ -440,10 +441,31 @@ describe("LooMap Back/Forward races", () => {
     const { go } = fakeTwoEntryHistory("aaa");
     act(() => go("/"));
 
-    getLooById.mockResolvedValueOnce(null);
+    getLooDetail.mockResolvedValueOnce({ loo: null, fresh: true });
     act(() => go("toilet"));
     await waitFor(() => expect(window.location.pathname).toBe("/"));
     expect(screen.queryByRole("heading")).not.toBeInTheDocument();
+  });
+
+  it("keeps the address when Forward's request fails, and offers Retry", async () => {
+    const user = userEvent.setup();
+    render(<LooMap />);
+    await user.click(screen.getByRole("button", { name: "Marker aaa" }));
+    await panelHeading("Toilet aaa");
+    const { go } = fakeTwoEntryHistory("aaa");
+    act(() => go("/"));
+
+    getLooDetail.mockResolvedValueOnce({ loo: null, fresh: false });
+    act(() => go("toilet"));
+    expect(await screen.findByText(LOAD_FAILED_MESSAGE)).toBeInTheDocument();
+    expect(screen.queryByText(NOT_FOUND_MESSAGE)).not.toBeInTheDocument();
+    expect(window.location.pathname).toBe("/loos/aaa");
+    expect(screen.queryByRole("heading")).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Retry" }));
+    await panelHeading("Toilet aaa");
+    expect(window.location.pathname).toBe("/loos/aaa");
+    expect(screen.queryByText(LOAD_FAILED_MESSAGE)).not.toBeInTheDocument();
   });
 });
 
@@ -451,12 +473,7 @@ describe("LooMap initial /loos/:id load", () => {
   it("a marker tapped while the initial toilet loads wins, and the URL follows it", async () => {
     const user = userEvent.setup();
     const push = vi.spyOn(window.history, "pushState");
-    let resolveInitial: (loo: LooDetail) => void = () => undefined;
-    getLooById.mockReturnValueOnce(
-      new Promise<LooDetail>((r) => {
-        resolveInitial = r;
-      }),
-    );
+    const resolveInitial = deferredDetail();
     window.history.replaceState(null, "", "/loos/aaa");
     render(<LooMap initialToiletId="aaa" />);
 
@@ -479,12 +496,7 @@ describe("LooMap initial /loos/:id load", () => {
 
   it("a late initial result doesn't override the same toilet tapped meanwhile", async () => {
     const user = userEvent.setup();
-    let resolveInitial: (loo: LooDetail) => void = () => undefined;
-    getLooById.mockReturnValueOnce(
-      new Promise<LooDetail>((r) => {
-        resolveInitial = r;
-      }),
-    );
+    const resolveInitial = deferredDetail();
     window.history.replaceState(null, "", "/loos/aaa");
     render(<LooMap initialToiletId="aaa" />);
 
@@ -498,8 +510,8 @@ describe("LooMap initial /loos/:id load", () => {
     expect(window.location.pathname).toBe("/loos/aaa");
   });
 
-  it("resets the address bar to / when the initial toilet can't be loaded", async () => {
-    getLooById.mockResolvedValueOnce(null);
+  it("resets the address bar to / when the server says the initial toilet doesn't exist", async () => {
+    getLooDetail.mockResolvedValueOnce({ loo: null, fresh: true });
     window.history.replaceState(null, "", "/loos/aaa");
     render(<LooMap initialToiletId="aaa" />);
     await waitFor(() => expect(window.location.pathname).toBe("/"));
@@ -508,6 +520,55 @@ describe("LooMap initial /loos/:id load", () => {
     expect(screen.getByRole("list", { name: "Notifications" })).toContainElement(
       await screen.findByText(NOT_FOUND_MESSAGE),
     );
+  });
+
+  it("keeps the address when the initial request fails, and Retry opens the toilet", async () => {
+    const user = userEvent.setup();
+    getLooDetail
+      .mockResolvedValueOnce({ loo: null, fresh: false })
+      .mockResolvedValueOnce({ loo: null, fresh: false });
+    window.history.replaceState(null, "", "/loos/aaa?saved=1");
+    render(<LooMap initialToiletId="aaa" />);
+
+    const message = await screen.findByText(LOAD_FAILED_MESSAGE);
+    expect(screen.getByRole("list", { name: "Notifications" })).toContainElement(message);
+    expect(message.closest(".notice")).toHaveClass("notice--warning");
+    expect(screen.queryByText(NOT_FOUND_MESSAGE)).not.toBeInTheDocument();
+    expect(window.location.pathname).toBe("/loos/aaa");
+    expect(screen.queryByRole("heading")).not.toBeInTheDocument();
+
+    // Still failing: the message stays, with its Retry.
+    await user.click(screen.getByRole("button", { name: "Retry" }));
+    await waitFor(() => expect(getLooDetail).toHaveBeenCalledTimes(2));
+    expect(await screen.findByRole("button", { name: "Retry" })).toBeInTheDocument();
+    expect(window.location.pathname).toBe("/loos/aaa");
+
+    // Back: the toilet opens, and the save it was opened for is still confirmed.
+    await user.click(screen.getByRole("button", { name: "Retry" }));
+    await panelHeading("Toilet aaa");
+    expect(getLooDetail).toHaveBeenLastCalledWith("aaa");
+    expect(screen.queryByText(LOAD_FAILED_MESSAGE)).not.toBeInTheDocument();
+    expect(await screen.findByText(SAVED_MESSAGE)).toBeInTheDocument();
+    expect(window.location.pathname).toBe("/loos/aaa");
+  });
+
+  it("opens the toilet the page's server-side load handed over, without fetching it", async () => {
+    const handed = looFor("aaa", { name: "From the page" });
+    window.history.replaceState(null, "", "/loos/aaa");
+    render(<LooMap initialToiletId="aaa" initialToilet={handed} />);
+    await panelHeading("From the page");
+    expect(getLooDetail).not.toHaveBeenCalled();
+    // Kept for a later tap or Back/Forward to show at once.
+    expect(primeLooDetail).toHaveBeenCalledWith(handed);
+    expect(fakeMap.setView).toHaveBeenCalledWith([51.5, -0.1], 15, { animate: false });
+  });
+
+  it("fetches the toilet when the page handed over a different one", async () => {
+    window.history.replaceState(null, "", "/loos/aaa");
+    render(<LooMap initialToiletId="aaa" initialToilet={looFor("bbb")} />);
+    await panelHeading("Toilet aaa");
+    expect(getLooDetail).toHaveBeenCalledWith("aaa");
+    expect(primeLooDetail).not.toHaveBeenCalled();
   });
 });
 
@@ -623,7 +684,6 @@ describe("LooMap freshness", () => {
     setMapData({ data: [ROWS[1]], version: 2 });
     rerender(<LooMap />);
     await Promise.resolve();
-    expect(getLooById).not.toHaveBeenCalled();
     expect(getLooDetail).not.toHaveBeenCalled();
   });
 

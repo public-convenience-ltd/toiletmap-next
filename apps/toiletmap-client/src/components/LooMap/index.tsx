@@ -5,7 +5,13 @@ import "leaflet.markercluster/dist/MarkerCluster.css";
 import { lazy, Suspense } from "preact/compat";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, IconButton, Notice, ToastRegion, toast } from "toiletmap-design-system";
-import { getLooById, getLooDetail, type LooDetail, peekLooDetail } from "../../api/loos";
+import {
+  getLooDetail,
+  type LooDetail,
+  type LooDetailResult,
+  peekLooDetail,
+  primeLooDetail,
+} from "../../api/loos";
 import { type ActiveFilters, DEFAULT_FILTERS, type FilterKey } from "../../types/filters";
 import MapControlsPanel from "../MapControlsPanel";
 import ToiletDetailsPanel, { type PanelControl } from "../ToiletDetailsPanel";
@@ -28,6 +34,8 @@ import {
   ADDED_MESSAGE,
   EMPTY_FILTERED_MESSAGE,
   EMPTY_MESSAGE,
+  LOAD_FAILED_MESSAGE,
+  LOAD_FAILED_TOAST_ID,
   LOADING_MESSAGE,
   NOT_FOUND_MESSAGE,
   SAVED_MESSAGE,
@@ -98,6 +106,11 @@ type Reveal = "centre" | "inside";
 
 interface LooMapProps {
   initialToiletId?: string;
+  /**
+   * The toilet the page's own server-side load found for `initialToiletId`, if it did: shown
+   * without asking the API again.
+   */
+  initialToilet?: LooDetail;
   /** Passed to the details panel for its restore copy (see ToiletDetailsPanel). */
   canWriteDirectly?: boolean;
   /**
@@ -109,6 +122,7 @@ interface LooMapProps {
 
 export default function LooMap({
   initialToiletId,
+  initialToilet,
   canWriteDirectly = false,
   developer,
 }: LooMapProps) {
@@ -274,6 +288,8 @@ export default function LooMap({
 
   /** Show a toilet (or nothing), resetting per-toilet notices. */
   const showToilet = (toilet: LooDetail | null) => {
+    // The selection has moved on: an earlier "couldn't load" (and its Retry) no longer applies.
+    toast.dismiss(LOAD_FAILED_TOAST_ID);
     const prevId = shownIdRef.current;
     if (prevId !== null && toilet === null) closedIdRef.current = prevId;
     if (toilet) closedIdRef.current = null;
@@ -291,6 +307,19 @@ export default function LooMap({
   const takeOverSelection = (toilet: LooDetail | null) => {
     selectionMadeRef.current = true;
     showToilet(toilet);
+  };
+
+  /** Says a toilet couldn't be loaded, with a Retry that runs `retry`. */
+  const showLoadFailed = (retry: () => void) => {
+    toast.show({
+      id: LOAD_FAILED_TOAST_ID,
+      tone: "warning",
+      message: LOAD_FAILED_MESSAGE,
+      // It carries the only way to try again: it stays until dismissed or a toilet opens.
+      duration: null,
+      dismissLabel: "Dismiss message",
+      action: { label: "Retry", onClick: retry },
+    });
   };
 
   /**
@@ -328,24 +357,8 @@ export default function LooMap({
   // Pre-select toilet when navigating directly to /loos/{id} and pan the map to it
   useEffect(() => {
     if (!initialToiletId) return;
-    getLooById(initialToiletId).then((detail) => {
-      if (!mountedRef.current) return;
-      const outcome = initialLoadOutcome(
-        initialToiletId,
-        detail,
-        selectionMadeRef.current,
-        window.location.pathname,
-      );
-      if (outcome.kind === "ignore") return;
-      if (outcome.kind === "reset") {
-        // The toilet couldn't be loaded: don't leave the address bar on a page we don't show,
-        // and say why the map opened without it.
-        history.replaceState(history.state, "", outcome.url);
-        savedToastRef.current = null;
-        toast.show({ id: "loo-not-found", tone: "warning", message: NOT_FOUND_MESSAGE });
-        return;
-      }
-      const { toilet } = outcome;
+    const id = initialToiletId;
+    const select = (toilet: LooDetail) => {
       showToilet(toilet);
       const saved = savedToastRef.current;
       savedToastRef.current = null;
@@ -368,7 +381,36 @@ export default function LooMap({
         );
         pendingRevealRef.current = "centre";
       }
-    });
+    };
+    const load = (request: Promise<LooDetailResult>) =>
+      request.then((result) => {
+        if (!mountedRef.current) return;
+        const outcome = initialLoadOutcome(
+          id,
+          result,
+          selectionMadeRef.current,
+          window.location.pathname,
+        );
+        if (outcome.kind === "ignore") return;
+        if (outcome.kind === "failed") {
+          // Not the server saying it's gone: keep the address and offer to try again.
+          showLoadFailed(() => load(getLooDetail(id)));
+          return;
+        }
+        if (outcome.kind === "reset") {
+          // No such toilet: don't leave the address bar on a page we don't show, and say why
+          // the map opened without it.
+          history.replaceState(history.state, "", outcome.url);
+          savedToastRef.current = null;
+          toast.show({ id: "loo-not-found", tone: "warning", message: NOT_FOUND_MESSAGE });
+          return;
+        }
+        select(outcome.toilet);
+      });
+    // The page's server-side load hands over the toilet it found: no need to ask again.
+    const handed = initialToilet?.id === id ? initialToilet : null;
+    if (handed) primeLooDetail(handed);
+    load(handed ? Promise.resolve({ loo: handed, fresh: true }) : getLooDetail(id));
   }, [initialToiletId]);
 
   // Back/Forward: make the selection follow the address bar. This never writes to history
@@ -392,14 +434,21 @@ export default function LooMap({
         takeOverSelection(cached);
         panTo(cached);
       }
-      getLooById(id).then((detail) => {
+      getLooDetail(id).then(({ loo: detail, fresh }) => {
         // Ignore if unmounted, or the user has selected or navigated again since.
         if (!mountedRef.current || navigationRef.current !== navigation) return;
         if (idFromPath(window.location.pathname) !== id) return;
+        if (!detail && !fresh) {
+          // The request failed with no copy to show: keep the address (as for the initial
+          // /loos/{id} load) and offer to try again while it still names this toilet.
+          showLoadFailed(() => {
+            if (idFromPath(window.location.pathname) === id) onPopState();
+          });
+          return;
+        }
         if (!detail) {
-          // getLooById falls back to the cached copy on failure, so with one shown this is
-          // a 404: the toilet is gone. With nothing to show, don't leave the address bar
-          // on a toilet that isn't open (as for the initial /loos/{id} load).
+          // A 404: the toilet is gone. With nothing to show, don't leave the address bar on a
+          // toilet that isn't open (as for the initial /loos/{id} load).
           if (cached) setRemovedId(id);
           else history.replaceState(history.state, "", looPath(null));
           return;

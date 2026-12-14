@@ -64,7 +64,9 @@ value in KV, which can hold or stop writes ([write safety](write-safety.md#kill-
    loaded, offers Retry, and tries again after `FIRST_LOAD_RETRY_MS`.
 4. The whole dataset stays in the browser, so panning, clustering and filtering need no
    requests. Tabs share updates over a `BroadcastChannel`.
-5. Clicking a toilet fetches `GET /api/loos/:id`, revalidated with its ETag.
+5. Clicking a toilet fetches `GET /api/loos/:id`, revalidated with its ETag. A `/loos/:id`
+   page hands the island the toilet its server-side load found. Only a 404 counts as "not
+   found": any other failure keeps the address and offers Retry.
 
 Code: `apps/toiletmap-client/src/api/mapCache.ts` and `src/components/LooMap/useMapData.ts`;
 the server side is `getAllCompressed` and `getUpdates` in
