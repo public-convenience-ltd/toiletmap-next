@@ -33,7 +33,7 @@ export type { DatasetVersion } from "./sync";
  * - `sync.ts`: the map dump, the sync cursor and `/updates`.
  * - `export-source.ts`: the public dataset export's rows.
  * - `history.ts`: audit history (reports).
- * - `daily-cap.ts`: counts of recent removals and moves, and the daily cap.
+ * - `daily-cap.ts`: counts of recent removals, restores and moves, and the daily cap.
  * - `writes.ts`: create and update, with audit attribution.
  * - `state-change.ts`: report as gone, restore and verify.
  *

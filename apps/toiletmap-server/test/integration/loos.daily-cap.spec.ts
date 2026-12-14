@@ -1,6 +1,6 @@
 /**
  * Per-account daily caps (src/services/write-caps.ts): an
- * account's removals (trusted reports) and moves (any location change of a
+ * account's removals (trusted reports), restores and moves (any location change of a
  * toilet that had one), counted together from the audit trail by Auth0 sub
  * over the last 24 hours. At the cap, the next one is queued (202, `reason:
  * "daily_cap"`) instead of applied; other edits still apply. Confirmed admins
@@ -60,6 +60,16 @@ const move = async (headers: Record<string, string>, options: Options = { env: C
   return { loo, response };
 };
 
+const restore = async (headers: Record<string, string>, options: Options = { env: CAP_2 }) => {
+  const loo = await fixtures.loos.create({ active: false });
+  const response = await callApi(
+    `/api/loos/${loo.id}/restore`,
+    jsonRequest("POST", {}, headers),
+    options,
+  );
+  return { loo, response };
+};
+
 const expectCapped = async (response: Response, type: string) => {
   expect(response.status).toBe(202);
   const body = await readJson<QueuedBody & { reason?: string }>(response);
@@ -70,7 +80,7 @@ const expectCapped = async (response: Response, type: string) => {
   return row;
 };
 
-describe("per-account daily cap on removals and moves", () => {
+describe("per-account daily cap on removals, restores and moves", () => {
   it("queues an account's removal once it has made its allowance", async () => {
     const headers = bearerFor(freshSub());
     expect((await report(headers)).response.status).toBe(200);
@@ -91,6 +101,29 @@ describe("per-account daily cap on removals and moves", () => {
     await expectCapped(third.response, "update");
     const stored = await callApi(`/api/loos/${third.loo.id}`);
     expect((await readJson<{ location: unknown }>(stored)).location).toEqual(third.loo.location);
+  });
+
+  it("counts restores with removals, and queues the restore past the cap", async () => {
+    const headers = bearerFor(freshSub());
+    expect((await restore(headers)).response.status).toBe(200);
+    expect((await report(headers)).response.status).toBe(200);
+
+    const third = await restore(headers);
+    await expectCapped(third.response, "restore");
+    const row = await getPrismaClient().toilets.findUnique({ where: { id: third.loo.id } });
+    expect(row?.active).toBe(false);
+    // The restore that went through counts toward the next removal too.
+    await expectCapped((await report(headers)).response, "remove");
+  });
+
+  it("holds against parallel restores from one account", async () => {
+    const headers = bearerFor(freshSub());
+    const results = await Promise.all(Array.from({ length: 4 }, () => restore(headers)));
+    const statuses = results.map(({ response }) => response.status).sort();
+    expect(statuses).toEqual([200, 200, 202, 202]);
+    for (const { response } of results) {
+      if (response.status === 202) await expectCapped(response, "restore");
+    }
   });
 
   it("still applies edits that neither remove nor move a toilet", async () => {
@@ -118,6 +151,7 @@ describe("per-account daily cap on removals and moves", () => {
     const options = { env: { ACCOUNT_DAILY_CAP: "0" } };
     await expectCapped((await report(headers, options)).response, "remove");
     await expectCapped((await move(headers, options)).response, "update");
+    await expectCapped((await restore(headers, options)).response, "restore");
   });
 
   it("exempts admins", async () => {
@@ -125,6 +159,7 @@ describe("per-account daily cap on removals and moves", () => {
     const options = { env: { ACCOUNT_DAILY_CAP: "0" } };
     expect((await report(headers, options)).response.status).toBe(200);
     expect((await move(headers, options)).response.status).toBe(200);
+    expect((await restore(headers, options)).response.status).toBe(200);
   });
 
   it("holds against parallel requests from one account", async () => {
@@ -271,12 +306,33 @@ describe("removal and daily-cap alerts", () => {
 
     const capAlert = texts.find((text) => text.includes("daily limit"));
     expect(capAlert).toBe(
-      `*An account reached its daily limit of 2 removals and moves.* Its change to <https://integration.test/admin/loos/${capped.loo.id}|this toilet> was queued. <https://integration.test/admin/pending|Review the queue>`,
+      `*An account reached its daily limit of 2 removals, restores and moves.* Its change to <https://integration.test/admin/loos/${capped.loo.id}|this toilet> was queued. <https://integration.test/admin/pending|Review the queue>`,
     );
     // The queue alert is the usual counts-only one; no removal alert (nothing was removed).
     expect(texts.filter((text) => !text.includes("daily limit"))).toEqual([
       expect.stringMatching(/^\*\d+ changes? (is|are) waiting for review\.\* /),
     ]);
+    for (const text of texts) expect(text).not.toContain(sub);
+  });
+
+  it("posts the same alert when an account reaches its cap through restores", async () => {
+    const sub = freshSub();
+    const headers = bearerFor(sub);
+    await restore(headers);
+    await restore(headers);
+
+    const texts = interceptWebhook();
+    const { ctx, settle } = createCapturingExecutionContext();
+    const capped = await restore(headers, {
+      env: { ...CAP_2, MODERATION_SLACK_WEBHOOK: WEBHOOK },
+      ctx,
+    });
+    await expectCapped(capped.response, "restore");
+    await settle();
+
+    expect(texts.find((text) => text.includes("daily limit"))).toBe(
+      `*An account reached its daily limit of 2 removals, restores and moves.* Its change to <https://integration.test/admin/loos/${capped.loo.id}|this toilet> was queued. <https://integration.test/admin/pending|Review the queue>`,
+    );
     for (const text of texts) expect(text).not.toContain(sub);
   });
 });

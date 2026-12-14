@@ -146,7 +146,7 @@ export const removalAlertText = (count: number, origin: string, looId: string): 
 /** The daily-cap alert: the cap and the toilet. Moderators see the submitter in /admin/pending. */
 export const dailyCapAlertText = (cap: number, origin: string, looId: string): string =>
   slackMessage(
-    `An account reached its daily limit of ${cap} removals and moves.`,
+    `An account reached its daily limit of ${cap} removals, restores and moves.`,
     `Its change to ${adminLink(origin, looPath(looId), "this toilet")} was queued.`,
     adminLink(origin, "/admin/pending", "Review the queue"),
   );

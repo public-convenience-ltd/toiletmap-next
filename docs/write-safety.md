@@ -104,7 +104,7 @@ Every loo id in a path, query or body must match `LOO_ID_PATTERN`; upper case is
 
 ## Daily cap
 
-`ACCOUNT_DAILY_CAP` limits one account's direct removals and moves in any 24 hours
+`ACCOUNT_DAILY_CAP` limits one account's direct removals, restores and moves, counted together, in any 24 hours
 (`src/services/write-caps.ts`; default `DEFAULT_ACCOUNT_DAILY_CAP`, set per environment in
 `wrangler.jsonc`). Past it, the change is queued with `reason: "daily_cap"`. Confirmed admins
 are exempt.

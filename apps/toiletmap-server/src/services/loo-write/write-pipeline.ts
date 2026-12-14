@@ -91,7 +91,7 @@ export type WriteRequest = {
  * Why a write that the caller could otherwise have applied was queued (the
  * 202 body's `reason`):
  * - `large_move`: a non-admin moved a toilet more than 50 m;
- * - `daily_cap`: the account reached its daily cap of removals and moves
+ * - `daily_cap`: the account reached its daily cap of removals, restores and moves
  *   (services/write-caps.ts);
  * - `queue_mode`: the write kill switch is in queue mode (services/write-mode.ts).
  * Writes queued because the caller is anonymous or blocked carry no reason.
@@ -166,7 +166,7 @@ export const decideWrite = async (
 };
 
 /**
- * Runs a removal or move by the caller, who could write directly, under their
+ * Runs a removal, restore or move by the caller, who could write directly, under their
  * account's daily cap (services/write-caps.ts): `{ overCap: true }` means
  * nothing was written and the change must be queued. Confirmed admins are
  * exempt, and their write runs on its own.
@@ -419,16 +419,26 @@ export const restoreLoo = async (
   const { user, looService } = req;
   const { baseUpdatedAt, details } = body;
 
-  const decision = await decideWrite(req, req.isConfirmedAdmin);
+  const isAdmin = req.isConfirmedAdmin;
+  const decision = await decideWrite(req, isAdmin);
+  let reason = decision.direct ? undefined : decision.reason;
   if (decision.direct) {
-    const result = await looService.restore(id, writeActor(user, req.env), { baseUpdatedAt });
-    // `details` is a note for moderators; a direct restore has no
-    // moderator and no field to store it in, so it is not kept. Say so
-    // rather than drop it silently.
-    if (result.status === "updated" && details) {
-      return { status: "details_ignored", loo: result.loo };
+    // A restore counts toward the daily cap, as a removal does.
+    const actor = writeActor(user, req.env);
+    const capped = await writeUnderDailyCap(req, await isAdmin(), (tx) =>
+      looService.restore(id, actor, { baseUpdatedAt, tx }),
+    );
+    if (!capped.overCap) {
+      const result = capped.result;
+      // `details` is a note for moderators; a direct restore has no
+      // moderator and no field to store it in, so it is not kept. Say so
+      // rather than drop it silently.
+      if (result.status === "updated" && details) {
+        return { status: "details_ignored", loo: result.loo };
+      }
+      return result;
     }
-    return result;
+    reason = "daily_cap";
   }
 
   const checked = await looService.checkRestore(id, { baseUpdatedAt });
@@ -440,7 +450,7 @@ export const restoreLoo = async (
     details ? { details } : {},
     id,
     baseUpdatedAt ?? checked.base.updatedAt,
-    decision.reason,
+    reason,
   );
 };
 
