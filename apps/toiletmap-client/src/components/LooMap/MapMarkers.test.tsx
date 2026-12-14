@@ -302,14 +302,6 @@ describe("MapMarkers", () => {
       expect(markerIds()).toBe(0);
       expect(looseMarkers()).toHaveLength(1);
     });
-
-    it("can be focused (to return focus from the panel)", () => {
-      const focusMarkerRef: { current: ((id: string) => boolean) | null } = { current: null };
-      render(<MapMarkers {...props([A, B], { selectedToiletId: "a", focusMarkerRef })} />);
-      expect(focusMarkerRef.current?.("a")).toBe(true);
-      expect(document.activeElement).toBe(looseMarkers()[0].getElement());
-      expect(focusMarkerRef.current?.("zzz")).toBe(false);
-    });
   });
 
   describe("clustering by zoom", () => {
@@ -342,6 +334,58 @@ describe("MapMarkers", () => {
       map.setView(geohashCentre(NEAR_1), 18, { animate: false });
       expect(shownAs("n1")).toBe(marker("n1"));
       expect(shownAs("n2")).toBe(marker("n2"));
+    });
+
+    it("does not move the map to give a marker out of view the focus (the panel closing)", () => {
+      const focusMarkerRef: { current: ((id: string) => boolean) | null } = { current: null };
+      const view = render(
+        <MapMarkers {...props(rows, { selectedToiletId: "n1", focusMarkerRef })} />,
+      );
+      map.setView(geohashCentre(NEAR_1), 18, { animate: false });
+      // The user looks somewhere else: the toilet is now off screen, to the left.
+      map.panBy([700, 0], { animate: false });
+      const moved = vi.fn();
+      map.on("movestart", moved);
+      // The panel closes: the marker goes back to its clusters, and focus is offered to it.
+      view.rerender(<MapMarkers {...props(rows, { selectedToiletId: null, focusMarkerRef })} />);
+
+      const focused = focusMarkerRef.current?.("n1");
+      expect(moved).not.toHaveBeenCalled();
+      expect(focused).toBe(false);
+    });
+
+    it("gives a marker in view the focus (to return it from the panel), selected or not", () => {
+      const focusMarkerRef: { current: ((id: string) => boolean) | null } = { current: null };
+      const view = render(
+        <MapMarkers {...props(rows, { selectedToiletId: "n1", focusMarkerRef })} />,
+      );
+      map.setView(geohashCentre(NEAR_1), 18, { animate: false });
+      const moved = vi.fn();
+      map.on("movestart", moved);
+
+      expect(focusMarkerRef.current?.("n1")).toBe(true);
+      expect(document.activeElement?.classList.contains("loo-marker")).toBe(true);
+      expect(focusMarkerRef.current?.("zzz")).toBe(false);
+
+      // Back in its clusters, it is drawn again: focus goes to the new pin.
+      view.rerender(<MapMarkers {...props(rows, { selectedToiletId: null, focusMarkerRef })} />);
+      (document.activeElement as HTMLElement | null)?.blur();
+      expect(focusMarkerRef.current?.("n1")).toBe(true);
+      expect(document.activeElement?.classList.contains("loo-marker")).toBe(true);
+      expect(moved).not.toHaveBeenCalled();
+    });
+
+    it("leaves a marker cut off by the edge of the map alone, as Leaflet would pan to it", () => {
+      const focusMarkerRef: { current: ((id: string) => boolean) | null } = { current: null };
+      render(<MapMarkers {...props(rows, { focusMarkerRef })} />);
+      map.setView(geohashCentre(NEAR_1), 18, { animate: false });
+      // Its tip is 2px inside the left edge: most of the pin is outside.
+      map.panBy([398, 0], { animate: false });
+      const moved = vi.fn();
+      map.on("movestart", moved);
+
+      expect(focusMarkerRef.current?.("n1")).toBe(false);
+      expect(moved).not.toHaveBeenCalled();
     });
 
     it("folds overlapping pins together one zoom out", () => {
