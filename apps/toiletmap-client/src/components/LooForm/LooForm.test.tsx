@@ -255,7 +255,12 @@ const OTHER_ROW: CompressedLoo = ["fffffffffffffffffffffff0", "gcpvj0", 3];
 
 let fetchMock: Mock<typeof fetch>;
 let originalLocation: Location;
-let locationStub: { href: string; pathname: string; search: string };
+let locationStub: {
+  href: string;
+  pathname: string;
+  search: string;
+  replace: Mock<(url: string) => void>;
+};
 
 beforeEach(async () => {
   vi.mocked(applyLocalMutation).mockClear();
@@ -272,7 +277,15 @@ beforeEach(async () => {
   stubLocalStorage();
   fetchMock = stubFetch();
   originalLocation = window.location;
-  locationStub = { href: START_HREF, pathname: `/loos/${LOO_ID}/edit`, search: "" };
+  const stub = {
+    href: START_HREF,
+    pathname: `/loos/${LOO_ID}/edit`,
+    search: "",
+    replace: vi.fn((url: string) => {
+      stub.href = url;
+    }),
+  };
+  locationStub = stub;
   // Signed-in renders have a live session unless a test ends it.
   setSignedInCookie(true);
   Object.defineProperty(window, "location", {
@@ -951,6 +964,17 @@ describe("LooForm (edit)", () => {
       expect(fetchMock).toHaveBeenCalledTimes(1);
       expect(screen.queryByText("Your sign-in has expired")).toBeNull();
     });
+  });
+
+  it("replaces the form in history after a save, so Back cannot return to it", async () => {
+    const user = userEvent.setup();
+    fetchMock.mockResolvedValue(jsonResponse(200, makeLoo({ name: "Saved" })));
+    renderEdit();
+    await changeName(user, "Saved");
+    await saveAndConfirm(user);
+
+    await waitFor(() => expect(locationStub.replace).toHaveBeenCalledTimes(1));
+    expect(locationStub.replace).toHaveBeenCalledWith(`/loos/${LOO_ID}?saved=1`);
   });
 
   it("on 503 read_only says editing is paused and keeps the changes", async () => {

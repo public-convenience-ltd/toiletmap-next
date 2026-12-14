@@ -68,6 +68,25 @@ test.describe("edit (signed in)", () => {
     expect((await getLoo(loo.id)).notes).toBeNull();
   });
 
+  test("Back after a save does not return to the finished form", async ({ page, loos }) => {
+    const loo = await loos.create({}, "edit back after save");
+    await page.goto(`/loos/${loo.id}`);
+    await expect(detailsPanelHeading(page)).toHaveText(loo.name ?? "");
+
+    const form = await openEditForm(page, loo.id);
+    const newName = e2eName("edit back after save renamed");
+    await form.name.fill(newName);
+    await form.submit();
+    await waitForSaved(page, loo.id);
+
+    // The form replaced itself in history, so Back goes to the page before it: never to a
+    // review sheet left busy, with every button disabled.
+    await page.goBack();
+    await expect(page).toHaveURL(new RegExp(`/loos/${loo.id}$`));
+    await expect(detailsPanelHeading(page)).toBeVisible();
+    await expect(form.heading).toBeHidden();
+  });
+
   test("the edit page never contains the access token", async ({ page, context, loos }) => {
     const loo = await loos.create({}, "edit token");
     const token = (await context.cookies()).find((c) => c.name === "access_token")?.value;

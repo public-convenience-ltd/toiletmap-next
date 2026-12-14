@@ -484,9 +484,11 @@ export default function LooForm({
     return () => clearTimeout(timer);
   }, []);
 
-  const navigate = (href: string) => {
+  /** Go to `href`; `replace` takes the form out of history, so Back can't return to it. */
+  const navigate = (href: string, { replace = false } = {}) => {
     allowUnloadRef.current = true;
-    window.location.href = href;
+    if (replace) window.location.replace(href);
+    else window.location.href = href;
   };
 
   /** Leave for `href`, asking first when there are unsaved changes. */
@@ -607,9 +609,12 @@ export default function LooForm({
           clearDraft(storageKey);
           setLeaving(true);
           await applySavedLocally(body, action.id);
-          // The map confirms it in a toast: "added" says a new toilet is on the map.
+          // The map confirms it in a toast: "added" says a new toilet is on the map. Replaced,
+          // not pushed: Back would otherwise restore this finished form, busy and disabled,
+          // from the browser's back/forward cache.
           navigate(
             `/loos/${encodeURIComponent(action.id)}?saved=${mode === "add" ? "added" : "1"}`,
+            { replace: true },
           );
           return;
         case "conflict":
