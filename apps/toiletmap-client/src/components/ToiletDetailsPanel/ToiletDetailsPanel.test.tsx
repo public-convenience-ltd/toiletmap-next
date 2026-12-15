@@ -1,5 +1,6 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/preact";
 import userEvent from "@testing-library/user-event";
+import { decodeGeohash } from "@toiletmap/api-contract/geohash";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { clearLooDetailCache, type LooDetail, primeLooDetail } from "../../api/loos";
 import { blankLoo } from "../../api/loos.testutil";
@@ -10,6 +11,8 @@ import {
   stubFetch,
   stubLocalStorage,
 } from "../../test/stubs.testutil";
+import { BASIC_OFFLINE_MESSAGE } from "../LooMap/messages";
+import { basicToilet } from "../LooMap/selection";
 import ToiletDetailsPanel, {
   type PanelControl,
   PENDING_MESSAGE,
@@ -1095,6 +1098,138 @@ describe("ToiletDetailsPanel", () => {
         render(<ToiletDetailsPanel toilet={toilet} onClose={noop} />);
         expect(screen.queryByText(PENDING_MESSAGE)).not.toBeInTheDocument();
       });
+    });
+  });
+
+  describe("a basic toilet (only what the map data knows)", () => {
+    // Free, accessible and RADAR key: the bits FILTER_BITS gives them.
+    const basic = basicToilet([ID, "gcpvj0", 0b101001]);
+    const { latitude, longitude } = decodeGeohash("gcpvj0");
+    const renderBasic = (props: Partial<ToiletDetailsPanelProps> = {}) =>
+      render(
+        <ToiletDetailsPanel
+          toilet={basic}
+          onClose={noop}
+          notice={BASIC_OFFLINE_MESSAGE}
+          onRetry={noop}
+          {...props}
+        />,
+      );
+    const panel = () => screen.getByRole("region", { name: UNNAMED_TOILET });
+
+    /** Nothing that would need the details is shown, not even as unknown. */
+    const expectNothingFromTheDetails = () => {
+      for (const text of [
+        "Opening Hours",
+        "Fee",
+        "Notes",
+        VERIFY_QUESTION,
+        /Last (verified|updated)/,
+        "Report a problem",
+        "Unknown",
+        "Not known",
+      ]) {
+        expect(within(panel()).queryByText(text)).not.toBeInTheDocument();
+      }
+      expect(within(panel()).queryByLabelText("Unavailable")).not.toBeInTheDocument();
+      expect(within(panel()).queryByLabelText("Unknown")).not.toBeInTheDocument();
+      expect(editLinks()).toHaveLength(0);
+    };
+
+    it("shows the name for a toilet with no name, the notice with Try again, the set features and Directions", async () => {
+      const user = userEvent.setup();
+      const onRetry = vi.fn();
+      renderBasic({ onRetry });
+      expect(panel()).toHaveAttribute("data-state", "expanded");
+      expect(screen.getByRole("heading", { level: 2, name: UNNAMED_TOILET })).toBeVisible();
+      await waitFor(() => expect(screen.getByRole("heading", { level: 2 })).toHaveFocus());
+
+      const notice = screen.getByText(BASIC_OFFLINE_MESSAGE).closest(".notice");
+      expect(notice).toHaveClass("notice--warning");
+      // Shown here; the map's live region announces it (as for the map's own notice).
+      expect(notice).not.toHaveAttribute("role");
+      await user.click(within(notice as HTMLElement).getByRole("button", { name: "Try again" }));
+      expect(onRetry).toHaveBeenCalledTimes(1);
+
+      expect(screen.getByRole("heading", { level: 3, name: "Features" })).toBeInTheDocument();
+      const rows = within(panel()).getAllByRole("listitem");
+      expect(rows.map(visibleText)).toEqual(["Accessible", "RADAR key", "Free"]);
+      for (const row of rows) expect(within(row).getByLabelText("Available")).toBeInTheDocument();
+
+      expect(screen.getByRole("link", { name: /directions/i }).getAttribute("href")).toContain(
+        `${latitude},${longitude}`,
+      );
+      expectNothingFromTheDetails();
+    });
+
+    it("says nothing about features when the mask has none", () => {
+      renderBasic({ toilet: basicToilet([ID, "gcpvj0", 0]) });
+      expect(screen.queryByRole("heading", { name: "Features" })).not.toBeInTheDocument();
+      expect(within(panel()).queryAllByRole("listitem")).toHaveLength(0);
+      expect(screen.getByRole("link", { name: /directions/i })).toBeInTheDocument();
+      expectNothingFromTheDetails();
+    });
+
+    it("collapses to the name, the notice, Directions and Details", () => {
+      renderBasic();
+      fireEvent.click(collapseButton());
+      expect(panel()).toHaveAttribute("data-state", "peek");
+      expect(detailsToggle()).toHaveAttribute("aria-expanded", "false");
+      expect(screen.getByText(BASIC_OFFLINE_MESSAGE)).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Try again" })).toBeInTheDocument();
+      expect(screen.getByRole("link", { name: /directions/i })).toBeInTheDocument();
+      expect(screen.queryByRole("heading", { name: "Features" })).not.toBeInTheDocument();
+      expectNothingFromTheDetails();
+    });
+
+    it("shows Try again as busy while it runs, and ignores more presses", async () => {
+      const user = userEvent.setup();
+      const onRetry = vi.fn();
+      renderBasic({ onRetry, retrying: true });
+      const button = screen.getByRole("button", { name: "Try again" });
+      expect(button).toHaveAttribute("aria-busy", "true");
+      await user.click(button);
+      expect(onRetry).not.toHaveBeenCalled();
+    });
+
+    it("is replaced in place by the details, keeping the panel as it was and focus in it", async () => {
+      const user = userEvent.setup();
+      const onLayoutChange = vi.fn();
+      const { rerender } = renderBasic({ onLayoutChange });
+      fireEvent.click(collapseButton());
+      await user.click(screen.getByRole("button", { name: "Try again" }));
+      expect(screen.getByRole("button", { name: "Try again" })).toHaveFocus();
+      const section = panel();
+
+      rerender(
+        <ToiletDetailsPanel toilet={toilet} onClose={noop} onLayoutChange={onLayoutChange} />,
+      );
+      // The same panel, still collapsed, now with the details.
+      const region = screen.getByRole("region", { name: "High Street toilets" });
+      expect(region).toBe(section);
+      expect(region).toHaveAttribute("data-state", "peek");
+      expect(screen.queryByText(BASIC_OFFLINE_MESSAGE)).not.toBeInTheDocument();
+      // Focus was on Try again, which has gone: it moves to the new heading.
+      await waitFor(() =>
+        expect(
+          screen.getByRole("heading", { level: 2, name: "High Street toilets" }),
+        ).toHaveFocus(),
+      );
+    });
+
+    it("leaves focus outside the panel where it is when the details arrive", async () => {
+      const outside = document.createElement("button");
+      document.body.appendChild(outside);
+      const { rerender } = renderBasic();
+      await waitFor(() => expect(screen.getByRole("heading", { level: 2 })).toHaveFocus());
+      outside.focus();
+      rerender(<ToiletDetailsPanel toilet={toilet} onClose={noop} />);
+      await screen.findByRole("heading", { level: 2, name: "High Street toilets" });
+      await act(async () => {
+        await Promise.resolve();
+      });
+      expect(outside).toHaveFocus();
+      outside.remove();
     });
   });
 });

@@ -1,3 +1,4 @@
+import { FILTER_BITS } from "@toiletmap/api-contract/limits";
 import { DAYS, TIME_ZONE } from "@toiletmap/opening-hours";
 import type { IconName } from "toiletmap-design-system";
 import { FEATURE_LABELS } from "../../api/looFeatures";
@@ -118,6 +119,8 @@ export function timeRangeLabel(range: readonly string[] | null | undefined): str
 }
 
 export const REMOVED_MESSAGE = "This toilet has been removed from the map";
+/** The heading for a toilet with no name. */
+export const UNNAMED_TOILET = "Unnamed Toilet";
 
 /**
  * The sentence the server stores as `removalReason` when a report gives no details
@@ -186,4 +189,26 @@ export function getFeatures(toilet: LooDetail): Feature[] {
     { label: FEATURE_LABELS.automatic, icon: "gear", value: answer(toilet.automatic) },
     { label: FEATURE_LABELS.noPayment, icon: "sterling-sign", value: answer(toilet.noPayment) },
   ];
+}
+
+/** The features a map row's filter mask (FILTER_BITS) can tell, in the panel's order. */
+const MASK_FEATURES: { bit: number; label: string; icon: IconName }[] = [
+  { bit: FILTER_BITS.ACCESSIBLE, label: FEATURE_LABELS.accessible, icon: "wheelchair-move" },
+  { bit: FILTER_BITS.RADAR, label: FEATURE_LABELS.radar, icon: "key" },
+  { bit: FILTER_BITS.ALL_GENDER, label: FEATURE_LABELS.allGender, icon: "toilet" },
+  { bit: FILTER_BITS.BABY_CHNG, label: FEATURE_LABELS.babyChange, icon: "baby" },
+  { bit: FILTER_BITS.AUTOMATIC, label: FEATURE_LABELS.automatic, icon: "gear" },
+  { bit: FILTER_BITS.NO_PAYMENT, label: FEATURE_LABELS.noPayment, icon: "sterling-sign" },
+];
+
+/**
+ * The features a map row's filter mask says a toilet has. An unset bit means "no" and "not
+ * known" alike, so only the set ones are listed, each as a yes.
+ */
+export function maskFeatures(mask: number): Feature[] {
+  return MASK_FEATURES.filter(({ bit }) => (mask & bit) === bit).map(({ label, icon }) => ({
+    label,
+    icon,
+    value: true,
+  }));
 }

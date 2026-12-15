@@ -18,6 +18,7 @@
 import type { CompressedLoo } from "@toiletmap/api-contract";
 import { del, get, update } from "idb-keyval";
 import { MAP_CACHE_KEY } from "./constants";
+import { clearSavedLooDetails } from "./savedLooDetails";
 
 /** `[id, geohash, filterMask]`, the tuple `/api/loos/dump` serves. */
 export type { CompressedLoo };
@@ -364,8 +365,12 @@ export async function applyLocalMutation(
   return record;
 }
 
-/** Removes the cached dataset (the next load fetches a fresh dump). */
+/**
+ * Removes the cached dataset (the next load fetches a fresh dump), and the toilet details
+ * saved with it.
+ */
 export async function clearMapCache(): Promise<void> {
   await del(MAP_CACHE_KEY);
+  await clearSavedLooDetails();
   broadcast({ type: "clear", rev: null, cursor: null });
 }

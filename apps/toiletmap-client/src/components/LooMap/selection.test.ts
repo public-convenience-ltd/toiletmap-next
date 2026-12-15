@@ -1,15 +1,21 @@
+import { decodeGeohash } from "@toiletmap/api-contract/geohash";
 import { describe, expect, it } from "vitest";
 import type { LooDetail } from "../../api/loos";
+import { BASIC_FAILED_MESSAGE, BASIC_OFFLINE_MESSAGE } from "./messages";
 import {
+  basicToilet,
   consumeSavedParam,
+  detailsNotice,
   freshnessNotice,
   historyOpFor,
   idFromPath,
   initialLoadOutcome,
   interpretRefetch,
+  isBasicToilet,
   isGoneFromMap,
   looPath,
   selectionNeedsRefresh,
+  unconfirmedFrom,
 } from "./selection";
 
 type Row = [string, string, number];
@@ -93,7 +99,15 @@ describe("initialLoadOutcome", () => {
     expect(initialLoadOutcome("aaa", found(detail), false, "/loos/aaa")).toEqual({
       kind: "select",
       toilet: detail,
+      unconfirmed: null,
     });
+  });
+
+  it("selects a copy saved on the device when the request failed, saying when it was saved", () => {
+    const detail = loo();
+    expect(
+      initialLoadOutcome("aaa", { loo: detail, fresh: false, savedAt: 5 }, false, "/loos/aaa"),
+    ).toEqual({ kind: "select", toilet: detail, unconfirmed: { savedAt: 5 } });
   });
 
   it("is ignored when the user selected something while it loaded", () => {
@@ -269,5 +283,68 @@ describe("freshnessNotice", () => {
     );
     // Still loading, or loaded and empty: nothing went wrong.
     expect(freshnessNotice("ok", null, false)).toBeNull();
+  });
+});
+
+describe("basicToilet", () => {
+  it("takes the id, the marker's position and the filter mask from a map row", () => {
+    const basic = basicToilet(["aaa", "gcpvj0", 0b101001]);
+    expect(basic).toMatchObject({ kind: "basic", id: "aaa", filterMask: 0b101001 });
+    const { latitude, longitude } = decodeGeohash("gcpvj0");
+    expect(basic.location).toEqual({ lat: latitude, lng: longitude });
+    expect(isBasicToilet(basic)).toBe(true);
+    expect(isBasicToilet(loo())).toBe(false);
+  });
+});
+
+describe("unconfirmedFrom", () => {
+  it("is null for a server answer, else says whether the copy was saved and when", () => {
+    expect(unconfirmedFrom({ loo: loo(), fresh: true })).toBeNull();
+    expect(unconfirmedFrom({ loo: loo(), fresh: false })).toEqual({ savedAt: null });
+    expect(unconfirmedFrom({ loo: loo(), fresh: false, savedAt: 7 })).toEqual({ savedAt: 7 });
+  });
+});
+
+describe("detailsNotice", () => {
+  // 3 December 2026, 23:30 UTC: still the 3rd in London (GMT).
+  const SAVED_AT = Date.UTC(2026, 11, 3, 23, 30);
+
+  it("says nothing for details the server confirmed", () => {
+    expect(detailsNotice(loo(), null, false)).toBeNull();
+    expect(detailsNotice(loo(), null, true)).toBeNull();
+  });
+
+  it("dates a saved copy by the day in the UK, wherever the device's clock is set", () => {
+    // 00:30 on 4 June in London (BST) is still 3 June in UTC.
+    expect(detailsNotice(loo(), { savedAt: Date.UTC(2026, 5, 3, 23, 30) }, true)).toBe(
+      "Offline — showing details saved on 4 June 2026",
+    );
+  });
+
+  it("dates a copy saved on an earlier visit", () => {
+    expect(detailsNotice(loo(), { savedAt: SAVED_AT }, true)).toBe(
+      "Offline — showing details saved on 3 December 2026",
+    );
+    expect(detailsNotice(loo(), { savedAt: SAVED_AT }, false)).toBe(
+      "Couldn't refresh — showing details saved on 3 December 2026",
+    );
+    expect(detailsNotice(loo(), { savedAt: Number.NaN }, true)).toBe(
+      "Offline — showing saved details",
+    );
+  });
+
+  it("says when the copy from earlier in this visit couldn't be checked", () => {
+    expect(detailsNotice(loo(), { savedAt: null }, true)).toBe(
+      "Offline — showing details loaded earlier",
+    );
+    expect(detailsNotice(loo(), { savedAt: null }, false)).toBe(
+      "Couldn't refresh — showing details loaded earlier",
+    );
+  });
+
+  it("says why a basic panel has no details", () => {
+    const basic = basicToilet(["aaa", "gcpvj0", 0]);
+    expect(detailsNotice(basic, null, true)).toBe(BASIC_OFFLINE_MESSAGE);
+    expect(detailsNotice(basic, null, false)).toBe(BASIC_FAILED_MESSAGE);
   });
 });
