@@ -3,17 +3,25 @@ import L from "leaflet";
 import "leaflet.markercluster";
 import { useEffect, useRef } from "preact/hooks";
 import { toast } from "toiletmap-design-system";
-import { getLooDetail, type LooDetail, peekLooDetail } from "../../api/loos";
+import { getLooDetail, peekLooDetail } from "../../api/loos";
 import type { ActiveFilters } from "../../types/filters";
 import { clusterRadiusForZoom } from "./clustering";
 import { filterLoos } from "./filterLoos";
 import { labelledDivIcon, makeIcon } from "./looIcon";
-import { LOAD_FAILED_MESSAGE, LOAD_FAILED_TOAST_ID, NOT_FOUND_MESSAGE } from "./messages";
+import { LOAD_FAILED_TOAST_ID, NOT_FOUND_MESSAGE } from "./messages";
+import {
+  basicToilet,
+  type SelectedToilet,
+  type UnconfirmedDetails,
+  unconfirmedFrom,
+} from "./selection";
 import type { CompressedLoo } from "./useMapData";
 
 export interface ToiletSelectOptions {
   /** The map moved while the details loaded: open the panel without moving the map back. */
   keepView?: boolean;
+  /** The server didn't confirm these details on this tap (see UnconfirmedDetails). */
+  unconfirmed?: UnconfirmedDetails;
 }
 
 interface MapMarkersProps {
@@ -21,7 +29,11 @@ interface MapMarkersProps {
   data: CompressedLoo[];
   activeFilters: ActiveFilters;
   selectedToiletId: string | null;
-  onToiletSelect: (loo: LooDetail, options?: ToiletSelectOptions) => void;
+  /**
+   * A toilet was tapped: its details (perhaps a copy the server didn't confirm), or, when they
+   * couldn't be loaded and none are saved, its basic toilet from the map data.
+   */
+  onToiletSelect: (toilet: SelectedToilet, options?: ToiletSelectOptions) => void;
   /**
    * Filled with a function that moves keyboard focus to a toilet's marker (or the cluster
    * it is folded into), returning false when it isn't drawn or isn't wholly in view (it
@@ -187,7 +199,8 @@ export default function MapMarkers({
 
       // Stale-while-revalidate: show the cached detail at once, then replace it
       // if the server has a newer version (a 304 returns the same object).
-      const handleClick = async (id: string, marker: L.Marker) => {
+      const handleClick = async (row: CompressedLoo, marker: L.Marker) => {
+        const id = row[0];
         lastClickedIdRef.current = id;
         const cached = peekLooDetail(id);
         if (cached) onToiletSelectRef.current(cached);
@@ -209,25 +222,39 @@ export default function MapMarkers({
           marker.getElement()?.classList.remove(LOADING_CLASS);
           map?.off("movestart", onMove);
         }
-        const { loo: fresh } = result;
+        const { loo } = result;
         if (lastClickedIdRef.current !== id) return;
-        if (!fresh) {
+        if (!loo) {
           // With a copy on screen the panel already says enough (a 404 shows as removed when
-          // the map data drops it). Otherwise say why nothing opened; tapping again retries.
-          if (!cached) {
-            toast.show({
-              id: LOAD_FAILED_TOAST_ID,
-              tone: "warning",
-              message: result.fresh ? NOT_FOUND_MESSAGE : LOAD_FAILED_MESSAGE,
-            });
+          // the map data drops it).
+          if (cached) return;
+          if (result.fresh) {
+            toast.show({ id: LOAD_FAILED_TOAST_ID, tone: "warning", message: NOT_FOUND_MESSAGE });
+            return;
           }
+          // No details and none saved (offline, a server error): open what the map data knows,
+          // which the panel replaces with the details once they load.
+          select(basicToilet(shownById.current.get(id) ?? row), moved ? { keepView: true } : {});
           return;
         }
-        if (fresh === cached) return;
+        const unconfirmed = unconfirmedFrom(result);
+        if (loo === cached) {
+          // The copy on screen couldn't be checked: let the panel say so, if it is still open.
+          if (unconfirmed && selectedToiletIdRef.current === id) select(loo, { unconfirmed });
+          return;
+        }
         // Don't reopen a panel the user closed while we were revalidating.
         if (cached && selectedToiletIdRef.current !== id) return;
-        if (moved) onToiletSelectRef.current(fresh, { keepView: true });
-        else onToiletSelectRef.current(fresh);
+        select(loo, {
+          ...(moved ? { keepView: true } : {}),
+          ...(unconfirmed ? { unconfirmed } : {}),
+        });
+      };
+
+      /** Selects with the options given, if any (none: a plain selection). */
+      const select = (toilet: SelectedToilet, options: ToiletSelectOptions) => {
+        if (Object.keys(options).length > 0) onToiletSelectRef.current(toilet, options);
+        else onToiletSelectRef.current(toilet);
       };
 
       const createMarker = (loo: CompressedLoo) => {
@@ -237,7 +264,7 @@ export default function MapMarkers({
           icon: getIcon(id === selectedToiletIdRef.current),
         });
         marker.on("click", () => {
-          handleClick(id, marker).catch((error) => console.error("Marker click failed:", error));
+          handleClick(loo, marker).catch((error) => console.error("Marker click failed:", error));
         });
         return marker;
       };

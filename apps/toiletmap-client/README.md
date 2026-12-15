@@ -119,7 +119,10 @@ CSS module into every map page. The code is in
   with `/api/loos/updates?since=<cursor>` (`src/api/mapCache.ts`). The server answers 400 to a
   cursor older than `SYNC_CURSOR_MAX_AGE_DAYS` (or one in the future) and the map starts again
   from the dump.
-- **Toilet details**: in memory, revalidated with `If-None-Match` (`src/api/loos.ts`).
+- **Toilet details**: in memory, revalidated with `If-None-Match` (`src/api/loos.ts`). Each
+  toilet opened is also saved in IndexedDB, up to `SAVED_LOO_DETAILS_LIMIT`, so it opens offline
+  (`src/api/savedLooDetails.ts`). Only the public `GET /api/loos/:id` response is saved.
+  `clearMapCache` (the developer tools' Clear cache and reload) removes them with the dataset.
 
 Server-side caching: [docs/architecture.md](../../docs/architecture.md#read-caching).
 

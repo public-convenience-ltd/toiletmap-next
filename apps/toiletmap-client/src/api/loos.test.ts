@@ -1,14 +1,41 @@
+import { clear, get, set } from "idb-keyval";
 import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from "vitest";
+import { SAVED_LOO_DETAILS_KEY } from "./constants";
 import {
   clearLooDetailCache,
   evictLooDetail,
   getLooById,
   getLooDetail,
   LOO_DETAIL_CACHE_SIZE,
+  LOO_DETAIL_TIMEOUT_MS,
   type LooDetail,
   peekLooDetail,
   primeLooDetail,
 } from "./loos";
+import { clearMapCache } from "./mapCache";
+import {
+  readSavedLooDetail,
+  SAVED_LOO_DETAILS_LIMIT,
+  savedLooDetailsWritten,
+} from "./savedLooDetails";
+
+/** Makes every idb-keyval call throw, as it does in a browser without IndexedDB. */
+const idb = vi.hoisted(() => ({ missing: false }));
+vi.mock("idb-keyval", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("idb-keyval")>();
+  const guard =
+    <A extends unknown[], R>(fn: (...args: A) => R) =>
+    (...args: A): R => {
+      if (idb.missing) throw new ReferenceError("indexedDB is not defined");
+      return fn(...args);
+    };
+  return {
+    ...actual,
+    get: guard(actual.get),
+    update: guard(actual.update),
+    del: guard(actual.del),
+  };
+});
 
 describe("getLooById (in-memory SWR cache)", () => {
   const loo = (id: string, name = `Loo ${id}`) => ({ id, name }) as unknown as LooDetail;
@@ -24,8 +51,10 @@ describe("getLooById (in-memory SWR cache)", () => {
       "If-None-Match",
     );
 
-  beforeEach(() => {
+  beforeEach(async () => {
     clearLooDetailCache();
+    await savedLooDetailsWritten();
+    await clear();
     fetchMock = vi.fn();
     global.fetch = fetchMock;
     vi.spyOn(console, "error").mockImplementation(() => undefined);
@@ -114,5 +143,181 @@ describe("getLooById (in-memory SWR cache)", () => {
     expect(peekLooDetail("id0")).not.toBeNull();
     expect(peekLooDetail("id1")).toBeNull();
     expect(peekLooDetail("extra")).not.toBeNull();
+  });
+});
+
+describe("getLooDetail (details saved on the device)", () => {
+  const loo = (id: string, name = `Loo ${id}`) => ({ id, name }) as unknown as LooDetail;
+  const ok = (body: unknown, etag: string | null = null) =>
+    new Response(JSON.stringify(body), {
+      status: 200,
+      headers: etag ? { "Content-Type": "application/json", ETag: etag } : {},
+    });
+  let fetchMock: Mock;
+
+  /** A new page: nothing in memory, the device's store as it was. */
+  const reload = async () => {
+    await savedLooDetailsWritten();
+    clearLooDetailCache();
+  };
+
+  beforeEach(async () => {
+    idb.missing = false;
+    clearLooDetailCache();
+    await savedLooDetailsWritten();
+    await clear();
+    fetchMock = vi.fn();
+    global.fetch = fetchMock;
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+  });
+
+  afterEach(() => {
+    idb.missing = false;
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  it("saves a 200 with its ETag and the time, and falls back to it on a later visit", async () => {
+    vi.spyOn(Date, "now").mockReturnValue(1_700_000_000_000);
+    fetchMock.mockResolvedValueOnce(ok(loo("a"), 'W/"loo-a-1"'));
+    expect(await getLooDetail("a")).toEqual({ loo: loo("a"), fresh: true });
+    await reload();
+    expect(await readSavedLooDetail("a")).toEqual({
+      loo: loo("a"),
+      etag: 'W/"loo-a-1"',
+      savedAt: 1_700_000_000_000,
+    });
+
+    fetchMock.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    // Not a server answer: flagged as a copy saved on an earlier visit, with when.
+    expect(await getLooDetail("a")).toEqual({
+      loo: loo("a"),
+      fresh: false,
+      savedAt: 1_700_000_000_000,
+    });
+    // The saved copy doesn't go into memory: the next request is a full one.
+    expect(peekLooDetail("a")).toBeNull();
+    fetchMock.mockResolvedValueOnce(new Response("boom", { status: 503 }));
+    expect((await getLooDetail("a")).savedAt).toBe(1_700_000_000_000);
+  });
+
+  it("prefers the copy in memory, which carries no saved date", async () => {
+    primeLooDetail(loo("a", "In memory"));
+    fetchMock.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    expect(await getLooDetail("a")).toEqual({ loo: loo("a", "In memory"), fresh: false });
+  });
+
+  it("reads a save that is still being written", async () => {
+    primeLooDetail(loo("a"));
+    expect((await readSavedLooDetail("a"))?.loo).toEqual(loo("a"));
+  });
+
+  it("saves what primeLooDetail is given, and moves the date on when a 304 confirms it", async () => {
+    const now = vi.spyOn(Date, "now").mockReturnValue(1_000);
+    primeLooDetail(loo("a"), 'W/"loo-a-1"');
+    await savedLooDetailsWritten();
+    expect((await readSavedLooDetail("a"))?.savedAt).toBe(1_000);
+
+    now.mockReturnValue(2_000);
+    fetchMock.mockResolvedValueOnce(new Response(null, { status: 304 }));
+    await getLooDetail("a");
+    await savedLooDetailsWritten();
+    expect(await readSavedLooDetail("a")).toEqual({
+      loo: loo("a"),
+      etag: 'W/"loo-a-1"',
+      savedAt: 2_000,
+    });
+  });
+
+  it("deletes the saved copy on a 404", async () => {
+    fetchMock.mockResolvedValueOnce(ok(loo("a")));
+    await getLooDetail("a");
+    fetchMock.mockResolvedValueOnce(new Response("{}", { status: 404 }));
+    expect(await getLooDetail("a")).toEqual({ loo: null, fresh: true });
+    await reload();
+    expect(await readSavedLooDetail("a")).toBeNull();
+    fetchMock.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    expect(await getLooDetail("a")).toEqual({ loo: null, fresh: false });
+  });
+
+  it(`keeps at most ${SAVED_LOO_DETAILS_LIMIT}, dropping the least recently saved`, async () => {
+    const now = vi.spyOn(Date, "now");
+    for (let i = 0; i <= SAVED_LOO_DETAILS_LIMIT; i++) {
+      now.mockReturnValue(10_000 + i);
+      primeLooDetail(loo(`id${i}`));
+    }
+    await savedLooDetailsWritten();
+    const record = await get<{ entries: Record<string, unknown> }>(SAVED_LOO_DETAILS_KEY);
+    expect(Object.keys(record?.entries ?? {})).toHaveLength(SAVED_LOO_DETAILS_LIMIT);
+    expect(await readSavedLooDetail("id0")).toBeNull();
+    expect(await readSavedLooDetail("id1")).not.toBeNull();
+    expect(await readSavedLooDetail(`id${SAVED_LOO_DETAILS_LIMIT}`)).not.toBeNull();
+
+    // Saving one again makes it the most recent: the next one in pushes out id2 instead.
+    now.mockReturnValue(20_000);
+    primeLooDetail(loo("id1"));
+    now.mockReturnValue(20_001);
+    primeLooDetail(loo("extra"));
+    await savedLooDetailsWritten();
+    expect(await readSavedLooDetail("id1")).not.toBeNull();
+    expect(await readSavedLooDetail("id2")).toBeNull();
+  });
+
+  it("ignores a saved record it doesn't recognise", async () => {
+    const entry = { loo: loo("a"), etag: null, savedAt: 1000 };
+    await set(SAVED_LOO_DETAILS_KEY, { schemaVersion: 99, entries: { a: entry } });
+    fetchMock.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    expect(await getLooDetail("a")).toEqual({ loo: null, fresh: false });
+  });
+
+  it("ignores a saved entry that is incomplete or filed under another toilet", async () => {
+    await set(SAVED_LOO_DETAILS_KEY, {
+      schemaVersion: 1,
+      entries: { a: { loo: loo("a") }, b: { loo: loo("c"), etag: null, savedAt: 1000 } },
+    });
+    fetchMock.mockRejectedValue(new TypeError("Failed to fetch"));
+    expect(await getLooDetail("a")).toEqual({ loo: null, fresh: false });
+    expect(await getLooDetail("b")).toEqual({ loo: null, fresh: false });
+  });
+
+  it("gives up on a stalled request after LOO_DETAIL_TIMEOUT_MS, as if offline", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    primeLooDetail(loo("a"), 'W/"loo-a-1"');
+    let signal: AbortSignal | undefined;
+    fetchMock.mockImplementationOnce((_url: string, init?: RequestInit) => {
+      signal = init?.signal ?? undefined;
+      return new Promise(() => undefined);
+    });
+    let settled = false;
+    const pending = getLooDetail("a").finally(() => {
+      settled = true;
+    });
+    await vi.advanceTimersByTimeAsync(LOO_DETAIL_TIMEOUT_MS - 1);
+    expect(settled).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(await pending).toEqual({ loo: loo("a"), fresh: false });
+    expect(signal?.aborted).toBe(true);
+  });
+
+  it("works as before without IndexedDB: nothing saved, nothing to fall back to", async () => {
+    idb.missing = true;
+    fetchMock.mockResolvedValueOnce(ok(loo("a"), 'W/"loo-a-1"'));
+    expect(await getLooDetail("a")).toEqual({ loo: loo("a"), fresh: true });
+    primeLooDetail(loo("b"));
+    await reload();
+    fetchMock.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    expect(await getLooDetail("a")).toEqual({ loo: null, fresh: false });
+    fetchMock.mockResolvedValueOnce(new Response("{}", { status: 404 }));
+    expect(await getLooDetail("a")).toEqual({ loo: null, fresh: true });
+    await savedLooDetailsWritten();
+  });
+
+  it("clearMapCache clears the saved details too", async () => {
+    primeLooDetail(loo("a"));
+    await savedLooDetailsWritten();
+    expect(await readSavedLooDetail("a")).not.toBeNull();
+    await clearMapCache();
+    expect(await readSavedLooDetail("a")).toBeNull();
+    expect(await get(SAVED_LOO_DETAILS_KEY)).toBeUndefined();
   });
 });

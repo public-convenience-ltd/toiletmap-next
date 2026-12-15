@@ -67,7 +67,11 @@ value in KV, which can hold or stop writes ([write safety](write-safety.md#kill-
 5. Clicking a toilet fetches `GET /api/loos/:id`, revalidated with its ETag. A `/loos/:id`
    page hands the island the toilet its server-side load found, which opens at once and is
    then checked with the API. Only a 404 counts as "not found": any other failure keeps the
-   address and offers Retry.
+   address and opens what step 6 allows, else offers Retry.
+6. Offline (or after a failure, or `LOO_DETAIL_TIMEOUT_MS`), a toilet opened before opens from
+   the details saved in IndexedDB, saying when they were saved. Any other toilet opens a basic
+   panel from its map tuple (features from the filter mask, directions from the geohash), which
+   the details replace once they load.
 
 Code: `apps/toiletmap-client/src/api/mapCache.ts` and `src/components/LooMap/useMapData.ts`;
 the server side is `getAllCompressed` and `getUpdates` in

@@ -9,7 +9,6 @@ import {
   ConfirmDialog,
   Icon,
   Notice,
-  Stack,
   TextArea,
 } from "toiletmap-design-system";
 import { type LooDetail, peekLooDetail } from "../../api/loos";
@@ -26,19 +25,24 @@ import { useMediaQuery } from "../../hooks/useMediaQuery";
 import { loginHref } from "../../utils/returnTo";
 import { sessionEndedSinceLoad } from "../../utils/siteNav";
 import type { LatLng } from "../LooForm/geometry";
+import { type BasicToilet, isBasicToilet } from "../LooMap/selection";
 import type { PanelLayout } from "../LooMap/viewport";
+import { BasicDetails } from "./BasicDetails";
 import {
   directionsUrl,
   distanceText,
   freshnessLine,
+  getFeatures,
   REMOVED_MESSAGE,
   removalSummary,
+  UNNAMED_TOILET,
 } from "./format";
 import { type PanelState, SHORT_MEDIA_QUERY, useLayoutReporter, usePanelMode } from "./layout";
+import { DirectionsButton, PanelBody, type PanelFrame } from "./PanelBody";
 import { Features, FeeAndNotes, OpeningHours } from "./ToiletDetails";
 import styles from "./ToiletDetailsPanel.module.css";
 
-export { REMOVED_MESSAGE, removalSummary } from "./format";
+export { REMOVED_MESSAGE, removalSummary, UNNAMED_TOILET } from "./format";
 
 export const PENDING_MESSAGE = "You suggested a change to this toilet — it's awaiting review.";
 export const RESTORED_MESSAGE = "Thanks — it's back on the map.";
@@ -52,7 +56,6 @@ export const VERIFIED_MESSAGE = "Thanks!";
 /** The verify button's accessible name; it reads "Yes" after "Is this information correct?". */
 export const VERIFY_LABEL = "Yes, this information is correct";
 export const VERIFY_QUESTION = "Is this information correct?";
-export const UNNAMED_TOILET = "Unnamed Toilet";
 
 /** Reads (without consuming) `?restore=1` when the address bar is on this toilet's page. */
 function hasRestoreParam(id: string): boolean {
@@ -96,19 +99,28 @@ export interface PanelControl {
 
 type RestoreState = { status: "idle" | "sending" } | { status: "done"; outcome: ChangeOutcome };
 
-export type VerifyState =
+type VerifyState =
   | { status: "idle" | "sending" }
   | { status: "done"; verifiedAt: string }
   | { status: "error"; message: string };
 
 export interface ToiletDetailsPanelProps {
-  toilet: LooDetail;
+  /**
+   * The toilet's details, or its basic toilet (only what the map data knows: see
+   * BasicDetails). The one can replace the other in place: the panel stays open as it was.
+   */
+  toilet: LooDetail | BasicToilet;
   onClose: () => void;
   /**
-   * The map's offline / stale-data message, repeated here while the panel covers the map's
-   * own. Shown, not announced: the map's copy is the live region.
+   * The map's offline / stale-data message, or the map's notice about these details (a copy
+   * the server hasn't confirmed, why a basic panel has no more), repeated here while the panel
+   * covers the map's own. Shown, not announced: the map's copy is the live region.
    */
   notice?: string;
+  /** A basic panel's "Try again": asks for the details again. */
+  onRetry?: () => void;
+  /** That request is in flight. */
+  retrying?: boolean;
   /**
    * The toilet is no longer on the map (deleted, or marked inactive since it was opened).
    * Shows a removed badge and hides the directions and edit actions. A toilet whose
@@ -150,12 +162,18 @@ export interface ToiletDetailsPanelProps {
  * to the Close button on expanding, to Details on collapsing, and back to `returnFocusTo` (or
  * the search box) on close.
  *
+ * A basic toilet shows its basic panel (BasicDetails) in the same frame, and its details
+ * replace it in place when they come: open or collapsed as it was, focus kept in the panel if
+ * it was there.
+ *
  * Positions itself absolutely: render it directly inside the (positioned) map container.
  */
 export default function ToiletDetailsPanel({
   toilet,
   onClose,
   notice,
+  onRetry,
+  retrying = false,
   removed = false,
   canWriteDirectly = false,
   userLocation = null,
@@ -186,37 +204,17 @@ export default function ToiletDetailsPanel({
   const returnFocusRef = useRef(returnFocusTo);
   returnFocusRef.current = returnFocusTo;
 
-  const today = londonClock(new Date()).dayIndex;
-
-  /** The toilet as changed by an action in this panel (a restore), until the prop changes. */
-  const [local, setLocal] = useState<{ base: LooDetail; value: LooDetail } | null>(null);
-  const [verify, setVerify] = useState<VerifyState>({ status: "idle" });
-  const [restore, setRestore] = useState<RestoreState>({ status: "idle" });
-  const [restoreOpen, setRestoreOpen] = useState(false);
-  const [restoreDetails, setRestoreDetails] = useState("");
-  const [pending, setPending] = useState<PendingChange | null>(() => readPendingChange(toilet.id));
-  const restoreResultRef = useRef<HTMLDivElement>(null);
-  const verifyStatusRef = useRef<HTMLDivElement>(null);
-  const restoreActionRef = useRef<HTMLDivElement>(null);
-
-  const override = local && local.base === toilet ? local.value : null;
-  // When the map says the toilet has gone, its refetched (inactive) detail may be cached:
-  // use it for the removal reason. The prop can still be the copy from before the removal.
-  const peeked = removed && !override ? peekLooDetail(toilet.id) : null;
-  const current: LooDetail =
-    override ?? (peeked && peeked.id === toilet.id && peeked.active === false ? peeked : toilet);
-  const isRemoved = override ? override.active === false : removed || current.active === false;
-  /** We have the removed record itself, so it can be restored from here. */
-  const canRestore = isRemoved && current.active === false;
-  const summary = canRestore ? removalSummary(current) : null;
-  const duplicateOf =
-    isRemoved && typeof current.duplicateOf === "string" && current.duplicateOf
-      ? current.duplicateOf
-      : null;
-
-  const looHref = `/loos/${encodeURIComponent(toilet.id)}`;
-  const editHref = `${looHref}/edit`;
-  const directionsHref = current.location && !isRemoved ? directionsUrl(current.location) : null;
+  const basic = isBasicToilet(toilet);
+  // The basic panel and the details are separate content, so swapping one for the other
+  // replaces the heading and buttons. Note now, before this render takes them off the page,
+  // whether focus is in the panel, so the new heading can take it after.
+  const basicRef = useRef(basic);
+  const refocusRef = useRef(false);
+  if (basicRef.current !== basic) {
+    basicRef.current = basic;
+    const active = typeof document === "undefined" ? null : document.activeElement;
+    refocusRef.current = !!active && rootRef.current?.contains(active) === true;
+  }
 
   useLayoutReporter(rootRef, mode, panelState, onLayoutChange);
 
@@ -233,6 +231,17 @@ export default function ToiletDetailsPanel({
     };
   }, []);
 
+  // The details replaced the basic panel (or the other way) with focus in it: it went with
+  // the old content, so put it on the heading. Focus elsewhere is left where it is.
+  useEffect(
+    function keepFocusInPanelWhenContentChanges() {
+      if (!refocusRef.current) return;
+      refocusRef.current = false;
+      headingRef.current?.focus({ preventScroll: true });
+    },
+    [basic],
+  );
+
   // Expanding focuses the Close button (as the legacy panel did); collapsing from inside the
   // details focuses Details, which replaces the button that had focus.
   useEffect(
@@ -243,33 +252,6 @@ export default function ToiletDetailsPanel({
       if (target === "details") detailsRef.current?.focus({ preventScroll: true });
     },
     [expanded],
-  );
-
-  // `?restore=1` (e.g. from the add form's "Is it back? Restore it") opens the restore prompt.
-  useEffect(function openRestorePromptFromLink() {
-    if (!hasRestoreParam(toilet.id)) return;
-    stripRestoreParam();
-    if (canRestore) setRestoreOpen(true);
-  }, []);
-
-  useEffect(
-    function focusRestoreResult() {
-      if (restore.status === "done") restoreResultRef.current?.focus();
-    },
-    [restore.status],
-  );
-
-  // A verification that succeeds removes the Yes button, taking focus with it: keep focus in
-  // the panel, on the result.
-  useEffect(
-    function keepFocusOnVerifyResult() {
-      if (verify.status !== "done" && verify.status !== "error") return;
-      const active = document.activeElement;
-      if (!active || active === document.body || !active.isConnected) {
-        verifyStatusRef.current?.focus({ preventScroll: true });
-      }
-    },
-    [verify.status],
   );
 
   // Escape on the map (outside the panel) collapses the expanded panel before closing it.
@@ -329,6 +311,131 @@ export default function ToiletDetailsPanel({
     scrollRef.current?.scrollTo?.({ top: 0 });
     headingRef.current?.focus({ preventScroll: true });
   };
+
+  const frame: PanelFrame = {
+    expanded,
+    short,
+    titleId,
+    detailsId,
+    headingRef,
+    closeRef,
+    detailsRef,
+    scrollRef,
+    expand,
+    collapse,
+    close,
+    backToTop,
+  };
+
+  return (
+    <section
+      ref={rootRef}
+      className={`toilet-panel ${styles.panel}`}
+      aria-labelledby={titleId}
+      data-state={panelState}
+      onKeyDown={onKeyDown}
+    >
+      {isBasicToilet(toilet) ? (
+        <BasicDetails
+          frame={frame}
+          toilet={toilet}
+          notice={notice}
+          onRetry={onRetry}
+          retrying={retrying}
+          userLocation={userLocation}
+        />
+      ) : (
+        <FullDetails
+          frame={frame}
+          toilet={toilet}
+          notice={notice}
+          removed={removed}
+          canWriteDirectly={canWriteDirectly}
+          userLocation={userLocation}
+        />
+      )}
+    </section>
+  );
+}
+
+interface FullDetailsProps {
+  frame: PanelFrame;
+  toilet: LooDetail;
+  notice?: string;
+  removed: boolean;
+  canWriteDirectly: boolean;
+  userLocation: LatLng | null;
+}
+
+/** A toilet's details in the panel, with its verify, edit, report and restore actions. */
+function FullDetails({
+  frame,
+  toilet,
+  notice,
+  removed,
+  canWriteDirectly,
+  userLocation,
+}: FullDetailsProps) {
+  const uid = useId();
+  const { titleId, backToTop } = frame;
+  const today = londonClock(new Date()).dayIndex;
+
+  /** The toilet as changed by an action in this panel (a restore), until the prop changes. */
+  const [local, setLocal] = useState<{ base: LooDetail; value: LooDetail } | null>(null);
+  const [verify, setVerify] = useState<VerifyState>({ status: "idle" });
+  const [restore, setRestore] = useState<RestoreState>({ status: "idle" });
+  const [restoreOpen, setRestoreOpen] = useState(false);
+  const [restoreDetails, setRestoreDetails] = useState("");
+  const [pending, setPending] = useState<PendingChange | null>(() => readPendingChange(toilet.id));
+  const restoreResultRef = useRef<HTMLDivElement>(null);
+  const verifyStatusRef = useRef<HTMLDivElement>(null);
+  const restoreActionRef = useRef<HTMLDivElement>(null);
+
+  const override = local && local.base === toilet ? local.value : null;
+  // When the map says the toilet has gone, its refetched (inactive) detail may be cached:
+  // use it for the removal reason. The prop can still be the copy from before the removal.
+  const peeked = removed && !override ? peekLooDetail(toilet.id) : null;
+  const current: LooDetail =
+    override ?? (peeked && peeked.id === toilet.id && peeked.active === false ? peeked : toilet);
+  const isRemoved = override ? override.active === false : removed || current.active === false;
+  /** We have the removed record itself, so it can be restored from here. */
+  const canRestore = isRemoved && current.active === false;
+  const summary = canRestore ? removalSummary(current) : null;
+  const duplicateOf =
+    isRemoved && typeof current.duplicateOf === "string" && current.duplicateOf
+      ? current.duplicateOf
+      : null;
+
+  const looHref = `/loos/${encodeURIComponent(toilet.id)}`;
+  const editHref = `${looHref}/edit`;
+  const directionsHref = current.location && !isRemoved ? directionsUrl(current.location) : null;
+
+  // `?restore=1` (e.g. from the add form's "Is it back? Restore it") opens the restore prompt.
+  useEffect(function openRestorePromptFromLink() {
+    if (!hasRestoreParam(toilet.id)) return;
+    stripRestoreParam();
+    if (canRestore) setRestoreOpen(true);
+  }, []);
+
+  useEffect(
+    function focusRestoreResult() {
+      if (restore.status === "done") restoreResultRef.current?.focus();
+    },
+    [restore.status],
+  );
+
+  // A verification that succeeds removes the Yes button, taking focus with it: keep focus in
+  // the panel, on the result.
+  useEffect(
+    function keepFocusOnVerifyResult() {
+      if (verify.status !== "done" && verify.status !== "error") return;
+      const active = document.activeElement;
+      if (!active || active === document.body || !active.isConnected) {
+        verifyStatusRef.current?.focus({ preventScroll: true });
+      }
+    },
+    [verify.status],
+  );
 
   const onVerify = async () => {
     if (verify.status === "sending") return;
@@ -481,14 +588,6 @@ export default function ToiletDetailsPanel({
 
   const name = current.name?.trim() || UNNAMED_TOILET;
   const distance = isRemoved ? null : distanceText(userLocation, current.location);
-  const title = (
-    <div className={styles.heading}>
-      <h2 id={titleId} className={styles.name} tabIndex={-1} ref={headingRef}>
-        {name}
-      </h2>
-      {distance && <p className={styles.distance}>{distance}</p>}
-    </div>
-  );
 
   const removalBadge = isRemoved ? (
     <Badge tone="error" role="status" class={styles.removalBadge}>
@@ -502,12 +601,7 @@ export default function ToiletDetailsPanel({
     </p>
   ) : null;
 
-  const directions = directionsHref ? (
-    <Button variant="primary" href={directionsHref} target="_blank" rel="noopener noreferrer">
-      <Icon icon="diamond-turn-right" size="medium" />
-      <span>Directions</span>
-    </Button>
-  ) : null;
+  const directions = directionsHref ? <DirectionsButton href={directionsHref} /> : null;
 
   const restoreAction =
     canRestore && !restoreOpen && !restoreSucceeded ? (
@@ -627,101 +721,54 @@ export default function ToiletDetailsPanel({
     </ConfirmDialog>
   ) : null;
 
-  /** The collapsed panel's Close, which closes it. */
-  const closePanelButton = (
-    <Button type="button" variant="secondary" class={styles.closeButton} onClick={close}>
-      <Icon icon="xmark" size="small" />
-      <span>Close</span>
-    </Button>
-  );
-
-  const body = expanded ? (
-    <div className={styles.expanded}>
-      <Button
-        ref={closeRef}
-        type="button"
-        variant="secondary"
-        class={styles.collapseButton}
-        onClick={collapse}
-        aria-expanded="true"
-        aria-controls={detailsId}
-      >
-        <Icon icon="xmark" size="medium" />
-        <span>Close</span>
-      </Button>
-      <div id={detailsId} className={styles.container} ref={scrollRef}>
-        <div className={styles.headingColumn}>
-          <Stack>
-            {title}
-            {notices}
-            {removalBadge}
-            {duplicateLink}
-            {directions}
-            {restoreAction}
-            {verifyFragment}
-            {lastChecked}
-          </Stack>
-        </div>
-        {/* A removed toilet keeps the four columns too (empty but for any notes), so its
-            heading column is no wider than any other toilet's. */}
-        {isRemoved ? <div className={styles.placeholder} /> : <Features toilet={current} />}
-        <FeeAndNotes toilet={current} showFee={!isRemoved} />
-        {isRemoved ? (
-          <div className={styles.placeholder} />
-        ) : (
-          <OpeningHours
-            hours={current.openingTimes}
-            today={today}
-            editHref={editHref}
-            titleId={titleId}
-            onBackToTop={backToTop}
-          />
-        )}
-      </div>
-    </div>
-  ) : (
-    <div className={styles.collapsed}>
-      <div className={styles.collapsedTitle}>
-        {title}
-        {removalBadge}
-        {!short && closePanelButton}
-      </div>
-      {(duplicateLink || notices) && (
-        <div className={styles.collapsedNotices}>
-          {duplicateLink}
-          {notices}
-        </div>
-      )}
-      <div className={styles.actions}>
-        {directions}
-        {restoreAction}
-        <Button
-          ref={detailsRef}
-          type="button"
-          variant="secondary"
-          onClick={expand}
-          aria-expanded="false"
-        >
-          <Icon icon="list" size="small" />
-          <span>Details</span>
-        </Button>
-      </div>
-      {/* On a short screen Close ends the one row, so it comes after the buttons in the
-          tab order too. */}
-      {short && closePanelButton}
-    </div>
-  );
-
   return (
-    <section
-      ref={rootRef}
-      className={`toilet-panel ${styles.panel}`}
-      aria-labelledby={titleId}
-      data-state={panelState}
-      onKeyDown={onKeyDown}
-    >
-      <Center gutter>{body}</Center>
+    <>
+      <Center gutter>
+        <PanelBody
+          frame={frame}
+          name={name}
+          distance={distance}
+          notices={notices}
+          badge={removalBadge}
+          aside={duplicateLink}
+          actions={
+            <>
+              {directions}
+              {restoreAction}
+            </>
+          }
+          more={
+            <>
+              {verifyFragment}
+              {lastChecked}
+            </>
+          }
+          columns={
+            <>
+              {/* A removed toilet keeps the four columns too (empty but for any notes), so its
+                  heading column is no wider than any other toilet's. */}
+              {isRemoved ? (
+                <div className={styles.placeholder} />
+              ) : (
+                <Features features={getFeatures(current)} />
+              )}
+              <FeeAndNotes toilet={current} showFee={!isRemoved} />
+              {isRemoved ? (
+                <div className={styles.placeholder} />
+              ) : (
+                <OpeningHours
+                  hours={current.openingTimes}
+                  today={today}
+                  editHref={editHref}
+                  titleId={titleId}
+                  onBackToTop={backToTop}
+                />
+              )}
+            </>
+          }
+        />
+      </Center>
       {restoreDialog}
-    </section>
+    </>
   );
 }

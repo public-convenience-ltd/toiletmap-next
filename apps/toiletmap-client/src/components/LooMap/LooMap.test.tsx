@@ -7,8 +7,11 @@ import { blankLoo } from "../../api/loos.testutil";
 import { stubLocalStorage } from "../../test/stubs.testutil";
 import { REMOVED_MESSAGE } from "../ToiletDetailsPanel";
 import LooMap from "./index";
+import type { ToiletSelectOptions } from "./MapMarkers";
 import {
   ADDED_MESSAGE,
+  BASIC_FAILED_MESSAGE,
+  BASIC_OFFLINE_MESSAGE,
   EMPTY_FILTERED_MESSAGE,
   EMPTY_MESSAGE,
   LOAD_FAILED_MESSAGE,
@@ -16,6 +19,7 @@ import {
   NOT_FOUND_MESSAGE,
   SAVED_MESSAGE,
 } from "./messages";
+import { basicToilet, type SelectedToilet } from "./selection";
 import type { CompressedLoo, MapDataState } from "./useMapData";
 
 // Leaflet doesn't run in happy-dom: a minimal fake map is enough for LooMap's own logic.
@@ -73,6 +77,14 @@ vi.mock("leaflet", () => {
   };
 });
 
+/**
+ * What a marker tap selects (see MapMarkers' onToiletSelect): by default the toilet's details,
+ * as the server sent them. A test sets it for a basic toilet or a saved copy.
+ */
+const markerTap = vi.hoisted(() => ({
+  current: null as null | ((row: CompressedLoo) => [SelectedToilet, ToiletSelectOptions?]),
+}));
+
 // Markers are replaced by one button per data row, calling onToiletSelect like a marker tap.
 vi.mock("./MapMarkers", () => ({
   default: function MapMarkersStub({
@@ -80,13 +92,21 @@ vi.mock("./MapMarkers", () => ({
     onToiletSelect,
   }: {
     data: CompressedLoo[];
-    onToiletSelect: (loo: LooDetail) => void;
+    onToiletSelect: (toilet: SelectedToilet, options?: ToiletSelectOptions) => void;
   }) {
     return (
       <div>
-        {data.map(([id]) => (
-          <button key={id} type="button" onClick={() => onToiletSelect(looFor(id))}>
-            Marker {id}
+        {data.map((row) => (
+          <button
+            key={row[0]}
+            type="button"
+            onClick={() => {
+              const tapped = markerTap.current?.(row);
+              if (tapped) onToiletSelect(...tapped);
+              else onToiletSelect(looFor(row[0]));
+            }}
+          >
+            Marker {row[0]}
           </button>
         ))}
       </div>
@@ -140,6 +160,10 @@ const ROWS: CompressedLoo[] = [
   ["bbb", "gcpvj1", 1],
 ];
 
+/** When a copy was saved on the device on an earlier visit, and what the panel says of it. */
+const SAVED_AT = Date.UTC(2026, 11, 3, 12);
+const SAVED_NOTICE = "Offline — showing details saved on 3 December 2026";
+
 const setMapData = (overrides: Partial<MapDataState> = {}) => {
   mapState.current = {
     data: ROWS,
@@ -157,6 +181,7 @@ const panelHeading = (name: string) => screen.findByRole("heading", { name });
 
 beforeEach(() => {
   setMapData();
+  markerTap.current = null;
   primeLooDetail.mockReset();
   peekLooDetail.mockReset();
   peekLooDetail.mockReturnValue(null);
@@ -447,13 +472,15 @@ describe("LooMap Back/Forward races", () => {
     expect(screen.queryByRole("heading")).not.toBeInTheDocument();
   });
 
-  it("keeps the address when Forward's request fails, and offers Retry", async () => {
+  it("keeps the address when Forward's request fails (and the map hasn't the toilet), and offers Retry", async () => {
     const user = userEvent.setup();
-    render(<LooMap />);
+    const { rerender } = render(<LooMap />);
     await user.click(screen.getByRole("button", { name: "Marker aaa" }));
     await panelHeading("Toilet aaa");
     const { go } = fakeTwoEntryHistory("aaa");
     act(() => go("/"));
+    setMapData({ data: [ROWS[1]], version: 2 });
+    rerender(<LooMap />);
 
     getLooDetail.mockResolvedValueOnce({ loo: null, fresh: false });
     act(() => go("toilet"));
@@ -466,6 +493,59 @@ describe("LooMap Back/Forward races", () => {
     await panelHeading("Toilet aaa");
     expect(window.location.pathname).toBe("/loos/aaa");
     expect(screen.queryByText(LOAD_FAILED_MESSAGE)).not.toBeInTheDocument();
+  });
+
+  it("opens the basic panel when Forward's request fails and the map has the toilet", async () => {
+    const user = userEvent.setup();
+    render(<LooMap />);
+    await user.click(screen.getByRole("button", { name: "Marker aaa" }));
+    await panelHeading("Toilet aaa");
+    const { go } = fakeTwoEntryHistory("aaa");
+    act(() => go("/"));
+
+    getLooDetail.mockResolvedValueOnce({ loo: null, fresh: false });
+    act(() => go("toilet"));
+    const heading = await panelHeading("Unnamed Toilet");
+    expect(heading.closest(".toilet-panel")).toHaveTextContent(BASIC_FAILED_MESSAGE);
+    expect(screen.queryByText(LOAD_FAILED_MESSAGE)).not.toBeInTheDocument();
+    expect(window.location.pathname).toBe("/loos/aaa");
+  });
+
+  it("opens a copy saved on an earlier visit on Forward, saying so", async () => {
+    const user = userEvent.setup();
+    setMapData({ status: "offline" });
+    render(<LooMap />);
+    await user.click(screen.getByRole("button", { name: "Marker aaa" }));
+    await panelHeading("Toilet aaa");
+    const { go } = fakeTwoEntryHistory("aaa");
+    act(() => go("/"));
+
+    getLooDetail.mockResolvedValueOnce({
+      loo: looFor("aaa", { name: "Saved copy" }),
+      fresh: false,
+      savedAt: SAVED_AT,
+    });
+    act(() => go("toilet"));
+    const heading = await panelHeading("Saved copy");
+    expect(heading.closest(".toilet-panel")).toHaveTextContent(SAVED_NOTICE);
+  });
+
+  it("says the copy Forward reopened couldn't be checked when its request fails", async () => {
+    const user = userEvent.setup();
+    render(<LooMap />);
+    await user.click(screen.getByRole("button", { name: "Marker aaa" }));
+    await panelHeading("Toilet aaa");
+    const { go } = fakeTwoEntryHistory("aaa");
+    act(() => go("/"));
+
+    const cached = looFor("aaa", { name: "Cached copy" });
+    peekLooDetail.mockReturnValue(cached);
+    getLooDetail.mockResolvedValueOnce({ loo: cached, fresh: false });
+    act(() => go("toilet"));
+    const panel = (await panelHeading("Cached copy")).closest(".toilet-panel");
+    await waitFor(() =>
+      expect(panel).toHaveTextContent("Couldn't refresh — showing details loaded earlier"),
+    );
   });
 });
 
@@ -522,8 +602,36 @@ describe("LooMap initial /loos/:id load", () => {
     );
   });
 
-  it("keeps the address when the initial request fails, and Retry opens the toilet", async () => {
+  it("opens the basic panel when the initial request fails and the map has the toilet", async () => {
+    getLooDetail.mockResolvedValueOnce({ loo: null, fresh: false });
+    window.history.replaceState(null, "", "/loos/aaa");
+    render(<LooMap initialToiletId="aaa" />);
+    await panelHeading("Unnamed Toilet");
+    expect(screen.queryByText(LOAD_FAILED_MESSAGE)).not.toBeInTheDocument();
+    expect(window.location.pathname).toBe("/loos/aaa");
+    // Moved to it, as for the toilet's details.
+    const { location } = basicToilet(ROWS[0]);
+    expect(fakeMap.setView).toHaveBeenCalledWith([location.lat, location.lng], 15, {
+      animate: false,
+    });
+  });
+
+  it("opens a copy saved on an earlier visit when the initial request fails, saying so", async () => {
+    setMapData({ status: "offline" });
+    getLooDetail.mockResolvedValueOnce({
+      loo: looFor("aaa", { name: "Saved copy" }),
+      fresh: false,
+      savedAt: SAVED_AT,
+    });
+    window.history.replaceState(null, "", "/loos/aaa");
+    render(<LooMap initialToiletId="aaa" />);
+    const heading = await panelHeading("Saved copy");
+    expect(heading.closest(".toilet-panel")).toHaveTextContent(SAVED_NOTICE);
+  });
+
+  it("keeps the address when the initial request fails (and the map hasn't the toilet), and Retry opens the toilet", async () => {
     const user = userEvent.setup();
+    setMapData({ data: [ROWS[1]] });
     getLooDetail
       .mockResolvedValueOnce({ loo: null, fresh: false })
       .mockResolvedValueOnce({ loo: null, fresh: false });
@@ -600,15 +708,18 @@ describe("LooMap initial /loos/:id load", () => {
       expect(window.location.pathname).toBe("/loos/aaa");
     });
 
-    it("stays as it is, with no message, when the check fails", async () => {
+    it("stays as it is when the check fails, with no toast: the panel says it wasn't checked", async () => {
       // getLooDetail falls back to the primed copy when the request fails.
       getLooDetail.mockResolvedValueOnce({ loo: handed, fresh: false });
       await openHanded();
       await waitFor(() => expect(getLooDetail).toHaveBeenCalledTimes(1));
       await afterNextFrame();
-      expect(screen.getByRole("heading", { name: "From the page" })).toBeInTheDocument();
+      const heading = screen.getByRole("heading", { name: "From the page" });
       expect(screen.queryByText(new RegExp(REMOVED_MESSAGE))).not.toBeInTheDocument();
       expect(screen.getByRole("list", { name: "Notifications" })).toBeEmptyDOMElement();
+      expect(heading.closest(".toilet-panel")).toHaveTextContent(
+        "Couldn't refresh — showing details loaded earlier",
+      );
     });
 
     it("doesn't overwrite a toilet the visitor opened before the check came back", async () => {
@@ -728,8 +839,14 @@ describe("LooMap freshness", () => {
     await act(async () => {
       await Promise.resolve();
     });
-    expect(screen.getByRole("heading", { name: "Toilet aaa" })).toBeInTheDocument();
+    const heading = screen.getByRole("heading", { name: "Toilet aaa" });
     expect(screen.queryByText(new RegExp(REMOVED_MESSAGE))).not.toBeInTheDocument();
+    // It says the copy couldn't be checked.
+    await waitFor(() =>
+      expect(heading.closest(".toilet-panel")).toHaveTextContent(
+        "Couldn't refresh — showing details loaded earlier",
+      ),
+    );
   });
 
   it("shows the removed state when the open toilet comes back inactive", async () => {
@@ -804,6 +921,174 @@ describe("LooMap freshness", () => {
     await user.keyboard("{Escape}");
     await waitFor(() => expect(container.querySelector(".toilet-panel")).toBeNull());
     expect(mapNotice).toHaveClass("map-freshness-notice--shown");
+  });
+});
+
+describe("LooMap offline details", () => {
+  /** How often the map has been moved so far. */
+  const moves = () =>
+    fakeMap.setView.mock.calls.length +
+    fakeMap.panBy.mock.calls.length +
+    fakeMap.panInside.mock.calls.length;
+  const liveNotice = (container: Element) =>
+    container.querySelector(".map-freshness-notice") as HTMLElement;
+  const toasts = () => screen.getByRole("list", { name: "Notifications" });
+
+  /** Opens toilet aaa's basic panel, as a tap with no connection and nothing saved does. */
+  const openBasic = async () => {
+    const user = userEvent.setup();
+    markerTap.current = (row) => [basicToilet(row)];
+    const view = render(<LooMap />);
+    await user.click(screen.getByRole("button", { name: "Marker aaa" }));
+    const heading = await panelHeading("Unnamed Toilet");
+    markerTap.current = null;
+    return { ...view, user, heading };
+  };
+
+  it("a tap with nothing saved opens the basic panel: one notice, announced by the map, no toast", async () => {
+    setMapData({ status: "offline" });
+    const { container, heading } = await openBasic();
+    const panel = heading.closest(".toilet-panel") as HTMLElement;
+    expect(window.location.pathname).toBe("/loos/aaa");
+    expect(panel).toHaveTextContent(BASIC_OFFLINE_MESSAGE);
+    expect(panel).not.toHaveTextContent("Offline — showing saved data");
+    expect(within(panel).getByRole("button", { name: "Try again" })).toBeInTheDocument();
+    // The map's live region says it, hidden behind the panel.
+    expect(liveNotice(container)).toHaveTextContent(BASIC_OFFLINE_MESSAGE);
+    expect(liveNotice(container)).not.toHaveClass("map-freshness-notice--shown");
+    expect(toasts()).toBeEmptyDOMElement();
+  });
+
+  it("says the details couldn't be loaded when the failure wasn't the connection", async () => {
+    const { heading } = await openBasic();
+    expect(heading.closest(".toilet-panel")).toHaveTextContent(BASIC_FAILED_MESSAGE);
+  });
+
+  it("says it's offline when the browser is, though the map's last sync went fine", async () => {
+    const onLine = vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
+    const { heading } = await openBasic();
+    expect(heading.closest(".toilet-panel")).toHaveTextContent(BASIC_OFFLINE_MESSAGE);
+    onLine.mockRestore();
+  });
+
+  it("a copy saved on an earlier visit says when it was saved, in place of the map's notice", async () => {
+    const user = userEvent.setup();
+    setMapData({ status: "offline" });
+    markerTap.current = (row) => [
+      looFor(row[0], { name: "Saved copy" }),
+      { unconfirmed: { savedAt: SAVED_AT } },
+    ];
+    const { container } = render(<LooMap />);
+    await user.click(screen.getByRole("button", { name: "Marker aaa" }));
+    const panel = (await panelHeading("Saved copy")).closest(".toilet-panel") as HTMLElement;
+    expect(panel).toHaveTextContent(SAVED_NOTICE);
+    expect(panel).not.toHaveTextContent("Offline — showing saved data");
+    expect(panel.querySelectorAll(".notice")).toHaveLength(1);
+    expect(liveNotice(container)).toHaveTextContent(SAVED_NOTICE);
+
+    // Closed, the map's own notice is back.
+    await user.keyboard("{Escape}");
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(container.querySelector(".toilet-panel")).toBeNull());
+    expect(liveNotice(container)).toHaveTextContent("Offline — showing saved data");
+  });
+
+  it("the copy on screen says it couldn't be checked when its revalidation fails", async () => {
+    const user = userEvent.setup();
+    markerTap.current = (row) => [looFor(row[0]), { unconfirmed: { savedAt: null } }];
+    render(<LooMap />);
+    await user.click(screen.getByRole("button", { name: "Marker aaa" }));
+    const panel = (await panelHeading("Toilet aaa")).closest(".toilet-panel");
+    expect(panel).toHaveTextContent("Couldn't refresh — showing details loaded earlier");
+  });
+
+  it("the details replace the basic panel when the browser is back online, without moving the map or focus", async () => {
+    setMapData({ status: "offline" });
+    await openBasic();
+    await afterNextFrame();
+    const before = moves();
+    const outside = screen.getByRole("link", { name: "Add a toilet here" });
+    outside.focus();
+
+    await act(async () => {
+      window.dispatchEvent(new Event("online"));
+      await Promise.resolve();
+    });
+    await panelHeading("Toilet aaa");
+    expect(getLooDetail).toHaveBeenLastCalledWith("aaa");
+    await afterNextFrame();
+    expect(moves()).toBe(before);
+    expect(outside).toHaveFocus();
+    expect(window.location.pathname).toBe("/loos/aaa");
+    expect(screen.queryByText(BASIC_OFFLINE_MESSAGE)).not.toBeInTheDocument();
+  });
+
+  it("the details replace the basic panel when the map syncs again", async () => {
+    setMapData({ status: "offline" });
+    const { rerender } = await openBasic();
+    expect(getLooDetail).not.toHaveBeenCalled();
+    setMapData({ status: "ok" });
+    rerender(<LooMap />);
+    await panelHeading("Toilet aaa");
+    expect(getLooDetail).toHaveBeenCalledTimes(1);
+  });
+
+  it("Try again asks again: a failure keeps the basic panel, then the details replace it", async () => {
+    setMapData({ status: "offline" });
+    const { user } = await openBasic();
+    getLooDetail.mockResolvedValueOnce({ loo: null, fresh: false });
+    await user.click(screen.getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(getLooDetail).toHaveBeenCalledTimes(1));
+    await afterNextFrame();
+    expect(screen.getByRole("heading", { name: "Unnamed Toilet" })).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Try again" }));
+    const heading = await panelHeading("Toilet aaa");
+    // Focus was on Try again: it moves to the new heading, not out of the panel.
+    await waitFor(() => expect(heading).toHaveFocus());
+    expect(toasts()).toBeEmptyDOMElement();
+  });
+
+  it("a 404 for the basic panel's toilet closes it and says it wasn't found", async () => {
+    const { user } = await openBasic();
+    getLooDetail.mockResolvedValueOnce({ loo: null, fresh: true });
+    await user.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByText(NOT_FOUND_MESSAGE)).toBeInTheDocument();
+    await waitFor(() =>
+      expect(screen.queryByRole("heading", { name: "Unnamed Toilet" })).not.toBeInTheDocument(),
+    );
+    await waitFor(() => expect(window.location.pathname).toBe("/"));
+  });
+
+  it("a saved copy is checked again when the browser is back online", async () => {
+    const user = userEvent.setup();
+    setMapData({ status: "offline" });
+    markerTap.current = (row) => [
+      looFor(row[0], { name: "Saved copy" }),
+      { unconfirmed: { savedAt: SAVED_AT } },
+    ];
+    render(<LooMap />);
+    await user.click(screen.getByRole("button", { name: "Marker aaa" }));
+    await panelHeading("Saved copy");
+    await act(async () => {
+      window.dispatchEvent(new Event("online"));
+      await Promise.resolve();
+    });
+    const panel = (await panelHeading("Toilet aaa")).closest(".toilet-panel");
+    expect(panel).not.toHaveTextContent(SAVED_NOTICE);
+  });
+
+  it("details the server confirmed aren't asked for again when the browser is back online", async () => {
+    const user = userEvent.setup();
+    markerTap.current = (row) => [looFor(row[0])];
+    render(<LooMap />);
+    await user.click(screen.getByRole("button", { name: "Marker aaa" }));
+    await panelHeading("Toilet aaa");
+    await act(async () => {
+      window.dispatchEvent(new Event("online"));
+      await Promise.resolve();
+    });
+    expect(getLooDetail).not.toHaveBeenCalled();
   });
 });
 
