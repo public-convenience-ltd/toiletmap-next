@@ -222,7 +222,7 @@ export default function ToiletDetailsPanel({
 
   // Focus the heading on open, and hand focus back on close if it was still in the panel
   // (closed from outside: Escape on the map, Back, another marker).
-  useEffect(() => {
+  useEffect(function focusHeadingOnOpen() {
     headingRef.current?.focus({ preventScroll: true });
     return () => {
       const root = rootRef.current;
@@ -235,55 +235,67 @@ export default function ToiletDetailsPanel({
 
   // Expanding focuses the Close button (as the legacy panel did); collapsing from inside the
   // details focuses Details, which replaces the button that had focus.
-  useEffect(() => {
-    const target = focusAfterToggle.current;
-    focusAfterToggle.current = null;
-    if (target === "close") closeRef.current?.focus({ preventScroll: true });
-    if (target === "details") detailsRef.current?.focus({ preventScroll: true });
-  }, [expanded]);
+  useEffect(
+    function focusAfterExpandToggle() {
+      const target = focusAfterToggle.current;
+      focusAfterToggle.current = null;
+      if (target === "close") closeRef.current?.focus({ preventScroll: true });
+      if (target === "details") detailsRef.current?.focus({ preventScroll: true });
+    },
+    [expanded],
+  );
 
   // `?restore=1` (e.g. from the add form's "Is it back? Restore it") opens the restore prompt.
-  useEffect(() => {
+  useEffect(function openRestorePromptFromLink() {
     if (!hasRestoreParam(toilet.id)) return;
     stripRestoreParam();
     if (canRestore) setRestoreOpen(true);
   }, []);
 
-  useEffect(() => {
-    if (restore.status === "done") restoreResultRef.current?.focus();
-  }, [restore.status]);
+  useEffect(
+    function focusRestoreResult() {
+      if (restore.status === "done") restoreResultRef.current?.focus();
+    },
+    [restore.status],
+  );
 
   // A verification that succeeds removes the Yes button, taking focus with it: keep focus in
   // the panel, on the result.
-  useEffect(() => {
-    if (verify.status !== "done" && verify.status !== "error") return;
-    const active = document.activeElement;
-    if (!active || active === document.body || !active.isConnected) {
-      verifyStatusRef.current?.focus({ preventScroll: true });
-    }
-  }, [verify.status]);
+  useEffect(
+    function keepFocusOnVerifyResult() {
+      if (verify.status !== "done" && verify.status !== "error") return;
+      const active = document.activeElement;
+      if (!active || active === document.body || !active.isConnected) {
+        verifyStatusRef.current?.focus({ preventScroll: true });
+      }
+    },
+    [verify.status],
+  );
 
   // Escape on the map (outside the panel) collapses the expanded panel before closing it.
-  useEffect(() => {
-    if (!controlRef) return;
-    const control: PanelControl = {
-      collapse: () => {
-        if (!expandedRef.current) return false;
-        // Focus moves to Details only from inside the panel or from nowhere: Escape on the
-        // map leaves it on the map.
-        const active = document.activeElement;
-        const lost = !active || active === document.body || !active.isConnected;
-        focusAfterToggle.current =
-          lost || rootRef.current?.contains(active) === true ? "details" : null;
-        setExpanded(false);
-        return true;
-      },
-    };
-    controlRef.current = control;
-    return () => {
-      if (controlRef.current === control) controlRef.current = null;
-    };
-  }, [controlRef]);
+  useEffect(
+    function provideCollapseControl() {
+      if (!controlRef) return;
+      const control: PanelControl = {
+        collapse: () => {
+          if (!expandedRef.current) return false;
+          // Focus moves to Details only from inside the panel or from nowhere: Escape on the
+          // map leaves it on the map.
+          const active = document.activeElement;
+          const lost = !active || active === document.body || !active.isConnected;
+          focusAfterToggle.current =
+            lost || rootRef.current?.contains(active) === true ? "details" : null;
+          setExpanded(false);
+          return true;
+        },
+      };
+      controlRef.current = control;
+      return () => {
+        if (controlRef.current === control) controlRef.current = null;
+      };
+    },
+    [controlRef],
+  );
 
   const expand = () => {
     focusAfterToggle.current = "close";

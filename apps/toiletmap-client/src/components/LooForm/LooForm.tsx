@@ -443,32 +443,40 @@ export default function LooForm({
   };
 
   // Draft autosave: every change is kept in sessionStorage until it is saved or discarded.
-  useEffect(() => {
-    if (outcome || leaving) return;
-    if (draftDirty || draftConflicts) persistDraft();
-    else clearDraft(storageKey);
-  }, [storageKey, base, draftForm, draftDirty, draftConflicts, outcome, leaving]);
+  useEffect(
+    function autosaveDraft() {
+      if (outcome || leaving) return;
+      if (draftDirty || draftConflicts) persistDraft();
+      else clearDraft(storageKey);
+    },
+    [storageKey, base, draftForm, draftDirty, draftConflicts, outcome, leaving],
+  );
 
-  // Warn before leaving the page with unsaved changes.
-  useEffect(() => {
-    if (!dirty || outcome || leaving) return;
-    const onBeforeUnload = (event: BeforeUnloadEvent) => {
-      if (allowUnloadRef.current) return;
-      event.preventDefault();
-      // Older browsers need returnValue set to show the prompt.
-      event.returnValue = "";
-    };
-    window.addEventListener("beforeunload", onBeforeUnload);
-    return () => window.removeEventListener("beforeunload", onBeforeUnload);
-  }, [dirty, outcome, leaving]);
+  useEffect(
+    function warnBeforeLeavingUnsaved() {
+      if (!dirty || outcome || leaving) return;
+      const onBeforeUnload = (event: BeforeUnloadEvent) => {
+        if (allowUnloadRef.current) return;
+        event.preventDefault();
+        // Older browsers need returnValue set to show the prompt.
+        event.returnValue = "";
+      };
+      window.addEventListener("beforeunload", onBeforeUnload);
+      return () => window.removeEventListener("beforeunload", onBeforeUnload);
+    },
+    [dirty, outcome, leaving],
+  );
 
-  useEffect(() => {
-    if (outcome) outcomeRef.current?.focus();
-  }, [outcome]);
+  useEffect(
+    function focusOutcome() {
+      if (outcome) outcomeRef.current?.focus();
+    },
+    [outcome],
+  );
 
   // The form renders after page load (client-only island), so the browser can't scroll to a
   // `#hours` / `#notes` / `#location` deep link by itself: do it once on mount.
-  useEffect(() => {
+  useEffect(function scrollToDeepLinkedSection() {
     let hash = "";
     try {
       hash = decodeURIComponent((window.location.hash ?? "").replace(/^#/, ""));
