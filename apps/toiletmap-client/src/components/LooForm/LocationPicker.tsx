@@ -422,17 +422,20 @@ export default function LocationPicker({
   };
 
   // A tap or click anywhere outside the search box closes its results.
-  useEffect(() => {
-    if (!searchOpen) return;
-    const onPointerDown = (event: Event) => {
-      const box = searchRef.current;
-      if (box && event.target instanceof Node && !box.contains(event.target)) {
-        dismissSearchRef.current();
-      }
-    };
-    document.addEventListener("pointerdown", onPointerDown);
-    return () => document.removeEventListener("pointerdown", onPointerDown);
-  }, [searchOpen]);
+  useEffect(
+    function closeSearchOnOutsideTap() {
+      if (!searchOpen) return;
+      const onPointerDown = (event: Event) => {
+        const box = searchRef.current;
+        if (box && event.target instanceof Node && !box.contains(event.target)) {
+          dismissSearchRef.current();
+        }
+      };
+      document.addEventListener("pointerdown", onPointerDown);
+      return () => document.removeEventListener("pointerdown", onPointerDown);
+    },
+    [searchOpen],
+  );
 
   // ── Nearby toilets ───────────────────────────────────────────
 
@@ -666,7 +669,7 @@ export default function LocationPicker({
     if (message) announce(message);
   };
 
-  useLayoutEffect(() => {
+  useLayoutEffect(function createPickerMap() {
     if (!container.current || mapRef.current) return;
     const start = hasValidLocation(location)
       ? { lat: location.lat, lng: location.lng, zoom: PLACED_ZOOM }
@@ -801,84 +804,96 @@ export default function LocationPicker({
     hasValidLocation(originalLocation) &&
     (phase === "moving" || shouldOfferLocationReset(originalLocation, location));
 
-  useLayoutEffect(() => {
-    const map = mapRef.current;
-    if (!map) return;
-    const moving = phase === "moving";
-    setInteractive(map, moving, container.current);
-    if (moving) {
-      scheduleNearby();
-    } else {
-      clearNearby();
-      setGeo({ kind: "idle" });
-    }
-    onMovingChangeRef.current?.(moving);
-  }, [phase]);
+  useLayoutEffect(
+    function syncMapWithPhase() {
+      const map = mapRef.current;
+      if (!map) return;
+      const moving = phase === "moving";
+      setInteractive(map, moving, container.current);
+      if (moving) {
+        scheduleNearby();
+      } else {
+        clearNearby();
+        setGeo({ kind: "idle" });
+      }
+      onMovingChangeRef.current?.(moving);
+    },
+    [phase],
+  );
 
   // The locked pin follows the kept location; the view re-centres on it.
-  useLayoutEffect(() => {
-    const map = mapRef.current;
-    if (!map) return;
-    if (phase === "moving" || !hasValidLocation(location)) {
-      pinRef.current?.remove();
-      pinRef.current = null;
-      return;
-    }
-    const at: [number, number] = [location.lat, location.lng];
-    if (pinRef.current) {
-      pinRef.current.setLatLng(at);
-    } else {
-      pinRef.current = L.marker(at, {
-        icon: makeIcon("default"),
-        interactive: false,
-        keyboard: false,
-      }).addTo(map);
-    }
-    const centreNow = map.getCenter();
-    // Also when the map is on another copy of the world (centre 185 for a pin at -175): the pin
-    // would be off screen there. The jump back looks like no move at all.
-    if (
-      distanceMeters(toLatLng(centreNow), location) > NOT_MOVED_METERS ||
-      Math.abs(centreNow.lng - location.lng) > 180
-    ) {
-      moveMap("sync", () =>
-        map.setView(at, Math.max(map.getZoom(), PLACED_ZOOM), { animate: false }),
-      );
-    }
-  }, [phase, location?.lat, location?.lng]);
+  useLayoutEffect(
+    function placeLockedPin() {
+      const map = mapRef.current;
+      if (!map) return;
+      if (phase === "moving" || !hasValidLocation(location)) {
+        pinRef.current?.remove();
+        pinRef.current = null;
+        return;
+      }
+      const at: [number, number] = [location.lat, location.lng];
+      if (pinRef.current) {
+        pinRef.current.setLatLng(at);
+      } else {
+        pinRef.current = L.marker(at, {
+          icon: makeIcon("default"),
+          interactive: false,
+          keyboard: false,
+        }).addTo(map);
+      }
+      const centreNow = map.getCenter();
+      // Also when the map is on another copy of the world (centre 185 for a pin at -175): the pin
+      // would be off screen there. The jump back looks like no move at all.
+      if (
+        distanceMeters(toLatLng(centreNow), location) > NOT_MOVED_METERS ||
+        Math.abs(centreNow.lng - location.lng) > 180
+      ) {
+        moveMap("sync", () =>
+          map.setView(at, Math.max(map.getZoom(), PLACED_ZOOM), { animate: false }),
+        );
+      }
+    },
+    [phase, location?.lat, location?.lng],
+  );
 
   // The ghost pin marks the saved location while it is not where the toilet is going.
-  useLayoutEffect(() => {
-    const map = mapRef.current;
-    if (!map) return;
-    if (!showGhost || !originalLocation) {
-      ghostRef.current?.remove();
-      ghostRef.current = null;
-      return;
-    }
-    const at: [number, number] = [originalLocation.lat, originalLocation.lng];
-    if (ghostRef.current) {
-      ghostRef.current.setLatLng(at);
-    } else {
-      ghostRef.current = L.marker(at, {
-        icon: makeIcon("muted"),
-        interactive: false,
-        keyboard: false,
-        zIndexOffset: -1000,
-      }).addTo(map);
-    }
-  }, [showGhost, originalLocation?.lat, originalLocation?.lng]);
+  useLayoutEffect(
+    function placeGhostPin() {
+      const map = mapRef.current;
+      if (!map) return;
+      if (!showGhost || !originalLocation) {
+        ghostRef.current?.remove();
+        ghostRef.current = null;
+        return;
+      }
+      const at: [number, number] = [originalLocation.lat, originalLocation.lng];
+      if (ghostRef.current) {
+        ghostRef.current.setLatLng(at);
+      } else {
+        ghostRef.current = L.marker(at, {
+          icon: makeIcon("muted"),
+          interactive: false,
+          keyboard: false,
+          zIndexOffset: -1000,
+        }).addTo(map);
+      }
+    },
+    [showGhost, originalLocation?.lat, originalLocation?.lng],
+  );
 
   // Re-sync the coordinate box only when the location changed for another reason (a kept
   // move, a reset, a rebase), never over text the user is still typing.
-  useEffect(() => {
-    if (coordDirtyRef.current) return;
-    setCoordText(formatCoordinates(hasValidLocation(location) ? location : null));
-    setCoordError(null);
-  }, [location?.lat, location?.lng]);
+  useEffect(
+    function resyncCoordinateBox() {
+      if (coordDirtyRef.current) return;
+      setCoordText(formatCoordinates(hasValidLocation(location) ? location : null));
+      setCoordError(null);
+    },
+    [location?.lat, location?.lng],
+  );
 
   // Move focus where an action said it should go, as soon as the DOM has caught up.
-  useLayoutEffect(() => {
+  useLayoutEffect(function moveFocusAfterAction() {
     const anchorTop = anchorTopRef.current;
     anchorTopRef.current = null;
     const target = pendingFocusRef.current;
@@ -934,56 +949,59 @@ export default function LocationPicker({
   });
 
   // Tell the form about the spot the pin is on while it isn't kept yet: it counts as a change.
-  useEffect(() => {
-    const report = onPendingChangeRef.current;
-    let pending: PendingLocation | null = null;
-    let issue: PickerIssue | null = null;
-    if (phase === "moving" && settled) {
-      const candidate = assessCandidate({
-        at: settled.centre,
-        zoom: settled.zoom,
-        current: hasValidLocation(location) ? location : null,
-        original,
-        placed: placedBy !== null,
-        jump: jump !== null,
-        promptOpen: prompt !== null,
-        approximate: approximate !== null,
-      });
-      issue = candidateIssue(candidate, settled.zoom, prompt !== null);
-      if (candidate.kind === "move") {
-        const checked =
-          !needsCheck(settled.centre) ||
-          (!!checkedAt && distanceMeters(checkedAt, settled.centre) <= NOT_MOVED_METERS);
-        pending = {
-          location: { lat: round6(settled.centre.lat), lng: round6(settled.centre.lng) },
-          keepable: candidate.issue === null,
-          issue: candidate.issue,
-          checked,
-        };
+  useEffect(
+    function reportPendingLocation() {
+      const report = onPendingChangeRef.current;
+      let pending: PendingLocation | null = null;
+      let issue: PickerIssue | null = null;
+      if (phase === "moving" && settled) {
+        const candidate = assessCandidate({
+          at: settled.centre,
+          zoom: settled.zoom,
+          current: hasValidLocation(location) ? location : null,
+          original,
+          placed: placedBy !== null,
+          jump: jump !== null,
+          promptOpen: prompt !== null,
+          approximate: approximate !== null,
+        });
+        issue = candidateIssue(candidate, settled.zoom, prompt !== null);
+        if (candidate.kind === "move") {
+          const checked =
+            !needsCheck(settled.centre) ||
+            (!!checkedAt && distanceMeters(checkedAt, settled.centre) <= NOT_MOVED_METERS);
+          pending = {
+            location: { lat: round6(settled.centre.lat), lng: round6(settled.centre.lng) },
+            keepable: candidate.issue === null,
+            issue: candidate.issue,
+            checked,
+          };
+        }
       }
-    }
-    if (issue !== lastIssueRef.current) {
-      lastIssueRef.current = issue;
-      onIssueChangeRef.current?.(issue);
-    }
-    if (!report) return;
-    const key = JSON.stringify(pending);
-    if (key === lastPendingRef.current) return;
-    lastPendingRef.current = key;
-    report(pending);
-  }, [
-    phase,
-    settled,
-    placedBy,
-    jump,
-    prompt,
-    approximate,
-    checkedAt,
-    location?.lat,
-    location?.lng,
-    original?.lat,
-    original?.lng,
-  ]);
+      if (issue !== lastIssueRef.current) {
+        lastIssueRef.current = issue;
+        onIssueChangeRef.current?.(issue);
+      }
+      if (!report) return;
+      const key = JSON.stringify(pending);
+      if (key === lastPendingRef.current) return;
+      lastPendingRef.current = key;
+      report(pending);
+    },
+    [
+      phase,
+      settled,
+      placedBy,
+      jump,
+      prompt,
+      approximate,
+      checkedAt,
+      location?.lat,
+      location?.lng,
+      original?.lat,
+      original?.lng,
+    ],
+  );
 
   // ── Actions ──────────────────────────────────────────────────
 
@@ -1160,31 +1178,34 @@ export default function LocationPicker({
   };
 
   // Moving on to another question (focus or a click outside the picker) keeps a safe move.
-  useEffect(() => {
-    if (phase !== "moving") return;
-    // Outside the picker, and not around it either: WebKit focuses the nearest focusable
-    // ancestor (the question's wrapper) when a button inside the picker is tapped.
-    const outside = (target: EventTarget | null) => {
-      const root = rootRef.current;
-      return target instanceof Node && !!root && !root.contains(target) && !target.contains(root);
-    };
-    const onFocusIn = (event: FocusEvent) => {
-      if (outside(event.target)) keepOnce();
-    };
-    const onClick = (event: MouseEvent) => {
-      if (outside(event.target)) keepOnce();
-    };
-    document.addEventListener("focusin", onFocusIn, true);
-    document.addEventListener("click", onClick, true);
-    return () => {
-      document.removeEventListener("focusin", onFocusIn, true);
-      document.removeEventListener("click", onClick, true);
-    };
-  }, [phase]);
+  useEffect(
+    function keepMoveOnLeavingPicker() {
+      if (phase !== "moving") return;
+      // Outside the picker, and not around it either: WebKit focuses the nearest focusable
+      // ancestor (the question's wrapper) when a button inside the picker is tapped.
+      const outside = (target: EventTarget | null) => {
+        const root = rootRef.current;
+        return target instanceof Node && !!root && !root.contains(target) && !target.contains(root);
+      };
+      const onFocusIn = (event: FocusEvent) => {
+        if (outside(event.target)) keepOnce();
+      };
+      const onClick = (event: MouseEvent) => {
+        if (outside(event.target)) keepOnce();
+      };
+      document.addEventListener("focusin", onFocusIn, true);
+      document.addEventListener("click", onClick, true);
+      return () => {
+        document.removeEventListener("focusin", onFocusIn, true);
+        document.removeEventListener("click", onClick, true);
+      };
+    },
+    [phase],
+  );
 
   // Touching the locked map explains the lock. With a mouse, dragging it unlocks it and keeps
   // panning (as the old map did); a tap or click never moves anything.
-  useEffect(() => {
+  useEffect(function respondToLockedMapGestures() {
     const el = container.current;
     if (!el) return;
     let gesture: {
@@ -1452,7 +1473,7 @@ export default function LocationPicker({
 
   // ── The form's handle ────────────────────────────────────────
 
-  useLayoutEffect(() => {
+  useLayoutEffect(function provideFormController() {
     if (!controllerRef) return;
     controllerRef.current = {
       resolve: keepOnce,
@@ -1486,12 +1507,11 @@ export default function LocationPicker({
       },
     };
   });
-  useEffect(
-    () => () => {
+  useEffect(function releaseFormControllerOnUnmount() {
+    return () => {
       if (controllerRef) controllerRef.current = null;
-    },
-    [],
-  );
+    };
+  }, []);
 
   // ── Render ───────────────────────────────────────────────────
 

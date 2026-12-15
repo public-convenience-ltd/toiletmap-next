@@ -121,9 +121,12 @@ export default function DeveloperToolsPanel({
   const bodyRef = useRef<HTMLDivElement>(null);
 
   // Each open starts at the top, not where the last one was scrolled to.
-  useLayoutEffect(() => {
-    if (open && bodyRef.current) bodyRef.current.scrollTop = 0;
-  }, [open]);
+  useLayoutEffect(
+    function scrollToTopOnOpen() {
+      if (open && bodyRef.current) bodyRef.current.scrollTop = 0;
+    },
+    [open],
+  );
 
   const loadCache = () => {
     readCacheStats().then(
@@ -137,40 +140,52 @@ export default function DeveloperToolsPanel({
   };
 
   // While open: read the cache now, whenever the data changes, and whenever any tab writes it.
-  useEffect(() => {
-    if (!open) return;
-    loadCache();
-    return subscribe(() => loadCache());
-  }, [open, mapData.version, mapData.lastSyncedAt]);
+  useEffect(
+    function readCacheWhileOpen() {
+      if (!open) return;
+      loadCache();
+      return subscribe(() => loadCache());
+    },
+    [open, mapData.version, mapData.lastSyncedAt],
+  );
 
   // While open: follow the map as it moves (once a frame at most).
-  useEffect(() => {
-    if (!open || !map) return;
-    let frame = 0;
-    const update = () => {
-      cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(() => setMapStats(readMapStats(map)));
-    };
-    setMapStats(readMapStats(map));
-    map.on("move zoomend moveend", update);
-    return () => {
-      cancelAnimationFrame(frame);
-      map.off("move zoomend moveend", update);
-    };
-  }, [open, map, mapData.version]);
+  useEffect(
+    function followMapWhileOpen() {
+      if (!open || !map) return;
+      let frame = 0;
+      const update = () => {
+        cancelAnimationFrame(frame);
+        frame = requestAnimationFrame(() => setMapStats(readMapStats(map)));
+      };
+      setMapStats(readMapStats(map));
+      map.on("move zoomend moveend", update);
+      return () => {
+        cancelAnimationFrame(frame);
+        map.off("move zoomend moveend", update);
+      };
+    },
+    [open, map, mapData.version],
+  );
 
   // Keep "3 min ago" honest while open.
-  useEffect(() => {
-    if (!open) return;
-    const timer = setInterval(() => setNow(Date.now()), 15_000);
-    return () => clearInterval(timer);
-  }, [open]);
+  useEffect(
+    function refreshRelativeTimes() {
+      if (!open) return;
+      const timer = setInterval(() => setNow(Date.now()), 15_000);
+      return () => clearInterval(timer);
+    },
+    [open],
+  );
 
-  useEffect(() => {
-    if (open) return;
-    setDataMessage("");
-    setMapMessage("");
-  }, [open]);
+  useEffect(
+    function clearMessagesOnClose() {
+      if (open) return;
+      setDataMessage("");
+      setMapMessage("");
+    },
+    [open],
+  );
 
   const env = developer.environment || "Not set";
   const serverUrl = developer.serverUrl.replace(/\/+$/, "");

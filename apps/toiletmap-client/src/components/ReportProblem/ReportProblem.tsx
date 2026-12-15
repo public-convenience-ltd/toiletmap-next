@@ -103,13 +103,16 @@ const signInHref = () => loginHref(currentPath("/"));
 function useFocusOnChange(key: unknown) {
   const ref = useRef<HTMLHeadingElement>(null);
   const first = useRef(true);
-  useEffect(() => {
-    if (first.current) {
-      first.current = false;
-      return;
-    }
-    ref.current?.focus();
-  }, [key]);
+  useEffect(
+    function focusOnLaterChanges() {
+      if (first.current) {
+        first.current = false;
+        return;
+      }
+      ref.current?.focus();
+    },
+    [key],
+  );
   return ref;
 }
 
@@ -170,17 +173,26 @@ export default function ReportProblem({
     }
   };
 
-  useEffect(() => {
-    if (choice === "duplicate" && nearby.status === "idle") loadNearby();
-  }, [choice]);
+  useEffect(
+    function loadNearbyForDuplicate() {
+      if (choice === "duplicate" && nearby.status === "idle") loadNearby();
+    },
+    [choice],
+  );
 
-  useEffect(() => {
-    if (submitError) submitErrorRef.current?.focus();
-  }, [submitError]);
+  useEffect(
+    function focusSubmitError() {
+      if (submitError) submitErrorRef.current?.focus();
+    },
+    [submitError],
+  );
 
-  useEffect(() => {
-    if (undo.status === "done") undoResultRef.current?.focus();
-  }, [undo.status]);
+  useEffect(
+    function focusUndoResult() {
+      if (undo.status === "done") undoResultRef.current?.focus();
+    },
+    [undo.status],
+  );
 
   const nearbyItems = nearby.status === "loaded" ? nearby.items : [];
   const duplicateLoo = nearbyItems.find((item) => item.id === duplicateOf) ?? null;
