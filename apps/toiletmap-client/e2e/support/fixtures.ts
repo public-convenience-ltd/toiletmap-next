@@ -38,8 +38,8 @@ type WorkerFixtures = {
 
 /**
  * Signs in through the client's real flow: /auth/login → mock Auth0 login page
- * → "Continue as Test User" → /auth/callback (sets access_token, id_token and
- * the signed_in flag) → /.
+ * → "Continue as Test User" → /auth/callback (sets access_token, id_token, the
+ * signed_in flag and, as Test User is an admin, the admin_link flag) → /.
  */
 async function signInThroughMockAuth(page: Page): Promise<void> {
   await page.goto("/auth/login");
@@ -47,7 +47,7 @@ async function signInThroughMockAuth(page: Page): Promise<void> {
   await page.waitForURL(`${CLIENT_URL}/`);
   const names = (await page.context().cookies(CLIENT_URL)).map((c) => c.name);
   expect(names, "callback should set the session cookies").toEqual(
-    expect.arrayContaining(["access_token", "id_token", "signed_in"]),
+    expect.arrayContaining(["access_token", "id_token", "signed_in", "admin_link"]),
   );
 }
 
@@ -66,6 +66,8 @@ async function injectedSessionState(user?: MockUser): Promise<StorageState> {
     cookies: [
       { ...cookie, name: "access_token", value: accessToken, httpOnly: true },
       { ...cookie, name: "signed_in", value: "1", httpOnly: false },
+      // The default "Test User" has access:admin; a MockUser has no permissions.
+      ...(user ? [] : [{ ...cookie, name: "admin_link", value: "1", httpOnly: false }]),
     ],
     origins: [],
   };

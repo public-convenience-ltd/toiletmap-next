@@ -201,13 +201,15 @@ such as `/api/auth/me` and legacy-only static files are 404s.
 - `/auth/login` keeps `returnTo` in a short-lived httpOnly cookie next to `state` and `nonce`.
   `/auth/callback` checks it again before redirecting.
 - `/auth/callback` writes the session cookies only after every step that can fail.
-  `access_token` and `id_token` are httpOnly. The only readable cookie is the value-less
-  `signed_in=1` flag (`src/utils/session.ts`), so page scripts never see a name, email or sub.
+  `access_token` and `id_token` are httpOnly. The only readable cookies are value-less flags
+  (`src/utils/session.ts`): `signed_in=1`, and `admin_link=1` when the access token's
+  `permissions` claim has `access:admin` (deleted otherwise), which only shows the menu's
+  "Admin" link. Page scripts never see a name, email or sub.
   Pages that show "You suggested a change" notices get only `pendingAccountKey`
   (`src/server/pendingAccount.ts`), a truncated hash of a fixed prefix and the sub, to match
   those notices on this device.
-  The old `user_info` cookie is deleted at sign-in and sign-out. All three expire with the
-  access token, with no refresh. When the flag has gone since the page loaded, the contribution
+  The old `user_info` cookie is deleted at sign-in and sign-out. The session cookies all expire
+  with the access token, with no refresh. When the flag has gone since the page loaded, the contribution
   forms send nothing and ask the visitor to sign in again (`sessionEndedSinceLoad` in
   `src/utils/siteNav.ts`), so the change is not queued as anonymous.
 - **`safeReturnTo`** (`src/utils/returnTo.ts`) accepts only a same-origin path. It refuses

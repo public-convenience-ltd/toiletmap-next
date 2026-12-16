@@ -1,6 +1,6 @@
 import { render, screen } from "@testing-library/preact";
 import { afterEach, describe, expect, it } from "vitest";
-import { hasSessionCookie, siteNavLinks } from "../../utils/siteNav";
+import { hasAdminLinkCookie, hasSessionCookie, siteNavLinks } from "../../utils/siteNav";
 import SiteHeader from "./SiteHeader";
 
 /** Sets a cookie the way the browser would see the sign-in's non-httpOnly `signed_in` flag. */
@@ -45,6 +45,28 @@ describe("siteNavLinks", () => {
       { href: "/auth/logout", label: "Sign out" },
     ]);
   });
+
+  it("adds Admin after the contributions link only for a signed-in visitor with the flag", () => {
+    // With the plain links: directly after Contributions, before the button.
+    expect(
+      siteNavLinks({ isAuthenticated: true, isAdmin: true, signInHref: "/auth/login" }),
+    ).toEqual([
+      { href: "/about", label: "About" },
+      { href: "/posts", label: "Blog" },
+      { href: "/contact", label: "Contact" },
+      { href: "/feedback", label: "Feedback" },
+      { href: "/contributions", label: "Contributions" },
+      { href: "/admin", label: "Admin" },
+      { href: "/loos/add", label: "Add a toilet", button: true },
+      { href: "/auth/logout", label: "Sign out" },
+    ]);
+    const hrefs = (isAuthenticated: boolean, isAdmin?: boolean) =>
+      siteNavLinks({ isAuthenticated, isAdmin, signInHref: "/auth/login" }).map((l) => l.href);
+    expect(hrefs(true, false)).not.toContain("/admin");
+    expect(hrefs(true)).not.toContain("/admin");
+    // A flag left without a session shows nothing.
+    expect(hrefs(false, true)).not.toContain("/admin");
+  });
 });
 
 describe("hasSessionCookie", () => {
@@ -55,6 +77,16 @@ describe("hasSessionCookie", () => {
     expect(hasSessionCookie("user_info=%7B%7D")).toBe(false);
     expect(hasSessionCookie("")).toBe(false);
     expect(hasSessionCookie(undefined)).toBe(false);
+  });
+});
+
+describe("hasAdminLinkCookie", () => {
+  it("looks for a non-empty admin_link flag", () => {
+    expect(hasAdminLinkCookie("signed_in=1; admin_link=1")).toBe(true);
+    expect(hasAdminLinkCookie("admin_link=")).toBe(false);
+    expect(hasAdminLinkCookie("signed_in=1")).toBe(false);
+    expect(hasAdminLinkCookie("not_admin_link=1")).toBe(false);
+    expect(hasAdminLinkCookie(undefined)).toBe(false);
   });
 });
 
@@ -79,6 +111,40 @@ describe("SiteHeader", () => {
     expect(await screen.findAllByRole("link", { name: "Sign out" })).not.toHaveLength(0);
     expect(navHrefs()).toContain("/auth/logout");
     expect(navHrefs()).toContain("/contributions");
+  });
+
+  it("reads the admin-link flag itself on prerendered pages", async () => {
+    setCookie("signed_in=1; path=/");
+    setCookie("admin_link=1; path=/");
+    render(<SiteHeader logoSrc="/logo.svg" signInHref="/auth/login" />);
+    expect(await screen.findAllByRole("link", { name: "Admin" })).not.toHaveLength(0);
+    const hrefs = navHrefs();
+    expect(hrefs.indexOf("/admin")).toBe(hrefs.indexOf("/contributions") + 1);
+    expect(hrefs.indexOf("/admin")).toBeLessThan(hrefs.indexOf("/loos/add"));
+  });
+
+  it("shows no Admin link without the flag", async () => {
+    setCookie("signed_in=1; path=/");
+    render(<SiteHeader logoSrc="/logo.svg" signInHref="/auth/login" />);
+    await screen.findAllByRole("link", { name: "Sign out" });
+    expect(navHrefs()).not.toContain("/admin");
+  });
+
+  it("never shows Admin signed out, even with a stale flag", () => {
+    setCookie("admin_link=1; path=/");
+    render(<SiteHeader logoSrc="/logo.svg" signInHref="/auth/login" />);
+    expect(navHrefs()).toContain("/auth/login");
+    expect(navHrefs()).not.toContain("/admin");
+  });
+
+  it("uses the server's admin-link state when given", () => {
+    setCookie("admin_link=1; path=/");
+    render(
+      <SiteHeader logoSrc="/logo.svg" isAuthenticated isAdmin={false} signInHref="/auth/login" />,
+    );
+    expect(navHrefs()).not.toContain("/admin");
+    render(<SiteHeader logoSrc="/logo.svg" isAuthenticated isAdmin signInHref="/auth/login" />);
+    expect(navHrefs()).toContain("/admin");
   });
 
   it("shows Sign in when there is no session", () => {
