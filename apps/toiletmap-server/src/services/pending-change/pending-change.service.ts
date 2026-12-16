@@ -123,6 +123,13 @@ export type ReviewResult<T> =
   | { status: "already_reviewed" }
   | { status: "approved" | "rejected"; detail: T | null };
 
+/** Thrown inside {@link PendingChangeService.approveAll} to roll back when a change cannot be claimed. */
+class UnclaimedError extends Error {
+  constructor(readonly status: "not_found" | "already_reviewed") {
+    super("A pending change could not be claimed");
+  }
+}
+
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** Pending-change ids are UUIDs; anything else can never match a row. */
@@ -437,34 +444,90 @@ export class PendingChangeService {
   ): Promise<ReviewResult<T>> {
     if (!isPendingChangeId(id)) return Promise.resolve({ status: "not_found" });
 
-    return this.prisma.$transaction(async (tx): Promise<ReviewResult<T>> => {
-      const reviewedAt = new Date();
-      const claimed = await tx.pending_change.updateMany({
-        where: { id, status: "pending" },
-        data: { status: decision, reviewed_by: reviewedBy, reviewed_at: reviewedAt },
-      });
+    return this.prisma.$transaction((tx) =>
+      this.claimAndApply(tx, id, decision, reviewedBy, apply),
+    );
+  }
 
-      if (claimed.count === 0) {
-        const existing = await tx.pending_change.findUnique({
-          where: { id },
+  /**
+   * Approves several pending changes in one transaction, oldest first, each claimed and applied
+   * as {@link review} does: all of them or none. If any cannot be claimed (already reviewed, or
+   * not found) or `apply` throws, the transaction rolls back and every change stays pending.
+   */
+  async approveAll<T>(
+    ids: string[],
+    reviewedBy: string,
+    apply: (tx: Prisma.TransactionClient, change: PendingChange) => Promise<ReviewApplyOutcome<T>>,
+  ): Promise<
+    | { status: "not_found" | "already_reviewed" }
+    | {
+        status: "reviewed";
+        results: Array<{ id: string; status: "approved" | "rejected"; detail: T | null }>;
+      }
+  > {
+    const unique = [...new Set(ids)];
+    if (unique.length === 0 || !unique.every(isPendingChangeId)) return { status: "not_found" };
+    try {
+      return await this.prisma.$transaction(async (tx) => {
+        const queued = await tx.pending_change.findMany({
+          where: { id: { in: unique } },
           select: { id: true },
+          orderBy: [{ submitted_at: "asc" }, { id: "asc" }],
         });
-        return existing ? { status: "already_reviewed" } : { status: "not_found" };
-      }
+        if (queued.length !== unique.length) throw new UnclaimedError("not_found");
+        const results = [];
+        for (const { id } of queued) {
+          const result = await this.claimAndApply(tx, id, "approved", reviewedBy, apply);
+          if (result.status === "not_found" || result.status === "already_reviewed") {
+            throw new UnclaimedError(result.status);
+          }
+          results.push({ id, ...result });
+        }
+        return { status: "reviewed" as const, results };
+      });
+    } catch (error) {
+      if (error instanceof UnclaimedError) return { status: error.status };
+      throw error;
+    }
+  }
 
-      if (!apply) return { status: decision, detail: null };
-
-      const claimedRow = await tx.pending_change.findUniqueOrThrow({ where: { id } });
-      const outcome = await apply(tx, readPendingChange(claimedRow));
-
-      if (outcome.status !== decision) {
-        await tx.pending_change.update({
-          where: { id },
-          data: { status: outcome.status },
-        });
-      }
-
-      return { status: outcome.status, detail: outcome.detail };
+  /**
+   * Claims one pending change inside `tx` (`UPDATE ... WHERE id = ? AND status = 'pending'`) and,
+   * when claimed, runs `apply` on it and records what it decided.
+   */
+  private async claimAndApply<T>(
+    tx: Prisma.TransactionClient,
+    id: string,
+    decision: "approved" | "rejected",
+    reviewedBy: string,
+    apply?: (tx: Prisma.TransactionClient, change: PendingChange) => Promise<ReviewApplyOutcome<T>>,
+  ): Promise<ReviewResult<T>> {
+    const reviewedAt = new Date();
+    const claimed = await tx.pending_change.updateMany({
+      where: { id, status: "pending" },
+      data: { status: decision, reviewed_by: reviewedBy, reviewed_at: reviewedAt },
     });
+
+    if (claimed.count === 0) {
+      const existing = await tx.pending_change.findUnique({
+        where: { id },
+        select: { id: true },
+      });
+      return existing ? { status: "already_reviewed" } : { status: "not_found" };
+    }
+
+    if (!apply) return { status: decision, detail: null };
+
+    const claimedRow = await tx.pending_change.findUniqueOrThrow({ where: { id } });
+    const outcome = await apply(tx, readPendingChange(claimedRow));
+
+    if (outcome.status !== decision) {
+      await tx.pending_change.update({
+        where: { id },
+        data: { status: outcome.status },
+      });
+    }
+
+    return { status: outcome.status, detail: outcome.detail };
   }
 }
