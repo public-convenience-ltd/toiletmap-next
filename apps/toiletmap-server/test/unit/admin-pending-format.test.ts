@@ -1,11 +1,13 @@
 import { describe, expect, it } from "vitest";
 import {
+  blockRows,
   categoryLabel,
   changedDays,
   changedSinceSubmission,
   changedSinceText,
   changeKind,
   compassDirection,
+  conflictText,
   createValues,
   distanceText,
   editChanges,
@@ -15,7 +17,6 @@ import {
   mapViewPath,
   moveText,
   nearbyText,
-  sameToiletText,
   unchangedLabel,
 } from "../../src/admin/pages/pending/format";
 import { formatDateTime, relativeTime } from "../../src/admin/utils/time";
@@ -199,35 +200,102 @@ describe("pending format: what a change would do", () => {
     expect(changedSinceSubmission(null, "2026-12-02T09:00:00.000Z")).toBe(false);
     expect(changedSinceSubmission(base, undefined)).toBe(false);
   });
+});
 
-  it("says what other changes to the same toilet are waiting", () => {
-    const same = { shared: [], sharedBy: 0 };
-    expect(sameToiletText({ ...same, others: 1, earlier: 0 })).toBe(
-      "1 other change to this toilet is waiting, sent after this one. Review them oldest first.",
+describe("pending format: several changes to one toilet", () => {
+  it("has a row per field any edit would change, and a cell per edit", () => {
+    const rows = blockRows(
+      [
+        { position: 1, fields: { name: "First name", notes: "Old notes" } },
+        { position: 3, fields: { radar: true } },
+      ],
+      loo(),
     );
-    expect(sameToiletText({ ...same, others: 1, earlier: 1 })).toBe(
-      "1 other change to this toilet is waiting, sent before this one. Review them oldest first.",
-    );
-    expect(sameToiletText({ ...same, others: 2, earlier: 0 })).toBe(
-      "2 other changes to this toilet are waiting, both sent after this one. Review them oldest first.",
-    );
-    expect(sameToiletText({ ...same, others: 3, earlier: 3 })).toBe(
-      "3 other changes to this toilet are waiting, all sent before this one. Review them oldest first.",
-    );
-    expect(sameToiletText({ ...same, others: 3, earlier: 1 })).toBe(
-      "3 other changes to this toilet are waiting, 1 sent before this one. Review them oldest first.",
-    );
+    expect(rows.map(({ label }) => label)).toEqual(["Name", "RADAR key"]);
+    const [name, radar] = rows;
+    expect(name?.now).toBe("Park loo");
+    expect(name?.cells).toEqual([
+      { sets: true, value: "First name", unchanged: false, conflictsWith: [] },
+      { sets: false },
+    ]);
+    expect(radar?.cells).toEqual([
+      { sets: false },
+      { sets: true, value: true, unchanged: false, conflictsWith: [] },
+    ]);
   });
 
-  it("names the fields an earlier change also sets, in display order", () => {
-    expect(
-      sameToiletText({ others: 1, earlier: 1, shared: ["openingTimes", "name"], sharedBy: 1 }),
-    ).toBe(
-      "1 other change to this toilet is waiting, sent before this one. Review them oldest first. An earlier change also sets: Name, Opening hours. Approving this one first means the earlier one will replace it there if approved later.",
+  it("marks cells where two edits set a field differently, and a value already there", () => {
+    const rows = blockRows(
+      [
+        { position: 1, fields: { notes: "Mine" } },
+        { position: 2, fields: { notes: "Old notes", name: "Same" } },
+        { position: 3, fields: { notes: "Theirs", name: "Same" } },
+      ],
+      loo(),
     );
-    expect(sameToiletText({ others: 2, earlier: 2, shared: ["notes"], sharedBy: 2 })).toBe(
-      "2 other changes to this toilet are waiting, both sent before this one. Review them oldest first. Earlier changes also set: Notes. Approving this one first means they will replace it there if approved later.",
+    const notes = rows.find(({ key }) => key === "notes");
+    expect(notes?.cells).toEqual([
+      { sets: true, value: "Mine", unchanged: false, conflictsWith: [2, 3] },
+      { sets: true, value: "Old notes", unchanged: true, conflictsWith: [1, 3] },
+      { sets: true, value: "Theirs", unchanged: false, conflictsWith: [1, 2] },
+    ]);
+    // Two edits that agree do not conflict.
+    const name = rows.find(({ key }) => key === "name");
+    expect(name?.cells.map((cell) => cell.sets && cell.conflictsWith)).toEqual([false, [], []]);
+    // Locations within approval's tolerance, and the same week in other words, agree too.
+    const near = blockRows(
+      [
+        { position: 1, fields: { location: { lat: 51.6, lng: -0.1 } } },
+        { position: 2, fields: { location: { lat: 51.6000001, lng: -0.1 } } },
+      ],
+      loo(),
     );
+    expect(near[0]?.cells.map((cell) => cell.sets && cell.conflictsWith)).toEqual([[], []]);
+  });
+
+  it("says what approving every edit in order leaves, as approval diffs each one", () => {
+    const rows = blockRows(
+      [
+        { position: 1, fields: { notes: "First", name: "Renamed" } },
+        { position: 2, fields: { notes: "Second" } },
+        // Sets the name back: the result is the name as it is now.
+        { position: 3, fields: { name: "Park loo" } },
+      ],
+      loo(),
+    );
+    expect(rows.map(({ key, result }) => [key, result])).toEqual([
+      ["name", "Park loo"],
+      ["notes", "Second"],
+    ]);
+  });
+
+  it("shows areas by name in the result", () => {
+    const camden = "c".repeat(24);
+    const islington = "d".repeat(24);
+    const areas = {
+      currentAreaId: camden,
+      areaNames: new Map([
+        [camden, "Camden"],
+        [islington, "Islington"],
+      ]),
+    };
+    const moved = blockRows([{ position: 1, fields: { areaId: islington } }], loo(), areas);
+    expect(moved.map(({ now, result }) => [now, result])).toEqual([["Camden", "Islington"]]);
+    const back = blockRows(
+      [
+        { position: 1, fields: { areaId: islington } },
+        { position: 2, fields: { areaId: camden } },
+      ],
+      loo(),
+      areas,
+    );
+    expect(back[0]?.result).toBe("Camden");
+  });
+
+  it("names the changes a cell conflicts with", () => {
+    expect(conflictText([2])).toBe("Conflicts with change 2");
+    expect(conflictText([1, 3])).toBe("Conflicts with changes 1 and 3");
+    expect(conflictText([1, 2, 4])).toBe("Conflicts with changes 1, 2 and 4");
   });
 });
 

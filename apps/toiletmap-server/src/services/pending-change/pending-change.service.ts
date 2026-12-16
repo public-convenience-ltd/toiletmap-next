@@ -5,13 +5,7 @@ import { isStaleBase } from "../loo/diff";
 import { MUTATION_COLUMNS } from "../loo/mutation";
 import { getAreaContext, getByIds } from "../loo/reads";
 import type { LooMutationAttributes, LooResponse } from "../loo/types";
-import {
-  type PendingChange,
-  type PendingChangeRead,
-  type PendingPayloads,
-  readPayload,
-  readPendingChange,
-} from "./payloads";
+import { type PendingChange, type PendingPayloads, readPendingChange } from "./payloads";
 
 /** What each type stores, and how it is read back: payloads.ts. */
 export type PendingChangeType = keyof PendingPayloads;
@@ -64,8 +58,11 @@ export type ReviewItem = {
   duplicate?: LooResponse;
   /** The toilet's area id now, and area names, for a change that sets an area. */
   areas?: AreaContext;
-  /** Other changes to the same toilet awaiting review, when there are any. */
-  sameToilet?: SameToilet;
+  /**
+   * In a toilet's block, the position (from 1) of the first earlier change in it from the same
+   * sender: the same account, or both not signed in from the same IP. Never the values.
+   */
+  sameSenderAs?: number;
   /** For a new toilet with a location: the toilets already on the map near it. */
   nearby?: NearbyToilets;
   /**
@@ -88,39 +85,23 @@ const FIELD_BY_COLUMN: ReadonlyMap<string, FieldKey> = new Map<string, FieldKey>
 ]);
 
 /**
- * Other changes to one toilet awaiting review, on any page of the queue. Approval writes a
- * change's fields over the toilet as it is then, so where two set a field, the one approved last
- * is kept. Counts and field names only: nothing about who sent them.
+ * True when two changes come from the same sender: the same account, or, when neither was
+ * signed in, the same IP. Unknown (no account and no IP) is never the same.
  */
-export type SameToilet = {
-  /** How many other changes to the toilet are waiting. */
-  others: number;
-  /** How many of them come before this one in the queue, oldest first. */
-  earlier: number;
-  /** Fields this change sets that an earlier one also sets (an unreadable one is not compared). */
-  shared: FieldKey[];
-  /** How many earlier changes set any of `shared`. */
-  sharedBy: number;
-};
+const sameSender = (a: PendingChange, b: PendingChange): boolean =>
+  a.submitter_sub || b.submitter_sub
+    ? a.submitter_sub === b.submitter_sub
+    : a.ip !== null && a.ip === b.ip;
 
-/** The fields a change sets (none for a removal or restore), or null when it cannot be read. */
-const fieldsSet = (change: PendingChangeRead): FieldKey[] | null => {
-  if (!change.ok) return null;
-  if (change.type !== "create" && change.type !== "update") return [];
-  const { fields } = change;
-  return (Object.keys(fields) as FieldKey[]).filter((key) => fields[key] !== undefined);
-};
+/**
+ * One entry of the review queue: a single change, or every change waiting for one toilet, in
+ * the order they were sent. A new toilet is always on its own.
+ */
+export type ReviewEntry = ReviewItem[];
 
-type QueuePosition = { id: string; submitted_at: Date };
-
-/** True when `a` comes before `b` in the queue's oldest-first order (submitted_at, then id). */
-const queuedBefore = (a: QueuePosition, b: QueuePosition): boolean => {
-  const difference = a.submitted_at.getTime() - b.submitted_at.getTime();
-  return difference < 0 || (difference === 0 && a.id < b.id);
-};
-
+/** One page of the queue: `pageSize` entries; `total` counts changes, not entries. */
 export type ReviewPage = {
-  items: ReviewItem[];
+  entries: ReviewEntry[];
   total: number;
   page: number;
   pageSize: number;
@@ -226,23 +207,54 @@ export class PendingChangeService {
 
   /**
    * One page of the moderation queue, each change with the toilets and areas its card shows.
-   * `page` is clamped to the available range, so a stale link past the end shows the last page.
+   * Every change waiting for one toilet is one entry, in the queue where its oldest change sits,
+   * so it is never split across pages; `pageSize` counts entries. `page` is clamped to the
+   * available range, so a stale link past the end shows the last page.
    */
   async listForReview(
     options: { page?: number; pageSize?: number; order?: PendingOrder } = {},
   ): Promise<ReviewPage> {
     const pageSize = Math.max(1, Math.min(options.pageSize ?? PENDING_PAGE_SIZE, 200));
-    const total = await this.countPending();
-    const pageCount = Math.max(1, Math.ceil(total / pageSize));
+    // An entry is a toilet, or a change that names none (a new toilet).
+    const [counts] = await this.prisma.$queryRaw<Array<{ changes: number; entries: number }>>`
+      SELECT count(*)::int AS changes, count(DISTINCT coalesce(loo_id, id::text))::int AS entries
+      FROM pending_change
+      WHERE status = 'pending'
+    `;
+    const total = counts?.changes ?? 0;
+    const pageCount = Math.max(1, Math.ceil((counts?.entries ?? 0) / pageSize));
     const requested = Number.isFinite(options.page) ? Math.floor(options.page ?? 1) : 1;
     const page = Math.min(Math.max(1, requested), pageCount);
-    const direction = options.order === "oldest" ? "asc" : "desc";
+    const direction = options.order === "oldest" ? Prisma.sql`ASC` : Prisma.sql`DESC`;
 
+    // The page's entries, each placed by its oldest change.
+    const firsts = await this.prisma.$queryRaw<Array<{ id: string; loo_id: string | null }>>(
+      Prisma.sql`
+      SELECT id::text AS id, loo_id
+      FROM (
+        SELECT id, loo_id, submitted_at,
+          row_number() OVER (
+            PARTITION BY coalesce(loo_id, id::text) ORDER BY submitted_at, id
+          ) AS position
+        FROM pending_change
+        WHERE status = 'pending'
+      ) queued
+      WHERE position = 1
+      ORDER BY submitted_at ${direction}, id ${direction}
+      OFFSET ${(page - 1) * pageSize}
+      LIMIT ${pageSize}
+    `,
+    );
+    const looIds = firsts.flatMap(({ loo_id }) => (loo_id ? [loo_id] : []));
     const rows = await this.prisma.pending_change.findMany({
-      where: { status: "pending" },
-      orderBy: [{ submitted_at: direction }, { id: direction }],
-      skip: (page - 1) * pageSize,
-      take: pageSize,
+      where: {
+        status: "pending",
+        OR: [
+          { id: { in: firsts.filter(({ loo_id }) => !loo_id).map(({ id }) => id) } },
+          { loo_id: { in: looIds } },
+        ],
+      },
+      orderBy: [{ submitted_at: "asc" }, { id: "asc" }],
     });
     const changes = rows.map(readPendingChange);
 
@@ -273,7 +285,6 @@ export class PendingChangeService {
       [...areaIds],
     );
 
-    const sameToilet = await this.sameToilet(changes);
     const nearby = await this.nearby(changes);
     const changedSince = await this.changedSince(
       changes.flatMap((change) => {
@@ -286,7 +297,7 @@ export class PendingChangeService {
       }),
     );
 
-    const items = changes.map((change) => {
+    const items = changes.map((change): ReviewItem => {
       const duplicateOf = change.type === "remove" && change.ok ? change.fields.duplicateOf : null;
       return {
         change,
@@ -297,12 +308,23 @@ export class PendingChangeService {
             change.loo_id && looAreas.has(change.loo_id) ? looAreas.get(change.loo_id) : undefined,
           areaNames,
         },
-        sameToilet: sameToilet.get(change.id),
         nearby: nearby.get(change.id),
         changedSince: changedSince.get(change.id),
       };
     });
-    return { items, total, page, pageSize, pageCount };
+
+    const entries = firsts.map(({ id, loo_id }): ReviewEntry => {
+      const entry = items.filter(({ change }) =>
+        loo_id ? change.loo_id === loo_id : change.id === id,
+      );
+      return entry.map((item, index) => {
+        const earlier = entry
+          .slice(0, index)
+          .findIndex(({ change }) => sameSender(change, item.change));
+        return earlier === -1 ? item : { ...item, sameSenderAs: earlier + 1 };
+      });
+    });
+    return { entries, total, page, pageSize, pageCount };
   }
 
   /**
@@ -391,47 +413,6 @@ export class PendingChangeService {
         }),
       ]),
     );
-  }
-
-  /**
-   * For each change on a page that names a toilet, the other changes to that toilet still
-   * waiting, wherever they are in the queue: one read for the whole page.
-   */
-  private async sameToilet(changes: PendingChange[]): Promise<Map<string, SameToilet>> {
-    const looIds = [...new Set(changes.flatMap(({ loo_id }) => (loo_id ? [loo_id] : [])))];
-    if (looIds.length === 0) return new Map();
-    const rows = await this.prisma.pending_change.findMany({
-      where: { status: "pending", loo_id: { in: looIds } },
-      // No submitter columns: the card says nothing about who sent the others.
-      select: { id: true, loo_id: true, type: true, payload: true, submitted_at: true },
-    });
-    const fieldsById = new Map(
-      rows.map((row) => [row.id, fieldsSet(readPayload(row.type, row.payload))]),
-    );
-
-    const result = new Map<string, SameToilet>();
-    for (const change of changes) {
-      if (!change.loo_id) continue;
-      const others = rows.filter((row) => row.loo_id === change.loo_id && row.id !== change.id);
-      if (others.length === 0) continue;
-      const own = fieldsSet(change);
-      const earlier = others.filter((row) => queuedBefore(row, change));
-      const shared = new Set<FieldKey>();
-      let sharedBy = 0;
-      for (const row of earlier) {
-        const common = (fieldsById.get(row.id) ?? []).filter((key) => own?.includes(key));
-        if (common.length === 0) continue;
-        sharedBy += 1;
-        for (const key of common) shared.add(key);
-      }
-      result.set(change.id, {
-        others: others.length,
-        earlier: earlier.length,
-        shared: [...shared],
-        sharedBy,
-      });
-    }
-    return result;
   }
 
   /**

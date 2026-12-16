@@ -1,8 +1,9 @@
 import { randomBytes } from "node:crypto";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { mapViewPath } from "../../src/admin/pages/pending/format";
+import { blockRows, formatValue, mapViewPath } from "../../src/admin/pages/pending/format";
 import { __adminRoleTestUtils } from "../../src/auth/auth0-lookups";
 import type { Prisma } from "../../src/prisma";
+import { LooService } from "../../src/services/loo";
 import { readPendingChange } from "../../src/services/pending-change/payloads";
 import {
   PendingChangeService,
@@ -485,7 +486,9 @@ describe("Admin pending-change integrity", () => {
         notes: "Area check",
         areaId: currentAreaId,
       });
-      const moved = await seedPendingUpdate(existingLoo.id, {
+      // Another toilet's, so each is a card of its own rather than one block.
+      const otherLoo = await fixtures.loos.create({ notes: "Area check" });
+      const moved = await seedPendingUpdate(otherLoo.id, {
         notes: "Area check",
         areaId: area.id,
       });
@@ -593,10 +596,11 @@ describe("Admin pending-change integrity", () => {
 });
 
 /**
- * Several changes to one toilet waiting at once: approval keeps the one approved last where they
- * set the same field, so each card says what else is waiting (listForReview).
+ * Several changes to one toilet waiting at once are one entry of the queue, where the oldest of
+ * them sits, in the order they were sent, with a table of their fields and what approving them
+ * all in order leaves (listForReview, blockRows).
  */
-describe("Admin pending-change: other changes to the same toilet", () => {
+describe("Admin pending-change: changes to one toilet, together", () => {
   const seeded: string[] = [];
 
   // Deleted after each test, so later tests' cards stay on the queue's first page.
@@ -610,152 +614,257 @@ describe("Admin pending-change: other changes to the same toilet", () => {
     looId: string | null,
     payload: Prisma.InputJsonObject,
     minute: number,
+    sender: { ip?: string | null; submitter_sub?: string; submitted_by?: string } = {},
   ) => {
     const record = await fixtures.pendingChanges.create({
       type,
       loo_id: looId,
       payload,
       ip: "127.0.0.1",
+      ...sender,
       submitted_at: new Date(Date.UTC(2000, 0, 1, 0, minute)),
     });
     seeded.push(record.id);
     return record;
   };
 
-  const listForReview = (options: { page?: number; pageSize?: number } = {}) =>
+  const listForReview = (
+    options: { page?: number; pageSize?: number; order?: "oldest" | "newest" } = {},
+  ) =>
     new PendingChangeService(getPrismaClient()).listForReview({
       order: "oldest",
       pageSize: 200,
       ...options,
     });
 
-  const sameToiletOf = (page: ReviewPage, id: string) => {
-    const item = page.items.find(({ change }) => change.id === id);
-    if (!item) throw new Error(`Change ${id} is not on this page`);
-    return item.sameToilet;
+  /** The page's entries as change ids, keeping only the changes this test seeded. */
+  const ownEntries = (page: ReviewPage) =>
+    page.entries
+      .map((entry) => entry.map(({ change }) => change.id).filter((id) => seeded.includes(id)))
+      .filter((entry) => entry.length > 0);
+
+  /** A toilet's block in the queue's HTML. */
+  const blockFor = (html: string, looId: string): string => {
+    const block = new RegExp(
+      `<li class="admin-card" id="toilet-${looId}">[\\s\\S]*?</li>(?=<li class="admin-card"|</ol>)`,
+    ).exec(html)?.[0];
+    if (!block) throw new Error(`No block rendered for toilet ${looId}`);
+    return block;
+  };
+
+  const queuePage = async () => {
+    __adminRoleTestUtils.clearPermissionCache();
+    return (await callApi("/admin/pending", { headers: adminHeaders() })).text();
   };
 
   describe("listForReview", () => {
-    it("names the fields an earlier edit also sets, and only those", async () => {
+    it("puts every change to a toilet where its oldest sits, in sent order, never a new toilet", async () => {
       const loo = await fixtures.loos.create();
-      const older = await seed("update", loo.id, { name: "Older name", notes: "Older" }, 0);
-      const newer = await seed("update", loo.id, { name: "Newer name", radar: true }, 1);
+      const other = await fixtures.loos.create();
+      const first = await seed("update", loo.id, { notes: "First" }, 0);
+      const create = await seed("create", null, { name: "New", location: uniqueLocation() }, 1);
+      const alone = await seed("update", other.id, { notes: "Alone" }, 2);
+      const second = await seed("update", loo.id, { notes: "Second" }, 3);
+      const sameCreate = await seed("create", null, { name: "New", location: uniqueLocation() }, 4);
+      const removal = await seed("remove", loo.id, { reason: "does_not_exist" }, 5);
 
-      const page = await listForReview();
-      expect(sameToiletOf(page, older.id)).toEqual({
-        others: 1,
-        earlier: 0,
-        shared: [],
-        sharedBy: 0,
-      });
-      expect(sameToiletOf(page, newer.id)).toEqual({
-        others: 1,
-        earlier: 1,
-        shared: ["name"],
-        sharedBy: 1,
-      });
+      const together = [first.id, second.id, removal.id];
+      expect(ownEntries(await listForReview())).toEqual([
+        together,
+        [create.id],
+        [alone.id],
+        [sameCreate.id],
+      ]);
+      // Newest first places the block by its oldest change too, and keeps it in sent order.
+      expect(ownEntries(await listForReview({ order: "newest" }))).toEqual([
+        [sameCreate.id],
+        [alone.id],
+        [create.id],
+        together,
+      ]);
     });
 
-    it("counts a removal or a restore beside an edit, sharing no fields", async () => {
+    it("counts entries for paging, so a toilet's changes are never split across pages", async () => {
       const loo = await fixtures.loos.create();
-      const removal = await seed("remove", loo.id, { reason: "does_not_exist" }, 0);
-      const restore = await seed("restore", loo.id, {}, 1);
-      const edit = await seed("update", loo.id, { notes: "Still here" }, 2);
+      const first = await seed("update", loo.id, { notes: "First" }, 0);
+      const create = await seed("create", null, { name: "New", location: uniqueLocation() }, 1);
+      const second = await seed("update", loo.id, { notes: "Second" }, 2);
+      const third = await seed("update", loo.id, { notes: "Third" }, 3);
+      const lastCreate = await seed(
+        "create",
+        null,
+        { name: "Later", location: uniqueLocation() },
+        4,
+      );
+      const service = new PendingChangeService(getPrismaClient());
 
-      const page = await listForReview();
-      expect(sameToiletOf(page, removal.id)).toEqual({
-        others: 2,
-        earlier: 0,
-        shared: [],
-        sharedBy: 0,
-      });
-      expect(sameToiletOf(page, restore.id)).toMatchObject({ others: 2, earlier: 1, shared: [] });
-      expect(sameToiletOf(page, edit.id)).toEqual({
-        others: 2,
-        earlier: 2,
-        shared: [],
-        sharedBy: 0,
-      });
+      const one = await listForReview({ page: 1, pageSize: 1 });
+      expect(one.entries.map((entry) => entry.map(({ change }) => change.id))).toEqual([
+        [first.id, second.id, third.id],
+      ]);
+      expect((await listForReview({ page: 2, pageSize: 1 })).entries).toEqual([
+        [expect.objectContaining({ change: expect.objectContaining({ id: create.id }) })],
+      ]);
+      expect(
+        (await listForReview({ page: 3, pageSize: 1 })).entries.map((entry) =>
+          entry.map(({ change }) => change.id),
+        ),
+      ).toEqual([[lastCreate.id]]);
+
+      // The count says changes; the pages count entries.
+      const total = await service.countPending();
+      expect(one.total).toBe(total);
+      const twoPerPage = await listForReview({ page: 1, pageSize: 2 });
+      expect(twoPerPage.entries).toHaveLength(2);
+      expect(twoPerPage.pageCount).toBe(Math.ceil(one.pageCount / 2));
+      expect(one.pageCount).toBeLessThan(total);
     });
 
-    it("says nothing for changes to different toilets, or for a new toilet", async () => {
-      const first = await fixtures.loos.create();
-      const second = await seed("update", (await fixtures.loos.create()).id, { notes: "B" }, 1);
-      const one = await seed("update", first.id, { notes: "A" }, 0);
-      const create = await seed("create", null, { name: "New", location: uniqueLocation() }, 2);
-
-      const page = await listForReview();
-      expect(sameToiletOf(page, one.id)).toBeUndefined();
-      expect(sameToiletOf(page, second.id)).toBeUndefined();
-      expect(sameToiletOf(page, create.id)).toBeUndefined();
-    });
-
-    it("counts an unreadable change without comparing its fields", async () => {
+    it("says which changes come from the same sender, as a position only", async () => {
       const loo = await fixtures.loos.create();
-      const unreadable = await seed("update", loo.id, { notes: "Old", notAField: true }, 0);
-      const readable = await seed("update", loo.id, { notes: "New" }, 1);
+      const account = { submitter_sub: "auth0|same-sender", submitted_by: "same-sender" };
+      const address = { ip: "203.0.113.5" };
+      await seed("update", loo.id, { notes: "1" }, 0, account);
+      await seed("update", loo.id, { notes: "2" }, 1, address);
+      await seed("update", loo.id, { notes: "3" }, 2, account);
+      await seed("update", loo.id, { notes: "4" }, 3, address);
+      // Not signed in and no IP: never the same as anyone.
+      await seed("update", loo.id, { notes: "5" }, 4, { ip: null });
+      await seed("update", loo.id, { notes: "6" }, 5, { ip: null });
+      // Signed in from the same IP as 2 is not 2's sender.
+      await seed("update", loo.id, { notes: "7" }, 6, { ...address, submitter_sub: "auth0|other" });
 
-      const page = await listForReview();
-      expect(sameToiletOf(page, readable.id)).toEqual({
-        others: 1,
-        earlier: 1,
-        shared: [],
-        sharedBy: 0,
-      });
-      expect(sameToiletOf(page, unreadable.id)).toEqual({
-        others: 1,
-        earlier: 0,
-        shared: [],
-        sharedBy: 0,
-      });
-    });
-
-    it("counts changes on other pages of the queue", async () => {
-      const loo = await fixtures.loos.create();
-      const older = await seed("update", loo.id, { notes: "First" }, 0);
-      const newer = await seed("update", loo.id, { notes: "Second" }, 1);
-
-      const first = await listForReview({ page: 1, pageSize: 1 });
-      expect(first.items.map(({ change }) => change.id)).toEqual([older.id]);
-      expect(sameToiletOf(first, older.id)).toMatchObject({ others: 1, earlier: 0 });
-
-      const second = await listForReview({ page: 2, pageSize: 1 });
-      expect(second.items.map(({ change }) => change.id)).toEqual([newer.id]);
-      expect(sameToiletOf(second, newer.id)).toEqual({
-        others: 1,
-        earlier: 1,
-        shared: ["notes"],
-        sharedBy: 1,
-      });
+      const entry = (await listForReview()).entries.find((items) =>
+        items.some(({ change }) => change.loo_id === loo.id),
+      );
+      expect(entry?.map(({ sameSenderAs }) => sameSenderAs)).toEqual([
+        undefined,
+        undefined,
+        1,
+        2,
+        undefined,
+        undefined,
+        undefined,
+      ]);
     });
   });
 
   describe("GET /admin/pending", () => {
-    it("says on each card what else is waiting for its toilet", async () => {
-      const loo = await fixtures.loos.create();
+    it("shows one block per toilet: fields side by side, conflicts, the outcome and each decision", async () => {
+      const loo = await fixtures.loos.create({ name: "Block Loo", notes: "Now notes" });
       const older = await seed(
         "update",
         loo.id,
         { name: "Older name", notes: "Older notes", radar: true },
         0,
+        { submitter_sub: "auth0|block-sender", submitted_by: "block-sender" },
       );
-      const newer = await seed("update", loo.id, { notes: "Newer notes", name: "Newer name" }, 1);
-      const alone = await seed("update", (await fixtures.loos.create()).id, { notes: "Alone" }, 2);
+      const removal = await seed("remove", loo.id, { reason: "does_not_exist" }, 1);
+      const newer = await seed("update", loo.id, { notes: "Newer notes", name: "Older name" }, 2, {
+        submitter_sub: "auth0|block-sender",
+        submitted_by: "block-sender",
+      });
+      const alone = await seed("update", (await fixtures.loos.create()).id, { notes: "Alone" }, 3);
 
-      __adminRoleTestUtils.clearPermissionCache();
-      const html = await (await callApi("/admin/pending", { headers: adminHeaders() })).text();
+      const html = await queuePage();
+      const block = blockFor(html, loo.id);
+      expect(block).toContain('<span class="tag">3 changes</span>');
+      expect(block).toContain(`href="/admin/loos/${loo.id}">Block Loo</a>`);
+      expect(block).toContain("Change 2: Removal");
+      expect(block).toContain("Does not exist");
+      expect(block).toContain("<span>Change 1</span>");
+      expect(block).toContain("<span>Change 3</span>");
+      expect(block).toContain("<span>Same sender as change 1</span>");
+      expect(block).toContain('<th scope="row">Notes</th>');
+      expect(block).toContain('<th scope="row">RADAR key</th>');
+      // Both set the notes, differently; both set the same name.
+      expect(block).toContain("<strong>Conflicts with change 3</strong>");
+      expect(block).toContain("<strong>Conflicts with change 1</strong>");
+      expect(block.match(/Conflicts with/g)).toHaveLength(2);
+      expect(block).toContain("If you approve all of these in this order, the toilet ends as:");
+      expect(block).toContain('<dt>Notes</dt><dd><span class="admin-pre">Newer notes</span></dd>');
+      for (const change of [older, removal, newer]) {
+        expect(block).toContain(`action="/admin/pending/${change.id}/approve"`);
+        expect(block).toContain(`action="/admin/pending/${change.id}/reject"`);
+      }
+      expect(block).not.toContain("block-sender-sub");
+      expect(block).not.toContain("auth0|");
+      expect(block).not.toContain("127.0.0.1");
+      expect(html).not.toContain(`id="change-${older.id}"`);
+      expect(cardFor(html, alone.id)).toContain("Alone");
+    });
 
-      const olderCard = cardFor(html, older.id);
-      expect(olderCard).toContain(
-        "1 other change to this toilet is waiting, sent after this one. Review them oldest first.",
+    it("lists an unreadable change in a block with where it failed, outside the table", async () => {
+      const loo = await fixtures.loos.create({ notes: "Now" });
+      await seed("update", loo.id, { notes: "Readable" }, 0);
+      const unreadable = await seed("update", loo.id, { notes: "Hidden", notAField: true }, 1);
+
+      const block = blockFor(await queuePage(), loo.id);
+      expect(block).toContain("Change 2: Edit");
+      expect(block).toContain("This change could not be read, so it cannot be applied.");
+      expect(block).toContain("Where it failed: the change (unrecognized_keys)");
+      expect(block).not.toContain("Hidden");
+      expect(block).not.toContain("<span>Change 2</span>");
+      expect(block).toContain(`action="/admin/pending/${unreadable.id}/approve"`);
+    });
+
+    it("shows as the outcome what approving every change in order really leaves", async () => {
+      const from = uniqueLocation();
+      const loo = await fixtures.loos.create({
+        name: "Outcome Loo",
+        notes: "Now",
+        radar: false,
+        location: from,
+      });
+      const changes = [
+        await seed("update", loo.id, { notes: "First", name: "Renamed", radar: true }, 0),
+        await seed("restore", loo.id, {}, 1),
+        await seed(
+          "update",
+          loo.id,
+          { notes: "Second", location: { lat: from.lat + 0.001, lng: from.lng } },
+          2,
+        ),
+        await seed("update", loo.id, { name: "Outcome Loo", radar: true }, 3),
+      ];
+
+      const entry = (await listForReview()).entries.find((items) =>
+        items.some(({ change }) => change.loo_id === loo.id),
       );
-      expect(olderCard).not.toContain("also sets");
-
-      expect(cardFor(html, newer.id)).toContain(
-        "1 other change to this toilet is waiting, sent before this one. Review them oldest first. An earlier change also sets: Name, Notes. Approving this one first means the earlier one will replace it there if approved later.",
+      const [first] = entry ?? [];
+      if (!entry || !first?.current) throw new Error("No block for the toilet");
+      const rows = blockRows(
+        entry.flatMap(({ change }, index) =>
+          change.type === "update" && change.ok
+            ? [{ position: index + 1, fields: change.fields }]
+            : [],
+        ),
+        first.current,
+        first.areas,
       );
+      expect(rows.map(({ key }) => key)).toEqual(["name", "location", "radar", "notes"]);
+      const html = blockFor(await queuePage(), loo.id);
+      for (const row of rows) {
+        expect(html).toContain(
+          `<dt>${row.label}</dt><dd><span class="admin-pre">${(formatValue(row.key, row.result) as { text: string }).text}</span></dd>`,
+        );
+      }
 
-      expect(cardFor(html, alone.id)).not.toContain("other change");
+      for (const change of changes) {
+        __adminRoleTestUtils.clearPermissionCache();
+        const response = await callApi(`/admin/pending/${change.id}/approve`, {
+          method: "POST",
+          headers: adminHeaders(),
+        });
+        expect(response.headers.get("location")).toMatch(/notice=approved/);
+      }
+      const after = await new LooService(getPrismaClient()).getById(loo.id);
+      if (!after) throw new Error("The toilet is gone");
+      for (const row of rows) {
+        expect(formatValue(row.key, after[row.key as keyof typeof after]), row.key).toEqual(
+          formatValue(row.key, row.result),
+        );
+      }
     });
   });
 });
@@ -1152,6 +1261,7 @@ describe("Admin pending-change stored payloads", () => {
     const prisma = getPrismaClient();
     const name = `Unreadable Loo ${randomBytes(3).toString("hex")}`;
     const loo = await fixtures.loos.create({ notes: "Untouched" });
+    const otherLoo = await fixtures.loos.create({ notes: "Untouched" });
     const before = await prisma.toilets.findUniqueOrThrow({ where: { id: loo.id } });
     const auditRows = () =>
       prisma.record_version.count({
@@ -1176,7 +1286,8 @@ describe("Admin pending-change stored payloads", () => {
         ip: null,
       }),
       await seedPendingUpdate(loo.id, { notes: "Should not apply", somethingNew: true }),
-      await seedPendingUpdate(loo.id, { notes: 5 }),
+      // Another toilet's, so each is a card of its own rather than one block.
+      await seedPendingUpdate(otherLoo.id, { notes: 5 }),
     ];
 
     __adminRoleTestUtils.clearPermissionCache();

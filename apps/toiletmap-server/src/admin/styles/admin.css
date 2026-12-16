@@ -363,6 +363,23 @@
   font-weight: 400;
 }
 
+/* Several changes to one toilet: the changes listed in order, and each one's decision. */
+.admin-block-list {
+  display: grid;
+  gap: var(--space-xs);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* A proposal's column heading: its number, then when and by whom, on lines of their own. */
+.admin-block__head {
+  display: grid;
+  gap: var(--space-3xs);
+  min-inline-size: var(--admin-field-min);
+  white-space: normal;
+}
+
 /*
  * On a phone the field's name takes a row of its own, above its two values, so "Now" and
  * "Proposed" keep half the width each.

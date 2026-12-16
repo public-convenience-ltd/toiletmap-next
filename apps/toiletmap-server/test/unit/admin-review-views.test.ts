@@ -48,13 +48,20 @@ const loo = {
 const change = (fields: Parameters<typeof pendingChange>[0]) =>
   pendingChange({ ip: "198.51.100.23", submitter_sub: "auth0|never-shown", ...fields });
 
+/** The queue with these entries: a change on its own, or an array of changes to one toilet. */
 const queue = (
-  items: ReviewItem[],
+  items: Array<ReviewItem | ReviewItem[]>,
   extra: { readOnly?: boolean; siteLink?: (p: string) => string | null } = {},
 ) =>
   render(
     PendingPageView({
-      page: { items, total: items.length, page: 1, pageSize: 25, pageCount: 1 },
+      page: {
+        entries: items.map((item) => (Array.isArray(item) ? item : [item])),
+        total: items.flat().length,
+        page: 1,
+        pageSize: 25,
+        pageCount: 1,
+      },
       order: "oldest",
       readOnly: extra.readOnly ?? false,
       now,
@@ -164,6 +171,56 @@ describe("review queue view", () => {
     );
     expect(siteless).toContain("<li>Moved 111 m north (more than 50 m)</li>");
     expect(siteless).not.toContain("Open the proposed location on the map");
+  });
+
+  it("shows several changes to one toilet as one block, with defined classes", async () => {
+    const id = (n: number) => `00000000-0000-4000-8000-00000000000${n}`;
+    const html = await queue([
+      [
+        {
+          change: change({ id: id(1), submitted_by: "sam_k", payload: { notes: "Mine" } }),
+          current: loo,
+        },
+        {
+          change: change({
+            id: id(2),
+            type: "remove",
+            payload: { reason: "does_not_exist" },
+            base_updated_at: new Date("2026-12-06T10:00:00.000Z"),
+          }),
+          current: loo,
+        },
+        {
+          change: change({ id: id(3), submitted_by: "sam_k", payload: { notes: "Theirs" } }),
+          current: loo,
+          sameSenderAs: 1,
+        },
+        {
+          change: change({ id: id(4), payload: { name: "Renamed", notes: "Theirs" } }),
+          current: loo,
+        },
+      ],
+    ]);
+    expect(classesOf(html).filter((name) => !definedClasses.has(name))).toEqual([]);
+    expect(html).toContain('<span class="tag">4 changes</span>');
+    expect(html).toContain("Numbered in the order they were sent.");
+    expect(html).toContain("Change 2: Removal");
+    expect(html).toContain("Change 2: This toilet has changed since this was sent.");
+    expect(html).toContain("<span>Change 1</span>");
+    expect(html).toContain("<span>Change 3</span>");
+    expect(html).toContain("<span>Same sender as change 1</span>");
+    expect(html).toContain("<strong>Conflicts with changes 3 and 4</strong>");
+    expect(html).toContain("<strong>Conflicts with change 1</strong>");
+    expect(html).toContain("Not in this change");
+    expect(html).toContain("If you approve all of these in this order, the toilet ends as:");
+    expect(html).toContain('<dt>Name</dt><dd><span class="admin-pre">Renamed</span></dd>');
+    expect(html).toContain('<dt>Notes</dt><dd><span class="admin-pre">Theirs</span></dd>');
+    for (let n = 1; n <= 4; n++) {
+      expect(html).toContain(`action="/admin/pending/${id(n)}/approve"`);
+      expect(html).toContain(`action="/admin/pending/${id(n)}/reject"`);
+    }
+    expect(html).not.toContain("never-shown");
+    expect(html).not.toContain("198.51.100.23");
   });
 
   it("never shows a submitter's sub, even when it is their recorded name", async () => {

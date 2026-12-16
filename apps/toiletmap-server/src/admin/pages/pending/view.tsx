@@ -8,12 +8,13 @@
 import type { Child } from "hono/jsx";
 import { MAX_DIRECT_MOVE_METRES } from "../../../common/constants";
 import { UNNAMED_CONTRIBUTOR_LABEL } from "../../../services/loo/mappers";
-import type { Coordinates, LooResponse } from "../../../services/loo/types";
+import type { Coordinates, LooMutationAttributes, LooResponse } from "../../../services/loo/types";
 import { isLargeMove } from "../../../services/loo-write/write-guards";
 import type { PayloadIssue, PendingChange } from "../../../services/pending-change/payloads";
 import type {
   NearbyToilets,
   PendingOrder,
+  ReviewEntry,
   ReviewItem,
   ReviewPage,
 } from "../../../services/pending-change/pending-change.service";
@@ -23,12 +24,16 @@ import { Pager } from "../../components/Pager";
 import { TimeAgo } from "../../components/TimeAgo";
 import { findNotice, type NoticeTable } from "../../utils/notices";
 import {
+  type BlockCell,
+  type BlockRow,
+  blockRows,
   CHANGE_KIND_LABELS,
   categoryLabel,
   changedDays,
   changedSinceSubmission,
   changedSinceText,
   changeKind,
+  conflictText,
   createValues,
   type DisplayValue,
   distanceText,
@@ -41,7 +46,6 @@ import {
   moveText,
   nearbyText,
   REMOVAL_CATEGORY_LABELS,
-  sameToiletText,
   unchangedLabel,
 } from "./format";
 
@@ -433,106 +437,329 @@ const ownFields = (change: PendingChange): FieldKey[] =>
     ? (Object.keys(change.fields) as FieldKey[]).filter((key) => change.fields[key] !== undefined)
     : [];
 
-const ReviewCard = ({ item, props }: { item: ReviewItem; props: PendingViewProps }) => {
-  const { change, current } = item;
-  const kind = changeKind(change);
-  const kindLabel = CHANGE_KIND_LABELS[kind];
-  const name = toiletName(item);
-  // Link to the toilet only while it exists.
-  const looId = current ? change.loo_id : null;
-  const siteHref = looId ? props.siteLink(`/loos/${looId}`) : null;
-  const stale = changedSinceSubmission(change.base_updated_at, current?.updatedAt);
-  const accessibleName = `${kindLabel.toLowerCase()}: ${name}`;
-  const reason = queuedBecause(item);
+/** "Sent 3 hours ago by alice", or "Sent 3 hours ago" and "Not signed in": spans of a meta line. */
+const SentBy = ({ change, now }: { change: PendingChange; now: Date }) => {
   const sender = submitterName(change);
+  return (
+    <>
+      <span>
+        Sent <TimeAgo date={new Date(change.submitted_at)} now={now} />
+        {sender && (
+          <>
+            {" "}
+            by <strong>{sender}</strong>
+          </>
+        )}
+      </span>
+      {!sender && (
+        <span>
+          <strong>Not signed in</strong>
+        </span>
+      )}
+    </>
+  );
+};
+
+/** What a change does, by type. */
+const ChangeBody = ({ item, siteLink }: { item: ReviewItem; siteLink: SiteLink }) => {
+  const { change } = item;
+  switch (change.type) {
+    case "create":
+      return <CreateBody {...item} change={change} siteLink={siteLink} />;
+    // An edit that takes the toilet off the map is shown as the edit it is.
+    case "update":
+      return <EditBody {...item} change={change} siteLink={siteLink} />;
+    case "remove":
+      return <RemovalBody {...item} change={change} siteLink={siteLink} />;
+    case "restore":
+      return <RestoreBody {...item} change={change} siteLink={siteLink} />;
+  }
+};
+
+/** A change's Approve and Reject, returning to this page and order. */
+const Decisions = ({
+  item,
+  props,
+  accessibleName,
+}: {
+  item: ReviewItem;
+  props: PendingViewProps;
+  /** What the buttons act on, for screen readers. */
+  accessibleName: string;
+}) => {
+  const { change, current } = item;
   const returnFields = (
     <>
       {props.page.page > 1 && <input type="hidden" name="page" value={String(props.page.page)} />}
       {props.order === "newest" && <input type="hidden" name="order" value="newest" />}
     </>
   );
+  return (
+    <>
+      <form method="post" action={`/admin/pending/${change.id}/approve`}>
+        {change.type !== "create" && (
+          <input type="hidden" name={REVIEWED_VERSION_FIELD} value={current?.updatedAt ?? ""} />
+        )}
+        {returnFields}
+        <Button type="submit" disabled={props.readOnly}>
+          Approve<VisuallyHidden> {accessibleName}</VisuallyHidden>
+        </Button>
+      </form>
+      <form method="post" action={`/admin/pending/${change.id}/reject`}>
+        {returnFields}
+        <Button type="submit" variant="secondary" disabled={props.readOnly}>
+          Reject<VisuallyHidden> {accessibleName}</VisuallyHidden>
+        </Button>
+      </form>
+    </>
+  );
+};
+
+/** The toilet a card or block is about, linked to its admin page while it exists. */
+const ToiletTitle = ({ item }: { item: ReviewItem }) => {
+  const looId = item.current ? item.change.loo_id : null;
+  const name = toiletName(item);
+  return (
+    <h2 class="admin-review__title">
+      {looId ? <a href={`/admin/loos/${looId}`}>{name}</a> : name}
+    </h2>
+  );
+};
+
+/** "Open on the site", while the toilet exists and the site's URL is set. */
+const SiteLinkOf = ({ item, siteLink }: { item: ReviewItem; siteLink: SiteLink }) => {
+  const looId = item.current ? item.change.loo_id : null;
+  const href = looId ? siteLink(`/loos/${looId}`) : null;
+  return href ? (
+    <a href={href} target="_blank" rel="noopener">
+      Open on the site<VisuallyHidden> (opens in a new tab)</VisuallyHidden>
+    </a>
+  ) : null;
+};
+
+/** What changed on the toilet since a change was sent, when it did. */
+const ChangedSince = ({ item, prefix }: { item: ReviewItem; prefix?: string }) =>
+  changedSinceSubmission(item.change.base_updated_at, item.current?.updatedAt) ? (
+    <Notice tone="warning" compact announce="off">
+      {prefix}
+      {changedSinceText(item.changedSince, ownFields(item.change))}
+    </Notice>
+  ) : null;
+
+const ReviewCard = ({ item, props }: { item: ReviewItem; props: PendingViewProps }) => {
+  const { change } = item;
+  const kindLabel = CHANGE_KIND_LABELS[changeKind(change)];
+  const reason = queuedBecause(item);
 
   return (
     <li class="admin-card" id={`change-${change.id}`}>
       <div class="admin-review__head">
         <Tag>{kindLabel}</Tag>
-        <h2 class="admin-review__title">
-          {looId ? <a href={`/admin/loos/${looId}`}>{name}</a> : name}
-        </h2>
+        <ToiletTitle item={item} />
         <p class="admin-meta">
-          <span>
-            Sent <TimeAgo date={new Date(change.submitted_at)} now={props.now} />
-            {sender && (
-              <>
-                {" "}
-                by <strong>{sender}</strong>
-              </>
-            )}
-          </span>
-          {!sender && (
-            <span>
-              <strong>Not signed in</strong>
-            </span>
-          )}
+          <SentBy change={change} now={props.now} />
           {reason && <span>{reason}</span>}
-          {siteHref && (
-            <a href={siteHref} target="_blank" rel="noopener">
-              Open on the site<VisuallyHidden> (opens in a new tab)</VisuallyHidden>
-            </a>
-          )}
+          <SiteLinkOf item={item} siteLink={props.siteLink} />
         </p>
       </div>
 
-      {stale && (
-        <Notice tone="warning" compact announce="off">
-          {changedSinceText(item.changedSince, ownFields(change))}
-        </Notice>
-      )}
-
-      {/* Approved out of order, an earlier change would replace this one's values. */}
-      {item.sameToilet && (
-        <Notice
-          tone={item.sameToilet.shared.length > 0 ? "warning" : "info"}
-          compact
-          announce="off"
-        >
-          {sameToiletText(item.sameToilet)}
-        </Notice>
-      )}
+      <ChangedSince item={item} />
 
       <div class="admin-review__body">
-        {change.type === "create" && (
-          <CreateBody {...item} change={change} siteLink={props.siteLink} />
-        )}
-        {/* An edit that takes the toilet off the map is shown as the edit it is. */}
-        {change.type === "update" && (
-          <EditBody {...item} change={change} siteLink={props.siteLink} />
-        )}
-        {change.type === "remove" && (
-          <RemovalBody {...item} change={change} siteLink={props.siteLink} />
-        )}
-        {change.type === "restore" && (
-          <RestoreBody {...item} change={change} siteLink={props.siteLink} />
-        )}
+        <ChangeBody item={item} siteLink={props.siteLink} />
       </div>
 
       <div class="admin-actions admin-review__actions">
-        <form method="post" action={`/admin/pending/${change.id}/approve`}>
-          {change.type !== "create" && (
-            <input type="hidden" name={REVIEWED_VERSION_FIELD} value={current?.updatedAt ?? ""} />
-          )}
-          {returnFields}
-          <Button type="submit" disabled={props.readOnly}>
-            Approve<VisuallyHidden> {accessibleName}</VisuallyHidden>
-          </Button>
-        </form>
-        <form method="post" action={`/admin/pending/${change.id}/reject`}>
-          {returnFields}
-          <Button type="submit" variant="secondary" disabled={props.readOnly}>
-            Reject<VisuallyHidden> {accessibleName}</VisuallyHidden>
-          </Button>
-        </form>
+        <Decisions
+          item={item}
+          props={props}
+          accessibleName={`${kindLabel.toLowerCase()}: ${toiletName(item)}`}
+        />
       </div>
+    </li>
+  );
+};
+
+/* ----------------------------------------------------------------- Block */
+
+/** A proposal's cell in a block's table: its value, or that it leaves the field alone. */
+const BlockCellView = ({
+  row,
+  cell,
+  siteLink,
+}: {
+  row: BlockRow;
+  cell: BlockCell;
+  siteLink: SiteLink;
+}) => {
+  if (!cell.sets) {
+    return (
+      <td class="admin-muted">
+        <span aria-hidden="true">–</span>
+        <VisuallyHidden>Not in this change</VisuallyHidden>
+      </td>
+    );
+  }
+  return (
+    <td>
+      <Value
+        value={formatValue(row.key, cell.value)}
+        highlight={changedDays(row.now, cell.value)}
+      />
+      {row.key === "location" && (
+        <LocationDetails before={row.now} after={cell.value} siteLink={siteLink} />
+      )}
+      {(cell.unchanged || cell.conflictsWith.length > 0) && (
+        <ul class="admin-sublist">
+          {cell.unchanged && <li>Same as now</li>}
+          {cell.conflictsWith.length > 0 && (
+            <li>
+              <strong>{conflictText(cell.conflictsWith)}</strong>
+            </li>
+          )}
+        </ul>
+      )}
+    </td>
+  );
+};
+
+/** The edits in a block side by side, and what approving them all in order leaves. */
+const BlockTable = ({
+  edits,
+  current,
+  areas,
+  props,
+}: {
+  edits: Array<{ position: number; item: ReviewItem; fields: LooMutationAttributes }>;
+  current: LooResponse;
+  areas: ReviewItem["areas"];
+  props: PendingViewProps;
+}) => {
+  const rows = blockRows(edits, current, areas);
+  if (rows.length === 0) {
+    return <Muted>Every field these edits set already matches the toilet.</Muted>;
+  }
+  return (
+    <>
+      <div class="admin-table-wrap">
+        <table class="admin-table">
+          <thead>
+            <tr>
+              <td />
+              <th scope="col">Now</th>
+              {edits.map(({ position, item }) => {
+                const reason = queuedBecause(item);
+                return (
+                  <th scope="col">
+                    <span class="admin-block__head">
+                      <span>Change {position}</span>
+                      <span class="admin-meta">
+                        <SentBy change={item.change} now={props.now} />
+                        {item.sameSenderAs !== undefined && (
+                          <span>Same sender as change {item.sameSenderAs}</span>
+                        )}
+                        {reason && <span>{reason}</span>}
+                      </span>
+                    </span>
+                  </th>
+                );
+              })}
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((row) => (
+              <tr>
+                <th scope="row">{row.label}</th>
+                <td class="admin-muted">
+                  <Value value={formatValue(row.key, row.now)} />
+                </td>
+                {row.cells.map((cell) => (
+                  <BlockCellView row={row} cell={cell} siteLink={props.siteLink} />
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <p>If you approve all of these in this order, the toilet ends as:</p>
+      <Pairs
+        pairs={rows.map((row) => ({
+          label: row.label,
+          value: <Value value={formatValue(row.key, row.result)} />,
+        }))}
+      />
+    </>
+  );
+};
+
+/**
+ * Every change waiting for one toilet, oldest first, numbered: removals, restores and anything
+ * unreadable listed in order, the edits side by side in one table with what approving them all
+ * in order leaves, and each change's own Approve and Reject.
+ */
+const ToiletBlock = ({ entry, props }: { entry: ReviewEntry; props: PendingViewProps }) => {
+  const numbered = entry.map((item, index) => ({ position: index + 1, item }));
+  const [first] = numbered;
+  if (!first) return null;
+  const { current, areas } = first.item;
+  const edits = numbered.flatMap(({ position, item }) =>
+    item.change.type === "update" && item.change.ok
+      ? [{ position, item, fields: item.change.fields }]
+      : [],
+  );
+  const others = numbered.filter(({ item }) => !(item.change.type === "update" && item.change.ok));
+  const name = toiletName(first.item);
+
+  return (
+    <li class="admin-card" id={`toilet-${first.item.change.loo_id}`}>
+      <div class="admin-review__head">
+        <Tag>{entry.length} changes</Tag>
+        <ToiletTitle item={first.item} />
+        <p class="admin-meta">
+          <span>Numbered in the order they were sent.</span>
+          <SiteLinkOf item={first.item} siteLink={props.siteLink} />
+        </p>
+      </div>
+
+      {numbered.map(({ position, item }) => (
+        <ChangedSince item={item} prefix={`Change ${position}: `} />
+      ))}
+
+      <div class="admin-review__body">
+        {!current && <Problem>{MISSING_TOILET}</Problem>}
+        {others.length > 0 && (
+          <ul class="admin-block-list">
+            {others.map(({ position, item }) => (
+              <li>
+                <p class="admin-meta">
+                  <span>
+                    <strong>
+                      Change {position}: {CHANGE_KIND_LABELS[changeKind(item.change)]}
+                    </strong>
+                  </span>
+                  <SentBy change={item.change} now={props.now} />
+                  {item.sameSenderAs !== undefined && (
+                    <span>Same sender as change {item.sameSenderAs}</span>
+                  )}
+                </p>
+                <ChangeBody item={item} siteLink={props.siteLink} />
+              </li>
+            ))}
+          </ul>
+        )}
+        {current && edits.length > 0 && (
+          <BlockTable edits={edits} current={current} areas={areas} props={props} />
+        )}
+      </div>
+
+      <ul class="admin-block-list admin-review__actions">
+        {numbered.map(({ position, item }) => (
+          <li class="admin-actions">
+            <strong>Change {position}</strong>
+            <Decisions item={item} props={props} accessibleName={`change ${position} to ${name}`} />
+          </li>
+        ))}
+      </ul>
     </li>
   );
 };
@@ -592,7 +819,7 @@ export const PendingPageView = (props: PendingViewProps) => {
             turned back on. See docs/runbooks/kill-switch.md.
           </Notice>
         )}
-        {props.page.items.length === 0 ? (
+        {props.page.entries.length === 0 ? (
           <div class="admin-empty">
             <p class="admin-empty__title">Nothing to review.</p>
             <p>{QUEUE_HOLDS}</p>
@@ -601,9 +828,13 @@ export const PendingPageView = (props: PendingViewProps) => {
           <>
             <QueueNav page={props.page} order={props.order} label="Review queue pages" />
             <ol class="admin-list">
-              {props.page.items.map((item) => (
-                <ReviewCard item={item} props={props} />
-              ))}
+              {props.page.entries.map((entry) =>
+                entry.length === 1 && entry[0] ? (
+                  <ReviewCard item={entry[0]} props={props} />
+                ) : (
+                  <ToiletBlock entry={entry} props={props} />
+                ),
+              )}
             </ol>
             <QueueNav page={props.page} order={props.order} label="Review queue pages, bottom" />
           </>

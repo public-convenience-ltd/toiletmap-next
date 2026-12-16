@@ -1,25 +1,30 @@
 /**
  * Pure helpers for the review queue (`/admin/pending`): field labels, how values are shown,
  * removal-category labels, what a change would modify, how far and which way a move goes, the
- * toilets near a new one, whether and how the toilet changed after the change was sent, and what
- * other changes to it are waiting. Stored payloads are read by
+ * toilets near a new one, whether and how the toilet changed after the change was sent, and the
+ * table of several changes to one toilet with what approving them all leaves. Stored payloads are read by
  * services/pending-change/payloads.ts. No rendering here: see view.tsx. Unit tests:
  * test/unit/admin-pending-format.test.ts.
  */
 import { formatRange, SHORT_DAYS, sameDay } from "@toiletmap/opening-hours";
 import { REVIEW_NEARBY_RADIUS_METRES } from "../../../common/constants";
-import { diffMutation, haversineDistanceMetres, isStaleBase } from "../../../services/loo/diff";
+import {
+  diffMutation,
+  haversineDistanceMetres,
+  isEmptyMutation,
+  isStaleBase,
+  type LooDiffBase,
+} from "../../../services/loo/diff";
+import type { LooMutationBase } from "../../../services/loo/loo.service";
 import type {
   Coordinates,
   LooMutationAttributes,
   LooResponse,
   RemovalCategory,
 } from "../../../services/loo/types";
+import { planUpdate } from "../../../services/loo-write/update-steps";
 import type { PayloadIssue, PendingChangeRead } from "../../../services/pending-change/payloads";
-import type {
-  AreaContext,
-  SameToilet,
-} from "../../../services/pending-change/pending-change.service";
+import type { AreaContext } from "../../../services/pending-change/pending-change.service";
 
 export type FieldKey = keyof LooMutationAttributes;
 
@@ -216,32 +221,6 @@ export const unchangedLabel = (count: number): string | null =>
   count > 0 ? `${count} ${count === 1 ? "field" : "fields"} unchanged` : null;
 
 /**
- * What a card says when other changes to its toilet are waiting: how many, whether they come
- * before it, and the fields an earlier one also sets, which it would replace if approved after.
- */
-export const sameToiletText = ({ others, earlier, shared, sharedBy }: SameToilet): string => {
-  const waiting =
-    others === 1
-      ? "1 other change to this toilet is waiting"
-      : `${others} other changes to this toilet are waiting`;
-  const all = others === 1 ? "" : others === 2 ? "both " : "all ";
-  const when =
-    earlier === 0
-      ? `${all}sent after this one`
-      : earlier === others
-        ? `${all}sent before this one`
-        : `${earlier} sent before this one`;
-  const text = `${waiting}, ${when}. Review them oldest first.`;
-  if (shared.length === 0) return text;
-  const labels = FIELD_ORDER.filter((key) => shared.includes(key))
-    .map((key) => FIELD_LABELS[key])
-    .join(", ");
-  return sharedBy === 1
-    ? `${text} An earlier change also sets: ${labels}. Approving this one first means the earlier one will replace it there if approved later.`
-    : `${text} Earlier changes also set: ${labels}. Approving this one first means they will replace it there if approved later.`;
-};
-
-/**
  * True when the toilet was saved again after the change was sent: its `updated_at` now differs
  * from the one the change was based on. Unknown either side (a new toilet, an old row) is false.
  */
@@ -323,3 +302,90 @@ export const mapViewPath = ({ lat, lng }: Coordinates): string =>
     lng: String(Number(lng.toFixed(6))),
     zoom: String(MAP_LINK_ZOOM),
   })}`;
+
+/** A proposal's cell in a toilet's block: what it sets the field to, if anything. */
+export type BlockCell =
+  /** The proposal does not set this field. */
+  | { sets: false }
+  | {
+      sets: true;
+      value: unknown;
+      /** The toilet already has this value now. */
+      unchanged: boolean;
+      /** Positions of the other proposals that set this field to a different value. */
+      conflictsWith: number[];
+    };
+
+/** One row of a toilet's block: a field, its value now, each proposal's cell and the result. */
+export type BlockRow = {
+  key: FieldKey;
+  label: string;
+  now: unknown;
+  cells: BlockCell[];
+  /** What the field holds once every proposal is approved in order. */
+  result: unknown;
+};
+
+/** True when two values of `key` are equal as approval compares them (diffMutation). */
+const sameValue = (key: FieldKey, a: unknown, b: unknown): boolean =>
+  isEmptyMutation(
+    diffMutation({ [key]: a } as LooMutationAttributes, { [key]: b } as unknown as LooDiffBase),
+  );
+
+/**
+ * Several edits to one toilet side by side (`edits`: each with its position in the block, in
+ * the order they were sent): a row per field any of them would change on the toilet now, and
+ * what approving all of them in this order leaves in each, worked out as approval does, by
+ * applying each edit's `planUpdate` in turn to the toilet as the one before left it.
+ */
+export const blockRows = (
+  edits: Array<{ position: number; fields: LooMutationAttributes }>,
+  current: LooResponse,
+  areas: AreaContext = {},
+): BlockRow[] => {
+  const base: LooMutationBase = { ...current, areaId: areas.currentAreaId ?? null };
+  let state = base;
+  for (const { fields } of edits) {
+    state = { ...state, ...planUpdate(fields, state).changes } as LooMutationBase;
+  }
+  const changing = new Set(
+    edits.flatMap(({ fields }) =>
+      editChanges(fields, current, areas).changes.map(({ key }) => key),
+    ),
+  );
+  return FIELD_ORDER.filter((key) => changing.has(key)).map((key) => ({
+    key,
+    label: FIELD_LABELS[key],
+    now: currentValue(current, key),
+    cells: edits.map(({ position, fields }): BlockCell => {
+      const value = fields[key];
+      if (value === undefined) return { sets: false };
+      return {
+        sets: true,
+        value: shownValue(key, value, areas),
+        unchanged: editChanges({ [key]: value }, current, areas).changes.length === 0,
+        conflictsWith: edits
+          .filter(
+            (other) =>
+              other.position !== position &&
+              other.fields[key] !== undefined &&
+              !sameValue(key, value, other.fields[key]),
+          )
+          .map((other) => other.position),
+      };
+    }),
+    result:
+      key === "areaId" && sameValue(key, state.areaId, base.areaId)
+        ? currentValue(current, key)
+        : shownValue(key, state[key], areas),
+  }));
+};
+
+/** "Conflicts with change 2", "Conflicts with changes 1 and 3". */
+export const conflictText = (positions: number[]): string => {
+  const list =
+    positions.length === 1
+      ? `change ${positions[0]}`
+      : `changes ${positions.slice(0, -1).join(", ")} and ${positions.at(-1)}`;
+  return `Conflicts with ${list}`;
+};
