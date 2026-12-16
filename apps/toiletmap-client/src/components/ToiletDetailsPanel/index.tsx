@@ -11,7 +11,7 @@ import {
   Notice,
   TextArea,
 } from "toiletmap-design-system";
-import { type LooDetail, peekLooDetail } from "../../api/loos";
+import type { LooDetail } from "../../api/loos";
 import {
   type ChangeOutcome,
   type PendingChange,
@@ -392,11 +392,7 @@ function FullDetails({
   const restoreActionRef = useRef<HTMLDivElement>(null);
 
   const override = local && local.base === toilet ? local.value : null;
-  // When the map says the toilet has gone, its refetched (inactive) detail may be cached:
-  // use it for the removal reason. The prop can still be the copy from before the removal.
-  const peeked = removed && !override ? peekLooDetail(toilet.id) : null;
-  const current: LooDetail =
-    override ?? (peeked && peeked.id === toilet.id && peeked.active === false ? peeked : toilet);
+  const current: LooDetail = override ?? toilet;
   const isRemoved = override ? override.active === false : removed || current.active === false;
   /** We have the removed record itself, so it can be restored from here. */
   const canRestore = isRemoved && current.active === false;

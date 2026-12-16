@@ -6,15 +6,16 @@ import {
   basicToilet,
   consumeSavedParam,
   detailsNotice,
+  detailsOutcome,
   freshnessNotice,
   historyOpFor,
   idFromPath,
-  initialLoadOutcome,
-  interpretRefetch,
   isBasicToilet,
   isGoneFromMap,
   looPath,
+  type Selection,
   selectionNeedsRefresh,
+  selectionOf,
   unconfirmedFrom,
 } from "./selection";
 
@@ -86,55 +87,6 @@ describe("historyOpFor", () => {
   it("replaces when the address bar names a toilet whose panel never opened", () => {
     // A marker tapped while the initial /loos/aaa was still loading.
     expect(historyOpFor(null, "bbb", "/loos/aaa")).toEqual({ kind: "replace", url: "/loos/bbb" });
-  });
-});
-
-describe("initialLoadOutcome", () => {
-  const found = (detail: LooDetail) => ({ loo: detail, fresh: true });
-  const notFound = { loo: null, fresh: true };
-  const failed = { loo: null, fresh: false };
-
-  it("selects the loaded toilet when nothing was selected meanwhile", () => {
-    const detail = loo();
-    expect(initialLoadOutcome("aaa", found(detail), false, "/loos/aaa")).toEqual({
-      kind: "select",
-      toilet: detail,
-      unconfirmed: null,
-    });
-  });
-
-  it("selects a copy saved on the device when the request failed, saying when it was saved", () => {
-    const detail = loo();
-    expect(
-      initialLoadOutcome("aaa", { loo: detail, fresh: false, savedAt: 5 }, false, "/loos/aaa"),
-    ).toEqual({ kind: "select", toilet: detail, unconfirmed: { savedAt: 5 } });
-  });
-
-  it("is ignored when the user selected something while it loaded", () => {
-    expect(initialLoadOutcome("aaa", found(loo()), true, "/loos/bbb")).toEqual({
-      kind: "ignore",
-    });
-    // Even if the URL still names the initial toilet (e.g. the panel was closed again).
-    expect(initialLoadOutcome("aaa", found(loo()), true, "/loos/aaa")).toEqual({
-      kind: "ignore",
-    });
-  });
-
-  it("is ignored when the address bar moved on (Back/Forward)", () => {
-    expect(initialLoadOutcome("aaa", found(loo()), false, "/")).toEqual({ kind: "ignore" });
-  });
-
-  it("resets the address bar to the map when the server says there is no such toilet", () => {
-    expect(initialLoadOutcome("aaa", notFound, false, "/loos/aaa")).toEqual({
-      kind: "reset",
-      url: "/",
-    });
-    expect(initialLoadOutcome("aaa", notFound, true, "/loos/bbb")).toEqual({ kind: "ignore" });
-  });
-
-  it("keeps the address when the request failed: the toilet may well be there", () => {
-    expect(initialLoadOutcome("aaa", failed, false, "/loos/aaa")).toEqual({ kind: "failed" });
-    expect(initialLoadOutcome("aaa", failed, true, "/loos/bbb")).toEqual({ kind: "ignore" });
   });
 });
 
@@ -223,36 +175,132 @@ describe("isGoneFromMap", () => {
   });
 });
 
-describe("interpretRefetch", () => {
-  it("updates the panel with a fresh active record", () => {
-    const fresh = loo({ name: "Renamed" });
-    expect(interpretRefetch({ loo: fresh, fresh: true }, false)).toEqual({
-      kind: "update",
-      toilet: fresh,
+describe("detailsOutcome", () => {
+  const found = (detail: LooDetail) => ({ loo: detail, fresh: true });
+  const notFound = { loo: null, fresh: true };
+  const failed = { loo: null, fresh: false };
+  /** The panel showing toilet aaa's details (as the server confirmed them, unless given). */
+  const showing = (overrides: Partial<Selection> = {}): Selection => ({
+    toilet: loo(),
+    unconfirmed: null,
+    removed: false,
+    ...overrides,
+  });
+
+  describe("with nothing on screen (a /loos/{id} link, Back/Forward)", () => {
+    it("shows the loaded toilet", () => {
+      const detail = loo();
+      expect(detailsOutcome(found(detail), null)).toEqual({
+        kind: "show",
+        selection: { toilet: detail, unconfirmed: null, removed: false },
+      });
+    });
+
+    it("shows a copy saved on the device when the request failed, saying when it was saved", () => {
+      const detail = loo();
+      expect(detailsOutcome({ loo: detail, fresh: false, savedAt: 5 }, null)).toEqual({
+        kind: "show",
+        selection: { toilet: detail, unconfirmed: { savedAt: 5 }, removed: false },
+      });
+    });
+
+    it("shows an inactive toilet as removed", () => {
+      const detail = loo({ active: false });
+      expect(detailsOutcome(found(detail), null)).toEqual({
+        kind: "show",
+        selection: { toilet: detail, unconfirmed: null, removed: true },
+      });
+    });
+
+    it("is not found when the server says there is no such toilet", () => {
+      expect(detailsOutcome(notFound, null)).toEqual({ kind: "notFound" });
+    });
+
+    it("has failed when the request failed with no copy: the toilet may well be there", () => {
+      expect(detailsOutcome(failed, null)).toEqual({ kind: "failed" });
     });
   });
 
-  it("shows the removed state for a fresh inactive record", () => {
-    expect(interpretRefetch({ loo: loo({ active: false }), fresh: true }, false)).toEqual({
-      kind: "removed",
+  describe("with the toilet's basic panel on screen", () => {
+    const basic = selectionOf(basicToilet(A));
+
+    it("shows the details in its place, or a saved copy", () => {
+      const detail = loo();
+      expect(detailsOutcome(found(detail), basic)).toEqual({
+        kind: "show",
+        selection: { toilet: detail, unconfirmed: null, removed: false },
+      });
+      expect(detailsOutcome({ loo: detail, fresh: false, savedAt: 5 }, basic)).toEqual({
+        kind: "show",
+        selection: { toilet: detail, unconfirmed: { savedAt: 5 }, removed: false },
+      });
+    });
+
+    it("is not found on a 404", () => {
+      expect(detailsOutcome(notFound, basic)).toEqual({ kind: "notFound" });
+    });
+
+    it("keeps the basic panel when the request failed again", () => {
+      expect(detailsOutcome(failed, basic)).toEqual({ kind: "keep", selection: basic });
     });
   });
 
-  it("shows the removed state for a 404", () => {
-    expect(interpretRefetch({ loo: null, fresh: true }, true)).toEqual({ kind: "removed" });
-    expect(interpretRefetch({ loo: null, fresh: true }, false)).toEqual({ kind: "removed" });
-  });
-
-  it("a failed fetch's stale cached copy doesn't hide that the toilet left the map", () => {
-    expect(interpretRefetch({ loo: loo(), fresh: false }, true)).toEqual({ kind: "removed" });
-    expect(interpretRefetch({ loo: null, fresh: false }, true)).toEqual({ kind: "removed" });
-  });
-
-  it("keeps the panel when the fetch failed but the toilet is still on the map", () => {
-    expect(interpretRefetch({ loo: loo({ name: "Stale" }), fresh: false }, false)).toEqual({
-      kind: "keep",
+  describe("with the toilet's details on screen", () => {
+    it("updates the panel with a fresh active record", () => {
+      const fresh = loo({ name: "Renamed" });
+      expect(detailsOutcome(found(fresh), showing(), false)).toEqual({
+        kind: "show",
+        selection: { toilet: fresh, unconfirmed: null, removed: false },
+      });
+      // Confirmed now: no longer a copy the server hadn't confirmed.
+      expect(detailsOutcome(found(fresh), showing({ unconfirmed: { savedAt: 5 } }))).toEqual({
+        kind: "show",
+        selection: { toilet: fresh, unconfirmed: null, removed: false },
+      });
     });
-    expect(interpretRefetch({ loo: null, fresh: false }, false)).toEqual({ kind: "keep" });
+
+    it("shows the removed state for a fresh inactive record, with that record", () => {
+      const removed = loo({ active: false, removalReason: "Demolished" });
+      expect(detailsOutcome(found(removed), showing(), false)).toEqual({
+        kind: "removed",
+        selection: { toilet: removed, unconfirmed: null, removed: true },
+      });
+    });
+
+    it("shows the removed state for a 404", () => {
+      const shown = showing();
+      const removed = { kind: "removed", selection: { ...shown, removed: true } };
+      expect(detailsOutcome(notFound, shown, true)).toEqual(removed);
+      expect(detailsOutcome(notFound, shown, false)).toEqual(removed);
+    });
+
+    it("a failed fetch's stale cached copy doesn't hide that the toilet left the map", () => {
+      const shown = showing();
+      const removed = {
+        kind: "removed",
+        selection: { ...shown, unconfirmed: { savedAt: null }, removed: true },
+      };
+      expect(detailsOutcome({ loo: loo(), fresh: false }, shown, true)).toEqual(removed);
+      expect(detailsOutcome(failed, shown, true)).toEqual(removed);
+      // A removed record the failed fetch fell back to is shown, for its removal reason.
+      const removedCopy = loo({ active: false });
+      expect(detailsOutcome({ loo: removedCopy, fresh: false }, shown, true)).toEqual({
+        kind: "removed",
+        selection: { toilet: removedCopy, unconfirmed: { savedAt: null }, removed: true },
+      });
+    });
+
+    it("keeps the panel when the fetch failed but the toilet is still on the map", () => {
+      const shown = showing();
+      const unchecked = { kind: "keep", selection: { ...shown, unconfirmed: { savedAt: null } } };
+      expect(detailsOutcome({ loo: loo({ name: "Stale" }), fresh: false }, shown, false)).toEqual(
+        unchecked,
+      );
+      expect(detailsOutcome(failed, shown, false)).toEqual(unchecked);
+      // Already saying where its copy came from: it still does.
+      const saved = showing({ unconfirmed: { savedAt: 5 } });
+      expect(detailsOutcome(failed, saved)).toEqual({ kind: "keep", selection: saved });
+    });
   });
 });
 

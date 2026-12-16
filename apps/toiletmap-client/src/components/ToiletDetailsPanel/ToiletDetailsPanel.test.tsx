@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import userEvent from "@testing-library/user-event";
 import { decodeGeohash } from "@toiletmap/api-contract/geohash";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { clearLooDetailCache, type LooDetail, primeLooDetail } from "../../api/loos";
+import { clearLooDetailCache, type LooDetail } from "../../api/loos";
 import { blankLoo } from "../../api/loos.testutil";
 import { PENDING_KEY_PREFIX, PENDING_TTL_MS } from "../../api/reports";
 import {
@@ -880,17 +880,6 @@ describe("ToiletDetailsPanel", () => {
           "href",
           `/loos/${DUP}`,
         );
-      });
-
-      it("uses the cached removed record when the map reports the toilet gone", () => {
-        primeLooDetail(removedToilet);
-        render(<ToiletDetailsPanel toilet={toilet} onClose={noop} removed />);
-        expect(
-          screen.getByText(
-            "Removed from the map: Permanently closed or demolished — Demolished in October",
-          ),
-        ).toBeInTheDocument();
-        expect(restoreButton()).toBeInTheDocument();
       });
     });
 
