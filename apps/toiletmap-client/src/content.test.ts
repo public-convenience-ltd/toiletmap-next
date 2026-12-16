@@ -170,7 +170,7 @@ describe("content collections", () => {
     const policy = pages.find((page) => page.id === "app/privacy");
     expect(policy?.frontmatter.heading).toBe("Privacy Policy - Toilet Map");
     for (const text of [
-      "Last updated: 5 December 2025",
+      "Last updated: 8 December 2026",
       'Toilet Map (the "App", "we", "us", or "our") is committed to protecting your privacy.',
       "**Location (ACCESS_FINE_LOCATION / ACCESS_COARSE_LOCATION):** Required to determine your position and retrieve nearby toilet information.",
       "Toilet Map is not directed at children under 13.",
