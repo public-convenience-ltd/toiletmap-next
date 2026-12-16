@@ -148,9 +148,9 @@ from the toilet as it is then, and the card warns when the base is stale
 ([moderation](#moderation)).
 
 Several queued edits to one toilet stay separate pending changes, each against the toilet as
-it was when sent; they are reviewed oldest first, and where two change the same field the one
-approved last is kept. The edit form says when the visitor already has one waiting, and that
-it shows the toilet without it.
+it was when sent; the review queue lists them oldest first, and where two change the same
+field the one approved last is kept. The edit form says when the visitor already has one
+waiting, and that it shows the toilet without it.
 
 ## Daily cap
 
