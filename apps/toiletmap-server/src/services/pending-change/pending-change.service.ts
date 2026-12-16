@@ -346,7 +346,9 @@ export class PendingChangeService {
   /**
    * For each readable new toilet on a page, the toilets on the map near it: one read for the
    * page, at most {@link NEARBY_LISTED} rows per new toilet. Distances as the proximity search
-   * measures them (`buildProximityQuery`).
+   * measures them (`buildProximityQuery`). `ST_DWithin` on the geography (idx_toilets_geography)
+   * only narrows the rows: it measures on the spheroid, the distance on a sphere, so it reaches
+   * 1 m further and the sphere distance decides, keeping counts as the proximity search has them.
    */
   private async nearby(changes: PendingChange[]): Promise<Map<string, NearbyToilets>> {
     const points = changes.flatMap((change) =>
@@ -373,7 +375,13 @@ export class PendingChangeService {
         CROSS JOIN LATERAL (
           SELECT ST_DistanceSphere(loo.geography::geometry, ST_MakePoint(c.lng, c.lat)) AS distance
         ) d
-        WHERE loo.active = TRUE AND d.distance <= ${REVIEW_NEARBY_RADIUS_METRES}
+        WHERE loo.active = TRUE
+          AND ST_DWithin(
+            loo.geography,
+            ST_SetSRID(ST_MakePoint(c.lng, c.lat), 4326)::geography,
+            ${REVIEW_NEARBY_RADIUS_METRES + 1}
+          )
+          AND d.distance <= ${REVIEW_NEARBY_RADIUS_METRES}
         ORDER BY d.distance ASC, loo.id ASC
         LIMIT ${NEARBY_LISTED}
       ) near
@@ -412,7 +420,8 @@ export class PendingChangeService {
           ${stale.map(({ looId }) => looId)}::text[],
           ${stale.map(({ base }) => base.toISOString())}::timestamptz[]
         ) AS c(change_id, loo_id, base)
-        JOIN toilets loo ON loo.id = c.loo_id
+        -- toilets.id is char(24): cast the id, not the column, so the primary key is used.
+        JOIN toilets loo ON loo.id = c.loo_id::bpchar
         JOIN audit.record_version rv ON rv.record ->> 'id' = c.loo_id
         WHERE ${auditToiletUpdate}
           AND (rv.old_record ->> 'updated_at')::timestamptz > c.base - interval '1 millisecond'
