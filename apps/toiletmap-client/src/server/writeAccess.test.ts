@@ -48,6 +48,7 @@ describe("loadWriteAccess", () => {
       expect(await loadWriteAccess({ env, url: PAGE_URL, cookies: jar })).toEqual({
         direct: false,
         queueMode: false,
+        largeMovesDirect: false,
       });
     }
     expect(requests).toHaveLength(0);
@@ -61,7 +62,7 @@ describe("loadWriteAccess", () => {
       cookies: signedIn(),
       clientIp: "203.0.113.7",
     });
-    expect(result).toEqual({ direct: true, queueMode: false });
+    expect(result).toEqual({ direct: true, queueMode: false, largeMovesDirect: false });
     expect(requests).toHaveLength(1);
     const [request] = requests;
     expect(request.method).toBe("GET");
@@ -73,16 +74,30 @@ describe("loadWriteAccess", () => {
   });
 
   it.each([
-    [{ direct: true }, { direct: true, queueMode: false }],
-    [{ direct: false }, { direct: false, queueMode: false }],
+    // An older server leaves largeMovesDirect out: false, the cautious wording.
+    [{ direct: true }, { direct: true, queueMode: false, largeMovesDirect: false }],
     [
-      { direct: false, reason: "queue_mode" },
-      { direct: false, queueMode: true },
+      { direct: true, largeMovesDirect: false },
+      { direct: true, queueMode: false, largeMovesDirect: false },
+    ],
+    [
+      { direct: true, largeMovesDirect: true },
+      { direct: true, queueMode: false, largeMovesDirect: true },
+    ],
+    // Never a big move going live when nothing else does.
+    [
+      { direct: false, largeMovesDirect: true },
+      { direct: false, queueMode: false, largeMovesDirect: false },
+    ],
+    [{ direct: false }, { direct: false, queueMode: false, largeMovesDirect: false }],
+    [
+      { direct: false, reason: "queue_mode", largeMovesDirect: false },
+      { direct: false, queueMode: true, largeMovesDirect: false },
     ],
     // Paused: as when the server can't answer (a save then says editing is paused).
     [
-      { direct: false, reason: "read_only" },
-      { direct: true, queueMode: false },
+      { direct: false, reason: "read_only", largeMovesDirect: false },
+      { direct: true, queueMode: false, largeMovesDirect: false },
     ],
   ])("reads %j as %j", async (body, expected) => {
     const { env } = envWith(() => jsonResponse(200, body));
@@ -94,16 +109,19 @@ describe("loadWriteAccess", () => {
     const answers: Array<() => Response | Promise<Response>> = [
       () => jsonResponse(401, { message: "Unauthorized" }),
       () => jsonResponse(503, { message: "down" }),
-      () => jsonResponse(200, { direct: "yes" }),
+      () => jsonResponse(200, { direct: "yes", largeMovesDirect: true }),
+      () => jsonResponse(200, { direct: true, largeMovesDirect: "yes" }),
       () => {
         throw new Error("network");
       },
     ];
     for (const answer of answers) {
       const { env } = envWith(answer);
+      // The token cannot show whether big moves go live: never promised on a fallback.
       expect(await loadWriteAccess({ env, url: PAGE_URL, cookies: signedIn() })).toEqual({
         direct: true,
         queueMode: false,
+        largeMovesDirect: false,
       });
     }
     // Never the token in a log line.
@@ -116,7 +134,7 @@ describe("loadWriteAccess", () => {
     const started = Date.now();
     expect(
       await loadWriteAccess({ env: hung.env, url: PAGE_URL, cookies: signedIn(), timeoutMs: 30 }),
-    ).toEqual({ direct: true, queueMode: false });
+    ).toEqual({ direct: true, queueMode: false, largeMovesDirect: false });
     expect(Date.now() - started).toBeLessThan(2000);
     expect(hung.requests[0].signal.aborted).toBe(true);
     expect(String(error.mock.calls[0]?.[0])).toContain("timed out after 30 ms");

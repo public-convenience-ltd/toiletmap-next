@@ -66,8 +66,8 @@ carries `x-stability`, set in `operationStability` (`src/docs/config.ts`):
 - **stable**: the public reads (`GET /api/loos/{id}`, `?ids=`, `/geohash/{geohash}`,
   `/proximity`, `/search`, `/statistics`, and `GET /api/areas`). Anyone may rely on them.
 - **internal**: the site's own. Every write, `/dump`, `/updates`, `/{id}/reports`,
-  `/api/contributions`, `/api/geocode` (it relays to Nominatim, whose usage policy does not
-  let us offer it on) and the health checks. They may change in any release.
+  `/write-access`, `/api/contributions`, `/api/geocode` (it relays to Nominatim, whose usage
+  policy does not let us offer it on) and the health checks. They may change in any release.
 - **frozen**: kept as they are for the installed app: `POST /api/feedback` and the
   [legacy GraphQL endpoint](#legacy-graphql-compatibility-endpoint).
 

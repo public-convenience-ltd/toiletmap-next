@@ -34,19 +34,30 @@ describe("siteNavLinks", () => {
       { href: "/loos/add", label: "Add a toilet", button: true },
       { href: "/auth/login", label: "Sign in" },
     ]);
-    // Signed in: their own contributions, beside Sign out.
-    expect(siteNavLinks({ isAuthenticated: true, signInHref: "/auth/login" }).slice(-2)).toEqual([
-      { href: "/contributions", label: "Your contributions" },
+    // Signed in: their own contributions with the plain links, before the button; Sign out last.
+    expect(siteNavLinks({ isAuthenticated: true, signInHref: "/auth/login" })).toEqual([
+      { href: "/about", label: "About" },
+      { href: "/posts", label: "Blog" },
+      { href: "/contact", label: "Contact" },
+      { href: "/feedback", label: "Feedback" },
+      { href: "/contributions", label: "Contributions" },
+      { href: "/loos/add", label: "Add a toilet", button: true },
       { href: "/auth/logout", label: "Sign out" },
     ]);
   });
 
   it("adds Admin after the contributions link only for a signed-in visitor with the flag", () => {
+    // With the plain links: directly after Contributions, before the button.
     expect(
-      siteNavLinks({ isAuthenticated: true, isAdmin: true, signInHref: "/auth/login" }).slice(-3),
+      siteNavLinks({ isAuthenticated: true, isAdmin: true, signInHref: "/auth/login" }),
     ).toEqual([
-      { href: "/contributions", label: "Your contributions" },
+      { href: "/about", label: "About" },
+      { href: "/posts", label: "Blog" },
+      { href: "/contact", label: "Contact" },
+      { href: "/feedback", label: "Feedback" },
+      { href: "/contributions", label: "Contributions" },
       { href: "/admin", label: "Admin" },
+      { href: "/loos/add", label: "Add a toilet", button: true },
       { href: "/auth/logout", label: "Sign out" },
     ]);
     const hrefs = (isAuthenticated: boolean, isAdmin?: boolean) =>
@@ -107,7 +118,9 @@ describe("SiteHeader", () => {
     setCookie("admin_link=1; path=/");
     render(<SiteHeader logoSrc="/logo.svg" signInHref="/auth/login" />);
     expect(await screen.findAllByRole("link", { name: "Admin" })).not.toHaveLength(0);
-    expect(navHrefs()).toEqual(expect.arrayContaining(["/contributions", "/admin"]));
+    const hrefs = navHrefs();
+    expect(hrefs.indexOf("/admin")).toBe(hrefs.indexOf("/contributions") + 1);
+    expect(hrefs.indexOf("/admin")).toBeLessThan(hrefs.indexOf("/loos/add"));
   });
 
   it("shows no Admin link without the flag", async () => {

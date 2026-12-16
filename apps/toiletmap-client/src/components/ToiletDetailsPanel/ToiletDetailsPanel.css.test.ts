@@ -118,6 +118,24 @@ describe("ToiletDetailsPanel.module.css (the original site's panel)", () => {
   it("lets a long removal reason wrap in its badge", () => {
     expect(rule(".removalBadge")["white-space"]).toBe("normal");
   });
+
+  it("gives an error from Yes the column's width, as the notices have", () => {
+    expect(rule(".verifyStatus")["align-self"]).toBe("stretch");
+    expect(rule(".notices")["align-self"]).toBe("stretch");
+  });
+
+  it("keeps Yes as wide with no icon as with its spinner or tick", () => {
+    const ds = join(import.meta.dirname, "../../../../toiletmap-design-system/src/components");
+    const button = declarationsFor(readCss(join(ds, "Button/Button.css")), ".button");
+    const icon = declarationsFor(readCss(join(ds, "Icon/Icon.css")), ".small");
+    // The sums below hold only while Button.css and Icon.css say this.
+    expect(button.padding).toBe("0 var(--space-s)");
+    expect(button.gap).toBe("var(--space-2xs)");
+    expect(icon.width).toBe("1cap");
+    expect(rule(".verifyButtons .yesWithoutIcon")["padding-inline"]).toBe(
+      "calc(var(--space-s) + (var(--space-2xs) + 1cap) / 2)",
+    );
+  });
 });
 
 describe("LooMap.css with the panel open", () => {
@@ -173,6 +191,13 @@ describe("LooMap.css with the panel open", () => {
         "z-index"
       ],
     ).toBe(lifted);
+  });
+
+  it("centres the toasts under the search bar when no card is open beside them", () => {
+    // Without --map-toast-left (no card), the left edge mirrors the right-hand buttons' column.
+    expect(mapRule(".map-toasts .map-toast-region").left).toContain(
+      "var(--map-toast-left, max(var(--map-toast-right, 0px), var(--safe-left, 0px)))",
+    );
   });
 
   it("lifts Leaflet's attribution above the panel", () => {

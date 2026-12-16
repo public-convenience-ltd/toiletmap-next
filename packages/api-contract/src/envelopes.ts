@@ -129,8 +129,9 @@ export type QueuedChangeResponse = z.infer<typeof QueuedChangeResponseSchema>;
 
 /**
  * `GET /api/loos/write-access`: whether the caller's loo writes would go live straight away
- * now (`direct`), or be queued for moderation. Leaves out what depends on the change itself
- * (a large move, the daily cap), which only the write's 202 can say.
+ * now (`direct`), or be queued for moderation, and whether a move of more than the server's
+ * `MAX_DIRECT_MOVE_METRES` would go live too (`largeMovesDirect`). Leaves out the daily cap,
+ * which depends on what the account has already done and only the write's 202 can say.
  */
 export const WriteAccessResponseSchema = z.object({
   direct: z
@@ -141,6 +142,12 @@ export const WriteAccessResponseSchema = z.object({
     .optional()
     .describe(
       "Why writes are not applied straight away, when it is not about the caller: `queue_mode` while every non-admin write is queued, `read_only` while writes are paused. Absent otherwise.",
+    ),
+  largeMovesDirect: z
+    .boolean()
+    .optional()
+    .describe(
+      "True when a move of more than 50 m (the server's `MAX_DIRECT_MOVE_METRES`) by this caller would also be applied straight away; false when it would be queued (`reason: large_move`). Only true when `direct` is. Absent from older servers: read that as false.",
     ),
 });
 export type WriteAccessResponse = z.infer<typeof WriteAccessResponseSchema>;
