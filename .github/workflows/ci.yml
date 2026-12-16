@@ -302,9 +302,18 @@ jobs:
       - name: Reserve the local stack's ports
         run: sudo sysctl -w net.ipv4.ip_local_reserved_ports=44555,54320-54329
 
-      - name: Start Supabase
+      # In the background, as in Integration Tests: the install and the browsers' system
+      # packages are set up while the image pulls and the database starts. "Wait for
+      # Supabase" prints its output and fails the job if it failed.
+      - name: Start Supabase (in the background)
         working-directory: apps/toiletmap-server
-        run: supabase start --exclude gotrue,realtime,storage-api,imgproxy,kong,mailpit,postgrest,postgres-meta,studio,edge-runtime,logflare,vector,supavisor
+        run: |
+          (
+            status=0
+            supabase start --exclude gotrue,realtime,storage-api,imgproxy,kong,mailpit,postgrest,postgres-meta,studio,edge-runtime,logflare,vector,supavisor || status=$?
+            echo "$status" > "$RUNNER_TEMP/supabase-start.status.tmp"
+            mv "$RUNNER_TEMP/supabase-start.status.tmp" "$RUNNER_TEMP/supabase-start.status"
+          ) < /dev/null > "$RUNNER_TEMP/supabase-start.log" 2>&1 &
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
@@ -345,6 +354,13 @@ jobs:
         working-directory: apps/toiletmap-client
         timeout-minutes: 10
         run: pnpm exec playwright install-deps chromium webkit
+
+      - name: Wait for Supabase
+        timeout-minutes: 10
+        run: |
+          while [ ! -f "$RUNNER_TEMP/supabase-start.status" ]; do sleep 2; done
+          cat "$RUNNER_TEMP/supabase-start.log"
+          exit "$(cat "$RUNNER_TEMP/supabase-start.status")"
 
       # With CI set, Playwright starts the server (wrangler + mock Auth0) and the
       # client (astro dev) itself and never reuses running ones (playwright.config.ts).
