@@ -10,6 +10,7 @@ import {
   Icon,
   Notice,
   TextArea,
+  toast,
 } from "toiletmap-design-system";
 import type { LooDetail } from "../../api/loos";
 import {
@@ -53,8 +54,10 @@ export const RESTORE_QUEUED_MESSAGE = "Thanks — a moderator will review your r
 export const RESTORE_BUTTON_LABEL = "It's still here — ask to restore";
 /** The restore button, for someone whose restore goes live straight away. */
 export const RESTORE_NOW_BUTTON_LABEL = "It's still here — restore it";
-/** Shown once "Yes" (the information is correct) has been sent. */
+/** The toast once "Yes" (the information is correct) has been sent. */
 export const VERIFIED_MESSAGE = "Thanks!";
+/** How long "Yes" shows a tick once sent (it ignores another press meanwhile). */
+export const VERIFIED_TICK_MS = 3000;
 /** The verify button's accessible name; it reads "Yes" after "Is this information correct?". */
 export const VERIFY_LABEL = "Yes, this information is correct";
 export const VERIFY_QUESTION = "Is this information correct?";
@@ -403,7 +406,10 @@ function FullDetails({
     readPendingChange(toilet.id, pendingAccount),
   );
   const restoreResultRef = useRef<HTMLDivElement>(null);
-  const verifyStatusRef = useRef<HTMLDivElement>(null);
+  const verifyButtonRef = useRef<HTMLButtonElement>(null);
+  /** "Yes" shows a tick for VERIFIED_TICK_MS once sent: the timer that takes it away. */
+  const [verifiedTick, setVerifiedTick] = useState(false);
+  const tickTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const restoreActionRef = useRef<HTMLDivElement>(null);
 
   const override = local && local.base === toilet ? local.value : null;
@@ -435,25 +441,42 @@ function FullDetails({
     [restore.status],
   );
 
-  // A verification that succeeds removes the Yes button, taking focus with it: keep focus in
-  // the panel, on the result.
+  // "Yes" is disabled while it sends, which can drop keyboard focus: put it back on the button
+  // once the answer is in.
   useEffect(
-    function keepFocusOnVerifyResult() {
+    function keepFocusOnYes() {
       if (verify.status !== "done" && verify.status !== "error") return;
       const active = document.activeElement;
       if (!active || active === document.body || !active.isConnected) {
-        verifyStatusRef.current?.focus({ preventScroll: true });
+        verifyButtonRef.current?.focus({ preventScroll: true });
       }
     },
     [verify.status],
   );
 
+  // The panel is remounted for each toilet, so this also clears it when the selection changes.
+  useEffect(function clearVerifiedTick() {
+    return () => clearTimeout(tickTimerRef.current);
+  }, []);
+
   const onVerify = async () => {
-    if (verify.status === "sending") return;
+    // Sending, or just sent (the tick): a second press sends nothing.
+    if (verify.status === "sending" || verifiedTick) return;
     setVerify({ status: "sending" });
     const result = await verifyLoo(toilet.id);
     if (result.kind === "verified") {
       setVerify({ status: "done", verifiedAt: result.verifiedAt ?? new Date().toISOString() });
+      // The thanks is a toast at the top of the map (LooMap's region), as a save's is; the
+      // block stays as it is, so nothing moves under the pointer that pressed "Yes".
+      toast.show({
+        id: "verified",
+        tone: "success",
+        message: VERIFIED_MESSAGE,
+        dismissLabel: "Dismiss message",
+      });
+      setVerifiedTick(true);
+      clearTimeout(tickTimerRef.current);
+      tickTimerRef.current = setTimeout(() => setVerifiedTick(false), VERIFIED_TICK_MS);
     } else if (result.kind === "removed") {
       setVerify({ status: "error", message: `${REMOVED_MESSAGE}.` });
     } else if (result.kind === "notFound") {
@@ -642,59 +665,48 @@ function FullDetails({
     </p>
   );
 
-  const editButton = (
-    <Button href={editHref} variant="secondary">
-      <Icon icon="pen-to-square" size="small" />
-      <span>Edit</span>
-    </Button>
-  );
-  const verified = verify.status === "done";
+  // The spinner while "Yes" sends, then the tick in the same place.
+  const verifyIcon =
+    verify.status === "sending" ? (
+      <Icon icon="spinner" spin />
+    ) : verifiedTick ? (
+      <Icon icon="check" />
+    ) : null;
+
   const verifyFragment = isRemoved ? null : (
     <>
-      {/* Once answered, the question (and "No?") give way to the thanks. */}
-      {!verified && <p>{VERIFY_QUESTION}</p>}
-      {/* The result's row, in the question's place: the live region (always on the page; the
-          result is a compact DS Notice in it) and, once answered, Edit at its end, clear of
-          where "Yes" was, so a second tap can't land on it. */}
-      <div className={`${styles.verifyButtons} ${styles.verifyRow}`}>
-        <div
-          ref={verifyStatusRef}
-          role="status"
-          tabIndex={-1}
-          className={`${styles.verifyStatus} ${styles.focusTarget}`}
-        >
-          {verified && (
-            <Notice tone="success" size="compact" announce="off">
-              {VERIFIED_MESSAGE}
-            </Notice>
-          )}
-          {verify.status === "error" && (
-            <Notice tone="error" size="compact" announce="off">
-              {verify.message}
-            </Notice>
-          )}
-        </div>
-        {verified && editButton}
+      <p>{VERIFY_QUESTION}</p>
+      {/* An error, under the question and above the button that caused it, stays until the
+          next try. The live region stays on the page; the error is a compact DS Notice in it. */}
+      <div role="status" className={styles.verifyStatus}>
+        {verify.status === "error" && (
+          <Notice tone="error" size="compact" announce="off">
+            {verify.message}
+          </Notice>
+        )}
       </div>
-      {!verified && (
-        <div className={styles.verifyButtons}>
-          <Button
-            type="button"
-            variant="primary"
-            aria-label={VERIFY_LABEL}
-            onClick={onVerify}
-            disabled={verify.status === "sending"}
-            aria-busy={verify.status === "sending"}
-          >
-            <span>Yes</span>
-            {verify.status === "sending" && <Icon icon="spinner" spin />}
+      <div className={styles.verifyButtons}>
+        <Button
+          ref={verifyButtonRef}
+          type="button"
+          variant="primary"
+          aria-label={VERIFY_LABEL}
+          onClick={onVerify}
+          disabled={verify.status === "sending"}
+          aria-busy={verify.status === "sending"}
+          class={verifyIcon ? undefined : styles.yesWithoutIcon}
+        >
+          <span>Yes</span>
+          {verifyIcon}
+        </Button>
+        <p className={styles.no}>
+          No?
+          <Button href={editHref} variant="secondary">
+            <Icon icon="pen-to-square" size="small" />
+            <span>Edit</span>
           </Button>
-          <p className={styles.no}>
-            No?
-            {editButton}
-          </p>
-        </div>
-      )}
+        </p>
+      </div>
     </>
   );
 

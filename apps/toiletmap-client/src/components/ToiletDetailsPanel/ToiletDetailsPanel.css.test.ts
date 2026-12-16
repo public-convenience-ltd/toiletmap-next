@@ -119,13 +119,22 @@ describe("ToiletDetailsPanel.module.css (the original site's panel)", () => {
     expect(rule(".removalBadge")["white-space"]).toBe("normal");
   });
 
-  it("gives the answer to the verify question the column's width, as the notices have", () => {
-    // A row across the column; the answer takes what Edit (once answered) leaves of it.
-    expect(rule(".verifyRow")).toMatchObject({ display: "flex", "align-self": "stretch" });
-    expect(rule(".verifyStatus").flex).toBe("1 1 auto");
+  it("gives an error from Yes the column's width, as the notices have", () => {
+    expect(rule(".verifyStatus")["align-self"]).toBe("stretch");
     expect(rule(".notices")["align-self"]).toBe("stretch");
-    // With nothing to say, the row takes no room.
-    expect(rule(".verifyRow:has(> .verifyStatus:empty:only-child)").display).toBe("none");
+  });
+
+  it("keeps Yes as wide with no icon as with its spinner or tick", () => {
+    const ds = join(import.meta.dirname, "../../../../toiletmap-design-system/src/components");
+    const button = declarationsFor(readCss(join(ds, "Button/Button.css")), ".button");
+    const icon = declarationsFor(readCss(join(ds, "Icon/Icon.css")), ".small");
+    // The sums below hold only while Button.css and Icon.css say this.
+    expect(button.padding).toBe("0 var(--space-s)");
+    expect(button.gap).toBe("var(--space-2xs)");
+    expect(icon.width).toBe("1cap");
+    expect(rule(".verifyButtons .yesWithoutIcon")["padding-inline"]).toBe(
+      "calc(var(--space-s) + (var(--space-2xs) + 1cap) / 2)",
+    );
   });
 });
 

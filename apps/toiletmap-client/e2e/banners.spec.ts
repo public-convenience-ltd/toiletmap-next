@@ -18,9 +18,29 @@ import {
  * test-results/screenshots/<project>/banners-*.png (CI's "ui-screenshots" artifact): the whole
  * viewport, and a close-up of the banner with a margin round it ("-zoom"). Not compared pixel
  * by pixel (see screenshots.spec.ts); what can be said without pixels is asserted instead: a
- * dismiss button's size and line, a map toast's place, the verify answer's row (and nothing
- * left to press where "Yes" was).
+ * dismiss button's size and line, a map toast's place, and that answering "Yes" moves nothing
+ * (its thanks is a toast; the button shows a tick for a while).
  */
+
+/** How long "Yes" shows its tick: VERIFIED_TICK_MS in src/components/ToiletDetailsPanel/index.tsx. */
+const VERIFIED_TICK_MS = 3_000;
+
+type Box = Awaited<ReturnType<typeof box>>;
+
+/** Two boxes the same to within 1px (sub-pixel layout). */
+function expectSameBox(actual: Box, expected: Box, what: string) {
+  for (const side of ["x", "y", "width", "height"] as const) {
+    expect(Math.abs(actual[side] - expected[side]), `${what}: ${side}`).toBeLessThanOrEqual(1);
+  }
+}
+
+/** Two elements that don't overlap. */
+async function expectApart(a: Locator, b: Locator) {
+  const [p, q] = await Promise.all([box(a), box(b)]);
+  const overlap =
+    p.x < q.x + q.width && q.x < p.x + p.width && p.y < q.y + q.height && q.y < p.y + p.height;
+  expect(overlap, "the toast is clear of what it would cover").toBe(false);
+}
 
 const dir = (testInfo: TestInfo) => `test-results/screenshots/${testInfo.project.name}`;
 
@@ -232,46 +252,35 @@ test.describe("banner screenshots @screenshots", () => {
     await page.goto(`/loos/${loo.id}`);
     await expect(detailsPanelHeading(page)).toHaveText(loo.name ?? "");
     await expectDetailsExpanded(page);
-    const yes = page.getByRole("button", { name: "Yes, this information is correct" });
-    await yes.scrollIntoViewIfNeeded();
-    const y = await box(yes);
-    const at = { x: y.x + y.width / 2, y: y.y + y.height / 2 };
-    await page.mouse.click(at.x, at.y);
-    const notice = detailsPanel(page).locator(".notice--success");
-    await expect(notice).toContainText("Thanks!");
-    // Answered: one row in the question's place, the thanks then Edit at its end; no question
-    // left above it, no "No?", and no control moved under the pointer that pressed "Yes" (a
-    // second tap there follows nothing).
     const panel = detailsPanel(page);
-    await expect(panel.getByText("Is this information correct?")).toHaveCount(0);
-    await expect(panel.getByText(/No\?/)).toHaveCount(0);
-    const underPointer = () =>
-      page.evaluate(
-        ({ x, y }) => document.elementFromPoint(x, y)?.closest("a, button")?.outerHTML ?? null,
-        at,
-      );
-    expect(await underPointer(), "nothing to press where Yes was").toBeNull();
-    const edit = panel.getByRole("link", { name: "Edit", exact: true });
-    const status = notice.locator("..");
-    const row = status.locator("..");
-    await page.mouse.move(...(await offThePanel(page)));
-    await notice.scrollIntoViewIfNeeded();
+    const yes = panel.getByRole("button", { name: "Yes, this information is correct" });
+    await yes.scrollIntoViewIfNeeded();
     await waitForMapToSettle(page.locator("#map"));
-    const [m, e, r, column] = await Promise.all([
-      box(status),
-      box(edit),
-      box(row),
-      box(row.locator("..")),
-    ]);
-    expect(e.x, "Edit is after the thanks").toBeGreaterThanOrEqual(m.x + m.width);
-    expect(
-      Math.abs(e.y + e.height / 2 - (m.y + m.height / 2)),
-      "Edit is on the thanks' row, centred with it",
-    ).toBeLessThanOrEqual(1);
-    expect(Math.abs(r.width - column.width), "the row spans the column").toBeLessThanOrEqual(1);
-    expect(Math.abs(m.x - r.x), "the thanks starts the row").toBeLessThanOrEqual(1);
-    expect(Math.abs(e.x + e.width - (r.x + r.width)), "Edit ends the row").toBeLessThanOrEqual(1);
-    await shot(page, testInfo, "06-panel-verified", row.locator(".."));
+    const before = await box(yes);
+    await page.mouse.click(before.x + before.width / 2, before.y + before.height / 2);
+    // The thanks is a toast; "Yes" shows a tick for a while and stays as it was, so nothing
+    // moves under the pointer that pressed it.
+    const tick = yes.locator('.icon:has(use[href$="#check"])');
+    await expect(tick).toBeVisible();
+    expectSameBox(await box(yes), before, "Yes with its tick");
+    const toast = toasts(page).locator(".toast").filter({ hasText: "Thanks!" });
+    await expect(toast).toBeVisible();
+    // The pointer onto the toast's text: off "Yes", and the toast's timer pauses meanwhile.
+    await toast.getByText("Thanks!").hover();
+    await shot(page, testInfo, "06-panel-verified", yes.locator("xpath=../.."));
+    expect(await tick.isVisible(), "the tick was up for the screenshot").toBe(true);
+
+    await expect(panel.getByText("Is this information correct?")).toBeVisible();
+    await expect(panel.getByText(/No\?/)).toBeVisible();
+    await expect(panel.getByRole("link", { name: "Edit", exact: true })).toBeVisible();
+    await expectMapToastPlaced(toast, { panelOpen: true });
+    // On a landscape phone the sheet leaves only the search bar's strip of map, so the toast
+    // sits on the sheet's top edge; there it must still leave the question and its buttons.
+    await expectApart(toast, isLandscape(page) ? yes.locator("xpath=../..") : panel);
+
+    await expect(tick, "the tick goes").toHaveCount(0, { timeout: VERIFIED_TICK_MS + 2_000 });
+    expectSameBox(await box(yes), before, "Yes after its tick");
+    await expect(yes).toBeEnabled();
   });
 
   test("panel: a verify error", async ({ page, loos }, testInfo) => {
@@ -296,7 +305,7 @@ test.describe("banner screenshots @screenshots", () => {
     ]);
     expect(m.y, "the error is below the question").toBeGreaterThanOrEqual(q.y + q.height);
     expect(yes.y, "Yes is below the error").toBeGreaterThanOrEqual(m.y + m.height);
-    await shot(page, testInfo, "07-panel-verify-error", notice.locator("xpath=../../.."));
+    await shot(page, testInfo, "07-panel-verify-error", notice.locator("xpath=../.."));
   });
 
   test("panel: a pending suggestion and the freshness notice, expanded and collapsed", async ({
