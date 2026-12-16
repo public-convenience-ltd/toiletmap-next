@@ -28,6 +28,8 @@ interface LoggedError {
   name: string;
   /** Prisma's error code (P2002, say). */
   code?: string;
+  /** Postgres's five-character error code (57014, say), when the driver adapter passes it on. */
+  sqlState?: string;
   message?: string;
   stack?: string;
   /**
@@ -86,9 +88,25 @@ const isDatabaseError = (error: Error): boolean =>
   error.name.startsWith("PrismaClient") || error.name === "DriverAdapterError";
 
 /**
+ * Postgres's error code for a database error, where the driver adapter passes it on
+ * (`cause.originalCode`, on the error itself or under Prisma's `meta.driverAdapterError`).
+ * Prisma gives every database error it has no code of its own for the same P2039, so without
+ * this a statement timeout and a refused connection log alike. Only a well-formed code is
+ * kept: five digits or capitals, never free text.
+ */
+const sqlStateOf = (error: Error): string | undefined => {
+  const { cause, meta } = error as {
+    cause?: { originalCode?: unknown };
+    meta?: { driverAdapterError?: { cause?: { originalCode?: unknown } } };
+  };
+  const code = meta?.driverAdapterError?.cause?.originalCode ?? cause?.originalCode;
+  return typeof code === "string" && /^[0-9A-Z]{5}$/.test(code) ? code : undefined;
+};
+
+/**
  * A caught value as a log line holds it, under `error`:
  *
- * - a database error: its name and Prisma `code` only;
+ * - a database error: its name, Prisma `code` and Postgres code (`sqlState`) only;
  * - a Zod error: its name and each issue's path and code only (its message
  *   quotes input key names and its issues can quote input values). A path is
  *   schema keys and array indexes, except under a record, map or catchall,
@@ -124,7 +142,12 @@ export const errorForLog = (
     const prismaCode = [code, errorCode].find((value) => typeof value === "string") as
       | string
       | undefined;
-    return prismaCode ? { name: error.name, code: prismaCode } : { name: error.name };
+    const sqlState = sqlStateOf(error);
+    return {
+      name: error.name,
+      ...(prismaCode ? { code: prismaCode } : {}),
+      ...(sqlState ? { sqlState } : {}),
+    };
   }
   return message
     ? { name: error.name, message: error.message, stack: error.stack }
