@@ -354,6 +354,15 @@
   font-weight: 600;
 }
 
+/* Under a value: a move's distance and direction, a map link, nearby toilets. */
+.admin-sublist {
+  margin: var(--space-3xs) 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--text--1);
+  font-weight: 400;
+}
+
 /*
  * On a phone the field's name takes a row of its own, above its two values, so "Now" and
  * "Proposed" keep half the width each.

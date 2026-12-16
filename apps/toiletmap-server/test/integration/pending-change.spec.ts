@@ -1,5 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { mapViewPath } from "../../src/admin/pages/pending/format";
 import { __adminRoleTestUtils } from "../../src/auth/auth0-lookups";
 import type { Prisma } from "../../src/prisma";
 import { readPendingChange } from "../../src/services/pending-change/payloads";
@@ -551,7 +552,7 @@ describe("Admin pending-change integrity", () => {
       __adminRoleTestUtils.clearPermissionCache();
       const html = await (await callApi("/admin/pending", { headers: adminHeaders() })).text();
       expect(html).toContain("visible-contributor");
-      expect(html).toContain("Anonymous");
+      expect(html).toContain("Not signed in");
       expect(html).not.toContain("203.0.113.77");
       expect(html).not.toContain("127.0.0.1");
       expect(html).not.toContain("private-submitter-sub");
@@ -756,6 +757,193 @@ describe("Admin pending-change: other changes to the same toilet", () => {
 
       expect(cardFor(html, alone.id)).not.toContain("other change");
     });
+  });
+});
+
+/** What a card says about its change beyond the fields: a move, the toilets near a new one, who sent it and why, and what changed on the toilet since. */
+describe("Admin pending-change: what a card says", () => {
+  const seeded: string[] = [];
+  const SITE = "http://localhost:4321";
+
+  // Deleted after each test, so later tests' cards stay on the queue's first page.
+  afterEach(async () => {
+    await getPrismaClient().pending_change.deleteMany({ where: { id: { in: seeded.splice(0) } } });
+  });
+
+  /** A change sent `minute` minutes into 2000, so it comes first in the oldest-first queue. */
+  const seed = async (
+    data: Omit<Prisma.pending_changeUncheckedCreateInput, "payload"> & {
+      payload: Prisma.InputJsonObject;
+    },
+    minute: number,
+  ) => {
+    const record = await fixtures.pendingChanges.create({
+      ip: "127.0.0.1",
+      ...data,
+      submitted_at: new Date(Date.UTC(2000, 0, 1, 0, minute)),
+    });
+    seeded.push(record.id);
+    return record;
+  };
+
+  const queuePage = async (env: { PUBLIC_SITE_URL?: string } = { PUBLIC_SITE_URL: SITE }) => {
+    __adminRoleTestUtils.clearPermissionCache();
+    return (await callApi("/admin/pending", { headers: adminHeaders() }, { env })).text();
+  };
+
+  /** The site map link as it appears in an attribute. */
+  const mapHref = (point: { lat: number; lng: number }) =>
+    `href="${SITE}${mapViewPath(point).replaceAll("&", "&amp;")}"`;
+
+  /** A point `metres` north of `from`. */
+  const north = (from: { lat: number; lng: number }, metres: number) => ({
+    lat: from.lat + metres / 111_195,
+    lng: from.lng,
+  });
+
+  it("says what the queue holds", async () => {
+    const html = await queuePage();
+    expect(html).toContain(
+      "Changes waiting for a moderator: from people who are not signed in, are blocked, or whose account could not be checked; moves of more than 50 m by anyone but an admin;",
+    );
+  });
+
+  it("says how far and which way a move goes, and when that is why it was queued", async () => {
+    const make = async () => {
+      const from = uniqueLocation();
+      return { from, loo: await fixtures.loos.create({ location: from }) };
+    };
+    const [a, b, c] = [await make(), await make(), await make()];
+    const signedIn = await seed(
+      {
+        type: "update",
+        loo_id: a.loo.id,
+        payload: { location: north(a.from, 111.195) },
+        submitted_by: "far-mover",
+        submitter_sub: "auth0|far-mover",
+      },
+      0,
+    );
+    const anonymous = await seed(
+      { type: "update", loo_id: b.loo.id, payload: { location: north(b.from, 111.195) } },
+      1,
+    );
+    const small = await seed(
+      {
+        type: "update",
+        loo_id: c.loo.id,
+        payload: { location: north(c.from, 22) },
+        submitted_by: "near-mover",
+        submitter_sub: "auth0|near-mover",
+      },
+      2,
+    );
+
+    const html = await queuePage();
+    const signedInCard = cardFor(html, signedIn.id);
+    expect(signedInCard).toContain("Moved 111 m north (more than 50 m)");
+    expect(signedInCard).toContain("<span>Queued as a move of more than 50 m</span>");
+    expect(signedInCard).toContain(mapHref(north(a.from, 111.195)));
+    expect(signedInCard).toContain("Open the proposed location on the map");
+
+    // Not signed in: queued for that, so no reason is given for the move.
+    const anonymousCard = cardFor(html, anonymous.id);
+    expect(anonymousCard).toContain("Moved 111 m north (more than 50 m)");
+    expect(anonymousCard).toContain("<strong>Not signed in</strong>");
+    expect(anonymousCard).not.toContain("Queued as");
+
+    // A small move by a signed-in person was queued for something the queue does not store.
+    const smallCard = cardFor(html, small.id);
+    expect(smallCard).toContain("Moved 22 m north");
+    expect(smallCard).not.toContain("more than 50 m");
+    expect(smallCard).not.toContain("Queued as");
+
+    // Without the site's URL there is no map link, and the rest still reads.
+    const siteless = cardFor(await queuePage({}), signedIn.id);
+    expect(siteless).toContain("Moved 111 m north (more than 50 m)");
+    expect(siteless).not.toContain("Open the proposed location on the map");
+  });
+
+  it("lists the toilets on the map near a new one, nearest first, with a map link", async () => {
+    const spot = uniqueLocation();
+    const closest = await fixtures.loos.create({ name: "Closest Loo", location: north(spot, 10) });
+    const second = await fixtures.loos.create({ name: "Second Loo", location: north(spot, 25) });
+    await fixtures.loos.create({ name: "Too Far Loo", location: north(spot, 100) });
+    await fixtures.loos.create({ name: "Removed Loo", location: north(spot, 5), active: false });
+    const create = await seed(
+      { type: "create", loo_id: null, payload: { name: "Proposed Loo", location: spot } },
+      0,
+    );
+    const lonely = await seed(
+      { type: "create", loo_id: null, payload: { name: "Lonely Loo", location: uniqueLocation() } },
+      1,
+    );
+
+    const html = await queuePage();
+    const card = cardFor(html, create.id);
+    expect(card).toContain("2 toilets on the map within 30 m:");
+    expect(card).toContain(`<a href="/admin/loos/${closest.id}">Closest Loo</a>, 10 m away`);
+    expect(card).toContain(`<a href="/admin/loos/${second.id}">Second Loo</a>, 25 m away`);
+    expect(card.indexOf("Closest Loo")).toBeLessThan(card.indexOf("Second Loo"));
+    expect(card).not.toContain("Too Far Loo");
+    expect(card).not.toContain("Removed Loo");
+    expect(card).toContain(mapHref(spot));
+    expect(cardFor(html, lonely.id)).toContain("No toilets on the map within 30 m.");
+  });
+
+  it("lists the nearest five toilets and counts the rest", async () => {
+    const spot = uniqueLocation();
+    for (const metres of [2, 4, 6, 8, 10, 12]) {
+      await fixtures.loos.create({ name: `Crowded ${metres}`, location: north(spot, metres) });
+    }
+    const create = await seed(
+      { type: "create", loo_id: null, payload: { name: "Crowded Loo", location: spot } },
+      0,
+    );
+
+    const card = cardFor(await queuePage(), create.id);
+    expect(card).toContain("6 toilets on the map within 30 m:");
+    expect(card).toContain("Crowded 10</a>");
+    expect(card).not.toContain("Crowded 12</a>");
+    expect(card).toContain("<li>and 1 more</li>");
+  });
+
+  it("names the fields that changed on the toilet since a change was sent", async () => {
+    const loo = await fixtures.loos.create({ name: "Before Name", notes: "Before notes" });
+    const base = new Date(loo.updatedAt ?? "");
+    await fixtures.loos.update(loo.id, { name: "Renamed", notes: "Edited notes" }, "editor");
+    const change = await seed(
+      {
+        type: "update",
+        loo_id: loo.id,
+        payload: { name: "Proposed Name", radar: true },
+        base_updated_at: base,
+      },
+      0,
+    );
+
+    // Saved again since, but put back as it was.
+    const reverted = await fixtures.loos.create({ notes: "Kept notes" });
+    const revertedBase = new Date(reverted.updatedAt ?? "");
+    await fixtures.loos.update(reverted.id, { notes: "Briefly different" }, "editor");
+    await fixtures.loos.update(reverted.id, { notes: "Kept notes" }, "editor");
+    const unchanged = await seed(
+      {
+        type: "update",
+        loo_id: reverted.id,
+        payload: { notes: "Proposed notes" },
+        base_updated_at: revertedBase,
+      },
+      1,
+    );
+
+    const html = await queuePage();
+    expect(cardFor(html, change.id)).toContain(
+      "Changed on the toilet since this was sent: Name (this change sets it too), Notes. Check before approving.",
+    );
+    expect(cardFor(html, unchanged.id)).toContain(
+      "This toilet was saved again since this was sent, but its details are as they were then.",
+    );
   });
 });
 

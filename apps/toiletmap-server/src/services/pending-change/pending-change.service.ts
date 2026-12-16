@@ -1,4 +1,8 @@
+import { REVIEW_NEARBY_RADIUS_METRES } from "../../common/constants";
 import { Prisma, type PrismaClientInstance } from "../../prisma";
+import { auditToiletUpdate } from "../loo/audit-predicates";
+import { isStaleBase } from "../loo/diff";
+import { MUTATION_COLUMNS } from "../loo/mutation";
 import { getAreaContext, getByIds } from "../loo/reads";
 import type { LooMutationAttributes, LooResponse } from "../loo/types";
 import {
@@ -39,6 +43,18 @@ export type AreaContext = {
   areaNames?: ReadonlyMap<string, string | null>;
 };
 
+/** How many toilets near a new one the queue names; the rest are counted. */
+const NEARBY_LISTED = 5;
+
+/**
+ * Toilets on the map within {@link REVIEW_NEARBY_RADIUS_METRES} of a proposed new toilet: how
+ * many, and the nearest {@link NEARBY_LISTED}, nearest first (distance in metres).
+ */
+export type NearbyToilets = {
+  count: number;
+  nearest: Array<{ id: string; name: string | null; distance: number }>;
+};
+
 /** A change in the review queue, with what its card shows beside it. */
 export type ReviewItem = {
   change: PendingChange;
@@ -50,9 +66,26 @@ export type ReviewItem = {
   areas?: AreaContext;
   /** Other changes to the same toilet awaiting review, when there are any. */
   sameToilet?: SameToilet;
+  /** For a new toilet with a location: the toilets already on the map near it. */
+  nearby?: NearbyToilets;
+  /**
+   * For a change whose toilet was saved again after it was sent: the fields that differ now from
+   * the toilet as it was then, by the audit trail. Absent when the toilet was not saved since, or
+   * the audit trail has no copy of it as it was.
+   */
+  changedSince?: FieldKey[];
 };
 
 type FieldKey = keyof LooMutationAttributes;
+
+/** The `toilets` column each field is stored in, as the audit trail's snapshots name them. */
+const FIELD_BY_COLUMN: ReadonlyMap<string, FieldKey> = new Map<string, FieldKey>([
+  ...(Object.entries(MUTATION_COLUMNS) as [FieldKey, string][]).map(
+    ([field, column]): [string, FieldKey] => [column, field],
+  ),
+  ["opening_times", "openingTimes"],
+  ["location", "location"],
+]);
 
 /**
  * Other changes to one toilet awaiting review, on any page of the queue. Approval writes a
@@ -241,6 +274,17 @@ export class PendingChangeService {
     );
 
     const sameToilet = await this.sameToilet(changes);
+    const nearby = await this.nearby(changes);
+    const changedSince = await this.changedSince(
+      changes.flatMap((change) => {
+        const current = change.loo_id ? loos.get(change.loo_id) : undefined;
+        return change.loo_id &&
+          change.base_updated_at &&
+          isStaleBase(change.base_updated_at, current?.updatedAt)
+          ? [{ id: change.id, looId: change.loo_id, base: change.base_updated_at }]
+          : [];
+      }),
+    );
 
     const items = changes.map((change) => {
       const duplicateOf = change.type === "remove" && change.ok ? change.fields.duplicateOf : null;
@@ -254,9 +298,99 @@ export class PendingChangeService {
           areaNames,
         },
         sameToilet: sameToilet.get(change.id),
+        nearby: nearby.get(change.id),
+        changedSince: changedSince.get(change.id),
       };
     });
     return { items, total, page, pageSize, pageCount };
+  }
+
+  /**
+   * For each readable new toilet on a page, the toilets on the map near it: one read for the
+   * page, at most {@link NEARBY_LISTED} rows per new toilet. Distances as the proximity search
+   * measures them (`buildProximityQuery`).
+   */
+  private async nearby(changes: PendingChange[]): Promise<Map<string, NearbyToilets>> {
+    const points = changes.flatMap((change) =>
+      change.type === "create" && change.ok && change.fields.location
+        ? [{ id: change.id, ...change.fields.location }]
+        : [],
+    );
+    const result = new Map<string, NearbyToilets>();
+    if (points.length === 0) return result;
+    for (const { id } of points) result.set(id, { count: 0, nearest: [] });
+
+    const rows = await this.prisma.$queryRaw<
+      Array<{ change_id: string; id: string; name: string | null; distance: number; total: number }>
+    >(Prisma.sql`
+      SELECT c.change_id, near.id, near.name, near.distance, near.total
+      FROM unnest(
+        ${points.map(({ id }) => id)}::text[],
+        ${points.map(({ lat }) => lat)}::float8[],
+        ${points.map(({ lng }) => lng)}::float8[]
+      ) AS c(change_id, lat, lng)
+      CROSS JOIN LATERAL (
+        SELECT loo.id::text AS id, loo.name, d.distance, (count(*) OVER ())::int AS total
+        FROM toilets loo
+        CROSS JOIN LATERAL (
+          SELECT ST_DistanceSphere(loo.geography::geometry, ST_MakePoint(c.lng, c.lat)) AS distance
+        ) d
+        WHERE loo.active = TRUE AND d.distance <= ${REVIEW_NEARBY_RADIUS_METRES}
+        ORDER BY d.distance ASC, loo.id ASC
+        LIMIT ${NEARBY_LISTED}
+      ) near
+    `);
+    for (const row of rows) {
+      const entry = result.get(row.change_id);
+      if (!entry) continue;
+      entry.count = row.total;
+      entry.nearest.push({ id: row.id, name: row.name, distance: Number(row.distance) });
+    }
+    return result;
+  }
+
+  /**
+   * For each change whose toilet was saved after it was sent, the fields that differ between the
+   * toilet now and the toilet as it was at the change's base: the first audit snapshot taken
+   * from that version (matched to the millisecond, as the write's version check is). One read
+   * for the page, one row per change; column names only, never values.
+   */
+  private async changedSince(
+    stale: Array<{ id: string; looId: string; base: Date }>,
+  ): Promise<Map<string, FieldKey[]>> {
+    if (stale.length === 0) return new Map();
+    const rows = await this.prisma.$queryRaw<Array<{ change_id: string; changed: string[] }>>(
+      Prisma.sql`
+        SELECT DISTINCT ON (c.change_id)
+          c.change_id,
+          ARRAY(
+            SELECT was.key
+            FROM jsonb_each(rv.old_record) AS was(key, value)
+            WHERE was.key = ANY(${[...FIELD_BY_COLUMN.keys()]}::text[])
+              AND was.value IS DISTINCT FROM to_jsonb(loo) -> was.key
+          ) AS changed
+        FROM unnest(
+          ${stale.map(({ id }) => id)}::text[],
+          ${stale.map(({ looId }) => looId)}::text[],
+          ${stale.map(({ base }) => base.toISOString())}::timestamptz[]
+        ) AS c(change_id, loo_id, base)
+        JOIN toilets loo ON loo.id = c.loo_id
+        JOIN audit.record_version rv ON rv.record ->> 'id' = c.loo_id
+        WHERE ${auditToiletUpdate}
+          AND (rv.old_record ->> 'updated_at')::timestamptz > c.base - interval '1 millisecond'
+          AND (rv.old_record ->> 'updated_at')::timestamptz < c.base + interval '1 millisecond'
+        ORDER BY c.change_id, rv.ts ASC, rv.id ASC
+      `,
+    );
+    return new Map(
+      rows.map((row) => [
+        row.change_id,
+        row.changed.flatMap((column) => {
+          const field = FIELD_BY_COLUMN.get(column);
+          return field ? [field] : [];
+        }),
+      ]),
+    );
   }
 
   /**

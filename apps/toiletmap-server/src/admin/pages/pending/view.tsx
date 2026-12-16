@@ -1,14 +1,18 @@
 /**
  * The review queue (`/admin/pending`): one card per change, oldest first by default. Each card
  * shows what kind of change it is, the toilet, when it was sent and by whom, only what would
- * change, other changes to the same toilet that are waiting, and Approve / Reject. Never shows
- * the submitter's IP or Auth0 sub.
+ * change (a move with its distance and direction, a new toilet with the toilets near it), what
+ * changed on the toilet since it was sent, other changes to the same toilet that are waiting,
+ * and Approve / Reject. Never shows the submitter's IP or Auth0 sub.
  */
 import type { Child } from "hono/jsx";
+import { MAX_DIRECT_MOVE_METRES } from "../../../common/constants";
 import { UNNAMED_CONTRIBUTOR_LABEL } from "../../../services/loo/mappers";
-import type { LooResponse } from "../../../services/loo/types";
+import type { Coordinates, LooResponse } from "../../../services/loo/types";
+import { isLargeMove } from "../../../services/loo-write/write-guards";
 import type { PayloadIssue, PendingChange } from "../../../services/pending-change/payloads";
 import type {
+  NearbyToilets,
   PendingOrder,
   ReviewItem,
   ReviewPage,
@@ -23,13 +27,19 @@ import {
   categoryLabel,
   changedDays,
   changedSinceSubmission,
+  changedSinceText,
   changeKind,
   createValues,
   type DisplayValue,
+  distanceText,
   editChanges,
   type FieldChange,
+  type FieldKey,
   formatValue,
   issueSummary,
+  mapViewPath,
+  moveText,
+  nearbyText,
   REMOVAL_CATEGORY_LABELS,
   sameToiletText,
   unchangedLabel,
@@ -119,8 +129,60 @@ const Value = ({ value, highlight = [] }: { value: DisplayValue; highlight?: num
     </ul>
   );
 
+/** A point, when a value is one. */
+const asPoint = (value: unknown): Coordinates | null =>
+  typeof value === "object" &&
+  value !== null &&
+  typeof (value as Coordinates).lat === "number" &&
+  typeof (value as Coordinates).lng === "number"
+    ? (value as Coordinates)
+    : null;
+
+type SiteLink = PendingViewProps["siteLink"];
+
+/** A link to the public map centred on `point`, or null when the site URL is not set. */
+const mapLink = (point: Coordinates, siteLink: SiteLink) => {
+  const href = siteLink(mapViewPath(point));
+  return href ? (
+    <a href={href} target="_blank" rel="noopener">
+      Open the proposed location on the map<VisuallyHidden> (opens in a new tab)</VisuallyHidden>
+    </a>
+  ) : null;
+};
+
+/**
+ * Under a proposed location: for a move, how far and which way, and whether that is over the
+ * limit for a direct move; and a link to the spot on the map.
+ */
+const LocationDetails = ({
+  before,
+  after,
+  siteLink,
+}: {
+  before: unknown;
+  after: unknown;
+  siteLink: SiteLink;
+}) => {
+  const from = asPoint(before);
+  const to = asPoint(after);
+  if (!to) return null;
+  const link = mapLink(to, siteLink);
+  if (!from && !link) return null;
+  return (
+    <ul class="admin-sublist">
+      {from && (
+        <li>
+          {moveText(from, to)}
+          {isLargeMove(from, to) && ` (more than ${MAX_DIRECT_MOVE_METRES} m)`}
+        </li>
+      )}
+      {link && <li>{link}</li>}
+    </ul>
+  );
+};
+
 /** "Now" and "Proposed" side by side, one row per changed field. */
-const CompareTable = ({ changes }: { changes: FieldChange[] }) => (
+const CompareTable = ({ changes, siteLink }: { changes: FieldChange[]; siteLink: SiteLink }) => (
   <table class="admin-compare">
     <thead>
       <tr>
@@ -141,6 +203,9 @@ const CompareTable = ({ changes }: { changes: FieldChange[] }) => (
               value={formatValue(change.key, change.after)}
               highlight={changedDays(change.before, change.after)}
             />
+            {change.key === "location" && (
+              <LocationDetails before={change.before} after={change.after} siteLink={siteLink} />
+            )}
           </td>
         </tr>
       ))}
@@ -185,9 +250,10 @@ const Unreadable = ({ issues }: { issues: PayloadIssue[] }) => (
 /** A change of one type, and what its card shows beside it. */
 type BodyProps<T extends PendingChange["type"]> = Omit<ReviewItem, "change"> & {
   change: Extract<PendingChange, { type: T }>;
+  siteLink: SiteLink;
 };
 
-const EditBody = ({ change, current, areas }: BodyProps<"update">) => {
+const EditBody = ({ change, current, areas, siteLink }: BodyProps<"update">) => {
   if (!change.ok) return <Unreadable issues={change.issues} />;
   if (!current) return <Problem>{MISSING_TOILET}</Problem>;
   const { changes, unchanged } = editChanges(change.fields, current, areas);
@@ -197,7 +263,7 @@ const EditBody = ({ change, current, areas }: BodyProps<"update">) => {
   const note = unchangedLabel(unchanged);
   return (
     <>
-      <CompareTable changes={changes} />
+      <CompareTable changes={changes} siteLink={siteLink} />
       {note && <Muted>{note}</Muted>}
     </>
   );
@@ -207,7 +273,27 @@ const EditBody = ({ change, current, areas }: BodyProps<"update">) => {
 const hasNoLocation = (payload: unknown) =>
   typeof payload === "object" && payload !== null && !("location" in payload && payload.location);
 
-const CreateBody = ({ change, areas }: BodyProps<"create">) => {
+/** The toilets already on the map near a new one, each linked to its admin page. */
+const Nearby = ({ nearby }: { nearby: NearbyToilets }) => (
+  <>
+    <p>{nearbyText(nearby.count)}</p>
+    {nearby.nearest.length > 0 && (
+      <ul class="admin-sublist">
+        {nearby.nearest.map((loo) => (
+          <li>
+            <a href={`/admin/loos/${loo.id}`}>{loo.name || "Unnamed toilet"}</a>,{" "}
+            {distanceText(loo.distance)} away
+          </li>
+        ))}
+        {nearby.count > nearby.nearest.length && (
+          <li>and {nearby.count - nearby.nearest.length} more</li>
+        )}
+      </ul>
+    )}
+  </>
+);
+
+const CreateBody = ({ change, areas, nearby, siteLink }: BodyProps<"create">) => {
   if (!change.ok) {
     if (hasNoLocation(change.payload)) {
       return (
@@ -222,12 +308,22 @@ const CreateBody = ({ change, areas }: BodyProps<"create">) => {
   // A readable create has a location, so there is always something to list.
   const values = createValues(change.fields, areas);
   return (
-    <Pairs
-      pairs={values.map((value) => ({
-        label: value.label,
-        value: <Value value={formatValue(value.key, value.after)} />,
-      }))}
-    />
+    <>
+      <Pairs
+        pairs={values.map((value) => ({
+          label: value.label,
+          value: (
+            <>
+              <Value value={formatValue(value.key, value.after)} />
+              {value.key === "location" && (
+                <LocationDetails before={null} after={value.after} siteLink={siteLink} />
+              )}
+            </>
+          ),
+        }))}
+      />
+      {nearby && <Nearby nearby={nearby} />}
+    </>
   );
 };
 
@@ -307,16 +403,35 @@ const toiletName = ({ change, current }: ReviewItem) => {
 };
 
 /**
- * Who sent the change. A signed-in user with no nickname or name is recorded under their
- * Auth0 sub (extractContributor falls back to it), which this page never shows.
+ * Who sent the change: their contributor name, or null when they were not signed in. A
+ * signed-in user with no nickname or name is recorded under their Auth0 sub
+ * (extractContributor falls back to it), which this page never shows.
  */
-const submitterName = (change: PendingChange) => {
-  if (!change.submitted_by) return "Anonymous";
+const submitterName = (change: PendingChange): string | null => {
+  if (!change.submitted_by) return null;
   if (change.submitter_sub && change.submitted_by === change.submitter_sub) {
     return UNNAMED_CONTRIBUTOR_LABEL;
   }
   return change.submitted_by;
 };
+
+/**
+ * Why a signed-in person's change was queued, when what is stored shows it: a move of more than
+ * MAX_DIRECT_MOVE_METRES. Being blocked, the daily cap, queue mode and an unconfirmed block
+ * status are not stored, so nothing is said for them.
+ */
+const queuedBecause = ({ change, current }: ReviewItem): string | null => {
+  if (!change.submitter_sub || change.type !== "update" || !change.ok) return null;
+  return isLargeMove(current?.location, change.fields.location)
+    ? `Queued as a move of more than ${MAX_DIRECT_MOVE_METRES} m`
+    : null;
+};
+
+/** The fields a change sets itself, to mark those that also changed on the toilet. */
+const ownFields = (change: PendingChange): FieldKey[] =>
+  change.type === "update" && change.ok
+    ? (Object.keys(change.fields) as FieldKey[]).filter((key) => change.fields[key] !== undefined)
+    : [];
 
 const ReviewCard = ({ item, props }: { item: ReviewItem; props: PendingViewProps }) => {
   const { change, current } = item;
@@ -328,6 +443,8 @@ const ReviewCard = ({ item, props }: { item: ReviewItem; props: PendingViewProps
   const siteHref = looId ? props.siteLink(`/loos/${looId}`) : null;
   const stale = changedSinceSubmission(change.base_updated_at, current?.updatedAt);
   const accessibleName = `${kindLabel.toLowerCase()}: ${name}`;
+  const reason = queuedBecause(item);
+  const sender = submitterName(change);
   const returnFields = (
     <>
       {props.page.page > 1 && <input type="hidden" name="page" value={String(props.page.page)} />}
@@ -344,9 +461,20 @@ const ReviewCard = ({ item, props }: { item: ReviewItem; props: PendingViewProps
         </h2>
         <p class="admin-meta">
           <span>
-            Sent <TimeAgo date={new Date(change.submitted_at)} now={props.now} /> by{" "}
-            <strong>{submitterName(change)}</strong>
+            Sent <TimeAgo date={new Date(change.submitted_at)} now={props.now} />
+            {sender && (
+              <>
+                {" "}
+                by <strong>{sender}</strong>
+              </>
+            )}
           </span>
+          {!sender && (
+            <span>
+              <strong>Not signed in</strong>
+            </span>
+          )}
+          {reason && <span>{reason}</span>}
           {siteHref && (
             <a href={siteHref} target="_blank" rel="noopener">
               Open on the site<VisuallyHidden> (opens in a new tab)</VisuallyHidden>
@@ -357,7 +485,7 @@ const ReviewCard = ({ item, props }: { item: ReviewItem; props: PendingViewProps
 
       {stale && (
         <Notice tone="warning" compact announce="off">
-          This toilet has changed since this was sent. Check before approving.
+          {changedSinceText(item.changedSince, ownFields(change))}
         </Notice>
       )}
 
@@ -373,11 +501,19 @@ const ReviewCard = ({ item, props }: { item: ReviewItem; props: PendingViewProps
       )}
 
       <div class="admin-review__body">
-        {change.type === "create" && <CreateBody {...item} change={change} />}
+        {change.type === "create" && (
+          <CreateBody {...item} change={change} siteLink={props.siteLink} />
+        )}
         {/* An edit that takes the toilet off the map is shown as the edit it is. */}
-        {change.type === "update" && <EditBody {...item} change={change} />}
-        {change.type === "remove" && <RemovalBody {...item} change={change} />}
-        {change.type === "restore" && <RestoreBody {...item} change={change} />}
+        {change.type === "update" && (
+          <EditBody {...item} change={change} siteLink={props.siteLink} />
+        )}
+        {change.type === "remove" && (
+          <RemovalBody {...item} change={change} siteLink={props.siteLink} />
+        )}
+        {change.type === "restore" && (
+          <RestoreBody {...item} change={change} siteLink={props.siteLink} />
+        )}
       </div>
 
       <div class="admin-actions admin-review__actions">
@@ -402,6 +538,9 @@ const ReviewCard = ({ item, props }: { item: ReviewItem; props: PendingViewProps
 };
 
 /* ------------------------------------------------------------------ Page */
+
+/** What the queue holds (docs/write-safety.md): the page's description and its empty state. */
+const QUEUE_HOLDS = `Changes waiting for a moderator: from people who are not signed in, are blocked, or whose account could not be checked; moves of more than ${MAX_DIRECT_MOVE_METRES} m by anyone but an admin; removals, restores and moves past an account's daily limit; and every change while write_mode is queue.`;
 
 const QueueNav = ({
   page,
@@ -444,7 +583,7 @@ export const PendingPageView = (props: PendingViewProps) => {
         <PageHeader
           eyebrow="Review queue"
           title="Pending changes"
-          description="Changes from people who are not signed in, or are blocked. Approve to put a change live."
+          description={`${QUEUE_HOLDS} Approve to put a change live.`}
         />
         {notice && <Notice tone={notice.tone}>{notice.text}</Notice>}
         {props.readOnly && (
@@ -456,7 +595,7 @@ export const PendingPageView = (props: PendingViewProps) => {
         {props.page.items.length === 0 ? (
           <div class="admin-empty">
             <p class="admin-empty__title">Nothing to review.</p>
-            <p>Changes from people who are not signed in, or are blocked, appear here.</p>
+            <p>{QUEUE_HOLDS}</p>
           </div>
         ) : (
           <>

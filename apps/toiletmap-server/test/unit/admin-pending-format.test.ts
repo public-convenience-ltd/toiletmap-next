@@ -3,12 +3,18 @@ import {
   categoryLabel,
   changedDays,
   changedSinceSubmission,
+  changedSinceText,
   changeKind,
+  compassDirection,
   createValues,
+  distanceText,
   editChanges,
   FIELD_LABELS,
   formatValue,
   issueSummary,
+  mapViewPath,
+  moveText,
+  nearbyText,
   sameToiletText,
   unchangedLabel,
 } from "../../src/admin/pages/pending/format";
@@ -221,6 +227,56 @@ describe("pending format: what a change would do", () => {
     );
     expect(sameToiletText({ others: 2, earlier: 2, shared: ["notes"], sharedBy: 2 })).toBe(
       "2 other changes to this toilet are waiting, both sent before this one. Review them oldest first. Earlier changes also set: Notes. Approving this one first means they will replace it there if approved later.",
+    );
+  });
+});
+
+describe("pending format: moves, nearby toilets and changes since", () => {
+  const here = { lat: 51.5, lng: -0.1 };
+
+  it("writes distances as the site's location picker does", () => {
+    expect(distanceText(0.6)).toBe("under 1 m");
+    expect(distanceText(23.4)).toBe("23 m");
+    expect(distanceText(1000)).toBe("1 km");
+    expect(distanceText(1200)).toBe("1.2 km");
+    expect(distanceText(12_400)).toBe("12 km");
+  });
+
+  it("names the nearest of eight compass points", () => {
+    expect(compassDirection(here, { lat: 51.501, lng: -0.1 })).toBe("north");
+    expect(compassDirection(here, { lat: 51.5002, lng: -0.0997 })).toBe("north-east");
+    expect(compassDirection(here, { lat: 51.5, lng: -0.099 })).toBe("east");
+    expect(compassDirection(here, { lat: 51.4995, lng: -0.1008 })).toBe("south-west");
+    expect(compassDirection(here, { lat: 51.5, lng: -0.1001 })).toBe("west");
+    expect(compassDirection(here, { lat: 51.499, lng: -0.1 })).toBe("south");
+  });
+
+  it("says how far and which way a move goes", () => {
+    expect(moveText(here, { lat: 51.5002, lng: -0.0997 })).toBe("Moved 30 m north-east");
+    expect(moveText(here, { lat: 51.51, lng: -0.1 })).toBe("Moved 1.1 km north");
+  });
+
+  it("counts the toilets near a new one", () => {
+    expect(nearbyText(0)).toBe("No toilets on the map within 30 m.");
+    expect(nearbyText(1)).toBe("1 toilet on the map within 30 m:");
+    expect(nearbyText(3)).toBe("3 toilets on the map within 30 m:");
+  });
+
+  it("names what changed on the toilet since a change was sent, marking what it sets too", () => {
+    expect(changedSinceText(undefined, ["name"])).toBe(
+      "This toilet has changed since this was sent. Check before approving.",
+    );
+    expect(changedSinceText([], [])).toBe(
+      "This toilet was saved again since this was sent, but its details are as they were then.",
+    );
+    expect(changedSinceText(["notes", "name"], ["name", "radar"])).toBe(
+      "Changed on the toilet since this was sent: Name (this change sets it too), Notes. Check before approving.",
+    );
+  });
+
+  it("links to the site's map centred on a point", () => {
+    expect(mapViewPath({ lat: 51.50735123, lng: -0.12775834 })).toBe(
+      "/?lat=51.507351&lng=-0.127758&zoom=18",
     );
   });
 });

@@ -1,13 +1,16 @@
 /**
  * Pure helpers for the review queue (`/admin/pending`): field labels, how values are shown,
- * removal-category labels, what a change would modify, whether the toilet changed after the
- * change was sent, and what other changes to it are waiting. Stored payloads are read by
+ * removal-category labels, what a change would modify, how far and which way a move goes, the
+ * toilets near a new one, whether and how the toilet changed after the change was sent, and what
+ * other changes to it are waiting. Stored payloads are read by
  * services/pending-change/payloads.ts. No rendering here: see view.tsx. Unit tests:
  * test/unit/admin-pending-format.test.ts.
  */
 import { formatRange, SHORT_DAYS, sameDay } from "@toiletmap/opening-hours";
-import { diffMutation, isStaleBase } from "../../../services/loo/diff";
+import { REVIEW_NEARBY_RADIUS_METRES } from "../../../common/constants";
+import { diffMutation, haversineDistanceMetres, isStaleBase } from "../../../services/loo/diff";
 import type {
+  Coordinates,
   LooMutationAttributes,
   LooResponse,
   RemovalCategory,
@@ -246,3 +249,77 @@ export const changedSinceSubmission = (
   baseUpdatedAt: Date | null | undefined,
   currentUpdatedAt: string | null | undefined,
 ): boolean => isStaleBase(baseUpdatedAt ?? null, currentUpdatedAt ?? null);
+
+/** A distance in words: "under 1 m", "23 m", "1.2 km", "12 km" (as the site's location picker). */
+export const distanceText = (metres: number): string => {
+  if (metres < 1) return "under 1 m";
+  if (metres < 1000) return `${Math.round(metres)} m`;
+  const km = metres / 1000;
+  return km < 10 ? `${km.toFixed(1).replace(/\.0$/, "")} km` : `${Math.round(km)} km`;
+};
+
+const COMPASS_POINTS = [
+  "north",
+  "north-east",
+  "east",
+  "south-east",
+  "south",
+  "south-west",
+  "west",
+  "north-west",
+] as const;
+
+const toRadians = (degrees: number) => (degrees * Math.PI) / 180;
+
+/** The nearest of the eight compass points to the direction from `from` to `to`. */
+export const compassDirection = (from: Coordinates, to: Coordinates): string => {
+  const lat1 = toRadians(from.lat);
+  const lat2 = toRadians(to.lat);
+  const dLng = toRadians(to.lng - from.lng);
+  const y = Math.sin(dLng) * Math.cos(lat2);
+  const x = Math.cos(lat1) * Math.sin(lat2) - Math.sin(lat1) * Math.cos(lat2) * Math.cos(dLng);
+  // Initial great-circle bearing, degrees clockwise from north.
+  const bearing = ((((Math.atan2(y, x) * 180) / Math.PI) % 360) + 360) % 360;
+  return COMPASS_POINTS[Math.round(bearing / 45) % 8] ?? "north";
+};
+
+/** "Moved 23 m north-east": how far and which way a move takes the toilet. */
+export const moveText = (from: Coordinates, to: Coordinates): string =>
+  `Moved ${distanceText(haversineDistanceMetres(from, to))} ${compassDirection(from, to)}`;
+
+/** "2 toilets on the map within 30 m", or that there are none. */
+export const nearbyText = (count: number): string => {
+  const within = `within ${REVIEW_NEARBY_RADIUS_METRES} m`;
+  if (count === 0) return `No toilets on the map ${within}.`;
+  return `${count} ${count === 1 ? "toilet" : "toilets"} on the map ${within}:`;
+};
+
+/**
+ * What a card says when its toilet was saved after the change was sent: the fields that differ
+ * from then (marking those this change also sets), or, when that is not known, only that it
+ * changed.
+ */
+export const changedSinceText = (
+  changed: FieldKey[] | undefined,
+  own: readonly FieldKey[],
+): string => {
+  if (!changed) return "This toilet has changed since this was sent. Check before approving.";
+  if (changed.length === 0) {
+    return "This toilet was saved again since this was sent, but its details are as they were then.";
+  }
+  const fields = FIELD_ORDER.filter((key) => changed.includes(key)).map((key) =>
+    own.includes(key) ? `${FIELD_LABELS[key]} (this change sets it too)` : FIELD_LABELS[key],
+  );
+  return `Changed on the toilet since this was sent: ${fields.join(", ")}. Check before approving.`;
+};
+
+/** How close the site's map opens on a link from the queue. */
+const MAP_LINK_ZOOM = 18;
+
+/** The site's map centred on a point: `/?lat=…&lng=…&zoom=…`, as its map reads a link. */
+export const mapViewPath = ({ lat, lng }: Coordinates): string =>
+  `/?${new URLSearchParams({
+    lat: String(Number(lat.toFixed(6))),
+    lng: String(Number(lng.toFixed(6))),
+    zoom: String(MAP_LINK_ZOOM),
+  })}`;

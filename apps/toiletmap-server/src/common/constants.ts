@@ -86,5 +86,12 @@ export const LOO_ID_PATTERN = /^[0-9a-f]{24}$/;
  */
 export const MAX_DIRECT_MOVE_METRES = 50;
 
+/**
+ * How close (metres) a toilet already on the map must be to a proposed new one for the review
+ * queue to list it. The site's add form asks "same toilet?" within the same distance
+ * (`DUPLICATE_RADIUS_METERS` in the client's LocationPicker/nearby.ts).
+ */
+export const REVIEW_NEARBY_RADIUS_METRES = 30;
+
 /** Methods that cannot change state: the CSRF check and the write kill switch let them through. */
 export const SAFE_METHODS: ReadonlySet<string> = new Set(["GET", "HEAD", "OPTIONS"]);
