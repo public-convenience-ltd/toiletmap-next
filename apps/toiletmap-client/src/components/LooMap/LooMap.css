@@ -290,10 +290,15 @@
 
 /*
  * From 768px toasts sit between an open card and the right-hand buttons (LooMap sets
- * --map-toast-left and --map-toast-right).
+ * --map-toast-left and --map-toast-right). With no card, the left edge mirrors the right one,
+ * so the toasts stay centred under the search bar (centred in the map) rather than shifted
+ * left by the buttons' column.
  */
 .map-toasts .map-toast-region {
-  left: calc(var(--map-toast-left, var(--safe-left, 0px)) + var(--space-s));
+  left: calc(
+    var(--map-toast-left, max(var(--map-toast-right, 0px), var(--safe-left, 0px))) +
+    var(--space-s)
+  );
   right: calc(var(--map-toast-right, var(--safe-right, 0px)) + var(--space-s));
 }
 

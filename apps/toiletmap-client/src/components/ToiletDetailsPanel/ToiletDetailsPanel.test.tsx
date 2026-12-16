@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/preact";
 import userEvent from "@testing-library/user-event";
 import { decodeGeohash } from "@toiletmap/api-contract/geohash";
+import { toast } from "toiletmap-design-system";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { clearLooDetailCache, type LooDetail } from "../../api/loos";
 import { blankLoo } from "../../api/loos.testutil";
@@ -26,6 +27,7 @@ import ToiletDetailsPanel, {
   type ToiletDetailsPanelProps,
   UNNAMED_TOILET,
   VERIFIED_MESSAGE,
+  VERIFIED_TICK_MS,
   VERIFY_LABEL,
   VERIFY_QUESTION,
 } from "./index";
@@ -128,6 +130,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  act(() => toast.clear());
   setSignedInCookie(false);
   vi.useRealTimers();
   vi.unstubAllGlobals();
@@ -255,7 +258,7 @@ describe("ToiletDetailsPanel", () => {
         expect(yes).toBeDisabled();
         expect(yes.querySelector("use")).toHaveAttribute("href", "/sprites/solid.svg#spinner");
         answer(jsonResponse(200, { id: ID, verifiedAt: "2026-11-17T09:30:00.000Z" }));
-        expect(await screen.findByText(VERIFIED_MESSAGE)).toBeInTheDocument();
+        await waitFor(() => expect(yes).toBeEnabled());
       });
     });
 
@@ -735,7 +738,12 @@ describe("ToiletDetailsPanel", () => {
     });
 
     describe("Is this information correct? Yes", () => {
-      it("verifies the toilet, says thanks and updates the date", async () => {
+      /** The tick "Yes" shows once sent (in the spinner's place). */
+      const tick = () =>
+        screen.getByRole("button", { name: VERIFY_LABEL }).querySelector('use[href$="#check"]');
+      const toastMessages = () => toast.getAll().map((record) => record.message);
+
+      it("verifies the toilet, says thanks in a toast and updates the date", async () => {
         const user = userEvent.setup();
         fetchMock.mockResolvedValue(
           jsonResponse(200, { id: ID, verifiedAt: "2026-11-17T09:30:00.000Z" }),
@@ -744,17 +752,96 @@ describe("ToiletDetailsPanel", () => {
 
         await user.click(screen.getByRole("button", { name: VERIFY_LABEL }));
 
-        const thanks = await screen.findByText(VERIFIED_MESSAGE);
-        expect(thanks.closest('[role="status"]')).not.toBeNull();
-        // The shared success Notice, not bespoke green text.
-        expect(thanks.closest(".notice")).toHaveClass("notice--success", "notice--compact");
-        expect(screen.getByText("Last verified: 17/11/2026, 09:30 AM")).toBeInTheDocument();
-        expect(screen.queryByRole("button", { name: VERIFY_LABEL })).not.toBeInTheDocument();
-        // Yes has gone: focus stays in the panel, on the result.
-        await waitFor(() => expect(thanks.closest('[role="status"]')).toHaveFocus());
+        expect(await screen.findByText("Last verified: 17/11/2026, 09:30 AM")).toBeInTheDocument();
+        // One success toast (LooMap's region shows it), not a message in the block.
+        expect(toast.getAll()).toMatchObject([{ tone: "success", message: VERIFIED_MESSAGE }]);
+        expect(screen.queryByText(VERIFIED_MESSAGE)).not.toBeInTheDocument();
         const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
         expect(url).toBe(`/api/loos/${ID}/verify`);
         expect(init.method).toBe("POST");
+      });
+
+      it("leaves the question, Yes and No? Edit where they were, with focus on Yes", async () => {
+        const user = userEvent.setup();
+        fetchMock.mockResolvedValue(
+          jsonResponse(200, { id: ID, verifiedAt: "2026-11-17T09:30:00.000Z" }),
+        );
+        renderExpanded();
+        const yes = screen.getByRole("button", { name: VERIFY_LABEL });
+        await user.click(yes);
+        await waitFor(() => expect(toastMessages()).toEqual([VERIFIED_MESSAGE]));
+
+        expect(screen.getByText(VERIFY_QUESTION)).toBeInTheDocument();
+        // The same button (never removed), still named for what it does.
+        expect(screen.getByRole("button", { name: VERIFY_LABEL })).toBe(yes);
+        expect(yes).toBeEnabled();
+        const edit = screen.getByRole("link", { name: "Edit" });
+        expect(edit).toHaveAttribute("href", `/loos/${ID}/edit`);
+        expect(edit.parentElement).toHaveTextContent(/^No\?/);
+        await waitFor(() => expect(yes).toHaveFocus());
+      });
+
+      it("shows a tick on Yes for VERIFIED_TICK_MS, then plain Yes again", async () => {
+        vi.useFakeTimers({ shouldAdvanceTime: true, toFake: ["setTimeout", "clearTimeout"] });
+        const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+        fetchMock.mockResolvedValue(
+          jsonResponse(200, { id: ID, verifiedAt: "2026-11-17T09:30:00.000Z" }),
+        );
+        renderExpanded();
+        await user.click(screen.getByRole("button", { name: VERIFY_LABEL }));
+        await waitFor(() => expect(tick()).not.toBeNull());
+
+        // A margin for the real time that passes too (shouldAdvanceTime).
+        act(() => {
+          vi.advanceTimersByTime(VERIFIED_TICK_MS - 500);
+        });
+        expect(tick()).not.toBeNull();
+        act(() => {
+          vi.advanceTimersByTime(500);
+        });
+        expect(tick()).toBeNull();
+        expect(visibleText(screen.getByRole("button", { name: VERIFY_LABEL }))).toBe("Yes");
+      });
+
+      it("sends nothing for a press while the tick shows, and works again after it", async () => {
+        vi.useFakeTimers({ shouldAdvanceTime: true, toFake: ["setTimeout", "clearTimeout"] });
+        const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+        fetchMock.mockImplementation(async () =>
+          jsonResponse(200, { id: ID, verifiedAt: "2026-11-17T09:30:00.000Z" }),
+        );
+        renderExpanded();
+        const yes = screen.getByRole("button", { name: VERIFY_LABEL });
+        await user.click(yes);
+        await waitFor(() => expect(tick()).not.toBeNull());
+
+        await user.click(yes);
+        expect(fetchMock).toHaveBeenCalledTimes(1);
+
+        act(() => {
+          vi.advanceTimersByTime(VERIFIED_TICK_MS);
+        });
+        await user.click(yes);
+        await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+      });
+
+      it("shows an error under the question, above Yes and No? Edit, and keeps Yes", async () => {
+        const user = userEvent.setup();
+        fetchMock.mockResolvedValue(jsonResponse(429, { message: "Too many requests" }));
+        renderExpanded();
+        await user.click(screen.getByRole("button", { name: VERIFY_LABEL }));
+
+        const error = await screen.findByText(/a lot in a short time/);
+        const status = error.closest('[role="status"]');
+        expect(error.closest(".notice")).toHaveClass("notice--error", "notice--compact");
+        const question = screen.getByText(VERIFY_QUESTION);
+        const yes = screen.getByRole("button", { name: VERIFY_LABEL });
+        expect(yes).toBeEnabled();
+        expect(question.compareDocumentPosition(status as Node)).toBe(
+          Node.DOCUMENT_POSITION_FOLLOWING,
+        );
+        expect(status?.compareDocumentPosition(yes)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+        expect(screen.getByRole("link", { name: "Edit" }).parentElement).toHaveTextContent(/^No\?/);
+        expect(toast.getAll()).toEqual([]);
       });
 
       it("keeps the verification across collapsing and expanding", async () => {
@@ -764,7 +851,7 @@ describe("ToiletDetailsPanel", () => {
         );
         renderExpanded();
         await user.click(screen.getByRole("button", { name: VERIFY_LABEL }));
-        await screen.findByText(VERIFIED_MESSAGE);
+        await screen.findByText("Last verified: 17/11/2026, 09:30 AM");
         await user.click(collapseButton());
         await user.click(detailsToggle());
         expect(screen.getByText("Last verified: 17/11/2026, 09:30 AM")).toBeInTheDocument();
