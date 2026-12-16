@@ -20,10 +20,9 @@ import {
   restoreLoo,
   verifyLoo,
 } from "../../api/reports";
-import { EDITING_PAUSED_MESSAGE, EDITING_PAUSED_TITLE } from "../../api/writeMode";
+import { WRITE_MESSAGES } from "../../api/writes";
 import { useMediaQuery } from "../../hooks/useMediaQuery";
 import { loginHref } from "../../utils/returnTo";
-import { sessionEndedSinceLoad } from "../../utils/siteNav";
 import type { LatLng } from "../LooForm/geometry";
 import { type BasicToilet, isBasicToilet } from "../LooMap/selection";
 import type { PanelLayout } from "../LooMap/viewport";
@@ -56,6 +55,8 @@ export const VERIFIED_MESSAGE = "Thanks!";
 /** The verify button's accessible name; it reads "Yes" after "Is this information correct?". */
 export const VERIFY_LABEL = "Yes, this information is correct";
 export const VERIFY_QUESTION = "Is this information correct?";
+/** Editing is paused, as one line: the panel has no room for a titled notice. */
+const PAUSED_LINE = `${WRITE_MESSAGES.pausedTitle}. ${WRITE_MESSAGES.paused}`;
 
 /** Reads (without consuming) `?restore=1` when the address bar is on this toilet's page. */
 function hasRestoreParam(id: string): boolean {
@@ -444,12 +445,13 @@ function FullDetails({
     } else if (result.kind === "notFound") {
       setVerify({ status: "error", message: "We couldn't find this toilet any more." });
     } else if (result.kind === "rateLimited") {
+      // Its own wording: "Yes" is a tap, not something sent.
       setVerify({
         status: "error",
         message: "You've done that a lot in a short time. Please try again later.",
       });
     } else if (result.kind === "paused") {
-      setVerify({ status: "error", message: `${EDITING_PAUSED_TITLE}. ${EDITING_PAUSED_MESSAGE}` });
+      setVerify({ status: "error", message: PAUSED_LINE });
     } else {
       setVerify({ status: "error", message: result.message });
     }
@@ -458,16 +460,12 @@ function FullDetails({
   /** The restore dialog's confirm: busy until the request settles, then closed. */
   const onRestore = async () => {
     if (restore.status === "sending") return;
-    // Told it goes back at once, but the session has ended since the page loaded: sent now, it
-    // would be queued as anonymous. Ask the visitor to sign in again instead.
-    if (sessionEndedSinceLoad(canWriteDirectly)) {
-      setRestore({ status: "done", outcome: { kind: "auth" } });
-      return;
-    }
     setRestore({ status: "sending" });
     const result = await restoreLoo(toilet.id, {
       details: canWriteDirectly ? undefined : restoreDetails,
       baseUpdatedAt: current.updatedAt,
+      // Told it goes back at once: a session that has ended since the page loaded isn't sent.
+      signedInAtLoad: canWriteDirectly,
     });
     if (result.kind === "applied") {
       setLocal({ base: toilet, value: { ...current, ...result.loo } });
@@ -535,17 +533,14 @@ function FullDetails({
         return line(
           "error",
           <>
-            Your sign-in has expired. <a href={loginHref(`${looHref}?restore=1`)}>Sign in again</a>{" "}
-            to restore it.
+            {WRITE_MESSAGES.signInExpired}.{" "}
+            <a href={loginHref(`${looHref}?restore=1`)}>Sign in again</a> to restore it.
           </>,
         );
       case "rateLimited":
-        return line(
-          "error",
-          "You've sent a lot of requests in a short time. Please try again later.",
-        );
+        return line("error", WRITE_MESSAGES.rateLimited);
       case "paused":
-        return line("warning", `${EDITING_PAUSED_TITLE}. ${EDITING_PAUSED_MESSAGE}`);
+        return line("warning", PAUSED_LINE);
       case "error":
         return line("error", r.message);
       default:

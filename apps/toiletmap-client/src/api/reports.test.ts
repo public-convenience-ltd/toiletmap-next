@@ -1,6 +1,11 @@
 import { clear } from "idb-keyval";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { jsonResponse, stubFetch, stubLocalStorage } from "../test/stubs.testutil";
+import {
+  jsonResponse,
+  setSignedInCookie,
+  stubFetch,
+  stubLocalStorage,
+} from "../test/stubs.testutil";
 import { onTheWire } from "../test/wire";
 import { clearLooDetailCache, type LooDetail, peekLooDetail, primeLooDetail } from "./loos";
 import { blankLoo } from "./loos.testutil";
@@ -71,6 +76,7 @@ describe("reportLoo", () => {
       details: "   ",
       duplicateOf: OTHER,
       baseUpdatedAt: UPDATED_AT,
+      signedInAtLoad: false,
     });
     const { url, init, body } = lastCall();
     expect(url).toBe(`/api/loos/${ID}/report`);
@@ -83,7 +89,12 @@ describe("reportLoo", () => {
 
   it("sends duplicateOf and trimmed details for a duplicate", async () => {
     fetchMock.mockResolvedValue(jsonResponse(202, { queued: true, id: "p1" }));
-    await reportLoo(ID, { reason: "duplicate", duplicateOf: OTHER, details: "  same one " });
+    await reportLoo(ID, {
+      reason: "duplicate",
+      duplicateOf: OTHER,
+      details: "  same one ",
+      signedInAtLoad: false,
+    });
     expect(lastCall().body).toEqual({
       reason: "duplicate",
       duplicateOf: OTHER,
@@ -97,7 +108,7 @@ describe("reportLoo", () => {
     const removed = loo({ active: false, removalCategory: "permanently_closed" });
     fetchMock.mockResolvedValue(jsonResponse(200, { ...removed, compressed: null }));
 
-    const outcome = await reportLoo(ID, { reason: "permanently_closed" });
+    const outcome = await reportLoo(ID, { reason: "permanently_closed", signedInAtLoad: false });
 
     expect(outcome).toEqual({ kind: "applied", loo: { ...removed, compressed: null } });
     const cache = await loadMapCache();
@@ -109,7 +120,7 @@ describe("reportLoo", () => {
   it("removes the cached row even when the 200 body lacks `compressed`", async () => {
     await saveSnapshot([ROW], "2026-11-17T09:00:00.000Z");
     fetchMock.mockResolvedValue(jsonResponse(200, loo({ active: false })));
-    await reportLoo(ID, { reason: "does_not_exist" });
+    await reportLoo(ID, { reason: "does_not_exist", signedInAtLoad: false });
     expect((await loadMapCache())?.data).toEqual([]);
   });
 
@@ -117,7 +128,7 @@ describe("reportLoo", () => {
     await saveSnapshot([ROW], "2026-11-17T09:00:00.000Z");
     primeLooDetail(loo());
     fetchMock.mockResolvedValue(jsonResponse(202, { queued: true, id: "pending-1" }));
-    const outcome = await reportLoo(ID, { reason: "not_public" });
+    const outcome = await reportLoo(ID, { reason: "not_public", signedInAtLoad: false });
     expect(outcome).toEqual({ kind: "queued", pendingId: "pending-1" });
     expect((await loadMapCache())?.data).toEqual([ROW]);
     expect(peekLooDetail(ID)).not.toBeNull();
@@ -137,7 +148,9 @@ describe("reportLoo", () => {
     [503, { error: "read_only", message: "Paused" }, { kind: "paused" }],
   ])("maps HTTP %i %j", async (status, body, expected) => {
     fetchMock.mockResolvedValue(jsonResponse(status, body));
-    expect(await reportLoo(ID, { reason: "other", details: "x" })).toEqual(expected);
+    expect(await reportLoo(ID, { reason: "other", details: "x", signedInAtLoad: false })).toEqual(
+      expected,
+    );
   });
 
   it("maps a 400 with issues to readable details", async () => {
@@ -147,7 +160,7 @@ describe("reportLoo", () => {
         issues: [{ path: ["details"], message: "Required for other" }],
       }),
     );
-    expect(await reportLoo(ID, { reason: "other" })).toEqual({
+    expect(await reportLoo(ID, { reason: "other", signedInAtLoad: false })).toEqual({
       kind: "error",
       message: "Invalid report",
       details: ["details: Required for other"],
@@ -157,14 +170,20 @@ describe("reportLoo", () => {
   it("maps server errors, unexpected bodies and network failures to errors", async () => {
     vi.spyOn(console, "error").mockImplementation(() => undefined);
     fetchMock.mockResolvedValueOnce(jsonResponse(500, {}));
-    expect(await reportLoo(ID, { reason: "other", details: "x" })).toMatchObject({
+    expect(
+      await reportLoo(ID, { reason: "other", details: "x", signedInAtLoad: false }),
+    ).toMatchObject({
       kind: "error",
       message: expect.stringContaining("error 500"),
     });
     fetchMock.mockResolvedValueOnce(jsonResponse(200, { id: "someone-else" }));
-    expect((await reportLoo(ID, { reason: "other", details: "x" })).kind).toBe("error");
+    expect(
+      (await reportLoo(ID, { reason: "other", details: "x", signedInAtLoad: false })).kind,
+    ).toBe("error");
     fetchMock.mockRejectedValueOnce(new TypeError("offline"));
-    expect(await reportLoo(ID, { reason: "other", details: "x" })).toMatchObject({
+    expect(
+      await reportLoo(ID, { reason: "other", details: "x", signedInAtLoad: false }),
+    ).toMatchObject({
       kind: "error",
       message: expect.stringContaining("connection"),
     });
@@ -177,7 +196,11 @@ describe("restoreLoo", () => {
     primeLooDetail(loo({ active: false }));
     fetchMock.mockResolvedValue(jsonResponse(200, { ...loo(), compressed: ROW }));
 
-    const outcome = await restoreLoo(ID, { details: "Still here", baseUpdatedAt: UPDATED_AT });
+    const outcome = await restoreLoo(ID, {
+      details: "Still here",
+      baseUpdatedAt: UPDATED_AT,
+      signedInAtLoad: false,
+    });
 
     expect(lastCall().url).toBe(`/api/loos/${ID}/restore`);
     expect(lastCall().body).toEqual({ details: "Still here", baseUpdatedAt: UPDATED_AT });
@@ -189,16 +212,39 @@ describe("restoreLoo", () => {
   it("does not touch the map when the 200 has no usable row", async () => {
     await saveSnapshot([OTHER_ROW], "2026-11-17T09:00:00.000Z");
     fetchMock.mockResolvedValue(jsonResponse(200, { ...loo(), compressed: ["other", "x", 1] }));
-    await restoreLoo(ID);
+    await restoreLoo(ID, { signedInAtLoad: false });
     expect(lastCall().body).toEqual({});
     expect((await loadMapCache())?.data).toEqual([OTHER_ROW]);
   });
 
   it("maps 202 and 409 not_removed", async () => {
     fetchMock.mockResolvedValueOnce(jsonResponse(202, { queued: true, id: "p2" }));
-    expect(await restoreLoo(ID)).toEqual({ kind: "queued", pendingId: "p2" });
+    expect(await restoreLoo(ID, { signedInAtLoad: false })).toEqual({
+      kind: "queued",
+      pendingId: "p2",
+    });
     fetchMock.mockResolvedValueOnce(jsonResponse(409, { error: "not_removed" }));
-    expect(await restoreLoo(ID)).toEqual({ kind: "notRemoved" });
+    expect(await restoreLoo(ID, { signedInAtLoad: false })).toEqual({ kind: "notRemoved" });
+  });
+});
+
+describe("a session that ended since the page loaded", () => {
+  afterEach(() => setSignedInCookie(false));
+
+  it("report and restore send nothing and answer auth", async () => {
+    setSignedInCookie(false);
+    expect(await reportLoo(ID, { reason: "other", details: "x", signedInAtLoad: true })).toEqual({
+      kind: "auth",
+    });
+    expect(await restoreLoo(ID, { signedInAtLoad: true })).toEqual({ kind: "auth" });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("a session that is still there is sent", async () => {
+    setSignedInCookie(true);
+    fetchMock.mockResolvedValue(jsonResponse(202, { queued: true, id: "p1" }));
+    expect((await restoreLoo(ID, { signedInAtLoad: true })).kind).toBe("queued");
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -242,8 +288,9 @@ describe("the requests on the wire", () => {
       duplicateOf: OTHER,
       details: " x ",
       baseUpdatedAt: UPDATED_AT,
+      signedInAtLoad: false,
     });
-    await restoreLoo(ID, { details: "back", baseUpdatedAt: UPDATED_AT });
+    await restoreLoo(ID, { details: "back", baseUpdatedAt: UPDATED_AT, signedInAtLoad: false });
     await verifyLoo(ID);
     const json = { accept: "application/json", "content-type": "application/json" };
     expect(fetchMock.mock.calls.map(onTheWire)).toEqual([
