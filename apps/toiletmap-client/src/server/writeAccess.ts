@@ -17,10 +17,14 @@ import { type ApiEnv, fetchApiAsVisitor } from "./proxy";
  * `direct`: the visitor's writes go live straight away (still only for the copy: the API
  * decides on every write). `queueMode`: they don't because moderators are checking every
  * change (the kill switch's queue mode), which the pages can say before a save.
+ * `largeMovesDirect`: a move of more than 50 m goes live too (the edit form's wording). False
+ * whenever the server did not say so: the token cannot show it, and "a moderator checks it" is
+ * the cautious wording.
  */
 export interface WriteAccess {
   direct: boolean;
   queueMode: boolean;
+  largeMovesDirect: boolean;
 }
 
 /**
@@ -53,9 +57,13 @@ export async function loadWriteAccess({
   timeoutMs = WRITE_ACCESS_TIMEOUT_MS,
 }: LoadWriteAccessOptions): Promise<WriteAccess> {
   const token = cookies.get("access_token")?.value;
-  const fallback: WriteAccess = { direct: canWriteDirectlyFromToken(token), queueMode: false };
+  const fallback: WriteAccess = {
+    direct: canWriteDirectlyFromToken(token),
+    queueMode: false,
+    largeMovesDirect: false,
+  };
   if (!hasSignedInFlag(cookies) || !token || !fallback.direct) {
-    return { direct: false, queueMode: false };
+    return { direct: false, queueMode: false, largeMovesDirect: false };
   }
   const signal = AbortSignal.timeout(timeoutMs);
   try {
@@ -75,7 +83,12 @@ export async function loadWriteAccess({
       return fallback;
     }
     if (body.data.reason === "read_only") return fallback;
-    return { direct: body.data.direct, queueMode: body.data.reason === "queue_mode" };
+    return {
+      direct: body.data.direct,
+      queueMode: body.data.reason === "queue_mode",
+      // An older server leaves it out: read as false.
+      largeMovesDirect: body.data.direct && body.data.largeMovesDirect === true,
+    };
   } catch (error) {
     if (signal.aborted) console.error(`Write access check timed out after ${timeoutMs} ms`);
     else console.error("Write access check failed:", error);

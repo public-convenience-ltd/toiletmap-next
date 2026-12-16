@@ -148,8 +148,8 @@ browser never calls toiletmap-server directly.
   httpOnly cookie. The token never reaches the page.
 - **Server-side reads with the token**: a page that says whether changes go live asks
   `GET /api/loos/write-access` straight upstream, not through the proxy, with the cookie's
-  token as a bearer token (`src/server/writeAccess.ts`). Only `direct` and the queue-mode flag
-  reach the page. `/contributions` asks `GET /api/contributions` the same way
+  token as a bearer token (`src/server/writeAccess.ts`). Only `direct`, the queue-mode flag
+  and `largeMovesDirect` reach the page. `/contributions` asks `GET /api/contributions` the same way
   (`src/server/contributions.ts`, `fetchApiAsVisitor`); the page is `no-store`.
 - **Exception, feedback**: `POST /api/feedback` may come with no `Origin` (the Flutter app
   sends none) and never gets the token.

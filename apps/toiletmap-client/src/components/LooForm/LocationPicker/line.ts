@@ -70,8 +70,11 @@ export interface LineState {
   approximate: number | null;
   /** "Use my location" failed (moving only). */
   geoError: string | null;
-  /** Signed in and not blocked: a big move is then checked by a moderator on its own. */
-  canWriteDirectly: boolean;
+  /**
+   * The rest of the visitor's changes go live, but the server queues a big move for a
+   * moderator (LooForm decides it from the write-access answer).
+   */
+  moderatorChecksBigMove: boolean;
   /** Save was blocked by what this line says (a big move or a jump): it is the inline error. */
   blocked: boolean;
   /**
@@ -82,12 +85,12 @@ export interface LineState {
 }
 
 /**
- * "Moved 128 m south, so a moderator will check it before it goes live." for someone whose
- * changes go live; just the distance for anyone else (the notice above the form already says a
- * moderator checks every change of theirs).
+ * "Moved 128 m south, so a moderator will check it before it goes live." when only the big
+ * move is checked; just the distance otherwise: a moderator checks every change of theirs (the
+ * line beside the Save button says so), or none, when their big moves go live too.
  */
-export const bigMoveText = (move: MoveSummary, canWriteDirectly: boolean) =>
-  canWriteDirectly
+export const bigMoveText = (move: MoveSummary, moderatorChecksBigMove: boolean) =>
+  moderatorChecksBigMove
     ? `${move.label}, so a moderator will check it before it goes live.`
     : `${move.label}.`;
 
@@ -107,7 +110,7 @@ export function lineFor(state: LineState): Line | null {
     // Locked: nothing to say unless the kept spot is not the saved one.
     if (mode === "add" || !move || move.unmoved) return null;
     return {
-      text: move.big ? bigMoveText(move, state.canWriteDirectly) : `${move.label}.`,
+      text: move.big ? bigMoveText(move, state.moderatorChecksBigMove) : `${move.label}.`,
       tone: "plain",
     };
   }
@@ -130,7 +133,7 @@ export function lineFor(state: LineState): Line | null {
     return { text: `${move.label}. ${action}`, tone: "error" };
   }
   if (move.big) {
-    const big = bigMoveText(move, state.canWriteDirectly);
+    const big = bigMoveText(move, state.moderatorChecksBigMove);
     return state.approximate !== null
       ? { text: `${big} ${accuracy(state.approximate)}.`, tone: "warning" }
       : { text: big, tone: "plain" };

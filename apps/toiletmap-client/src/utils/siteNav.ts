@@ -23,13 +23,12 @@ export function siteNavLinks({ isAuthenticated, signInHref }: SiteNavOptions): N
     { href: BLOG_PATH, label: "Blog" },
     { href: "/contact", label: "Contact" },
     { href: "/feedback", label: "Feedback" },
+    // Signed in: their own contributions, with the plain links rather than beside the button.
+    ...(isAuthenticated ? [{ href: CONTRIBUTIONS_PATH, label: "Contributions" }] : []),
     { href: "/loos/add", label: "Add a toilet", button: true },
-    ...(isAuthenticated
-      ? [
-          { href: CONTRIBUTIONS_PATH, label: "Your contributions" },
-          { href: "/auth/logout", label: "Sign out" },
-        ]
-      : [{ href: signInHref, label: "Sign in" }]),
+    isAuthenticated
+      ? { href: "/auth/logout", label: "Sign out" }
+      : { href: signInHref, label: "Sign in" },
   ];
 }
 

@@ -696,8 +696,7 @@ export const buildOpenApiDocument = (): OpenAPIObject => {
         get: {
           tags: ["Loos"],
           summary: "Whether the caller's writes go live straight away",
-          description:
-            "Whether a loo write from this caller would be applied straight away now (`direct: true`) or queued for moderation, decided as a write decides it. Leaves out what depends on the change (a large move, the daily cap), so a write may still be queued with a `reason`. Takes no parameters. Never cached.",
+          description: `Whether a loo write from this caller would be applied straight away now (\`direct: true\`) or queued for moderation, decided as a write decides it, and whether a move of more than ${MAX_DIRECT_MOVE_METRES} m would be applied straight away too (\`largeMovesDirect\`). Leaves out the daily cap, so a write may still be queued with \`reason: daily_cap\`. Takes no parameters. Never cached.`,
           security: [{ bearerAuth: [] }, { cookieAuth: [] }, {}],
           responses: {
             200: {

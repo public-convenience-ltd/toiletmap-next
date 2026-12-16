@@ -58,11 +58,13 @@ change is shown only to the account that made it ([client README](../apps/toilet
 `decideWrite` would decide for the caller now, asked as a write asks it: `{direct: true}`,
 `{direct: false}` (anonymous, blocked or unknown, with no reason, as for a 202),
 `{direct: false, reason: "queue_mode"}`, or in read-only mode
-`{direct: false, reason: "read_only"}`. It leaves out what depends on the change (a large move,
-the daily cap). It is per caller and never cached. The site asks it for a signed-in visitor
-before showing a form (`loadWriteAccess` in `apps/toiletmap-client/src/server/writeAccess.ts`),
-so what it promises before a save is the server's answer; if the server can't answer, or
-answers `read_only`, it goes by the access token as before.
+`{direct: false, reason: "read_only"}`. `largeMovesDirect` says whether a move of more than
+`MAX_DIRECT_MOVE_METRES` would be applied too: `direct` and a confirmed admin, the same `admin`
+that `updateLoo` reads before queueing a `large_move`. It leaves out the daily cap. It is per
+caller and never cached. The site asks it for a signed-in visitor before showing a form
+(`loadWriteAccess` in `apps/toiletmap-client/src/server/writeAccess.ts`), so what it promises
+before a save is the server's answer; if the server can't answer, or answers `read_only`, it
+goes by the access token as before, and promises no large move goes live.
 
 ## Order of checks
 
