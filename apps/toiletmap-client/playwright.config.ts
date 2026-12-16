@@ -127,7 +127,7 @@ export default defineConfig({
   forbidOnly: isCI,
   retries: isCI ? 1 : 0,
   // astro dev + wrangler dev are single processes; more workers mostly add contention.
-  workers: isCI ? 2 : 4,
+  workers: isCI ? 3 : 4,
   timeout: 45_000,
   // Ends the run (and writes the report) before the CI job's 30-minute timeout kills it.
   globalTimeout: isCI ? 20 * 60_000 : undefined,
