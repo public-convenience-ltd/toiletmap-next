@@ -2,9 +2,88 @@
  * Pure helpers behind LooMap's selection, history and freshness behaviour.
  * Kept free of Preact/Leaflet so they can be unit tested directly.
  */
+import { decodeGeohash } from "@toiletmap/api-contract/geohash";
+import { TIME_ZONE } from "@toiletmap/opening-hours";
 import type { LooDetail, LooDetailResult } from "../../api/loos";
 import type { CompressedLoo } from "../../api/mapCache";
+import { BASIC_FAILED_MESSAGE, BASIC_OFFLINE_MESSAGE } from "./messages";
 import type { MapDataChange, MapDataStatus } from "./useMapData";
+
+// ── What the panel shows ────────────────────────────────────────────────────
+
+/**
+ * A toilet known only from the map data, for a tap whose details couldn't be loaded with none
+ * saved on the device: its position (as its marker's) and the features its filter mask says it
+ * has. Never in the detail cache or the saved details.
+ */
+export interface BasicToilet {
+  kind: "basic";
+  id: string;
+  location: { lat: number; lng: number };
+  /** The map tuple's filter mask (FILTER_BITS): a set bit is a yes, an unset one says nothing. */
+  filterMask: number;
+}
+
+/** What the details panel can show: the toilet's details, or its basic panel. */
+export type SelectedToilet = LooDetail | BasicToilet;
+
+export const isBasicToilet = (toilet: SelectedToilet): toilet is BasicToilet =>
+  "kind" in toilet && toilet.kind === "basic";
+
+/** The basic toilet for a map row. */
+export function basicToilet([id, geohash, filterMask]: CompressedLoo): BasicToilet {
+  const { latitude, longitude } = decodeGeohash(geohash);
+  return { kind: "basic", id, location: { lat: latitude, lng: longitude }, filterMask };
+}
+
+/**
+ * The open panel's details weren't confirmed by the server on this tap: the copy loaded
+ * earlier in this visit (`savedAt` null), or the one saved on this device on an earlier visit.
+ */
+export interface UnconfirmedDetails {
+  savedAt: number | null;
+}
+
+/** Whether getLooDetail's result is unconfirmed, and from when (null: the server answered). */
+export const unconfirmedFrom = (result: LooDetailResult): UnconfirmedDetails | null =>
+  result.fresh ? null : { savedAt: result.savedAt ?? null };
+
+let dayFormatter: Intl.DateTimeFormat | null = null;
+
+/** "3 December 2026", in Europe/London; null for an invalid time. */
+const formatDay = (when: number): string | null => {
+  const date = new Date(when);
+  if (Number.isNaN(date.getTime())) return null;
+  dayFormatter ??= new Intl.DateTimeFormat("en-GB", {
+    timeZone: TIME_ZONE,
+    day: "numeric",
+    month: "long",
+    year: "numeric",
+  });
+  return dayFormatter.format(date);
+};
+
+/**
+ * The open panel's own notice, which takes the place of the map's freshness notice (one
+ * notice, not two saying nearly the same): a basic panel says why it has no details, and
+ * unconfirmed details say where they came from. Null when there is nothing to add to the map's.
+ */
+export function detailsNotice(
+  toilet: SelectedToilet,
+  unconfirmed: UnconfirmedDetails | null,
+  offline: boolean,
+): string | null {
+  if (isBasicToilet(toilet)) return offline ? BASIC_OFFLINE_MESSAGE : BASIC_FAILED_MESSAGE;
+  if (!unconfirmed) return null;
+  const day = unconfirmed.savedAt === null ? null : formatDay(unconfirmed.savedAt);
+  const shown =
+    unconfirmed.savedAt === null
+      ? "details loaded earlier"
+      : day
+        ? `details saved on ${day}`
+        : "saved details";
+  return `${offline ? "Offline" : "Couldn't refresh"} — showing ${shown}`;
+}
 
 // ── URL ↔ selection ─────────────────────────────────────────────────────────
 
@@ -54,7 +133,7 @@ export function historyOpFor(
 
 export type InitialLoadOutcome =
   /** Select the toilet the page was opened for. */
-  | { kind: "select"; toilet: LooDetail }
+  | { kind: "select"; toilet: LooDetail; unconfirmed: UnconfirmedDetails | null }
   /** The server says there is no such toilet: point the address bar at the plain map instead. */
   | { kind: "reset"; url: string }
   /** The request failed (offline, a 5xx): keep the address, so a retry or reload can open it. */
@@ -75,7 +154,9 @@ export function initialLoadOutcome(
   currentPath: string,
 ): InitialLoadOutcome {
   if (selectionMade || idFromPath(currentPath) !== initialId) return { kind: "ignore" };
-  if (result.loo) return { kind: "select", toilet: result.loo };
+  if (result.loo) {
+    return { kind: "select", toilet: result.loo, unconfirmed: unconfirmedFrom(result) };
+  }
   if (result.fresh) return { kind: "reset", url: looPath(null) };
   return { kind: "failed" };
 }

@@ -1,6 +1,6 @@
 import { Icon } from "toiletmap-design-system";
 import type { LooDetail } from "../../api/loos";
-import { type FeatureValue, getFeatures, timeRangeLabel, WEEKDAYS } from "./format";
+import { type Feature, type FeatureValue, timeRangeLabel, WEEKDAYS } from "./format";
 import styles from "./ToiletDetailsPanel.module.css";
 
 const VALUE_ICONS = {
@@ -23,13 +23,16 @@ function FeatureValueIcon({ value }: { value: FeatureValue }) {
   );
 }
 
-/** "Features": one row per feature, its icon and label on the left, the answer on the right. */
-export function Features({ toilet }: { toilet: LooDetail }) {
+/**
+ * "Features": one row per feature, its icon and label on the left, the answer on the right
+ * (a toilet's: getFeatures; a basic panel's: maskFeatures).
+ */
+export function Features({ features }: { features: Feature[] }) {
   return (
     <div className={styles.column}>
       <h3 className={styles.sectionHeading}>Features</h3>
       <ul className={styles.list}>
-        {getFeatures(toilet).map((feature) => (
+        {features.map((feature) => (
           <li className={styles.listItem} key={feature.label}>
             <span className={styles.featureLabel}>
               <Icon icon={feature.icon} size="medium" />

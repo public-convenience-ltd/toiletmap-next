@@ -1,13 +1,16 @@
 import { act, render, waitFor } from "@testing-library/preact";
 import { decodeGeohash } from "@toiletmap/api-contract/geohash";
+import { clear } from "idb-keyval";
 import L from "leaflet";
 import { toast } from "toiletmap-design-system";
 import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from "vitest";
 import { clearLooDetailCache, type LooDetail, primeLooDetail } from "../../api/loos";
+import { savedLooDetailsWritten } from "../../api/savedLooDetails";
 import { nextTask } from "../../test/timers.testutil";
 import { DEFAULT_FILTERS } from "../../types/filters";
 import MapMarkers, { diffMarkers, filterLoos } from "./MapMarkers";
 import { LOAD_FAILED_MESSAGE, NOT_FOUND_MESSAGE } from "./messages";
+import { basicToilet, type SelectedToilet } from "./selection";
 import type { CompressedLoo } from "./useMapData";
 
 const A: CompressedLoo = ["a", "gcpvj0", 0b001000]; // accessible
@@ -88,7 +91,7 @@ describe("MapMarkers", () => {
   };
   const markerIds = () => clusterGroup().getLayers().length;
 
-  beforeEach(() => {
+  beforeEach(async () => {
     container = document.createElement("div");
     container.style.width = "400px";
     container.style.height = "400px";
@@ -97,6 +100,9 @@ describe("MapMarkers", () => {
     fetchMock = vi.fn();
     global.fetch = fetchMock;
     clearLooDetailCache();
+    // Details saved on the device by an earlier test would otherwise be fallen back to.
+    await savedLooDetailsWritten();
+    await clear();
   });
 
   afterEach(() => {
@@ -189,7 +195,7 @@ describe("MapMarkers", () => {
         }),
     );
     let selectedId: string | null = null;
-    const onToiletSelect = vi.fn((loo: LooDetail) => {
+    const onToiletSelect = vi.fn((loo: SelectedToilet) => {
       selectedId = loo.id;
       rerender(<MapMarkers {...props([A], { onToiletSelect, selectedToiletId: selectedId })} />);
     });
@@ -264,33 +270,99 @@ describe("MapMarkers", () => {
       expect(messages()).toEqual([]);
     });
 
-    it("says the toilet couldn't be loaded when the request fails; tapping again retries", async () => {
+    it("opens the basic toilet, with no toast, when the request fails and nothing is saved", async () => {
       const answer = deferredFetch();
       const onToiletSelect = vi.fn();
       render(<MapMarkers {...props([A], { onToiletSelect })} />);
       pin().fire("click");
       answer(new TypeError("Failed to fetch"));
-      await waitFor(() => expect(messages()).toEqual([LOAD_FAILED_MESSAGE]));
-      expect(toast.getAll()[0].tone).toBe("warning");
+      await waitFor(() => expect(onToiletSelect).toHaveBeenCalledTimes(1));
+      // Only what the map data knows, as a plain selection (no options).
+      expect(onToiletSelect.mock.calls[0]).toEqual([basicToilet(A)]);
+      expect(messages()).toEqual([]);
       expect(pin().getElement()).not.toHaveClass("loo-marker--loading");
-      expect(onToiletSelect).not.toHaveBeenCalled();
 
+      // Tapping again tries again.
       fetchMock.mockResolvedValueOnce(loo("Second try"));
       pin().fire("click");
-      await waitFor(() => expect(onToiletSelect).toHaveBeenCalledTimes(1));
-      expect(onToiletSelect.mock.calls[0][0]).toMatchObject({ name: "Second try" });
+      await waitFor(() => expect(onToiletSelect).toHaveBeenCalledTimes(2));
+      expect(onToiletSelect.mock.calls[1][0]).toMatchObject({ name: "Second try" });
+      expect(messages()).not.toContain(LOAD_FAILED_MESSAGE);
     });
 
-    it("says the same for a server error, and 'not found' for a 404", async () => {
-      fetchMock.mockResolvedValueOnce(new Response("", { status: 503 }));
-      render(<MapMarkers {...props([A])} />);
+    it("does the same for a server error, keeping the view if the map moved meanwhile", async () => {
+      const answer = deferredFetch();
+      const onToiletSelect = vi.fn();
+      render(<MapMarkers {...props([A], { onToiletSelect })} />);
       pin().fire("click");
-      await waitFor(() => expect(messages()).toEqual([LOAD_FAILED_MESSAGE]));
+      map.panBy([200, 0], { animate: false });
+      answer(new Response("", { status: 503 }));
+      await waitFor(() => expect(onToiletSelect).toHaveBeenCalledTimes(1));
+      expect(onToiletSelect.mock.calls[0]).toEqual([basicToilet(A), { keepView: true }]);
+      expect(messages()).toEqual([]);
+    });
 
-      fetchMock.mockResolvedValueOnce(new Response("", { status: 404 }));
+    it("builds the basic toilet from the latest map data, not the marker's first row", async () => {
+      const answer = deferredFetch();
+      const onToiletSelect = vi.fn();
+      const { rerender } = render(<MapMarkers {...props([A], { onToiletSelect })} />);
+      // A feature-only change keeps the marker (and its click handler's row).
+      const changed: CompressedLoo = ["a", A[1], 0b000001];
+      rerender(<MapMarkers {...props([changed], { onToiletSelect })} />);
       pin().fire("click");
-      // The same toast, replaced: never two at once.
+      answer(new TypeError("Failed to fetch"));
+      await waitFor(() => expect(onToiletSelect).toHaveBeenCalledTimes(1));
+      expect(onToiletSelect.mock.calls[0]).toEqual([basicToilet(changed)]);
+    });
+
+    it("says 'not found' for a 404, and opens nothing", async () => {
+      fetchMock.mockResolvedValueOnce(new Response("", { status: 404 }));
+      const onToiletSelect = vi.fn();
+      render(<MapMarkers {...props([A], { onToiletSelect })} />);
+      pin().fire("click");
       await waitFor(() => expect(messages()).toEqual([NOT_FOUND_MESSAGE]));
+      expect(toast.getAll()[0].tone).toBe("warning");
+      expect(onToiletSelect).not.toHaveBeenCalled();
+    });
+
+    it("opens the details saved on an earlier visit when offline, saying when they were saved", async () => {
+      vi.spyOn(Date, "now").mockReturnValue(1_700_000_000_000);
+      fetchMock.mockResolvedValueOnce(loo("Saved"));
+      const onToiletSelect = vi.fn();
+      const { unmount } = render(<MapMarkers {...props([A], { onToiletSelect })} />);
+      pin().fire("click");
+      await waitFor(() => expect(onToiletSelect).toHaveBeenCalledTimes(1));
+      unmount();
+      // A later visit: nothing in memory, no connection.
+      await savedLooDetailsWritten();
+      clearLooDetailCache();
+      onToiletSelect.mockClear();
+      fetchMock.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+      render(<MapMarkers {...props([A], { onToiletSelect })} />);
+      pin().fire("click");
+      await waitFor(() => expect(onToiletSelect).toHaveBeenCalledTimes(1));
+      expect(onToiletSelect.mock.calls[0]).toEqual([
+        expect.objectContaining({ id: "a", name: "Saved" }),
+        { unconfirmed: { savedAt: 1_700_000_000_000 } },
+      ]);
+      expect(messages()).toEqual([]);
+    });
+
+    it("says a copy on screen couldn't be checked when the request fails", async () => {
+      const cached = { id: "a", name: "Cached" } as unknown as LooDetail;
+      primeLooDetail(cached, 'W/"loo-a-1"');
+      fetchMock.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+      const onToiletSelect = vi.fn();
+      const { rerender } = render(<MapMarkers {...props([A], { onToiletSelect })} />);
+      onToiletSelect.mockImplementation(() =>
+        rerender(<MapMarkers {...props([A], { onToiletSelect, selectedToiletId: "a" })} />),
+      );
+      pin().fire("click");
+      await waitFor(() => expect(onToiletSelect).toHaveBeenCalledTimes(2));
+      expect(onToiletSelect.mock.calls).toEqual([
+        [cached],
+        [cached, { unconfirmed: { savedAt: null } }],
+      ]);
     });
 
     it("opens the panel without moving the map back when the map moved meanwhile", async () => {
