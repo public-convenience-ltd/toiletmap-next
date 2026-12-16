@@ -41,6 +41,7 @@ interface DeveloperToolsPanelProps {
   mapData: MapDataSummary;
   developer: DeveloperInfo;
   canWriteDirectly: boolean;
+  queueMode?: boolean;
 }
 
 /** Above the details panel (--z-sheet) and toasts (--z-toast), below dialogs (--z-dialog). */
@@ -109,6 +110,7 @@ export default function DeveloperToolsPanel({
   mapData,
   developer,
   canWriteDirectly,
+  queueMode = false,
 }: DeveloperToolsPanelProps) {
   const [cache, setCache] = useState<CacheStats | null>(null);
   const [cacheError, setCacheError] = useState(false);
@@ -236,10 +238,19 @@ export default function DeveloperToolsPanel({
               ["API", "/api on this site (proxy)"],
               ["Server", serverUrl || "Unknown"],
               ["Signed in", yesNo(developer.signedIn)],
-              ["Edits go live", canWriteDirectly ? "Yes" : "No, queued for review"],
+              [
+                "Edits go live",
+                canWriteDirectly
+                  ? "Yes"
+                  : queueMode
+                    ? "No, queue mode: queued for review"
+                    : "No, queued for review",
+              ],
             ]}
           />
-          <p class={styles.note}>"Edits go live" is the page's guess. The API decides.</p>
+          <p class={styles.note}>
+            "Edits go live" is the server's answer when the page loaded. The API decides each edit.
+          </p>
         </Section>
 
         <Section title="Data and cache">

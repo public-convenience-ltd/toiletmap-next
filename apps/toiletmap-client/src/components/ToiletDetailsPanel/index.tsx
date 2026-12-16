@@ -129,7 +129,7 @@ export interface ToiletDetailsPanelProps {
    */
   removed?: boolean;
   /**
-   * The viewer's changes go live straight away (signed in with an unexpired session): the
+   * The viewer's changes go live straight away (the server's answer when the page loaded): the
    * restore prompt then says it will be put back at once, and otherwise that a moderator will
    * check first.
    */

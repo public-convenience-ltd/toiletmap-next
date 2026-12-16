@@ -57,11 +57,14 @@ export interface ReportProblemProps {
   loo: LooDetail;
   isAuthenticated: boolean;
   /**
-   * The user's reports go live straight away (signed in with an unexpired session), so the
-   * confirm step says it will be removed at once. Only used for the copy: the server decides,
-   * and a report it queues instead says why on the result screen.
+   * The user's reports go live straight away, as the server answered when the page loaded
+   * (src/server/writeAccess.ts), so the confirm step says it will be removed at once. Only used
+   * for the copy: the server decides, and a report it queues instead says why on the result
+   * screen.
    */
   canWriteDirectly?: boolean;
+  /** Moderators are checking every change (queue mode): the confirm step says so. */
+  queueMode?: boolean;
   /** The viewer's account key from the page, or null: whose pending notice a queued report is. */
   pendingAccount?: string | null;
 }
@@ -128,6 +131,7 @@ export default function ReportProblem({
   loo,
   isAuthenticated,
   canWriteDirectly = false,
+  queueMode = false,
   pendingAccount = null,
 }: ReportProblemProps) {
   const trusted = isAuthenticated && canWriteDirectly;
@@ -527,7 +531,9 @@ export default function ReportProblem({
           <Notice tone={trusted ? "warning" : "info"} announce="off">
             {trusted
               ? `${Name} will be removed from the map straight away. You can undo this on the next screen.`
-              : `A moderator will check your report before ${name} is removed from the map.`}
+              : isAuthenticated && queueMode
+                ? queuedExplanation("queue_mode", "report")
+                : `A moderator will check your report before ${name} is removed from the map.`}
           </Notice>
         </div>
         {submitError && (

@@ -1,14 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { canWriteDirectlyFromToken, sessionCanWriteDirectly } from "./permissions";
+import { canWriteDirectlyFromToken } from "./permissions";
 
 const b64url = (value: unknown) =>
   btoa(JSON.stringify(value)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 const token = (claims: Record<string, unknown>) =>
   `${b64url({ alg: "RS256", typ: "JWT" })}.${b64url(claims)}.signature`;
-
-const cookies = (values: Record<string, string>) => ({
-  get: (name: string) => (name in values ? { value: values[name] } : undefined),
-});
 
 const NOW_MS = Date.parse("2026-11-17T09:00:00.000Z");
 const NOW_S = NOW_MS / 1000;
@@ -41,30 +37,5 @@ describe("canWriteDirectlyFromToken", () => {
     const inAnHour = Math.floor(Date.now() / 1000) + 3600;
     expect(canWriteDirectlyFromToken(token({ exp: inAnHour }))).toBe(true);
     expect(canWriteDirectlyFromToken(token({ exp: 1 }))).toBe(false);
-  });
-});
-
-describe("sessionCanWriteDirectly", () => {
-  const live = token({ exp: NOW_S + 3600 });
-
-  it("is true for a signed-in session with an unexpired access token", () => {
-    expect(sessionCanWriteDirectly(cookies({ signed_in: "x", access_token: live }), NOW_MS)).toBe(
-      true,
-    );
-  });
-
-  it("is false when not signed in, or the access token is missing or expired", () => {
-    expect(sessionCanWriteDirectly(cookies({ access_token: live }), NOW_MS)).toBe(false);
-    expect(sessionCanWriteDirectly(cookies({ signed_in: "", access_token: live }), NOW_MS)).toBe(
-      false,
-    );
-    expect(sessionCanWriteDirectly(cookies({ signed_in: "x" }), NOW_MS)).toBe(false);
-    expect(
-      sessionCanWriteDirectly(
-        cookies({ signed_in: "x", access_token: token({ exp: NOW_S - 60 }) }),
-        NOW_MS,
-      ),
-    ).toBe(false);
-    expect(sessionCanWriteDirectly(cookies({}), NOW_MS)).toBe(false);
   });
 });

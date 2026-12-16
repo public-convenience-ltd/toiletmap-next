@@ -29,6 +29,7 @@ const ZOD_FREE = ["limits", "geohash"];
 const SERVER_ONLY = new Map([
   ["server/loadLoo.ts", "parses toilet responses for the worker-rendered pages"],
   ["server/dataset.ts", "parses the dataset manifest in the worker"],
+  ["server/writeAccess.ts", "parses the write-access answer for the worker-rendered pages"],
   ["utils/contentSchemas.ts", "astro/zod content-collection schemas, run at build time only"],
 ]);
 

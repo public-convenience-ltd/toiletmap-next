@@ -24,7 +24,8 @@ Code: `apps/toiletmap-server/src/services/write-mode.ts` (the setting) and
   role), or block the user there. Either takes effect within `MANAGEMENT_CACHE_TTL_MS`
   (60 seconds).
 - The website shows "Editing is paused" on the forms and actions when the server answers
-  `read_only`, keeping what was typed.
+  `read_only`, keeping what was typed. In `queue` mode a signed-in visitor's forms say before
+  saving that moderators are checking every change (`GET /api/loos/write-access`).
 - Spellings: `open`, `queue`, `read-only` (also `readonly`, `read_only`), any case. **Any other
   value counts as `read-only`** and is logged as an error, so a typo never reopens writes. An
   empty value or a deleted key is `open`.

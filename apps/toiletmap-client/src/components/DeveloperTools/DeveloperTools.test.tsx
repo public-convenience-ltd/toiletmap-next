@@ -238,6 +238,14 @@ describe("DeveloperTools panel", () => {
     expect(dialog.textContent).not.toMatch(/@/);
   });
 
+  it("says when edits are queued because of queue mode", async () => {
+    setup({ canWriteDirectly: false, queueMode: true });
+    const dialog = await openPanel();
+    expect(within(dialog).getByRole("region", { name: "Environment" })).toHaveTextContent(
+      "Edits go liveNo, queue mode: queued for review",
+    );
+  });
+
   it("says when the page's data has no ENVIRONMENT or server URL", async () => {
     setup({ developer: { environment: "", serverUrl: "", signedIn: false } });
     const dialog = await openPanel();

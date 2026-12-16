@@ -385,6 +385,19 @@ describe("ReportProblem — confirm and submit", () => {
     expect(screen.getByLabelText(/anything else/i)).toHaveValue("Knocked down last week");
   });
 
+  it("tells a signed-in user in queue mode that moderators are checking every change", async () => {
+    const user = setup({ isAuthenticated: true, canWriteDirectly: false, queueMode: true });
+    await choose(user, /permanently closed/);
+    await continueToConfirm(user);
+    expect(
+      screen.getByText(
+        "Moderators are checking every change at the moment, so they'll check your report before the toilet comes off the map.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/straight away/)).toBeNull();
+    expect(submitButton()).toHaveTextContent("Report it");
+  });
+
   it.each([
     ["anonymous users", { isAuthenticated: false }],
     [

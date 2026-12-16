@@ -11,7 +11,7 @@ export interface ReviewChangesProps {
   /** The save succeeded and the page is navigating away: keep the buttons disabled. */
   saved?: boolean;
   /**
-   * The user's changes go live straight away (signed in with an unexpired session). Anonymous
+   * The user's changes go live straight away (the server's answer when the page loaded). Anonymous
    * suggestions are checked by a moderator first; the sheet says which will happen, and its
    * button says "Send for review" rather than "Confirm and save".
    */
@@ -22,6 +22,11 @@ export interface ReviewChangesProps {
    * straight away", and its button says "Send for review".
    */
   moderatorChecksMove?: boolean;
+  /**
+   * Why a moderator checks every change of this user's, when the form knows it before saving
+   * (queue mode): said in place of the usual "A moderator will check…" note.
+   */
+  moderatorNote?: string | null;
   onBack: () => void;
   onConfirm: () => void;
 }
@@ -58,6 +63,7 @@ export default function ReviewChanges({
   saved = false,
   canWriteDirectly,
   moderatorChecksMove = false,
+  moderatorNote = null,
   onBack,
   onConfirm,
 }: ReviewChangesProps) {
@@ -72,14 +78,14 @@ export default function ReviewChanges({
     mode === "add"
       ? canWriteDirectly
         ? "The toilet will go on the map straight away."
-        : "A moderator will check the new toilet before it appears on the map."
+        : (moderatorNote ?? "A moderator will check the new toilet before it appears on the map.")
       : goesLive
         ? "Your change will go live straight away."
         : canWriteDirectly
           ? count > 1
             ? MODERATOR_CHECKS_MOVE_AND_CHANGES
             : MODERATOR_CHECKS_MOVE
-          : "A moderator will check your change before it appears on the map.";
+          : (moderatorNote ?? "A moderator will check your change before it appears on the map.");
 
   return (
     <ConfirmDialog

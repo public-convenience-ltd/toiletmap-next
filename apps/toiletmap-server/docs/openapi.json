@@ -1235,6 +1235,26 @@
           "queued"
         ]
       },
+      "WriteAccessResponse": {
+        "type": "object",
+        "properties": {
+          "direct": {
+            "type": "boolean",
+            "description": "True when the caller's writes would be applied straight away, false when queued."
+          },
+          "reason": {
+            "description": "Why writes are not applied straight away, when it is not about the caller: `queue_mode` while every non-admin write is queued, `read_only` while writes are paused. Absent otherwise.",
+            "type": "string",
+            "enum": [
+              "queue_mode",
+              "read_only"
+            ]
+          }
+        },
+        "required": [
+          "direct"
+        ]
+      },
       "AreaListResponse": {
         "type": "object",
         "properties": {
@@ -3675,6 +3695,76 @@
                 }
               }
             },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "x-stability": "internal"
+      }
+    },
+    "/api/loos/write-access": {
+      "get": {
+        "tags": [
+          "Loos"
+        ],
+        "summary": "Whether the caller's writes go live straight away",
+        "description": "Internal: serves the Toilet Map site and may change without notice. Whether a loo write from this caller would be applied straight away now (`direct: true`) or queued for moderation, decided as a write decides it. Leaves out what depends on the change (a large move, the daily cap), so a write may still be queued with a `reason`. Takes no parameters. Never cached.",
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "cookieAuth": []
+          },
+          {}
+        ],
+        "responses": {
+          "200": {
+            "description": "The caller's write access.",
+            "headers": {
+              "Cache-Control": {
+                "description": "`no-store`",
+                "schema": {
+                  "type": "string",
+                  "example": "no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WriteAccessResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Any query parameter.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "A bearer token was sent and failed to verify. Send none to get the anonymous answer.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited (`error: rate_limit_exceeded`).",
             "content": {
               "application/json": {
                 "schema": {
