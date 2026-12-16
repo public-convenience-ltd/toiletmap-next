@@ -156,6 +156,22 @@ describe("Notice.css", () => {
       "min-height": "var(--tap-min)",
     });
   });
+
+  it("centres the dismiss button on the first line in both sizes, inside the plate", () => {
+    // One rule for both sizes: each size names its first line's height.
+    expect(declarationsFor(rules, ".notice")["--notice-line"]).toBe("calc(var(--text-0) * 1.5)");
+    expect(declarationsFor(rules, ".notice--compact")["--notice-line"]).toBe(
+      "calc(var(--text--1) * 1.5)",
+    );
+    expect(declarationsFor(rules, ".notice__dismiss")["margin-block"]).toBe(
+      "calc((var(--notice-line) - var(--tap-min)) / 2)",
+    );
+    expect(declarationsFor(rules, ".notice--compact .notice__dismiss")).toEqual({});
+    // Where the button is taller than the line and the padding, the plate grows to hold it.
+    expect(declarationsFor(rules, ".notice:has(> .notice__dismiss)")["padding-block"]).toContain(
+      "calc((var(--tap-min) - var(--notice-line)) / 2)",
+    );
+  });
 });
 
 describe("Toast.css", () => {

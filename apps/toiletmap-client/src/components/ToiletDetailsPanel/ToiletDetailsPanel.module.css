@@ -329,6 +329,14 @@
   gap: var(--space-s);
 }
 
+/*
+ * The answer to "Yes" (a compact Notice): the column's full width, like the notices under the
+ * name, so it reads as a message about the question rather than a button beside "No? Edit".
+ */
+.verifyStatus {
+  align-self: stretch;
+}
+
 .verifyStatus:empty {
   display: none;
 }
@@ -338,7 +346,8 @@
 .notices {
   display: flex;
   flex-direction: column;
-  gap: var(--space-3xs);
+  /* The same gap as between the map's notices and between toasts. */
+  gap: var(--space-2xs);
   align-self: stretch;
 }
 

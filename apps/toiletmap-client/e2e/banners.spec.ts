@@ -1,6 +1,6 @@
 import type { Locator, Page, TestInfo } from "@playwright/test";
 import { expect, test } from "./support/fixtures";
-import { looForm, SAVED_BANNER_TEXT, toasts } from "./support/form";
+import { box, looForm, SAVED_BANNER_TEXT, toasts } from "./support/form";
 import { waitForIsland } from "./support/islands";
 import {
   collapseDetails,
@@ -84,6 +84,79 @@ const NOTCH = (page: Page) =>
     ? { top: "0px", right: "47px", bottom: "21px", left: "47px" }
     : { top: "47px", right: "0px", bottom: "34px", left: "0px" };
 
+/**
+ * The dismiss (×) button of a notice or toast: at least the minimum touch target, inside its
+ * plate, and centred on the first line of text (to within 2px: a title's line is a little
+ * shorter than the body's).
+ */
+async function expectDismissOnFirstLine(notice: Locator) {
+  const geometry = await notice.evaluate((el) => {
+    const plate = el.closest(".notice") ?? el;
+    const button = plate.querySelector(".notice__dismiss");
+    const first = plate.querySelector(".notice__title, .notice__content");
+    if (!button || !first) throw new Error("no dismiss button or text");
+    const tapMin = Number.parseFloat(
+      getComputedStyle(document.documentElement).getPropertyValue("--tap-min"),
+    );
+    const line = Number.parseFloat(getComputedStyle(first).lineHeight);
+    const b = button.getBoundingClientRect();
+    const p = plate.getBoundingClientRect();
+    const t = first.getBoundingClientRect();
+    return {
+      tapMin,
+      width: b.width,
+      height: b.height,
+      inside: b.top >= p.top && b.bottom <= p.bottom && b.right <= p.right,
+      offCentre: Math.abs(b.top + b.height / 2 - (t.top + line / 2)),
+    };
+  });
+  expect(geometry.width, "the dismiss button's width").toBeGreaterThanOrEqual(geometry.tapMin);
+  expect(geometry.height, "the dismiss button's height").toBeGreaterThanOrEqual(geometry.tapMin);
+  expect(geometry.inside, "the dismiss button is inside its plate").toBe(true);
+  expect(geometry.offCentre, "the dismiss button is centred on the first line").toBeLessThanOrEqual(
+    2,
+  );
+}
+
+/**
+ * A map toast: below the header (the top of the map), inside the viewport and its side insets,
+ * and, from 768px with no panel open, centred under the search bar.
+ */
+async function expectMapToastPlaced(toast: Locator, { panelOpen = false } = {}) {
+  const geometry = await toast.evaluate((el) => {
+    const read = (name: string) =>
+      Number.parseFloat(getComputedStyle(document.documentElement).getPropertyValue(name)) || 0;
+    const t = el.getBoundingClientRect();
+    const map = document.querySelector("#map")?.getBoundingClientRect();
+    const search = document
+      .querySelector('search[aria-label="Map search and filters"]')
+      ?.getBoundingClientRect();
+    if (!map || !search) throw new Error("map chrome not found");
+    return {
+      top: t.top,
+      left: t.left,
+      right: t.right,
+      centre: t.left + t.width / 2,
+      mapTop: map.top,
+      searchCentre: search.left + search.width / 2,
+      safeLeft: read("--safe-left"),
+      safeRight: read("--safe-right"),
+      viewportWidth: document.documentElement.clientWidth,
+    };
+  });
+  expect(geometry.top, "the toast is below the header").toBeGreaterThanOrEqual(geometry.mapTop);
+  expect(geometry.left, "clear of the left inset").toBeGreaterThanOrEqual(geometry.safeLeft);
+  expect(geometry.right, "clear of the right inset").toBeLessThanOrEqual(
+    geometry.viewportWidth - geometry.safeRight,
+  );
+  if (!panelOpen && geometry.viewportWidth >= 768) {
+    expect(
+      Math.abs(geometry.centre - geometry.searchCentre),
+      "centred under the search bar",
+    ).toBeLessThanOrEqual(1);
+  }
+}
+
 test.describe("banner screenshots @screenshots", () => {
   test("map: the saved toast over an open panel", async ({ page, loos }, testInfo) => {
     const loo = await loos.create({}, "banner saved toast");
@@ -93,6 +166,8 @@ test.describe("banner screenshots @screenshots", () => {
     const toast = toasts(page).locator(".toast").first();
     await expect(toast).toContainText(SAVED_BANNER_TEXT);
     await waitForMapToSettle(page.locator("#map"));
+    await expectMapToastPlaced(toast, { panelOpen: true });
+    await expectDismissOnFirstLine(toast);
     await shot(page, testInfo, "01-map-saved-toast", toast);
   });
 
@@ -108,12 +183,18 @@ test.describe("banner screenshots @screenshots", () => {
     await marker.click();
     const toast = toasts(page).locator(".toast").first();
     await expect(toast).toContainText("We couldn't find that toilet.");
+    // The pointer on its text pauses its timer for the rest of the test.
+    await toast.getByText("We couldn't find that toilet.").hover();
     await waitForMapToSettle(page.locator("#map"));
+    await expectMapToastPlaced(toast);
+    await expectDismissOnFirstLine(toast);
     await shot(page, testInfo, "02-map-warning-toast", toast);
 
     await stubInsets(page, NOTCH(page));
     await waitForMapToSettle(page.locator("#map"));
     await expect(toast).toBeVisible();
+    // The header grows by the top inset and the toasts move with it.
+    await expect(() => expectMapToastPlaced(toast)).toPass();
     await shot(page, testInfo, "03-map-warning-toast-notch", toast);
   });
 
@@ -146,13 +227,25 @@ test.describe("banner screenshots @screenshots", () => {
     await page.getByRole("button", { name: "Yes, this information is correct" }).click();
     const notice = detailsPanel(page).locator(".notice--success");
     await expect(notice).toContainText("Thanks!");
-    // The verify block: the question, "No? Edit", the message and the line after it.
-    const block = page
-      .locator(".toilet-panel p")
-      .filter({ hasText: "Is this information correct?" });
-    await block.scrollIntoViewIfNeeded();
+    // The verify block: the question, "No? Edit", then the message, spaced as the question
+    // and its buttons are, and as wide as the column (not a button-sized box beside "No?").
+    const question = detailsPanel(page).getByText("Is this information correct?");
+    const buttons = detailsPanel(page).locator("p", { hasText: /^No\?/ }).locator("..");
+    const status = notice.locator("..");
     await notice.scrollIntoViewIfNeeded();
     await waitForMapToSettle(page.locator("#map"));
+    const [q, b, m, column] = await Promise.all([
+      box(question),
+      box(buttons),
+      box(status),
+      box(question.locator("..")),
+    ]);
+    expect(m.y, "the message is below No? Edit").toBeGreaterThanOrEqual(b.y + b.height);
+    expect(
+      Math.abs(m.y - (b.y + b.height) - (b.y - (q.y + q.height))),
+      "the message is as far below No? Edit as they are below the question",
+    ).toBeLessThanOrEqual(1);
+    expect(Math.abs(m.width - column.width), "the message spans the column").toBeLessThanOrEqual(1);
     await shot(page, testInfo, "06-panel-verified", notice.locator("xpath=../.."));
   });
 
@@ -246,6 +339,10 @@ test.describe("banner screenshots @screenshots", () => {
         animations: "disabled",
         caret: "hide",
       });
+      // Every tone and both sizes, with a title or without.
+      const dismissible = notices.locator(".notice:has(> .notice__dismiss)");
+      expect(await dismissible.count()).toBeGreaterThan(0);
+      for (const notice of await dismissible.all()) await expectDismissOnFirstLine(notice);
 
       await page.getByRole("button", { name: "Toast with an action" }).click();
       await page.getByRole("button", { name: "Sticky warning toast" }).click();
@@ -256,8 +353,13 @@ test.describe("banner screenshots @screenshots", () => {
       await shot(page, testInfo, "15-ds-toasts-bottom", list);
       await page.getByRole("button", { name: /^Move toasts to the top/ }).click();
       await shot(page, testInfo, "16-ds-toasts-top", list);
-      // The dismiss button with keyboard focus.
-      await list.getByRole("button", { name: "Dismiss" }).first().focus();
+      for (const toast of await list.locator(".toast").all()) await expectDismissOnFirstLine(toast);
+      // The dismiss button with keyboard focus (a key press, so :focus-visible applies).
+      const dismiss = list.getByRole("button", { name: "Dismiss" }).first();
+      await dismiss.focus();
+      await page.keyboard.press("Shift+Tab");
+      await page.keyboard.press("Tab");
+      await expect(dismiss).toBeFocused();
       await shot(page, testInfo, "17-ds-toast-dismiss-focus", list);
     },
   );

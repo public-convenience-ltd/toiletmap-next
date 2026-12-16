@@ -96,9 +96,9 @@ Defined in `playwright.config.ts`:
 | Project | Device | Specs |
 | --- | --- | --- |
 | `desktop-chromium` | Desktop Chrome | all |
-| `mobile-chromium` | Pixel 7 | `MOBILE_SPECS` and `screenshots.spec.ts` |
+| `mobile-chromium` | Pixel 7 | `MOBILE_SPECS`, `screenshots.spec.ts` and `banners.spec.ts` |
 | `mobile-webkit` | iPhone 13 | `MOBILE_SPECS` and one save journey in `freshness.spec.ts` |
-| `mobile-landscape` | Pixel 7 landscape | `LANDSCAPE_SPECS` |
+| `mobile-landscape` | Pixel 7 landscape | `LANDSCAPE_SPECS` and `banners.spec.ts` |
 | `mobile-landscape-webkit` | iPhone 13 landscape | `LANDSCAPE_SPECS` |
 
 `MOBILE_SPECS` are the specs whose checks depend on the screen, touch or the browser's layout.
@@ -171,6 +171,12 @@ Every open is expanded: assert it with `expectDetailsExpanded` (`support/map.ts`
 also checks that the map's buttons and attribution sit above the strip. On a phone on its side
 (the `mobile-landscape` projects) the expanded panel covers most of the map, so the marker is
 checked once it is collapsed.
+
+**Banners.** `banners.spec.ts` drives the site into each kind of `Notice` and `Toast` (the
+map's toasts and notices, the panel's, the forms', the kitchen sink's), checks their geometry
+(a dismiss button tap-sized and centred on the first line, a map toast below the header, inside
+the side insets and centred under the search bar, the verify answer spaced and as wide as its
+column) and saves screenshots next to `screenshots.spec.ts`'s (`banners-*.png`).
 
 **Headers, redirects and sign-in.** `csp.spec.ts` fails on any CSP violation on the main pages
 ([security](../docs/security.md#report-only)). `redirects.spec.ts` checks the legacy

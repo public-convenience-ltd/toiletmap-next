@@ -118,6 +118,11 @@ describe("ToiletDetailsPanel.module.css (the original site's panel)", () => {
   it("lets a long removal reason wrap in its badge", () => {
     expect(rule(".removalBadge")["white-space"]).toBe("normal");
   });
+
+  it("gives the answer to the verify question the column's width, as the notices have", () => {
+    expect(rule(".verifyStatus")["align-self"]).toBe("stretch");
+    expect(rule(".notices")["align-self"]).toBe("stretch");
+  });
 });
 
 describe("LooMap.css with the panel open", () => {
@@ -173,6 +178,13 @@ describe("LooMap.css with the panel open", () => {
         "z-index"
       ],
     ).toBe(lifted);
+  });
+
+  it("centres the toasts under the search bar when no card is open beside them", () => {
+    // Without --map-toast-left (no card), the left edge mirrors the right-hand buttons' column.
+    expect(mapRule(".map-toasts .map-toast-region").left).toContain(
+      "var(--map-toast-left, max(var(--map-toast-right, 0px), var(--safe-left, 0px)))",
+    );
   });
 
   it("lifts Leaflet's attribution above the panel", () => {
