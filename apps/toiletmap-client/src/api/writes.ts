@@ -70,26 +70,26 @@ export const WRITE_MESSAGES = {
 export type QueuedReason = NonNullable<QueuedChangeResponse["reason"]>;
 
 /**
- * What a queued write was, for {@link queuedExplanation}: what the moderator checks, and what
- * waits for them.
+ * What a queued write was, for {@link queuedExplanation}: what happens if a moderator approves
+ * it. Never a promise that they will.
  */
 type QueuedWrite = "edit" | "add" | "report" | "restore";
 
-const CHECKED_BEFORE: Record<QueuedWrite, string> = {
-  edit: "your change before it appears on the map",
-  add: "the new toilet before it appears on the map",
-  report: "your report before the toilet comes off the map",
-  restore: "your request before the toilet goes back on the map",
+const IF_APPROVED: Record<QueuedWrite, string> = {
+  edit: "your change will appear on the map if a moderator approves it",
+  add: "the new toilet will appear on the map if a moderator approves it",
+  report: "the toilet will come off the map if a moderator approves your report",
+  restore: "the toilet will go back on the map if a moderator approves your request",
 };
 
 /** Why a moderator checks it, by the 202's `reason`. */
-const QUEUED_BECAUSE: Record<QueuedReason, (checked: string) => string> = {
-  large_move: (checked) =>
-    `Because the toilet moved more than ${BIG_MOVE_METERS} m, a moderator will check ${checked}.`,
-  daily_cap: (checked) =>
-    `You've removed, restored or moved a lot of toilets recently, so a moderator will check ${checked}.`,
-  queue_mode: (checked) =>
-    `Moderators are checking every change at the moment, so they'll check ${checked}.`,
+const QUEUED_BECAUSE: Record<QueuedReason, (ifApproved: string) => string> = {
+  large_move: (ifApproved) =>
+    `Because the toilet moved more than ${BIG_MOVE_METERS} m, ${ifApproved}.`,
+  daily_cap: (ifApproved) =>
+    `You've removed, restored or moved a lot of toilets recently, so ${ifApproved}.`,
+  queue_mode: (ifApproved) =>
+    `Moderators are checking every change at the moment, so ${ifApproved}.`,
 };
 
 /**
@@ -97,10 +97,10 @@ const QUEUED_BECAUSE: Record<QueuedReason, (checked: string) => string> = {
  * without a `reason` gives none on purpose (docs/write-safety.md), so neither does this.
  */
 export function queuedExplanation(reason: QueuedReason | null, write: QueuedWrite): string {
-  const checked = CHECKED_BEFORE[write];
+  const ifApproved = IF_APPROVED[write];
   return reason
-    ? QUEUED_BECAUSE[reason](checked)
-    : `We couldn't confirm your account just now, so a moderator will check ${checked}.`;
+    ? QUEUED_BECAUSE[reason](ifApproved)
+    : `We couldn't confirm your account just now, so ${ifApproved}.`;
 }
 
 /** A 202 body's `reason` when it is one we know, else null. */

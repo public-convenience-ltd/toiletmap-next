@@ -154,16 +154,16 @@ describe("unexpectedStatus", () => {
 describe("queuedExplanation", () => {
   it("says why for each reason, fitting the write", () => {
     expect(queuedExplanation("large_move", "edit")).toBe(
-      "Because the toilet moved more than 50 m, a moderator will check your change before it appears on the map.",
+      "Because the toilet moved more than 50 m, your change will appear on the map if a moderator approves it.",
     );
     expect(queuedExplanation("daily_cap", "report")).toBe(
-      "You've removed, restored or moved a lot of toilets recently, so a moderator will check your report before the toilet comes off the map.",
+      "You've removed, restored or moved a lot of toilets recently, so the toilet will come off the map if a moderator approves your report.",
     );
     expect(queuedExplanation("queue_mode", "add")).toBe(
-      "Moderators are checking every change at the moment, so they'll check the new toilet before it appears on the map.",
+      "Moderators are checking every change at the moment, so the new toilet will appear on the map if a moderator approves it.",
     );
     expect(queuedExplanation(null, "restore")).toBe(
-      "We couldn't confirm your account just now, so a moderator will check your request before the toilet goes back on the map.",
+      "We couldn't confirm your account just now, so the toilet will go back on the map if a moderator approves your request.",
     );
   });
 });

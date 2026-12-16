@@ -1572,7 +1572,7 @@ describe("LooForm review sheet", () => {
   it("tells a signed-in user in queue mode that moderators are checking every change", async () => {
     const user = userEvent.setup();
     const QUEUE_MODE =
-      "Moderators are checking every change at the moment, so they'll check your change before it appears on the map.";
+      "Moderators are checking every change at the moment, so your change will appear on the map if a moderator approves it.";
     fetchMock.mockResolvedValue(
       jsonResponse(202, { queued: true, id: "pending-q", reason: "queue_mode" }),
     );
@@ -1596,7 +1596,7 @@ describe("LooForm review sheet", () => {
     render(<LooForm mode="add" initialData={null} isAuthenticated queueMode />);
     expect(
       screen.getByText(
-        "Moderators are checking every change at the moment, so they'll check the new toilet before it appears on the map.",
+        "Moderators are checking every change at the moment, so the new toilet will appear on the map if a moderator approves it.",
       ),
     ).toBeInTheDocument();
     expect(screen.queryByText(ADD_MODERATOR_WILL_CHECK)).toBeNull();
@@ -1617,20 +1617,20 @@ describe("LooForm review sheet", () => {
   it.each([
     [
       "large_move",
-      "Because the toilet moved more than 50 m, a moderator will check your change before it appears on the map.",
+      "Because the toilet moved more than 50 m, your change will appear on the map if a moderator approves it.",
     ],
     [
       "daily_cap",
-      "You've removed, restored or moved a lot of toilets recently, so a moderator will check your change before it appears on the map.",
+      "You've removed, restored or moved a lot of toilets recently, so your change will appear on the map if a moderator approves it.",
     ],
     [
       "queue_mode",
-      "Moderators are checking every change at the moment, so they'll check your change before it appears on the map.",
+      "Moderators are checking every change at the moment, so your change will appear on the map if a moderator approves it.",
     ],
     // No reason: an account the server couldn't confirm (or won't say more about).
     [
       undefined,
-      "We couldn't confirm your account just now, so a moderator will check your change before it appears on the map.",
+      "We couldn't confirm your account just now, so your change will appear on the map if a moderator approves it.",
     ],
   ])(
     "says why when the server queues (%s) a save it was expected to apply",

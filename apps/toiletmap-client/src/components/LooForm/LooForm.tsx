@@ -855,8 +855,8 @@ export default function LooForm({
           ) : outcome === "queued" ? (
             <Notice tone="success" announce="off">
               {mode === "edit"
-                ? "Your changes are awaiting review by a moderator, and will appear on the map once they've been checked."
-                : "The new toilet is awaiting review by a moderator, and will appear on the map once it's been checked."}
+                ? "Your changes are awaiting review by a moderator, and will appear on the map if a moderator approves them."
+                : "The new toilet is awaiting review by a moderator, and will appear on the map if a moderator approves it."}
               {earlierWaiting}
             </Notice>
           ) : (

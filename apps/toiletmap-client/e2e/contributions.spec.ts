@@ -14,7 +14,7 @@ test.describe("contributions (signed in)", () => {
     await waitForSaved(page, loo.id);
 
     // The header links to it for a signed-in visitor.
-    await expect(page.getByRole("link", { name: "Your contributions" }).first()).toHaveAttribute(
+    await expect(page.getByRole("link", { name: "Contributions" }).first()).toHaveAttribute(
       "href",
       "/contributions",
     );

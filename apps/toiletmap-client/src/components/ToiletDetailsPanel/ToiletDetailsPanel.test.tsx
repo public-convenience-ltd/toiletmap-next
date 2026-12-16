@@ -962,7 +962,7 @@ describe("ToiletDetailsPanel", () => {
         await user.click(screen.getByRole("button", { name: "Restore it" }));
 
         const explanation = await screen.findByText(
-          "We couldn't confirm your account just now, so a moderator will check your request before the toilet goes back on the map.",
+          "We couldn't confirm your account just now, so the toilet will go back on the map if a moderator approves your request.",
         );
         // Not a success: it is not what the visitor was told.
         expect(explanation.closest(".notice")?.classList).toContain("notice--info");
