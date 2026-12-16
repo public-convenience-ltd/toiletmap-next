@@ -25,13 +25,18 @@ If a GitHub secret also exists in the `production` environment, update that copy
 
 **Used by:** GitHub secrets `SUPABASE_PRODUCTION_DB_PASSWORD` (the production `migrate` job)
 and `SUPABASE_STAGE_DB_PASSWORD` (staging migrations); the legacy repository's secrets;
-maintainers' local env files. No user-facing downtime.
+the `psql` commands in these runbooks. No user-facing downtime, but until the GitHub secret
+is updated the `migrate` job fails, and then nothing deploys.
+
+Each project has its own: production `bdidtbneqztkyuqztmay` (`PRODUCTION_PROJECT_ID` in
+`deploy-production.yml`) and staging `lykcwaobnqoeincpwtws` (`STAGE_PROJECT_ID` in
+`supabase-migrations-stage.yml`).
 
 1. Check no Hyperdrive config connects as `postgres` (Cloudflare, Hyperdrive, each config's
    user). They should use `toiletmap_web` or a member login (next section).
 2. Supabase, the project, Project Settings, Database, **Reset database password**.
    `TODO(owner)`: which password manager keeps it.
-3. Update the GitHub secret.
+3. Update the GitHub secret for that project.
 4. Check the GitHub secret. Staging: Actions, "Deploy Staging Supabase Migrations", Run
    workflow, branch `postgres-staging`. Production: run "Deploy Production" by hand from
    `main` (it redeploys `main`, which is harmless); its `migrate` job must pass. To check
@@ -41,18 +46,7 @@ maintainers' local env files. No user-facing downtime.
    psql "postgresql://postgres.bdidtbneqztkyuqztmay@aws-0-eu-west-2.pooler.supabase.com:5432/postgres?sslmode=require" -c 'select 1'
    ```
 
-   (Staging's project ref is `lykcwaobnqoeincpwtws`.)
-
-## Supabase access token
-
-**Used by:** GitHub secret `SUPABASE_ACCESS_TOKEN` (both migration workflows). It is a
-personal token: rotate it when its owner leaves.
-
-1. supabase.com, Account, Access Tokens: generate a new token.
-2. Update the GitHub secret.
-3. Actions, "Deploy Staging Supabase Migrations", Run workflow, branch `postgres-staging`:
-   it must pass `supabase link`.
-4. Revoke the old token.
+   For staging, use its project ref in the user name.
 
 ## `toiletmap_web` database login
 
@@ -63,18 +57,26 @@ Every RLS policy is written `TO toiletmap_web`, so changing its password would c
 sites at once. Instead add a new login that is a member of `toiletmap_web`, move everything
 to it, then switch the old login off. Do staging first, then production.
 
-1. In the Supabase SQL editor, as `postgres`, note the current role settings:
+1. Connect as `postgres` with `psql` (it prompts for the password), and note the current
+   role settings:
+
+   ```bash
+   psql "postgresql://postgres.<project-ref>@aws-0-eu-west-2.pooler.supabase.com:5432/postgres?sslmode=require"
+   ```
 
    ```sql
    SELECT rolname, rolcanlogin, rolconfig FROM pg_roles WHERE rolname LIKE 'toiletmap_web%';
    ```
 
-2. Create the new login (a new name each time, a long random password):
+2. Create the new login (a new name each time), then give it a long random password with
+   `\password`, which prompts and sends only a hash. Do not put the password in SQL: the
+   Supabase SQL editor keeps its query history.
 
    ```sql
-   CREATE ROLE toiletmap_web_2027a LOGIN INHERIT PASSWORD '<new password>' IN ROLE toiletmap_web;
+   CREATE ROLE toiletmap_web_2027a LOGIN INHERIT IN ROLE toiletmap_web;
    -- Role settings are not inherited: copy each rolconfig entry from step 1, for example
    ALTER ROLE toiletmap_web_2027a SET search_path = <value from step 1>;
+   \password toiletmap_web_2027a
    ```
 
 3. Check it sees rows through RLS (a count of 0 means the membership is wrong):
@@ -95,6 +97,9 @@ to it, then switch the old login off. Do staging first, then production.
    # /health/ready only runs SELECT 1. Expect a number above 0 (0 means RLS hides the rows):
    curl -s "$API/api/loos/proximity?lat=51.5072&lng=-0.1276" | jq .count
    ```
+
+   If either fails, put the old user and password back in the config: every read and
+   write on that database fails while they are wrong.
 
 5. Production only: update `POSTGRES_URI` on the legacy Vercel project and redeploy it.
    Check the legacy map shows toilets.
@@ -137,12 +142,25 @@ working. `TODO(owner)`: confirm both workers and the previews use the same Auth0
 ## Auth0 Management API client secret
 
 **Used by:** server worker secret `AUTH0_MANAGEMENT_CLIENT_SECRET`. While it is wrong, the
-server cannot check block status or admin access: signed-in writes are queued and, after a
-short grace period, `/admin` refuses everyone ([auth](../auth.md#admin-access)).
+server cannot check block status or admin access: signed-in writes are queued and, after
+`PERMISSION_GRACE_MS`, `/admin` refuses everyone ([auth](../auth.md#admin-access)).
 
 1. Auth0, Applications, the Management API machine-to-machine application, **Rotate**.
 2. `cd apps/toiletmap-server && pnpm exec wrangler secret put AUTH0_MANAGEMENT_CLIENT_SECRET --env production`
-3. Check: sign in to `/admin`.
+3. Check: sign in to `/admin`, and Workers Logs show no "Failed to check whether user is
+   blocked".
+
+## Auth0 preview Management app secret
+
+**Used by:** GitHub secret `PREVIEW_AUTH0_MANAGEMENT_CLIENT_SECRET`, which each preview
+deploy copies to its server as `AUTH0_MANAGEMENT_CLIENT_SECRET`. A separate app from
+production's ([previews](../deployment.md#previews)). Rotating it in Auth0 cuts off every
+existing preview's `/admin` at once; that is also the way to cut them off.
+
+1. Auth0, Applications, the previews' machine-to-machine application, **Rotate**.
+2. Update the GitHub secret.
+3. Re-run "Deploy Preview" on each open PR that needs `/admin`, and check `/admin` opens on
+   one.
 
 ## Cloudflare API token
 
@@ -174,7 +192,8 @@ once, so there is no gap.
 1. Slack, the app that owns the webhook, Incoming Webhooks, **Add New Webhook** to the same
    channel.
 2. `cd apps/toiletmap-server && pnpm exec wrangler secret put MODERATION_SLACK_WEBHOOK --env production`
-3. Check: send feedback and see it in Slack, then delete it at `/admin/feedback`:
+3. Check: send feedback and see the feedback alert in Slack, then delete it at
+   `/admin/feedback`. If no alert comes, look for "Slack alert failed" in the server's logs.
 
    ```bash
    WWW=https://toiletmap-client.gbtoiletmap.workers.dev
@@ -184,9 +203,22 @@ once, so there is no gap.
 
 4. Remove the old webhook.
 
+## Site proxy secret
+
+**Used by:** worker secret `SITE_PROXY_SECRET`, the same value on both workers; previews
+derive their own from `AUTH0_CLIENT_SECRET`. Rotate it as in
+[where secrets live](../deployment.md#where-secrets-live): delete the server's copy first, so
+place search stays up throughout.
+
 ## Not covered
 
-`CLOUDFLARE_ACCOUNT_ID`, `AUTH0_CLIENT_ID`, and the Hyperdrive and KV ids are not secret.
-`TURNSTILE_SECRET_KEY` is not set. The legacy site's own secrets (`AUTH0_SECRET`,
-`BLOB_READ_WRITE_TOKEN`, `CRON_SECRET`, the Decap OAuth app) go away with it: rotate them in
-Vercel only if they leak.
+- `CLOUDFLARE_ACCOUNT_ID`, `AUTH0_CLIENT_ID`, `GITHUB_OAUTH_CLIENT_ID`, and the Hyperdrive
+  and KV ids are not secret. `TURNSTILE_SECRET_KEY` is not set.
+- `SUPABASE_ACCESS_TOKEN`: no workflow uses it any more. If it is still in the GitHub
+  secrets, delete it and revoke the token (supabase.com, Account, Access Tokens).
+- The Flutter app's openrouteservice key is built into the app from `lib/env/env.g.dart`,
+  which is committed (obfuscated, not encrypted): treat it as public. To replace it, follow
+  the [app README](../../apps/toiletmap-app/README.md) and release the app; revoking the old
+  key breaks walking directions in older installs.
+- The legacy site's own secrets (`AUTH0_SECRET`, `BLOB_READ_WRITE_TOKEN`, `CRON_SECRET`, the
+  Decap OAuth app) go away with it: rotate them in Vercel only if they leak.
