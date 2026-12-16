@@ -8,7 +8,7 @@ import {
   QUESTIONS,
   waitForSaved,
 } from "./support/form";
-import { detailsPanelHeading } from "./support/map";
+import { detailsPanelHeading, waitForMap } from "./support/map";
 
 /** Signed-in "Add a toilet" (legacy cypress/e2e/{desktop,mobile}/add.cy.ts). */
 test.describe("add (signed in)", () => {
@@ -59,6 +59,32 @@ test.describe("add (signed in)", () => {
     });
     expect(saved.location?.lat).toBeCloseTo(target.lat, 5);
     expect(saved.location?.lng).toBeCloseTo(target.lng, 5);
+  });
+
+  test("on a wide screen the header's 'Add a toilet' opens the add form at the map's view", {
+    tag: "@desktop",
+  }, async ({ page }) => {
+    const target = randomFixtureLocation();
+    // The map opened at a view (as a moved map would be): nothing carries it to the link.
+    await page.goto(`/?lat=${target.lat}&lng=${target.lng}&zoom=18`);
+    await waitForMap(page);
+    // The header shows its full navigation here, so the map has no button of its own.
+    await expect(page.getByRole("link", { name: "Add a toilet here" })).toBeHidden();
+    const headerAdd = page
+      .locator("header")
+      .getByRole("link", { name: "Add a toilet", exact: true });
+    await expect(headerAdd).toHaveAttribute("href", "/loos/add");
+    await headerAdd.click();
+
+    const form = looForm(page);
+    await expect(form.heading).toHaveText("Add a toilet");
+    await expect(form.picker.useLocation).toBeEnabled();
+    await form.picker.useLocation.click();
+    await expect(form.picker.changeLocation).toBeVisible();
+    await form.picker.coordsToggle.click();
+    const [lat, lng] = (await form.picker.coords.inputValue()).split(",").map(Number);
+    expect(lat).toBeCloseTo(target.lat, 4);
+    expect(lng).toBeCloseTo(target.lng, 4);
   });
 
   test("the map's 'Add a toilet here' opens the add form at that view", async ({ page }) => {

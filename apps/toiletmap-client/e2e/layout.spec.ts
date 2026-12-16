@@ -402,19 +402,22 @@ test.describe("map controls and the safe-area insets @not-landscape", () => {
       if (bottom) root.setProperty("--safe-bottom", bottom);
     }, insets);
 
-  /** The search bar's offset below the top of the map, and the Add link's above its bottom. */
+  /**
+   * The search bar's offset below the top of the map, and the bottom-right controls' above its
+   * bottom ("Add a toilet here" on phones, the zoom buttons where the header has its own Add).
+   */
   const chromeOffsets = (page: Page) =>
     page.evaluate(() => {
       const map = document.querySelector("#map")?.getBoundingClientRect();
       const search = document
         .querySelector('search[aria-label="Map search and filters"]')
         ?.getBoundingClientRect();
-      const add = document.querySelector(".add-toilet-here")?.getBoundingClientRect();
-      if (!map || !search || !add) throw new Error("map chrome not found");
+      const controls = document.querySelector(".map-chrome-bottom-right")?.getBoundingClientRect();
+      if (!map || !search || !controls) throw new Error("map chrome not found");
       return {
         headerBottom: Math.round(map.top),
         searchFromTop: Math.round(search.top - map.top),
-        addFromBottom: Math.round(map.bottom - add.bottom),
+        controlsFromBottom: Math.round(map.bottom - controls.bottom),
       };
     });
 
@@ -438,7 +441,7 @@ test.describe("map controls and the safe-area insets @not-landscape", () => {
       // The header has used up the top inset: the bar sits as far below it as before.
       expect(after.searchFromTop).toBe(before.searchFromTop);
       // With the footer showing, it pads the bottom inset; without, the map chrome does.
-      expect(after.addFromBottom).toBe(before.addFromBottom + (footer ? 0 : 34));
+      expect(after.controlsFromBottom).toBe(before.controlsFromBottom + (footer ? 0 : 34));
     });
   }
 });
