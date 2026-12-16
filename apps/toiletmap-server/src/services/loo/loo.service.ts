@@ -1,7 +1,6 @@
 import type { StatisticsResponse } from "@toiletmap/api-contract";
 import type { Prisma, PrismaClientInstance } from "../../prisma";
 import type { SearchQuery } from "../../routes/loos/schemas";
-import * as dailyCap from "./daily-cap";
 import * as exportSource from "./export-source";
 import * as auditHistory from "./history";
 import type { WriteActor } from "./persistence";
@@ -14,7 +13,6 @@ import * as sync from "./sync";
 import type { LooMutationAttributes } from "./types";
 import * as writes from "./writes";
 
-export { DailyCapCountError, type DailyCapResult } from "./daily-cap";
 export { type LooMutationBase, stripAreaId } from "./reads";
 export {
   DEFAULT_REMOVAL_REASONS,
@@ -32,8 +30,7 @@ export type { DatasetVersion } from "./sync";
  * - `search.ts`: the REST search and the legacy GraphQL one.
  * - `sync.ts`: the map dump, the sync cursor and `/updates`.
  * - `export-source.ts`: the public dataset export's rows.
- * - `history.ts`: audit history (reports).
- * - `daily-cap.ts`: counts of recent removals, restores and moves, and the daily cap.
+ * - `history.ts`: audit history (reports) and the count of recent removals.
  * - `writes.ts`: create and update, with audit attribution.
  * - `state-change.ts`: report as gone, restore and verify.
  *
@@ -111,7 +108,7 @@ export class LooService {
     return exportSource.getAllForExport(this.prisma, options);
   }
 
-  // Audit history (history.ts) and counts (daily-cap.ts)
+  // Audit history (history.ts)
 
   getReports(id: string, options: { hydrate?: boolean; includeContributors?: boolean } = {}) {
     return auditHistory.getReports(this.prisma, id, options);
@@ -121,24 +118,19 @@ export class LooService {
     return auditHistory.getAuditSnapshots(this.prisma, id);
   }
 
-  countRecentRemovalsAndMoves(sub: string, windowHours: number, db: reads.DbClient = this.prisma) {
-    return dailyCap.countRecentRemovalsAndMoves(db, sub, windowHours);
-  }
-
-  runUnderDailyCap<T>(
-    sub: string,
-    windowHours: number,
-    cap: number,
-    write: (tx: Prisma.TransactionClient) => Promise<T>,
-  ) {
-    return dailyCap.runUnderDailyCap(this.prisma, this, sub, windowHours, cap, write);
-  }
-
   countRecentRemovals(windowHours: number) {
-    return dailyCap.countRecentRemovals(this.prisma, windowHours);
+    return auditHistory.countRecentRemovals(this.prisma, windowHours);
   }
 
   // Writes (writes.ts)
+
+  /**
+   * Runs `work` in one transaction on this service's client: the daily cap's
+   * lock, count and write (services/loo-write/daily-cap.ts).
+   */
+  transaction<T>(work: (tx: Prisma.TransactionClient) => Promise<T>) {
+    return this.prisma.$transaction(work);
+  }
 
   create(id: string, mutation: LooMutationAttributes, actor: WriteActor) {
     return writes.create(this.prisma, this, id, mutation, actor);
