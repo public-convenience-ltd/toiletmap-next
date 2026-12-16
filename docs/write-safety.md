@@ -148,8 +148,8 @@ from the toilet as it is then, and the card warns when the base is stale
 ([moderation](#moderation)).
 
 Several queued edits to one toilet stay separate pending changes, each against the toilet as
-it was when sent; the review queue lists them oldest first, and where two change the same
-field the one approved last is kept. The edit form says when the visitor already has one
+it was when sent; the review queue shows them together, oldest first, and where two change the
+same field the one approved last is kept. The edit form says when the visitor already has one
 waiting, and that it shows the toilet without it.
 
 ## Daily cap
@@ -194,8 +194,14 @@ be approved, so it stays in the queue until it is rejected or the reader is fixe
 it. The page shows the submitter's contributor name or "Not signed in", never
 their IP or Auth0 sub. Approve and reject are refused while `write_mode` is `read-only`.
 Changes to one toilet are not merged: where two set the same field, the one approved last is
-kept. So a card says how many other changes to its toilet are waiting, whether any was sent
-earlier, and which of its fields an earlier one also sets (`listForReview`).
+kept. So every change waiting for one toilet is shown as one block, where the oldest of them
+sits in the queue and in the order they were sent (the page size counts blocks;
+`listForReview`). Removals, restores and unreadable changes are listed above a table with a
+column per edit (when it was sent, the sender, and whether that is the same sender as an
+earlier change: the same account, or not signed in from the same IP, never the value). Cells
+where two edits set a field differently say so, and under the table is what the toilet ends as
+if every edit is approved in order, worked out with `planUpdate` as approval does. Each change
+keeps its own Approve and Reject.
 
 ## Attribution
 

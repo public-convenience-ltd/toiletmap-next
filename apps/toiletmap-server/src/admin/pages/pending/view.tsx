@@ -1,9 +1,10 @@
 /**
- * The review queue (`/admin/pending`): one card per change, oldest first by default. Each card
- * shows what kind of change it is, the toilet, when it was sent and by whom, only what would
- * change (a move with its distance and direction, a new toilet with the toilets near it), what
- * changed on the toilet since it was sent, other changes to the same toilet that are waiting,
- * and Approve / Reject. Never shows the submitter's IP or Auth0 sub.
+ * The review queue (`/admin/pending`): one card per change, oldest first by default, and one
+ * block for every change waiting for one toilet. Each card shows what kind of change it is, the
+ * toilet, when it was sent and by whom, only what would change (a move with its distance and
+ * direction, a new toilet with the toilets near it), what changed on the toilet since it was
+ * sent, and Approve / Reject. A block shows its edits side by side and what approving them all
+ * in order leaves. Never shows the submitter's IP or Auth0 sub.
  */
 import type { Child } from "hono/jsx";
 import { MAX_DIRECT_MOVE_METRES } from "../../../common/constants";
