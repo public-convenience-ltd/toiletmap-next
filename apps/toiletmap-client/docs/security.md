@@ -138,7 +138,9 @@ the client tests and `csp.spec.ts`, and deploy.
 browser never calls toiletmap-server directly.
 
 - **Allowed paths**: `/api/loos` and below (`ALLOWED_API_PREFIXES`), `POST /api/feedback`
-  (`PUBLIC_POST_PATHS`) and `GET /api/geocode` (`PUBLIC_GET_PATHS`; other methods get 405).
+  (`PUBLIC_POST_PATHS`), and `GET /api/geocode` and `GET /api/pending-changes/status`
+  (`PUBLIC_GET_PATHS`; other methods get 405). The last carries the visitor's pending-change
+  ids, which go nowhere but this proxy and the API.
   Anything else is a 404. Paths with dot segments, encoded slashes or backslashes, or `//` are
   refused. A new browser endpoint needs its prefix added here.
 - **Upstream**: the `API` service binding in production, else `PUBLIC_API_URL`. On a preview
@@ -203,7 +205,8 @@ such as `/api/auth/me` and legacy-only static files are 404s.
 - `/auth/callback` writes the session cookies only after every step that can fail.
   `access_token` and `id_token` are httpOnly. The only readable cookie is the value-less
   `signed_in=1` flag (`src/utils/session.ts`), so page scripts never see a name, email or sub.
-  Pages that show "You suggested a change" notices get only `pendingAccountKey`
+  Pages that show "You suggested a change" notices, and the header on every page rendered per
+  request for a signed-in visitor (for the "Contributions" dot), get only `pendingAccountKey`
   (`src/server/pendingAccount.ts`), a truncated hash of a fixed prefix and the sub, to match
   those notices on this device.
   The old `user_info` cookie is deleted at sign-in and sign-out. All three expire with the

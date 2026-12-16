@@ -9,6 +9,7 @@
  */
 import { defaultFooterLinks, Footer } from "toiletmap-design-system";
 import logo from "../../assets/logo.svg?url";
+import { pendingAccountKey } from "../../server/pendingAccount";
 import { loginHref } from "../../utils/returnTo";
 import { hasSignedInFlag } from "../../utils/session";
 import { siteFooterLinks } from "../../utils/siteNav";
@@ -32,6 +33,9 @@ const { map = false, signInReturnTo } = Astro.props;
 
 // Prerendered pages have no visitor cookies: the header reads them in the browser instead.
 const isAuthenticated = Astro.isPrerendered ? undefined : hasSignedInFlag(Astro.cookies);
+// For the "Contributions" link's dot, which is this account's alone. Per visitor: pages rendered
+// per request are never stored in a shared cache, and prerendered ones get no dot.
+const pendingAccount = isAuthenticated ? await pendingAccountKey(Astro.cookies) : null;
 const followsPage = signInReturnTo === undefined;
 const returnTo = followsPage
   ? Astro.isPrerendered
@@ -48,6 +52,7 @@ const signInHref = loginHref(returnTo);
   signInHref={signInHref}
   signInFollowsPage={followsPage}
   drawerLinks={map ? defaultFooterLinks : undefined}
+  pendingAccount={pendingAccount}
 />
 <slot />
 <Footer links={siteFooterLinks()} hideOnMobile={map} />

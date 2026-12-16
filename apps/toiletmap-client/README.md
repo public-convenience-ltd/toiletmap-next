@@ -54,7 +54,7 @@ Auth0 and `astro dev` on http://localhost:4321, with `env.development` of `wrang
 | `/loos/add`, `/loos/:id/edit`, `/loos/:id/remove` | Add, edit and report forms |
 | `/auth/login`, `/auth/callback`, `/auth/logout`, `/auth/error` | Sign-in ([docs/auth.md](../../docs/auth.md)) |
 | `/feedback` | Message to the team. Works without JavaScript. |
-| `/contributions` | The signed-in visitor's own changes, waiting and on the map (`GET /api/contributions`). Private: `noindex`, never cached, not in the sitemap; signed out, it sends them to sign in. The header, the queued results of the form and the report flow, and the "awaiting review" notice link to it. |
+| `/contributions` | The signed-in visitor's own changes, waiting and on the map (`GET /api/contributions`). Private: `noindex`, never cached, not in the sitemap; signed out, it sends them to sign in. The header's "Contributions" link (with a dot when a queued change has been accepted since the page was last opened), the queued results of the form and the report flow, and the "awaiting review" notice link to it. |
 | `/dataset`, `/dataset/latest/*`, `/dataset/archive/*` | Open data page and files from R2 ([dataset export](../toiletmap-server/docs/operations/dataset-export.md)) |
 | `/dataset/reference` | Every field and the exact file format (`src/pages/dataset/reference.astro`, prerendered). The fields are in `src/utils/datasetFields.ts`, checked against the export's columns and fixtures |
 | `/explorer` | The dataset in numbers: overview, a searchable toilet list (filters in the URL; works without JavaScript) and coverage by area. Data from `GET /api/loos/statistics` and `/api/loos/search`, cut to public fields in `src/api/explorer.ts`. Filtered views are disallowed in robots.txt. |
@@ -130,9 +130,17 @@ CSS module into every map page. The code is in
   (`src/api/constants.ts`). Neither expires by age.
 - **Map view**: localStorage `MAP_VIEW_STORAGE_KEY`, the last centre and zoom, kept until
   cleared (`src/components/LooMap/mapView.ts`).
-- **"You suggested a change"**: localStorage `PENDING_KEY_PREFIX` plus the toilet id, removed
-  when read after `PENDING_TTL_MS` (`src/api/reports.ts`). Each records whose it is, as
-  `pendingAccountKey` (`src/server/pendingAccount.ts`), and shows only to that visitor.
+- **"You suggested a change"**: localStorage `PENDING_KEY_PREFIX` plus the toilet id (a list:
+  each queued change's kind, pending id and time), or `NEW_TOILET_PENDING_KEY` for a new
+  toilet, removed when read after `PENDING_TTL_MS` (`src/api/pendingChanges.ts`). Each records
+  whose it is, as `pendingAccountKey` (`src/server/pendingAccount.ts`), and shows only to that
+  visitor. The toilet's panel and edit form ask `GET /api/pending-changes/status` about their
+  ids: an accepted change is said once and removed, one left out of the answer is removed
+  without a word.
+- **"Contributions" dot**: localStorage `CONTRIBUTIONS_DOT_KEY_PREFIX` plus the account key,
+  whether a change was accepted since `/contributions` was last opened and when the header last
+  asked the server (at most every `PENDING_STATUS_CHECK_INTERVAL_MS`, only while changes wait).
+  Pages rendered per request only: prerendered pages have no account key and show no dot.
 - **Form drafts**: sessionStorage `draftKey()` (`loo-draft:<id>`), gone with the tab, and
   dropped after `DRAFT_MAX_AGE_MS` (`src/components/LooForm/draft.ts`).
 

@@ -9,7 +9,15 @@ export interface SiteNavOptions {
   isAuthenticated: boolean;
   /** Where "Sign in" goes: `/auth/login`, with a returnTo when the page wants one (loginHref). */
   signInHref: string;
+  /**
+   * A change the visitor queued has been accepted since they last opened their contributions
+   * page (src/api/pendingChanges.ts): "Contributions" shows a dot, read as "new".
+   */
+  contributionsDot?: boolean;
 }
+
+/** What the "Contributions" link's dot says to screen readers. */
+const CONTRIBUTIONS_DOT_TEXT = "new";
 
 /** The signed-in visitor's private contributions page (src/pages/contributions.astro). */
 export const CONTRIBUTIONS_PATH = "/contributions";
@@ -17,19 +25,30 @@ export const CONTRIBUTIONS_PATH = "/contributions";
 /** The blog lives at /posts; "Blog" is the label people know. */
 export const BLOG_PATH = "/posts";
 
-export function siteNavLinks({ isAuthenticated, signInHref }: SiteNavOptions): NavLink[] {
+export function siteNavLinks({
+  isAuthenticated,
+  signInHref,
+  contributionsDot = false,
+}: SiteNavOptions): NavLink[] {
   return [
     { href: "/about", label: "About" },
     { href: BLOG_PATH, label: "Blog" },
     { href: "/contact", label: "Contact" },
     { href: "/feedback", label: "Feedback" },
-    { href: "/loos/add", label: "Add a toilet", button: true },
+    // Signed in: their own contributions, with the plain links rather than beside the button.
     ...(isAuthenticated
       ? [
-          { href: CONTRIBUTIONS_PATH, label: "Your contributions" },
-          { href: "/auth/logout", label: "Sign out" },
+          {
+            href: CONTRIBUTIONS_PATH,
+            label: "Contributions",
+            ...(contributionsDot ? { dot: CONTRIBUTIONS_DOT_TEXT } : {}),
+          },
         ]
-      : [{ href: signInHref, label: "Sign in" }]),
+      : []),
+    { href: "/loos/add", label: "Add a toilet", button: true },
+    isAuthenticated
+      ? { href: "/auth/logout", label: "Sign out" }
+      : { href: signInHref, label: "Sign in" },
   ];
 }
 

@@ -1,5 +1,11 @@
-import { render, screen } from "@testing-library/preact";
-import { afterEach, describe, expect, it } from "vitest";
+import { render, screen, waitFor } from "@testing-library/preact";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  CONTRIBUTIONS_DOT_KEY_PREFIX,
+  PENDING_KEY_PREFIX,
+  PENDING_STATUS_CHECK_INTERVAL_MS,
+} from "../../api/pendingChanges";
+import { jsonResponse, stubFetch, stubLocalStorage } from "../../test/stubs.testutil";
 import { hasSessionCookie, siteNavLinks } from "../../utils/siteNav";
 import SiteHeader from "./SiteHeader";
 
@@ -34,11 +40,23 @@ describe("siteNavLinks", () => {
       { href: "/loos/add", label: "Add a toilet", button: true },
       { href: "/auth/login", label: "Sign in" },
     ]);
-    // Signed in: their own contributions, beside Sign out.
-    expect(siteNavLinks({ isAuthenticated: true, signInHref: "/auth/login" }).slice(-2)).toEqual([
-      { href: "/contributions", label: "Your contributions" },
+    // Signed in: their own contributions with the plain links, before the button; Sign out last.
+    expect(siteNavLinks({ isAuthenticated: true, signInHref: "/auth/login" })).toEqual([
+      { href: "/about", label: "About" },
+      { href: "/posts", label: "Blog" },
+      { href: "/contact", label: "Contact" },
+      { href: "/feedback", label: "Feedback" },
+      { href: "/contributions", label: "Contributions" },
+      { href: "/loos/add", label: "Add a toilet", button: true },
       { href: "/auth/logout", label: "Sign out" },
     ]);
+    expect(
+      siteNavLinks({ isAuthenticated: true, signInHref: "/auth/login", contributionsDot: true })[4],
+    ).toEqual({ href: "/contributions", label: "Contributions", dot: "new" });
+    // Never for a signed-out visitor.
+    expect(
+      siteNavLinks({ isAuthenticated: false, signInHref: "/auth/login", contributionsDot: true }),
+    ).not.toContainEqual(expect.objectContaining({ href: "/contributions" }));
   });
 });
 
@@ -140,6 +158,109 @@ describe("SiteHeader", () => {
       render(<SiteHeader logoSrc="/logo.svg" isAuthenticated={false} signInHref="/auth/login" />);
       expect(navHrefs()).toContain("/auth/login");
       expect(navHrefs()).not.toContain(`/auth/login?returnTo=${encodeURIComponent("/somewhere")}`);
+    });
+  });
+
+  describe("the Contributions dot", () => {
+    const ALICE = "a1a1a1a1a1a1a1a1";
+    const BOB = "b2b2b2b2b2b2b2b2";
+    const LOO = "0123456789abcdef01234567";
+    const P1 = "11111111-1111-4111-8111-111111111111";
+    const originalPath = `${window.location.pathname}${window.location.search}`;
+    let fetchMock: ReturnType<typeof stubFetch>;
+
+    beforeEach(() => {
+      stubLocalStorage();
+      fetchMock = stubFetch(async () =>
+        jsonResponse(200, { data: [{ id: P1, status: "accepted" }] }),
+      );
+      window.history.replaceState(null, "", "/");
+    });
+    afterEach(() => {
+      vi.unstubAllGlobals();
+      window.history.replaceState(null, "", originalPath);
+    });
+
+    const queued = (account: string) =>
+      localStorage.setItem(
+        `${PENDING_KEY_PREFIX}${LOO}`,
+        JSON.stringify([{ kind: "edit", pendingId: P1, at: new Date().toISOString(), account }]),
+      );
+    const dots = () => document.querySelectorAll('a[href="/contributions"] .header__dot');
+    const renderHeader = (pendingAccount: string | null | undefined, isAuthenticated = true) =>
+      render(
+        <SiteHeader
+          logoSrc="/logo.svg"
+          isAuthenticated={isAuthenticated}
+          signInHref="/auth/login"
+          pendingAccount={pendingAccount}
+        />,
+      );
+
+    it("shows on the link in both menus once this account's change is accepted", async () => {
+      queued(ALICE);
+      renderHeader(ALICE);
+      await waitFor(() => expect(dots()).toHaveLength(2));
+      expect(String(fetchMock.mock.calls[0]?.[0])).toBe(`/api/pending-changes/status?ids=${P1}`);
+      expect(screen.getAllByRole("link", { name: "Contributions (new)" })).toHaveLength(2);
+    });
+
+    it("never shows for another account's change on a shared browser", async () => {
+      queued(BOB);
+      renderHeader(ALICE);
+      // Bob's change is not Alice's to ask about.
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(fetchMock).not.toHaveBeenCalled();
+      expect(dots()).toHaveLength(0);
+      localStorage.setItem(`${CONTRIBUTIONS_DOT_KEY_PREFIX}${BOB}`, JSON.stringify({ dot: true }));
+      renderHeader(ALICE);
+      expect(dots()).toHaveLength(0);
+    });
+
+    it("never shows without an account key (prerendered pages) or signed out", async () => {
+      queued(ALICE);
+      localStorage.setItem(
+        `${CONTRIBUTIONS_DOT_KEY_PREFIX}${ALICE}`,
+        JSON.stringify({ dot: true }),
+      );
+      renderHeader(undefined);
+      renderHeader(ALICE, false);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(fetchMock).not.toHaveBeenCalled();
+      expect(dots()).toHaveLength(0);
+    });
+
+    it("asks the server at most once an interval", async () => {
+      queued(ALICE);
+      fetchMock.mockImplementation(async () =>
+        jsonResponse(200, { data: [{ id: P1, status: "waiting" }] }),
+      );
+      const first = renderHeader(ALICE);
+      await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+      first.unmount();
+      renderHeader(ALICE);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(PENDING_STATUS_CHECK_INTERVAL_MS).toBeGreaterThan(0);
+    });
+
+    it("is cleared by opening the contributions page", async () => {
+      localStorage.setItem(
+        `${CONTRIBUTIONS_DOT_KEY_PREFIX}${ALICE}`,
+        JSON.stringify({ dot: true }),
+      );
+      const before = renderHeader(ALICE);
+      expect(dots()).toHaveLength(2);
+      before.unmount();
+
+      window.history.replaceState(null, "", "/contributions");
+      const onPage = renderHeader(ALICE);
+      await waitFor(() => expect(dots()).toHaveLength(0));
+      onPage.unmount();
+
+      window.history.replaceState(null, "", "/");
+      renderHeader(ALICE);
+      expect(dots()).toHaveLength(0);
     });
   });
 });
