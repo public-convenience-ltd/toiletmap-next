@@ -106,8 +106,9 @@
 }
 
 /*
- * Zoom buttons above "Add a toilet here", bottom right. While a toilet is open they sit just
- * above its panel, which LooMap measures into --toilet-panel-cover.
+ * Zoom buttons above "Add a toilet here" (shown only where the header's menu is collapsed),
+ * bottom right. While a toilet is open they sit just above its panel, which LooMap measures
+ * into --toilet-panel-cover.
  */
 .map-chrome-bottom-right {
   right: calc(var(--safe-right, 0px) + var(--space-s, 12px));
@@ -193,6 +194,20 @@
 @media (pointer: coarse) {
   .add-toilet-here .button {
     min-height: var(--tap-min, 44px);
+  }
+}
+
+/*
+ * Only where the header's navigation is collapsed into its menu. Where the header shows it in
+ * full, its "Add a toilet" button does the same: the add form opens at the map view the map
+ * last remembered (resolveStartView), which it keeps up to date as it moves. The query is the
+ * design system's for the full header (Header.css, .header__larger-devices): a media query
+ * cannot read a custom property. `display: none` also takes it out of the tab order and the
+ * accessibility tree.
+ */
+@media (min-width: 768px) and (min-height: 500.02px) {
+  .add-toilet-here {
+    display: none;
   }
 }
 
