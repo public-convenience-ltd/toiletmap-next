@@ -1,4 +1,5 @@
 import type { ComponentChildren } from "preact";
+import VisuallyHidden from "../../utilities/VisuallyHidden/VisuallyHidden";
 import Button from "../Button/Button";
 import type { FooterLink } from "../Footer/Footer";
 import { externalLinkProps } from "../Footer/Footer";
@@ -9,7 +10,25 @@ export interface NavLink {
   label: string;
   /** Renders as a primary Button instead of a plain link */
   button?: boolean;
+  /**
+   * Shows a small dot after the label, for something new behind the link. This text is its
+   * meaning for screen readers (read after the label, in brackets); the dot itself is hidden
+   * from them.
+   */
+  dot?: string;
 }
+
+/** A link's label, with its dot when it has one. */
+const linkLabel = ({ label, dot }: NavLink) =>
+  dot ? (
+    <>
+      {label}
+      <span class="header__dot" aria-hidden="true" />
+      <VisuallyHidden as="span"> ({dot})</VisuallyHidden>
+    </>
+  ) : (
+    label
+  );
 
 interface MainMenuProps {
   links?: NavLink[];
@@ -37,15 +56,15 @@ const MainMenu = ({
 }: MainMenuProps) => (
   <div class="header__nav-wrapper">
     <ul class="header__nav">
-      {links.map(({ href, label, button }) => (
-        <li key={href}>
-          {button ? (
-            <Button variant="primary" href={href} onClick={onLinkClick}>
-              {label}
+      {links.map((link) => (
+        <li key={link.href}>
+          {link.button ? (
+            <Button variant="primary" href={link.href} onClick={onLinkClick}>
+              {linkLabel(link)}
             </Button>
           ) : (
-            <a class="header__link" href={href} onClick={onLinkClick}>
-              {label}
+            <a class="header__link" href={link.href} onClick={onLinkClick}>
+              {linkLabel(link)}
             </a>
           )}
         </li>

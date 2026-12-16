@@ -74,6 +74,20 @@ describe("Header", () => {
     expect(privacy?.hasAttribute("target")).toBe(false);
   });
 
+  it("shows a link's dot, with its text for screen readers, in both menus alike", () => {
+    renderHeader({
+      navLinks: [{ href: "/contributions", label: "Contributions", dot: "new" }, ...navLinks],
+    });
+    for (const menu of [drawer(), desktopMenu()]) {
+      const link = menu.querySelector('a[href="/contributions"]') as HTMLElement;
+      expect(link.querySelector('.header__dot[aria-hidden="true"]')).not.toBeNull();
+      expect(link.querySelector(".visually-hidden")?.textContent).toBe(" (new)");
+      expect(linkTexts(menu)[0]).toBe("Contributions (new)");
+    }
+    // Only the link that has one.
+    expect(container.querySelectorAll(".header__dot")).toHaveLength(2);
+  });
+
   it("renders no secondary list without drawerLinks", () => {
     renderHeader();
     expect(container.querySelector(".header__nav--secondary")).toBeNull();
