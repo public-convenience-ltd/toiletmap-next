@@ -31,8 +31,8 @@ and `public/`. `packages/`, `apps/toiletmap-design-system/`, the root `package.j
 `pnpm-lock.yaml`, `pnpm-workspace.yaml` and the workflow itself deploy both. Anything else
 deploys nothing (the migrate job still runs), including, inside the trees above, `docs/`,
 `apps/*/docs/`, other Markdown, `apps/toiletmap-server/test/`, `apps/toiletmap-client/e2e/`
-and `*.test.ts(x)`. A manual run,
-a re-run, or a push that cannot be compared deploys both workers.
+and `*.test.ts(x)`. A manual run, a re-run, or a push that cannot be compared deploys both
+workers.
 
 `migrate`, `deploy-server` and `deploy-client` also require `refs/heads/main`, so "Run
 workflow" from another branch deploys nothing. The `production` environment's main-only

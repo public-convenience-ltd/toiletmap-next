@@ -162,8 +162,8 @@ their IP or Auth0 sub. Approve and reject are refused while `write_mode` is `rea
   Approval credits the submitter, not the moderator.
 - The contributor name comes from `extractContributor` (`src/auth/contributor.ts`): the
   `nickname` inside the claim named by `AUTH0_PROFILE_KEY`, else `nickname`, `name`, then
-  `sub`. Anonymous changes have none, and are credited as `Anonymous`
-  (`ANONYMOUS_CONTRIBUTOR`) when approved.
+  `sub`. An anonymous change has no name; when approved it is credited as `Anonymous`
+  (`ANONYMOUS_CONTRIBUTOR`).
 
 ## Alerts
 

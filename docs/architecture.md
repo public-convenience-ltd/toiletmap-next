@@ -65,8 +65,7 @@ value in KV, which can hold or stop writes ([write safety](write-safety.md#kill-
    `[id, geohash, filterMask]` tuple. The response has an ETag and is cached at the edge.
 3. It then asks `GET /api/loos/updates?since=<cursor>` for what changed, every
    `POLL_INTERVAL_MS`, whenever the tab becomes visible again and when the browser comes back
-   online. The cursor always comes
-   from the server, which rewinds it by `SYNC_CURSOR_OVERLAP_SECONDS` so a slow transaction
+   online. The cursor always comes from the server, which rewinds it by `SYNC_CURSOR_OVERLAP_SECONDS` so a slow transaction
    is never missed. A request that fails, or outlasts `SYNC_TIMEOUT_MS`, leaves the saved
    dataset on screen and backs off. With nothing saved, the map says the toilets couldn't be
    loaded, offers Retry, and tries again after `FIRST_LOAD_RETRY_MS`.
@@ -82,7 +81,8 @@ value in KV, which can hold or stop writes ([write safety](write-safety.md#kill-
    the details replace once they load.
 
 Code: `apps/toiletmap-client/src/api/mapCache.ts` and `src/components/LooMap/useMapData.ts`,
-and `src/api/loos.ts` and `src/api/savedLooDetails.ts` for steps 5 and 6; the server side is `getAllCompressed` and `getUpdates` in
+and `src/api/loos.ts` and `src/api/savedLooDetails.ts` for steps 5 and 6; the server side is
+`getAllCompressed` and `getUpdates` in
 `apps/toiletmap-server/src/services/loo/sync.ts`.
 
 ### Saving a change
@@ -113,7 +113,7 @@ The server has no `/auth/*` routes. Website sign-in lives in the client.
 
 | | Development | Preview | Production |
 | --- | --- | --- | --- |
-| Runs | `pnpm dev` on your machine | Every pushed branch except `main` and dependency updates | `main` |
+| Runs | `pnpm dev` on your machine | Every pushed branch except `main`, `postgres-staging` and dependency updates | `main` |
 | Site | `http://localhost:4321` | `<branch>-toiletmap-client.gbtoiletmap.workers.dev` | `toiletmap-client.gbtoiletmap.workers.dev` |
 | Server | `http://localhost:8787` | `<branch>-toiletmap-server.gbtoiletmap.workers.dev` | `toiletmap-server.gbtoiletmap.workers.dev` |
 | Database | Local Supabase | Staging | Production |
@@ -298,7 +298,8 @@ are built, styled and linked to the site is in the
   toilets but not delete them. `test/integration/db-grants.spec.ts` pins its grants.
 - **Personal data** lives in `toilets.contributors` and `updated_by_sub`, the snapshots in
   `audit.record_version`, `pending_change` (`ip`, `submitted_by`, `submitter_sub`,
-  `reviewed_by` and the text typed into `payload`) and `feedback` (`email`, and its text). Logs and Slack never carry it (`PERSONAL_DATA_KEYS` in
+  `reviewed_by` and the text typed into `payload`) and `feedback` (`email`, and its text).
+  Logs and Slack never carry it (`PERSONAL_DATA_KEYS` in
   `src/utils/logger.ts`). To remove a person's data, use the
   [erase runbook](runbooks/erase-contributor.md).
 - **Headers and CSP**: [client security](../apps/toiletmap-client/docs/security.md) for the
@@ -356,7 +357,7 @@ Server (`apps/toiletmap-server`):
 | `src/common/`, `src/utils/` | Constants, schemas, validator, logger, helpers |
 | `src/docs/` | OpenAPI document and Swagger UI |
 | `test/unit/`, `test/admin/`, `test/integration/` | Tests; see [testing](testing.md) |
-| `test/fixtures/` | Pinned outputs: legacy GraphQL and dataset export (do not edit), the stable API surface (`pnpm api:baseline`) and a legacy dataset sample |
+| `test/fixtures/` | Pinned outputs: legacy GraphQL and dataset export (do not edit), the stable API surface (rewritten only by the server's `api:baseline` script) and a legacy dataset sample |
 
 Client (`apps/toiletmap-client/src`): see the folder map in the
 [client README](../apps/toiletmap-client/README.md#folders).
