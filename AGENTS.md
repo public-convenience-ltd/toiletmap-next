@@ -79,8 +79,10 @@ paths.
   callers other than the site's worker (`SITE_PROXY_SECRET`). See the
   [server README](apps/toiletmap-server/README.md#geocoding).
 - **Tests make no network calls.** Mock `fetch` for geocoders, Slack and Auth0.
-- **Docs**: prefer naming the constant or config key. If you copy a number, name its source
-  next to it.
+- **Docs**: a change updates every doc it makes untrue or incomplete, in the same pull
+  request, in the place that already covers it. Search the Markdown files for what you
+  changed before you finish. Prefer naming the constant or config key. If you copy a number,
+  name its source next to it.
 - **Workflows**: pin every action to a full commit SHA with a version comment. Checked by
   `test/unit/deploy-workflows.test.ts`; Wrangler config by `test/unit/wrangler-config.test.ts`.
 
