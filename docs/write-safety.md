@@ -167,6 +167,9 @@ shown as unreadable and cannot be approved, so it stays in the queue until it is
 reader is fixed. A new toilet queued without a location is one of these; its card says to reject
 it. The page shows the submitter's contributor name or "Anonymous", never
 their IP or Auth0 sub. Approve and reject are refused while `write_mode` is `read-only`.
+Changes to one toilet are not merged: where two set the same field, the one approved last is
+kept. So a card says how many other changes to its toilet are waiting, whether any was sent
+earlier, and which of its fields an earlier one also sets (`listForReview`).
 
 ## Attribution
 

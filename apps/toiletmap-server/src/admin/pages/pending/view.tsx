@@ -1,7 +1,8 @@
 /**
  * The review queue (`/admin/pending`): one card per change, oldest first by default. Each card
  * shows what kind of change it is, the toilet, when it was sent and by whom, only what would
- * change, and Approve / Reject. Never shows the submitter's IP or Auth0 sub.
+ * change, other changes to the same toilet that are waiting, and Approve / Reject. Never shows
+ * the submitter's IP or Auth0 sub.
  */
 import type { Child } from "hono/jsx";
 import { UNNAMED_CONTRIBUTOR_LABEL } from "../../../services/loo/mappers";
@@ -30,6 +31,7 @@ import {
   formatValue,
   issueSummary,
   REMOVAL_CATEGORY_LABELS,
+  sameToiletText,
   unchangedLabel,
 } from "./format";
 
@@ -356,6 +358,17 @@ const ReviewCard = ({ item, props }: { item: ReviewItem; props: PendingViewProps
       {stale && (
         <Notice tone="warning" compact announce="off">
           This toilet has changed since this was sent. Check before approving.
+        </Notice>
+      )}
+
+      {/* Approved out of order, an earlier change would replace this one's values. */}
+      {item.sameToilet && (
+        <Notice
+          tone={item.sameToilet.shared.length > 0 ? "warning" : "info"}
+          compact
+          announce="off"
+        >
+          {sameToiletText(item.sameToilet)}
         </Notice>
       )}
 
