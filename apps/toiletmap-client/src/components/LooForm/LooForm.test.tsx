@@ -902,6 +902,33 @@ describe("LooForm (edit)", () => {
     );
   });
 
+  it("does not say a save is reviewed when the user's saves go live", () => {
+    localStorage.setItem(
+      pendingKey(LOO_ID),
+      JSON.stringify({
+        kind: "edit",
+        pendingId: "p1",
+        at: new Date().toISOString(),
+        account: "a1",
+      }),
+    );
+    render(
+      <LooForm
+        mode="edit"
+        initialData={makeLoo()}
+        looId={LOO_ID}
+        isAuthenticated
+        canWriteDirectly
+        pendingAccount="a1"
+      />,
+    );
+    const title = screen.getByRole("heading", { level: 2, name: WAITING });
+    expect(title.closest(".notice")).toHaveTextContent(
+      /^You have a change to this toilet waiting for review\s*This form shows the toilet as it is on the map now\.$/,
+    );
+    expect(screen.getByText(LIVE_STRAIGHT_AWAY)).toBeInTheDocument();
+  });
+
   it("puts what needs acting on before what is only information", async () => {
     const user = userEvent.setup();
     localStorage.setItem(
