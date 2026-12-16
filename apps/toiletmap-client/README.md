@@ -24,7 +24,7 @@ Auth0 and `astro dev` on http://localhost:4321, with `env.development` of `wrang
 | `pnpm check:assets [dist]` | Fails if the build references an `/_astro/` file it did not emit. CI and `deploy-production.yml` run its script; `pnpm run deploy` does not |
 | `pnpm test` | Vitest: unit, component and SSR render (the render test needs a build) |
 | `pnpm typecheck` | `tsc` and `astro check` (TypeScript 6; see [AGENTS.md](../../AGENTS.md)) |
-| `pnpm test:e2e` | Playwright; see [e2e/README.md](e2e/README.md) |
+| `pnpm test:e2e`, `pnpm test:e2e:ui` | Playwright (`:ui` opens its UI); see [e2e/README.md](e2e/README.md) |
 | `pnpm cf-typegen` | Regenerates `worker-configuration.d.ts` |
 
 ## Folders
@@ -34,12 +34,12 @@ Auth0 and `astro dev` on http://localhost:4321, with `env.development` of `wrang
 | `src/pages/` | Routes: Astro pages and endpoints |
 | `src/components/` | Preact islands and Astro components, one folder per feature |
 | `src/layouts/` | `BaseLayout` (document and meta), `MapLayout`, `ContentLayout` |
-| `src/api/` | Browser data layer: API calls, the IndexedDB map cache |
+| `src/api/` | Browser data layer: API calls, the IndexedDB map cache and saved toilet details |
 | `src/server/` | Worker-only code: the `/api/*` proxy, CSP and security headers, CMS OAuth, dataset, sitemap, Plausible, `constantTimeEquals`. Never import it from an island (`boundary.test.ts` checks) |
 | `src/lib/` | Small helpers safe in the browser and the worker (`guards.ts`) |
 | `src/utils/` | Other page and worker helpers: sign-in, SEO, content, redirects |
 | `src/hooks/` | Preact hooks |
-| `src/integrations/` | Build step that writes the static `_headers` |
+| `src/integrations/` | Astro hooks: the static `_headers`, the font licence, and `env.development` for `astro dev` |
 | `src/middleware.ts` | Security headers on worker-rendered responses |
 | `src/content/`, `src/content.config.ts` | Markdown pages and posts, edited through `/cms` |
 | `src/types/`, `src/test/` | Shared types; test setup and fakes |
@@ -65,7 +65,7 @@ Auth0 and `astro dev` on http://localhost:4321, with `env.development` of `wrang
 | `/api`, `/api/` | Legacy GraphQL, proxied to the server |
 | `/js/p.js`, `/api/event` | Plausible, only when `PLAUSIBLE_DOMAIN` is set ([docs/analytics.md](docs/analytics.md)) |
 | `/api/csp-report` | CSP violation reports |
-| `/sitemap.xml`, `/robots.txt`, `/posts/rss.xml` | SEO |
+| `/sitemap.xml`, `/sitemap-<n>.xml`, `/robots.txt`, `/posts/rss.xml` | SEO. The numbered parts split a sitemap too big for one file. |
 | `/dev/components` | Design-system kitchen sink, dev and preview only ([developer tools](#developer-tools)) |
 | `/map/*`, `/explorer/*`, `/login`, `/api/auth/*`, `/api/admin`, `/api/decap-oauth/*` | Legacy URLs, 301-redirected ([docs/security.md](docs/security.md#legacy-url-redirects)) |
 
@@ -79,12 +79,13 @@ reads them server-side through `cloudflare:workers`; islands get no env.
 
 | Name | Kind | Notes |
 | --- | --- | --- |
-| `ENVIRONMENT` | var | `production`, `preview` or `development`. Not production means `noindex`. |
+| `ENVIRONMENT` | var | `production`, `preview` or `development` (or `local`). `development`, `preview` and `local` mean `noindex`; anything else, unset included, counts as production. |
 | `PUBLIC_API_URL` | var | The server, when there is no `API` binding. Dev: http://localhost:8787. Previews: set per branch with `--var`. |
 | `AUTH0_ISSUER_BASE_URL`, `AUTH0_AUDIENCE`, `AUTH0_SCOPE` | var | |
 | `AUTH0_CLIENT_ID`, `AUTH0_CLIENT_SECRET` | secret | |
 | `PLAUSIBLE_DOMAIN` | var | Optional; unset turns analytics off |
-| `GITHUB_OAUTH_CLIENT_ID`, `GITHUB_OAUTH_CLIENT_SECRET` | secret | Set in production. Unset makes `/api/cms-oauth/*` answer 503 |
+| `GITHUB_OAUTH_CLIENT_ID`, `GITHUB_OAUTH_CLIENT_SECRET` | secret | Set in production. Unset: `/api/cms-oauth/auth` and `callback` answer 503, and `status` says `configured: false` |
+| `SITE_PROXY_SECRET` | secret | Sent with place search; once the server has it, it refuses place search without it. Dev: a var in `env.development`. See [deployment](../../docs/deployment.md#where-secrets-live). |
 | `SITE_URL`, `CLOUDFLARE_ENV` | build time | Canonical origin (default the live site); which Wrangler env to build |
 | `API` | service binding | The server. Production only. |
 | `EXPORTS` | R2 | Dataset files, read-only. Production only. |
@@ -113,7 +114,7 @@ The CSS is added to the page by the panel's own chunk (`styles.ts`), because Ast
 CSS module into every map page. The code is in
 `src/components/DeveloperTools/`.
 
-## Caching in the browser
+## What the browser keeps
 
 - **Map dataset**: the compressed list from `/api/loos/dump`, kept in IndexedDB and refreshed
   with `/api/loos/updates?since=<cursor>` (`src/api/mapCache.ts`). The server answers 400 to a
@@ -123,6 +124,14 @@ CSS module into every map page. The code is in
   toilet opened is also saved in IndexedDB, up to `SAVED_LOO_DETAILS_LIMIT`, so it opens offline
   (`src/api/savedLooDetails.ts`). Only the public `GET /api/loos/:id` response is saved.
   `clearMapCache` (the developer tools' Clear cache and reload) removes them with the dataset.
+  Both are in idb-keyval's default store under `MAP_CACHE_KEY` and `SAVED_LOO_DETAILS_KEY`
+  (`src/api/constants.ts`). Neither expires by age.
+- **Map view**: localStorage `MAP_VIEW_STORAGE_KEY`, the last centre and zoom, kept until
+  cleared (`src/components/LooMap/mapView.ts`).
+- **"You suggested a change"**: localStorage `PENDING_KEY_PREFIX` plus the toilet id, removed
+  when read after `PENDING_TTL_MS` (`src/api/reports.ts`).
+- **Form drafts**: sessionStorage `draftKey()` (`loo-draft:<id>`), gone with the tab, and
+  dropped after `DRAFT_MAX_AGE_MS` (`src/components/LooForm/draft.ts`).
 
 Server-side caching: [docs/architecture.md](../../docs/architecture.md#read-caching).
 

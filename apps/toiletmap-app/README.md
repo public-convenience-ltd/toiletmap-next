@@ -13,6 +13,9 @@ This project uses data from https://www.toiletmap.org.uk/ to allow users to find
 - The app reads toilets from the legacy GraphQL API at `https://www.toiletmap.org.uk/api/`
   and posts feedback to `/api/feedback`. That is why the server keeps legacy GraphQL frozen
   ([server README](../toiletmap-server/README.md#legacy-graphql-compatibility-endpoint)).
+- It calls some services itself, not through the server: Nominatim for place search
+  (`MapUtil.getSearchUrl`), so the server's Nominatim rules do not cover it; OpenStreetMap
+  tiles; and the phone's geocoder for a toilet's address (`placemarkFromCoordinates`).
 - Walking directions use an openrouteservice key, read from `.env` (gitignored) by `envied`
   into `lib/env/env.g.dart`. After changing `.env`, run `dart run build_runner build`.
 
