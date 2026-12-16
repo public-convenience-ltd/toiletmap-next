@@ -786,7 +786,7 @@ export const buildOpenApiDocument = (): OpenAPIObject => {
         get: {
           tags: ["Loos"],
           summary: "Search loos with filters",
-          description: `Results leave out \`removalReason\`. A page of more than ${HEAVY_SEARCH_LIMIT} rows, or one starting past row ${HEAVY_SEARCH_OFFSET}, takes the stricter heavy-read rate limit (admins exempt). Anonymous answers are cached for ${SEARCH_CACHE_SECONDS} seconds.`,
+          description: `Results leave out \`removalReason\`. A page of more than ${HEAVY_SEARCH_LIMIT} rows, or one skipping more than ${HEAVY_SEARCH_OFFSET} rows, takes the stricter heavy-read rate limit (admins exempt). Anonymous answers are cached for ${SEARCH_CACHE_SECONDS} seconds.`,
           parameters: parametersFrom(searchQuerySchema, "query"),
           responses: {
             200: {
