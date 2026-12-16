@@ -27,6 +27,7 @@ import {
   legacyGraphqlRouter,
 } from "./routes/legacy-graphql";
 import { loosRouter } from "./routes/loos";
+import { pendingChangesRouter } from "./routes/pending-changes";
 import { getDatabaseReadiness } from "./services/health/readiness";
 import type { AppVariables, Env } from "./types";
 import { isPublicEnvironment } from "./utils/environment";
@@ -165,6 +166,8 @@ export const createApp = (env: Env) => {
   app.route("/api/areas", areasRouter);
   // The signed-in caller's own contributions, for the site's private page.
   app.route("/api/contributions", contributionsRouter);
+  // Whether the visitor's queued changes still wait or were accepted; the ids are the credential.
+  app.route("/api/pending-changes", pendingChangesRouter);
   // Public, unauthenticated feedback (also the legacy Flutter app endpoint).
   app.route("/api/feedback", feedbackRouter);
   // Public GB place/postcode search for the website (postcodes.io, then Nominatim).

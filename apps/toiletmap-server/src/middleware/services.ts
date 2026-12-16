@@ -4,6 +4,7 @@ import { FeedbackService } from "../services/feedback/feedback.service";
 import { InsightsService } from "../services/insights/insights.service";
 import { LooService } from "../services/loo";
 import { PendingChangeService } from "../services/pending-change/pending-change.service";
+import { PendingChangeStatusService } from "../services/pending-change/status.service";
 import type { AppEnv } from "../types";
 import { prismaClientFor } from "../with-prisma";
 
@@ -15,5 +16,6 @@ export const services = createMiddleware<AppEnv>(async (c, next) => {
   c.set("feedbackService", new FeedbackService(prisma));
   c.set("insightsService", new InsightsService(prisma));
   c.set("contributionsService", new ContributionsService(prisma));
+  c.set("pendingChangeStatusService", new PendingChangeStatusService(prisma));
   await next();
 });

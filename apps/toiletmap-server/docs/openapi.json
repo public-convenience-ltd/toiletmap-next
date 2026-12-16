@@ -1407,6 +1407,40 @@
           "nextBefore"
         ]
       },
+      "PendingChangeStatusResponse": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "format": "uuid",
+                  "description": "Pending change id, as asked."
+                },
+                "status": {
+                  "type": "string",
+                  "enum": [
+                    "waiting",
+                    "accepted"
+                  ],
+                  "description": "`waiting` for a moderator, or `accepted`: approved."
+                }
+              },
+              "required": [
+                "id",
+                "status"
+              ]
+            },
+            "description": "The ids asked about that are waiting or accepted, in no particular order."
+          }
+        },
+        "required": [
+          "data"
+        ]
+      },
       "AreaListResponse": {
         "type": "object",
         "properties": {
@@ -2863,6 +2897,68 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited (`error: rate_limit_exceeded`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "x-stability": "internal"
+      }
+    },
+    "/api/pending-changes/status": {
+      "get": {
+        "tags": [
+          "Loos"
+        ],
+        "summary": "Whether queued changes still wait or were accepted",
+        "description": "Internal: serves the Toilet Map site and may change without notice. For each id that is a queued change still waiting for a moderator, `waiting`; for one a moderator approved, `accepted`. Every other id (rejected, deleted or never queued) is left out, and nothing else about a change is returned. No sign-in: the id from a queued write's 202 is the credential. Never cached.",
+        "parameters": [
+          {
+            "name": "ids",
+            "in": "query",
+            "required": true,
+            "description": "Pending change ids (the `id` of a queued write's 202), comma separated: at most 50 distinct ids.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The ids asked about that are waiting or accepted.",
+            "headers": {
+              "Cache-Control": {
+                "description": "`no-store`",
+                "schema": {
+                  "type": "string",
+                  "example": "no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PendingChangeStatusResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "No ids, too many, an id that is not a UUID, or an unknown query parameter.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationErrorResponse"
                 }
               }
             }

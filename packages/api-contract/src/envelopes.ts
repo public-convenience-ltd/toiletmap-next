@@ -210,3 +210,26 @@ export const ContributionsResponseSchema = z.object({
     .describe("Pass as `before` for the next page of `changes`; null on the last page."),
 });
 export type ContributionsResponse = z.infer<typeof ContributionsResponseSchema>;
+
+/** What `GET /api/pending-changes/status` says of a queued change. */
+export const PENDING_CHANGE_STATUSES = ["waiting", "accepted"] as const;
+export type PendingChangeStatus = (typeof PENDING_CHANGE_STATUSES)[number];
+
+/**
+ * `GET /api/pending-changes/status`: of the ids asked about, those still waiting for a
+ * moderator and those a moderator approved. Any other id (one rejected, deleted or never
+ * queued) is left out, so the answer never tells them apart.
+ */
+export const PendingChangeStatusResponseSchema = z.object({
+  data: z
+    .array(
+      z.object({
+        id: z.string().meta({ format: "uuid" }).describe("Pending change id, as asked."),
+        status: z
+          .enum(PENDING_CHANGE_STATUSES)
+          .describe("`waiting` for a moderator, or `accepted`: approved."),
+      }),
+    )
+    .describe("The ids asked about that are waiting or accepted, in no particular order."),
+});
+export type PendingChangeStatusResponse = z.infer<typeof PendingChangeStatusResponseSchema>;

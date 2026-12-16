@@ -136,6 +136,7 @@ import type { FeedbackService } from "./services/feedback/feedback.service";
 import type { InsightsService } from "./services/insights/insights.service";
 import type { LooService } from "./services/loo";
 import type { PendingChangeService } from "./services/pending-change/pending-change.service";
+import type { PendingChangeStatusService } from "./services/pending-change/status.service";
 import type { WriteMode } from "./services/write-mode";
 
 /** Which credential authenticated the request (see `src/auth/auth-context.ts`). */
@@ -150,6 +151,7 @@ export type AppVariables = {
   feedbackService: FeedbackService;
   insightsService: InsightsService;
   contributionsService: ContributionsService;
+  pendingChangeStatusService: PendingChangeStatusService;
   resultCount?: number;
   /** Admin pages only: pending-change count for the nav badge. */
   pendingCount?: number;

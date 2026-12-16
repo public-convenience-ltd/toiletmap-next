@@ -27,6 +27,7 @@ import {
   searchQuerySchema,
   updatesQuerySchema,
 } from "../routes/loos/schemas";
+import { pendingStatusQuerySchema } from "../routes/pending-changes";
 import { SYNC_CURSOR_MAX_AGE_DAYS } from "../services/loo";
 import { REPEAT_CREATE_WINDOW_MINUTES } from "../services/loo/writes";
 import { DAILY_CAP_WINDOW_HOURS, DEFAULT_ACCOUNT_DAILY_CAP } from "../services/loo-write/daily-cap";
@@ -349,6 +350,28 @@ export const buildOpenApiDocument = (): OpenAPIObject => {
             401: {
               description: "No credentials, or a bearer token that failed to verify.",
               content: jsonContent("ErrorResponse"),
+            },
+            429: rateLimited,
+          },
+        },
+      },
+      "/api/pending-changes/status": {
+        get: {
+          tags: ["Loos"],
+          summary: "Whether queued changes still wait or were accepted",
+          description:
+            "For each id that is a queued change still waiting for a moderator, `waiting`; for one a moderator approved, `accepted`. Every other id (rejected, deleted or never queued) is left out, and nothing else about a change is returned. No sign-in: the id from a queued write's 202 is the credential. Never cached.",
+          parameters: parametersFrom(pendingStatusQuerySchema, "query"),
+          responses: {
+            200: {
+              description: "The ids asked about that are waiting or accepted.",
+              headers: { "Cache-Control": cacheControlHeader("no-store") },
+              content: jsonContent("PendingChangeStatusResponse"),
+            },
+            400: {
+              description:
+                "No ids, too many, an id that is not a UUID, or an unknown query parameter.",
+              content: jsonContent("ValidationErrorResponse"),
             },
             429: rateLimited,
           },

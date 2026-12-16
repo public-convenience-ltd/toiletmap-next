@@ -203,6 +203,10 @@ earlier, and which of its fields an earlier one also sets (`listForReview`).
   page: its `pending` changes by `submitter_sub`, and its audit rows by `updated_by_sub`, each
   as one kind (`audit-predicates.ts`). A rejected change is in neither, and nothing says it
   existed. Writes from before `updated_by_sub` existed are not listed.
+- A visitor learns a queued change was accepted from `GET /api/pending-changes/status`
+  (`PendingChangeStatusService`): the site asks about the 202 ids it kept in the browser and
+  says "now on the map" for `accepted`. A rejected id is left out of the answer like an unknown
+  one, so the site drops its notice and never says a change was rejected.
 - The contributor name comes from `extractContributor` (`src/auth/contributor.ts`): the
   `nickname` inside the claim named by `AUTH0_PROFILE_KEY`, else `nickname`, `name`, then
   `sub`. An anonymous change has no name; when approved it is credited as `Anonymous`

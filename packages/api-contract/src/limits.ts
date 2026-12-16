@@ -101,3 +101,10 @@ export const OUTCODE_PATTERN = /^[A-Z]{1,2}[0-9][A-Z0-9]?$/;
  * When the server has that secret, it answers place search only to requests that carry it.
  */
 export const SITE_PROXY_HEADER = "x-toiletmap-site-proxy";
+
+/**
+ * `GET /api/pending-changes/status`: the most pending-change ids one request may ask about.
+ * The site asks about the changes it remembers in this browser, oldest first, at most this
+ * many at a time.
+ */
+export const MAX_PENDING_STATUS_IDS = 50;

@@ -47,6 +47,7 @@ export const operationStability: Record<string, OperationStability> = {
   "GET /api/loos/updates": "internal",
   "GET /api/loos/write-access": "internal",
   "GET /api/contributions": "internal",
+  "GET /api/pending-changes/status": "internal",
   // It relays to Nominatim, whose usage policy does not allow offering it on as a geocoder.
   "GET /api/geocode": "internal",
   "POST /api/feedback": "frozen",

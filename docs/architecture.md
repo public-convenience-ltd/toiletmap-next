@@ -221,7 +221,7 @@ them.
 | `GET /api/loos/statistics` | `STATISTICS_CACHE_SECONDS` | Yes | None |
 | `GET /api/graphql?query=` | 60 s on success | Yes, keyed by the parsed operation | None |
 | `GET /api/geocode` | `GEOCODE_CACHE_CONTROL` | Yes | None |
-| `/admin/*`, `GET /api/loos/:id/reports` with contributor names, `GET /api/loos/write-access`, `GET /api/contributions` | `PERSONAL_CACHE_CONTROL` | No | None |
+| `/admin/*`, `GET /api/loos/:id/reports` with contributor names, `GET /api/loos/write-access`, `GET /api/contributions`, `GET /api/pending-changes/status` | `PERSONAL_CACHE_CONTROL` | No | None |
 | `GET /`, `GET /health/ready` | `no-store` | No | None |
 
 Constants are in `src/utils/http-cache.ts`, `src/routes/loos/index.ts` and
