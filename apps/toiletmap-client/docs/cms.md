@@ -18,8 +18,8 @@ or in the browser at **`/cms`** (Sveltia CMS), which commits the same files thro
 
 - Front matter is checked against `src/utils/contentSchemas.ts` at build time, and by
   `src/content.test.ts` in `pnpm test`.
-  - **Posts:** `title`, `date`, and optionally `description`, `authors` (`name`, `social_url`,
-    `profile_image_url`), `image` and `draft`.
+  - **Posts:** `title`, `date`, and optionally `description`, `author` (a single name),
+    `authors` (`name`, `social_url`, `profile_image_url`), `image` and `draft`.
   - **Pages:** `title` (for the browser tab), and optionally `heading` (the `<h1>`, which
     defaults to the title) and `description`.
 - `/app/privacy` is the Android app's privacy policy, linked from its Google Play listing.
