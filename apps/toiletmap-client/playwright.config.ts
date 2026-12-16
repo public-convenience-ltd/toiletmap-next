@@ -155,8 +155,8 @@ export default defineConfig({
     {
       name: "mobile-chromium",
       use: { ...devices["Pixel 7"] },
-      // Key-state screenshots (test-results/screenshots) on one phone too.
-      testMatch: [...MOBILE_SPECS, "screenshots.spec.ts"],
+      // Key-state and banner screenshots (test-results/screenshots) on one phone too.
+      testMatch: [...MOBILE_SPECS, "screenshots.spec.ts", "banners.spec.ts"],
       grepInvert: ONLY_ELSEWHERE.mobileChromium,
     },
     {
@@ -171,7 +171,8 @@ export default defineConfig({
       // (scrolling as a whole) and the map is a short strip.
       name: "mobile-landscape",
       use: { ...devices["Pixel 7 landscape"] },
-      testMatch: LANDSCAPE_SPECS,
+      // Banner screenshots on one phone on its side too.
+      testMatch: [...LANDSCAPE_SPECS, "banners.spec.ts"],
       grepInvert: ONLY_ELSEWHERE.landscape,
     },
     {
