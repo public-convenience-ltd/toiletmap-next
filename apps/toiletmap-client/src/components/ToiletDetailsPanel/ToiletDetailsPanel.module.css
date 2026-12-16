@@ -330,14 +330,22 @@
 }
 
 /*
- * The answer to "Yes" (a compact Notice): the column's full width, like the notices under the
- * name, so it reads as a message about the question rather than a button beside "No? Edit".
+ * The answer to "Yes" (a compact Notice) in a row across the column, like the notices under the
+ * name: the notice takes the width Edit (once answered) leaves at the end of the row. Edit only
+ * wraps under it where the row is too narrow for both.
  */
-.verifyStatus {
+.verifyRow {
+  display: flex;
   align-self: stretch;
 }
 
-.verifyStatus:empty {
+.verifyStatus {
+  flex: 1 1 auto;
+}
+
+/* Nothing to say yet (or being sent): the row, with its empty live region, takes no room. */
+.verifyStatus:empty,
+.verifyRow:has(> .verifyStatus:empty:only-child) {
   display: none;
 }
 

@@ -757,7 +757,7 @@ describe("ToiletDetailsPanel", () => {
         expect(init.method).toBe("POST");
       });
 
-      it("puts the thanks in the question's place, then Edit on its own", async () => {
+      it("puts the thanks in the question's place, with Edit at the end of its row", async () => {
         const user = userEvent.setup();
         fetchMock.mockResolvedValue(
           jsonResponse(200, { id: ID, verifiedAt: "2026-11-17T09:30:00.000Z" }),
@@ -772,6 +772,8 @@ describe("ToiletDetailsPanel", () => {
         const edit = screen.getByRole("link", { name: "Edit" });
         expect(edit).toHaveAttribute("href", `/loos/${ID}/edit`);
         expect(status?.compareDocumentPosition(edit)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+        // One row: the thanks and Edit share a container, in the question's place.
+        expect(edit.parentElement).toBe(status?.parentElement);
       });
 
       it("shows an error under the question, above Yes and No? Edit", async () => {

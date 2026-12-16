@@ -653,27 +653,31 @@ function FullDetails({
     <>
       {/* Once answered, the question (and "No?") give way to the thanks. */}
       {!verified && <p>{VERIFY_QUESTION}</p>}
-      {/* The live region stays on the page, under the question it answers; the result is a
-          compact DS Notice in it. */}
-      <div
-        ref={verifyStatusRef}
-        role="status"
-        tabIndex={-1}
-        className={`${styles.verifyStatus} ${styles.focusTarget}`}
-      >
-        {verified && (
-          <Notice tone="success" size="compact" announce="off">
-            {VERIFIED_MESSAGE}
-          </Notice>
-        )}
-        {verify.status === "error" && (
-          <Notice tone="error" size="compact" announce="off">
-            {verify.message}
-          </Notice>
-        )}
+      {/* The result's row, in the question's place: the live region (always on the page; the
+          result is a compact DS Notice in it) and, once answered, Edit at its end, clear of
+          where "Yes" was, so a second tap can't land on it. */}
+      <div className={`${styles.verifyButtons} ${styles.verifyRow}`}>
+        <div
+          ref={verifyStatusRef}
+          role="status"
+          tabIndex={-1}
+          className={`${styles.verifyStatus} ${styles.focusTarget}`}
+        >
+          {verified && (
+            <Notice tone="success" size="compact" announce="off">
+              {VERIFIED_MESSAGE}
+            </Notice>
+          )}
+          {verify.status === "error" && (
+            <Notice tone="error" size="compact" announce="off">
+              {verify.message}
+            </Notice>
+          )}
+        </div>
+        {verified && editButton}
       </div>
-      <div className={styles.verifyButtons}>
-        {!verified && (
+      {!verified && (
+        <div className={styles.verifyButtons}>
           <Button
             type="button"
             variant="primary"
@@ -685,16 +689,12 @@ function FullDetails({
             <span>Yes</span>
             {verify.status === "sending" && <Icon icon="spinner" spin />}
           </Button>
-        )}
-        {verified ? (
-          editButton
-        ) : (
           <p className={styles.no}>
             No?
             {editButton}
           </p>
-        )}
-      </div>
+        </div>
+      )}
     </>
   );
 

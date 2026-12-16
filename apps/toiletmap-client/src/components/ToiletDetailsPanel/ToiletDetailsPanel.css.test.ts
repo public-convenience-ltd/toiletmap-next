@@ -120,8 +120,12 @@ describe("ToiletDetailsPanel.module.css (the original site's panel)", () => {
   });
 
   it("gives the answer to the verify question the column's width, as the notices have", () => {
-    expect(rule(".verifyStatus")["align-self"]).toBe("stretch");
+    // A row across the column; the answer takes what Edit (once answered) leaves of it.
+    expect(rule(".verifyRow")).toMatchObject({ display: "flex", "align-self": "stretch" });
+    expect(rule(".verifyStatus").flex).toBe("1 1 auto");
     expect(rule(".notices")["align-self"]).toBe("stretch");
+    // With nothing to say, the row takes no room.
+    expect(rule(".verifyRow:has(> .verifyStatus:empty:only-child)").display).toBe("none");
   });
 });
 
