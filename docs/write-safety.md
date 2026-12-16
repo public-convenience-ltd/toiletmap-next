@@ -217,11 +217,15 @@ of an edit has a box, ticked by default, so approving with every box ticked is t
 approving the whole change. In a block, a field two or more edits set is a choice between them
 or keeping it as it is, and Approve selected applies each edit's chosen fields oldest first,
 each as its own submitter, in one transaction that locks the toilet's row before it checks the
-version: if the toilet changed since the page was shown, a change was already reviewed, or a
-field is named that the change does not set, nothing is applied. An edit with some fields
-applied is closed as approved and the rest of it is dropped, as the line beside the button
-says; one with none chosen stays pending. Nothing new is stored: the audit trail holds what
-was written.
+version. A block's form also lists every edit in its fields, and Approve selected decides each
+of them: an edit with some fields applied is closed as approved and the rest of it is dropped,
+and one with none chosen is rejected as its own Reject would reject it, as the line beside the
+button says. With nothing ticked, every listed edit is rejected and the toilet is not written.
+A single card lists nothing, so its edit with nothing ticked stays pending. If the toilet
+changed since the page was shown, a change was already reviewed or cannot be read, or the
+choice does not fit (a field the change does not set, a listed change that is not an edit of
+this toilet, or a chosen change the form did not list), nothing is applied or rejected.
+Nothing new is stored: the audit trail holds what was written.
 
 ## Attribution
 

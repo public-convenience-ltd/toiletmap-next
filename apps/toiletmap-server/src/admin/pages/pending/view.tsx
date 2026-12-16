@@ -63,6 +63,12 @@ export const REVIEWED_VERSION_FIELD = "reviewedUpdatedAt";
  */
 export const TAKE_FIELD_PREFIX = "take-";
 
+/**
+ * Approve-fields form field, repeated: the id of each edit a block's form decides (those in its
+ * fields). One with no field taken is rejected. A single card's form sends none.
+ */
+export const DECIDED_EDIT_FIELD = "edit";
+
 /** Fixed notice codes (see utils/notices.ts). */
 const NOTICES = {
   approved: { tone: "success", text: "Approved. The change is live." },
@@ -706,21 +712,27 @@ const choosesFields = ({ change, current, areas }: ReviewItem): boolean =>
 
 /**
  * Posts the fields ticked anywhere on the page with its id, for the toilet's version as shown.
- * With none ticked, the server says so and applies nothing.
+ * A block's form also names the edits it decides (`decides`): one with nothing ticked is
+ * rejected. A card's names none: with nothing ticked, the server says so and applies nothing.
  */
 const ApproveFieldsForm = ({
   id,
   current,
   props,
+  decides = [],
   children,
 }: {
   id: string;
   current: LooResponse;
   props: PendingViewProps;
+  decides?: string[];
   children: Child;
 }) => (
   <form method="post" action="/admin/pending/approve-fields" id={id}>
     <input type="hidden" name={REVIEWED_VERSION_FIELD} value={current.updatedAt ?? ""} />
+    {decides.map((changeId) => (
+      <input type="hidden" name={DECIDED_EDIT_FIELD} value={changeId} />
+    ))}
     <ReturnFields props={props} />
     <Button type="submit" disabled={props.readOnly}>
       {children}
@@ -1067,7 +1079,8 @@ const BlockChange = ({
 /**
  * Every change waiting for one toilet, oldest first, numbered: first a row per change with who
  * sent it and its own Reject (and Approve, where it is approved whole), then the fields its
- * edits would change, each with every edit's value under it, and "Approve selected".
+ * edits would change, each with every edit's value under it, and "Approve selected", which
+ * decides every edit in those fields: approved with its ticked fields, or rejected.
  */
 const ToiletBlock = ({ entry, props }: { entry: ReviewEntry; props: PendingViewProps }) => {
   const numbered = entry.map((item, index) => ({ position: index + 1, item }));
@@ -1129,12 +1142,17 @@ const ToiletBlock = ({ entry, props }: { entry: ReviewEntry; props: PendingViewP
               siteLink={props.siteLink}
             />
             <div class="admin-actions">
-              <ApproveFieldsForm id={formId} current={current} props={props}>
+              <ApproveFieldsForm
+                id={formId}
+                current={current}
+                props={props}
+                decides={edits.flatMap(({ item }) => (setsAField(item) ? [item.change.id] : []))}
+              >
                 Approve selected<VisuallyHidden> fields of the changes to {name}</VisuallyHidden>
               </ApproveFieldsForm>
               <span class="admin-muted">
-                Applies the ticked fields, oldest change first. Unticked fields of a change you take
-                from are dropped. A change with nothing ticked stays waiting.
+                Applies the ticked fields, oldest change first. Anything not ticked is dropped; a
+                change with nothing ticked is rejected.
               </span>
             </div>
           </>

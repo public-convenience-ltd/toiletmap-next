@@ -17,12 +17,19 @@ import { pageNumber } from "../../utils/params";
 import { siteUrl } from "../../utils/site-url";
 import { FIELD_LABELS, type FieldKey } from "./format";
 import {
+  DECIDED_EDIT_FIELD,
   type NoticeCode,
   PendingPageView,
   pendingHref,
   REVIEWED_VERSION_FIELD,
   TAKE_FIELD_PREFIX,
 } from "./view";
+
+/**
+ * The most edits one approve-fields request may decide: a toilet's block, which a queue with
+ * write limits keeps far smaller. More is refused (400).
+ */
+const MAX_DECIDED_EDITS = 100;
 
 /** Oldest first unless the newest are asked for: it is a queue. */
 const parseOrder = (value: unknown): PendingOrder => (value === "newest" ? "newest" : "oldest");
@@ -113,15 +120,33 @@ export const pendingApprove = async (c: AppContext) => {
 const isFieldKey = (value: string): value is FieldKey => Object.hasOwn(FIELD_LABELS, value);
 
 /**
- * The approve-fields form: the version reviewed, and for each field `take-<field>` the id of the
- * change to take it from ("" for neither). A field that is not one, two changes for one field,
- * or a value that is not a change id is refused (400): nothing is applied.
+ * The approve-fields form: the version reviewed, for each field `take-<field>` the id of the
+ * change to take it from ("" for neither), and from a block `edit` once per edit it decides. A
+ * field that is not one, two changes for one field, a value that is not a change id, a repeated
+ * or excess `edit`, or a taken change missing from the `edit` list is refused (400): nothing is
+ * applied.
  */
 export const approveFieldsForm = z
   .looseObject({ [REVIEWED_VERSION_FIELD]: z.string() })
   .transform((body, ctx) => {
     const choices: FieldChoice[] = [];
+    let listed: string[] | undefined;
     for (const [key, value] of Object.entries(body)) {
+      if (key === DECIDED_EDIT_FIELD) {
+        const ids = [value].flat();
+        if (!ids.every((id) => typeof id === "string" && z.uuid().safeParse(id).success)) {
+          ctx.addIssue({ code: "custom", path: [key], message: "Not a change id" });
+        } else if (new Set(ids).size !== ids.length || ids.length > MAX_DECIDED_EDITS) {
+          ctx.addIssue({
+            code: "custom",
+            path: [key],
+            message: "Each edit once, and not too many",
+          });
+        } else {
+          listed = ids as string[];
+        }
+        continue;
+      }
       if (!key.startsWith(TAKE_FIELD_PREFIX)) continue;
       const field = key.slice(TAKE_FIELD_PREFIX.length);
       if (!isFieldKey(field)) {
@@ -133,9 +158,13 @@ export const approveFieldsForm = z
         else ctx.addIssue({ code: "custom", path: [key], message: "Not a change id" });
       }
     }
+    if (listed && choices.some(({ changeId }) => !listed?.includes(changeId))) {
+      ctx.addIssue({ code: "custom", path: [DECIDED_EDIT_FIELD], message: "Not a listed edit" });
+    }
     return {
       reviewedUpdatedAt: body[REVIEWED_VERSION_FIELD],
       choices,
+      listed,
       back: returnToFrom(body),
     };
   });
@@ -143,7 +172,7 @@ export const approveFieldsForm = z
 /** Approves the fields a moderator chose from one or more edits to a toilet. */
 export const pendingApproveFields = async (
   c: AppContext,
-  { reviewedUpdatedAt, choices, back }: z.output<typeof approveFieldsForm>,
+  { reviewedUpdatedAt, choices, listed, back }: z.output<typeof approveFieldsForm>,
 ) => {
   const user = c.get("user");
   const result = await approveChosenFields(
@@ -151,8 +180,12 @@ export const pendingApproveFields = async (
     choices,
     user?.sub ?? "admin",
     reviewedUpdatedAt,
+    listed,
   );
   switch (result.status) {
+    // Nothing taken from a block: its edits were rejected and nothing written.
+    case "rejected":
+      return redirectWithNotice(c, "rejected", back);
     case "nothing_chosen":
       return redirectWithNotice(c, "nothing-chosen", back);
     case "refused":

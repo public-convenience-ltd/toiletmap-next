@@ -1166,17 +1166,21 @@ describe("Admin pending-change: approving chosen fields", () => {
     const form = new RegExp(`<form [^>]*id="${formId}">([\\s\\S]*?)</form>`).exec(block)?.[1] ?? "";
     const attribute = (input: string, name: string) =>
       new RegExp(`${name}="([^"]*)"`).exec(input)?.[1] ?? "";
-    const body: Record<string, string> = {};
-    for (const [input] of form.matchAll(/<input [^>]*type="hidden"[^>]*>/g)) {
-      body[attribute(input, "name")] = attribute(input, "value");
-    }
+    const body: Record<string, string | string[]> = {};
+    const add = (input: string) => {
+      const name = attribute(input, "name");
+      const value = attribute(input, "value");
+      const had = body[name];
+      body[name] = had === undefined ? value : [had, value].flat();
+    };
+    for (const [input] of form.matchAll(/<input [^>]*type="hidden"[^>]*>/g)) add(input);
     for (const [input] of block.matchAll(/<input [^>]*>/g)) {
-      if (input.includes(`form="${formId}"`) && input.includes('checked=""')) {
-        body[attribute(input, "name")] = attribute(input, "value");
-      }
+      if (input.includes(`form="${formId}"`) && input.includes('checked=""')) add(input);
     }
     expect(body).toEqual({
       reviewedUpdatedAt: expect.any(String),
+      // Every edit in the fields, so the one with nothing ticked is decided too.
+      edit: [first.id, second.id, third.id],
       "take-name": third.id,
       "take-notes": second.id,
       "take-radar": second.id,
@@ -1186,15 +1190,121 @@ describe("Admin pending-change: approving chosen fields", () => {
     expect(response.headers.get("location")).toBe("/admin/pending?notice=approved-fields");
     const after = await stored(loo.id);
     for (const [key, changeId] of Object.entries(body)) {
-      if (!key.startsWith("take-")) continue;
+      if (!key.startsWith("take-") || typeof changeId !== "string") continue;
       const field = key.slice("take-".length) as "name" | "notes" | "radar";
       const change = changes.find(({ id }) => id === changeId);
       if (!change) throw new Error(`No change ${changeId} in the block`);
       expect(after[field], field).toEqual((change.payload as Record<string, unknown>)[field]);
     }
-    expect(await statusOf(first.id)).toBe("pending");
+    // The first lost the notes to the second and had nothing else: the block rejects it.
+    expect(await statusOf(first.id)).toBe("rejected");
     expect(await statusOf(second.id)).toBe("approved");
     expect(await statusOf(third.id)).toBe("approved");
+  });
+
+  it("rejects every edit a block decides when nothing is taken, and writes nothing", async () => {
+    const from = uniqueLocation();
+    const loo = await fixtures.loos.create({ location: from });
+    // Two edits moving the toilet to different places; "Keep as it is" posts no take-location.
+    const one = await seed(
+      "update",
+      loo.id,
+      { location: { lat: from.lat + 0.001, lng: from.lng } },
+      0,
+    );
+    const two = await seed(
+      "update",
+      loo.id,
+      { location: { lat: from.lat, lng: from.lng + 0.001 } },
+      1,
+    );
+    const before = await stored(loo.id);
+    const location = async () =>
+      (await getPrismaClient().toilets.findUniqueOrThrow({ where: { id: loo.id } })).location;
+    const whereBefore = await location();
+
+    const response = await postFields({
+      reviewedUpdatedAt: loo.updatedAt ?? "",
+      edit: [one.id, two.id],
+    });
+    expect(response.headers.get("location")).toBe("/admin/pending?notice=rejected");
+    expect(await stored(loo.id)).toEqual(before);
+    expect(await location()).toEqual(whereBefore);
+    for (const change of [one, two]) {
+      // As the change's own Reject records it.
+      expect(
+        await getPrismaClient().pending_change.findUniqueOrThrow({ where: { id: change.id } }),
+      ).toMatchObject({
+        status: "rejected",
+        reviewed_by: "auth0|test-admin",
+        reviewed_at: expect.any(Date),
+      });
+    }
+  });
+
+  it("refuses a listed change that is another toilet's or not an edit, or a taken one not listed", async () => {
+    const loo = await fixtures.loos.create({ notes: "Untouched" });
+    const other = await fixtures.loos.create({ notes: "Other" });
+    const edit = await seed("update", loo.id, { notes: "Proposed" }, 0);
+    const elsewhere = await seed("update", other.id, { notes: "Elsewhere" }, 1);
+    const removal = await seed("remove", loo.id, { reason: "does_not_exist" }, 2);
+    const unlisted = await seed("update", loo.id, { radar: true }, 3);
+    const before = await stored(loo.id);
+    const reviewedUpdatedAt = loo.updatedAt ?? "";
+
+    for (const fields of [
+      { reviewedUpdatedAt, edit: [edit.id, elsewhere.id] },
+      { reviewedUpdatedAt, edit: [edit.id, removal.id] },
+    ]) {
+      const response = await postFields(fields);
+      expect(response.headers.get("location")).toBe("/admin/pending?notice=choice-refused");
+    }
+    // A taken change must be one the form lists.
+    const response = await postFields({
+      reviewedUpdatedAt,
+      edit: [edit.id],
+      "take-radar": unlisted.id,
+    });
+    expect(response.status).toBe(400);
+    expect(await stored(loo.id)).toEqual(before);
+    for (const change of [edit, elsewhere, removal, unlisted]) {
+      expect(await statusOf(change.id)).toBe("pending");
+    }
+  });
+
+  it("rejects nothing when the toilet changed since the page was shown", async () => {
+    const loo = await fixtures.loos.create({ notes: "Reviewed" });
+    const one = await seed("update", loo.id, { notes: "One" }, 0);
+    const two = await seed("update", loo.id, { notes: "Two" }, 1);
+    await fixtures.loos.update(loo.id, { name: "Edited meanwhile" }, "someone");
+    const before = await stored(loo.id);
+
+    const response = await postFields({
+      reviewedUpdatedAt: loo.updatedAt ?? "",
+      edit: [one.id, two.id],
+    });
+    expect(response.headers.get("location")).toBe("/admin/pending?notice=conflict");
+    expect(await stored(loo.id)).toEqual(before);
+    expect(await statusOf(one.id)).toBe("pending");
+    expect(await statusOf(two.id)).toBe("pending");
+  });
+
+  it("decides nothing when a listed edit was already reviewed, as with a taken one", async () => {
+    const loo = await fixtures.loos.create({ notes: "Now" });
+    const one = await seed("update", loo.id, { notes: "One" }, 0);
+    const two = await seed("update", loo.id, { notes: "Two" }, 1);
+    __adminRoleTestUtils.clearPermissionCache();
+    await callApi(`/admin/pending/${one.id}/reject`, { method: "POST", headers: adminHeaders() });
+    const before = await stored(loo.id);
+
+    const response = await postFields({
+      reviewedUpdatedAt: loo.updatedAt ?? "",
+      edit: [one.id, two.id],
+      "take-notes": two.id,
+    });
+    expect(response.headers.get("location")).toBe("/admin/pending?notice=already-reviewed");
+    expect(await stored(loo.id)).toEqual(before);
+    expect(await statusOf(two.id)).toBe("pending");
   });
 
   it("returns to the same page and order after approving fields", async () => {

@@ -468,14 +468,17 @@ export class PendingChangeService {
   }
 
   /**
-   * Approves several pending changes in one transaction, oldest first, each claimed and applied
-   * as {@link review} does: all of them or none. If any cannot be claimed (already reviewed, or
-   * not found) or `apply` throws, the transaction rolls back and every change stays pending.
+   * Decides several pending changes in one transaction, oldest first, each claimed and applied
+   * as {@link review} does: approved, or rejected for the ids in `rejecting` (claimed as the
+   * queue's Reject claims one). All of them or none: if any cannot be claimed (already
+   * reviewed, or not found) or `apply` throws, the transaction rolls back and every change
+   * stays pending.
    */
   async approveAll<T>(
     ids: string[],
     reviewedBy: string,
     apply: (tx: Prisma.TransactionClient, change: PendingChange) => Promise<ReviewApplyOutcome<T>>,
+    rejecting: ReadonlySet<string> = new Set(),
   ): Promise<
     | { status: "not_found" | "already_reviewed" }
     | {
@@ -495,7 +498,8 @@ export class PendingChangeService {
         if (queued.length !== unique.length) throw new UnclaimedError("not_found");
         const results = [];
         for (const { id } of queued) {
-          const result = await this.claimAndApply(tx, id, "approved", reviewedBy, apply);
+          const decision = rejecting.has(id) ? "rejected" : "approved";
+          const result = await this.claimAndApply(tx, id, decision, reviewedBy, apply);
           if (result.status === "not_found" || result.status === "already_reviewed") {
             throw new UnclaimedError(result.status);
           }

@@ -27,6 +27,17 @@ const classesOf = (html: string) =>
 const render = async (node: unknown) => String(await (node as { toString(): unknown }).toString());
 
 const now = new Date("2026-12-07T12:00:00.000Z");
+/** The change ids an approve-fields form decides, from its hidden `edit` inputs. */
+const decided = (html: string, formFor: string) => {
+  const form = new RegExp(
+    `<form [^>]*id="approve-fields-${formFor}"[^>]*>([\\s\\S]*?)</form>`,
+  ).exec(html)?.[1];
+  if (form === undefined) throw new Error(`No approve-fields form for ${formFor}`);
+  return [...form.matchAll(/<input type="hidden" name="edit" value="([^"]+)"/g)].map(
+    (match) => match[1],
+  );
+};
+
 const siteLink = (p: string) => `https://site.example${p}`;
 
 const week = Array.from({ length: 7 }, () => ["09:00", "17:00"]);
@@ -392,9 +403,12 @@ describe("review queue view", () => {
       block.indexOf("Approve selected"),
     );
     expect(block).toContain(
-      "Applies the ticked fields, oldest change first. Unticked fields of a change you take from are dropped. A change with nothing ticked stays waiting.",
+      "Applies the ticked fields, oldest change first. Anything not ticked is dropped; a change with nothing ticked is rejected.",
     );
     expect(card).toContain("Applies the ticked fields. Unticked fields are dropped.");
+    // The block's form lists the edits in its fields, which it decides; a card's lists none.
+    expect(decided(html, `toilet-${loo.id}`)).toEqual([id(1), id(3)]);
+    expect(decided(html, id(0))).toEqual([]);
   });
 
   it("gives a block's edit whose fields all match the toilet its own Approve", async () => {
@@ -415,6 +429,8 @@ describe("review queue view", () => {
     expect(matching).toContain(`action="/admin/pending/${id(1)}/approve"`);
     expect(changing).not.toContain("already matches");
     expect(changing).not.toContain("/approve");
+    // Only the edit in the fields is decided by "Approve selected".
+    expect(decided(html, `toilet-${loo.id}`)).toEqual([id(2)]);
   });
 
   it("keeps the queue to a reading width, with no tables to scroll sideways", async () => {

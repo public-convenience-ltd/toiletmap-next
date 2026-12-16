@@ -4,7 +4,7 @@
  * since the moderator reviewed it, a removal's duplicate target is invalid, or the stored
  * payload cannot be read. Approving chosen fields of one or more edits to a toilet
  * (POST /admin/pending/approve-fields) applies each edit, oldest first, through the same steps,
- * limited to its chosen fields, in one transaction. The admin page
+ * limited to its chosen fields, in one transaction, and rejects the block's other edits. The admin page
  * (src/admin/pages/pending/index.tsx) turns the result into a notice. docs/write-safety.md,
  * "Moderation", is the specification.
  */
@@ -229,21 +229,30 @@ export type FieldChoice = { changeId: string; field: FieldKey };
 export type FieldApprovalResult =
   | Exclude<ApprovalResult, { status: "approved" | "rejected" }>
   | { status: "approved"; detail: ApprovalDetail }
-  /** No field was chosen. */
+  /** Nothing was taken: every listed edit was rejected, and nothing written to the toilet. */
+  | { status: "rejected" }
+  /** No field was chosen, and no edits were listed. */
   | { status: "nothing_chosen" }
   /** The choice does not fit the changes it names (see SelectionRefusedError). */
   | { status: "refused" };
 
+/** What each change of an approve-fields request recorded: as approval does, or a rejection. */
+type FieldDetail = ApprovalDetail | "rejected";
+
 /**
- * Approves the chosen fields of one or more queued edits to one toilet, in one transaction: each
- * edit, oldest first, as {@link approvePendingChange} applies it but limited to its chosen
- * fields, as its own submitter; an edit with some fields applied is closed as approved and its
- * other fields are dropped. An edit with no field chosen is not touched. Either every choice is
- * applied or nothing is: the toilet having changed since `reviewedUpdatedAt` (the version the
- * moderator reviewed), a change already reviewed, or a choice that does not fit (`refused`)
- * leaves every change pending. The toilet's row is locked (`FOR UPDATE`) before the first edit
- * reads it and checks that version, so until the transaction ends nobody else can write to it:
- * every later edit reads the checked version, or this approval's own writes.
+ * Decides queued edits to one toilet from the fields a moderator chose, in one transaction,
+ * oldest first. Each edit with a field chosen is applied as {@link approvePendingChange} applies
+ * it, but limited to its chosen fields, as its own submitter, and closed as approved: its other
+ * fields are dropped. `listed`, from a block, names every edit the moderator decided: one of
+ * them with no field chosen is rejected, as the queue's Reject rejects it. Without `listed` (a
+ * single card), only the edits with a field chosen are touched. Either all of it happens or
+ * none of it: the toilet having changed since `reviewedUpdatedAt` (the version the moderator
+ * reviewed), a change already reviewed, an unreadable one, or a choice that does not fit
+ * (`refused`: a change that is not an edit, another toilet's, a field it does not set, or a
+ * chosen change missing from `listed`) leaves every change pending. The toilet's row is locked
+ * (`FOR UPDATE`) before the first change reads it and checks that version, so until the
+ * transaction ends nobody else can write to it: every later edit reads the checked version, or
+ * this approval's own writes.
  */
 export const approveChosenFields = async (
   {
@@ -253,46 +262,62 @@ export const approveChosenFields = async (
   choices: FieldChoice[],
   reviewedBy: string,
   reviewedUpdatedAt: string,
+  listed?: readonly string[],
 ): Promise<FieldApprovalResult> => {
-  if (choices.length === 0) return { status: "nothing_chosen" };
+  if (choices.length === 0 && !listed?.length) return { status: "nothing_chosen" };
   const chosen = new Map<string, Set<FieldKey>>();
   for (const { changeId, field } of choices) {
     const fields = chosen.get(changeId) ?? new Set<FieldKey>();
     fields.add(field);
     chosen.set(changeId, fields);
   }
+  if (listed && [...chosen.keys()].some((id) => !listed.includes(id))) {
+    return { status: "refused" };
+  }
+  const rejecting = new Set((listed ?? []).filter((id) => !chosen.has(id)));
 
-  // The reviewed version is one toilet's, as the page showed it: every edit must be to it. The
-  // first edit locks the row and checks that version; a no-op edit writes nothing, so the lock,
-  // not a write, is what keeps the version the later edits read the one that was checked.
+  // The reviewed version is one toilet's, as the page showed it: every change must be to it.
+  // The first change locks the row; the version is checked once, before anything is decided. A
+  // no-op edit writes nothing, so the lock, not a write, is what keeps the version the later
+  // edits read the one that was checked.
   let looId: string | null | undefined;
+  let checked = false;
   try {
-    const result = await pendingChangeService.approveAll<ApprovalDetail>(
-      [...chosen.keys()],
+    const result = await pendingChangeService.approveAll<FieldDetail>(
+      [...chosen.keys(), ...rejecting],
       reviewedBy,
       async (tx, change) => {
-        const first = looId === undefined;
-        if (first) {
+        if (looId === undefined) {
           looId = change.loo_id;
           if (looId) await tx.$queryRaw`SELECT id FROM toilets WHERE id = ${looId} FOR UPDATE`;
         } else if (change.loo_id !== looId) throw new SelectionRefusedError();
-        return applyClaimed(
-          looService,
-          tx,
-          change,
-          first ? reviewedUpdatedAt : undefined,
-          chosen.get(change.id),
-        );
+
+        if (!rejecting.has(change.id)) {
+          const reviewed = checked ? undefined : reviewedUpdatedAt;
+          checked = true;
+          return applyClaimed(looService, tx, change, reviewed, chosen.get(change.id));
+        }
+
+        // Decided with nothing taken: rejected, as long as it is a readable edit of this toilet.
+        if (change.type !== "update") throw new SelectionRefusedError();
+        if (!change.ok) throw new UnreadablePayloadError(change, change.issues);
+        if (!checked && change.loo_id) {
+          const current = await looService.getMutationBase(change.loo_id, tx);
+          if (current && reviewedVersionChanged(reviewedUpdatedAt, current.updatedAt)) {
+            throw new ApprovalConflictError();
+          }
+        }
+        checked = true;
+        return { status: "rejected", detail: "rejected" };
       },
+      rejecting,
     );
     if (result.status !== "reviewed") return result;
     const details = result.results.map(({ detail }) => detail);
-    const detail: ApprovalDetail = details.includes("approved")
-      ? "approved"
-      : details.includes("loo-missing")
-        ? "loo-missing"
-        : "approved-noop";
-    return { status: "approved", detail };
+    if (details.includes("approved")) return { status: "approved", detail: "approved" };
+    if (details.includes("loo-missing")) return { status: "approved", detail: "loo-missing" };
+    if (details.includes("approved-noop")) return { status: "approved", detail: "approved-noop" };
+    return { status: "rejected" };
   } catch (error) {
     if (error instanceof SelectionRefusedError) return { status: "refused" };
     return rolledBack(error);
