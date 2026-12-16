@@ -270,13 +270,17 @@ test.describe("banner screenshots @screenshots", () => {
     await shot(page, testInfo, "06-panel-verified", yes.locator("xpath=../.."));
     expect(await tick.isVisible(), "the tick was up for the screenshot").toBe(true);
 
-    await expect(panel.getByText("Is this information correct?")).toBeVisible();
+    const question = panel.getByText("Is this information correct?");
+    const edit = panel.getByRole("link", { name: "Edit", exact: true });
+    await expect(question).toBeVisible();
     await expect(panel.getByText(/No\?/)).toBeVisible();
-    await expect(panel.getByRole("link", { name: "Edit", exact: true })).toBeVisible();
+    await expect(edit).toBeVisible();
     await expectMapToastPlaced(toast, { panelOpen: true });
     // On a landscape phone the sheet leaves only the search bar's strip of map, so the toast
     // sits on the sheet's top edge; there it must still leave the question and its buttons.
-    await expectApart(toast, isLandscape(page) ? yes.locator("xpath=../..") : panel);
+    for (const target of isLandscape(page) ? [question, yes, edit] : [panel]) {
+      await expectApart(toast, target);
+    }
 
     await expect(tick, "the tick goes").toHaveCount(0, { timeout: VERIFIED_TICK_MS + 2_000 });
     expectSameBox(await box(yes), before, "Yes after its tick");
