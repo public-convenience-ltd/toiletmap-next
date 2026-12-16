@@ -106,7 +106,8 @@ These apply to every caller. Constants are in `src/common/constants.ts`, or in
 `packages/api-contract/src/limits.ts` when the site uses them too (`MAX_SEARCH_OFFSET`).
 
 - Unknown query parameters on `GET /api/loos*` are a 400, so a cache-buster such as `?_=123`
-  is refused. An unknown body field on `POST /api/feedback` is a 400 too.
+  is refused; `GET /api/loos/:id` does not check its query yet. An unknown body field on a loo
+  write or `POST /api/feedback` is a 400 too.
 - An empty query value (or only whitespace) counts as absent for the `/search` filters, the
   `true`/`false` flags and the numbers: it takes the default, and a blank `lat` or `lng` is a
   400. Numbers are written in decimal, with an optional sign, fraction and exponent
@@ -125,10 +126,14 @@ These apply to every caller. Constants are in `src/common/constants.ts`, or in
 - `/proximity`: `radius` at most `MAX_PROXIMITY_RADIUS`. Coordinates are rounded to
   `PROXIMITY_COORDINATE_DECIMALS` places (about 1 m) first.
 - **Heavy reads** take a stricter per-IP limit on top of the read limit: `/search` with
-  `limit` over `HEAVY_SEARCH_LIMIT` or starting past row `HEAVY_SEARCH_OFFSET`, the shortest geohash prefixes and `/proximity` beyond
+  `limit` over `HEAVY_SEARCH_LIMIT` or skipping more than `HEAVY_SEARCH_OFFSET` rows, the
+  shortest geohash prefixes and `/proximity` beyond
   `HEAVY_PROXIMITY_RADIUS`. Wide legacy GraphQL queries share it. Confirmed admins skip it on
   REST routes.
 - Loo write bodies are capped at `LOO_WRITE_BODY_MAX_BYTES` (`src/routes/loos/index.ts`).
+- Text lengths: `LOO_NAME_MAX_LENGTH`, `LOO_TEXT_MAX_LENGTH`, `REPORT_DETAILS_MAX_LENGTH`,
+  `SEARCH_TEXT_MAX_LENGTH`, `GEOCODE_QUERY_MIN_LENGTH` and `GEOCODE_QUERY_MAX_LENGTH`, and the
+  `FEEDBACK_*` lengths.
 
 ### Geocoding
 
@@ -145,8 +150,8 @@ sets these rules:
 - The query is never logged.
 - Results are not for other applications. With `SITE_PROXY_SECRET` set (both workers;
   [deployment](../../docs/deployment.md#where-secrets-live)) the server answers only the site's
-  worker, and refuses anyone else (403 `forbidden`) before the cache, the limits and Nominatim
-  (`src/middleware/require-site-proxy.ts`). The site's proxy forwards a search only from its
+  worker, and refuses anyone else (403 `forbidden`) before the cache, the `geocode` limit and
+  Nominatim; only the shared read limit comes first (`src/middleware/require-site-proxy.ts`). The site's proxy forwards a search only from its
   own pages.
 
 ### Legacy GraphQL compatibility endpoint
