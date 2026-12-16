@@ -24,6 +24,7 @@ import { draftKey } from "./draft";
 import LooForm, {
   ADD_MODERATOR_WILL_CHECK,
   ADDED_STRAIGHT_AWAY,
+  EARLIER_CHANGE_WAITING,
   LIVE_STRAIGHT_AWAY,
   MESSAGES,
   MODERATOR_WILL_CHECK,
@@ -32,6 +33,8 @@ import LooForm, {
 import { formStateFromLoo } from "./payload";
 
 const pendingKey = (looId: string) => `toiletmap-pending:${looId}`;
+/** The edit form's notice that this visitor already has a change to the toilet waiting. */
+const WAITING = /^You already have a change to this toilet waiting for review/;
 
 // The real cache module runs (against fake-indexeddb); this spy wraps it so tests can
 // assert the read-your-writes call and simulate a cache failure.
@@ -873,9 +876,71 @@ describe("LooForm (edit)", () => {
         pendingAccount="a1"
       />,
     );
-    expect(
-      screen.getByText(/You suggested changes to this toilet .* awaiting review by a moderator/),
-    ).toBeInTheDocument();
+    const notice = screen.getByText(WAITING);
+    // All three facts: one is waiting, the form doesn't include it, a new one is separate.
+    expect(notice).toHaveTextContent(
+      /^You already have a change to this toilet waiting for review, sent on \d+ \w+\. This form shows the toilet as it is on the map now, without that change\. Anything you send now is reviewed as a separate change, and a moderator will see both\.$/,
+    );
+    expect(notice.closest(".notice")?.classList).toContain("notice--info");
+  });
+
+  it("says on the queued screen that the earlier change is still waiting too", async () => {
+    const user = userEvent.setup();
+    localStorage.setItem(
+      pendingKey(LOO_ID),
+      JSON.stringify({
+        kind: "edit",
+        pendingId: "p1",
+        at: new Date().toISOString(),
+        account: null,
+      }),
+    );
+    fetchMock.mockResolvedValue(jsonResponse(202, { queued: true, id: "pending-2" }));
+    renderEdit(makeLoo(), false);
+    await changeName(user, "Second try");
+    await saveAndConfirm(user);
+    expect(await screen.findByText(/awaiting review by a moderator/)).toHaveTextContent(
+      EARLIER_CHANGE_WAITING,
+    );
+  });
+
+  it("says nothing of an earlier change when there is none", async () => {
+    const user = userEvent.setup();
+    fetchMock.mockResolvedValue(jsonResponse(202, { queued: true, id: "pending-1" }));
+    renderEdit(makeLoo(), false);
+    expect(screen.queryByText(WAITING)).toBeNull();
+    await changeName(user, "First try");
+    await saveAndConfirm(user);
+    await screen.findByText(/awaiting review by a moderator/);
+    expect(screen.queryByText(/earlier change/)).toBeNull();
+  });
+
+  it("never says a change is waiting on the add form", () => {
+    localStorage.setItem(
+      pendingKey(LOO_ID),
+      JSON.stringify({
+        kind: "edit",
+        pendingId: "p1",
+        at: new Date().toISOString(),
+        account: null,
+      }),
+    );
+    render(<LooForm mode="add" initialData={null} isAuthenticated={false} looId={LOO_ID} />);
+    expect(screen.queryByText(WAITING)).toBeNull();
+  });
+
+  it("doesn't show a signed-in visitor's waiting change to a signed-out visitor", () => {
+    localStorage.setItem(
+      pendingKey(LOO_ID),
+      JSON.stringify({
+        kind: "edit",
+        pendingId: "p1",
+        at: new Date().toISOString(),
+        account: "a1",
+      }),
+    );
+    renderEdit(makeLoo(), false);
+    expect(screen.queryByText(WAITING)).toBeNull();
   });
 
   it("doesn't show another account's suggestion, and remembers a new one as this account's", async () => {
@@ -899,7 +964,7 @@ describe("LooForm (edit)", () => {
         pendingAccount="b2"
       />,
     );
-    expect(screen.queryByText(/You suggested changes/)).toBeNull();
+    expect(screen.queryByText(WAITING)).toBeNull();
 
     await changeName(user, "Queued name");
     await saveAndConfirm(user);
@@ -921,7 +986,7 @@ describe("LooForm (edit)", () => {
       }),
     );
     renderEdit();
-    expect(screen.queryByText(/You suggested changes/)).toBeNull();
+    expect(screen.queryByText(WAITING)).toBeNull();
     expect(localStorage.getItem(pendingKey(LOO_ID))).toBeNull();
   });
 

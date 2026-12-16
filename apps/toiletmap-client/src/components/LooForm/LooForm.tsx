@@ -68,7 +68,7 @@ export interface LooFormProps {
   canWriteDirectly?: boolean;
   /**
    * The viewer's account key from the page (`pendingAccountKey`), or null when signed out: the
-   * "You suggested changes" notice shows only for the account that made them.
+   * "You already have a change … waiting" notice shows only for the account that made it.
    */
   pendingAccount?: string | null;
   /** Where the add picker opens (from `?lat&lng&zoom`). The picker falls back to the URL itself. */
@@ -151,6 +151,15 @@ export const ADDED_STRAIGHT_AWAY = "The toilet will go on the map straight away.
 /** The add form's version of MODERATOR_WILL_CHECK. */
 export const ADD_MODERATOR_WILL_CHECK =
   "A moderator will check the new toilet before it appears on the map.";
+/**
+ * Editing a toilet this visitor already has a change waiting on: each queued edit is its own
+ * pending change against the live toilet, and the form loads the live toilet.
+ */
+const pendingSuggestionNotice = (at: string) =>
+  `You already have a change to this toilet waiting for review, sent ${formatSuggestedOn(at)}. This form shows the toilet as it is on the map now, without that change. Anything you send now is reviewed as a separate change, and a moderator will see both.`;
+/** Added to the queued screen when an earlier change of theirs to this toilet is still waiting. */
+export const EARLIER_CHANGE_WAITING =
+  "Your earlier change to this toilet is still waiting too; a moderator will review them in the order you sent them.";
 /** Read out with the disabled "No changes to save" button on the edit form. */
 export const NO_CHANGES_HINT = "Change any answer to save.";
 
@@ -817,6 +826,8 @@ export default function LooForm({
           };
 
   if (outcome) {
+    // This visitor already had a change to this toilet waiting (read when the form opened).
+    const earlierWaiting = pendingSuggestion ? ` ${EARLIER_CHANGE_WAITING}` : null;
     const toiletHref = mode === "edit" && looId ? `/loos/${encodeURIComponent(looId)}` : null;
     // One outcome pattern (shared with the report flow): a heading, a Notice saying what
     // happens next, then the next step as the primary button.
@@ -831,12 +842,14 @@ export default function LooForm({
           {outcome === "queued" && explanation ? (
             <Notice tone="info" announce="off">
               {explanation}
+              {earlierWaiting}
             </Notice>
           ) : outcome === "queued" ? (
             <Notice tone="success" announce="off">
               {mode === "edit"
                 ? "Your changes are awaiting review by a moderator, and will appear on the map once they've been checked."
                 : "The new toilet is awaiting review by a moderator, and will appear on the map once it's been checked."}
+              {earlierWaiting}
             </Notice>
           ) : (
             <Notice tone="info" announce="off">
@@ -958,8 +971,7 @@ export default function LooForm({
       {pendingSuggestion && (
         <div class={styles.restored}>
           <Notice tone="info" announce="off">
-            You suggested changes to this toilet {formatSuggestedOn(pendingSuggestion.at)} — they're
-            awaiting review by a moderator.
+            {pendingSuggestionNotice(pendingSuggestion.at)}
           </Notice>
         </div>
       )}
