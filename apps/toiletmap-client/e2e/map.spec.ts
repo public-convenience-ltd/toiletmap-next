@@ -9,6 +9,7 @@ import {
   detailsPanelHeading,
   firstUnobscuredMarker,
   markerAt,
+  remembersViewAt,
   waitForMap,
   waitForMapToSettle,
 } from "./support/map";
@@ -66,16 +67,9 @@ test.describe("map", () => {
     expect(searches.map((url) => url.searchParams.get("mode"))).toEqual([null]);
     await suggestion.click();
 
-    // The map is centred on the place: "Add a toilet here" follows its centre.
-    const add = page.getByRole("link", { name: "Add a toilet here" });
-    await expect
-      .poll(async () => {
-        const href = new URL((await add.getAttribute("href")) ?? "", page.url());
-        const lat = Number(href.searchParams.get("lat"));
-        const lng = Number(href.searchParams.get("lng"));
-        return Math.abs(lat - place.lat) < 1e-4 && Math.abs(lng - place.lng) < 1e-4;
-      })
-      .toBe(true);
+    // The map is centred on the place: the view it remembers, where the header's "Add a
+    // toilet" opens the add form on a wide screen, follows its centre.
+    await expect.poll(() => remembersViewAt(page, place)).toBe(true);
     const markers = page.locator("#map .loo-marker");
     await expect(markers).toHaveCount(2);
 

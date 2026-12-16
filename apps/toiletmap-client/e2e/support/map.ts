@@ -6,6 +6,27 @@ export async function waitForMap(page: Page): Promise<void> {
 }
 
 /**
+ * The view the map last remembered (localStorage, `MAP_VIEW_STORAGE_KEY` in mapView.ts): where
+ * it opens next, and where the add form opens from a link that carries no view (the header's
+ * "Add a toilet").
+ */
+const rememberedMapView = (page: Page) =>
+  page.evaluate(
+    () =>
+      JSON.parse(localStorage.getItem("toiletmap-map-view") ?? "null") as {
+        lat: number;
+        lng: number;
+        zoom: number;
+      } | null,
+  );
+
+/** Whether the map remembers a view within 1e-4 degrees of `at`. */
+export const remembersViewAt = async (page: Page, at: { lat: number; lng: number }) => {
+  const view = await rememberedMapView(page);
+  return !!view && Math.abs(view.lat - at.lat) < 1e-4 && Math.abs(view.lng - at.lng) < 1e-4;
+};
+
+/**
  * A random spot for a deep-linked fixture, in its own region away from the default home view
  * (so the home tests only ever see seed rows) and from the random fixture band in
  * support/api.ts. Random rather than fixed so that tests running at the same time (other
