@@ -11,6 +11,7 @@ import {
   resetMapCacheForTests,
   saveSnapshot,
 } from "../../api/mapCache";
+import { WRITE_MESSAGES } from "../../api/writes";
 import {
   jsonResponse,
   setSignedInCookie,
@@ -991,6 +992,21 @@ describe("LooForm (edit)", () => {
     expect(screen.getByText(/Your changes are still here/)).toBeInTheDocument();
     expect(locationStub.href).toBe(START_HREF);
     expect(nameInput()).toHaveValue("While paused");
+  });
+
+  it("on 429 says the site's own rate-limit message, not the server's, and keeps the changes", async () => {
+    const user = userEvent.setup();
+    fetchMock.mockResolvedValue(jsonResponse(429, { message: "Too many requests, slow down" }));
+    renderEdit();
+
+    await changeName(user, "Too fast");
+    await saveAndConfirm(user);
+
+    const notice = await screen.findByText(WRITE_MESSAGES.rateLimited);
+    await waitFor(() => expect(notice.closest("[tabindex]")).toHaveFocus());
+    expect(screen.queryByText(/slow down/)).toBeNull();
+    expect(locationStub.href).toBe(START_HREF);
+    expect(nameInput()).toHaveValue("Too fast");
   });
 
   it("blocks submit and links the error summary to the opening hours", async () => {

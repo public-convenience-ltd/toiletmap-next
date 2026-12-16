@@ -1,83 +1,42 @@
 import type { LooDetail } from "../../api/loos";
-import { isEditingPaused } from "../../api/writeMode";
 import {
-  conflictCurrent,
-  idOf,
-  invalidWrite,
-  messageFrom,
-  serverErrorMessage,
+  readWriteResponse,
+  UNEXPECTED_RESPONSE,
+  unexpectedStatus,
+  type WriteOutcome,
 } from "../../api/writes";
-import { isRecord } from "../../lib/guards";
 import type { LooFormMode } from "./payload";
 
-/** What the form should do with a response from POST /api/loos or PUT /api/loos/:id. */
+/**
+ * What the form should do with a response from POST /api/loos or PUT /api/loos/:id: the
+ * shared reading of a write, with the form's own rules for a save, a conflict and a 404.
+ */
 export type SaveAction =
-  /** 202 `{ queued: true, id }`: the change was queued for moderation (`id` is the pending change). */
-  | { kind: "queued"; pendingId?: string }
+  | Exclude<WriteOutcome, { kind: "applied" | "conflict" }>
   /** 200/201 with a record: the change was written; go to the toilet's page. */
   | { kind: "saved"; id: string }
-  /** 200 `{ queued: false, unchanged: true }`: the stored record already matched (anonymous PUT). */
-  | { kind: "unchanged" }
   /** 409 `{ error: "conflict", current }`: someone else changed the toilet since it was loaded. */
-  | { kind: "conflict"; current: LooDetail }
-  /** 401: the session expired. */
-  | { kind: "auth" }
-  /** 404 on edit: the toilet no longer exists. */
-  | { kind: "notFound" }
-  /** 503 `{ error: "read_only" }`: the server's write kill switch has paused editing. */
-  | { kind: "paused" }
-  /**
-   * Anything else. For a 400, `issues` is the server's raw validation payload, so the form
-   * can map it onto its fields; `details` is the same, flattened into readable lines.
-   */
-  | { kind: "error"; message: string; details?: string[]; issues?: unknown };
-
-/** The id `value` carries, unless it is blank: the form, unlike report and restore, refuses one. */
-const nonBlankId = (value: unknown): string | null => {
-  const id = idOf(value);
-  return id?.trim() ? id : null;
-};
-
-export const UNEXPECTED_RESPONSE_MESSAGE =
-  "The server sent an unexpected response, so we couldn't confirm your change was saved. Please check the toilet's page before trying again.";
+  | { kind: "conflict"; current: LooDetail };
 
 export function interpretSaveResponse(
   status: number,
   body: unknown,
   mode: LooFormMode,
 ): SaveAction {
-  if (status === 202) {
-    const pendingId = nonBlankId(body);
-    return pendingId ? { kind: "queued", pendingId } : { kind: "queued" };
+  const outcome = readWriteResponse(status, body);
+  switch (outcome.kind) {
+    case "applied":
+      // Never a redirect to a toilet without an id.
+      return outcome.id ? { kind: "saved", id: outcome.id } : UNEXPECTED_RESPONSE;
+    case "conflict":
+      // Only a conflict that carries the newer toilet can be loaded and kept editing.
+      return outcome.code === "conflict" && outcome.current
+        ? { kind: "conflict", current: outcome.current }
+        : unexpectedStatus(status, body);
+    case "notFound":
+      // A new toilet has nothing to lose: a 404 there is just an error.
+      return mode === "edit" ? outcome : unexpectedStatus(status, body);
+    default:
+      return outcome;
   }
-
-  if (status >= 200 && status < 300) {
-    if (isRecord(body) && body.unchanged === true) return { kind: "unchanged" };
-    const id = nonBlankId(body);
-    if (id) return { kind: "saved", id };
-    return { kind: "error", message: UNEXPECTED_RESPONSE_MESSAGE };
-  }
-
-  const current = status === 409 ? conflictCurrent(body) : null;
-  if (current && nonBlankId(current)) return { kind: "conflict", current };
-
-  if (status === 401) return { kind: "auth" };
-
-  if (status === 404 && mode === "edit") return { kind: "notFound" };
-
-  if (status === 400) {
-    const { message, details, issues } = invalidWrite(body);
-    return {
-      kind: "error",
-      message,
-      ...(details.length > 0 ? { details } : {}),
-      ...(issues !== undefined ? { issues } : {}),
-    };
-  }
-
-  if (isEditingPaused(status, body)) return { kind: "paused" };
-
-  if (status >= 500) return { kind: "error", message: serverErrorMessage(status, body) };
-
-  return { kind: "error", message: messageFrom(body, `Error ${status}`) };
 }

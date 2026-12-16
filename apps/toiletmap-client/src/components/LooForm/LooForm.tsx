@@ -14,12 +14,9 @@ import {
 } from "toiletmap-design-system";
 import { fieldErrorsFromIssues } from "../../api/issues";
 import type { LooDetail } from "../../api/loos";
-import { applyLocalMutation, type CompressedLoo, isCompressedLoo } from "../../api/mapCache";
-import { readPendingChange, rememberPendingChange } from "../../api/reports";
-import { EDITING_PAUSED_MESSAGE, EDITING_PAUSED_TITLE } from "../../api/writeMode";
-import { readJson, sendWrite } from "../../api/writes";
+import { applyWriteLocally, readPendingChange, rememberPendingChange } from "../../api/reports";
+import { readJson, sendWrite, WRITE_MESSAGES } from "../../api/writes";
 import { useSoftKeyboardOpen } from "../../hooks/useSoftKeyboardOpen";
-import { isRecord } from "../../lib/guards";
 import { currentPath, loginHref } from "../../utils/returnTo";
 import { sessionEndedSinceLoad } from "../../utils/siteNav";
 import { type MapView, mapViewFromSearch } from "../LooMap/mapView";
@@ -186,39 +183,6 @@ const SECTION_ANCHORS = {
 
 /** The element the error summary links to for each field. */
 const fieldId = (field: LooFormField): string => `field-${field}`;
-
-/**
- * Read `compressed`, the map row a 200/201 save returns, from a save response: a row, null
- * (the toilet is inactive, so it leaves the map), or undefined when absent/malformed (then
- * the cache is left for the next delta, rather than deleting a toilet that is still on the
- * map).
- */
-const compressedFromSaveBody = (body: unknown, id: string): CompressedLoo | null | undefined => {
-  if (!body || typeof body !== "object" || !("compressed" in body)) return undefined;
-  const value = (body as { compressed: unknown }).compressed;
-  if (value === null) return null;
-  return isCompressedLoo(value) && value[0] === id ? value : undefined;
-};
-
-/**
- * Read-your-writes after a successful save: patch the map cache (IndexedDB, so it survives
- * the full navigation to the toilet's page) and mark the row with the save's `updatedAt`
- * so an in-flight delta read before the save can't undo it. Best effort: the save itself
- * has succeeded, and the next delta re-delivers the change anyway (its cursor overlaps).
- *
- * The detail itself is not cached here: the redirect is a full page load, which resets the
- * in-memory detail cache, and the toilet page's own fetch returns the saved version.
- */
-const applySavedLocally = async (body: unknown, id: string) => {
-  const compressed = compressedFromSaveBody(body, id);
-  if (compressed === undefined) return;
-  const updatedAt = isRecord(body) && typeof body.updatedAt === "string" ? body.updatedAt : null;
-  try {
-    await applyLocalMutation(id, compressed, updatedAt);
-  } catch (error) {
-    console.error("Couldn't update the cached map data:", error);
-  }
-};
 
 /** A click the browser opens in a new tab or window (or not at all): the form stays open. */
 const opensElsewhere = (e: MouseEvent) =>
@@ -627,7 +591,7 @@ export default function LooForm({
           // The toilet's "You suggested a change" notice (ToiletDetailsPanel reads it). A new
           // toilet has no page yet, so nothing is stored for it.
           if (mode === "edit" && looId) {
-            rememberPendingChange(looId, "edit", action.pendingId ?? null);
+            rememberPendingChange(looId, "edit", action.pendingId);
           }
           setStatus({ kind: "done", outcome: "queued" });
           return;
@@ -638,7 +602,7 @@ export default function LooForm({
         case "saved":
           clearDraft(storageKey);
           setStatus({ kind: "saved" });
-          await applySavedLocally(body, action.id);
+          await applyWriteLocally(action.id, body);
           // The map confirms it in a toast: "added" says a new toilet is on the map. Replaced,
           // not pushed: Back would otherwise restore this finished form, busy and disabled,
           // from the browser's back/forward cache.
@@ -666,7 +630,13 @@ export default function LooForm({
         case "paused":
           showSubmitError({ kind: action.kind }, alertsRef);
           return;
-        case "error": {
+        case "rateLimited":
+          showSubmitError({ kind: "message", message: WRITE_MESSAGES.rateLimited }, alertsRef);
+          return;
+        case "error":
+          showSubmitError({ kind: "message", message: action.message }, alertsRef);
+          return;
+        case "invalid": {
           const mapped = fieldErrorsFromIssues(action.issues, FIELD_ORDER);
           const mappedFields = Object.entries(mapped.fields) as [LooFormField, string][];
           if (mappedFields.length > 0) {
@@ -1054,7 +1024,7 @@ export default function LooForm({
         )}
 
         {submitError?.kind === "auth" && (
-          <Notice tone="error" title="Your sign-in has expired" headingLevel={2}>
+          <Notice tone="error" title={WRITE_MESSAGES.signInExpired} headingLevel={2}>
             <a
               href={loginHref(currentPath(fallbackPath))}
               onClick={() => {
@@ -1071,8 +1041,8 @@ export default function LooForm({
 
         {submitError?.kind === "paused" && (
           // The form keeps everything entered, so it can be sent once editing is back.
-          <Notice tone="warning" title={EDITING_PAUSED_TITLE} headingLevel={2}>
-            {EDITING_PAUSED_MESSAGE} Your changes are still here.
+          <Notice tone="warning" title={WRITE_MESSAGES.pausedTitle} headingLevel={2}>
+            {WRITE_MESSAGES.paused} Your changes are still here.
           </Notice>
         )}
 

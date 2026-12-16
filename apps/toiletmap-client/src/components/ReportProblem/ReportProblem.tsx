@@ -13,9 +13,8 @@ import {
   reportLoo,
   restoreLoo,
 } from "../../api/reports";
-import { EDITING_PAUSED_MESSAGE, EDITING_PAUSED_TITLE } from "../../api/writeMode";
+import { WRITE_MESSAGES } from "../../api/writes";
 import { currentPath, loginHref } from "../../utils/returnTo";
-import { sessionEndedSinceLoad } from "../../utils/siteNav";
 import { formatDistance, NEARBY_LIST_DISTANCE } from "../LooForm/geometry";
 import { compassDirection } from "../ReviewChanges/describeChanges";
 import styles from "./ReportProblem.module.css";
@@ -242,12 +241,6 @@ export default function ReportProblem({
 
   const onSubmit = async () => {
     if (!choice || isFixInstead(choice) || submitting) return;
-    // Signed in at page load but the session has ended since: sent now, the report would be
-    // queued as anonymous. Ask the visitor to sign in again instead.
-    if (sessionEndedSinceLoad(isAuthenticated)) {
-      setSubmitError({ kind: "auth" });
-      return;
-    }
     setSubmitting(true);
     setSubmitError(null);
     const result = await reportLoo(loo.id, {
@@ -255,6 +248,7 @@ export default function ReportProblem({
       details,
       duplicateOf: duplicateOf ?? undefined,
       baseUpdatedAt: loo.updatedAt,
+      signedInAtLoad: isAuthenticated,
     });
     setSubmitting(false);
     if (
@@ -273,15 +267,11 @@ export default function ReportProblem({
 
   const onUndo = async () => {
     if (outcome?.kind !== "applied" || undo.status === "sending") return;
-    // As for the report: an ended session would be queued, so it isn't sent.
-    if (sessionEndedSinceLoad(isAuthenticated)) {
-      setUndo({ status: "done", outcome: { kind: "auth" } });
-      return;
-    }
     setUndo({ status: "sending" });
     const result = await restoreLoo(loo.id, {
       details: "Undone straight after reporting it by mistake.",
       baseUpdatedAt: outcome.loo.updatedAt,
+      signedInAtLoad: isAuthenticated,
     });
     if (result.kind === "queued") rememberPendingChange(loo.id, "restore", result.pendingId);
     setUndo({ status: "done", outcome: result });
@@ -340,7 +330,7 @@ export default function ReportProblem({
       message = "A moderator will review your request to put it back.";
     } else if (r.kind === "paused") {
       variant = "error";
-      message = `${EDITING_PAUSED_TITLE}, so we couldn't undo that yet. Please try again later.`;
+      message = `${WRITE_MESSAGES.pausedTitle}, so we couldn't undo that yet. Please try again later.`;
     } else {
       variant = "error";
       message =
@@ -527,8 +517,8 @@ export default function ReportProblem({
         {submitError && (
           <div ref={submitErrorRef} tabIndex={-1} className={styles.submitError}>
             {submitError.kind === "paused" ? (
-              <Notice tone="warning" title={EDITING_PAUSED_TITLE} headingLevel={2}>
-                {EDITING_PAUSED_MESSAGE}
+              <Notice tone="warning" title={WRITE_MESSAGES.pausedTitle} headingLevel={2}>
+                {WRITE_MESSAGES.paused}
               </Notice>
             ) : (
               <Notice tone="error">{renderSubmitError(submitError)}</Notice>
@@ -565,11 +555,13 @@ export default function ReportProblem({
     if (error.kind === "auth") {
       return (
         <>
-          Your sign-in has expired. <a href={signInHref()}>Sign in again</a> to send your report.
+          {WRITE_MESSAGES.signInExpired}. <a href={signInHref()}>Sign in again</a> to send your
+          report.
         </>
       );
     }
     if (error.kind === "rateLimited") {
+      // Its own wording, not WRITE_MESSAGES.rateLimited: this flow speaks of reports throughout.
       return "You've sent a lot of reports in a short time. Please wait a few minutes and try again.";
     }
     if (error.kind === "error") {
