@@ -304,7 +304,7 @@ export const mapViewPath = ({ lat, lng }: Coordinates): string =>
   })}`;
 
 /** A proposal's cell in a toilet's block: what it sets the field to, if anything. */
-export type BlockCell =
+type BlockCell =
   /** The proposal does not set this field. */
   | { sets: false }
   | {
