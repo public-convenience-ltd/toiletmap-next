@@ -148,9 +148,9 @@ from the toilet as it is then, and the card warns when the base is stale
 ([moderation](#moderation)).
 
 Several queued edits to one toilet stay separate pending changes, each against the toilet as
-it was when sent; they are reviewed oldest first, and where two change the same field the one
-approved last is kept. The edit form says when the visitor already has one waiting, and that
-it shows the toilet without it.
+it was when sent; the review queue lists them oldest first, and where two change the same
+field the one approved last is kept. The edit form says when the visitor already has one
+waiting, and that it shows the toilet without it.
 
 ## Daily cap
 
@@ -187,6 +187,9 @@ shown as unreadable and cannot be approved, so it stays in the queue until it is
 reader is fixed. A new toilet queued without a location is one of these; its card says to reject
 it. The page shows the submitter's contributor name or "Anonymous", never
 their IP or Auth0 sub. Approve and reject are refused while `write_mode` is `read-only`.
+Changes to one toilet are not merged: where two set the same field, the one approved last is
+kept. So a card says how many other changes to its toilet are waiting, whether any was sent
+earlier, and which of its fields an earlier one also sets (`listForReview`).
 
 ## Attribution
 

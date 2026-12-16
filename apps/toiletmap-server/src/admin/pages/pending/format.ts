@@ -1,8 +1,8 @@
 /**
  * Pure helpers for the review queue (`/admin/pending`): field labels, how values are shown,
- * removal-category labels, what a change would modify, and whether the toilet changed after the
- * change was sent. Stored payloads are read by services/pending-change/payloads.ts. No rendering
- * here: see view.tsx. Unit tests:
+ * removal-category labels, what a change would modify, whether the toilet changed after the
+ * change was sent, and what other changes to it are waiting. Stored payloads are read by
+ * services/pending-change/payloads.ts. No rendering here: see view.tsx. Unit tests:
  * test/unit/admin-pending-format.test.ts.
  */
 import { formatRange, SHORT_DAYS, sameDay } from "@toiletmap/opening-hours";
@@ -13,7 +13,10 @@ import type {
   RemovalCategory,
 } from "../../../services/loo/types";
 import type { PayloadIssue, PendingChangeRead } from "../../../services/pending-change/payloads";
-import type { AreaContext } from "../../../services/pending-change/pending-change.service";
+import type {
+  AreaContext,
+  SameToilet,
+} from "../../../services/pending-change/pending-change.service";
 
 export type FieldKey = keyof LooMutationAttributes;
 
@@ -208,6 +211,32 @@ export const createValues = (
 /** "3 fields unchanged" (or null for none). */
 export const unchangedLabel = (count: number): string | null =>
   count > 0 ? `${count} ${count === 1 ? "field" : "fields"} unchanged` : null;
+
+/**
+ * What a card says when other changes to its toilet are waiting: how many, whether they come
+ * before it, and the fields an earlier one also sets, which it would replace if approved after.
+ */
+export const sameToiletText = ({ others, earlier, shared, sharedBy }: SameToilet): string => {
+  const waiting =
+    others === 1
+      ? "1 other change to this toilet is waiting"
+      : `${others} other changes to this toilet are waiting`;
+  const all = others === 1 ? "" : others === 2 ? "both " : "all ";
+  const when =
+    earlier === 0
+      ? `${all}sent after this one`
+      : earlier === others
+        ? `${all}sent before this one`
+        : `${earlier} sent before this one`;
+  const text = `${waiting}, ${when}. Review them oldest first.`;
+  if (shared.length === 0) return text;
+  const labels = FIELD_ORDER.filter((key) => shared.includes(key))
+    .map((key) => FIELD_LABELS[key])
+    .join(", ");
+  return sharedBy === 1
+    ? `${text} An earlier change also sets: ${labels}. Approving this one first means the earlier one will replace it there if approved later.`
+    : `${text} Earlier changes also set: ${labels}. Approving this one first means they will replace it there if approved later.`;
+};
 
 /**
  * True when the toilet was saved again after the change was sent: its `updated_at` now differs

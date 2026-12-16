@@ -166,7 +166,7 @@ const pendingSuggestionNotice = (at: string) =>
   `You already have a change to this toilet waiting for review, sent ${formatSuggestedOn(at)}. This form shows the toilet as it is on the map now, without that change. Anything you send now is reviewed as a separate change, and a moderator will see both.`;
 /** Added to the queued screen when an earlier change of theirs to this toilet is still waiting. */
 export const EARLIER_CHANGE_WAITING =
-  "Your earlier change to this toilet is still waiting too; a moderator will review them in the order you sent them.";
+  "Your earlier change to this toilet is still waiting too; a moderator will check each one.";
 /** Read out with the disabled "No changes to save" button on the edit form. */
 export const NO_CHANGES_HINT = "Change any answer to save.";
 
