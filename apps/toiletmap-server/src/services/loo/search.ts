@@ -1,10 +1,9 @@
 import { MAX_SEARCH_LIMIT, MIN_SEARCH_LIMIT } from "../../common/constants";
 import type { Prisma, PrismaClientInstance } from "../../prisma";
 import type { SearchQuery } from "../../routes/loos/schemas";
-import { areaSelection, buildAreaFromJoin, mapLoo, rawLooToToilets } from "./mappers";
+import { areaSelection, mapLoo, mapRawLooRow } from "./mappers";
 import { buildSearchQueries } from "./sql";
 import type { LooResponse } from "./types";
-import { RawLooRowSchema } from "./types";
 
 /** Parameters for {@link searchLegacy} (legacy GraphQL `loos`). */
 export type LegacyLooSearchParams = {
@@ -45,16 +44,7 @@ export async function search(
   const total =
     countRows.length > 0 && countRows[0]?.count !== undefined ? Number(countRows[0].count) : 0;
 
-  const data = rows.map((loo) => {
-    const validated = RawLooRowSchema.parse(loo);
-    return mapLoo({
-      ...rawLooToToilets(validated),
-      areas: buildAreaFromJoin(validated.area_name, validated.area_type),
-      contributors_count: validated.contributors_count,
-    });
-  });
-
-  return { data, total };
+  return { data: rows.map(mapRawLooRow), total };
 }
 
 /**
