@@ -168,7 +168,11 @@ export const pendingApproveFields = async (
     case "already_reviewed":
       return redirectWithNotice(c, "already-reviewed", back);
     case "approved":
-      return redirectWithNotice(c, result.detail, back);
+      return redirectWithNotice(
+        c,
+        result.detail === "approved" ? "approved-fields" : result.detail,
+        back,
+      );
     default:
       return result satisfies never;
   }

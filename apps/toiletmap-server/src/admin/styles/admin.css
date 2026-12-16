@@ -410,6 +410,13 @@
   overflow-wrap: anywhere;
 }
 
+/* Under a field's name: that the changes setting it differ. */
+.admin-field__note {
+  display: block;
+  margin-block-start: var(--space-3xs);
+  font-weight: 400;
+}
+
 .admin-field > dd {
   min-width: 0;
   margin: 0;
@@ -470,10 +477,21 @@
   font-weight: 400;
 }
 
-/* Several changes to one toilet: the changes listed in order, and each one's decision. */
+/* "Show on a map" and "Open on the map": each a finger high (--tap-min), not two small lines. */
+.admin-location summary {
+  line-height: var(--tap-min);
+  cursor: pointer;
+}
+
+.admin-location a {
+  display: inline-flex;
+  align-items: center;
+  min-block-size: var(--tap-min);
+}
+
+/* Several changes to one toilet: one row per change, in order, ruled apart. */
 .admin-block-list {
   display: grid;
-  gap: var(--space-xs);
   margin-inline: 0;
   margin-block-end: 0;
   padding: 0;
@@ -507,18 +525,36 @@
   font-size: var(--text--1);
 }
 
-/* One change inside its toilet's block: a panel ruled at the start, its decision at its foot. */
+/*
+ * One change inside its toilet's block: a row of its number and kind, sender, flags and its
+ * decision at the end, wrapping on a phone; what it does, when shown, under the row.
+ */
 .admin-block__change {
-  display: grid;
-  gap: var(--space-2xs);
-  padding: var(--space-xs) var(--space-s);
-  border: var(--admin-hairline) solid var(--admin-rule);
-  border-inline-start: var(--admin-rule-thick) solid var(--admin-rule-strong);
-  border-radius: var(--radius-md);
+  padding-block: var(--space-xs);
+  border-top: var(--admin-hairline) solid var(--admin-rule);
 }
 
 .admin-block__change > * {
+  margin-block-end: 0;
+}
+
+.admin-block__change > * + * {
+  margin-block-start: var(--space-2xs);
+}
+
+.admin-block__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3xs) var(--space-s);
+}
+
+.admin-block__row > * {
   margin: 0;
+}
+
+.admin-block__row > .admin-actions {
+  margin-inline-start: auto;
 }
 
 .admin-block__title {
@@ -526,23 +562,15 @@
   line-height: 1.3;
 }
 
-/* If every edit in a block is approved in order: what the toilet ends as. */
-.admin-review__outcome {
-  display: grid;
-  gap: var(--space-2xs);
-  padding: var(--space-xs) var(--space-s);
-  border-radius: var(--radius-md);
-  background: var(--color-light-grey);
-}
-
-.admin-review__outcome > * {
-  margin: 0;
-}
-
 /* Cards in the queue and inbox keep more of the width for their content on a phone. */
 @media (max-width: 599px) {
   .admin-list > .admin-card {
     padding-inline: var(--space-s);
+  }
+
+  /* A field with a map: its lines take the whole width, labels above values, so maps fit. */
+  .admin-field__lines:has(.admin-map-pair) > .admin-field__line {
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 

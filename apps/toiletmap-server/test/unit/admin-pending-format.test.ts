@@ -253,23 +253,7 @@ describe("pending format: several changes to one toilet", () => {
     expect(near[0]?.cells.map((cell) => cell.sets && cell.conflictsWith)).toEqual([[], []]);
   });
 
-  it("says what approving every edit in order leaves, as approval diffs each one", () => {
-    const rows = blockRows(
-      [
-        { position: 1, fields: { notes: "First", name: "Renamed" } },
-        { position: 2, fields: { notes: "Second" } },
-        // Sets the name back: the result is the name as it is now.
-        { position: 3, fields: { name: "Park loo" } },
-      ],
-      loo(),
-    );
-    expect(rows.map(({ key, result }) => [key, result])).toEqual([
-      ["name", "Park loo"],
-      ["notes", "Second"],
-    ]);
-  });
-
-  it("shows areas by name in the result", () => {
+  it("shows areas by name", () => {
     const camden = "c".repeat(24);
     const islington = "d".repeat(24);
     const areas = {
@@ -280,7 +264,9 @@ describe("pending format: several changes to one toilet", () => {
       ]),
     };
     const moved = blockRows([{ position: 1, fields: { areaId: islington } }], loo(), areas);
-    expect(moved.map(({ now, result }) => [now, result])).toEqual([["Camden", "Islington"]]);
+    expect(moved.map(({ now, cells }) => [now, cells[0]?.sets && cells[0].value])).toEqual([
+      ["Camden", "Islington"],
+    ]);
     const back = blockRows(
       [
         { position: 1, fields: { areaId: islington } },
@@ -289,13 +275,12 @@ describe("pending format: several changes to one toilet", () => {
       loo(),
       areas,
     );
-    expect(back[0]?.result).toBe("Camden");
+    expect(back[0]?.cells.map((cell) => cell.sets && cell.value)).toEqual(["Islington", "Camden"]);
   });
 
-  it("names the changes a cell conflicts with", () => {
-    expect(conflictText([2])).toBe("Conflicts with change 2");
-    expect(conflictText([1, 3])).toBe("Conflicts with changes 1 and 3");
-    expect(conflictText([1, 2, 4])).toBe("Conflicts with changes 1, 2 and 4");
+  it("says once which changes set a field differently", () => {
+    expect(conflictText([1, 3])).toBe("Changes 1 and 3 differ. Choose one.");
+    expect(conflictText([1, 2, 4])).toBe("Changes 1, 2 and 4 differ. Choose one.");
   });
 });
 

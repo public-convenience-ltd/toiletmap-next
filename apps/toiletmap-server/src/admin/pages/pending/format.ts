@@ -2,7 +2,7 @@
  * Pure helpers for the review queue (`/admin/pending`): field labels, how values are shown,
  * removal-category labels, what a change would modify, how far and which way a move goes, the
  * toilets near a new one, whether and how the toilet changed after the change was sent, and the
- * fields of several changes to one toilet with what approving them all leaves. Stored payloads are read by
+ * fields of several changes to one toilet. Stored payloads are read by
  * services/pending-change/payloads.ts. No rendering here: see view.tsx. Unit tests:
  * test/unit/admin-pending-format.test.ts.
  */
@@ -15,14 +15,12 @@ import {
   isStaleBase,
   type LooDiffBase,
 } from "../../../services/loo/diff";
-import type { LooMutationBase } from "../../../services/loo/loo.service";
 import type {
   Coordinates,
   LooMutationAttributes,
   LooResponse,
   RemovalCategory,
 } from "../../../services/loo/types";
-import { planUpdate } from "../../../services/loo-write/update-steps";
 import type { PayloadIssue, PendingChangeRead } from "../../../services/pending-change/payloads";
 import type { AreaContext } from "../../../services/pending-change/pending-change.service";
 
@@ -316,14 +314,12 @@ type BlockCell =
       conflictsWith: number[];
     };
 
-/** One row of a toilet's block: a field, its value now, each proposal's cell and the result. */
+/** One row of a toilet's block: a field, its value now and each proposal's cell. */
 export type BlockRow = {
   key: FieldKey;
   label: string;
   now: unknown;
   cells: BlockCell[];
-  /** What the field holds once every proposal is approved in order. */
-  result: unknown;
 };
 
 /** True when two values of `key` are equal as approval compares them (diffMutation). */
@@ -334,20 +330,14 @@ const sameValue = (key: FieldKey, a: unknown, b: unknown): boolean =>
 
 /**
  * Several edits to one toilet together (`edits`: each with its position in the block, in
- * the order they were sent): a row per field any of them would change on the toilet now, and
- * what approving all of them in this order leaves in each, worked out as approval does, by
- * applying each edit's `planUpdate` in turn to the toilet as the one before left it.
+ * the order they were sent): a row per field any of them would change on the toilet now, with
+ * a cell per edit.
  */
 export const blockRows = (
   edits: Array<{ position: number; fields: LooMutationAttributes }>,
   current: LooResponse,
   areas: AreaContext = {},
 ): BlockRow[] => {
-  const base: LooMutationBase = { ...current, areaId: areas.currentAreaId ?? null };
-  let state = base;
-  for (const { fields } of edits) {
-    state = { ...state, ...planUpdate(fields, state).changes } as LooMutationBase;
-  }
   const changing = new Set(
     edits.flatMap(({ fields }) =>
       editChanges(fields, current, areas).changes.map(({ key }) => key),
@@ -374,18 +364,9 @@ export const blockRows = (
           .map((other) => other.position),
       };
     }),
-    result:
-      key === "areaId" && sameValue(key, state.areaId, base.areaId)
-        ? currentValue(current, key)
-        : shownValue(key, state[key], areas),
   }));
 };
 
-/** "Conflicts with change 2", "Conflicts with changes 1 and 3". */
-export const conflictText = (positions: number[]): string => {
-  const list =
-    positions.length === 1
-      ? `change ${positions[0]}`
-      : `changes ${positions.slice(0, -1).join(", ")} and ${positions.at(-1)}`;
-  return `Conflicts with ${list}`;
-};
+/** Under a field the edits in `positions` set differently: "Changes 1 and 3 differ. Choose one." */
+export const conflictText = (positions: number[]): string =>
+  `Changes ${positions.slice(0, -1).join(", ")} and ${positions.at(-1)} differ. Choose one.`;

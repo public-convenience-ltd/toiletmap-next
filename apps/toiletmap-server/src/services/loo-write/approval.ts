@@ -240,8 +240,10 @@ export type FieldApprovalResult =
  * fields, as its own submitter; an edit with some fields applied is closed as approved and its
  * other fields are dropped. An edit with no field chosen is not touched. Either every choice is
  * applied or nothing is: the toilet having changed since `reviewedUpdatedAt` (the version the
- * moderator reviewed, checked before the first write), a change already reviewed, or a choice
- * that does not fit (`refused`) leaves every change pending.
+ * moderator reviewed), a change already reviewed, or a choice that does not fit (`refused`)
+ * leaves every change pending. The toilet's row is locked (`FOR UPDATE`) before the first edit
+ * reads it and checks that version, so until the transaction ends nobody else can write to it:
+ * every later edit reads the checked version, or this approval's own writes.
  */
 export const approveChosenFields = async (
   {
@@ -260,17 +262,20 @@ export const approveChosenFields = async (
     chosen.set(changeId, fields);
   }
 
-  // The reviewed version is one toilet's, as the page showed it: every edit must be to it, and
-  // it is checked before the first write. Later edits follow this approval's own writes.
+  // The reviewed version is one toilet's, as the page showed it: every edit must be to it. The
+  // first edit locks the row and checks that version; a no-op edit writes nothing, so the lock,
+  // not a write, is what keeps the version the later edits read the one that was checked.
   let looId: string | null | undefined;
   try {
     const result = await pendingChangeService.approveAll<ApprovalDetail>(
       [...chosen.keys()],
       reviewedBy,
-      (tx, change) => {
+      async (tx, change) => {
         const first = looId === undefined;
-        if (first) looId = change.loo_id;
-        else if (change.loo_id !== looId) throw new SelectionRefusedError();
+        if (first) {
+          looId = change.loo_id;
+          if (looId) await tx.$queryRaw`SELECT id FROM toilets WHERE id = ${looId} FOR UPDATE`;
+        } else if (change.loo_id !== looId) throw new SelectionRefusedError();
         return applyClaimed(
           looService,
           tx,
