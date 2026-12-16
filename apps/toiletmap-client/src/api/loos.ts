@@ -1,34 +1,11 @@
-import { getApiUrl } from "./config";
+import type { LooResponse } from "@toiletmap/api-contract";
+import { forgetSavedLooDetail, readSavedLooDetail, saveLooDetail } from "./savedLooDetails";
 
-export interface LooDetail {
-  id: string;
-  name: string | null;
-  location: { lat: number; lng: number } | null;
-  accessible: boolean | null;
-  allGender: boolean | null;
-  men: boolean | null;
-  women: boolean | null;
-  children: boolean | null;
-  babyChange: boolean | null;
-  radar: boolean | null;
-  automatic: boolean | null;
-  noPayment: boolean | null;
-  paymentDetails: string | null;
-  openingTimes: ([string, string] | [])[] | null;
-  updatedAt: string | null;
-  notes?: string | null;
-  active?: boolean | null;
-  removalReason?: string | null;
-  /** Why it was removed: permanently_closed | does_not_exist | not_public | duplicate | other. */
-  removalCategory?: string | null;
-  /** The toilet this one duplicates, when removed as a duplicate. */
-  duplicateOf?: string | null;
-  urinalOnly?: boolean | null;
-  attended?: boolean | null;
-  createdAt?: string | null;
-  verifiedAt?: string | null;
-  [key: string]: unknown;
-}
+/**
+ * A toilet as `GET /api/loos/:id` returns it. Browser code takes the type only: the
+ * schema lives with Zod, which never ships to the browser.
+ */
+export type LooDetail = LooResponse;
 
 // ---------------------------------------------------------------------------
 // In-memory detail cache (LRU) with ETag revalidation
@@ -58,11 +35,12 @@ const touch = (id: string, entry: DetailEntry) => {
 
 /**
  * Seeds the detail cache (tests, or a caller that already holds a server
- * response in this page). Without an `etag` the next `getLooById` does a full
- * (unconditional) fetch.
+ * response in this page), and saves it on the device. Without an `etag` the
+ * next `getLooById` does a full (unconditional) fetch.
  */
 export function primeLooDetail(loo: LooDetail, etag: string | null = null): void {
   touch(loo.id, { loo, etag });
+  saveLooDetail(loo, etag);
 }
 
 /** Drops one loo from the detail cache. */
@@ -80,67 +58,107 @@ export function clearLooDetailCache(): void {
   detailCache.clear();
 }
 
-export interface GetLooByIdOptions {
-  /**
-   * When true (default) a cached entry is revalidated with the server using
-   * `If-None-Match`; a 304 keeps (and returns) the cached object. When false a
-   * cached entry is returned without any request.
-   */
-  revalidate?: boolean;
-}
+/**
+ * How long a details request may take before it counts as failed, as an offline one does: a
+ * stalled connection then takes the same fallbacks instead of leaving the tap waiting.
+ */
+export const LOO_DETAIL_TIMEOUT_MS = 10_000;
 
 export interface LooDetailResult {
-  /** The loo, the cached copy when the request failed, or null (404, or failed with nothing cached). */
+  /**
+   * The loo; when the request failed, the copy in memory or else the one saved on this
+   * device; null on a 404, or when the request failed with no copy at all.
+   */
   loo: LooDetail | null;
   /**
    * True when the server answered for this request (200, 304, or 404, which is
    * definitive: the loo is gone). False when the request failed (network error,
-   * 5xx, bad body) or was skipped (`revalidate: false`), so `loo` may be out of date.
+   * 5xx, bad body, timeout), so `loo` may be out of date.
    */
   fresh: boolean;
+  /**
+   * Set when `loo` is the copy saved on this device on an earlier visit (not fresh): when the
+   * server last sent or confirmed it, in epoch ms.
+   */
+  savedAt?: number;
+}
+
+/** The response and its body (200 only), or a rejection after LOO_DETAIL_TIMEOUT_MS. */
+async function fetchDetail(
+  id: string,
+  headers: Record<string, string>,
+): Promise<{ response: Response; body: unknown }> {
+  const controller = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  // Raced rather than trusting the abort alone: a body read may not stop at the signal.
+  const timedOut = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      controller.abort();
+      reject(new Error(`Timed out after ${LOO_DETAIL_TIMEOUT_MS} ms`));
+    }, LOO_DETAIL_TIMEOUT_MS);
+  });
+  const request = (async () => {
+    const response = await fetch(`/api/loos/${encodeURIComponent(id)}`, {
+      headers,
+      signal: controller.signal,
+    });
+    return { response, body: response.status === 200 ? await response.json() : null };
+  })();
+  try {
+    return await Promise.race([request, timedOut]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** What a failed request returns: the copy in memory, else the one saved on the device. */
+async function fallback(id: string, cached: DetailEntry | undefined): Promise<LooDetailResult> {
+  if (cached) return { loo: cached.loo, fresh: false };
+  const saved = await readSavedLooDetail(id);
+  if (!saved) return { loo: null, fresh: false };
+  return { loo: saved.loo, fresh: false, savedAt: saved.savedAt };
 }
 
 /**
  * Fetches a loo's details through the in-memory cache and says whether the
- * server confirmed the result. Returns the cached object itself when the
- * server answers 304 (so callers can compare identity to detect "no change").
+ * server confirmed the result. A cached entry is revalidated with
+ * `If-None-Match`; when the server answers 304 the cached object itself is
+ * returned (so callers can compare identity to detect "no change"). What the
+ * server sends or confirms is also saved on the device (savedLooDetails.ts),
+ * for a failed request with nothing in memory to fall back to. Saving is not
+ * awaited and never rejects, so it can't delay or fail the caller.
  */
-export async function getLooDetail(
-  apiUrl: string,
-  id: string,
-  { revalidate = true }: GetLooByIdOptions = {},
-): Promise<LooDetailResult> {
+export async function getLooDetail(id: string): Promise<LooDetailResult> {
   const cached = detailCache.get(id);
-  if (cached && !revalidate) {
-    touch(id, cached);
-    return { loo: cached.loo, fresh: false };
-  }
 
   const headers: Record<string, string> = {};
   if (cached?.etag) headers["If-None-Match"] = cached.etag;
 
   try {
-    const response = await fetch(getApiUrl(apiUrl, `/api/loos/${encodeURIComponent(id)}`), {
-      headers,
-    });
+    const { response, body } = await fetchDetail(id, headers);
     if (response.status === 304 && cached) {
       touch(id, cached);
+      // Confirmed just now: the saved copy's date moves on with it.
+      saveLooDetail(cached.loo, cached.etag);
       return { loo: cached.loo, fresh: true };
     }
     if (response.status === 404) {
       evictLooDetail(id);
+      forgetSavedLooDetail(id);
       return { loo: null, fresh: true };
     }
-    if (!response.ok) {
+    if (response.status !== 200) {
       console.error(`Failed to fetch loo ${id}: ${response.status} ${response.statusText}`);
-      return { loo: cached?.loo ?? null, fresh: false };
+      return await fallback(id, cached);
     }
-    const loo = (await response.json()) as LooDetail;
-    touch(id, { loo, etag: response.headers?.get?.("ETag") ?? null });
+    const loo = body as LooDetail;
+    const etag = response.headers?.get?.("ETag") ?? null;
+    touch(id, { loo, etag });
+    saveLooDetail(loo, etag);
     return { loo, fresh: true };
   } catch (error) {
     console.error("Error getting loo details:", error);
-    return { loo: cached?.loo ?? null, fresh: false };
+    return await fallback(id, cached);
   }
 }
 
@@ -150,37 +168,6 @@ export async function getLooDetail(
  * is cached and the request failed. Use getLooDetail where a stale copy must
  * not be mistaken for the server's answer.
  */
-export async function getLooById(
-  apiUrl: string,
-  id: string,
-  options: GetLooByIdOptions = {},
-): Promise<LooDetail | null> {
-  return (await getLooDetail(apiUrl, id, options)).loo;
-}
-
-export async function getLoosByIds(apiUrl: string, ids: string[]): Promise<LooDetail[]> {
-  if (!ids.length) return [];
-
-  const results: LooDetail[] = [];
-  const chunkSize = 50;
-
-  for (let i = 0; i < ids.length; i += chunkSize) {
-    const chunk = ids.slice(i, i + chunkSize);
-    const params = new URLSearchParams();
-    for (const id of chunk) params.append("ids", id);
-
-    try {
-      const response = await fetch(getApiUrl(apiUrl, `/api/loos?${params.toString()}`));
-      if (response.ok) {
-        const json = (await response.json()) as { data: LooDetail[] };
-        results.push(...json.data);
-      } else {
-        console.error(`Failed to batch fetch loos: ${response.statusText}`);
-      }
-    } catch (error) {
-      console.error("Error batch fetching loos:", error);
-    }
-  }
-
-  return results;
+export async function getLooById(id: string): Promise<LooDetail | null> {
+  return (await getLooDetail(id)).loo;
 }

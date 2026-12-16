@@ -6,8 +6,10 @@ import {
   FEEDBACK_LOO_PARAM,
   FEEDBACK_PATH,
   FEEDBACK_TEXT_MAX_LENGTH,
+  FEEDBACK_TOPIC_PARAM,
   type FeedbackErrors,
   type FeedbackField,
+  type FeedbackTopic,
   feedbackHref,
   feedbackRoute,
   hasErrors,
@@ -39,13 +41,13 @@ export interface FeedbackFormInitial {
 }
 
 export interface FeedbackFormProps {
-  /** Base URL for the browser's API calls ("" = the same-origin /api proxy). */
-  apiUrl: string;
   loo?: FeedbackLoo | null;
+  /** Only changes the message box's hint, for a message about a toilet (`?topic=location`). */
+  topic?: FeedbackTopic | null;
   initial?: FeedbackFormInitial;
 }
 
-export const FIELD_IDS: Record<FeedbackField, string> = {
+const FIELD_IDS: Record<FeedbackField, string> = {
   text: "feedback-text",
   email: "feedback-email",
 };
@@ -57,7 +59,7 @@ const HINT_IDS: Record<FeedbackField, string> = {
 
 const errorId = (field: FeedbackField) => `${FIELD_IDS[field]}-error`;
 
-export const SUBMIT_LABEL = "Send feedback";
+const SUBMIT_LABEL = "Send feedback";
 
 /** The page's titles, the same as src/pages/feedback.astro sets on the server. */
 export const FEEDBACK_TITLES = {
@@ -80,7 +82,11 @@ export const FEEDBACK_INTRO_ATTRIBUTE = "data-feedback-intro";
  * Errors follow the add and edit forms: a summary at the top ("There's a problem") linking
  * to each field, which takes focus, plus the message by the field.
  */
-export default function FeedbackForm({ apiUrl, loo = null, initial = {} }: FeedbackFormProps) {
+export default function FeedbackForm({
+  loo = null,
+  topic = null,
+  initial = {},
+}: FeedbackFormProps) {
   const [text, setText] = useState(initial.text ?? "");
   const [email, setEmail] = useState(initial.email ?? "");
   const [errors, setErrors] = useState<FeedbackErrors>(initial.errors ?? {});
@@ -145,7 +151,7 @@ export default function FeedbackForm({ apiUrl, loo = null, initial = {} }: Feedb
       return;
     }
     setSubmitting(true);
-    const outcome = await sendFeedback(apiUrl, { text, email, route: feedbackRoute(loo?.id) });
+    const outcome = await sendFeedback({ text, email, route: feedbackRoute(loo?.id) });
     setSubmitting(false);
     switch (outcome.kind) {
       case "sent":
@@ -181,19 +187,19 @@ export default function FeedbackForm({ apiUrl, loo = null, initial = {} }: Feedb
         <div class={styles.actions}>
           {looHref ? (
             <>
-              <Button htmlElement="a" variant="primary" href={looHref}>
+              <Button variant="primary" href={looHref}>
                 Back to the toilet
               </Button>
-              <Button htmlElement="a" variant="secondary" href="/">
+              <Button variant="secondary" href="/">
                 Back to the map
               </Button>
             </>
           ) : (
-            <Button htmlElement="a" variant="primary" href="/">
+            <Button variant="primary" href="/">
               Back to the map
             </Button>
           )}
-          <Button htmlElement="a" variant="secondary" href={feedbackHref(loo?.id)}>
+          <Button variant="secondary" href={feedbackHref(loo?.id)}>
             Send another message
           </Button>
         </div>
@@ -271,14 +277,18 @@ export default function FeedbackForm({ apiUrl, loo = null, initial = {} }: Feedb
 
       <form method="post" action={FEEDBACK_PATH} noValidate onSubmit={onSubmit}>
         {loo && <input type="hidden" name={FEEDBACK_LOO_PARAM} value={loo.id} />}
+        {loo && topic && <input type="hidden" name={FEEDBACK_TOPIC_PARAM} value={topic} />}
 
         <div class={styles.field}>
           <label for={FIELD_IDS.text} class={styles.label}>
             Your message
           </label>
           <p id={HINT_IDS.text} class={styles.hint}>
-            Tell us what's wrong, what's missing or what we could do better. The Toilet Map team
-            reads every message, so please don't include personal details such as your phone number.
+            {loo && topic === "location"
+              ? "Tell us where you think it is, for example “it's inside the station”. A moderator will move the pin."
+              : "Tell us what's wrong, what's missing or what we could do better."}{" "}
+            The Toilet Map team reads every message, so please don't include personal details such
+            as your phone number.
           </p>
           {errors.text && (
             <p id={errorId("text")} class={styles.error}>
@@ -340,7 +350,6 @@ export default function FeedbackForm({ apiUrl, loo = null, initial = {} }: Feedb
 
         <div class={styles.actions}>
           <Button
-            htmlElement="button"
             type="submit"
             variant="primary"
             disabled={submitting}
@@ -349,7 +358,7 @@ export default function FeedbackForm({ apiUrl, loo = null, initial = {} }: Feedb
             {submitting ? "Sending…" : SUBMIT_LABEL}
           </Button>
           {looHref && (
-            <Button htmlElement="a" variant="secondary" href={looHref}>
+            <Button variant="secondary" href={looHref}>
               Back to the toilet
             </Button>
           )}

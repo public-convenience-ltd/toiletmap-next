@@ -1,30 +1,44 @@
 // @vitest-environment node
 import { existsSync, readFileSync, statSync } from "node:fs";
-import { join, resolve } from "node:path";
-import { pathToFileURL } from "node:url";
+import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import type { LooDetail } from "./api/loos";
+import { blankLoo } from "./api/loos.testutil";
+import { CSP_HEADER, inlineScripts, scriptHash } from "./server/csp/securityHeaders";
+import { builtWorker, DIST_CLIENT, hasBuild } from "./test/builtWorker.testutil";
 import { env as workerEnv } from "./test/cloudflare-workers.stub";
+import { jsonResponse } from "./test/stubs.testutil";
 
 /**
  * Pages, statuses and meta from the built worker (dist/server/entry.mjs): the real 404 on
- * /loos/:id, the toilet's meta and JSON-LD, the 500 page, robots.txt, the sitemap and RSS.
+ * /loos/:id, the toilet's meta and JSON-LD, the 500 page, the CSP's script hashes, robots.txt,
+ * the sitemap and RSS.
  *
- * Like render.test.ts this needs `astro build` output. It is skipped when dist/ is missing
- * or was built before these routes existed (no /robots.txt in the build manifest), so a stale
- * dist/ can't fail it. The API is a fake service binding (env.API), so nothing leaves the
- * machine; ASSETS serves dist/client, which is where the prerendered 500 page and RSS live.
+ * Like render.test.ts this needs `astro build` output: without it, or with a build from before
+ * these routes, it is skipped locally and fails in CI (src/test/builtWorker.testutil.ts). The
+ * API is a fake service binding (env.API), so nothing leaves the machine; ASSETS serves dist/client, which is where the prerendered 500 page and RSS live.
  */
-const distDir = resolve(import.meta.dirname, "../dist");
-const entryPath = join(distDir, "server/entry.mjs");
-const built =
-  existsSync(entryPath) && readFileSync(entryPath, "utf8").includes('"route":"/robots.txt"');
+const built = hasBuild({
+  routes: [
+    "/",
+    "/404",
+    "/loos/[id]",
+    "/loos/[id]/edit",
+    "/loos/[id]/remove",
+    "/contributions",
+    "/robots.txt",
+    "/sitemap.xml",
+  ],
+  files: ["500.html", "posts/rss.xml"],
+});
 
 const SITE = "https://www.toiletmap.org.uk";
 const ID = "0123456789abcdef01234567";
 const UNKNOWN_ID = "ffffffffffffffffffffffff";
 
-const activeLoo = {
-  id: ID,
+/** A toilet exactly as the contract describes it, so the pages read it without a warning. */
+const activeLoo: LooDetail = {
+  ...blankLoo(ID),
   name: "Victoria Park",
   area: [{ name: "Tower Hamlets", type: "London Borough" }],
   location: { lat: 51.5362, lng: -0.0392 },
@@ -39,26 +53,32 @@ const activeLoo = {
   noPayment: true,
   paymentDetails: null,
   openingTimes: [["09:00", "17:00"], ["09:00", "17:00"], [], [], [], [], []],
+  createdAt: "2024-03-01T09:00:00.000Z",
   updatedAt: "2026-10-01T12:00:00.000Z",
+  verifiedAt: "2026-10-01T12:00:00.000Z",
+  contributorsCount: 3,
+  geohash: "gcpvnfb6w",
   active: true,
 };
 
-type ApiHandler = (request: Request) => Response | Promise<Response>;
+/** The active toilet with fields the contract does not allow, valued so a leak would show. */
+const offContract = (fields: Record<string, unknown>) => () =>
+  jsonResponse(200, { ...activeLoo, ...fields });
+const SECRET = "secret-value@example.com";
 
-const json = (status: number, body: unknown) =>
-  new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+type ApiHandler = (request: Request) => Response | Promise<Response>;
 
 /** The fake toiletmap-server: one active and one removed toilet, everything else 404. */
 const defaultApi: ApiHandler = (request) => {
   const { pathname } = new URL(request.url);
-  if (pathname === `/api/loos/${ID}`) return json(200, activeLoo);
+  if (pathname === `/api/loos/${ID}`) return jsonResponse(200, activeLoo);
   if (pathname === "/api/loos/bbbbbbbbbbbbbbbbbbbbbbbb") {
-    return json(200, { ...activeLoo, id: "bbbbbbbbbbbbbbbbbbbbbbbb", active: false });
+    return jsonResponse(200, { ...activeLoo, id: "bbbbbbbbbbbbbbbbbbbbbbbb", active: false });
   }
   if (pathname === "/api/loos/dump") {
-    return json(200, { data: [[ID, "gcpvn", 9]], count: 1, cursor: "x" });
+    return jsonResponse(200, { data: [[ID, "gcpvn", 9]], count: 1, cursor: "x" });
   }
-  return json(404, { message: "Not Found" });
+  return jsonResponse(404, { message: "Not Found" });
 };
 
 /** ASSETS: files from dist/client, the way the Workers assets binding serves them. */
@@ -66,7 +86,7 @@ const assets = {
   fetch: (input: Request | string): Promise<Response> => {
     const { pathname } = new URL(typeof input === "string" ? input : input.url);
     for (const candidate of [pathname, `${pathname}.html`, `${pathname}/index.html`]) {
-      const file = join(distDir, "client", candidate);
+      const file = join(DIST_CLIENT, candidate);
       if (existsSync(file) && statSync(file).isFile()) {
         return Promise.resolve(
           new Response(readFileSync(file), {
@@ -80,10 +100,16 @@ const assets = {
 };
 
 const apiCalls: string[] = [];
+/** The Authorization header of each API call, in order. */
+const apiAuthorizations: Array<string | null> = [];
 
 const fetchBuilt = async (
   path: string,
-  { environment = "production", api = defaultApi }: { environment?: string; api?: ApiHandler } = {},
+  {
+    environment = "production",
+    api = defaultApi,
+    headers,
+  }: { environment?: string; api?: ApiHandler; headers?: Record<string, string> } = {},
 ) => {
   const bindings = {
     ASSET: assets,
@@ -93,17 +119,19 @@ const fetchBuilt = async (
     API: {
       fetch: (request: Request) => {
         apiCalls.push(new URL(request.url).pathname);
+        apiAuthorizations.push(request.headers.get("authorization"));
         return Promise.resolve(api(request));
       },
     },
   };
   Object.assign(workerEnv, bindings);
-  const entry = (await import(/* @vite-ignore */ pathToFileURL(entryPath).href)) as {
-    default: { fetch: (req: Request, env: unknown, ctx: unknown) => Promise<Response> };
-  };
-  return entry.default.fetch(new Request(`http://localhost:4321${path}`), bindings, {
-    waitUntil: () => undefined,
-  });
+  return (await builtWorker()).fetch(
+    new Request(`http://localhost:4321${path}`, { headers }),
+    bindings,
+    {
+      waitUntil: () => undefined,
+    },
+  );
 };
 
 /** The parsed JSON-LD blocks of a page. */
@@ -112,8 +140,12 @@ const jsonLd = (html: string) =>
     (match) => JSON.parse(match[1]) as Record<string, unknown>,
   );
 
+/** Whether the map island's serialised props carry the toilet (`initialToilet`). */
+const islandHandsOverToilet = (html: string) => /initialToilet&quot;:\[0,\{/.test(html);
+
 afterEach(() => {
   apiCalls.length = 0;
+  apiAuthorizations.length = 0;
   vi.restoreAllMocks();
 });
 
@@ -138,8 +170,10 @@ describe("/loos/:id in the built worker (needs dist/ from `astro build`; skipped
   it.skipIf(!built)(
     "an active toilet has its title, description, canonical and JSON-LD",
     async () => {
+      const warn = vi.spyOn(console, "warn");
       const response = await fetchBuilt(`/loos/${ID}`);
       expect(response.status).toBe(200);
+      expect(warn).not.toHaveBeenCalled();
       const html = await response.text();
       expect(html).toContain("<title>Victoria Park, Tower Hamlets – Toilet Map</title>");
       expect(html).toContain(`<link rel="canonical" href="${SITE}/loos/${ID}">`);
@@ -167,6 +201,8 @@ describe("/loos/:id in the built worker (needs dist/ from `astro build`; skipped
       // Still the map page, with the panel opening on this toilet.
       expect(html).toContain('class="map-page"');
       expect(html).toContain(ID);
+      // Handed to the island, which opens it without fetching it again.
+      expect(islandHandsOverToilet(html)).toBe(true);
     },
   );
 
@@ -183,13 +219,26 @@ describe("/loos/:id in the built worker (needs dist/ from `astro build`; skipped
 
   it.skipIf(!built)("when the API is down the map still renders, with generic meta", async () => {
     vi.spyOn(console, "error").mockImplementation(() => undefined);
-    const response = await fetchBuilt(`/loos/${ID}`, { api: () => json(503, {}) });
+    const response = await fetchBuilt(`/loos/${ID}`, { api: () => jsonResponse(503, {}) });
     expect(response.status).toBe(200);
     const html = await response.text();
     expect(html).toContain("<title>Toilet Map</title>");
     expect(html).toContain(`<link rel="canonical" href="${SITE}/loos/${ID}">`);
     expect(html).toContain('class="map-page"');
+    // Nothing to hand over: the island asks the API itself.
+    expect(islandHandsOverToilet(html)).toBe(false);
   });
+
+  it.skipIf(!built).each([`/loo/${ID}`, "/no-such-page"])(
+    "%s is a path the site does not serve: the 404 page, no redirect",
+    async (path) => {
+      const response = await fetchBuilt(path);
+      expect(response.status).toBe(404);
+      expect(response.headers.get("location")).toBeNull();
+      expect(await response.text()).toContain("<title>Page not found – Toilet Map</title>");
+      expect(apiCalls).toEqual([]);
+    },
+  );
 
   it.skipIf(!built)("the edit page 404s an unknown toilet with the site's 404 page", async () => {
     const response = await fetchBuilt(`/loos/${UNKNOWN_ID}/edit`);
@@ -201,11 +250,65 @@ describe("/loos/:id in the built worker (needs dist/ from `astro build`; skipped
     "the edit page answers 500 with the site's error page when the API fails",
     async () => {
       vi.spyOn(console, "error").mockImplementation(() => undefined);
-      const response = await fetchBuilt(`/loos/${ID}/edit`, { api: () => json(500, {}) });
+      const response = await fetchBuilt(`/loos/${ID}/edit`, { api: () => jsonResponse(500, {}) });
       expect(response.status).toBe(500);
       const html = await response.text();
       expect(html).toContain("Something went wrong");
       expect(html).toContain("<title>Something went wrong – Toilet Map</title>");
+    },
+  );
+
+  it.skipIf(!built)(
+    "a toilet with fields off the contract still renders, and the warning names fields and codes only",
+    async () => {
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+      const response = await fetchBuilt(`/loos/${ID}`, {
+        api: offContract({ accessible: SECRET, notes: { text: SECRET } }),
+      });
+      expect(response.status).toBe(200);
+      const html = await response.text();
+      expect(html).toContain("<title>Victoria Park, Tower Hamlets – Toilet Map</title>");
+      // Fields read as unknown aren't handed to the island: it fetches the toilet itself.
+      expect(islandHandsOverToilet(html)).toBe(false);
+      expect(warn).toHaveBeenCalledTimes(1);
+      const message = warn.mock.calls[0].join(" ");
+      expect(message).toBe(
+        `Loo ${ID} for the details page: read as unknown: accessible (invalid_type), notes (invalid_type)`,
+      );
+      expect(message).not.toContain(SECRET);
+    },
+  );
+
+  it.skipIf(!built)("the edit page answers 500 when any field is off the contract", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const error = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const response = await fetchBuilt(`/loos/${ID}/edit`, {
+      api: offContract({ babyChange: SECRET }),
+    });
+    expect(response.status).toBe(500);
+    expect(error.mock.calls.flat().join(" ")).toContain("needs babyChange");
+  });
+
+  it.skipIf(!built)(
+    "the report page answers 500 when updatedAt or active is off the contract",
+    async () => {
+      vi.spyOn(console, "warn").mockImplementation(() => undefined);
+      vi.spyOn(console, "error").mockImplementation(() => undefined);
+      for (const fields of [{ updatedAt: 42 }, { active: SECRET }]) {
+        const response = await fetchBuilt(`/loos/${ID}/remove`, { api: offContract(fields) });
+        expect(response.status, Object.keys(fields)[0]).toBe(500);
+      }
+    },
+  );
+
+  it.skipIf(!built)(
+    "the report page still renders when another field is off the contract",
+    async () => {
+      vi.spyOn(console, "warn").mockImplementation(() => undefined);
+      const response = await fetchBuilt(`/loos/${ID}/remove`, {
+        api: offContract({ babyChange: SECRET }),
+      });
+      expect(response.status).toBe(200);
     },
   );
 
@@ -223,6 +326,29 @@ describe("/loos/:id in the built worker (needs dist/ from `astro build`; skipped
     const graph = outer["@graph"] as Record<string, unknown>[];
     expect(graph.map((node) => node["@type"])).toEqual(["WebSite", "Organization"]);
   });
+});
+
+describe("inline scripts in the built worker (needs dist/; skipped without it)", () => {
+  // The build checks prerendered pages' inline scripts (src/integrations/securityHeaders.ts);
+  // these pages are rendered by the worker, whose CSP comes from src/middleware.ts.
+  it.skipIf(!built).each(["/", `/loos/${ID}`])(
+    "%s: the CSP allows every inline script the page carries",
+    async (path) => {
+      const response = await fetchBuilt(path);
+      expect(response.status).toBe(200);
+      const scripts = inlineScripts(await response.text());
+      // Astro's island loader at least: without one the check below proves nothing.
+      expect(scripts.length).toBeGreaterThan(0);
+      const scriptSrc =
+        response.headers
+          .get(CSP_HEADER)
+          ?.split(";")
+          .map((directive) => directive.trim().split(/\s+/))
+          .find(([name]) => name === "script-src") ?? [];
+      const hashes = await Promise.all(scripts.map(scriptHash));
+      expect(hashes.filter((hash) => !scriptSrc.includes(hash))).toEqual([]);
+    },
+  );
 });
 
 describe("robots.txt, sitemap and RSS in the built worker (needs dist/; skipped without it)", () => {
@@ -249,21 +375,107 @@ describe("robots.txt, sitemap and RSS in the built worker (needs dist/; skipped 
     const xml = await response.text();
     expect(xml).toContain(`<url><loc>${SITE}/</loc></url>`);
     expect(xml).toContain(`<url><loc>${SITE}/dataset</loc></url>`);
+    expect(xml).toContain(`<url><loc>${SITE}/dataset/reference</loc></url>`);
     expect(xml).toContain(`<url><loc>${SITE}/loos/${ID}</loc></url>`);
+    // Private and per visitor.
+    expect(xml).not.toContain("/contributions");
     expect(apiCalls).toEqual(["/api/loos/dump"]);
   });
 
   it.skipIf(!built)("the sitemap is a 503 to retry when the API is down", async () => {
     vi.spyOn(console, "error").mockImplementation(() => undefined);
-    const response = await fetchBuilt("/sitemap.xml", { api: () => json(500, {}) });
+    const response = await fetchBuilt("/sitemap.xml", { api: () => jsonResponse(500, {}) });
     expect(response.status).toBe(503);
     expect(response.headers.get("retry-after")).toBeTruthy();
   });
 
   it.skipIf(!built)("the RSS feed is built as a well-formed channel", () => {
-    const xml = readFileSync(join(distDir, "client/posts/rss.xml"), "utf8");
+    const xml = readFileSync(join(DIST_CLIENT, "posts/rss.xml"), "utf8");
     expect(xml.startsWith('<?xml version="1.0" encoding="UTF-8"?>')).toBe(true);
     expect(xml).toContain("<channel>");
     expect(xml).toContain(`<atom:link href="${SITE}/posts/rss.xml"`);
   });
+});
+
+describe("/contributions in the built worker (needs dist/; skipped without it)", () => {
+  const b64url = (value: unknown) => Buffer.from(JSON.stringify(value)).toString("base64url");
+  const token = (exp: number) =>
+    `${b64url({ alg: "RS256" })}.${b64url({ sub: "auth0|someone", exp })}.signature`;
+  const LIVE = token(Math.floor(Date.now() / 1000) + 3600);
+  const signedIn = (accessToken = LIVE) => ({
+    cookie: `signed_in=1; access_token=${accessToken}`,
+  });
+  const SIGN_IN = `/auth/login?returnTo=${encodeURIComponent("/contributions")}`;
+
+  const answer =
+    (body: unknown, status = 200): ApiHandler =>
+    (request) =>
+      new URL(request.url).pathname === "/api/contributions"
+        ? jsonResponse(status, body)
+        : defaultApi(request);
+  const CONTRIBUTIONS = {
+    summary: { added: 0, edited: 1, removed: 0, restored: 0, confirmed: 0 },
+    awaiting: [],
+    changes: [{ looId: ID, name: "Victoria Park", kind: "edited", at: "2026-12-01T10:00:00.000Z" }],
+    nextBefore: null,
+  };
+
+  it.skipIf(!built).each([
+    ["signed out", {}],
+    ["with an expired session", signedIn(token(1))],
+  ])("%s, sends the visitor to sign in and back, without asking the API", async (_, headers) => {
+    const response = await fetchBuilt("/contributions", { headers });
+    expect(response.status).toBe(302);
+    expect(response.headers.get("location")).toBe(SIGN_IN);
+    expect(response.headers.get("cache-control")).toBe("no-store");
+    expect(apiCalls).toEqual([]);
+  });
+
+  it.skipIf(!built)(
+    "sends the visitor to sign in when the API no longer accepts the session",
+    async () => {
+      const response = await fetchBuilt("/contributions", {
+        headers: signedIn(),
+        api: answer({ message: "Unauthorized" }, 401),
+      });
+      expect(response.status).toBe(302);
+      expect(response.headers.get("location")).toBe(SIGN_IN);
+    },
+  );
+
+  it.skipIf(!built)(
+    "answers 500 with the site's error page when the API fails, as the edit page does",
+    async () => {
+      vi.spyOn(console, "error").mockImplementation(() => undefined);
+      const response = await fetchBuilt("/contributions", {
+        headers: signedIn(),
+        api: answer({}, 500),
+      });
+      expect(response.status).toBe(500);
+      expect(await response.text()).toContain("Something went wrong");
+    },
+  );
+
+  it.skipIf(!built)(
+    "lists the visitor's contributions: noindex, never cached, one h1",
+    async () => {
+      const response = await fetchBuilt("/contributions", {
+        headers: signedIn(),
+        api: answer(CONTRIBUTIONS),
+      });
+      expect(response.status).toBe(200);
+      expect(response.headers.get("cache-control")).toBe("no-store");
+      const html = await response.text();
+      expect(html).toContain("<title>Your contributions – Toilet Map</title>");
+      expect(html).toContain('<meta name="robots" content="noindex, follow">');
+      expect(html.match(/<h1[\s>]/g)).toHaveLength(1);
+      expect(html).toMatch(/<h1[^>]*>Your contributions<\/h1>/);
+      expect(html).toContain("Waiting for review");
+      expect(html).toContain(`<a href="/loos/${ID}">Victoria Park</a>`);
+      // Asked with the session's token; the header links to the page for a signed-in visitor.
+      expect(apiCalls).toEqual(["/api/contributions"]);
+      expect(apiAuthorizations).toEqual([`Bearer ${LIVE}`]);
+      expect(html).toContain('href="/contributions"');
+    },
+  );
 });

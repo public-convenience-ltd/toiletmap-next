@@ -1,8 +1,18 @@
+import { REPORT_DETAILS_MAX_LENGTH } from "@toiletmap/api-contract/limits";
 import { londonClock } from "@toiletmap/opening-hours";
 import type { JSX } from "preact";
 import { useEffect, useId, useRef, useState } from "preact/hooks";
-import { Badge, Button, Center, ConfirmDialog, Icon, Notice, Stack } from "toiletmap-design-system";
-import { type LooDetail, peekLooDetail } from "../../api/loos";
+import {
+  Badge,
+  Button,
+  Center,
+  ConfirmDialog,
+  Icon,
+  Notice,
+  TextArea,
+  toast,
+} from "toiletmap-design-system";
+import type { LooDetail } from "../../api/loos";
 import {
   type ChangeOutcome,
   type PendingChange,
@@ -11,44 +21,48 @@ import {
   restoreLoo,
   verifyLoo,
 } from "../../api/reports";
-import { EDITING_PAUSED_MESSAGE, EDITING_PAUSED_TITLE } from "../../api/writeMode";
+import { queuedExplanation, WRITE_MESSAGES } from "../../api/writes";
+import { useMediaQuery } from "../../hooks/useMediaQuery";
 import { loginHref } from "../../utils/returnTo";
+import { CONTRIBUTIONS_PATH } from "../../utils/siteNav";
+import type { LatLng } from "../LooForm/geometry";
+import { type BasicToilet, isBasicToilet } from "../LooMap/selection";
+import type { PanelLayout } from "../LooMap/viewport";
+import { BasicDetails } from "./BasicDetails";
 import {
   directionsUrl,
   distanceText,
   freshnessLine,
-  type LatLng,
+  getFeatures,
   REMOVED_MESSAGE,
   removalSummary,
+  UNNAMED_TOILET,
 } from "./format";
-import {
-  type PanelLayout,
-  type PanelState,
-  SHORT_MEDIA_QUERY,
-  useLayoutReporter,
-  useMediaQuery,
-  usePanelMode,
-} from "./layout";
+import { type PanelState, SHORT_MEDIA_QUERY, useLayoutReporter, usePanelMode } from "./layout";
+import { DirectionsButton, PanelBody, type PanelFrame } from "./PanelBody";
 import { Features, FeeAndNotes, OpeningHours } from "./ToiletDetails";
 import styles from "./ToiletDetailsPanel.module.css";
 
-export type { LatLng } from "./format";
-export { freshnessLine, REMOVED_MESSAGE, removalSummary } from "./format";
-export type { Occludes, PanelLayout, PanelMode, PanelState } from "./layout";
+export { REMOVED_MESSAGE, removalSummary, UNNAMED_TOILET } from "./format";
 
 export const PENDING_MESSAGE = "You suggested a change to this toilet — it's awaiting review.";
+/** After {@link PENDING_MESSAGE}, for a signed-in visitor. */
+export const SEE_CONTRIBUTIONS_LABEL = "See your contributions";
 export const RESTORED_MESSAGE = "Thanks — it's back on the map.";
 export const RESTORE_QUEUED_MESSAGE = "Thanks — a moderator will review your request.";
 /** The restore button, for someone whose restore a moderator checks first. */
 export const RESTORE_BUTTON_LABEL = "It's still here — ask to restore";
 /** The restore button, for someone whose restore goes live straight away. */
 export const RESTORE_NOW_BUTTON_LABEL = "It's still here — restore it";
-/** Shown once "Yes" (the information is correct) has been sent. */
+/** The toast once "Yes" (the information is correct) has been sent. */
 export const VERIFIED_MESSAGE = "Thanks!";
+/** How long "Yes" shows a tick once sent (it ignores another press meanwhile). */
+export const VERIFIED_TICK_MS = 3000;
 /** The verify button's accessible name; it reads "Yes" after "Is this information correct?". */
 export const VERIFY_LABEL = "Yes, this information is correct";
 export const VERIFY_QUESTION = "Is this information correct?";
-export const UNNAMED_TOILET = "Unnamed Toilet";
+/** Editing is paused, as one line: the panel has no room for a titled notice. */
+const PAUSED_LINE = `${WRITE_MESSAGES.pausedTitle}. ${WRITE_MESSAGES.paused}`;
 
 /** Reads (without consuming) `?restore=1` when the address bar is on this toilet's page. */
 function hasRestoreParam(id: string): boolean {
@@ -92,21 +106,28 @@ export interface PanelControl {
 
 type RestoreState = { status: "idle" | "sending" } | { status: "done"; outcome: ChangeOutcome };
 
-export type VerifyState =
+type VerifyState =
   | { status: "idle" | "sending" }
   | { status: "done"; verifiedAt: string }
   | { status: "error"; message: string };
 
 export interface ToiletDetailsPanelProps {
-  toilet: LooDetail;
-  onClose: () => void;
-  /** Base URL for API calls; "" (the same-origin /api proxy) by default. */
-  apiUrl?: string;
   /**
-   * The map's offline / stale-data message, repeated here while the panel covers the map's
-   * own. Shown, not announced: the map's copy is the live region.
+   * The toilet's details, or its basic toilet (only what the map data knows: see
+   * BasicDetails). The one can replace the other in place: the panel stays open as it was.
+   */
+  toilet: LooDetail | BasicToilet;
+  onClose: () => void;
+  /**
+   * The map's offline / stale-data message, or the map's notice about these details (a copy
+   * the server hasn't confirmed, why a basic panel has no more), repeated here while the panel
+   * covers the map's own. Shown, not announced: the map's copy is the live region.
    */
   notice?: string;
+  /** A basic panel's "Try again": asks for the details again. */
+  onRetry?: () => void;
+  /** That request is in flight. */
+  retrying?: boolean;
   /**
    * The toilet is no longer on the map (deleted, or marked inactive since it was opened).
    * Shows a removed badge and hides the directions and edit actions. A toilet whose
@@ -114,18 +135,23 @@ export interface ToiletDetailsPanelProps {
    */
   removed?: boolean;
   /**
-   * The viewer's changes go live straight away (signed in with an unexpired session): the
+   * The viewer's changes go live straight away (the server's answer when the page loaded): the
    * restore prompt then says it will be put back at once, and otherwise that a moderator will
    * check first.
    */
   canWriteDirectly?: boolean;
+  /**
+   * The viewer's account key from the page (`pendingAccountKey`), or null when signed out: the
+   * "You suggested a change" notice shows only for the account that made the change.
+   */
+  pendingAccount?: string | null;
   /** The viewer's location, for the distance beside the name. */
   userLocation?: LatLng | null;
   /** Where focus returns when the panel closes; the map's search input otherwise. */
   returnFocusTo?: HTMLElement | null;
   /**
-   * Called whenever the panel's size changes (contract P1): what it covers of the map
-   * container (a strip along the bottom), so the map can keep the selected marker clear of it.
+   * Called whenever the panel's size changes: what it covers of the map container (a strip
+   * along the bottom), so the map can keep the selected marker clear of it.
    */
   onLayoutChange?: (layout: PanelLayout) => void;
   /** Filled with the panel's controls while it is open, so the map's Escape collapses it first. */
@@ -148,15 +174,21 @@ export interface ToiletDetailsPanelProps {
  * to the Close button on expanding, to Details on collapsing, and back to `returnFocusTo` (or
  * the search box) on close.
  *
+ * A basic toilet shows its basic panel (BasicDetails) in the same frame, and its details
+ * replace it in place when they come: open or collapsed as it was, focus kept in the panel if
+ * it was there.
+ *
  * Positions itself absolutely: render it directly inside the (positioned) map container.
  */
 export default function ToiletDetailsPanel({
   toilet,
   onClose,
-  apiUrl = "",
   notice,
+  onRetry,
+  retrying = false,
   removed = false,
   canWriteDirectly = false,
+  pendingAccount = null,
   userLocation = null,
   returnFocusTo,
   onLayoutChange,
@@ -185,43 +217,23 @@ export default function ToiletDetailsPanel({
   const returnFocusRef = useRef(returnFocusTo);
   returnFocusRef.current = returnFocusTo;
 
-  const today = londonClock(new Date()).dayIndex;
-
-  /** The toilet as changed by an action in this panel (a restore), until the prop changes. */
-  const [local, setLocal] = useState<{ base: LooDetail; value: LooDetail } | null>(null);
-  const [verify, setVerify] = useState<VerifyState>({ status: "idle" });
-  const [restore, setRestore] = useState<RestoreState>({ status: "idle" });
-  const [restoreOpen, setRestoreOpen] = useState(false);
-  const [restoreDetails, setRestoreDetails] = useState("");
-  const [pending, setPending] = useState<PendingChange | null>(() => readPendingChange(toilet.id));
-  const restoreResultRef = useRef<HTMLDivElement>(null);
-  const verifyStatusRef = useRef<HTMLDivElement>(null);
-  const restoreActionRef = useRef<HTMLDivElement>(null);
-
-  const override = local && local.base === toilet ? local.value : null;
-  // When the map says the toilet has gone, its refetched (inactive) detail may be cached:
-  // use it for the removal reason. The prop can still be the copy from before the removal.
-  const peeked = removed && !override ? peekLooDetail(toilet.id) : null;
-  const current: LooDetail =
-    override ?? (peeked && peeked.id === toilet.id && peeked.active === false ? peeked : toilet);
-  const isRemoved = override ? override.active === false : removed || current.active === false;
-  /** We have the removed record itself, so it can be restored from here. */
-  const canRestore = isRemoved && current.active === false;
-  const summary = canRestore ? removalSummary(current) : null;
-  const duplicateOf =
-    isRemoved && typeof current.duplicateOf === "string" && current.duplicateOf
-      ? current.duplicateOf
-      : null;
-
-  const looHref = `/loos/${encodeURIComponent(toilet.id)}`;
-  const editHref = `${looHref}/edit`;
-  const directionsHref = current.location && !isRemoved ? directionsUrl(current.location) : null;
+  const basic = isBasicToilet(toilet);
+  // The basic panel and the details are separate content, so swapping one for the other
+  // replaces the heading and buttons. Note now, before this render takes them off the page,
+  // whether focus is in the panel, so the new heading can take it after.
+  const basicRef = useRef(basic);
+  const refocusRef = useRef(false);
+  if (basicRef.current !== basic) {
+    basicRef.current = basic;
+    const active = typeof document === "undefined" ? null : document.activeElement;
+    refocusRef.current = !!active && rootRef.current?.contains(active) === true;
+  }
 
   useLayoutReporter(rootRef, mode, panelState, onLayoutChange);
 
   // Focus the heading on open, and hand focus back on close if it was still in the panel
   // (closed from outside: Escape on the map, Back, another marker).
-  useEffect(() => {
+  useEffect(function focusHeadingOnOpen() {
     headingRef.current?.focus({ preventScroll: true });
     return () => {
       const root = rootRef.current;
@@ -232,57 +244,53 @@ export default function ToiletDetailsPanel({
     };
   }, []);
 
+  // The details replaced the basic panel (or the other way) with focus in it: it went with
+  // the old content, so put it on the heading. Focus elsewhere is left where it is.
+  useEffect(
+    function keepFocusInPanelWhenContentChanges() {
+      if (!refocusRef.current) return;
+      refocusRef.current = false;
+      headingRef.current?.focus({ preventScroll: true });
+    },
+    [basic],
+  );
+
   // Expanding focuses the Close button (as the legacy panel did); collapsing from inside the
   // details focuses Details, which replaces the button that had focus.
-  useEffect(() => {
-    const target = focusAfterToggle.current;
-    focusAfterToggle.current = null;
-    if (target === "close") closeRef.current?.focus({ preventScroll: true });
-    if (target === "details") detailsRef.current?.focus({ preventScroll: true });
-  }, [expanded]);
-
-  // `?restore=1` (e.g. from the add form's "Is it back? Restore it") opens the restore prompt.
-  useEffect(() => {
-    if (!hasRestoreParam(toilet.id)) return;
-    stripRestoreParam();
-    if (canRestore) setRestoreOpen(true);
-  }, []);
-
-  useEffect(() => {
-    if (restore.status === "done") restoreResultRef.current?.focus();
-  }, [restore.status]);
-
-  // A verification that succeeds removes the Yes button, taking focus with it: keep focus in
-  // the panel, on the result.
-  useEffect(() => {
-    if (verify.status !== "done" && verify.status !== "error") return;
-    const active = document.activeElement;
-    if (!active || active === document.body || !active.isConnected) {
-      verifyStatusRef.current?.focus({ preventScroll: true });
-    }
-  }, [verify.status]);
+  useEffect(
+    function focusAfterExpandToggle() {
+      const target = focusAfterToggle.current;
+      focusAfterToggle.current = null;
+      if (target === "close") closeRef.current?.focus({ preventScroll: true });
+      if (target === "details") detailsRef.current?.focus({ preventScroll: true });
+    },
+    [expanded],
+  );
 
   // Escape on the map (outside the panel) collapses the expanded panel before closing it.
-  useEffect(() => {
-    if (!controlRef) return;
-    const control: PanelControl = {
-      collapse: () => {
-        if (!expandedRef.current) return false;
-        // Focus moves to Details only from inside the panel or from nowhere: Escape on the
-        // map leaves it on the map.
-        const active = document.activeElement;
-        const lost = !active || active === document.body || !active.isConnected;
-        focusAfterToggle.current =
-          lost || rootRef.current?.contains(active) === true ? "details" : null;
-        setExpanded(false);
-        return true;
-      },
-    };
-    controlRef.current = control;
-    return () => {
-      if (controlRef.current === control) controlRef.current = null;
-    };
-  }, [controlRef]);
+  useEffect(
+    function provideCollapseControl() {
+      if (!controlRef) return;
+      const control: PanelControl = {
+        collapse: () => {
+          if (!expandedRef.current) return false;
+          // Focus moves to Details only from inside the panel or from nowhere: Escape on the
+          // map leaves it on the map.
+          const active = document.activeElement;
+          const lost = !active || active === document.body || !active.isConnected;
+          focusAfterToggle.current =
+            lost || rootRef.current?.contains(active) === true ? "details" : null;
+          setExpanded(false);
+          return true;
+        },
+      };
+      controlRef.current = control;
+      return () => {
+        if (controlRef.current === control) controlRef.current = null;
+      };
+    },
+    [controlRef],
+  );
 
   const expand = () => {
     focusAfterToggle.current = "close";
@@ -317,23 +325,179 @@ export default function ToiletDetailsPanel({
     headingRef.current?.focus({ preventScroll: true });
   };
 
+  const frame: PanelFrame = {
+    expanded,
+    short,
+    titleId,
+    detailsId,
+    headingRef,
+    closeRef,
+    detailsRef,
+    scrollRef,
+    expand,
+    collapse,
+    close,
+    backToTop,
+  };
+
+  return (
+    <section
+      ref={rootRef}
+      className={`toilet-panel ${styles.panel}`}
+      aria-labelledby={titleId}
+      data-state={panelState}
+      onKeyDown={onKeyDown}
+    >
+      {isBasicToilet(toilet) ? (
+        <BasicDetails
+          frame={frame}
+          toilet={toilet}
+          notice={notice}
+          onRetry={onRetry}
+          retrying={retrying}
+          userLocation={userLocation}
+        />
+      ) : (
+        <FullDetails
+          frame={frame}
+          toilet={toilet}
+          notice={notice}
+          removed={removed}
+          canWriteDirectly={canWriteDirectly}
+          pendingAccount={pendingAccount}
+          userLocation={userLocation}
+        />
+      )}
+    </section>
+  );
+}
+
+interface FullDetailsProps {
+  frame: PanelFrame;
+  toilet: LooDetail;
+  notice?: string;
+  removed: boolean;
+  canWriteDirectly: boolean;
+  pendingAccount: string | null;
+  userLocation: LatLng | null;
+}
+
+/** A toilet's details in the panel, with its verify, edit, report and restore actions. */
+function FullDetails({
+  frame,
+  toilet,
+  notice,
+  removed,
+  canWriteDirectly,
+  pendingAccount,
+  userLocation,
+}: FullDetailsProps) {
+  const uid = useId();
+  const { titleId, backToTop } = frame;
+  const today = londonClock(new Date()).dayIndex;
+
+  /** The toilet as changed by an action in this panel (a restore), until the prop changes. */
+  const [local, setLocal] = useState<{ base: LooDetail; value: LooDetail } | null>(null);
+  const [verify, setVerify] = useState<VerifyState>({ status: "idle" });
+  const [restore, setRestore] = useState<RestoreState>({ status: "idle" });
+  const [restoreOpen, setRestoreOpen] = useState(false);
+  const [restoreDetails, setRestoreDetails] = useState("");
+  const readPending = () =>
+    readPendingChange(toilet.id, pendingAccount, { updatedAt: toilet.updatedAt });
+  const [pending, setPending] = useState<PendingChange | null>(readPending);
+  const restoreResultRef = useRef<HTMLDivElement>(null);
+  const verifyButtonRef = useRef<HTMLButtonElement>(null);
+  /** "Yes" shows a tick for VERIFIED_TICK_MS once sent: the timer that takes it away. */
+  const [verifiedTick, setVerifiedTick] = useState(false);
+  const tickTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const restoreActionRef = useRef<HTMLDivElement>(null);
+
+  const override = local && local.base === toilet ? local.value : null;
+  const current: LooDetail = override ?? toilet;
+  const isRemoved = override ? override.active === false : removed || current.active === false;
+  /** We have the removed record itself, so it can be restored from here. */
+  const canRestore = isRemoved && current.active === false;
+  const summary = canRestore ? removalSummary(current) : null;
+  const duplicateOf =
+    isRemoved && typeof current.duplicateOf === "string" && current.duplicateOf
+      ? current.duplicateOf
+      : null;
+
+  const looHref = `/loos/${encodeURIComponent(toilet.id)}`;
+  const editHref = `${looHref}/edit`;
+  const directionsHref = current.location && !isRemoved ? directionsUrl(current.location) : null;
+
+  // `?restore=1` (e.g. from the add form's "Is it back? Restore it") opens the restore prompt.
+  useEffect(function openRestorePromptFromLink() {
+    if (!hasRestoreParam(toilet.id)) return;
+    stripRestoreParam();
+    if (canRestore) setRestoreOpen(true);
+  }, []);
+
+  useEffect(
+    function focusRestoreResult() {
+      if (restore.status === "done") restoreResultRef.current?.focus();
+    },
+    [restore.status],
+  );
+
+  // "Yes" is disabled while it sends, which can drop keyboard focus: put it back on the button
+  // once the answer is in.
+  useEffect(
+    function keepFocusOnYes() {
+      if (verify.status !== "done" && verify.status !== "error") return;
+      const active = document.activeElement;
+      if (!active || active === document.body || !active.isConnected) {
+        verifyButtonRef.current?.focus({ preventScroll: true });
+      }
+    },
+    [verify.status],
+  );
+
+  // Fresher detail can arrive while the panel is open: a change written since the suggestion
+  // was sent means it is no longer waiting.
+  useEffect(
+    function rereadPendingOnUpdate() {
+      setPending(readPending());
+    },
+    [toilet.id, toilet.updatedAt],
+  );
+
+  // The panel is remounted for each toilet, so this also clears it when the selection changes.
+  useEffect(function clearVerifiedTick() {
+    return () => clearTimeout(tickTimerRef.current);
+  }, []);
+
   const onVerify = async () => {
-    if (verify.status === "sending") return;
+    // Sending, or just sent (the tick): a second press sends nothing.
+    if (verify.status === "sending" || verifiedTick) return;
     setVerify({ status: "sending" });
-    const result = await verifyLoo(apiUrl, toilet.id);
+    const result = await verifyLoo(toilet.id);
     if (result.kind === "verified") {
       setVerify({ status: "done", verifiedAt: result.verifiedAt ?? new Date().toISOString() });
+      // The thanks is a toast at the top of the map (LooMap's region), as a save's is; the
+      // block stays as it is, so nothing moves under the pointer that pressed "Yes".
+      toast.show({
+        id: "verified",
+        tone: "success",
+        message: VERIFIED_MESSAGE,
+        dismissLabel: "Dismiss message",
+      });
+      setVerifiedTick(true);
+      clearTimeout(tickTimerRef.current);
+      tickTimerRef.current = setTimeout(() => setVerifiedTick(false), VERIFIED_TICK_MS);
     } else if (result.kind === "removed") {
       setVerify({ status: "error", message: `${REMOVED_MESSAGE}.` });
     } else if (result.kind === "notFound") {
       setVerify({ status: "error", message: "We couldn't find this toilet any more." });
     } else if (result.kind === "rateLimited") {
+      // Its own wording: "Yes" is a tap, not something sent.
       setVerify({
         status: "error",
         message: "You've done that a lot in a short time. Please try again later.",
       });
     } else if (result.kind === "paused") {
-      setVerify({ status: "error", message: `${EDITING_PAUSED_TITLE}. ${EDITING_PAUSED_MESSAGE}` });
+      setVerify({ status: "error", message: PAUSED_LINE });
     } else {
       setVerify({ status: "error", message: result.message });
     }
@@ -343,15 +507,17 @@ export default function ToiletDetailsPanel({
   const onRestore = async () => {
     if (restore.status === "sending") return;
     setRestore({ status: "sending" });
-    const result = await restoreLoo(apiUrl, toilet.id, {
+    const result = await restoreLoo(toilet.id, {
       details: canWriteDirectly ? undefined : restoreDetails,
       baseUpdatedAt: current.updatedAt,
+      // Told it goes back at once: a session that has ended since the page loaded isn't sent.
+      signedInAtLoad: canWriteDirectly,
     });
     if (result.kind === "applied") {
       setLocal({ base: toilet, value: { ...current, ...result.loo } });
     } else if (result.kind === "queued") {
-      rememberPendingChange(toilet.id, "restore", result.pendingId);
-      setPending(readPendingChange(toilet.id));
+      rememberPendingChange(toilet.id, "restore", result.pendingId, pendingAccount);
+      setPending(readPending());
     }
     // Done (or nothing to do): close the dialog and say so in the panel. A failure keeps it
     // open with the error, so it can be tried again.
@@ -389,7 +555,10 @@ export default function ToiletDetailsPanel({
       case "applied":
         return line("success", RESTORED_MESSAGE);
       case "queued":
-        return line("success", RESTORE_QUEUED_MESSAGE);
+        // Told it would go back at once: say why a moderator checks it instead.
+        return canWriteDirectly
+          ? line("info", queuedExplanation(r.reason, "restore"))
+          : line("success", RESTORE_QUEUED_MESSAGE);
       case "notRemoved":
         return line("info", "It's already back on the map.");
       case "conflict":
@@ -413,17 +582,14 @@ export default function ToiletDetailsPanel({
         return line(
           "error",
           <>
-            Your sign-in has expired. <a href={loginHref(`${looHref}?restore=1`)}>Sign in again</a>{" "}
-            to restore it.
+            {WRITE_MESSAGES.signInExpired}.{" "}
+            <a href={loginHref(`${looHref}?restore=1`)}>Sign in again</a> to restore it.
           </>,
         );
       case "rateLimited":
-        return line(
-          "error",
-          "You've sent a lot of requests in a short time. Please try again later.",
-        );
+        return line("error", WRITE_MESSAGES.rateLimited);
       case "paused":
-        return line("warning", `${EDITING_PAUSED_TITLE}. ${EDITING_PAUSED_MESSAGE}`);
+        return line("warning", PAUSED_LINE);
       case "error":
         return line("error", r.message);
       default:
@@ -447,6 +613,13 @@ export default function ToiletDetailsPanel({
         {showPending && (
           <Notice tone="info" size="compact">
             {PENDING_MESSAGE}
+            {/* Signed in: the change is listed on their contributions page. */}
+            {pendingAccount && (
+              <>
+                {" "}
+                <a href={CONTRIBUTIONS_PATH}>{SEE_CONTRIBUTIONS_LABEL}</a>
+              </>
+            )}
           </Notice>
         )}
         {notice && (
@@ -462,14 +635,6 @@ export default function ToiletDetailsPanel({
 
   const name = current.name?.trim() || UNNAMED_TOILET;
   const distance = isRemoved ? null : distanceText(userLocation, current.location);
-  const title = (
-    <div className={styles.heading}>
-      <h2 id={titleId} className={styles.name} tabIndex={-1} ref={headingRef}>
-        {name}
-      </h2>
-      {distance && <p className={styles.distance}>{distance}</p>}
-    </div>
-  );
 
   const removalBadge = isRemoved ? (
     <Badge tone="error" role="status" class={styles.removalBadge}>
@@ -483,23 +648,12 @@ export default function ToiletDetailsPanel({
     </p>
   ) : null;
 
-  const directions = directionsHref ? (
-    <Button
-      htmlElement="a"
-      variant="primary"
-      href={directionsHref}
-      target="_blank"
-      rel="noopener noreferrer"
-    >
-      <Icon icon="diamond-turn-right" size="medium" />
-      <span>Directions</span>
-    </Button>
-  ) : null;
+  const directions = directionsHref ? <DirectionsButton href={directionsHref} /> : null;
 
   const restoreAction =
     canRestore && !restoreOpen && !restoreSucceeded ? (
       <div className={styles.restoreAction} ref={restoreActionRef}>
-        <Button htmlElement="button" type="button" variant="primary" onClick={openRestore}>
+        <Button type="button" variant="primary" onClick={openRestore}>
           {canWriteDirectly ? RESTORE_NOW_BUTTON_LABEL : RESTORE_BUTTON_LABEL}
         </Button>
       </div>
@@ -520,49 +674,47 @@ export default function ToiletDetailsPanel({
     </p>
   );
 
+  // The spinner while "Yes" sends, then the tick in the same place.
+  const verifyIcon =
+    verify.status === "sending" ? (
+      <Icon icon="spinner" spin />
+    ) : verifiedTick ? (
+      <Icon icon="check" />
+    ) : null;
+
   const verifyFragment = isRemoved ? null : (
     <>
       <p>{VERIFY_QUESTION}</p>
-      <div className={styles.verifyButtons}>
-        {verify.status !== "done" && (
-          <Button
-            htmlElement="button"
-            type="button"
-            variant="primary"
-            aria-label={VERIFY_LABEL}
-            onClick={onVerify}
-            disabled={verify.status === "sending"}
-            aria-busy={verify.status === "sending"}
-          >
-            <span>Yes</span>
-            {verify.status === "sending" && <Icon icon="spinner" spin />}
-          </Button>
-        )}
-        <p className={styles.no}>
-          No?
-          <Button htmlElement="a" href={editHref} variant="secondary">
-            <Icon icon="pen-to-square" size="small" />
-            <span>Edit</span>
-          </Button>
-        </p>
-      </div>
-      {/* The live region stays on the page; the result is a compact DS Notice in it. */}
-      <div
-        ref={verifyStatusRef}
-        role="status"
-        tabIndex={-1}
-        className={`${styles.verifyStatus} ${styles.focusTarget}`}
-      >
-        {verify.status === "done" && (
-          <Notice tone="success" size="compact" announce="off">
-            {VERIFIED_MESSAGE}
-          </Notice>
-        )}
+      {/* An error, under the question and above the button that caused it, stays until the
+          next try. The live region stays on the page; the error is a compact DS Notice in it. */}
+      <div role="status" className={styles.verifyStatus}>
         {verify.status === "error" && (
           <Notice tone="error" size="compact" announce="off">
             {verify.message}
           </Notice>
         )}
+      </div>
+      <div className={styles.verifyButtons}>
+        <Button
+          ref={verifyButtonRef}
+          type="button"
+          variant="primary"
+          aria-label={VERIFY_LABEL}
+          onClick={onVerify}
+          disabled={verify.status === "sending"}
+          aria-busy={verify.status === "sending"}
+          class={verifyIcon ? undefined : styles.yesWithoutIcon}
+        >
+          <span>Yes</span>
+          {verifyIcon}
+        </Button>
+        <p className={styles.no}>
+          No?
+          <Button href={editHref} variant="secondary">
+            <Icon icon="pen-to-square" size="small" />
+            <span>Edit</span>
+          </Button>
+        </p>
       </div>
     </>
   );
@@ -587,18 +739,18 @@ export default function ToiletDetailsPanel({
           )}
           {/* A signed-in user's restore is applied straight away and the server ignores its
               details. Known trade-off: a blocked user (or a session that expired after render)
-              looks signed in here, so their restore is queued with no note; the server's 202
-              still shows the queued message. */}
+              looks signed in here, so their restore is queued with no note; the result then
+              says why a moderator checks it. */}
           {!canWriteDirectly && (
             <div className={styles.restoreField}>
               <label htmlFor={`${uid}-restore-details`} className={styles.restoreLabel}>
                 Anything we should know? (optional)
               </label>
-              <textarea
+              <TextArea
                 id={`${uid}-restore-details`}
-                className={`text-area ${styles.restoreTextarea}`}
+                class={styles.restoreTextarea}
                 rows={3}
-                maxLength={2000}
+                maxLength={REPORT_DETAILS_MAX_LENGTH}
                 value={restoreDetails}
                 onInput={(e) => setRestoreDetails((e.currentTarget as HTMLTextAreaElement).value)}
               />
@@ -615,109 +767,54 @@ export default function ToiletDetailsPanel({
     </ConfirmDialog>
   ) : null;
 
-  /** The collapsed panel's Close, which closes it. */
-  const closePanelButton = (
-    <Button
-      htmlElement="button"
-      type="button"
-      variant="secondary"
-      class={styles.closeButton}
-      onClick={close}
-    >
-      <Icon icon="xmark" size="small" />
-      <span>Close</span>
-    </Button>
-  );
-
-  const body = expanded ? (
-    <div className={styles.expanded}>
-      <Button
-        ref={closeRef}
-        htmlElement="button"
-        type="button"
-        variant="secondary"
-        class={styles.collapseButton}
-        onClick={collapse}
-        aria-expanded="true"
-        aria-controls={detailsId}
-      >
-        <Icon icon="xmark" size="medium" />
-        <span>Close</span>
-      </Button>
-      <div id={detailsId} className={styles.container} ref={scrollRef}>
-        <div className={styles.headingColumn}>
-          <Stack>
-            {title}
-            {notices}
-            {removalBadge}
-            {duplicateLink}
-            {directions}
-            {restoreAction}
-            {verifyFragment}
-            {lastChecked}
-          </Stack>
-        </div>
-        {/* A removed toilet keeps the four columns too (empty but for any notes), so its
-            heading column is no wider than any other toilet's. */}
-        {isRemoved ? <div className={styles.placeholder} /> : <Features toilet={current} />}
-        <FeeAndNotes toilet={current} showFee={!isRemoved} />
-        {isRemoved ? (
-          <div className={styles.placeholder} />
-        ) : (
-          <OpeningHours
-            hours={current.openingTimes}
-            today={today}
-            editHref={editHref}
-            titleId={titleId}
-            onBackToTop={backToTop}
-          />
-        )}
-      </div>
-    </div>
-  ) : (
-    <div className={styles.collapsed}>
-      <div className={styles.collapsedTitle}>
-        {title}
-        {removalBadge}
-        {!short && closePanelButton}
-      </div>
-      {(duplicateLink || notices) && (
-        <div className={styles.collapsedNotices}>
-          {duplicateLink}
-          {notices}
-        </div>
-      )}
-      <div className={styles.actions}>
-        {directions}
-        {restoreAction}
-        <Button
-          ref={detailsRef}
-          htmlElement="button"
-          type="button"
-          variant="secondary"
-          onClick={expand}
-          aria-expanded="false"
-        >
-          <Icon icon="list" size="small" />
-          <span>Details</span>
-        </Button>
-      </div>
-      {/* On a short screen Close ends the one row, so it comes after the buttons in the
-          tab order too. */}
-      {short && closePanelButton}
-    </div>
-  );
-
   return (
-    <section
-      ref={rootRef}
-      className={`toilet-panel ${styles.panel}`}
-      aria-labelledby={titleId}
-      data-state={panelState}
-      onKeyDown={onKeyDown}
-    >
-      <Center gutter>{body}</Center>
+    <>
+      <Center gutter>
+        <PanelBody
+          frame={frame}
+          name={name}
+          distance={distance}
+          notices={notices}
+          badge={removalBadge}
+          aside={duplicateLink}
+          actions={
+            <>
+              {directions}
+              {restoreAction}
+            </>
+          }
+          more={
+            <>
+              {verifyFragment}
+              {lastChecked}
+            </>
+          }
+          columns={
+            <>
+              {/* A removed toilet keeps the four columns too (empty but for any notes), so its
+                  heading column is no wider than any other toilet's. */}
+              {isRemoved ? (
+                <div className={styles.placeholder} />
+              ) : (
+                <Features features={getFeatures(current)} />
+              )}
+              <FeeAndNotes toilet={current} showFee={!isRemoved} />
+              {isRemoved ? (
+                <div className={styles.placeholder} />
+              ) : (
+                <OpeningHours
+                  hours={current.openingTimes}
+                  today={today}
+                  editHref={editHref}
+                  titleId={titleId}
+                  onBackToTop={backToTop}
+                />
+              )}
+            </>
+          }
+        />
+      </Center>
       {restoreDialog}
-    </section>
+    </>
   );
 }

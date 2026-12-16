@@ -1,17 +1,8 @@
-/**
- * Route-level caching contract for the public loo endpoints, against a fake
- * LooService so it needs no database:
- *
- * - each route sends its pinned Cache-Control constant;
- * - `/dump` and `/updates` read their sync cursor (and the dump's dataset
- *   version) *before* the query whose results it describes.
- */
-import { Hono } from "hono";
 import { describe, expect, it } from "vitest";
 import { loosRouter } from "../../src/routes/loos";
 import type { DatasetVersion, LooService } from "../../src/services/loo/loo.service";
 import type { CompressedLoo, LooResponse } from "../../src/services/loo/types";
-import type { AppVariables, Env } from "../../src/types";
+import type { Env } from "../../src/types";
 import {
   DUMP_CACHE_CONTROL,
   dumpEtag,
@@ -20,8 +11,12 @@ import {
   looEtag,
   UPDATES_CACHE_CONTROL,
 } from "../../src/utils/http-cache";
+import { appWith, createTestExecutionContext } from "../helpers/worker";
 
 const LOO_ID = "0123456789abcdef01234567";
+
+/** A `since` the server could have issued: two minutes behind the clock. */
+const RECENT_CURSOR = new Date(Date.now() - 120_000).toISOString();
 
 const sampleLoo = (id = LOO_ID): LooResponse =>
   ({
@@ -78,7 +73,6 @@ const createFakeService = () => {
     ),
     getSyncCursor: call("getSyncCursor", cursorAt),
     getAllCompressed: call("getAllCompressed", () => compressed),
-    getAll: call("getAll", () => [sampleLoo()]),
     getUpdates: call("getUpdates", () => ({ upserted: compressed, deleted: [] as string[] })),
     getById: call("getById", (_at, id: string) => sampleLoo(id)),
     getByIds: call("getByIds", (_at, ids: string[]) => ids.map((id) => sampleLoo(id))),
@@ -93,20 +87,9 @@ const createFakeService = () => {
   return { service: service as unknown as LooService, calls, atOf };
 };
 
-const ctx = {
-  waitUntil: () => undefined,
-  passThroughOnException: () => undefined,
-} as unknown as ExecutionContext;
+const ctx = createTestExecutionContext();
 
-const buildApp = (service: LooService) => {
-  const app = new Hono<{ Variables: AppVariables; Bindings: Env }>();
-  app.use("*", async (c, next) => {
-    c.set("looService", service);
-    await next();
-  });
-  app.route("/api/loos", loosRouter);
-  return app;
-};
+const buildApp = (service: LooService) => appWith("/api/loos", loosRouter, { looService: service });
 
 const get = (service: LooService, path: string, headers: Record<string, string> = {}) =>
   buildApp(service).fetch(new Request(`https://unit.test${path}`, { headers }), {} as Env, ctx);
@@ -123,11 +106,7 @@ describe("Cache-Control constants", () => {
 describe("loo routes send their Cache-Control policy", () => {
   it.each([
     ["/api/loos/dump", DUMP_CACHE_CONTROL],
-    ["/api/loos/dump?rich=true", DUMP_CACHE_CONTROL],
-    [
-      `/api/loos/updates?since=${encodeURIComponent("2026-01-01T00:00:00.000Z")}`,
-      UPDATES_CACHE_CONTROL,
-    ],
+    [`/api/loos/updates?since=${encodeURIComponent(RECENT_CURSOR)}`, UPDATES_CACHE_CONTROL],
     [`/api/loos/${LOO_ID}`, LOO_DETAIL_CACHE_CONTROL],
     [`/api/loos?ids=${LOO_ID}`, LOO_IDS_CACHE_CONTROL],
   ])("GET %s", async (path, expected) => {
@@ -150,26 +129,23 @@ describe("loo routes send their Cache-Control policy", () => {
 });
 
 describe("sync cursor is read before the data query", () => {
-  it.each([
-    ["/api/loos/dump", "getAllCompressed"],
-    ["/api/loos/dump?rich=true", "getAll"],
-  ])("GET %s", async (path, dataQuery) => {
+  it("GET /api/loos/dump", async () => {
     const { service, atOf } = createFakeService();
-    const response = await get(service, path);
+    const response = await get(service, "/api/loos/dump");
     expect(response.status).toBe(200);
     const body = (await response.json()) as { cursor: string };
 
     const cursorTick = Date.parse(body.cursor) / 1000;
-    expect(cursorTick).toBeLessThan(atOf(dataQuery));
+    expect(cursorTick).toBeLessThan(atOf("getAllCompressed"));
     // The ETag / edge-cache key must describe a version no newer than the body.
-    expect(atOf("getDatasetVersion")).toBeLessThan(atOf(dataQuery));
+    expect(atOf("getDatasetVersion")).toBeLessThan(atOf("getAllCompressed"));
   });
 
   it("GET /api/loos/updates", async () => {
     const { service, atOf } = createFakeService();
     const response = await get(
       service,
-      `/api/loos/updates?since=${encodeURIComponent("2026-01-01T00:00:00.000Z")}`,
+      `/api/loos/updates?since=${encodeURIComponent(RECENT_CURSOR)}`,
     );
     expect(response.status).toBe(200);
     const body = (await response.json()) as { cursor: string };

@@ -1,18 +1,22 @@
-import { jwtExpiry } from "./returnTo";
-import { type CookieReader, hasSignedInFlag } from "./session";
+import { jwtExpiry, jwtPermissions } from "./returnTo";
 
 /**
- * Whether an access token's holder can expect their changes to go live straight away: it is
- * a readable JWT whose `exp` is still in the future, so the API will see them as signed in.
- * Mirrors `canWriteDirectly` in the server's `src/auth/access.ts`, which
- * lets anyone signed in write directly unless they are blocked in Auth0. Like this check, the
- * server goes by the access token: a session it can only authenticate by its id_token is queued.
+ * The permission that opens the admin tool. Mirrors `ADMIN_PERMISSION` in the server's
+ * src/common/permissions.ts (client code never imports server code).
+ */
+const ADMIN_PERMISSION = "access:admin";
+
+/**
+ * Whether an access token's holder can expect their changes to go live straight away, when the
+ * server can't say (`loadWriteAccess` in src/server/writeAccess.ts asks it first, and falls
+ * back to this when it can't answer): a readable JWT whose `exp` is still in the future, so the
+ * API will see them as signed in.
  *
- * The client cannot see Auth0 blocks, so a blocked user is told their change goes live and
- * then shown the "a moderator will review" result the API returns instead. The token is
- * decoded WITHOUT verifying it: this only chooses between "Your change will go live straight
- * away" and "A moderator will check your change", never whether a write is allowed (the API
- * decides that on every request, and may still queue it).
+ * The token cannot show an Auth0 block, an unconfirmed block status or the kill switch's queue
+ * mode; the server's answer does. The token is decoded WITHOUT verifying it: this only chooses
+ * the copy ("Your change will go live straight away" or "A moderator will check your change"),
+ * never whether a write is allowed (the API decides that on every request, and may still queue
+ * it).
  */
 export function canWriteDirectlyFromToken(
   accessToken: string | null | undefined,
@@ -22,11 +26,12 @@ export function canWriteDirectlyFromToken(
   return exp !== null && exp * 1000 > nowMs;
 }
 
-/** For pages: signed in (the `signed_in` flag) with an access token that has not expired. */
-export function sessionCanWriteDirectly(
-  cookies: CookieReader,
-  nowMs: number = Date.now(),
-): boolean {
-  if (!hasSignedInFlag(cookies)) return false;
-  return canWriteDirectlyFromToken(cookies.get("access_token")?.value, nowMs);
+/**
+ * Whether an access token carries the admin permission, for the admin-link flag set at sign-in
+ * (ADMIN_LINK_COOKIE, src/utils/session.ts). Decoded WITHOUT verifying it, and false for a token
+ * that can't be read: this only shows a link in the menu, never opens the admin tool, which
+ * checks every request itself with Auth0.
+ */
+export function hasAdminPermission(accessToken: string | null | undefined): boolean {
+  return jwtPermissions(accessToken).includes(ADMIN_PERMISSION);
 }

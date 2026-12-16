@@ -100,6 +100,32 @@ describe("isWideLegacyQuery", () => {
     expect(wide("{ ... on Query { statistics { total } } }")).toBe(true);
   });
 
+  it("applies the operation's variable defaults, as execution does", () => {
+    // No variables sent: the defaults are what runs.
+    expect(wide('query($g: String = "g") { loosByGeohash(geohash: $g) }')).toBe(true);
+    expect(wide('query($g: String = "gcpvj") { loosByGeohash(geohash: $g) }')).toBe(false);
+    expect(
+      wide(
+        "query($f: ProximityInput = {lat: 51.5, lng: -0.12, maxDistance: 50000}) { loosByProximity(from: $f) { id } }",
+      ),
+    ).toBe(true);
+    expect(
+      wide(
+        "query($d: Int = 50000) { loosByProximity(from: {lat: 51.5, lng: -0.12, maxDistance: $d}) { id } }",
+      ),
+    ).toBe(true);
+    // A supplied value wins over the default.
+    expect(wide('query($g: String = "g") { loosByGeohash(geohash: $g) }', { g: "gcpvj" })).toBe(
+      false,
+    );
+    expect(
+      wide(
+        "query($d: Int = 50000) { loosByProximity(from: {lat: 51.5, lng: -0.12, maxDistance: $d}) { id } }",
+        { d: 100 },
+      ),
+    ).toBe(false);
+  });
+
   it("leaves single-record and small lookups alone", () => {
     expect(wide('{ loo(id: "abc") { id } }')).toBe(false);
     expect(wide("{ areas { name } }")).toBe(false);

@@ -9,7 +9,7 @@ const post = (
   id: string,
   date: string,
   extra: Partial<{ title: string; description: string; author: string; draft: boolean }> = {},
-) => ({ id, data: { title: extra.title ?? id, date: new Date(date), ...extra } });
+) => ({ id, data: { title: extra.title ?? id, date: new Date(date), draft: false, ...extra } });
 
 describe("buildRss", () => {
   it("is an RSS 2.0 channel for the blog, with a self link", () => {
@@ -44,6 +44,22 @@ describe("buildRss", () => {
     );
     expect(xml).toContain("<dc:creator>O&apos;Brien &amp; co</dc:creator>");
     expect(xml).not.toContain("<b>");
+  });
+
+  it("escapes a summary taken from the post's text", () => {
+    const xml = buildRss({
+      site: SITE,
+      posts: [
+        {
+          ...post("x", "2025-01-01"),
+          body: `Tea & "cake" <scr<script>ipt>alert(1)</script> 3 < 5 <script src=x`,
+        },
+      ],
+    });
+    expect(xml).toContain(
+      "<description>Tea &amp; &quot;cake&quot; script&gt;alert(1) 3 &lt; 5 script src=x</description>",
+    );
+    expect(xml).not.toMatch(/<script/i);
   });
 
   it("leaves drafts out and lists the newest first, up to the limit", () => {
@@ -100,6 +116,7 @@ describe("buildRss with legacy-style posts", () => {
             title: "Roll of Honour",
             date: new Date("2024-12-23T14:32:00Z"),
             authors: [{ name: "Gail" }, { name: "Ollie" }],
+            draft: false,
           },
         },
       ],

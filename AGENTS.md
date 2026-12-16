@@ -10,8 +10,12 @@ Context for AI coding agents working in this repository. Humans should start at 
 - `apps/toiletmap-client`: public site Cloudflare Worker (Astro and Preact).
 - `apps/toiletmap-design-system`: shared Preact components and CSS tokens.
 - `apps/toiletmap-app`: Flutter app. It reads the legacy GraphQL API.
-- `packages/auth`: Auth0 token verification for both workers.
+- `packages/auth`: Auth0 token verification, and the token-response schema
+  (`@toiletmap/auth/token-response`), for both workers.
 - `packages/opening-hours`: opening-times rules for the server, client and design system.
+- `packages/api-contract`: REST response schemas (Zod), shared limits and geohash encoding for
+  both workers. Browser code imports only its types and the Zod-free
+  `@toiletmap/api-contract/limits` and `@toiletmap/api-contract/geohash`.
 
 Paths starting with `src/` or `test/` are under `apps/toiletmap-server/` unless noted.
 
@@ -47,9 +51,15 @@ paths.
 - **Migrations** are Supabase SQL files in `apps/toiletmap-server/supabase/migrations/`,
   named `YYYYMMDDHHMMSS_description.sql`. Make them idempotent and additive, with rollback steps in a
   comment. Never run `prisma migrate`. Apply locally with
-  `pnpm exec supabase migration up --local`. Production applies them on merge to `main`.
+  `pnpm exec supabase migration up --local` in `apps/toiletmap-server`. Production applies
+  them on merge to `main`.
 - **Legacy GraphQL is frozen.** No new fields; new features go to REST. Its output is pinned
   by `test/fixtures/legacy-graphql/`. Do not edit those fixtures or their README.
+- **REST compatibility**: change the API only as the server README's
+  [Compatibility](apps/toiletmap-server/README.md#compatibility) section allows. Any change to
+  a stable operation regenerates `test/fixtures/api-compat/stable-surface.json`
+  (`pnpm --filter toiletmap-server api:baseline`); a removed or changed line there is a break,
+  never regenerated just to make a test pass.
 - **Dataset export columns are an allowlist** (`LooService.getAllForExport`). Never add
   private columns (`contributors`, `removal_reason`, pending-change data).
   `test/fixtures/dataset-export/` must stay byte-identical.
@@ -59,15 +69,20 @@ paths.
 - **Writes** go through `decideWrite` and the write guards. Never add a path that bypasses
   them. See [docs/write-safety.md](docs/write-safety.md).
 - **Prisma**: get the Prisma client and the `Prisma` namespace from `src/prisma.ts`. It picks
-  the Workers or Node client. Type-only imports from `src/generated/prisma/client` are fine.
+  the Workers or Node client. Code that needs a client of its own (the `services` middleware,
+  `/api/areas`, cron steps) uses `prismaClientFor`, or `withPrisma` to disconnect afterwards,
+  from `src/with-prisma.ts`. Type-only imports from `src/generated/prisma/client` are fine.
   Never import from `node_modules/.prisma/`.
 - **Routes stay thin**: validate with `validate()` and Zod, call a service, return its result.
 - **Geocoding follows Nominatim's usage policy**: `mode=suggest` never reaches Nominatim,
-  results with `attribution` show it, and the User-Agent stays fixed. See the
+  results with `attribution` show it, the User-Agent stays fixed, and the server may refuse
+  callers other than the site's worker (`SITE_PROXY_SECRET`). See the
   [server README](apps/toiletmap-server/README.md#geocoding).
 - **Tests make no network calls.** Mock `fetch` for geocoders, Slack and Auth0.
-- **Docs**: prefer naming the constant or config key. If you copy a number, name its source
-  next to it.
+- **Docs**: a change updates every doc it makes untrue or incomplete, in the same pull
+  request, in the place that already covers it. Search the Markdown files for what you
+  changed before you finish. Prefer naming the constant or config key. If you copy a number,
+  name its source next to it.
 - **Workflows**: pin every action to a full commit SHA with a version comment. Checked by
   `test/unit/deploy-workflows.test.ts`; Wrangler config by `test/unit/wrangler-config.test.ts`.
 
@@ -84,25 +99,33 @@ paths.
 - The client pins TypeScript 6 because `@astrojs/check` needs the TypeScript 6 language
   service (`astro check` does not support TypeScript 7). The rest of the repo uses
   TypeScript 7. `renovate.json` points here.
-- The client pins `astro` to 7.4.7: later versions drop files `src/server/csp/inlineScripts.ts`
-  imports (see [client security](apps/toiletmap-client/docs/security.md#csp-in-one-page)).
+- The client pins `astro` to 7.4.7: later versions drop files
+  `apps/toiletmap-client/src/server/csp/inlineScripts.ts` imports (see [client security](apps/toiletmap-client/docs/security.md#csp-in-one-page)).
 - Server specs are flat: `test/integration/<area>.spec.ts`.
-- The edge cache (`caches.default`) stores nothing on `workers.dev`.
-- Geohash prefix queries are case-sensitive.
+- The edge cache (`caches.default`) is per Cloudflare location and best effort. It does work
+  on `workers.dev`; `X-Edge-Cache: hit` or `miss` on a response shows what it did.
+- Geohash prefix matches are case-sensitive. The REST route lower-cases the prefix first;
+  legacy GraphQL does not.
 - Admin pages live in `apps/toiletmap-server/src/admin/`; the route list is `index.tsx`.
-  The admin has no toilet forms: admins add and edit toilets on the site, through links built
-  from the server var `PUBLIC_SITE_URL` (see [architecture](docs/architecture.md#admin)).
+  The admin has no toilet forms: it links to the site through `PUBLIC_SITE_URL` (see the
+  [server README](apps/toiletmap-server/README.md#admin)).
   It uses the design system's stylesheet and the Hono JSX copies of its components in
   `src/admin/components/ds.tsx`; page layout goes in `src/admin/styles/admin.css` (tokens, and fixed sizes only as named `:root` properties),
   never in a `<style>` block.
+  Admin pages run under a strict CSP (`test/admin/content-security-policy.spec.ts`): no inline
+  `<script>`, `style=""` or `on…=""` attributes. Put data in a `type="application/json"` block
+  and code in an island.
 - `/admin` is the Overview (`src/admin/pages/insights/`, `src/services/insights/`): to do, map
   health, 30-day activity and areas needing attention, as aggregates only. Never add per-person
   data to it (names, emails, IPs, subs, removal reasons, pending payloads). The toilet list is
-  `/admin/loos`; the old `/admin/users` statistics URLs redirect to `/admin`.
+  `/admin/loos`.
 - `/admin/pending` (oldest first) and `/admin/feedback` are lists of cards. Never render a
   submitter's IP, Auth0 sub or `reviewed_by` there. Feedback is deleted from the list (a
-  `<details>` form posting `confirm=delete` to `POST /admin/feedback/:id/delete`); the old
-  `GET /admin/feedback/:id/delete` page only redirects to the list.
+  `<details>` form posting `confirm=delete` to `POST /admin/feedback/:id/delete`).
+- Local dev needs no `.dev.vars`: both workers use `env.development` of their `wrangler.jsonc`
+  (local server, mock Auth0 on :44555), and the client's `astro.config.ts` sets
+  `CLOUDFLARE_ENV=development` for `astro dev`. Sign-in: [docs/auth.md](docs/auth.md#local-development).
 - Developer-only things in the client (the map's "Developer tools" button, its Shift+D
-  shortcut and `/dev/*` pages) all go through `src/utils/developerControls.ts`: dev builds and
+  shortcut and `/dev/*` pages) all go through
+  `apps/toiletmap-client/src/utils/developerControls.ts`: dev builds and
   `development`/`preview`/`local` only. Production never renders or loads them.

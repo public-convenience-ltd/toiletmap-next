@@ -1,11 +1,6 @@
 // Components
 export type { BadgeTone } from "./components/Badge/Badge";
 export { default as Badge } from "./components/Badge/Badge";
-export type {
-  BottomSheetProps,
-  BottomSheetState,
-} from "./components/BottomSheet/BottomSheet";
-export { default as BottomSheet } from "./components/BottomSheet/BottomSheet";
 export type { ButtonProps } from "./components/Button/Button";
 export { default as Button } from "./components/Button/Button";
 export type { ConfirmDialogProps } from "./components/ConfirmDialog/ConfirmDialog";
@@ -34,19 +29,6 @@ export type {
   OpeningTimes,
 } from "./components/OpeningHoursInput/OpeningHoursInput";
 export { default as OpeningHoursInput } from "./components/OpeningHoursInput/OpeningHoursInput";
-export {
-  createDefaultOpeningTimes,
-  formatRange,
-  formatTime,
-  is24h,
-  isOpenNow,
-  isTwentyFourHours,
-  summariseOpeningTimes,
-  validateDay,
-  validateOpeningTimes,
-} from "./components/OpeningHoursInput/openingTimes";
-export type { ProseProps } from "./components/Prose/Prose";
-export { default as Prose } from "./components/Prose/Prose";
 export type { SheetProps } from "./components/Sheet/Sheet";
 export { default as Sheet } from "./components/Sheet/Sheet";
 export type { TagProps } from "./components/Tag/Tag";

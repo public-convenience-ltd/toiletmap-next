@@ -1,32 +1,35 @@
 /**
- * Handlers for the review queue: list, approve, reject. The page is view.tsx; labels and
- * value formatting are format.ts.
+ * Handlers for the review queue: list, approve, approve chosen fields, reject. The page is
+ * view.tsx; labels and value formatting are format.ts.
  */
-import { generateLooId } from "../../../services/loo";
+import { z } from "zod";
 import {
-  clearRemovalOnReactivate,
-  diffMutation,
-  isEmptyMutation,
-  isStaleBase,
-} from "../../../services/loo/diff";
-import type { StateChangeResult } from "../../../services/loo/loo.service";
-import { ANONYMOUS_CONTRIBUTOR, type WriteActor } from "../../../services/loo/persistence";
-import type { LooMutationAttributes } from "../../../services/loo/types";
-import type {
-  PendingOrder,
-  ReviewApplyOutcome,
-  ReviewResult,
-} from "../../../services/pending-change/pending-change.service";
+  approveChosenFields,
+  approvePendingChange,
+  type FieldChoice,
+} from "../../../services/loo-write/approval";
+import type { PendingOrder } from "../../../services/pending-change/pending-change.service";
 import { getWriteMode } from "../../../services/write-mode";
 import type { AppContext } from "../../../types";
+import { logger } from "../../../utils/logger";
+import { withNotice } from "../../utils/notices";
+import { pageNumber } from "../../utils/params";
 import { siteUrl } from "../../utils/site-url";
-import { asPayload, parseRemovePayload } from "./format";
-import { type NoticeCode, PendingPageView, pendingHref, REVIEWED_VERSION_FIELD } from "./view";
+import { FIELD_LABELS, type FieldKey } from "./format";
+import {
+  DECIDED_EDIT_FIELD,
+  type NoticeCode,
+  PendingPageView,
+  pendingHref,
+  REVIEWED_VERSION_FIELD,
+  TAKE_FIELD_PREFIX,
+} from "./view";
 
-const parsePage = (value: unknown) => {
-  const page = typeof value === "string" ? Number.parseInt(value, 10) : Number.NaN;
-  return Number.isFinite(page) && page > 0 ? page : 1;
-};
+/**
+ * The most edits one approve-fields request may decide: a toilet's block, which a queue with
+ * write limits keeps far smaller. More is refused (400).
+ */
+const MAX_DECIDED_EDITS = 100;
 
 /** Oldest first unless the newest are asked for: it is a queue. */
 const parseOrder = (value: unknown): PendingOrder => (value === "newest" ? "newest" : "oldest");
@@ -35,7 +38,7 @@ type ReturnTo = { page: number; order: PendingOrder };
 
 /** The queue page an approve or reject form came from (hidden fields), so it returns there. */
 const returnToFrom = (body: Record<string, unknown>): ReturnTo => ({
-  page: parsePage(body.page),
+  page: pageNumber.parse(body.page),
   order: parseOrder(body.order),
 });
 
@@ -43,10 +46,7 @@ const redirectWithNotice = (
   c: AppContext,
   notice: NoticeCode,
   back: ReturnTo = { page: 1, order: "oldest" },
-) => {
-  const href = pendingHref(back.page, back.order);
-  return c.redirect(`${href}${href.includes("?") ? "&" : "?"}notice=${notice}`);
-};
+) => c.redirect(withNotice(pendingHref(back.page, back.order), notice));
 
 const formBody = async (c: AppContext): Promise<Record<string, unknown>> => {
   try {
@@ -62,60 +62,14 @@ export const pendingReadOnly = async (c: AppContext) =>
 
 export const pendingList = async (c: AppContext) => {
   const order = parseOrder(c.req.query("order"));
-  const page = await c.get("pendingChangeService").listPending({
-    page: parsePage(c.req.query("page")),
+  const page = await c.get("pendingChangeService").listForReview({
+    page: pageNumber.parse(c.req.query("page")),
     order,
   });
-
-  // One read for every toilet on the page, and for the toilets removals say they duplicate.
-  const ids = new Set<string>();
-  for (const row of page.rows) {
-    if (row.loo_id) ids.add(row.loo_id);
-    if (row.type === "remove") {
-      const duplicateOf = parseRemovePayload(row.payload)?.duplicateOf;
-      if (duplicateOf) ids.add(duplicateOf);
-    }
-  }
-  const looService = c.get("looService");
-  const loos = new Map(
-    (ids.size ? await looService.getByIds([...ids]) : []).map((loo) => [loo.id, loo]),
-  );
-
-  // The public response has no area id, so changes that set an area need it read separately:
-  // the toilet's area now (to skip an unchanged area) and the proposed area's name.
-  const areaLooIds = new Set<string>();
-  const areaIds = new Set<string>();
-  for (const row of page.rows) {
-    if (row.type !== "update" && row.type !== "create") continue;
-    const { areaId } = asPayload(row.payload);
-    if (areaId === undefined) continue;
-    if (row.loo_id) areaLooIds.add(row.loo_id);
-    if (typeof areaId === "string") areaIds.add(areaId);
-  }
-  const { looAreas, areaNames } =
-    areaLooIds.size || areaIds.size
-      ? await looService.getAreaContext([...areaLooIds], [...areaIds])
-      : { looAreas: new Map<string, string | null>(), areaNames: new Map<string, string | null>() };
-
-  const items = page.rows.map((row) => {
-    const duplicateOf = row.type === "remove" ? parseRemovePayload(row.payload)?.duplicateOf : null;
-    return {
-      row,
-      current: row.loo_id ? loos.get(row.loo_id) : undefined,
-      duplicate: duplicateOf ? loos.get(duplicateOf) : undefined,
-      areas: {
-        currentAreaId:
-          row.loo_id && looAreas.has(row.loo_id) ? looAreas.get(row.loo_id) : undefined,
-        areaNames,
-      },
-    };
-  });
-
   return c.html(
     PendingPageView({
       page,
       order,
-      items,
       notice: c.req.query("notice"),
       readOnly: (await getWriteMode(c.env)) === "read-only",
       now: new Date(),
@@ -124,47 +78,12 @@ export const pendingList = async (c: AppContext) => {
   );
 };
 
-/**
- * True when the record has changed since the moderator reviewed it, i.e. the preview they
- * approved no longer reflects what approval would write.
- */
-const reviewedVersionChanged = (reviewed: string, currentUpdatedAt: string | null): boolean =>
-  reviewed === "" ? currentUpdatedAt !== null : isStaleBase(reviewed, currentUpdatedAt);
-
-/** Thrown inside the review transaction to roll back when a concurrent edit is detected. */
-class ApprovalConflictError extends Error {}
-
-/** Thrown to roll back (keep the change pending) when a removal's duplicate target is invalid. */
-class DuplicateInvalidError extends Error {}
-
-/**
- * Maps a report/restore applied during approval to the recorded outcome. Conflicts and invalid
- * duplicates roll the claim back so the change stays pending for re-review.
- */
-const stateChangeOutcome = (result: StateChangeResult): ReviewApplyOutcome<NoticeCode> => {
-  switch (result.status) {
-    case "updated":
-      return { status: "approved", detail: "approved" };
-    case "already_removed":
-    case "not_removed":
-      return { status: "approved", detail: "approved-noop" };
-    case "not_found":
-      return { status: "rejected", detail: "loo-missing" };
-    case "conflict":
-      throw new ApprovalConflictError();
-    case "invalid_duplicate":
-      throw new DuplicateInvalidError();
-  }
-};
-
 export const pendingApprove = async (c: AppContext) => {
   const id = c.req.param("id");
   if (!id) {
     return c.text("Invalid id", 400);
   }
   const user = c.get("user");
-  const pendingChangeService = c.get("pendingChangeService");
-  const looService = c.get("looService");
 
   // The version the moderator reviewed. Absent (e.g. a scripted POST) means
   // no check; otherwise approval only applies to that exact version.
@@ -173,90 +92,123 @@ export const pendingApprove = async (c: AppContext) => {
   const reviewedField = body[REVIEWED_VERSION_FIELD];
   const reviewedUpdatedAt = typeof reviewedField === "string" ? reviewedField : undefined;
 
-  let result: ReviewResult<NoticeCode>;
-  try {
-    result = await pendingChangeService.review<NoticeCode>(
-      id,
-      "approved",
-      user?.sub ?? "admin",
-      async (tx, change) => {
-        // Credit the submitter, never the moderator: their contributor name,
-        // or "Anonymous" when there is none. That is an anonymous submission
-        // (a signed-in one always has a name: extractContributor falls back
-        // to the sub), or a row queued before submitted_by was recorded. The
-        // account (sub) is the submitter's too (null when anonymous).
-        const actor: WriteActor = {
-          contributor: change.submitted_by ?? ANONYMOUS_CONTRIBUTOR,
-          sub: change.submitter_sub ?? null,
-        };
-
-        if (change.type === "create") {
-          const { active, ...rest } = asPayload(change.payload);
-          // Changes queued before `active` became boolean-only may carry null,
-          // which would hide the toilet without a decision. Never apply it.
-          const payload: LooMutationAttributes = active === null ? rest : { ...rest, active };
-          await looService.createInTransaction(tx, generateLooId(), payload, actor);
-          return { status: "approved", detail: "approved" };
-        }
-
-        if (!change.loo_id) return { status: "rejected", detail: "loo-missing" };
-
-        // Re-read the record as it is now, inside the claim's transaction.
-        const current = await looService.getMutationBase(change.loo_id, tx);
-        if (!current) return { status: "rejected", detail: "loo-missing" };
-
-        // The moderator approved a preview computed from an older version.
-        // Roll back the claim so the change stays pending for re-review.
-        if (
-          reviewedUpdatedAt !== undefined &&
-          reviewedVersionChanged(reviewedUpdatedAt, current.updatedAt)
-        ) {
-          throw new ApprovalConflictError();
-        }
-
-        if (change.type === "remove") {
-          const removal = parseRemovePayload(change.payload);
-          if (!removal) return { status: "rejected", detail: "malformed" };
-          if (current.active !== true) return { status: "approved", detail: "approved-noop" };
-          return stateChangeOutcome(await looService.report(change.loo_id, removal, actor, { tx }));
-        }
-
-        if (change.type === "restore") {
-          if (current.active === true) return { status: "approved", detail: "approved-noop" };
-          return stateChangeOutcome(await looService.restore(change.loo_id, actor, { tx }));
-        }
-
-        const { active, ...rest } = asPayload(change.payload);
-        const payload: LooMutationAttributes = active === null ? rest : { ...rest, active };
-
-        // Re-diff the stored payload against the current record, so fields
-        // that already match (e.g. after an intervening edit) are not rewritten.
-        const changes = clearRemovalOnReactivate(diffMutation(payload, current), current);
-        if (isEmptyMutation(changes)) return { status: "approved", detail: "approved-noop" };
-
-        // Strict update: never inserts, and only applies to the version we diffed.
-        const updated = await looService.updateExisting(change.loo_id, changes, actor, {
-          tx,
-          expectedUpdatedAt: current.updatedAt,
-        });
-        if (updated.status === "not_found") return { status: "rejected", detail: "loo-missing" };
-        if (updated.status === "conflict") throw new ApprovalConflictError();
-        return { status: "approved", detail: "approved" };
-      },
-    );
-  } catch (error) {
-    if (error instanceof ApprovalConflictError) return redirectWithNotice(c, "conflict", back);
-    if (error instanceof DuplicateInvalidError) {
+  const result = await approvePendingChange(
+    { looService: c.get("looService"), pendingChangeService: c.get("pendingChangeService") },
+    id,
+    user?.sub ?? "admin",
+    reviewedUpdatedAt,
+  );
+  switch (result.status) {
+    case "conflict":
+      return redirectWithNotice(c, "conflict", back);
+    case "duplicate_invalid":
       return redirectWithNotice(c, "duplicate-invalid", back);
-    }
-    throw error;
+    case "unreadable":
+      return redirectWithNotice(c, "unreadable", back);
+    case "not_found":
+      return redirectWithNotice(c, "not-found", back);
+    case "already_reviewed":
+      return redirectWithNotice(c, "already-reviewed", back);
+    case "approved":
+    case "rejected":
+      return redirectWithNotice(c, result.detail ?? "approved", back);
+    default:
+      return result satisfies never;
   }
+};
 
-  if (result.status === "not_found") return redirectWithNotice(c, "not-found", back);
-  if (result.status === "already_reviewed") {
-    return redirectWithNotice(c, "already-reviewed", back);
+const isFieldKey = (value: string): value is FieldKey => Object.hasOwn(FIELD_LABELS, value);
+
+/**
+ * The approve-fields form: the version reviewed, for each field `take-<field>` the id of the
+ * change to take it from ("" for neither), and from a block `edit` once per edit it decides. A
+ * field that is not one, two changes for one field, a value that is not a change id, a repeated
+ * or excess `edit`, or a taken change missing from the `edit` list is refused (400): nothing is
+ * applied.
+ */
+export const approveFieldsForm = z
+  .looseObject({ [REVIEWED_VERSION_FIELD]: z.string() })
+  .transform((body, ctx) => {
+    const choices: FieldChoice[] = [];
+    let listed: string[] | undefined;
+    for (const [key, value] of Object.entries(body)) {
+      if (key === DECIDED_EDIT_FIELD) {
+        const ids = [value].flat();
+        if (!ids.every((id) => typeof id === "string" && z.uuid().safeParse(id).success)) {
+          ctx.addIssue({ code: "custom", path: [key], message: "Not a change id" });
+        } else if (new Set(ids).size !== ids.length || ids.length > MAX_DECIDED_EDITS) {
+          ctx.addIssue({
+            code: "custom",
+            path: [key],
+            message: "Each edit once, and not too many",
+          });
+        } else {
+          listed = ids as string[];
+        }
+        continue;
+      }
+      if (!key.startsWith(TAKE_FIELD_PREFIX)) continue;
+      const field = key.slice(TAKE_FIELD_PREFIX.length);
+      if (!isFieldKey(field)) {
+        ctx.addIssue({ code: "custom", path: [key], message: "Not a field" });
+      } else if (typeof value !== "string") {
+        ctx.addIssue({ code: "custom", path: [key], message: "Take a field from one change" });
+      } else if (value !== "") {
+        if (z.uuid().safeParse(value).success) choices.push({ changeId: value, field });
+        else ctx.addIssue({ code: "custom", path: [key], message: "Not a change id" });
+      }
+    }
+    if (listed && choices.some(({ changeId }) => !listed?.includes(changeId))) {
+      ctx.addIssue({ code: "custom", path: [DECIDED_EDIT_FIELD], message: "Not a listed edit" });
+    }
+    return {
+      reviewedUpdatedAt: body[REVIEWED_VERSION_FIELD],
+      choices,
+      listed,
+      back: returnToFrom(body),
+    };
+  });
+
+/** Approves the fields a moderator chose from one or more edits to a toilet. */
+export const pendingApproveFields = async (
+  c: AppContext,
+  { reviewedUpdatedAt, choices, listed, back }: z.output<typeof approveFieldsForm>,
+) => {
+  const user = c.get("user");
+  const result = await approveChosenFields(
+    { looService: c.get("looService"), pendingChangeService: c.get("pendingChangeService") },
+    choices,
+    user?.sub ?? "admin",
+    reviewedUpdatedAt,
+    listed,
+  );
+  switch (result.status) {
+    // Nothing taken from a block: its edits were rejected and nothing written.
+    case "rejected":
+      return redirectWithNotice(c, "rejected", back);
+    case "nothing_chosen":
+      return redirectWithNotice(c, "nothing-chosen", back);
+    case "refused":
+      return redirectWithNotice(c, "choice-refused", back);
+    case "conflict":
+      return redirectWithNotice(c, "conflict", back);
+    case "duplicate_invalid":
+      return redirectWithNotice(c, "duplicate-invalid", back);
+    case "unreadable":
+      return redirectWithNotice(c, "unreadable", back);
+    case "not_found":
+      return redirectWithNotice(c, "not-found", back);
+    case "already_reviewed":
+      return redirectWithNotice(c, "already-reviewed", back);
+    case "approved":
+      return redirectWithNotice(
+        c,
+        result.detail === "approved" ? "approved-fields" : result.detail,
+        back,
+      );
+    default:
+      return result satisfies never;
   }
-  return redirectWithNotice(c, result.detail ?? "approved", back);
 };
 
 export const pendingReject = async (c: AppContext) => {
@@ -266,11 +218,26 @@ export const pendingReject = async (c: AppContext) => {
   }
   const back = returnToFrom(await formBody(c));
   const user = c.get("user");
-  const result = await c.get("pendingChangeService").review(id, "rejected", user?.sub ?? "admin");
+  // Note where an unreadable change failed, so a rejected one leaves a trace in the logs.
+  const result = await c
+    .get("pendingChangeService")
+    .review(id, "rejected", user?.sub ?? "admin", (_tx, change) =>
+      Promise.resolve({
+        status: "rejected" as const,
+        detail: change.ok ? null : { type: change.type, issues: change.issues },
+      }),
+    );
 
   if (result.status === "not_found") return redirectWithNotice(c, "not-found", back);
   if (result.status === "already_reviewed") {
     return redirectWithNotice(c, "already-reviewed", back);
+  }
+  if (result.detail) {
+    logger.warn("Rejected a queued change whose payload could not be read", {
+      changeId: id,
+      type: result.detail.type,
+      issues: result.detail.issues,
+    });
   }
   return redirectWithNotice(c, "rejected", back);
 };

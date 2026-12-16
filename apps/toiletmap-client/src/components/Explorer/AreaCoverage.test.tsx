@@ -65,7 +65,7 @@ describe("AreaCoverage", () => {
   it("gives counts and shares of each area's toilets", () => {
     setup();
     const row = screen.getByRole("rowheader", { name: "Area 20" }).closest("tr");
-    // Toilets, Accessible, Free, Baby change, Checked, Removed.
+    // Toilets, Accessible, Free, Baby changing, Checked, Removed.
     expect(
       within(row as HTMLElement)
         .getAllByRole("cell")

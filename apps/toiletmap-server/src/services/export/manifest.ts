@@ -7,38 +7,29 @@
  *   archive/YYYY-MM-DD/manifest.json          that day's manifest
  *   _state/run.json                           run bookkeeping (not served publicly)
  *
- * The client worker serves `latest/*` and `archive/*` at `/dataset/...`.
+ * The client worker serves `latest/*` and `archive/*` at `/dataset/...`. The manifest's
+ * schema, the key prefixes and the file table are shared with it, in @toiletmap/api-contract.
  */
+import {
+  DATASET_ARCHIVE_PREFIX,
+  type DATASET_FILES,
+  type DatasetManifest,
+  type DatasetManifestFile,
+  DatasetManifestSchema,
+} from "@toiletmap/api-contract";
+import { z } from "zod";
+import { logger as defaultLogger } from "../../utils/logger";
 
-export const LATEST_PREFIX = "latest/";
-export const ARCHIVE_PREFIX = "archive/";
-export const MANIFEST_NAME = "manifest.json";
-export const LATEST_MANIFEST_KEY = `${LATEST_PREFIX}${MANIFEST_NAME}`;
+export type { DatasetManifest };
+
 export const RUN_STATE_KEY = "_state/run.json";
 
-export const archivePrefix = (date: string) => `${ARCHIVE_PREFIX}${date}/`;
+export const archivePrefix = (date: string) => `${DATASET_ARCHIVE_PREFIX}${date}/`;
 
-export const DATA_FILES = [
-  { name: "toilets.json", format: "json", contentType: "application/json; charset=utf-8" },
-  { name: "toilets.csv", format: "csv", contentType: "text/csv; charset=utf-8" },
-] as const;
-
-export type DataFileName = (typeof DATA_FILES)[number]["name"];
-
-export const MANIFEST_CONTENT_TYPE = "application/json; charset=utf-8";
-
-export type ManifestFile = {
-  name: DataFileName;
-  format: "json" | "csv";
-  /** Key of the latest copy, e.g. `latest/toilets.csv`. */
-  key: string;
-  /** Key of the same bytes in that day's archive. */
-  archiveKey: string;
-  contentType: string;
-  /** Bytes. */
-  size: number;
-  /** Lower-case hex SHA-256 of the file. */
-  sha256: string;
+/** A file this export writes: one of `DATASET_FILES`. */
+export type ManifestFile = DatasetManifestFile & {
+  name: (typeof DATASET_FILES)[number]["name"];
+  format: (typeof DATASET_FILES)[number]["format"];
 };
 
 /**
@@ -54,24 +45,6 @@ export const DATASET_LICENCE = {
   source: "https://www.toiletmap.org.uk/dataset",
 } as const;
 
-export type DatasetManifest = {
-  schemaVersion: 1;
-  /** ISO 8601 UTC time the data was read. */
-  generatedAt: string;
-  /** UTC day of `generatedAt` (YYYY-MM-DD), the archive folder. */
-  date: string;
-  rowCount: number;
-  licence: typeof DATASET_LICENCE.licence;
-  licenceUrl: typeof DATASET_LICENCE.licenceUrl;
-  /** The credit line to show wherever the data is used. */
-  attribution: typeof DATASET_LICENCE.attribution;
-  /** The page describing the dataset. */
-  source: typeof DATASET_LICENCE.source;
-  files: ManifestFile[];
-  /** Archived days, newest first, including this one. */
-  archives: string[];
-};
-
 /** Bookkeeping for the run guards. Not published. */
 export type RunState = {
   startedAt: string;
@@ -80,40 +53,88 @@ export type RunState = {
   outcome?: string;
 };
 
-const isObject = (value: unknown): value is Record<string, unknown> =>
-  typeof value === "object" && value !== null && !Array.isArray(value);
-
-/** A stored manifest, or null when it is missing or not one we wrote. */
-export const parseManifest = (text: string | null): DatasetManifest | null => {
-  if (!text) return null;
+const parseJson = (text: string): unknown => {
   try {
-    const value: unknown = JSON.parse(text);
-    if (
-      isObject(value) &&
-      value.schemaVersion === 1 &&
-      typeof value.generatedAt === "string" &&
-      typeof value.date === "string" &&
-      typeof value.rowCount === "number" &&
-      Array.isArray(value.files) &&
-      Array.isArray(value.archives)
-    ) {
-      return value as DatasetManifest;
-    }
+    return JSON.parse(text);
   } catch {
-    // Not JSON.
+    return undefined;
   }
+};
+
+type WarnLogger = Pick<typeof defaultLogger, "warn">;
+
+/**
+ * What every manifest the export has written carries, and all the run guards read.
+ * This accepts exactly what the reader before the shared schema accepted, so a
+ * manifest that is off the schema elsewhere never switches the guards off.
+ */
+const ManifestHeaderSchema = DatasetManifestSchema.pick({
+  schemaVersion: true,
+  generatedAt: true,
+  date: true,
+  rowCount: true,
+}).extend({
+  files: z.array(z.unknown()),
+  archives: z.array(z.unknown()),
+});
+export type ManifestHeader = z.infer<typeof ManifestHeaderSchema>;
+
+/** Logs, by field path and issue code only, a manifest that is off the shared schema. */
+const checkFullManifest = (value: unknown, log: WarnLogger) => {
+  const result = DatasetManifestSchema.safeParse(value);
+  if (result.success) return result.data;
+  log.warn("Dataset manifest does not match the shared schema", {
+    issues: result.error.issues.map((issue) => `${issue.path.join(".")} (${issue.code})`),
+  });
   return null;
 };
 
-export const parseRunState = (text: string | null): RunState | null => {
+/**
+ * The stored manifest's header for the run guards, or null when it is missing, not
+ * JSON or not a manifest. A manifest that has the header but is off the full schema
+ * is still read (and logged).
+ */
+export const parseManifestHeader = (
+  text: string | null,
+  log: WarnLogger = defaultLogger,
+): ManifestHeader | null => {
   if (!text) return null;
-  try {
-    const value: unknown = JSON.parse(text);
-    if (isObject(value) && typeof value.startedAt === "string") return value as RunState;
-  } catch {
-    // Not JSON.
-  }
-  return null;
+  const value = parseJson(text);
+  const header = ManifestHeaderSchema.safeParse(value);
+  if (!header.success) return null;
+  checkFullManifest(value, log);
+  return header.data;
+};
+
+/**
+ * The whole stored manifest, for display, or null when it is missing or not one we
+ * wrote. One that has the header but is off the full schema is logged.
+ */
+export const parseManifest = (
+  text: string | null,
+  log: WarnLogger = defaultLogger,
+): DatasetManifest | null => {
+  if (!text) return null;
+  const value = parseJson(text);
+  if (!ManifestHeaderSchema.safeParse(value).success) return null;
+  return checkFullManifest(value, log);
+};
+
+/**
+ * What the run guards read back from {@link RUN_STATE_KEY}: any object with a string
+ * `startedAt`. `finishedAt` is kept as stored, whatever its type, because the guards
+ * test it for truthiness.
+ */
+const StoredRunStateSchema = z.object({
+  startedAt: z.string(),
+  finishedAt: z.unknown().optional(),
+});
+export type StoredRunState = z.infer<typeof StoredRunStateSchema>;
+
+export const parseRunState = (text: string | null): StoredRunState | null => {
+  if (!text) return null;
+  const result = StoredRunStateSchema.safeParse(parseJson(text));
+  return result.success ? result.data : null;
 };
 
 /** The UTC day of a time, as YYYY-MM-DD. */

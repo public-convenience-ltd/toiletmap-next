@@ -1,9 +1,12 @@
 import { authenticateToken } from "@toiletmap/auth";
+import { fetchWithTimeout } from "@toiletmap/auth/fetch-timeout";
+import { auth0TokenResponseSchema } from "@toiletmap/auth/token-response";
 import type { Context } from "hono";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import { clearSessionCookies, setSessionCookies } from "../auth/session";
 import type { Env } from "../types";
-import { logger } from "../utils/logger";
+import { constantTimeEquals } from "../utils/constant-time";
+import { errorForLog, logger } from "../utils/logger";
 import { renderSignInError } from "./pages/errors/sign-in-error";
 
 const STATE_COOKIE_NAME = "auth_state";
@@ -16,15 +19,21 @@ const cookieOptions = {
   sameSite: "Lax" as const,
 };
 
-const resolveRedirectUri = (c: Context<{ Bindings: Env }>) => {
+/** This origin's callback, so every deployment (previews included) signs in to itself. */
+const resolveRedirectUri = (c: Context<{ Bindings: Env }>) =>
+  `${new URL(c.req.url).origin}/admin/callback`;
+
+/**
+ * The OAuth `error` code of a failed token exchange (`invalid_grant`, say),
+ * or "unknown". Never the rest of the body: `error_description` is free text.
+ */
+const oauthErrorCode = async (response: Response): Promise<string> => {
   try {
-    const { origin } = new URL(c.req.url);
-    return `${origin}/admin/callback`;
-  } catch (error) {
-    logger.warn("Failed to derive dynamic Auth0 redirect URI, falling back to configured value", {
-      errorMessage: error instanceof Error ? error.message : String(error),
-    });
-    return c.env.AUTH0_REDIRECT_URI;
+    const body = (await response.json()) as { error?: unknown } | null;
+    const code = body?.error;
+    return typeof code === "string" && /^[a-z0-9_]{1,64}$/i.test(code) ? code : "unknown";
+  } catch {
+    return "unknown";
   }
 };
 
@@ -42,15 +51,6 @@ const setEphemeralCookie = (c: Context<{ Bindings: Env }>, name: string, value: 
 
 const clearEphemeralCookie = (c: Context<{ Bindings: Env }>, name: string) => {
   deleteCookie(c, name, cookieOptions);
-};
-
-const constantTimeEquals = (a: string, b: string) => {
-  if (a.length !== b.length) return false;
-  let diff = 0;
-  for (let i = 0; i < a.length; i += 1) {
-    diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
-  }
-  return diff === 0;
 };
 
 export const login = (c: Context<{ Bindings: Env }>) => {
@@ -103,7 +103,7 @@ export const callback = async (c: Context<{ Bindings: Env }>) => {
   try {
     // Exchange code for access token using client secret
     const tokenUrl = new URL(`${c.env.AUTH0_ISSUER_BASE_URL}oauth/token`);
-    const tokenResponse = await fetch(tokenUrl.toString(), {
+    const tokenResponse = await fetchWithTimeout(tokenUrl.toString(), {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
@@ -118,33 +118,35 @@ export const callback = async (c: Context<{ Bindings: Env }>) => {
     });
 
     if (!tokenResponse.ok) {
-      const errorText = await tokenResponse.text();
       logger.error("Auth0 token exchange failed", {
         status: tokenResponse.status,
-        statusText: tokenResponse.statusText,
-        errorText,
+        oauthError: await oauthErrorCode(tokenResponse),
       });
       return renderSignInError(c, "Authentication failed", 401);
     }
 
-    const tokenData = (await tokenResponse.json()) as {
-      access_token: string;
-      id_token: string;
-      expires_in: number;
-    };
+    const tokenResponseBody = auth0TokenResponseSchema.safeParse(await tokenResponse.json());
+    if (!tokenResponseBody.success) {
+      // Which fields were at fault, never their values: the body holds tokens.
+      logger.error("Auth0 token response is malformed", {
+        issuePaths: tokenResponseBody.error.issues.map((issue) => issue.path.join(".")),
+      });
+      return renderSignInError(c, "Authentication failed", 401);
+    }
+    const tokenData = tokenResponseBody.data;
 
     let idTokenUser: Awaited<ReturnType<typeof authenticateToken>>;
     try {
       idTokenUser = await authenticateToken(tokenData.id_token, c.env, c.env.AUTH0_CLIENT_ID);
     } catch (error) {
+      // The name only: a message about a token may quote the token.
       logger.error("Auth0 id_token verification failed", {
-        errorMessage: error instanceof Error ? error.message : String(error),
+        error: errorForLog(error, { message: false }),
       });
       return renderSignInError(c, "Authentication failed", 401);
     }
 
-    const nonceClaim = (idTokenUser as Record<string, unknown>).nonce;
-    const tokenNonce = typeof nonceClaim === "string" ? nonceClaim : null;
+    const tokenNonce = typeof idTokenUser.nonce === "string" ? idTokenUser.nonce : null;
 
     if (!tokenNonce || !constantTimeEquals(tokenNonce, storedNonce)) {
       logger.warn("Invalid nonce in id_token", {
@@ -164,7 +166,7 @@ export const callback = async (c: Context<{ Bindings: Env }>) => {
       );
     } catch (error) {
       logger.error("Auth0 access token verification failed", {
-        errorMessage: error instanceof Error ? error.message : String(error),
+        error: errorForLog(error, { message: false }),
       });
       return renderSignInError(c, "Authentication failed", 401);
     }
@@ -185,22 +187,14 @@ export const callback = async (c: Context<{ Bindings: Env }>) => {
 
     return c.redirect("/admin");
   } catch (error) {
-    if (error instanceof Error) {
-      logger.logError(error, {});
-    } else {
-      logger.error("Admin auth callback error", {
-        errorMessage: String(error),
-      });
-    }
+    // The name only: an unreadable token response's parse error quotes the body.
+    logger.error("Admin auth callback error", { error: errorForLog(error, { message: false }) });
     return renderSignInError(c, "Authentication error", 500);
   }
 };
 
 export const logout = (c: Context<{ Bindings: Env }>) => {
-  // Clear session cookies
+  // Ends the session here only; the Auth0 session is left as it is.
   clearSessionCookies(c);
-
-  // Optionally redirect to Auth0 logout
-  // For now, just redirect to home
-  return c.redirect("/");
+  return c.redirect("/admin/signed-out");
 };

@@ -12,7 +12,7 @@
  * Only that exact shape counts. A contributor whose own handle happens to end
  * in `-location` is an ordinary edit and stays visible.
  */
-export const LEGACY_LOCATION_SUFFIX = "-location";
+const LEGACY_LOCATION_SUFFIX = "-location";
 
 export const isLegacyLocationReport = (contributors: unknown): boolean => {
   if (!Array.isArray(contributors) || contributors.length === 0) return false;

@@ -17,6 +17,9 @@
     // The worker name stays toiletmap-server-dev.
     "development": {
       "name": "toiletmap-server-dev",
+      // Never deployed: no workers.dev or preview URL even if someone tried.
+      "workers_dev": false,
+      "preview_urls": false,
       // Development runtime database connection
       // localConnectionString is used for local dev and can be overridden with
       // CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_TEST_HYPERDRIVE environment variable
@@ -27,9 +30,9 @@
           "localConnectionString": "postgresql://toiletmap_web:toiletmap_web@localhost:54322/postgres"
         }
       ],
-      // Test auth server configuration for local development
-      // This allows development without Auth0 credentials
-      // Override these in .dev.vars or .env to test against production Auth0
+      // The mock Auth0 that `pnpm dev` starts (scripts/start-auth-server.ts), so local
+      // development needs no Auth0 credentials. The client's env.development uses the
+      // same client id. To use a real Auth0 tenant, override these in .dev.vars.
       "vars": {
         "AUTH0_REDIRECT_URI": "http://localhost:8787/admin/callback",
         "AUTH0_ISSUER_BASE_URL": "http://127.0.0.1:44555/",
@@ -37,13 +40,16 @@
         "AUTH0_CLIENT_ID": "test_client_id",
         "AUTH0_CLIENT_SECRET": "test_client_secret",
         "AUTH0_PROFILE_KEY": "name",
-        "AUTH0_PERMISSIONS_KEY": "https://toiletmap.org.uk/permissions",
         "AUTH0_SCOPE": "openid profile email offline_access roles",
         "ENVIRONMENT": "development",
         "ALLOWED_ORIGINS": "http://localhost:8787,http://localhost:4321",
         // The public site, where the admin's add and edit links go (src/admin/utils/site-url.ts).
         "PUBLIC_SITE_URL": "http://localhost:4321",
-        "ACCOUNT_DAILY_CAP": "100"
+        "ACCOUNT_DAILY_CAP": "100",
+        // The client's env.development sends the same value, so place search runs the
+        // real site-only path (src/middleware/require-site-proxy.ts). Elsewhere it is
+        // only ever a worker secret (docs/deployment.md).
+        "SITE_PROXY_SECRET": "local-dev-only"
       },
       // Operational settings that must survive deploys (src/services/write-mode.ts):
       // key `write_mode` = open | queue | read-only. Local dev only: `wrangler dev`
@@ -105,13 +111,12 @@
         "AUTH0_ISSUER_BASE_URL": "https://gbptm.eu.auth0.com/",
         "AUTH0_AUDIENCE": "https://www.toiletmap.org.uk/api",
         "AUTH0_PROFILE_KEY": "https://toiletmap.org.uk/profile",
-        "AUTH0_PERMISSIONS_KEY": "https://toiletmap.org.uk/permissions",
         "AUTH0_SCOPE": "openid profile email offline_access roles",
         "ALLOWED_ORIGINS": "https://www.toiletmap.org.uk,https://toiletmap.org.uk,https://toiletmap-client.gbtoiletmap.workers.dev",
         // The public site, where the admin's add and edit links go. The client's workers.dev
         // URL until cutover; then https://www.toiletmap.org.uk.
         "PUBLIC_SITE_URL": "https://toiletmap-client.gbtoiletmap.workers.dev",
-        // Per-account daily cap on direct removals and moves (src/services/write-caps.ts).
+        // Per-account daily cap on direct removals and moves (src/services/loo-write/daily-cap.ts).
         "ACCOUNT_DAILY_CAP": "100"
       },
       // The write kill switch (key `write_mode`; docs/runbooks/kill-switch.md).
@@ -125,7 +130,7 @@
         }
       ],
       // Production runtime database connection via Hyperdrive
-      // Provides connection pooling, caching, and optimized database access
+      // Pools connections; query caching is off (docs/architecture.md, "Database connection")
       "hyperdrive": [
         {
           "binding": "HYPERDRIVE",
@@ -139,6 +144,15 @@
         {
           "binding": "EXPORTS",
           "bucket_name": "toiletmap-exports"
+        }
+      ],
+      // Counts legacy GraphQL requests for the sunset decision
+      // (src/routes/legacy-graphql/usage-counter.ts). Production only. The
+      // dataset is created on first write.
+      "analytics_engine_datasets": [
+        {
+          "binding": "LEGACY_GRAPHQL_USAGE",
+          "dataset": "toiletmap_legacy_graphql"
         }
       ],
       // Daily at 00:17 UTC (off the hour, when cron load peaks). Runs within the
@@ -188,7 +202,6 @@
         "AUTH0_ISSUER_BASE_URL": "https://gbptm.eu.auth0.com/",
         "AUTH0_AUDIENCE": "https://www.toiletmap.org.uk/api",
         "AUTH0_PROFILE_KEY": "https://toiletmap.org.uk/profile",
-        "AUTH0_PERMISSIONS_KEY": "https://toiletmap.org.uk/permissions",
         "AUTH0_SCOPE": "openid profile email offline_access roles",
         "ALLOWED_ORIGINS": "https://toiletmap-client.gbtoiletmap.workers.dev",
         // No PUBLIC_SITE_URL here: deploy-preview.yml passes the branch's own
@@ -240,7 +253,13 @@
       ]
     }
   },
+  // Workers Logs keeps what the logger writes. Invocation logs are off: Cloudflare would
+  // record each request's full URL, and query strings hold search terms and coordinates.
   "observability": {
-    "enabled": true
+    "enabled": true,
+    "logs": {
+      "enabled": true,
+      "invocation_logs": false
+    }
   }
 }

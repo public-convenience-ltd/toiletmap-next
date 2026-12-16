@@ -1,10 +1,9 @@
 // @vitest-environment node
-import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { declarationsFor, parseCss } from "../ToiletDetailsPanel/css.testutil";
+import { declarationsFor, readCss } from "../../../../toiletmap-design-system/src/css.testutil";
 
-const rules = parseCss(readFileSync(join(import.meta.dirname, "LooForm.module.css"), "utf8"));
+const rules = readCss(join(import.meta.dirname, "LooForm.module.css"));
 const rule = (selector: string, at: string[] = []) => declarationsFor(rules, selector, at);
 
 const MOTION_OK = "@media (prefers-reduced-motion: no-preference)";

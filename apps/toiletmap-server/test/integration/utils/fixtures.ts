@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import type { areas, PrismaClientInstance, toilets } from "../../../src/prisma";
+import type { areas, Prisma, PrismaClientInstance, toilets } from "../../../src/prisma";
 import { LooService } from "../../../src/services/loo";
 import type {
   Coordinates,
@@ -11,9 +11,8 @@ import { cleanupManager } from "./cleanup";
 
 type PrismaProvider = () => PrismaClientInstance;
 
-const deterministicAreaId = (counter: number) => counter.toString(16).padStart(24, "0").slice(-24);
-
-const generateLooId = () => randomBytes(12).toString("hex");
+/** A random 24-hex id, as toilets and areas use. */
+const generateId = () => randomBytes(12).toString("hex");
 
 class CoordinateSequence {
   #counter = 0;
@@ -46,7 +45,7 @@ class AreaFixtures {
     this.#counter += 1;
     const area = await prisma.areas.create({
       data: {
-        id: overrides.id ?? deterministicAreaId(this.#counter),
+        id: overrides.id ?? generateId(),
         name: overrides.name ?? `Area ${this.#counter}`,
         type: overrides.type ?? "borough",
         priority: overrides.priority ?? this.#counter,
@@ -54,7 +53,30 @@ class AreaFixtures {
         version: overrides.version ?? 1,
       },
     });
+    cleanupManager.trackArea(area.id);
     return area;
+  }
+}
+
+/** Queued changes, inserted as given and deleted after the file. */
+class PendingChangeFixtures {
+  constructor(private readonly getPrisma: PrismaProvider) {}
+
+  async create(data: Prisma.pending_changeUncheckedCreateInput) {
+    const record = await this.getPrisma().pending_change.create({ data });
+    cleanupManager.trackPendingChange(record.id);
+    return record;
+  }
+}
+
+/** Feedback rows, inserted as given and deleted after the file. */
+class FeedbackFixtures {
+  constructor(private readonly getPrisma: PrismaProvider) {}
+
+  async create(data: Prisma.feedbackUncheckedCreateInput) {
+    const record = await this.getPrisma().feedback.create({ data });
+    cleanupManager.trackFeedback(record.id);
+    return record;
   }
 }
 
@@ -81,7 +103,7 @@ class LooFixtures {
     contributor: string | null;
     mutation: LooMutationAttributes;
   } {
-    const { id = generateLooId(), contributor = "integration-fixture", ...rest } = overrides;
+    const { id = generateId(), contributor = "integration-fixture", ...rest } = overrides;
 
     const hasCustomLocation = Object.hasOwn(overrides, "location");
     const locationValue = hasCustomLocation ? (rest.location ?? null) : this.coordinates.next();
@@ -116,12 +138,13 @@ class LooFixtures {
     return record;
   }
 
-  async upsert(id: string, data: LooMutationAttributes, contributor: string): Promise<LooResponse> {
+  /** Updates a loo that exists, as a direct write by `contributor` (no version check). */
+  async update(id: string, data: LooMutationAttributes, contributor: string): Promise<LooResponse> {
     const service = this.getService();
-    await service.upsert(id, data, { contributor, sub: null });
-    const record = await service.getById(id);
+    const result = await service.updateExisting(id, data, { contributor, sub: null });
+    const record = result.status === "updated" ? result.loo : null;
     if (!record) {
-      throw new Error("Failed to load loo fixture after upsert");
+      throw new Error(`Failed to update loo fixture (${result.status})`);
     }
     cleanupManager.trackLoo(record.id);
     return record;
@@ -136,6 +159,8 @@ class LooFixtures {
 class FixtureFactory {
   readonly areas: AreaFixtures;
   readonly loos: LooFixtures;
+  readonly pendingChanges: PendingChangeFixtures;
+  readonly feedback: FeedbackFixtures;
   private prismaInstance: PrismaClientInstance | null = null;
   private readonly prismaProvider: PrismaProvider;
 
@@ -155,7 +180,20 @@ class FixtureFactory {
 
     this.areas = new AreaFixtures(this.prismaProvider);
     this.loos = new LooFixtures(this.prismaProvider);
+    this.pendingChanges = new PendingChangeFixtures(this.prismaProvider);
+    this.feedback = new FeedbackFixtures(this.prismaProvider);
   }
 }
 
-export const createFixtureFactory = () => new FixtureFactory();
+/** Seeders that track what they insert for cleanup. Pass a client or provider to write with it. */
+export const createFixtureFactory = (prisma?: PrismaClientInstance | PrismaProvider) =>
+  new FixtureFactory(prisma);
+
+/**
+ * A random point in the Highlands, away from other tests' loos, so proximity
+ * queries (whose responses are cached per URL) see only this test's loos.
+ */
+export const uniqueLocation = () => ({
+  lat: 56.5 + Math.random() * 1.5,
+  lng: -5 + Math.random() * 1.5,
+});

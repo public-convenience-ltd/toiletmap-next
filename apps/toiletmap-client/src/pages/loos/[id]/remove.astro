@@ -7,28 +7,40 @@ import { env } from "cloudflare:workers";
 import ReportProblem from "../../../components/ReportProblem/ReportProblem";
 import SiteChrome from "../../../components/SiteChrome/SiteChrome.astro";
 import BaseLayout from "../../../layouts/BaseLayout.astro";
-import { BROWSER_API_URL } from "../../../utils/api";
-import { loadLoo, notFoundResponse } from "../../../utils/looPage";
+import { loadLoo, REPORT_PAGE_EXACT } from "../../../server/loadLoo";
+import { pendingAccountKey } from "../../../server/pendingAccount";
+import { loadWriteAccess } from "../../../server/writeAccess";
+import { notFoundResponse } from "../../../utils/looPage";
 import { looDisplayName } from "../../../utils/looSeo";
-import { sessionCanWriteDirectly } from "../../../utils/permissions";
 import { pageTitle } from "../../../utils/seo";
 import { hasSignedInFlag } from "../../../utils/session";
 
 const { id } = Astro.params;
 
-const apiUrl = BROWSER_API_URL;
 const isAuthenticated = hasSignedInFlag(Astro.cookies);
-// Only for the copy ("goes live straight away" vs "a moderator will check"): the API decides.
-const canWriteDirectly = sessionCanWriteDirectly(Astro.cookies);
+// Whose "You suggested a change" notices this visitor sees. Per visitor, like the write access:
+// the page is rendered for each request and never stored in a shared cache.
+const pendingAccount = await pendingAccountKey(Astro.cookies);
 
 // SSR fetch goes straight upstream (service binding or PUBLIC_API_URL), not via the proxy.
-const load = await loadLoo({
-  env,
-  url: Astro.url,
-  id,
-  clientIp: Astro.request.headers.get("cf-connecting-ip"),
-  purpose: "reporting",
-});
+// Only for the copy ("goes live straight away" vs "a moderator will check"): the API decides
+// on every write. Asked of the server alongside the toilet.
+const [writeAccess, load] = await Promise.all([
+  loadWriteAccess({
+    env,
+    url: Astro.url,
+    cookies: Astro.cookies,
+    clientIp: Astro.request.headers.get("cf-connecting-ip"),
+  }),
+  loadLoo({
+    env,
+    url: Astro.url,
+    id,
+    clientIp: Astro.request.headers.get("cf-connecting-ip"),
+    purpose: "reporting",
+    exact: REPORT_PAGE_EXACT,
+  }),
+]);
 // Unknown toilet: the site's 404 page. API down: the site's error page (500.astro).
 if (load.kind === "not-found") return notFoundResponse();
 if (load.kind === "unavailable") return new Response(null, { status: 500 });
@@ -42,9 +54,10 @@ const returnTo = `/loos/${encodeURIComponent(id ?? toilet.id)}/remove`;
       <ReportProblem
         client:only="preact"
         loo={toilet}
-        apiUrl={apiUrl}
         isAuthenticated={isAuthenticated}
-        canWriteDirectly={canWriteDirectly}
+        canWriteDirectly={writeAccess.direct}
+        queueMode={writeAccess.queueMode}
+        pendingAccount={pendingAccount}
       />
     </main>
   </SiteChrome>

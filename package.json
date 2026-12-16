@@ -6,8 +6,8 @@
   "packageManager": "pnpm@10.33.0",
   "scripts": {
     "bootstrap": "bash scripts/bootstrap.sh",
-    "dev": "pnpm --filter toiletmap-server prisma:generate && pnpm --filter toiletmap-server build:client && pnpm --filter toiletmap-server exec concurrently --names AUTH,VITE,WRANGLER,CLIENT -c green,blue,magenta,cyan \"pnpm auth:server\" \"pnpm dev:client\" \"pnpm dev:server\" \"pnpm --filter toiletmap-client astro dev\"",
-    "test": "pnpm --workspace-concurrency=1 --filter @toiletmap/opening-hours --filter @toiletmap/auth --filter toiletmap-design-system --filter toiletmap-client test && pnpm --filter toiletmap-server test:unit",
+    "dev": "pnpm --filter toiletmap-server prisma:generate && pnpm --filter toiletmap-server build:client && pnpm --filter toiletmap-server exec concurrently --names AUTH,VITE,WRANGLER,CLIENT -c green,blue,magenta,cyan \"pnpm auth:server\" \"pnpm dev:client\" \"pnpm dev:server\" \"pnpm --filter toiletmap-client dev:astro\"",
+    "test": "pnpm --workspace-concurrency=1 --filter @toiletmap/opening-hours --filter @toiletmap/auth --filter @toiletmap/api-contract --filter toiletmap-design-system --filter toiletmap-client test && pnpm --filter toiletmap-server test:unit",
     "test:integration": "pnpm --filter toiletmap-server test:integration",
     "test:e2e": "pnpm --filter toiletmap-client test:e2e",
     "typecheck": "pnpm --filter toiletmap-server prisma:generate && pnpm -r --workspace-concurrency=1 typecheck && pnpm --filter toiletmap-server typecheck:test",
@@ -20,19 +20,18 @@
     "check:all": "pnpm check && pnpm --filter toiletmap-server check",
     "ci:check": "biome ci .",
     "knip": "knip",
-    "docs:check": "node scripts/check-docs.mjs",
-    "prepare": "husky"
+    "docs:check": "node scripts/check-docs.mjs"
   },
   "pnpm": {
     "overrides": {
       "hono": "^4.13.16",
       "valibot@>=0.31.0 <1.2.0": ">=1.2.0",
-      "effect@<3.22.1": "^3.22.1"
+      "effect@<3.22.1": "^3.22.1",
+      "ws@>=8.0.0 <8.23.0": "^8.23.0"
     }
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.4",
-    "husky": "^9.1.7",
     "knip": "6.44.1",
     "typescript": "7.0.2",
     "wrangler": "4.156.1"

@@ -63,14 +63,6 @@ authedTest.describe("restore a removed toilet (trusted)", () => {
       await expect(selectedMarker(page)).toHaveCount(1);
     },
   );
-
-  authedTest("?restore=1 opens the restore form directly", async ({ page, apiToken, loos }) => {
-    const loo = await loos.create({}, "restore deep link");
-    await reportLooViaApi(apiToken, loo.id, { reason: "does_not_exist" });
-    await page.goto(`/loos/${loo.id}?restore=1`);
-    await expect(page.getByRole("heading", { name: "Is it still here?" })).toBeVisible();
-    await expect(page).toHaveURL(new RegExp(`/loos/${loo.id}$`));
-  });
 });
 
 contributorTest.describe("restore a removed toilet (signed in, no permissions)", () => {

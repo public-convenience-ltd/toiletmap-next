@@ -10,10 +10,12 @@ import { describe, expect, it } from "vitest";
 import { __adminRoleTestUtils } from "../../src/auth/auth0-lookups";
 import { createPrismaClient } from "../../src/prisma";
 import { getPrismaClient } from "./setup";
-import { cleanupManager } from "./utils/cleanup";
 import { getTestDatabaseUrl } from "./utils/env";
+import { createFixtureFactory } from "./utils/fixtures";
 import { sessionHeaders } from "./utils/session";
 import { callApi } from "./utils/test-client";
+
+const fixtures = createFixtureFactory();
 
 const feedbackSessionHeaders = (permissions: string[]) =>
   sessionHeaders({
@@ -39,15 +41,12 @@ const seed = async (
   text: string,
   extra: { email?: string | null; route?: string; createdAt?: Date } = {},
 ) => {
-  const row = await getPrismaClient().feedback.create({
-    data: {
-      feedback_text: text,
-      email: extra.email ?? null,
-      route: extra.route ?? "/",
-      created_at: extra.createdAt ?? new Date(FUTURE),
-    },
+  const row = await fixtures.feedback.create({
+    feedback_text: text,
+    email: extra.email ?? null,
+    route: extra.route ?? "/",
+    created_at: extra.createdAt ?? new Date(FUTURE),
   });
-  cleanupManager.trackFeedback(row.id);
   return row;
 };
 
@@ -68,7 +67,7 @@ const exists = async (id: number) =>
   (await getPrismaClient().feedback.findUnique({ where: { id } })) !== null;
 
 describe("admin feedback: access control", () => {
-  it("redirects signed-out visitors to login on list, the old confirm URL and delete", async () => {
+  it("redirects signed-out visitors to login on the list and the delete URL", async () => {
     const row = await seed(tag());
     for (const [path, init] of [
       ["/admin/feedback", undefined],
@@ -173,37 +172,24 @@ describe("admin feedback: list", () => {
     expect(first).not.toContain('name="page"');
     expect(rows).toHaveLength(26);
   });
+
+  it("shows page 1 for a junk page number", async () => {
+    for (const page of ["abc", "0", "-1", "%00", ""]) {
+      const response = await callApi(`/admin/feedback?page=${page}`, { headers: adminHeaders() });
+      expect(response.status, page).toBe(200);
+      // Page 1 has no hidden page field on its delete forms.
+      expect(await response.text(), page).not.toContain('name="page"');
+    }
+  });
 });
 
 describe("admin feedback: delete", () => {
-  it("offers deletion in the list, behind a disclosure, with a form that sends confirm=delete", async () => {
-    const text = tag();
-    // Newer than every other row this file seeds, so it is on page 1.
-    const row = await seed(text, {
-      email: "reply@example.org",
-      createdAt: new Date(FUTURE + 24 * 3_600_000),
-    });
-
-    const list = await callApi("/admin/feedback", { headers: adminHeaders() });
-    const html = await list.text();
-    const card = new RegExp(`<li class="admin-card" id="feedback-${row.id}">[\\s\\S]*?</li>`).exec(
-      html,
-    )?.[0];
-    expect(card).toBeDefined();
-    expect(card).toContain(text);
-    expect(card).toContain('<summary class="button button--secondary">Delete…<span');
-    expect(card).toContain(
-      `<form method="post" action="/admin/feedback/${row.id}/delete"><input type="hidden" name="confirm" value="delete"/>`,
-    );
-    expect(card).toContain("Delete for good");
-    expect(await exists(row.id)).toBe(true);
-  });
-
-  it("redirects the old confirmation URL to the message in the list", async () => {
+  it("answers a GET of the delete URL with the not-found page, and deletes nothing", async () => {
     const row = await seed(tag());
     const response = await callApi(`/admin/feedback/${row.id}/delete`, { headers: adminHeaders() });
-    expect(response.status).toBe(302);
-    expect(response.headers.get("location")).toBe(`/admin/feedback#feedback-${row.id}`);
+    expect(response.status).toBe(404);
+    expect(response.headers.get("location")).toBeNull();
+    expect(await response.text()).toContain("<title>Page not found - Toilet Map Admin</title>");
     expect(await exists(row.id)).toBe(true);
   });
 
@@ -254,10 +240,20 @@ describe("admin feedback: delete", () => {
     expect(await exists(row.id)).toBe(false);
   });
 
+  it("returns to page 1 when the form's page is junk", async () => {
+    for (const page of ["abc", "0", "-2", ""]) {
+      const row = await seed(tag());
+      const init = confirmForm("delete", page);
+      const response = await callApi(`/admin/feedback/${row.id}/delete`, {
+        ...init,
+        headers: { ...init.headers, ...adminHeaders() },
+      });
+      expect(response.headers.get("location"), page).toBe("/admin/feedback?notice=deleted");
+    }
+  });
+
   it("treats malformed ids as not found", async () => {
     for (const id of ["abc", "0", "-1", "1.5", "99999999999"]) {
-      const oldLink = await callApi(`/admin/feedback/${id}/delete`, { headers: adminHeaders() });
-      expect(oldLink.headers.get("location"), id).toBe("/admin/feedback");
       const init = confirmForm("delete");
       const del = await callApi(`/admin/feedback/${id}/delete`, {
         ...init,

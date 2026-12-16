@@ -3,7 +3,7 @@
   "info": {
     "title": "Toilet Map API",
     "version": "1.0.0",
-    "description": "Programmatic access to Toilet Map loos and administrative areas."
+    "description": "Programmatic access to Toilet Map loos and administrative areas.\n\n**Who it is for.** Other applications may use the read-only operations marked `stable`. You cannot add or change toilets through this API: adding, editing, reporting, restoring and verifying toilets are `internal` operations for the Toilet Map's own site, not for other applications.\n\n**Compatibility.** Each operation's `x-stability` says how far you may rely on it. `stable` operations are for anyone to use: they change only by adding things, and a breaking change gets 90 days' notice with the new shape served beside the old one. During a notice period the operation sends `Deprecation`, `Link` and `Sunset` headers; none is running now. `internal` operations serve the Toilet Map site and may change in any release. `frozen` operations stay as they are for the installed Toilet Map app and are not for new uses. Ignore response fields you do not know. Input may be tightened at once to stop abuse or to protect privacy or the database. For bulk or offline use, download the dataset instead. [The full policy](https://github.com/public-convenience-ltd/toiletmap-next/blob/main/apps/toiletmap-server/README.md#compatibility)."
   },
   "servers": [
     {
@@ -53,13 +53,12 @@
         "type": "apiKey",
         "in": "cookie",
         "name": "access_token",
-        "description": "Session cookie issued via `/admin/login`. Contains a JWT tied to the user session and falls back to `id_token` when `access_token` is absent."
+        "description": "Session cookie issued via `/admin/login`: the Auth0 access-token JWT, the session's only credential. The `id_token` cookie only supplies profile claims (name, email). A request other than GET, HEAD or OPTIONS that carries the session cookie must be same-origin, or it gets 403 `csrf`."
       }
     },
     "schemas": {
       "Coordinates": {
         "type": "object",
-        "description": "Geographic coordinates (WGS84). In writes, lat must be within -90..90 and lng within -180..180; any location in the world is accepted, but a non-admin's new or changed location of exactly 0,0 (\"Null Island\", what an unset or broken location produces) fails with 400 `location_invalid`.",
         "properties": {
           "lat": {
             "type": "number",
@@ -77,40 +76,69 @@
         "required": [
           "lat",
           "lng"
-        ]
+        ],
+        "description": "Geographic coordinates (WGS84)."
+      },
+      "AdminArea": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "type": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "name",
+          "type"
+        ],
+        "description": "Administrative subdivision associated with a loo."
       },
       "DayOpeningHours": {
         "anyOf": [
           {
             "type": "array",
-            "description": "A day with opening hours: [open, close] in HH:mm format",
-            "items": {
-              "type": "string",
-              "pattern": "^([0-1][0-9]|2[0-3]):[0-5][0-9]$"
-            },
+            "prefixItems": [
+              {
+                "type": "string",
+                "pattern": "^(([01][0-9]|2[0-3]):[0-5][0-9]|24:00)$"
+              },
+              {
+                "type": "string",
+                "pattern": "^(([01][0-9]|2[0-3]):[0-5][0-9]|24:00)$"
+              }
+            ],
             "minItems": 2,
             "maxItems": 2,
+            "description": "A day with opening hours: [open, close] in HH:mm format, 00:00 to 24:00. An equal pair, or 00:00 to 24:00, means open 24 hours; a close before the open runs overnight.",
             "example": [
               "09:00",
               "17:00"
             ]
           },
           {
+            "maxItems": 0,
             "type": "array",
             "description": "A closed day represented as an empty array",
-            "maxItems": 0,
             "example": []
           }
         ]
       },
       "OpeningTimes": {
+        "minItems": 7,
+        "maxItems": 7,
         "type": "array",
-        "description": "Opening times for each day of the week. Array has 7 elements: Monday (0) through Sunday (6). Each element is either [\"HH:mm\", \"HH:mm\"] for open days, or [] for closed days. If all opening times are unknown, the entire field is null.",
         "items": {
           "$ref": "#/components/schemas/DayOpeningHours"
         },
-        "minItems": 7,
-        "maxItems": 7,
+        "description": "Opening times for each day of the week. Array has 7 elements: Monday (0) through Sunday (6). Each element is either [\"HH:mm\", \"HH:mm\"] for open days, or [] for closed days. If all opening times are unknown, the entire field is null.",
         "example": [
           [
             "09:00",
@@ -136,538 +164,8 @@
           []
         ]
       },
-      "AdminArea": {
-        "type": "object",
-        "description": "Administrative subdivision associated with a loo.",
-        "properties": {
-          "name": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "type": {
-            "type": [
-              "string",
-              "null"
-            ]
-          }
-        }
-      },
-      "ErrorResponse": {
-        "type": "object",
-        "required": [
-          "message"
-        ],
-        "properties": {
-          "message": {
-            "type": "string",
-            "example": "Route not found"
-          }
-        }
-      },
-      "ValidationErrorResponse": {
-        "allOf": [
-          {
-            "$ref": "#/components/schemas/ErrorResponse"
-          },
-          {
-            "type": "object",
-            "properties": {
-              "issues": {}
-            }
-          }
-        ]
-      },
-      "FeedbackRequest": {
-        "type": "object",
-        "required": [
-          "text"
-        ],
-        "properties": {
-          "text": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 5000,
-            "description": "The message (trimmed)."
-          },
-          "email": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "maxLength": 255,
-            "description": "Optional reply address. Empty means none. Never logged or sent to Slack."
-          },
-          "route": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "maxLength": 255,
-            "description": "Page path or app version the message was sent from. Longer values are truncated."
-          },
-          "turnstileToken": {
-            "type": "string",
-            "maxLength": 2048,
-            "description": "Cloudflare Turnstile token; required only when the server enables Turnstile."
-          }
-        }
-      },
-      "HealthResponse": {
-        "type": "object",
-        "required": [
-          "status",
-          "service",
-          "timestamp"
-        ],
-        "properties": {
-          "status": {
-            "type": "string",
-            "enum": [
-              "ok"
-            ]
-          },
-          "service": {
-            "type": "string",
-            "example": "toiletmap-server"
-          },
-          "timestamp": {
-            "type": "string",
-            "format": "date-time",
-            "example": "2025-01-21T12:00:00.000Z"
-          }
-        }
-      },
-      "JsonValue": {
-        "description": "Arbitrary JSON value.",
-        "anyOf": [
-          {
-            "type": "string"
-          },
-          {
-            "type": "number"
-          },
-          {
-            "type": "boolean"
-          },
-          {
-            "type": "array",
-            "items": {}
-          },
-          {
-            "type": "object",
-            "additionalProperties": true
-          },
-          {
-            "type": "null"
-          }
-        ]
-      },
-      "ReportDiffEntry": {
-        "type": "object",
-        "required": [
-          "previous",
-          "current"
-        ],
-        "properties": {
-          "previous": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/JsonValue"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "current": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/JsonValue"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          }
-        }
-      },
-      "ReportDiff": {
-        "type": "object",
-        "additionalProperties": {
-          "$ref": "#/components/schemas/ReportDiffEntry"
-        }
-      },
-      "ReportSummary": {
-        "type": "object",
-        "required": [
-          "id",
-          "contributor",
-          "createdAt",
-          "diff"
-        ],
-        "properties": {
-          "id": {
-            "type": "string",
-            "example": "9234"
-          },
-          "contributor": {
-            "anyOf": [
-              {
-                "type": "string",
-                "example": "jane.doe"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Contributor identifier. Null unless the caller provides an Auth0 admin token."
-          },
-          "createdAt": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "diff": {
-            "description": "Field-level changes introduced by the report.",
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/ReportDiff"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          }
-        }
-      },
-      "LooMutation": {
-        "type": "object",
-        "description": "Attributes accepted when creating or updating a loo.",
-        "properties": {
-          "name": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "maxLength": 200
-          },
-          "areaId": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "maxLength": 24,
-            "minLength": 24,
-            "pattern": "^[a-f0-9]{24}$"
-          },
-          "accessible": {
-            "type": [
-              "boolean",
-              "null"
-            ]
-          },
-          "active": {
-            "type": "boolean",
-            "description": "Admins only (anyone else gets 400 `admin_only_fields`; use `/report` and `/restore`). Whether the loo is shown on the map. Must be true or false; null is rejected."
-          },
-          "allGender": {
-            "type": [
-              "boolean",
-              "null"
-            ]
-          },
-          "attended": {
-            "type": [
-              "boolean",
-              "null"
-            ]
-          },
-          "automatic": {
-            "type": [
-              "boolean",
-              "null"
-            ]
-          },
-          "babyChange": {
-            "type": [
-              "boolean",
-              "null"
-            ]
-          },
-          "children": {
-            "type": [
-              "boolean",
-              "null"
-            ]
-          },
-          "men": {
-            "type": [
-              "boolean",
-              "null"
-            ]
-          },
-          "women": {
-            "type": [
-              "boolean",
-              "null"
-            ]
-          },
-          "urinalOnly": {
-            "type": [
-              "boolean",
-              "null"
-            ]
-          },
-          "radar": {
-            "type": [
-              "boolean",
-              "null"
-            ]
-          },
-          "notes": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "maxLength": 2000
-          },
-          "noPayment": {
-            "type": [
-              "boolean",
-              "null"
-            ]
-          },
-          "paymentDetails": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "maxLength": 2000
-          },
-          "removalReason": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "maxLength": 2000,
-            "description": "Admins only (anyone else gets 400 `admin_only_fields`)."
-          },
-          "openingTimes": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/OpeningTimes"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Opening times for each day of the week. Array has 7 elements: Monday (0) through Sunday (6). Each element is either [\"HH:mm\", \"HH:mm\"] for open days, or [] for closed days. If all opening times are unknown, the entire field is null."
-          },
-          "location": {
-            "description": "Optional location update. Null clears an existing location (admins only; anyone else gets 400 `location_required`). A non-admin move of more than 50 m is queued (202, `reason: large_move`).",
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/Coordinates"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          }
-        }
-      },
-      "CreateLooRequest": {
-        "allOf": [
-          {
-            "$ref": "#/components/schemas/LooMutation"
-          },
-          {
-            "type": "object",
-            "properties": {
-              "id": {
-                "type": "string",
-                "minLength": 24,
-                "maxLength": 24,
-                "pattern": "^[a-f0-9]{24}$",
-                "description": "Admins only; anyone else gets 400 `id_not_allowed` (omit it and an id is generated). Upper case is accepted and lowercased.",
-                "example": "0123456789abcdef01234567"
-              }
-            }
-          }
-        ]
-      },
-      "UpdateLooRequest": {
-        "allOf": [
-          {
-            "$ref": "#/components/schemas/LooMutation"
-          },
-          {
-            "type": "object",
-            "description": "Omitted fields are left unchanged; null clears a field. Fields equal to the stored value are ignored.",
-            "properties": {
-              "baseUpdatedAt": {
-                "type": "string",
-                "format": "date-time",
-                "description": "The `updatedAt` of the record the client loaded. If the record has changed since, the request fails with 409 and the current record."
-              }
-            }
-          }
-        ]
-      },
-      "ConflictResponse": {
-        "type": "object",
-        "required": [
-          "message",
-          "error",
-          "current"
-        ],
-        "properties": {
-          "message": {
-            "type": "string",
-            "example": "This toilet was changed by someone else while you were editing."
-          },
-          "error": {
-            "type": "string",
-            "enum": [
-              "conflict"
-            ]
-          },
-          "current": {
-            "$ref": "#/components/schemas/Loo"
-          }
-        }
-      },
-      "ReportLooRequest": {
-        "type": "object",
-        "required": [
-          "reason"
-        ],
-        "additionalProperties": false,
-        "properties": {
-          "reason": {
-            "type": "string",
-            "enum": [
-              "permanently_closed",
-              "does_not_exist",
-              "not_public",
-              "duplicate",
-              "other"
-            ],
-            "description": "permanently_closed, does_not_exist (or in the wrong place), not_public, duplicate, or other."
-          },
-          "details": {
-            "type": "string",
-            "maxLength": 2000,
-            "description": "Free text, stored as `removalReason`. Required for `other`; otherwise a default sentence for the reason is stored."
-          },
-          "duplicateOf": {
-            "type": "string",
-            "minLength": 24,
-            "maxLength": 24,
-            "pattern": "^[a-f0-9]{24}$",
-            "description": "Required for `duplicate` (and only allowed there): an active loo other than this one."
-          },
-          "baseUpdatedAt": {
-            "type": "string",
-            "format": "date-time",
-            "description": "The `updatedAt` the client loaded. A mismatch returns 409 `conflict`."
-          }
-        }
-      },
-      "RestoreLooRequest": {
-        "type": "object",
-        "additionalProperties": false,
-        "properties": {
-          "details": {
-            "type": "string",
-            "maxLength": 2000,
-            "description": "Optional note for the moderator. Kept on queued restores only; a direct (trusted) restore does not store it and answers with `detailsIgnored: true`."
-          },
-          "baseUpdatedAt": {
-            "type": "string",
-            "format": "date-time",
-            "description": "The `updatedAt` the client loaded. A mismatch returns 409 `conflict`."
-          }
-        }
-      },
-      "StateConflictResponse": {
-        "type": "object",
-        "required": [
-          "message",
-          "error",
-          "current"
-        ],
-        "properties": {
-          "message": {
-            "type": "string"
-          },
-          "error": {
-            "type": "string",
-            "enum": [
-              "already_removed",
-              "not_removed"
-            ]
-          },
-          "current": {
-            "$ref": "#/components/schemas/Loo"
-          }
-        }
-      },
-      "VerifyResponse": {
-        "type": "object",
-        "required": [
-          "id",
-          "verifiedAt"
-        ],
-        "properties": {
-          "id": {
-            "type": "string",
-            "example": "0123456789abcdef01234567"
-          },
-          "verifiedAt": {
-            "type": "string",
-            "format": "date-time"
-          }
-        }
-      },
-      "QueuedChangeResponse": {
-        "type": "object",
-        "required": [
-          "queued"
-        ],
-        "properties": {
-          "queued": {
-            "type": "boolean"
-          },
-          "id": {
-            "type": "string",
-            "format": "uuid",
-            "description": "Pending change id (when queued)."
-          },
-          "unchanged": {
-            "type": "boolean",
-            "description": "True when the submission matched the current record and nothing was queued."
-          },
-          "reason": {
-            "type": "string",
-            "enum": [
-              "large_move",
-              "daily_cap",
-              "queue_mode"
-            ],
-            "description": "Why a write from a caller who could otherwise write directly was queued: `large_move` when a non-admin moves a loo more than 50 m; `daily_cap` when the account has already made its daily allowance of removals and moves (default 100 in any 24 hours; admins exempt); `queue_mode` while the write kill switch queues every non-admin write."
-          }
-        }
-      },
       "Loo": {
         "type": "object",
-        "required": [
-          "id",
-          "area",
-          "reports",
-          "contributorsCount"
-        ],
         "properties": {
           "id": {
             "type": "string",
@@ -675,12 +173,6 @@
             "maxLength": 24,
             "pattern": "^[a-f0-9]{24}$",
             "example": "0123456789abcdef01234567"
-          },
-          "geohash": {
-            "type": [
-              "string",
-              "null"
-            ]
           },
           "name": {
             "type": [
@@ -696,25 +188,42 @@
             "description": "Administrative areas linked to the loo."
           },
           "createdAt": {
+            "format": "date-time",
             "type": [
               "string",
               "null"
-            ],
-            "format": "date-time"
+            ]
           },
           "updatedAt": {
+            "format": "date-time",
             "type": [
               "string",
               "null"
-            ],
-            "format": "date-time"
+            ]
           },
           "verifiedAt": {
+            "format": "date-time",
             "type": [
               "string",
               "null"
-            ],
-            "format": "date-time"
+            ]
+          },
+          "reports": {
+            "type": "array",
+            "items": {},
+            "description": "Always empty: a loo's history is at `GET /api/loos/{id}/reports`. Kept for compatibility."
+          },
+          "contributorsCount": {
+            "description": "Number of contributors recorded for the loo.",
+            "example": 4,
+            "type": "integer",
+            "minimum": 0
+          },
+          "geohash": {
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "accessible": {
             "type": [
@@ -801,10 +310,6 @@
             ]
           },
           "removalCategory": {
-            "type": [
-              "string",
-              "null"
-            ],
             "enum": [
               "permanently_closed",
               "does_not_exist",
@@ -813,15 +318,19 @@
               "other",
               null
             ],
-            "description": "Why the loo was removed from the map. Null while it is active."
-          },
-          "duplicateOf": {
+            "description": "Why the loo was removed from the map. Null while it is active.",
             "type": [
               "string",
               "null"
-            ],
+            ]
+          },
+          "duplicateOf": {
             "maxLength": 24,
-            "description": "For a removed duplicate, the id of the loo it duplicates."
+            "description": "For a removed duplicate, the id of the loo it duplicates.",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "radar": {
             "type": [
@@ -840,15 +349,255 @@
             ],
             "description": "Opening hours for each day of the week, or null if completely unknown."
           },
+          "location": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Coordinates"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "area",
+          "createdAt",
+          "updatedAt",
+          "verifiedAt",
+          "reports",
+          "contributorsCount",
+          "geohash",
+          "accessible",
+          "active",
+          "allGender",
+          "attended",
+          "automatic",
+          "babyChange",
+          "children",
+          "men",
+          "women",
+          "urinalOnly",
+          "notes",
+          "noPayment",
+          "paymentDetails",
+          "removalReason",
+          "removalCategory",
+          "duplicateOf",
+          "radar",
+          "openingTimes",
+          "location"
+        ]
+      },
+      "NearbyLoo": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/Loo"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "distance": {
+                "type": "number",
+                "minimum": 0,
+                "description": "Distance from the requested point in meters.",
+                "example": 73.2
+              },
+              "active": {
+                "description": "False for removed loos, which are only returned with `includeInactive=true`.",
+                "type": [
+                  "boolean",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "distance",
+              "active"
+            ]
+          }
+        ]
+      },
+      "SearchLoo": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 24,
+            "maxLength": 24,
+            "pattern": "^[a-f0-9]{24}$",
+            "example": "0123456789abcdef01234567"
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "area": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AdminArea"
+            },
+            "description": "Administrative areas linked to the loo."
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "updatedAt": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "verifiedAt": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "reports": {
             "type": "array",
-            "description": "Recent reports are populated on specific endpoints.",
-            "items": {}
+            "items": {},
+            "description": "Always empty: a loo's history is at `GET /api/loos/{id}/reports`. Kept for compatibility."
           },
           "contributorsCount": {
-            "type": "number",
             "description": "Number of contributors recorded for the loo.",
-            "example": 4
+            "example": 4,
+            "type": "integer",
+            "minimum": 0
+          },
+          "geohash": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "accessible": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "active": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "allGender": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "attended": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "automatic": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "babyChange": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "children": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "men": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "women": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "urinalOnly": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "notes": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "noPayment": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "paymentDetails": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "removalCategory": {
+            "enum": [
+              "permanently_closed",
+              "does_not_exist",
+              "not_public",
+              "duplicate",
+              "other",
+              null
+            ],
+            "description": "Why the loo was removed from the map. Null while it is active.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "duplicateOf": {
+            "maxLength": 24,
+            "description": "For a removed duplicate, the id of the loo it duplicates.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "radar": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "openingTimes": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OpeningTimes"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Opening hours for each day of the week, or null if completely unknown."
           },
           "location": {
             "anyOf": [
@@ -860,43 +609,198 @@
               }
             ]
           }
-        }
+        },
+        "required": [
+          "id",
+          "name",
+          "area",
+          "createdAt",
+          "updatedAt",
+          "verifiedAt",
+          "reports",
+          "contributorsCount",
+          "geohash",
+          "accessible",
+          "active",
+          "allGender",
+          "attended",
+          "automatic",
+          "babyChange",
+          "children",
+          "men",
+          "women",
+          "urinalOnly",
+          "notes",
+          "noPayment",
+          "paymentDetails",
+          "removalCategory",
+          "duplicateOf",
+          "radar",
+          "openingTimes",
+          "location"
+        ],
+        "description": "A loo as search returns it: a `Loo` without `removalReason` (the free text given when a loo was removed)."
       },
-      "NearbyLoo": {
+      "CompressedLoo": {
+        "type": "array",
+        "prefixItems": [
+          {
+            "type": "string",
+            "description": "ID"
+          },
+          {
+            "type": "string",
+            "description": "Geohash"
+          },
+          {
+            "type": "number",
+            "description": "Filter Mask"
+          }
+        ],
+        "minItems": 3,
+        "maxItems": 3,
+        "example": [
+          "0123456789abcdef01234567",
+          "gcpvj",
+          3
+        ]
+      },
+      "SavedLooResponse": {
         "allOf": [
           {
             "$ref": "#/components/schemas/Loo"
           },
           {
             "type": "object",
-            "required": [
-              "distance"
-            ],
             "properties": {
-              "distance": {
-                "type": "number",
-                "description": "Distance from the requested point in meters.",
-                "example": 73.2
-              },
-              "active": {
-                "type": [
-                  "boolean",
-                  "null"
+              "compressed": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/CompressedLoo"
+                  },
+                  {
+                    "type": "null"
+                  }
                 ],
-                "description": "False for removed loos, which are only returned with `includeInactive=true`."
+                "description": "The loo's map tuple, exactly as `/api/loos/dump` will serve it, so clients can patch a cached map immediately. `null` when the loo is not on the map (inactive or without a location)."
+              }
+            },
+            "required": [
+              "compressed"
+            ]
+          }
+        ]
+      },
+      "RestoredLooResponse": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/Loo"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "compressed": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/CompressedLoo"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "The loo's map tuple, exactly as `/api/loos/dump` will serve it, so clients can patch a cached map immediately. `null` when the loo is not on the map (inactive or without a location)."
+              }
+            },
+            "required": [
+              "compressed"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "detailsIgnored": {
+                "description": "Present when the request carried `details`. Direct restores do not store the note; only queued restores keep it for the moderator.",
+                "type": "boolean",
+                "const": true
               }
             }
           }
         ]
       },
-      "Report": {
+      "ConflictResponse": {
         "type": "object",
+        "properties": {
+          "message": {
+            "type": "string",
+            "example": "This toilet was changed by someone else while you were editing."
+          },
+          "error": {
+            "type": "string",
+            "const": "conflict"
+          },
+          "current": {
+            "description": "The loo as it is now.",
+            "$ref": "#/components/schemas/Loo"
+          }
+        },
         "required": [
-          "id",
-          "contributor",
-          "createdAt",
-          "diff"
-        ],
+          "message",
+          "error",
+          "current"
+        ]
+      },
+      "StateConflictResponse": {
+        "type": "object",
+        "properties": {
+          "message": {
+            "type": "string"
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "already_removed",
+              "not_removed"
+            ]
+          },
+          "current": {
+            "$ref": "#/components/schemas/Loo"
+          }
+        },
+        "required": [
+          "message",
+          "error",
+          "current"
+        ]
+      },
+      "JsonValue": {
+        "description": "Arbitrary JSON value."
+      },
+      "ReportDiffEntry": {
+        "type": "object",
+        "properties": {
+          "previous": {
+            "$ref": "#/components/schemas/JsonValue"
+          },
+          "current": {
+            "$ref": "#/components/schemas/JsonValue"
+          }
+        },
+        "required": [
+          "previous",
+          "current"
+        ]
+      },
+      "ReportDiff": {
+        "type": "object",
+        "propertyNames": {
+          "type": "string"
+        },
+        "additionalProperties": {
+          "$ref": "#/components/schemas/ReportDiffEntry"
+        }
+      },
+      "ReportSummary": {
+        "type": "object",
         "properties": {
           "id": {
             "type": "string",
@@ -912,21 +816,13 @@
                 "type": "null"
               }
             ],
-            "description": "Contributor identifier. Null unless the caller provides an Auth0 admin token."
+            "description": "Contributor identifier. Null unless the caller is a confirmed admin."
           },
           "createdAt": {
             "type": "string",
             "format": "date-time"
           },
-          "verifiedAt": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "date-time"
-          },
           "diff": {
-            "description": "Field-level changes introduced by the report.",
             "anyOf": [
               {
                 "$ref": "#/components/schemas/ReportDiff"
@@ -934,6 +830,62 @@
               {
                 "type": "null"
               }
+            ],
+            "description": "Field-level changes introduced by the report."
+          }
+        },
+        "required": [
+          "id",
+          "contributor",
+          "createdAt",
+          "diff"
+        ]
+      },
+      "Report": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "9234"
+          },
+          "contributor": {
+            "anyOf": [
+              {
+                "type": "string",
+                "example": "jane.doe"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Contributor identifier. Null unless the caller is a confirmed admin."
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "verifiedAt": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "diff": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReportDiff"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Field-level changes introduced by the report."
+          },
+          "geohash": {
+            "type": [
+              "string",
+              "null"
             ]
           },
           "accessible": {
@@ -1021,10 +973,6 @@
             ]
           },
           "removalCategory": {
-            "type": [
-              "string",
-              "null"
-            ],
             "enum": [
               "permanently_closed",
               "does_not_exist",
@@ -1033,27 +981,15 @@
               "other",
               null
             ],
-            "description": "Why the loo was removed from the map. Null while it is active."
-          },
-          "duplicateOf": {
+            "description": "Why the loo was removed from the map. Null while it is active.",
             "type": [
               "string",
               "null"
-            ],
-            "maxLength": 24,
-            "description": "For a removed duplicate, the id of the loo it duplicates."
-          },
-          "openingTimes": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/OpeningTimes"
-              },
-              {
-                "type": "null"
-              }
             ]
           },
-          "geohash": {
+          "duplicateOf": {
+            "maxLength": 24,
+            "description": "For a removed duplicate, the id of the loo it duplicates.",
             "type": [
               "string",
               "null"
@@ -1065,6 +1001,17 @@
               "null"
             ]
           },
+          "openingTimes": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OpeningTimes"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Opening hours for each day of the week, or null if completely unknown."
+          },
           "location": {
             "anyOf": [
               {
@@ -1075,14 +1022,397 @@
               }
             ]
           }
-        }
+        },
+        "required": [
+          "id",
+          "contributor",
+          "createdAt",
+          "verifiedAt",
+          "diff",
+          "geohash",
+          "accessible",
+          "active",
+          "allGender",
+          "attended",
+          "automatic",
+          "babyChange",
+          "children",
+          "men",
+          "women",
+          "urinalOnly",
+          "notes",
+          "noPayment",
+          "paymentDetails",
+          "removalReason",
+          "removalCategory",
+          "duplicateOf",
+          "radar",
+          "openingTimes",
+          "location"
+        ]
+      },
+      "ErrorResponse": {
+        "type": "object",
+        "properties": {
+          "message": {
+            "type": "string",
+            "example": "Route not found"
+          },
+          "error": {
+            "description": "On most errors a short machine-readable code (such as `rate_limit_exceeded`); on an unexpected error (500), a sentence.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "message"
+        ]
+      },
+      "ValidationErrorResponse": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/ErrorResponse"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "issues": {}
+            }
+          }
+        ]
+      },
+      "LivenessResponse": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "ok"
+            ]
+          },
+          "service": {
+            "type": "string",
+            "example": "toiletmap-server"
+          },
+          "timestamp": {
+            "type": "string",
+            "format": "date-time",
+            "example": "2025-01-21T12:00:00.000Z"
+          }
+        },
+        "required": [
+          "status",
+          "service",
+          "timestamp"
+        ]
+      },
+      "HealthResponse": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "ok",
+              "degraded"
+            ],
+            "description": "`degraded` when the database check fails."
+          },
+          "service": {
+            "type": "string",
+            "example": "toiletmap-server"
+          },
+          "timestamp": {
+            "type": "string",
+            "format": "date-time",
+            "example": "2025-01-21T12:00:00.000Z"
+          }
+        },
+        "required": [
+          "status",
+          "service",
+          "timestamp"
+        ]
+      },
+      "ReadinessResponse": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "ok",
+              "degraded"
+            ]
+          },
+          "service": {
+            "type": "string",
+            "example": "toiletmap-server"
+          },
+          "timestamp": {
+            "type": "string",
+            "format": "date-time",
+            "example": "2025-01-21T12:00:00.000Z"
+          },
+          "checks": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "example": "database"
+                },
+                "status": {
+                  "type": "string",
+                  "enum": [
+                    "ok",
+                    "error"
+                  ]
+                },
+                "message": {
+                  "type": "string"
+                },
+                "responseTime": {
+                  "description": "Milliseconds.",
+                  "type": "number"
+                }
+              },
+              "required": [
+                "name",
+                "status"
+              ]
+            }
+          }
+        },
+        "required": [
+          "status",
+          "service",
+          "timestamp",
+          "checks"
+        ]
+      },
+      "VerifyResponse": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "0123456789abcdef01234567"
+          },
+          "verifiedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "verifiedAt"
+        ]
+      },
+      "QueuedChangeResponse": {
+        "type": "object",
+        "properties": {
+          "queued": {
+            "type": "boolean"
+          },
+          "id": {
+            "description": "Pending change id (when queued).",
+            "type": "string",
+            "format": "uuid"
+          },
+          "unchanged": {
+            "description": "True when the submission matched the current record and nothing was queued.",
+            "type": "boolean"
+          },
+          "reason": {
+            "description": "Why a write from a caller who could otherwise write directly was queued: `large_move` when a non-admin moves a loo more than 50 m; `daily_cap` when the account has already made its daily allowance of removals, restores and moves (default 100 in any 24 hours; admins exempt); `queue_mode` while the write kill switch queues every non-admin write.",
+            "type": "string",
+            "enum": [
+              "large_move",
+              "daily_cap",
+              "queue_mode"
+            ]
+          }
+        },
+        "required": [
+          "queued"
+        ]
+      },
+      "WriteAccessResponse": {
+        "type": "object",
+        "properties": {
+          "direct": {
+            "type": "boolean",
+            "description": "True when the caller's writes would be applied straight away, false when queued."
+          },
+          "reason": {
+            "description": "Why writes are not applied straight away, when it is not about the caller: `queue_mode` while every non-admin write is queued, `read_only` while writes are paused. Absent otherwise.",
+            "type": "string",
+            "enum": [
+              "queue_mode",
+              "read_only"
+            ]
+          },
+          "largeMovesDirect": {
+            "description": "True when a move of more than 50 m (the server's `MAX_DIRECT_MOVE_METRES`) by this caller would also be applied straight away; false when it would be queued (`reason: large_move`). Only true when `direct` is. Absent from older servers: read that as false.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "direct"
+        ]
+      },
+      "ContributionsResponse": {
+        "type": "object",
+        "properties": {
+          "summary": {
+            "type": "object",
+            "properties": {
+              "added": {
+                "type": "integer",
+                "description": "Toilets the account added.",
+                "example": 3
+              },
+              "edited": {
+                "type": "integer",
+                "description": "Edits to toilets.",
+                "example": 3
+              },
+              "removed": {
+                "type": "integer",
+                "description": "Toilets taken off the map.",
+                "example": 3
+              },
+              "restored": {
+                "type": "integer",
+                "description": "Toilets put back on the map.",
+                "example": 3
+              },
+              "confirmed": {
+                "type": "integer",
+                "description": "\"Still here\" confirmations.",
+                "example": 3
+              }
+            },
+            "required": [
+              "added",
+              "edited",
+              "removed",
+              "restored",
+              "confirmed"
+            ],
+            "description": "How many of each change the account made on the map, from the audit trail."
+          },
+          "awaiting": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "format": "uuid",
+                  "description": "Pending change id."
+                },
+                "type": {
+                  "type": "string",
+                  "enum": [
+                    "create",
+                    "update",
+                    "remove",
+                    "restore"
+                  ]
+                },
+                "looId": {
+                  "description": "The toilet's id; null for a new toilet, which has none yet.",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "name": {
+                  "description": "The toilet's name now, or for a new toilet the name it was sent with.",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "submittedAt": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "fields": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "description": "For a `create` or an `update`, the names of the fields it sets (no values); empty otherwise."
+                }
+              },
+              "required": [
+                "id",
+                "type",
+                "looId",
+                "name",
+                "submittedAt",
+                "fields"
+              ]
+            },
+            "description": "The account's changes waiting for a moderator, oldest first."
+          },
+          "changes": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "looId": {
+                  "type": "string",
+                  "description": "The toilet's id."
+                },
+                "name": {
+                  "description": "The toilet's name now.",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "added",
+                    "edited",
+                    "removed",
+                    "restored",
+                    "confirmed"
+                  ]
+                },
+                "at": {
+                  "type": "string",
+                  "format": "date-time"
+                }
+              },
+              "required": [
+                "looId",
+                "name",
+                "kind",
+                "at"
+              ]
+            },
+            "description": "One page of the account's changes on the map, newest first."
+          },
+          "nextBefore": {
+            "description": "Pass as `before` for the next page of `changes`; null on the last page.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "summary",
+          "awaiting",
+          "changes",
+          "nextBefore"
+        ]
       },
       "AreaListResponse": {
         "type": "object",
-        "required": [
-          "data",
-          "count"
-        ],
         "properties": {
           "data": {
             "type": "array",
@@ -1094,14 +1424,14 @@
             "type": "number",
             "example": 1
           }
-        }
-      },
-      "LooListResponse": {
-        "type": "object",
+        },
         "required": [
           "data",
           "count"
-        ],
+        ]
+      },
+      "LooListResponse": {
+        "type": "object",
         "properties": {
           "data": {
             "type": "array",
@@ -1113,25 +1443,21 @@
             "type": "number",
             "example": 2
           }
-        }
+        },
+        "required": [
+          "data",
+          "count"
+        ]
       },
       "LooSearchResponse": {
         "type": "object",
-        "required": [
-          "data",
-          "count",
-          "total",
-          "page",
-          "pageSize",
-          "hasMore"
-        ],
         "properties": {
           "data": {
             "type": "array",
-            "description": "Matching loos. Each is a `Loo` without `removalReason` (the free text given when a loo was removed).",
             "items": {
-              "$ref": "#/components/schemas/Loo"
-            }
+              "$ref": "#/components/schemas/SearchLoo"
+            },
+            "description": "Matching loos. Each is a `Loo` without `removalReason` (the free text given when a loo was removed)."
           },
           "count": {
             "type": "number",
@@ -1153,111 +1479,18 @@
             "type": "boolean",
             "example": true
           }
-        }
-      },
-      "LooMetricsResponse": {
-        "type": "object",
+        },
         "required": [
-          "recentWindowDays",
-          "totals",
-          "areas"
-        ],
-        "properties": {
-          "recentWindowDays": {
-            "type": "number",
-            "description": "Number of days considered when computing recent updates.",
-            "example": 30
-          },
-          "totals": {
-            "type": "object",
-            "required": [
-              "filtered",
-              "active",
-              "verified",
-              "accessible",
-              "babyChange",
-              "radar",
-              "freeAccess",
-              "recent"
-            ],
-            "properties": {
-              "filtered": {
-                "type": "number",
-                "example": 128
-              },
-              "active": {
-                "type": "number",
-                "example": 120
-              },
-              "verified": {
-                "type": "number",
-                "example": 45
-              },
-              "accessible": {
-                "type": "number",
-                "example": 80
-              },
-              "babyChange": {
-                "type": "number",
-                "example": 30
-              },
-              "radar": {
-                "type": "number",
-                "example": 22
-              },
-              "freeAccess": {
-                "type": "number",
-                "example": 90
-              },
-              "recent": {
-                "type": "number",
-                "description": "Records updated within the recentWindowDays timeframe.",
-                "example": 12
-              }
-            }
-          },
-          "areas": {
-            "type": "array",
-            "description": "Top areas by record count for the current filters.",
-            "items": {
-              "type": "object",
-              "required": [
-                "name",
-                "count"
-              ],
-              "properties": {
-                "areaId": {
-                  "type": [
-                    "string",
-                    "null"
-                  ],
-                  "maxLength": 24
-                },
-                "name": {
-                  "type": "string",
-                  "example": "City of London"
-                },
-                "count": {
-                  "type": "number",
-                  "example": 37
-                }
-              }
-            }
-          }
-        }
+          "data",
+          "count",
+          "total",
+          "page",
+          "pageSize",
+          "hasMore"
+        ]
       },
       "ToiletCounts": {
         "type": "object",
-        "required": [
-          "active",
-          "removed",
-          "accessible",
-          "noPayment",
-          "babyChange",
-          "radar",
-          "allGender",
-          "verifiedRecently"
-        ],
         "properties": {
           "active": {
             "type": "number",
@@ -1299,7 +1532,17 @@
             "description": "Active and verified within `verifiedWindowDays`.",
             "example": 2100
           }
-        }
+        },
+        "required": [
+          "active",
+          "removed",
+          "accessible",
+          "noPayment",
+          "babyChange",
+          "radar",
+          "allGender",
+          "verifiedRecently"
+        ]
       },
       "AreaStatistics": {
         "allOf": [
@@ -1308,10 +1551,6 @@
           },
           {
             "type": "object",
-            "required": [
-              "name",
-              "type"
-            ],
             "properties": {
               "name": {
                 "type": [
@@ -1325,19 +1564,16 @@
                   "null"
                 ]
               }
-            }
+            },
+            "required": [
+              "name",
+              "type"
+            ]
           }
         ]
       },
       "StatisticsResponse": {
         "type": "object",
-        "required": [
-          "generatedAt",
-          "verifiedWindowDays",
-          "totals",
-          "areas",
-          "unassigned"
-        ],
         "properties": {
           "generatedAt": {
             "type": "string",
@@ -1352,23 +1588,26 @@
           },
           "areas": {
             "type": "array",
-            "description": "Every area, including those with no toilets, ordered by name.",
             "items": {
               "$ref": "#/components/schemas/AreaStatistics"
-            }
+            },
+            "description": "Every area, including those with no toilets, ordered by name."
           },
           "unassigned": {
-            "$ref": "#/components/schemas/ToiletCounts",
-            "description": "Toilets in no known area."
+            "description": "Toilets in no known area.",
+            "$ref": "#/components/schemas/ToiletCounts"
           }
-        }
+        },
+        "required": [
+          "generatedAt",
+          "verifiedWindowDays",
+          "totals",
+          "areas",
+          "unassigned"
+        ]
       },
       "NearbyLooListResponse": {
         "type": "object",
-        "required": [
-          "data",
-          "count"
-        ],
         "properties": {
           "data": {
             "type": "array",
@@ -1380,80 +1619,60 @@
             "type": "number",
             "example": 2
           }
-        }
-      },
-      "ReportListResponse": {
-        "type": "object",
+        },
         "required": [
           "data",
           "count"
-        ],
+        ]
+      },
+      "ReportListResponse": {
+        "type": "object",
         "properties": {
           "data": {
             "type": "array",
-            "description": "Summary report entries. Pass hydrate=true to receive full Report objects. Contributor fields are null unless the caller includes an Auth0 admin token.",
             "items": {
-              "$ref": "#/components/schemas/ReportSummary"
-            }
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/ReportSummary"
+                },
+                {
+                  "$ref": "#/components/schemas/Report"
+                }
+              ]
+            },
+            "description": "Summary report entries. Pass hydrate=true to receive full Report objects. Contributor fields are null unless the caller is a confirmed admin."
           },
           "count": {
             "type": "number",
             "example": 2
           }
-        }
-      },
-      "CompressedLoo": {
-        "type": "array",
-        "items": {
-          "oneOf": [
-            {
-              "type": "string",
-              "description": "ID"
-            },
-            {
-              "type": "string",
-              "description": "Geohash"
-            },
-            {
-              "type": "number",
-              "description": "Filter Mask"
-            }
-          ]
         },
-        "minItems": 3,
-        "maxItems": 3,
-        "example": [
-          "9234",
-          "gcpvj",
-          3
+        "required": [
+          "data",
+          "count"
         ]
       },
       "CompressedLooListResponse": {
         "type": "object",
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CompressedLoo"
+            }
+          },
+          "count": {
+            "type": "number",
+            "example": 2
+          }
+        },
         "required": [
           "data",
           "count"
-        ],
-        "properties": {
-          "data": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/CompressedLoo"
-            }
-          },
-          "count": {
-            "type": "number",
-            "example": 2
-          }
-        }
+        ]
       },
       "DumpResponse": {
         "type": "object",
-        "required": [
-          "data",
-          "count",
-          "cursor"
-        ],
         "properties": {
           "data": {
             "type": "array",
@@ -1471,86 +1690,15 @@
             "description": "Server sync cursor: the database clock minus 120 seconds, read before the data was queried. Pass it back unchanged as `since` to `/api/loos/updates`; never substitute the client clock. The overlap means a row can be delivered twice, so apply updates idempotently.",
             "example": "2026-11-17T09:58:00.000Z"
           }
-        }
-      },
-      "RichDumpResponse": {
-        "type": "object",
+        },
         "required": [
           "data",
           "count",
           "cursor"
-        ],
-        "properties": {
-          "data": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/Loo"
-            }
-          },
-          "count": {
-            "type": "number",
-            "example": 2
-          },
-          "cursor": {
-            "type": "string",
-            "format": "date-time",
-            "description": "Server sync cursor: the database clock minus 120 seconds, read before the data was queried. Pass it back unchanged as `since` to `/api/loos/updates`; never substitute the client clock. The overlap means a row can be delivered twice, so apply updates idempotently.",
-            "example": "2026-11-17T09:58:00.000Z"
-          }
-        }
-      },
-      "SavedLooResponse": {
-        "allOf": [
-          {
-            "$ref": "#/components/schemas/Loo"
-          },
-          {
-            "type": "object",
-            "required": [
-              "compressed"
-            ],
-            "properties": {
-              "compressed": {
-                "oneOf": [
-                  {
-                    "$ref": "#/components/schemas/CompressedLoo"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "description": "The loo's map tuple, exactly as `/api/loos/dump` will serve it, so clients can patch a cached map immediately. `null` when the loo is not on the map (inactive or without a location)."
-              }
-            }
-          }
-        ]
-      },
-      "RestoredLooResponse": {
-        "allOf": [
-          {
-            "$ref": "#/components/schemas/SavedLooResponse"
-          },
-          {
-            "type": "object",
-            "properties": {
-              "detailsIgnored": {
-                "type": "boolean",
-                "enum": [
-                  true
-                ],
-                "description": "Present when the request carried `details`. Direct restores do not store the note; only queued restores keep it for the moderator."
-              }
-            }
-          }
         ]
       },
       "UpdatesResponse": {
         "type": "object",
-        "required": [
-          "upserted",
-          "deleted",
-          "cursor"
-        ],
         "properties": {
           "upserted": {
             "type": "array",
@@ -1566,8 +1714,8 @@
             },
             "description": "IDs of loos that left the map (deactivated or without a location) after `since`.",
             "example": [
-              "9234",
-              "1234"
+              "0123456789abcdef01234567",
+              "89abcdef0123456701234567"
             ]
           },
           "cursor": {
@@ -1576,7 +1724,739 @@
             "description": "Server sync cursor: the database clock minus 120 seconds, read before the data was queried. Pass it back unchanged as `since` to `/api/loos/updates`; never substitute the client clock. The overlap means a row can be delivered twice, so apply updates idempotently.",
             "example": "2026-11-17T09:58:00.000Z"
           }
-        }
+        },
+        "required": [
+          "upserted",
+          "deleted",
+          "cursor"
+        ]
+      },
+      "FeedbackResponse": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "const": true
+          },
+          "message": {
+            "type": "string",
+            "example": "Thank you for your feedback."
+          }
+        },
+        "required": [
+          "ok",
+          "message"
+        ]
+      },
+      "GeocodeResult": {
+        "type": "object",
+        "properties": {
+          "label": {
+            "type": "string",
+            "example": "SW1A 1AA, Westminster"
+          },
+          "lat": {
+            "type": "number",
+            "example": 51.501009
+          },
+          "lng": {
+            "type": "number",
+            "example": -0.141588
+          },
+          "bbox": {
+            "description": "The result's extent as [west, south, east, north].",
+            "type": "array",
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "minItems": 4,
+            "maxItems": 4
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "postcode",
+              "place"
+            ]
+          }
+        },
+        "required": [
+          "label",
+          "lat",
+          "lng",
+          "kind"
+        ]
+      },
+      "GeocodeResponse": {
+        "type": "object",
+        "properties": {
+          "results": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/GeocodeResult"
+            }
+          },
+          "attribution": {
+            "description": "Attribution to show with the results, or null when none is needed.",
+            "example": "Data © OpenStreetMap contributors, ODbL 1.0. https://osm.org/copyright",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "results",
+          "attribution"
+        ]
+      },
+      "LooMutation": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "description": "Surrounding spaces are trimmed; an empty string means null.",
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "areaId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[0-9a-fA-F]{24}$",
+                "minLength": 24,
+                "maxLength": 24
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "accessible": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "active": {
+            "description": "Admins only (anyone else gets 400 `admin_only_fields`; use `/report` and `/restore`). Whether the loo is shown on the map. Must be true or false; null is rejected.",
+            "type": "boolean"
+          },
+          "allGender": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "attended": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "automatic": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "babyChange": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "children": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "men": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "women": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "urinalOnly": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "radar": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "notes": {
+            "description": "Surrounding spaces are trimmed; an empty string means null.",
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 2000
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "noPayment": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "paymentDetails": {
+            "description": "Surrounding spaces are trimmed; an empty string means null.",
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 2000
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "removalReason": {
+            "description": "Admins only (anyone else gets 400 `admin_only_fields`). Surrounding spaces are trimmed; an empty string means null.",
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 2000
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "openingTimes": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OpeningTimes"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "location": {
+            "description": "Optional location update. Null clears an existing location (admins only; anyone else gets 400 `location_required`). A non-admin move of more than 50 m is queued (202, `reason: large_move`).",
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "lat": {
+                    "type": "number",
+                    "minimum": -90,
+                    "maximum": 90,
+                    "example": 51.5074
+                  },
+                  "lng": {
+                    "type": "number",
+                    "minimum": -180,
+                    "maximum": 180,
+                    "example": -0.1278
+                  }
+                },
+                "required": [
+                  "lat",
+                  "lng"
+                ],
+                "additionalProperties": false,
+                "description": "Geographic coordinates (WGS84). In writes, lat must be within -90..90 and lng within -180..180; any location in the world is accepted, but a non-admin's new or changed location of exactly 0,0 (\"Null Island\", what an unset or broken location produces) fails with 400 `location_invalid`."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "description": "Attributes accepted when creating or updating a loo."
+      },
+      "CreateLooRequest": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "description": "Surrounding spaces are trimmed; an empty string means null.",
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "areaId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[0-9a-fA-F]{24}$",
+                "minLength": 24,
+                "maxLength": 24
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "accessible": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "active": {
+            "description": "Admins only (anyone else gets 400 `admin_only_fields`; use `/report` and `/restore`). Whether the loo is shown on the map. Must be true or false; null is rejected.",
+            "type": "boolean"
+          },
+          "allGender": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "attended": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "automatic": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "babyChange": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "children": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "men": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "women": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "urinalOnly": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "radar": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "notes": {
+            "description": "Surrounding spaces are trimmed; an empty string means null.",
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 2000
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "noPayment": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "paymentDetails": {
+            "description": "Surrounding spaces are trimmed; an empty string means null.",
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 2000
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "removalReason": {
+            "description": "Admins only (anyone else gets 400 `admin_only_fields`). Surrounding spaces are trimmed; an empty string means null.",
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 2000
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "openingTimes": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OpeningTimes"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "location": {
+            "type": "object",
+            "properties": {
+              "lat": {
+                "type": "number",
+                "minimum": -90,
+                "maximum": 90,
+                "example": 51.5074
+              },
+              "lng": {
+                "type": "number",
+                "minimum": -180,
+                "maximum": 180,
+                "example": -0.1278
+              }
+            },
+            "required": [
+              "lat",
+              "lng"
+            ],
+            "additionalProperties": false,
+            "description": "Required: where the new loo is (WGS84; lat within -90..90, lng within -180..180). Leaving it out or sending null is a 400 for everyone. Anywhere in the world is accepted, but a non-admin's location of exactly 0,0 fails with 400 `location_invalid`."
+          },
+          "id": {
+            "description": "Not accepted: the id is generated. A body that carries `id`, from any caller, gets 400 `id_not_allowed`."
+          }
+        },
+        "required": [
+          "location"
+        ],
+        "additionalProperties": false,
+        "description": "A new loo. `location` is required; every other field may be left out."
+      },
+      "UpdateLooRequest": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "description": "Surrounding spaces are trimmed; an empty string means null.",
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "areaId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[0-9a-fA-F]{24}$",
+                "minLength": 24,
+                "maxLength": 24
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "accessible": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "active": {
+            "description": "Admins only (anyone else gets 400 `admin_only_fields`; use `/report` and `/restore`). Whether the loo is shown on the map. Must be true or false; null is rejected.",
+            "type": "boolean"
+          },
+          "allGender": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "attended": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "automatic": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "babyChange": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "children": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "men": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "women": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "urinalOnly": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "radar": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "notes": {
+            "description": "Surrounding spaces are trimmed; an empty string means null.",
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 2000
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "noPayment": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "paymentDetails": {
+            "description": "Surrounding spaces are trimmed; an empty string means null.",
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 2000
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "removalReason": {
+            "description": "Admins only (anyone else gets 400 `admin_only_fields`). Surrounding spaces are trimmed; an empty string means null.",
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 2000
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "openingTimes": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OpeningTimes"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "location": {
+            "description": "Optional location update. Null clears an existing location (admins only; anyone else gets 400 `location_required`). A non-admin move of more than 50 m is queued (202, `reason: large_move`).",
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "lat": {
+                    "type": "number",
+                    "minimum": -90,
+                    "maximum": 90,
+                    "example": 51.5074
+                  },
+                  "lng": {
+                    "type": "number",
+                    "minimum": -180,
+                    "maximum": 180,
+                    "example": -0.1278
+                  }
+                },
+                "required": [
+                  "lat",
+                  "lng"
+                ],
+                "additionalProperties": false,
+                "description": "Geographic coordinates (WGS84). In writes, lat must be within -90..90 and lng within -180..180; any location in the world is accepted, but a non-admin's new or changed location of exactly 0,0 (\"Null Island\", what an unset or broken location produces) fails with 400 `location_invalid`."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "baseUpdatedAt": {
+            "description": "The `updatedAt` of the record the client loaded. If the record has changed since, the request fails with 409 and the current record.",
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "additionalProperties": false,
+        "description": "Omitted fields are left unchanged; null clears a field. Fields equal to the stored value are ignored."
+      },
+      "ReportLooRequest": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string",
+            "enum": [
+              "permanently_closed",
+              "does_not_exist",
+              "not_public",
+              "duplicate",
+              "other"
+            ],
+            "description": "permanently_closed, does_not_exist, not_public, duplicate, or other."
+          },
+          "details": {
+            "description": "Free text, stored as `removalReason`. Required for `other`; otherwise a default sentence for the reason is stored. Surrounding spaces are trimmed; an empty string counts as absent.",
+            "type": "string",
+            "maxLength": 2000
+          },
+          "duplicateOf": {
+            "description": "Required for `duplicate` (and only allowed there): an active loo other than this one.",
+            "type": "string",
+            "pattern": "^[0-9a-fA-F]{24}$",
+            "minLength": 24,
+            "maxLength": 24
+          },
+          "baseUpdatedAt": {
+            "description": "The `updatedAt` the client loaded. A mismatch returns 409 `conflict`.",
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "additionalProperties": false
+      },
+      "RestoreLooRequest": {
+        "type": "object",
+        "properties": {
+          "details": {
+            "description": "Optional note for the moderator. Kept on queued restores only; a direct (trusted) restore does not store it and answers with `detailsIgnored: true`. Surrounding spaces are trimmed; an empty string counts as absent.",
+            "type": "string",
+            "maxLength": 2000
+          },
+          "baseUpdatedAt": {
+            "description": "The `updatedAt` the client loaded. A mismatch returns 409 `conflict`.",
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "additionalProperties": false
+      },
+      "FeedbackRequest": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 5000,
+            "description": "The message (trimmed)."
+          },
+          "email": {
+            "description": "Optional reply address. Empty means none. Never logged or sent to Slack. Trimmed; anything else must be a valid email address.",
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 255
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "route": {
+            "description": "Page path or app version the message was sent from. Longer values are truncated (to 255 characters, after trimming).",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "turnstileToken": {
+            "description": "Cloudflare Turnstile token; required only when the server enables Turnstile.",
+            "type": "string",
+            "maxLength": 2048
+          },
+          "cf-turnstile-response": {
+            "description": "The Turnstile token under the field name Turnstile's widget adds to a plain HTML form. Used when `turnstileToken` is absent.",
+            "type": "string",
+            "maxLength": 2048
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "additionalProperties": false
       }
     }
   },
@@ -1587,9 +2467,19 @@
           "Meta"
         ],
         "summary": "Service health check",
+        "description": "Internal: serves the Toilet Map site and may change without notice. Service status from the same cached database check as `/health/ready`. Takes no credentials and is the same for every caller.",
         "responses": {
           "200": {
             "description": "Service is running.",
+            "headers": {
+              "Cache-Control": {
+                "description": "`no-store`",
+                "schema": {
+                  "type": "string",
+                  "example": "no-store"
+                }
+              }
+            },
             "content": {
               "application/json": {
                 "schema": {
@@ -1598,7 +2488,80 @@
               }
             }
           }
-        }
+        },
+        "x-stability": "internal"
+      }
+    },
+    "/health/live": {
+      "get": {
+        "tags": [
+          "Meta"
+        ],
+        "summary": "Liveness check",
+        "description": "Internal: serves the Toilet Map site and may change without notice. Answers whenever the worker runs; touches no dependency.",
+        "responses": {
+          "200": {
+            "description": "Running.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LivenessResponse"
+                }
+              }
+            }
+          }
+        },
+        "x-stability": "internal"
+      }
+    },
+    "/health/ready": {
+      "get": {
+        "tags": [
+          "Meta"
+        ],
+        "summary": "Readiness check",
+        "description": "Internal: serves the Toilet Map site and may change without notice. Checks the database. The result is reused for a few seconds, so polling does not query on every request.",
+        "responses": {
+          "200": {
+            "description": "Ready.",
+            "headers": {
+              "Cache-Control": {
+                "description": "`no-store`",
+                "schema": {
+                  "type": "string",
+                  "example": "no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReadinessResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "A dependency failed (`status: degraded`).",
+            "headers": {
+              "Cache-Control": {
+                "description": "`no-store`",
+                "schema": {
+                  "type": "string",
+                  "example": "no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReadinessResponse"
+                }
+              }
+            }
+          }
+        },
+        "x-stability": "internal"
       }
     },
     "/api/feedback": {
@@ -1607,7 +2570,7 @@
           "Feedback"
         ],
         "summary": "Send feedback to the Toilet Map team",
-        "description": "Public and unauthenticated. Accepts JSON or a URL-encoded form with the same fields (the legacy website and the Flutter app use these shapes). `email` is optional; an empty string means none. Unknown fields are refused (400). Stored for the team; an excerpt of the text and the `route` (never the email or IP) may be posted to Slack. Rate limited per IP. When the server has a Turnstile secret configured, `turnstileToken` (or `cf-turnstile-response`) is required.",
+        "description": "Frozen: kept unchanged for the installed Toilet Map app. Public and unauthenticated. Accepts JSON or a URL-encoded form with the same fields (the legacy website and the Flutter app use these shapes). `email` is optional; an empty string means none. Unknown fields are refused (400). Stored for the team; Slack only gets a count of recent messages (never the text, `route`, email or IP). Rate limited per IP. When the server has a Turnstile secret configured, `turnstileToken` (or `cf-turnstile-response`) is required.",
         "requestBody": {
           "required": true,
           "content": {
@@ -1629,21 +2592,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "required": [
-                    "ok",
-                    "message"
-                  ],
-                  "properties": {
-                    "ok": {
-                      "type": "boolean",
-                      "const": true
-                    },
-                    "message": {
-                      "type": "string",
-                      "example": "Thank you for your feedback."
-                    }
-                  }
+                  "$ref": "#/components/schemas/FeedbackResponse"
                 }
               }
             }
@@ -1708,7 +2657,8 @@
               }
             }
           }
-        }
+        },
+        "x-stability": "frozen"
       }
     },
     "/api/geocode": {
@@ -1717,7 +2667,7 @@
           "Geocoding"
         ],
         "summary": "Search for a place or postcode in Great Britain",
-        "description": "Public and unauthenticated; rate limited with the other reads, and explicit searches also per IP (20 a minute). Anything shaped like a UK postcode or outcode is looked up on postcodes.io first; everything else (and unknown postcodes) is searched on OpenStreetMap's Nominatim, limited to Great Britain. `mode=suggest` is for search-as-you-type: it only looks postcodes and outcodes up and never asks Nominatim, whose usage policy forbids autocomplete. Results are cached for 24 hours, keyed on the mode and the normalised query. Nominatim results carry OpenStreetMap's attribution, which must be shown with them.",
+        "description": "Internal: serves the Toilet Map site and may change without notice. The Toilet Map website's own place search, not for other applications: the server may refuse callers other than the site. Unauthenticated; rate limited with the other reads, and explicit searches also by a stricter per-IP limit. Anything shaped like a UK postcode or outcode is looked up on postcodes.io first; everything else (and unknown postcodes) is searched on OpenStreetMap's Nominatim, limited to Great Britain. `mode=suggest` is for search-as-you-type: it only looks postcodes and outcodes up and never asks Nominatim, whose usage policy forbids autocomplete. Results are cached for 24 hours, keyed on the mode and the normalised query. Nominatim results carry OpenStreetMap's attribution, which must be shown with them.",
         "parameters": [
           {
             "name": "q",
@@ -1725,10 +2675,10 @@
             "required": true,
             "description": "The place, address or postcode. Whitespace is collapsed and case ignored.",
             "schema": {
-              "type": "string",
               "minLength": 2,
               "maxLength": 200,
-              "example": "SW1A 1AA"
+              "example": "SW1A 1AA",
+              "type": "string"
             }
           },
           {
@@ -1737,12 +2687,12 @@
             "required": false,
             "description": "`search` (the default: an explicit search, which may use Nominatim) or `suggest` (typing: postcodes and outcodes only, an empty list for anything else).",
             "schema": {
+              "default": "search",
               "type": "string",
               "enum": [
                 "search",
                 "suggest"
-              ],
-              "default": "search"
+              ]
             }
           }
         ],
@@ -1752,69 +2702,23 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "required": [
-                    "results",
-                    "attribution"
-                  ],
-                  "properties": {
-                    "results": {
-                      "type": "array",
-                      "items": {
-                        "type": "object",
-                        "required": [
-                          "label",
-                          "lat",
-                          "lng",
-                          "kind"
-                        ],
-                        "properties": {
-                          "label": {
-                            "type": "string",
-                            "example": "SW1A 1AA, Westminster"
-                          },
-                          "lat": {
-                            "type": "number",
-                            "example": 51.501009
-                          },
-                          "lng": {
-                            "type": "number",
-                            "example": -0.141588
-                          },
-                          "bbox": {
-                            "type": "array",
-                            "description": "The result's extent as [west, south, east, north].",
-                            "items": {
-                              "type": "number"
-                            },
-                            "minItems": 4,
-                            "maxItems": 4
-                          },
-                          "kind": {
-                            "type": "string",
-                            "enum": [
-                              "postcode",
-                              "place"
-                            ]
-                          }
-                        }
-                      }
-                    },
-                    "attribution": {
-                      "type": [
-                        "string",
-                        "null"
-                      ],
-                      "description": "Attribution to show with the results, or null when none is needed.",
-                      "example": "Data © OpenStreetMap contributors, ODbL 1.0. https://osm.org/copyright"
-                    }
-                  }
+                  "$ref": "#/components/schemas/GeocodeResponse"
                 }
               }
             }
           },
           "400": {
             "description": "Missing, too short or too long `q`, or an unknown `mode`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller is not the Toilet Map website (`forbidden`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -1853,7 +2757,8 @@
               }
             }
           }
-        }
+        },
+        "x-stability": "internal"
       }
     },
     "/api/areas": {
@@ -1872,8 +2777,112 @@
                 }
               }
             }
+          },
+          "429": {
+            "description": "Rate limited (`error: rate_limit_exceeded`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
           }
-        }
+        },
+        "x-stability": "stable"
+      }
+    },
+    "/api/contributions": {
+      "get": {
+        "tags": [
+          "Loos"
+        ],
+        "summary": "The caller's own contributions",
+        "description": "Internal: serves the Toilet Map site and may change without notice. The signed-in caller's changes waiting for a moderator and their changes on the map, with counts: only the verified token's own account, and only what reached the map or still waits. Never cached.",
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "cookieAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "before",
+            "in": "query",
+            "required": false,
+            "description": "The `nextBefore` of the previous page, for the next page of `changes`.",
+            "schema": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]{0,17}$"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "description": "How many `changes` a page lists (1–50, default 20). A whole number, written in decimal; a fraction or exponent is allowed if the value is whole (`25`, `25.0`, `2.5e1`); surrounding whitespace is ignored, and hexadecimal, binary and octal forms are refused. Empty counts as absent.",
+            "schema": {
+              "default": 20,
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 50
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The caller's contributions.",
+            "headers": {
+              "Cache-Control": {
+                "description": "`no-store`",
+                "schema": {
+                  "type": "string",
+                  "example": "no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContributionsResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "An unknown query parameter, or a `before` or `limit` out of range.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No credentials, or a bearer token that failed to verify.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited (`error: rate_limit_exceeded`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "x-stability": "internal"
       }
     },
     "/api/graphql": {
@@ -1883,7 +2892,7 @@
         ],
         "deprecated": true,
         "summary": "Legacy GraphQL API (read-only, frozen)",
-        "description": "Compatibility endpoint for clients of the old www.toiletmap.org.uk/api GraphQL API (the Flutter app, the GraphQL explorer, third parties); the site proxies `/api` and `/api/` here. The schema is frozen and read-only: any mutation is rejected with `This API is read-only; use the REST API.` Responses carry `Deprecation: true`, a `Link` to these docs and, once a date is set, `Sunset`. Use the REST endpoints for anything new. Limits: depth 8, 250 fields, 15 aliases, a cost budget per request, `loos` pages of at most 100, `looNamesByIds` of at most 100 ids, `maxDistance` up to 50,000 m, 32 KiB request bodies.",
+        "description": "Frozen: kept unchanged for the installed Toilet Map app. Compatibility endpoint for clients of the old www.toiletmap.org.uk/api GraphQL API (the Flutter app, the GraphQL explorer, third parties); the site proxies `/api` and `/api/` here. The schema is frozen and read-only: any mutation is rejected with `This API is read-only; use the REST API.` Responses carry `Deprecation: true`, a `Link` to these docs and, once a date is set, `Sunset`. Use the REST endpoints for anything new. Limits: depth 8, 250 fields, 15 aliases, a cost budget per request, `loos` pages of at most 100, `looNamesByIds` of at most 100 ids, `maxDistance` up to 50,000 m, 32 KiB request bodies.",
         "parameters": [
           {
             "name": "query",
@@ -1932,7 +2941,8 @@
           "429": {
             "description": "Rate limited (shared with the other public reads)."
           }
-        }
+        },
+        "x-stability": "frozen"
       },
       "post": {
         "tags": [
@@ -1940,7 +2950,7 @@
         ],
         "deprecated": true,
         "summary": "Legacy GraphQL API (read-only, frozen)",
-        "description": "Compatibility endpoint for clients of the old www.toiletmap.org.uk/api GraphQL API (the Flutter app, the GraphQL explorer, third parties); the site proxies `/api` and `/api/` here. The schema is frozen and read-only: any mutation is rejected with `This API is read-only; use the REST API.` Responses carry `Deprecation: true`, a `Link` to these docs and, once a date is set, `Sunset`. Use the REST endpoints for anything new. Limits: depth 8, 250 fields, 15 aliases, a cost budget per request, `loos` pages of at most 100, `looNamesByIds` of at most 100 ids, `maxDistance` up to 50,000 m, 32 KiB request bodies.",
+        "description": "Frozen: kept unchanged for the installed Toilet Map app. Compatibility endpoint for clients of the old www.toiletmap.org.uk/api GraphQL API (the Flutter app, the GraphQL explorer, third parties); the site proxies `/api` and `/api/` here. The schema is frozen and read-only: any mutation is rejected with `This API is read-only; use the REST API.` Responses carry `Deprecation: true`, a `Link` to these docs and, once a date is set, `Sunset`. Use the REST endpoints for anything new. Limits: depth 8, 250 fields, 15 aliases, a cost budget per request, `loos` pages of at most 100, `looNamesByIds` of at most 100 ids, `maxDistance` up to 50,000 m, 32 KiB request bodies.",
         "requestBody": {
           "required": true,
           "content": {
@@ -1986,7 +2996,8 @@
           "429": {
             "description": "Rate limited (shared with the other public reads)."
           }
-        }
+        },
+        "x-stability": "frozen"
       }
     },
     "/api/loos": {
@@ -2000,21 +3011,19 @@
             "name": "ids",
             "in": "query",
             "required": true,
-            "description": "Comma separated IDs (?ids=a,b) or repeat the parameter (?ids=a&ids=b). Duplicates are ignored; at most 100 distinct ids, each 24 characters.",
+            "description": "Comma separated IDs (?ids=a,b) or repeat the parameter (?ids=a&ids=b); a repeated value may also hold several. Spaces around an id, empty items and case are ignored, and so are duplicates. At least one and at most 100 distinct ids, each 24 hex characters.",
             "schema": {
               "oneOf": [
                 {
                   "type": "string",
-                  "pattern": "^([a-f0-9]{24})(,[a-f0-9]{24})*$",
+                  "pattern": "^[\\s,]*[0-9a-fA-F]{24}(?:\\s*,[\\s,]*[0-9a-fA-F]{24})*[\\s,]*$",
                   "example": "0123456789abcdef01234567,89abcdef0123456701234567"
                 },
                 {
                   "type": "array",
                   "items": {
                     "type": "string",
-                    "minLength": 24,
-                    "maxLength": 24,
-                    "pattern": "^[a-f0-9]{24}$"
+                    "pattern": "^[\\s,]*(?:[0-9a-fA-F]{24}(?:\\s*,[\\s,]*[0-9a-fA-F]{24})*[\\s,]*)?$"
                   },
                   "example": [
                     "0123456789abcdef01234567",
@@ -2056,15 +3065,26 @@
                 }
               }
             }
+          },
+          "429": {
+            "description": "Rate limited (`error: rate_limit_exceeded`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
           }
-        }
+        },
+        "x-stability": "stable"
       },
       "post": {
         "tags": [
           "Loos"
         ],
         "summary": "Create a loo",
-        "description": "Signed-in callers create the loo directly (201) unless they are blocked in Auth0. Anonymous and blocked callers have the new loo queued for moderation (202), as does anyone whose block status cannot be confirmed. Loos may be placed anywhere in the world. Only admins may send `id`, `active`, `removalReason` or `location: null`, or place a loo at exactly 0,0; anyone else gets 400 with an `error` code (`id_not_allowed`, `admin_only_fields`, `location_required`, `location_invalid`).",
+        "description": "Internal: serves the Toilet Map site and may change without notice. Signed-in callers create the loo directly (201) unless they are blocked in Auth0. Anonymous and blocked callers have the new loo queued for moderation (202), as does anyone whose block status cannot be confirmed. Every new loo needs a `location`: without one (or with `null`) the request is a 400 for everyone and nothing is queued. Loos may be placed anywhere in the world. The id is always generated: a body that carries `id` is a 400 `id_not_allowed` for everyone, admins included. Only admins may send `active` or `removalReason`, or place a loo at exactly 0,0; anyone else gets 400 with an `error` code (`admin_only_fields`, `location_invalid`). The same request sent again by the same caller within 30 minutes (every field equal, the same place) adds nothing: it is answered with the loo the first one created, or the change it queued.",
         "security": [
           {
             "bearerAuth": []
@@ -2107,7 +3127,7 @@
             }
           },
           "400": {
-            "description": "Invalid request payload, or a field or location only an admin may set (`error` names the rule).",
+            "description": "Invalid request payload or a body that is not valid JSON, a body that carries `id`, or a field or location only an admin may set (`error` names the rule).",
             "content": {
               "application/json": {
                 "schema": {
@@ -2117,7 +3137,7 @@
             }
           },
           "401": {
-            "description": "Authentication required (Bearer token or session cookie).",
+            "description": "A bearer token was sent and failed to verify (expired, wrong audience). Send none to have the change queued instead.",
             "content": {
               "application/json": {
                 "schema": {
@@ -2126,8 +3146,28 @@
               }
             }
           },
-          "409": {
-            "description": "A loo with the supplied ID already exists.",
+          "413": {
+            "description": "Request body too large (`error: payload_too_large`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "The body is not sent as `application/json`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited (`error: rate_limit_exceeded`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -2154,7 +3194,8 @@
               }
             }
           }
-        }
+        },
+        "x-stability": "internal"
       }
     },
     "/api/loos/updates": {
@@ -2163,13 +3204,13 @@
           "Loos"
         ],
         "summary": "Fetch incremental updates",
-        "description": "Map changes since a sync cursor: loos created or updated (`upserted`) and loos that left the map (`deleted`). Pass the `cursor` from `/api/loos/dump` or the previous `/updates` response as `since`, and store the new `cursor` for next time. Never cached.",
+        "description": "Internal: serves the Toilet Map site and may change without notice. Map changes since a sync cursor: loos created or updated (`upserted`) and loos that left the map (`deleted`). Pass the `cursor` from `/api/loos/dump` or the previous `/updates` response as `since`, and store the new `cursor` for next time. A cursor more than 30 days old, or one in the future, gets a 400: fetch `/api/loos/dump` again and continue from its cursor. Never cached.",
         "parameters": [
           {
             "name": "since",
             "in": "query",
             "required": true,
-            "description": "A `cursor` returned by `/api/loos/dump` or `/api/loos/updates` (ISO 8601). Do not send the client clock.",
+            "description": "A `cursor` returned by `/api/loos/dump` or `/api/loos/updates` (ISO 8601 in UTC with a trailing `Z`; an offset such as `+00:00` is rejected). Do not send the client clock.",
             "schema": {
               "type": "string",
               "format": "date-time"
@@ -2197,7 +3238,7 @@
             }
           },
           "400": {
-            "description": "Invalid timestamp.",
+            "description": "`since` is not a timestamp, is more than 30 days old or is in the future.",
             "content": {
               "application/json": {
                 "schema": {
@@ -2205,8 +3246,19 @@
                 }
               }
             }
+          },
+          "429": {
+            "description": "Rate limited (`error: rate_limit_exceeded`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
           }
-        }
+        },
+        "x-stability": "internal"
       }
     },
     "/api/loos/{id}": {
@@ -2224,9 +3276,9 @@
             "description": "24 character loo identifier.",
             "schema": {
               "type": "string",
+              "pattern": "^[0-9a-fA-F]{24}$",
               "minLength": 24,
-              "maxLength": 24,
-              "pattern": "^[a-f0-9]{24}$"
+              "maxLength": 24
             }
           },
           {
@@ -2287,15 +3339,26 @@
                 }
               }
             }
+          },
+          "429": {
+            "description": "Rate limited (`error: rate_limit_exceeded`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
           }
-        }
+        },
+        "x-stability": "stable"
       },
       "put": {
         "tags": [
           "Loos"
         ],
-        "summary": "Update a loo (admins: or create it)",
-        "description": "Signed-in callers write directly unless they are blocked in Auth0. Only admins may create a loo with PUT (an unknown id is a 404 for everyone else), send `active`, `removalReason` or `location: null` (400 `admin_only_fields` / `location_required`; use `/report` and `/restore`), or move a loo to exactly 0,0 (400 `location_invalid`); anywhere else in the world is accepted. A non-admin move of more than 50 m is queued even for a trusted caller (202, `reason: large_move`). Anonymous and blocked callers (and anyone whose block status cannot be confirmed) can only suggest changes to existing loos: the changed fields are queued for moderation (202). Only fields that differ from the stored record are applied or queued. Reactivating a removed loo also clears its `removalCategory` and `duplicateOf`.",
+        "summary": "Update a loo",
+        "description": "Internal: serves the Toilet Map site and may change without notice. Updates a loo that exists: an unknown id is a 404 for everyone, admins included (create loos with `POST /api/loos`). Signed-in callers write directly unless they are blocked in Auth0. Only admins may send `active`, `removalReason` or `location: null` (400 `admin_only_fields` / `location_required`; use `/report` and `/restore`), or move a loo to exactly 0,0 (400 `location_invalid`); anywhere else in the world is accepted. A non-admin move of more than 50 m is queued even for a trusted caller (202, `reason: large_move`). Anonymous and blocked callers (and anyone whose block status cannot be confirmed) can only suggest changes to existing loos: the changed fields are queued for moderation (202). Only fields that differ from the stored record are applied or queued. Reactivating a removed loo also clears its `removalCategory` and `duplicateOf`.",
         "parameters": [
           {
             "name": "id",
@@ -2304,9 +3367,9 @@
             "description": "24 character loo identifier.",
             "schema": {
               "type": "string",
+              "pattern": "^[0-9a-fA-F]{24}$",
               "minLength": 24,
-              "maxLength": 24,
-              "pattern": "^[a-f0-9]{24}$"
+              "maxLength": 24
             }
           }
         ],
@@ -2348,16 +3411,6 @@
               }
             }
           },
-          "201": {
-            "description": "New loo created (admins only). Includes its `compressed` map tuple.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SavedLooResponse"
-                }
-              }
-            }
-          },
           "202": {
             "description": "Change queued for moderation (anonymous, blocked in Auth0, block status could not be confirmed, a non-admin move of more than 50 m, a move past the account's daily cap, or queue mode); see `reason`.",
             "content": {
@@ -2369,7 +3422,7 @@
             }
           },
           "400": {
-            "description": "Invalid identifier or payload, or a field or location only an admin may set (`error` names the rule).",
+            "description": "Invalid identifier, invalid payload or a body that is not valid JSON, or a field or location only an admin may set (`error` names the rule).",
             "content": {
               "application/json": {
                 "schema": {
@@ -2379,7 +3432,7 @@
             }
           },
           "401": {
-            "description": "Authentication required (Bearer token or session cookie).",
+            "description": "A bearer token was sent and failed to verify (expired, wrong audience). Send none to have the change queued instead.",
             "content": {
               "application/json": {
                 "schema": {
@@ -2389,7 +3442,7 @@
             }
           },
           "404": {
-            "description": "No loo has this id (only admins create with PUT).",
+            "description": "No loo has this id, or it went away while the update was being retried.",
             "content": {
               "application/json": {
                 "schema": {
@@ -2408,8 +3461,28 @@
               }
             }
           },
+          "413": {
+            "description": "Request body too large (`error: payload_too_large`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "The body is not sent as `application/json`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
           "429": {
-            "description": "Too many writes.",
+            "description": "Rate limited (`error: rate_limit_exceeded`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -2436,7 +3509,8 @@
               }
             }
           }
-        }
+        },
+        "x-stability": "internal"
       }
     },
     "/api/loos/{id}/report": {
@@ -2445,7 +3519,7 @@
           "Loos"
         ],
         "summary": "Report a problem (remove a loo from the map)",
-        "description": "Signed-in callers who are not blocked in Auth0 remove the loo immediately: `active=false`, `removalCategory=reason`, `removalReason=details` (or a default sentence) and, for duplicates, `duplicateOf`. Everyone else queues a `remove` change for moderation, limited to one queued change a minute per caller. A non-admin account that has already made its daily allowance of removals and moves (default 100 in any 24 hours) is queued too (202, `reason: daily_cap`), and while the write kill switch is in queue mode every non-admin report is (`reason: queue_mode`).",
+        "description": "Internal: serves the Toilet Map site and may change without notice. Signed-in callers who are not blocked in Auth0 remove the loo immediately: `active=false`, `removalCategory=reason`, `removalReason=details` (or a default sentence) and, for duplicates, `duplicateOf`. Everyone else queues a `remove` change for moderation, limited to one queued change a minute per caller. A non-admin account that has already made its daily allowance of removals, restores and moves (default 100 in any 24 hours) is queued too (202, `reason: daily_cap`), and while the write kill switch is in queue mode every non-admin report is (`reason: queue_mode`).",
         "parameters": [
           {
             "name": "id",
@@ -2454,9 +3528,9 @@
             "description": "24 character loo identifier.",
             "schema": {
               "type": "string",
+              "pattern": "^[0-9a-fA-F]{24}$",
               "minLength": 24,
-              "maxLength": 24,
-              "pattern": "^[a-f0-9]{24}$"
+              "maxLength": 24
             }
           }
         ],
@@ -2501,11 +3575,21 @@
             }
           },
           "400": {
-            "description": "Invalid body: unknown reason, missing details for `other`, or a missing/invalid `duplicateOf` (unknown, removed, or this loo).",
+            "description": "Invalid body: not valid JSON, an unknown reason, missing details for `other`, or a missing/invalid `duplicateOf` (unknown, removed, or this loo).",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ValidationErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "A bearer token was sent and failed to verify (expired, wrong audience). Send none to have the change queued instead.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
             }
@@ -2537,8 +3621,28 @@
               }
             }
           },
+          "413": {
+            "description": "Request body too large (`error: payload_too_large`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "The body is not sent as `application/json`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
           "429": {
-            "description": "Too many writes.",
+            "description": "Rate limited (`error: rate_limit_exceeded`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -2565,7 +3669,8 @@
               }
             }
           }
-        }
+        },
+        "x-stability": "internal"
       }
     },
     "/api/loos/{id}/restore": {
@@ -2574,7 +3679,7 @@
           "Loos"
         ],
         "summary": "Restore a removed loo",
-        "description": "Signed-in callers who are not blocked in Auth0 put the loo back on the map and clear its removal category, reason and duplicate link (kept in the audit history). Everyone else queues a `restore` change. The body is optional.",
+        "description": "Internal: serves the Toilet Map site and may change without notice. Signed-in callers who are not blocked in Auth0 put the loo back on the map and clear its removal category, reason and duplicate link (kept in the audit history). Everyone else queues a `restore` change. A non-admin account that has already made its daily allowance of removals, restores and moves (default 100 in any 24 hours) is queued too (202, `reason: daily_cap`). The body is optional.",
         "parameters": [
           {
             "name": "id",
@@ -2583,9 +3688,9 @@
             "description": "24 character loo identifier.",
             "schema": {
               "type": "string",
+              "pattern": "^[0-9a-fA-F]{24}$",
               "minLength": 24,
-              "maxLength": 24,
-              "pattern": "^[a-f0-9]{24}$"
+              "maxLength": 24
             }
           }
         ],
@@ -2630,11 +3735,21 @@
             }
           },
           "400": {
-            "description": "Invalid body.",
+            "description": "Invalid body, or a body that is not valid JSON.",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ValidationErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "A bearer token was sent and failed to verify (expired, wrong audience). Send none to have the change queued instead.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
             }
@@ -2666,8 +3781,28 @@
               }
             }
           },
+          "413": {
+            "description": "Request body too large (`error: payload_too_large`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "The body is not sent as `application/json`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
           "429": {
-            "description": "Too many writes.",
+            "description": "Rate limited (`error: rate_limit_exceeded`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -2694,7 +3829,8 @@
               }
             }
           }
-        }
+        },
+        "x-stability": "internal"
       }
     },
     "/api/loos/{id}/verify": {
@@ -2703,7 +3839,7 @@
           "Loos"
         ],
         "summary": "Confirm a loo is still there",
-        "description": "Anyone may verify. Anonymous callers, and signed-in callers who are blocked or whose block status cannot be confirmed, share the 1/min queued-write limit. Sets `verifiedAt` to now and changes nothing else (`updatedAt` is unchanged). No request body.",
+        "description": "Internal: serves the Toilet Map site and may change without notice. Anyone may verify. Anonymous callers, and signed-in callers who are blocked or whose block status cannot be confirmed, share the 1/min queued-write limit. Sets `verifiedAt` to now and changes nothing else (`updatedAt` is unchanged). No request body.",
         "parameters": [
           {
             "name": "id",
@@ -2712,9 +3848,9 @@
             "description": "24 character loo identifier.",
             "schema": {
               "type": "string",
+              "pattern": "^[0-9a-fA-F]{24}$",
               "minLength": 24,
-              "maxLength": 24,
-              "pattern": "^[a-f0-9]{24}$"
+              "maxLength": 24
             }
           }
         ],
@@ -2734,6 +3870,26 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/VerifyResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid loo identifier.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "A bearer token was sent and failed to verify (expired, wrong audience). Send none to have the change queued instead.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
             }
@@ -2758,8 +3914,18 @@
               }
             }
           },
+          "413": {
+            "description": "Request body too large (`error: payload_too_large`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
           "429": {
-            "description": "Too many writes.",
+            "description": "Rate limited (`error: rate_limit_exceeded`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -2786,7 +3952,78 @@
               }
             }
           }
-        }
+        },
+        "x-stability": "internal"
+      }
+    },
+    "/api/loos/write-access": {
+      "get": {
+        "tags": [
+          "Loos"
+        ],
+        "summary": "Whether the caller's writes go live straight away",
+        "description": "Internal: serves the Toilet Map site and may change without notice. Whether a loo write from this caller would be applied straight away now (`direct: true`) or queued for moderation, decided as a write decides it, and whether a move of more than 50 m would be applied straight away too (`largeMovesDirect`). Leaves out the daily cap, so a write may still be queued with `reason: daily_cap`. Takes no parameters. Never cached.",
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "cookieAuth": []
+          },
+          {}
+        ],
+        "responses": {
+          "200": {
+            "description": "The caller's write access.",
+            "headers": {
+              "Cache-Control": {
+                "description": "`no-store`",
+                "schema": {
+                  "type": "string",
+                  "example": "no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WriteAccessResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Any query parameter.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "A bearer token was sent and failed to verify. Send none to get the anonymous answer.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited (`error: rate_limit_exceeded`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "x-stability": "internal"
       }
     },
     "/api/loos/{id}/reports": {
@@ -2795,7 +4032,7 @@
           "Loos"
         ],
         "summary": "List reports for a loo",
-        "description": "Contributor identifiers are redacted unless the caller includes an Auth0 admin bearer token.",
+        "description": "Internal: serves the Toilet Map site and may change without notice. Contributor identifiers are redacted unless the caller is a confirmed admin (by bearer token or session cookie).",
         "parameters": [
           {
             "name": "id",
@@ -2804,19 +4041,23 @@
             "description": "24 character loo identifier.",
             "schema": {
               "type": "string",
+              "pattern": "^[0-9a-fA-F]{24}$",
               "minLength": 24,
-              "maxLength": 24,
-              "pattern": "^[a-f0-9]{24}$"
+              "maxLength": 24
             }
           },
           {
             "name": "hydrate",
             "in": "query",
             "required": false,
-            "description": "Set to true to include full report snapshots instead of diffs.",
+            "description": "Set to true to include full report snapshots instead of diffs. `true` or `false`, case ignored; empty counts as `false`.",
             "schema": {
-              "type": "boolean",
-              "default": false
+              "default": "false",
+              "type": "string",
+              "enum": [
+                "true",
+                "false"
+              ]
             }
           }
         ],
@@ -2842,7 +4083,17 @@
             }
           },
           "401": {
-            "description": "Invalid authentication (Bearer token or session cookie). This endpoint is otherwise public.",
+            "description": "A bearer token was sent and failed to verify. This endpoint is otherwise public.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited (`error: rate_limit_exceeded`).",
             "content": {
               "application/json": {
                 "schema": {
@@ -2851,7 +4102,8 @@
               }
             }
           }
-        }
+        },
+        "x-stability": "internal"
       }
     },
     "/api/loos/dump": {
@@ -2860,18 +4112,8 @@
           "Loos"
         ],
         "summary": "Dump all active loos",
-        "description": "Every active loo with a location, as compressed `[id, geohash, filterMask]` tuples (or full records with `rich=true`), plus a sync `cursor` for `/api/loos/updates`. Browsers may cache it for 60s and revalidate in the background for 300s more; edits made meanwhile arrive through `/updates`. The ETag is a dataset version, so `If-None-Match` revalidation is cheap.",
+        "description": "Internal: serves the Toilet Map site and may change without notice. Every active loo with a location, as compressed `[id, geohash, filterMask]` tuples, plus a sync `cursor` for `/api/loos/updates`. Browsers may cache it for 60s and revalidate in the background for 300s more; edits made meanwhile arrive through `/updates`. The ETag is a dataset version, so `If-None-Match` revalidation is cheap.",
         "parameters": [
-          {
-            "name": "rich",
-            "in": "query",
-            "required": false,
-            "description": "Return full loo details instead of compressed tuples. WARNING: Large response size. Has its own ETag (`W/\"dump-rich-...\"`).",
-            "schema": {
-              "type": "boolean",
-              "default": false
-            }
-          },
           {
             "name": "If-None-Match",
             "in": "header",
@@ -2884,7 +4126,7 @@
         ],
         "responses": {
           "200": {
-            "description": "All active loos (compressed or full) and a sync cursor.",
+            "description": "All active loos and a sync cursor.",
             "headers": {
               "ETag": {
                 "description": "Weak dataset version: `W/\"dump-<max updated_at epoch ms>-<row count>-<sum of updated_at epoch µs>\"`. Changes on every write, including out-of-order commits.",
@@ -2903,22 +4145,36 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "oneOf": [
-                    {
-                      "$ref": "#/components/schemas/DumpResponse"
-                    },
-                    {
-                      "$ref": "#/components/schemas/RichDumpResponse"
-                    }
-                  ]
+                  "$ref": "#/components/schemas/DumpResponse"
                 }
               }
             }
           },
           "304": {
             "description": "Not modified: the dataset has not changed since the `If-None-Match` ETag. Keep the cached body and its cursor."
+          },
+          "400": {
+            "description": "Invalid query parameters.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited (`error: rate_limit_exceeded`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
           }
-        }
+        },
+        "x-stability": "internal"
       }
     },
     "/api/loos/geohash/{geohash}": {
@@ -2932,12 +4188,12 @@
             "name": "geohash",
             "in": "path",
             "required": true,
-            "description": "Geohash prefix to match: 4-12 geohash (base32) characters, case-insensitive. Prefixes of exactly 4 characters take the stricter heavy-read rate limit.",
+            "description": "Geohash prefix to match: 4-12 geohash (base32) characters. Upper case is accepted and lowercased before the (case-sensitive) prefix match. Prefixes of exactly 4 characters take the stricter heavy-read rate limit.",
             "schema": {
               "type": "string",
+              "pattern": "^[0-9bcdefghjkmnpqrstuvwxyzBCDEFGHJKMNPQRSTUVWXYZ]{4,12}$",
               "minLength": 4,
               "maxLength": 12,
-              "pattern": "^[0-9bcdefghjkmnpqrstuvwxyzBCDEFGHJKMNPQRSTUVWXYZ]{4,12}$",
               "example": "gcpvj"
             }
           },
@@ -2945,7 +4201,7 @@
             "name": "active",
             "in": "query",
             "required": false,
-            "description": "Filter loos by activity status. Use `any` to disable the filter.",
+            "description": "Filter loos by activity status. Use `any` to disable the filter. Absent, or any value not listed, means `true` (active loos only); `all` means `any`.",
             "schema": {
               "type": "string",
               "enum": [
@@ -2960,20 +4216,28 @@
             "name": "compressed",
             "in": "query",
             "required": false,
-            "description": "Return compressed data optimized for map rendering. If true, returns CompressedLoo objects.",
+            "description": "Return compressed data optimized for map rendering. If true, returns CompressedLoo objects. `true` or `false`, case ignored; empty counts as `false`.",
             "schema": {
-              "type": "boolean",
-              "default": false
+              "default": "false",
+              "type": "string",
+              "enum": [
+                "true",
+                "false"
+              ]
             }
           },
           {
             "name": "summary",
             "in": "query",
             "required": false,
-            "description": "Return summary data (more detailed than compressed, less than full). If true, returns Loo objects.",
+            "description": "Accepted for compatibility and ignored: the response is the same as without it (Loo objects, or CompressedLoo tuples with `compressed=true`). `true` or `false`, case ignored; empty counts as `false`.",
             "schema": {
-              "type": "boolean",
-              "default": false
+              "default": "false",
+              "type": "string",
+              "enum": [
+                "true",
+                "false"
+              ]
             }
           }
         ],
@@ -2994,8 +4258,29 @@
                 }
               }
             }
+          },
+          "400": {
+            "description": "Invalid geohash or query parameters.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited (`error: rate_limit_exceeded`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
           }
-        }
+        },
+        "x-stability": "stable"
       }
     },
     "/api/loos/proximity": {
@@ -3009,46 +4294,50 @@
             "name": "lat",
             "in": "query",
             "required": true,
-            "description": "Latitude in decimal degrees.",
+            "description": "Latitude in decimal degrees. Written in decimal, with an optional sign, fraction and exponent (`51.5`, `-0.12`, `.5`, `1e-7`); surrounding whitespace is ignored, and hexadecimal, binary and octal forms are refused. Empty counts as absent.",
             "schema": {
+              "example": 51.5074,
               "type": "number",
               "minimum": -90,
-              "maximum": 90,
-              "example": 51.5074
+              "maximum": 90
             }
           },
           {
             "name": "lng",
             "in": "query",
             "required": true,
-            "description": "Longitude in decimal degrees.",
+            "description": "Longitude in decimal degrees. Written in decimal, with an optional sign, fraction and exponent (`51.5`, `-0.12`, `.5`, `1e-7`); surrounding whitespace is ignored, and hexadecimal, binary and octal forms are refused. Empty counts as absent.",
             "schema": {
+              "example": -0.1278,
               "type": "number",
               "minimum": -180,
-              "maximum": 180,
-              "example": -0.1278
+              "maximum": 180
             }
           },
           {
             "name": "radius",
             "in": "query",
             "required": false,
-            "description": "Search radius in meters (default 1000).",
+            "description": "Search radius in meters (default 1000). A radius over 5000 takes the stricter heavy-read rate limit. A whole number, written in decimal; a fraction or exponent is allowed if the value is whole (`25`, `25.0`, `2.5e1`); surrounding whitespace is ignored, and hexadecimal, binary and octal forms are refused. Empty counts as absent.",
             "schema": {
+              "default": 1000,
               "type": "integer",
-              "minimum": 1,
-              "maximum": 50000,
-              "default": 1000
+              "exclusiveMinimum": 0,
+              "maximum": 50000
             }
           },
           {
             "name": "includeInactive",
             "in": "query",
             "required": false,
-            "description": "Also return removed (inactive) loos, flagged `active: false`. Default: active loos only.",
+            "description": "Also return removed (inactive) loos, flagged `active: false`. Default: active loos only. `true` or `false`, case ignored; empty counts as `false`.",
             "schema": {
-              "type": "boolean",
-              "default": false
+              "default": "false",
+              "type": "string",
+              "enum": [
+                "true",
+                "false"
+              ]
             }
           },
           {
@@ -3058,9 +4347,9 @@
             "description": "A loo id to leave out (e.g. the loo being edited).",
             "schema": {
               "type": "string",
+              "pattern": "^[0-9a-fA-F]{24}$",
               "minLength": 24,
-              "maxLength": 24,
-              "pattern": "^[a-f0-9]{24}$"
+              "maxLength": 24
             }
           }
         ],
@@ -3084,8 +4373,19 @@
                 }
               }
             }
+          },
+          "429": {
+            "description": "Rate limited (`error: rate_limit_exceeded`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
           }
-        }
+        },
+        "x-stability": "stable"
       }
     },
     "/api/loos/search": {
@@ -3094,7 +4394,7 @@
           "Loos"
         ],
         "summary": "Search loos with filters",
-        "description": "Results leave out `removalReason`. A page of more than 50 rows, or one starting past row 1000, takes the stricter heavy-read rate limit (admins exempt). Anonymous answers are cached for 60 seconds.",
+        "description": "Results leave out `removalReason`. A page of more than 50 rows, or one skipping more than 1000 rows, takes the stricter heavy-read rate limit (admins exempt). Anonymous answers are cached for 60 seconds.",
         "parameters": [
           {
             "name": "search",
@@ -3226,13 +4526,13 @@
             "required": false,
             "description": "Verification status. Use `any` to include all values.",
             "schema": {
-              "type": "string",
               "enum": [
                 "any",
                 "true",
                 "false"
               ],
-              "default": "any"
+              "default": "any",
+              "type": "string"
             }
           },
           {
@@ -3241,13 +4541,13 @@
             "required": false,
             "description": "Filter by whether the record has a known location. Use `any` to include all values.",
             "schema": {
-              "type": "string",
               "enum": [
                 "any",
                 "true",
                 "false"
               ],
-              "default": "any"
+              "default": "any",
+              "type": "string"
             }
           },
           {
@@ -3256,6 +4556,7 @@
             "required": false,
             "description": "Sort order for results.",
             "schema": {
+              "default": "updated-desc",
               "type": "string",
               "enum": [
                 "updated-desc",
@@ -3266,32 +4567,31 @@
                 "verified-asc",
                 "name-asc",
                 "name-desc"
-              ],
-              "default": "updated-desc"
+              ]
             }
           },
           {
             "name": "limit",
             "in": "query",
             "required": false,
-            "description": "Maximum results per page (1–200, default 50).",
+            "description": "Maximum results per page (1–200, default 50). A whole number, written in decimal; a fraction or exponent is allowed if the value is whole (`25`, `25.0`, `2.5e1`); surrounding whitespace is ignored, and hexadecimal, binary and octal forms are refused. Empty counts as absent.",
             "schema": {
+              "default": 50,
               "type": "integer",
               "minimum": 1,
-              "maximum": 200,
-              "default": 50
+              "maximum": 200
             }
           },
           {
             "name": "page",
             "in": "query",
             "required": false,
-            "description": "Page number (1-indexed, default 1). `(page - 1) * limit` must be at most 100000.",
+            "description": "Page number (1-indexed, default 1). `(page - 1) * limit` must be at most 100000. A whole number, written in decimal; a fraction or exponent is allowed if the value is whole (`25`, `25.0`, `2.5e1`); surrounding whitespace is ignored, and hexadecimal, binary and octal forms are refused. Empty counts as absent.",
             "schema": {
+              "default": 1,
               "type": "integer",
               "minimum": 1,
-              "maximum": 100001,
-              "default": 1
+              "maximum": 100001
             }
           }
         ],
@@ -3315,8 +4615,19 @@
                 }
               }
             }
+          },
+          "429": {
+            "description": "Rate limited (`error: rate_limit_exceeded`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
           }
-        }
+        },
+        "x-stability": "stable"
       }
     },
     "/api/loos/statistics": {
@@ -3346,251 +4657,19 @@
                 }
               }
             }
-          }
-        }
-      }
-    },
-    "/api/loos/metrics": {
-      "get": {
-        "tags": [
-          "Loos"
-        ],
-        "summary": "Retrieve aggregate metrics for filtered loos",
-        "description": "Returns counts and top-area information for the same query parameters accepted by `/api/loos/search`.",
-        "parameters": [
-          {
-            "name": "search",
-            "in": "query",
-            "required": false,
-            "description": "Keyword search across id, name, geohash, and notes.",
-            "schema": {
-              "type": "string",
-              "maxLength": 200
-            }
           },
-          {
-            "name": "areaName",
-            "in": "query",
-            "required": false,
-            "description": "Matches administrative area name (case-insensitive).",
-            "schema": {
-              "type": "string",
-              "maxLength": 200
-            }
-          },
-          {
-            "name": "area",
-            "in": "query",
-            "required": false,
-            "description": "One administrative area by its exact name (case-insensitive). `areaName` matches any part of a name.",
-            "schema": {
-              "type": "string",
-              "maxLength": 200
-            }
-          },
-          {
-            "name": "areaType",
-            "in": "query",
-            "required": false,
-            "description": "Matches administrative area type (case-insensitive).",
-            "schema": {
-              "type": "string",
-              "maxLength": 100
-            }
-          },
-          {
-            "name": "active",
-            "in": "query",
-            "required": false,
-            "description": "Active status. Omit to include all values, or use `unknown` for records where active status is not available.",
-            "schema": {
-              "type": "string",
-              "enum": [
-                "true",
-                "false",
-                "unknown"
-              ]
-            }
-          },
-          {
-            "name": "accessible",
-            "in": "query",
-            "required": false,
-            "description": "Whether the toilet is accessible. Omit to include all values, or use `unknown` for records where accessibility information is not available.",
-            "schema": {
-              "type": "string",
-              "enum": [
-                "true",
-                "false",
-                "unknown"
-              ]
-            }
-          },
-          {
-            "name": "allGender",
-            "in": "query",
-            "required": false,
-            "description": "Whether the toilet is all-gender. Omit to include all values, or use `unknown` for records where this information is not available.",
-            "schema": {
-              "type": "string",
-              "enum": [
-                "true",
-                "false",
-                "unknown"
-              ]
-            }
-          },
-          {
-            "name": "radar",
-            "in": "query",
-            "required": false,
-            "description": "Whether a RADAR key is required. Omit to include all values, or use `unknown` for records where RADAR key information is not available.",
-            "schema": {
-              "type": "string",
-              "enum": [
-                "true",
-                "false",
-                "unknown"
-              ]
-            }
-          },
-          {
-            "name": "babyChange",
-            "in": "query",
-            "required": false,
-            "description": "Whether baby change facilities are available. Omit to include all values, or use `unknown` for records where this information is not available.",
-            "schema": {
-              "type": "string",
-              "enum": [
-                "true",
-                "false",
-                "unknown"
-              ]
-            }
-          },
-          {
-            "name": "noPayment",
-            "in": "query",
-            "required": false,
-            "description": "Whether the toilet is free (no payment required). Omit to include all values, or use `unknown` for records where payment information is not available.",
-            "schema": {
-              "type": "string",
-              "enum": [
-                "true",
-                "false",
-                "unknown"
-              ]
-            }
-          },
-          {
-            "name": "verified",
-            "in": "query",
-            "required": false,
-            "description": "Verification status. Use `any` to include all values.",
-            "schema": {
-              "type": "string",
-              "enum": [
-                "any",
-                "true",
-                "false"
-              ],
-              "default": "any"
-            }
-          },
-          {
-            "name": "hasLocation",
-            "in": "query",
-            "required": false,
-            "description": "Filter by whether the record has a known location. Use `any` to include all values.",
-            "schema": {
-              "type": "string",
-              "enum": [
-                "any",
-                "true",
-                "false"
-              ],
-              "default": "any"
-            }
-          },
-          {
-            "name": "sort",
-            "in": "query",
-            "required": false,
-            "description": "Sort order for results.",
-            "schema": {
-              "type": "string",
-              "enum": [
-                "updated-desc",
-                "updated-asc",
-                "created-desc",
-                "created-asc",
-                "verified-desc",
-                "verified-asc",
-                "name-asc",
-                "name-desc"
-              ],
-              "default": "updated-desc"
-            }
-          },
-          {
-            "name": "limit",
-            "in": "query",
-            "required": false,
-            "description": "Maximum results per page (1–200, default 50).",
-            "schema": {
-              "type": "integer",
-              "minimum": 1,
-              "maximum": 200,
-              "default": 50
-            }
-          },
-          {
-            "name": "page",
-            "in": "query",
-            "required": false,
-            "description": "Page number (1-indexed, default 1). `(page - 1) * limit` must be at most 100000.",
-            "schema": {
-              "type": "integer",
-              "minimum": 1,
-              "maximum": 100001,
-              "default": 1
-            }
-          },
-          {
-            "name": "recentWindowDays",
-            "in": "query",
-            "required": false,
-            "description": "Overrides the number of days considered when calculating the \"recent\" total (default 30, max 365).",
-            "schema": {
-              "type": "integer",
-              "minimum": 1,
-              "maximum": 365,
-              "default": 30
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Aggregated metrics for the supplied filters.",
+          "429": {
+            "description": "Rate limited (`error: rate_limit_exceeded`).",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/LooMetricsResponse"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Invalid query parameters.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ValidationErrorResponse"
+                  "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
             }
           }
-        }
+        },
+        "x-stability": "stable"
       }
     }
   }

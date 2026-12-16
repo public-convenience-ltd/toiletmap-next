@@ -1,34 +1,10 @@
+import { FILTER_BITS } from "@toiletmap/api-contract/limits";
 import { DAYS, TIME_ZONE } from "@toiletmap/opening-hours";
 import type { IconName } from "toiletmap-design-system";
+import { FEATURE_LABELS } from "../../api/looFeatures";
 import type { LooDetail } from "../../api/loos";
 import { removalCategoryLabel } from "../../api/reports";
-
-export interface LatLng {
-  lat: number;
-  lng: number;
-}
-
-const EARTH_RADIUS_M = 6_371_008.8;
-
-/** Great-circle distance in metres (haversine). */
-export function haversineMetres(a: LatLng, b: LatLng): number {
-  const rad = (deg: number) => (deg * Math.PI) / 180;
-  const dLat = rad(b.lat - a.lat);
-  const dLng = rad(b.lng - a.lng);
-  const h =
-    Math.sin(dLat / 2) ** 2 + Math.cos(rad(a.lat)) * Math.cos(rad(b.lat)) * Math.sin(dLng / 2) ** 2;
-  return 2 * EARTH_RADIUS_M * Math.asin(Math.min(1, Math.sqrt(h)));
-}
-
-/**
- * The legacy panel's distance: "40m", "350m", "1.2km" (metres rounded, kilometres to one
- * decimal place). Empty for nonsense.
- */
-export function formatDistance(metres: number): string {
-  if (!Number.isFinite(metres) || metres < 0) return "";
-  if (metres < 1000) return `${Math.round(metres)}m`;
-  return `${Math.round(metres / 100) / 10}km`;
-}
+import { distanceMeters, formatDistance, type LatLng, PANEL_DISTANCE } from "../LooForm/geometry";
 
 /** The distance from the viewer ("350m"), or null when either end is unknown. */
 export function distanceText(
@@ -37,7 +13,7 @@ export function distanceText(
 ): string | null {
   if (!from || !to) return null;
   if (![from.lat, from.lng, to.lat, to.lng].every(Number.isFinite)) return null;
-  return formatDistance(haversineMetres(from, to)) || null;
+  return formatDistance(distanceMeters(from, to), PANEL_DISTANCE) || null;
 }
 
 export interface PlatformInfo {
@@ -143,6 +119,8 @@ export function timeRangeLabel(range: readonly string[] | null | undefined): str
 }
 
 export const REMOVED_MESSAGE = "This toilet has been removed from the map";
+/** The heading for a toilet with no name. */
+export const UNNAMED_TOILET = "Unnamed Toilet";
 
 /**
  * The sentence the server stores as `removalReason` when a report gives no details
@@ -193,22 +171,44 @@ export interface Feature {
 const answer = (value: unknown): FeatureValue => (typeof value === "boolean" ? value : null);
 
 /**
- * The feature rows, as the legacy panel listed them: RADAR Key only for an accessible
- * toilet, and "Free" last (noPayment).
+ * The feature rows, in the legacy panel's order: RADAR key only for an accessible toilet,
+ * and free (noPayment) last.
  */
 export function getFeatures(toilet: LooDetail): Feature[] {
   return [
-    { label: "Women", icon: "person-dress", value: answer(toilet.women) },
-    { label: "Men", icon: "person", value: answer(toilet.men) },
-    { label: "Accessible", icon: "wheelchair-move", value: answer(toilet.accessible) },
+    { label: FEATURE_LABELS.women, icon: "person-dress", value: answer(toilet.women) },
+    { label: FEATURE_LABELS.men, icon: "person", value: answer(toilet.men) },
+    { label: FEATURE_LABELS.accessible, icon: "wheelchair-move", value: answer(toilet.accessible) },
     ...(toilet.accessible === true
-      ? [{ label: "RADAR Key", icon: "key" as const, value: answer(toilet.radar) }]
+      ? [{ label: FEATURE_LABELS.radar, icon: "key" as const, value: answer(toilet.radar) }]
       : []),
-    { label: "Gender Neutral", icon: "toilet", value: answer(toilet.allGender) },
-    { label: "Children", icon: "child", value: answer(toilet.children) },
-    { label: "Baby Changing", icon: "baby", value: answer(toilet.babyChange) },
-    { label: "Urinal Only", icon: "toilet", value: answer(toilet.urinalOnly) },
-    { label: "Automatic", icon: "gear", value: answer(toilet.automatic) },
-    { label: "Free", icon: "sterling-sign", value: answer(toilet.noPayment) },
+    { label: FEATURE_LABELS.allGender, icon: "toilet", value: answer(toilet.allGender) },
+    { label: FEATURE_LABELS.children, icon: "child", value: answer(toilet.children) },
+    { label: FEATURE_LABELS.babyChange, icon: "baby", value: answer(toilet.babyChange) },
+    { label: FEATURE_LABELS.urinalOnly, icon: "toilet", value: answer(toilet.urinalOnly) },
+    { label: FEATURE_LABELS.automatic, icon: "gear", value: answer(toilet.automatic) },
+    { label: FEATURE_LABELS.noPayment, icon: "sterling-sign", value: answer(toilet.noPayment) },
   ];
+}
+
+/** The features a map row's filter mask (FILTER_BITS) can tell, in the panel's order. */
+const MASK_FEATURES: { bit: number; label: string; icon: IconName }[] = [
+  { bit: FILTER_BITS.ACCESSIBLE, label: FEATURE_LABELS.accessible, icon: "wheelchair-move" },
+  { bit: FILTER_BITS.RADAR, label: FEATURE_LABELS.radar, icon: "key" },
+  { bit: FILTER_BITS.ALL_GENDER, label: FEATURE_LABELS.allGender, icon: "toilet" },
+  { bit: FILTER_BITS.BABY_CHNG, label: FEATURE_LABELS.babyChange, icon: "baby" },
+  { bit: FILTER_BITS.AUTOMATIC, label: FEATURE_LABELS.automatic, icon: "gear" },
+  { bit: FILTER_BITS.NO_PAYMENT, label: FEATURE_LABELS.noPayment, icon: "sterling-sign" },
+];
+
+/**
+ * The features a map row's filter mask says a toilet has. An unset bit means "no" and "not
+ * known" alike, so only the set ones are listed, each as a yes.
+ */
+export function maskFeatures(mask: number): Feature[] {
+  return MASK_FEATURES.filter(({ bit }) => (mask & bit) === bit).map(({ label, icon }) => ({
+    label,
+    icon,
+    value: true,
+  }));
 }

@@ -39,7 +39,6 @@ export interface Env {
 
   // Optional environment variables
   AUTH0_PROFILE_KEY?: string;
-  AUTH0_PERMISSIONS_KEY?: string;
   AUTH0_MANAGEMENT_CLIENT_ID?: string;
   AUTH0_MANAGEMENT_CLIENT_SECRET?: string;
   AUTH0_MANAGEMENT_AUDIENCE?: string;
@@ -56,9 +55,9 @@ export interface Env {
   PUBLIC_SITE_URL?: string;
 
   /**
-   * Optional Slack incoming-webhook URL (a secret). When set, a counts-only
-   * "N changes awaiting review" message is posted whenever a change is queued
-   * for moderation. Unset (the default) disables alerts.
+   * Optional Slack incoming-webhook URL (a secret). When set, the server posts
+   * the alerts listed in docs/write-safety.md ("Alerts"): counts and admin
+   * links only. Unset (the default) posts nothing.
    */
   MODERATION_SLACK_WEBHOOK?: string;
 
@@ -68,6 +67,13 @@ export interface Env {
    * valid), responses carry a `Sunset` header. Unset until a date is announced.
    */
   GRAPHQL_SUNSET?: string;
+
+  /**
+   * Workers Analytics Engine dataset (`toiletmap_legacy_graphql`) that counts
+   * legacy GraphQL requests (src/routes/legacy-graphql/usage-counter.ts).
+   * Bound in `env.production` only; elsewhere nothing is counted.
+   */
+  LEGACY_GRAPHQL_USAGE?: AnalyticsEngineDataset;
 
   /**
    * R2 bucket (`toiletmap-exports`) the daily dataset export writes to.
@@ -86,6 +92,14 @@ export interface Env {
   TURNSTILE_SECRET_KEY?: string;
 
   /**
+   * Optional secret shared with the site's worker, which sends it on the place
+   * searches its proxy forwards. When set, `GET /api/geocode` answers only those
+   * (src/middleware/require-site-proxy.ts). Unset leaves place search open to
+   * any caller. A worker secret in production and previews, never a var there.
+   */
+  SITE_PROXY_SECRET?: string;
+
+  /**
    * KV namespace for operational settings that must survive deploys. Key
    * `write_mode` is the write kill switch: `open` | `queue` | `read-only`
    * (src/services/write-mode.ts, docs/runbooks/kill-switch.md). Bound in
@@ -94,10 +108,10 @@ export interface Env {
   SETTINGS?: KVNamespace;
 
   /**
-   * Per-account limit on direct removals and moves in any 24 hours (default
+   * Per-account limit on direct removals, restores and moves in any 24 hours (default
    * 100; a non-negative integer, `0` queues every one). Past it, the write is
    * queued (202, `reason: "daily_cap"`). Confirmed admins are exempt. See
-   * src/services/write-caps.ts.
+   * src/services/loo-write/daily-cap.ts.
    */
   ACCOUNT_DAILY_CAP?: string;
 
@@ -117,6 +131,7 @@ interface RateLimiter {
 }
 
 import type { Context } from "hono";
+import type { ContributionsService } from "./services/contributions.service";
 import type { FeedbackService } from "./services/feedback/feedback.service";
 import type { InsightsService } from "./services/insights/insights.service";
 import type { LooService } from "./services/loo";
@@ -134,6 +149,7 @@ export type AppVariables = {
   pendingChangeService: PendingChangeService;
   feedbackService: FeedbackService;
   insightsService: InsightsService;
+  contributionsService: ContributionsService;
   resultCount?: number;
   /** Admin pages only: pending-change count for the nav badge. */
   pendingCount?: number;
@@ -146,3 +162,6 @@ export type AppEnv = { Bindings: Env; Variables: AppVariables };
 
 /** The request context of the app's routes and middleware. */
 export type AppContext = Context<AppEnv>;
+
+/** The `fetch` a service calls out with; tests pass a stub. */
+export type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;

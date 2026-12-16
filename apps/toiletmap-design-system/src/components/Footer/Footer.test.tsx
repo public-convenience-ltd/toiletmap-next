@@ -32,10 +32,11 @@ describe("Footer", () => {
     );
   });
 
-  it("includes Privacy, Dataset, Explorer, App and Support us in its defaults", () => {
+  it("includes Privacy, Dataset, Developers, Explorer, App and Support us in its defaults", () => {
     expect(defaultFooterLinks.map((link) => link.label)).toEqual([
       "Privacy Policy",
       "Dataset",
+      "Developers",
       "Explorer",
       "App",
       "Support Us",

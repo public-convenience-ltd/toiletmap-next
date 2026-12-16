@@ -1,4 +1,12 @@
 import { Prisma, type PrismaClientInstance } from "../../prisma";
+import {
+  auditConfirmation,
+  auditEdit,
+  auditRemoval,
+  auditRestore,
+  auditToiletUpdate,
+} from "../loo/audit-predicates";
+import { VERIFIED_WINDOW_DAYS } from "../loo/statistics";
 
 /**
  * The admin Overview (`GET /admin`): what needs doing and how the map is doing. Aggregates
@@ -16,12 +24,12 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 
 /** The Activity windows: the last 30 days, compared with the 30 before. */
 export const ACTIVITY_WINDOW_DAYS = 30;
-/** "Checked recently": `verified_at` within this many days (as the public explorer). */
-const CONFIRMED_WINDOW_DAYS = 365;
 /** "May be out of date": neither verified nor updated within this many days. */
 export const OUT_OF_DATE_DAYS = 730;
 /** How many areas "Areas needing attention" lists. */
 export const AREAS_NEEDING_ATTENTION = 10;
+/** The window of {@link InsightsService.getDailyActivity} (the daily Slack summary). */
+export const DAILY_ACTIVITY_HOURS = 24;
 
 /** A count in the last window and in the one before it. */
 export type WindowCount = { current: number; previous: number };
@@ -61,6 +69,9 @@ export type InsightsOverview = {
   areas: Array<{ name: string; active: number; outOfDate: number }>;
 };
 
+/** The Overview's Activity counts, plus feedback, for one window. */
+export type DailyActivity = Record<keyof InsightsOverview["activity"] | "feedback", number>;
+
 type Windows = {
   now: Date;
   /** Start of the current window (inclusive). */
@@ -75,7 +86,8 @@ const windowsFor = (now: Date): Windows => ({
   now,
   current: new Date(now.getTime() - ACTIVITY_WINDOW_DAYS * DAY_MS),
   previous: new Date(now.getTime() - 2 * ACTIVITY_WINDOW_DAYS * DAY_MS),
-  confirmedSince: new Date(now.getTime() - CONFIRMED_WINDOW_DAYS * DAY_MS),
+  // "Checked recently", as on the public explorer.
+  confirmedSince: new Date(now.getTime() - VERIFIED_WINDOW_DAYS * DAY_MS),
   outOfDateBefore: new Date(now.getTime() - OUT_OF_DATE_DAYS * DAY_MS),
 });
 
@@ -108,6 +120,10 @@ const hoursKnown = Prisma.sql`(
     WHERE jsonb_typeof(day) = 'array' AND jsonb_array_length(day) > 0
   )
 )`;
+
+// What the Activity rows count in the audit log: UPDATEs of toilets (auditToiletUpdate) that are
+// an edit, a removal, a restore or a confirmation (audit-predicates.ts). A row may be both an edit
+// and a confirmation, and counts in each.
 
 type TodoRow = { waiting: number; oldest_waiting_at: Date | null; feedback: number };
 
@@ -161,19 +177,6 @@ export class InsightsService {
     const w = windowsFor(now);
     const thirtyDaysAgo = w.current;
 
-    // Audit rows for toilets in both windows. An edit changes updated_at (a "still here"
-    // confirmation and the erase runbook leave it alone) without flipping active.
-    const auditFlip = (from: string, to: string) =>
-      Prisma.sql`(rv.old_record ->> 'active' = ${from} AND rv.record ->> 'active' = ${to})`;
-    const activeFlipped = Prisma.sql`(rv.old_record ->> 'active' IS DISTINCT FROM rv.record ->> 'active')`;
-    const isEdit = Prisma.sql`(
-      NOT ${activeFlipped}
-      AND rv.record ->> 'updated_at' IS DISTINCT FROM rv.old_record ->> 'updated_at'
-    )`;
-    const isConfirmation = Prisma.sql`(
-      rv.record ->> 'verified_at' IS NOT NULL
-      AND rv.record ->> 'verified_at' IS DISTINCT FROM rv.old_record ->> 'verified_at'
-    )`;
     const ts = Prisma.sql`rv.ts`;
     const reviewedAt = Prisma.sql`pc.reviewed_at`;
 
@@ -203,16 +206,14 @@ export class InsightsService {
         `),
       this.prisma.$queryRaw<AuditRow[]>(Prisma.sql`
           SELECT
-            ${windowCounts(ts, isEdit, w, "edits")},
-            ${windowCounts(ts, auditFlip("true", "false"), w, "removals")},
-            ${windowCounts(ts, auditFlip("false", "true"), w, "restores")},
-            ${windowCounts(ts, isConfirmation, w, "confirmations")}
+            ${windowCounts(ts, auditEdit, w, "edits")},
+            ${windowCounts(ts, auditRemoval, w, "removals")},
+            ${windowCounts(ts, auditRestore, w, "restores")},
+            ${windowCounts(ts, auditConfirmation, w, "confirmations")}
           FROM audit.record_version rv
           WHERE rv.ts >= ${w.previous}
             AND rv.ts <= ${now}
-            AND rv.op = 'UPDATE'
-            AND rv.table_schema = 'public'
-            AND rv.table_name = 'toilets'
+            AND ${auditToiletUpdate}
         `),
       this.prisma.$queryRaw<ReviewRow[]>(Prisma.sql`
           SELECT
@@ -277,6 +278,50 @@ export class InsightsService {
         active: Number(row.active),
         outOfDate: Number(row.out_of_date),
       })),
+    };
+  }
+
+  /**
+   * The Overview's Activity counts, by the same definitions, and the feedback received, for
+   * the last {@link DAILY_ACTIVITY_HOURS} hours. The window ends at the database's clock
+   * (`now` is for tests). One statement; the audit scan is bounded by `ts` (the BRIN index).
+   */
+  async getDailyActivity({ now }: { now?: Date } = {}): Promise<DailyActivity> {
+    const end = now ? Prisma.sql`${now}::timestamptz` : Prisma.sql`now()`;
+    const start = Prisma.sql`${end} - make_interval(hours => ${DAILY_ACTIVITY_HOURS}::int)`;
+    const within = (column: Prisma.Sql) =>
+      Prisma.sql`${column} >= ${start} AND ${column} <= ${end}`;
+
+    const [row] = await this.prisma.$queryRaw<DailyActivity[]>(Prisma.sql`
+      SELECT *
+      FROM
+        (SELECT count(*)::int AS added FROM toilets loo
+          WHERE ${within(Prisma.sql`loo.created_at`)}) AS toilet_counts,
+        (SELECT
+            (count(*) FILTER (WHERE ${auditEdit}))::int AS edits,
+            (count(*) FILTER (WHERE ${auditRemoval}))::int AS removals,
+            (count(*) FILTER (WHERE ${auditRestore}))::int AS restores,
+            (count(*) FILTER (WHERE ${auditConfirmation}))::int AS confirmations
+          FROM audit.record_version rv
+          WHERE ${within(Prisma.sql`rv.ts`)} AND ${auditToiletUpdate}) AS audit_counts,
+        (SELECT
+            (count(*) FILTER (WHERE pc.status = 'approved'))::int AS approved,
+            (count(*) FILTER (WHERE pc.status = 'rejected'))::int AS rejected
+          FROM pending_change pc
+          WHERE pc.status IN ('approved', 'rejected')
+            AND ${within(Prisma.sql`pc.reviewed_at`)}) AS review_counts,
+        (SELECT count(*)::int AS feedback FROM feedback fb
+          WHERE ${within(Prisma.sql`fb.created_at`)}) AS feedback_counts
+    `);
+    return {
+      added: Number(row?.added ?? 0),
+      edits: Number(row?.edits ?? 0),
+      removals: Number(row?.removals ?? 0),
+      restores: Number(row?.restores ?? 0),
+      confirmations: Number(row?.confirmations ?? 0),
+      approved: Number(row?.approved ?? 0),
+      rejected: Number(row?.rejected ?? 0),
+      feedback: Number(row?.feedback ?? 0),
     };
   }
 }

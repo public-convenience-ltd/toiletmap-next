@@ -4,14 +4,18 @@
  * and deprecation headers, CORS, rate limiting and usage logging. The
  * response-body contract is in legacy-graphql.contract.spec.ts.
  */
+import { parse } from "graphql";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { queryShapeHash } from "../../src/routes/legacy-graphql/usage-counter";
 import { LooService } from "../../src/services/loo";
 import { logger } from "../../src/utils/logger";
-import { getPrismaClient, getTestContext } from "./setup";
+import { captureLogs } from "../helpers/logs";
+import { getPrismaClient } from "./setup";
 import { cleanupManager } from "./utils/cleanup";
 import { createFixtureFactory } from "./utils/fixtures";
-import { loadLegacyFixture } from "./utils/legacy-graphql-fixtures";
+import { flutterQuery, loadLegacyFixture } from "./utils/legacy-graphql-fixtures";
 import { comparableSchema, expectedReadOnlySchema } from "./utils/legacy-graphql-introspection";
+import { bearer } from "./utils/session";
 import { callApi, jsonRequest, readJson } from "./utils/test-client";
 
 const fixtures = createFixtureFactory();
@@ -33,10 +37,6 @@ const post = (body: unknown, headers: Record<string, string> = {}, env = {}) =>
 
 const get = (query: string, headers: Record<string, string> = {}, env = {}) =>
   callApi(`/api/graphql?query=${encodeURIComponent(query)}`, { headers }, { env });
-
-/** The Flutter app's query template (lib/.../api: loosByProximity). */
-const flutterQuery = (lat: number, lng: number, radius: number) =>
-  `{loosByProximity(from: {lat: ${lat}, lng: ${lng}, maxDistance: ${radius}}){ id name active location{lat lng} notes accessible allGender men women openingTimes babyChange noPayment urinalOnly radar attended}}`;
 
 /** Dart's Uri encoding as the app uses it: only spaces and braces are escaped. */
 const dartEncode = (query: string) =>
@@ -340,15 +340,13 @@ describe("legacy GraphQL: pagination like legacy", () => {
 });
 
 describe("legacy GraphQL: data written by the current API", () => {
-  const authHeaders = () => ({ Authorization: `Bearer ${getTestContext().issueToken()}` });
-
   it("maps reports for a loo created and edited through REST", async () => {
     const created = await callApi(
       "/api/loos",
       jsonRequest(
         "POST",
         { name: "REST reports loo", location: { lat: 52.70793, lng: -2.75263 }, accessible: true },
-        authHeaders(),
+        bearer(),
       ),
     );
     expect(created.status).toBe(201);
@@ -356,7 +354,7 @@ describe("legacy GraphQL: data written by the current API", () => {
     cleanupManager.trackLoo(id);
     const edited = await callApi(
       `/api/loos/${id}`,
-      jsonRequest("PUT", { notes: "Edited through REST" }, authHeaders()),
+      jsonRequest("PUT", { notes: "Edited through REST" }, bearer()),
     );
     expect(edited.status).toBe(200);
 
@@ -419,7 +417,7 @@ describe("legacy GraphQL: data written by the current API", () => {
 describe("legacy GraphQL: reports never fan out", () => {
   it("resolves previous/loo/area without any lookups", async () => {
     const loo = await fixtures.loos.create({ name: "Report fan-out loo" });
-    await fixtures.loos.upsert(loo.id, { notes: "second" }, "fan-out-tester");
+    await fixtures.loos.update(loo.id, { notes: "second" }, "fan-out-tester");
     const snapshots = vi.spyOn(LooService.prototype, "getAuditSnapshots");
     const byId = vi.spyOn(LooService.prototype, "getById");
 
@@ -699,14 +697,7 @@ describe("legacy GraphQL: rate limiting, auth and logging", () => {
   });
 
   it("writes no IP or user agent to any log line, request and rate-limit logs included", async () => {
-    const lines: string[] = [];
-    for (const method of ["log", "info", "warn", "error", "debug"] as const) {
-      vi.spyOn(console, method).mockImplementation((...args: unknown[]) => {
-        lines.push(
-          args.map((arg) => (typeof arg === "string" ? arg : JSON.stringify(arg))).join(" "),
-        );
-      });
-    }
+    const lines = captureLogs();
     const caller = { "cf-connecting-ip": "203.0.113.9", "user-agent": "Dart/3.5 (dart:io)" };
     await get("{ __typename }", caller);
     await post({ query: "{ __typename }" }, caller);
@@ -719,7 +710,7 @@ describe("legacy GraphQL: rate limiting, auth and logging", () => {
       expect(line).not.toContain("Dart/3.5");
     }
 
-    // No other route logs them either (L15).
+    // No other route logs them either: logs never say who a caller is.
     lines.length = 0;
     await callApi("/api/loos/000000000000000000000000", { headers: caller });
     expect(lines.some((line) => line.includes("Request completed"))).toBe(true);
@@ -758,6 +749,114 @@ describe("legacy GraphQL: rate limiting, auth and logging", () => {
     const logged = JSON.stringify(entries);
     for (const secret of ["203.0.113.9", "secret-agent", "000000000000000000000000"]) {
       expect(logged).not.toContain(secret);
+    }
+  });
+
+  it("logs no free text: an undefined operation name, unknown fields or a raw Origin", async () => {
+    const info = vi.spyOn(logger, "info");
+    await post(
+      { query: "{ __typename }", operationName: "someone@example.com" },
+      { origin: "http://192.168.1.20:8080" },
+    );
+    await post({ query: "{ someone_at_example_com }" }, { origin: "https://user:pw@evil.example" });
+
+    const entries = info.mock.calls
+      .filter(([message]) => message === "Legacy GraphQL request")
+      .map(([, context]) => context as Record<string, unknown>);
+    expect(entries).toHaveLength(2);
+    expect(entries[0]).toMatchObject({ operationName: null, origin: "http://ip" });
+    expect(entries[1]).toMatchObject({ rootFields: ["?"], origin: "https://evil.example" });
+    const logged = JSON.stringify(entries);
+    for (const secret of ["someone", "192.168", "user:pw"]) {
+      expect(logged).not.toContain(secret);
+    }
+  });
+});
+
+describe("legacy GraphQL: usage counter (Analytics Engine)", () => {
+  const recordingDataset = () => {
+    const points: AnalyticsEngineDataPoint[] = [];
+    const dataset = {
+      writeDataPoint: (point: AnalyticsEngineDataPoint = {}) => {
+        points.push(point);
+      },
+    };
+    return { points, env: { LEGACY_GRAPHQL_USAGE: dataset } };
+  };
+  const caller = {
+    origin: "https://explorer.toiletmap.org.uk",
+    "cf-connecting-ip": "203.0.113.9",
+    "user-agent": "secret-agent",
+  };
+
+  it("counts a named query by its name, without IP, user agent, query or variables", async () => {
+    const { points, env } = recordingDataset();
+    const query = "query nearby($from: ProximityInput!) { loosByProximity(from: $from) { id } }";
+    const response = await post(
+      { query, variables: { from: { lat: 51.50733, lng: -0.12765, maxDistance: 100 } } },
+      { ...caller, authorization: "Bearer secret-token" },
+      env,
+    );
+    expect(response.status).toBe(200);
+    expect(await firstErrorOf(response)).toBeUndefined();
+    expect(points).toEqual([
+      {
+        indexes: ["nearby"],
+        blobs: [
+          "nearby",
+          "loosByProximity",
+          "https://explorer.toiletmap.org.uk",
+          "POST",
+          "ok",
+          queryShapeHash(parse(query)),
+        ],
+      },
+    ]);
+    const written = JSON.stringify(points);
+    for (const secret of ["203.0.113.9", "secret-agent", "secret-token", "51.50733", "$from"]) {
+      expect(written).not.toContain(secret);
+    }
+  });
+
+  it("counts cache hits, request errors and oversized bodies once each", async () => {
+    const { points, env } = recordingDataset();
+    // A unique alias, so the first GET is a miss and the second a cache hit.
+    const query = `{ hit${Date.now()}: areas { name } }`;
+    await get(query, {}, env);
+    const hit = await get(query, {}, env);
+    expect(hit.status).toBe(200);
+    expect((await get("", {}, env)).status).toBe(200);
+    const big = await post(
+      { query: "{ __typename }", variables: { pad: "x".repeat(40_000) } },
+      {},
+      env,
+    );
+    expect(big.status).toBe(413);
+    expect(points.map((point) => [point.indexes?.[0], point.blobs?.[4]])).toEqual([
+      ["areas", "ok"],
+      ["areas", "ok"],
+      ["(none)", "error"],
+      ["(none)", "error"],
+    ]);
+  });
+
+  it("does not change the response, even when the binding throws", async () => {
+    const query = 'query findLoo { loo(id: "000000000000000000000000") { id name } }';
+    const throwing = {
+      LEGACY_GRAPHQL_USAGE: {
+        writeDataPoint: () => {
+          throw new Error("dataset unavailable");
+        },
+      },
+    };
+    const plain = await post({ query }, caller);
+    const counted = await post({ query }, caller, recordingDataset().env);
+    const failing = await post({ query }, caller, throwing);
+    const unbound = await post({ query }, caller, { LEGACY_GRAPHQL_USAGE: undefined });
+    const expected = await plain.text();
+    for (const response of [counted, failing, unbound]) {
+      expect(response.status).toBe(plain.status);
+      expect(await response.text()).toBe(expected);
     }
   });
 });

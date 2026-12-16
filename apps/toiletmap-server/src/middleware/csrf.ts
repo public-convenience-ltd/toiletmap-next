@@ -1,12 +1,15 @@
 import { createMiddleware } from "hono/factory";
 import { hasBearerToken } from "../auth/auth-context";
 import { hasSessionCookie } from "../auth/session";
+import { SAFE_METHODS } from "../common/constants";
+import type { ErrorResponse } from "../common/responses";
 import { isLegacyGraphqlPath } from "../routes/legacy-graphql/path";
+import { originLabel } from "../routes/legacy-graphql/usage-counter";
 import type { AppEnv } from "../types";
 import { logger } from "../utils/logger";
 
-/** Methods that cannot change state. */
-const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
+/** The values browsers send in `Sec-Fetch-Site`. */
+const FETCH_SITES = new Set(["same-origin", "same-site", "cross-site", "none"]);
 
 const isProtectedPath = (path: string) =>
   path === "/admin" || path.startsWith("/admin/") || path === "/api" || path.startsWith("/api/");
@@ -18,7 +21,7 @@ const isProtectedPath = (path: string) =>
  * navigation). A request with neither header is refused: every browser that
  * sends cookies sends one of them on a POST.
  */
-export const isSameOriginRequest = (request: Request): boolean => {
+const isSameOriginRequest = (request: Request): boolean => {
   const origin = request.headers.get("origin");
   if (origin !== null) {
     try {
@@ -74,18 +77,23 @@ export const requireSameOriginForCookieAuth = createMiddleware<AppEnv>(async (c,
     return;
   }
 
+  // Labels, not the raw headers: both are free text from the caller.
+  const fetchSite = c.req.header("sec-fetch-site");
   logger.warn("Blocked a cookie-authenticated request from another origin", {
     method: c.req.method,
     path,
-    origin: c.req.header("origin") ?? null,
-    secFetchSite: c.req.header("sec-fetch-site") ?? null,
+    origin: originLabel(c.req.header("origin")),
+    secFetchSite: fetchSite === undefined ? null : FETCH_SITES.has(fetchSite) ? fetchSite : "other",
   });
 
   if (path === "/admin" || path.startsWith("/admin/")) {
     return c.html(FORBIDDEN_PAGE, 403);
   }
   return c.json(
-    { message: "Forbidden: cross-origin request with session cookies", error: "csrf" },
+    {
+      message: "Forbidden: cross-origin request with session cookies",
+      error: "csrf",
+    } satisfies ErrorResponse,
     403,
   );
 });

@@ -3,14 +3,11 @@
  * compressed geohash strings (byte for byte against the golden fixtures),
  * report mapping, error masking, request limits and header values.
  */
+import { encodeGeohash } from "@toiletmap/api-contract/geohash";
 import { GraphQLError, getIntrospectionQuery, parse } from "graphql";
 import { describe, expect, it } from "vitest";
 import { getLegacySchema } from "../../src/routes/legacy-graphql/executable-schema";
-import {
-  formatLegacyError,
-  queryShapeHash,
-  sunsetHeaderValue,
-} from "../../src/routes/legacy-graphql/index";
+import { formatLegacyError, sunsetHeaderValue } from "../../src/routes/legacy-graphql/index";
 import {
   LEGACY_GRAPHQL_LIMITS,
   READ_ONLY_MESSAGE,
@@ -20,7 +17,6 @@ import {
   compressLegacyFullLoo,
   compressLegacyLoo,
   encodeDetailMask,
-  encodeGeohash,
   encodeMeta,
   toBase64Url,
   toLegacyLoo,
@@ -359,12 +355,6 @@ describe("validation rules", () => {
 });
 
 describe("request metadata", () => {
-  it("hashes the query shape without its literal values", () => {
-    const a = queryShapeHash(parse('{ loo(id: "a") { id } }'));
-    expect(queryShapeHash(parse('{ loo(id: "b") { id } }'))).toBe(a);
-    expect(queryShapeHash(parse('{ loo(id: "a") { name } }'))).not.toBe(a);
-  });
-
   it("normalises the Sunset date and ignores invalid values", () => {
     expect(sunsetHeaderValue("2028-01-01T00:00:00Z")).toBe("Sat, 01 Jan 2028 00:00:00 GMT");
     expect(sunsetHeaderValue("Sat, 01 Jan 2028 00:00:00 GMT")).toBe(

@@ -5,6 +5,7 @@ import { parseFrontmatter } from "astro/markdown";
 import { describe, expect, it } from "vitest";
 import {
   cmsContentSecurityPolicy,
+  inlineScripts,
   SVELTIA_CMS_VERSION,
   SVELTIA_MODULE_SOURCES,
 } from "./server/csp/securityHeaders";
@@ -126,8 +127,9 @@ describe("public/cms/index.html and cms-loader.js", () => {
       '<link href="/cms/config.yml" type="application/yaml" rel="cms-config-url" />',
     );
     expect(indexHtml).toContain('<script src="/cms/cms-loader.js"></script>');
-    // No inline scripts: a future CSP need only allow 'self' and the CDN.
-    expect(indexHtml.match(/<script\b[^>]*>[^<]+<\/script>/g)).toBeNull();
+    // No inline scripts (found the way the site's CSP build finds them): a future CSP need
+    // only allow 'self' and the CDN.
+    expect(inlineScripts(indexHtml)).toEqual([]);
   });
 
   it("explains, from the status check, when sign-in isn't configured yet", () => {

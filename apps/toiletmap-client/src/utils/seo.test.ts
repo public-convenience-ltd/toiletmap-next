@@ -72,12 +72,12 @@ describe("absoluteUrl", () => {
 
 describe("serializeJsonLd", () => {
   it("can never close the script element it sits in", () => {
-    const json = serializeJsonLd({ name: "</script><script>alert(1)</script> & co" });
+    const json = serializeJsonLd({ name: "</script><script>alert(1)</script> <!-- & co" });
     expect(json).not.toContain("<");
     expect(json).not.toContain(">");
     expect(json).not.toContain("&");
     // Still the same data once parsed.
-    expect(JSON.parse(json)).toEqual({ name: "</script><script>alert(1)</script> & co" });
+    expect(JSON.parse(json)).toEqual({ name: "</script><script>alert(1)</script> <!-- & co" });
   });
 
   it("escapes the JavaScript line separators", () => {

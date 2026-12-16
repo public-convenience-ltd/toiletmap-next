@@ -1,6 +1,5 @@
-import { logger } from "../../utils/logger";
-
-type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;
+import type { FetchLike } from "../../types";
+import { errorForLog, logger } from "../../utils/logger";
 
 export const TURNSTILE_SITEVERIFY_URL = "https://challenges.cloudflare.com/turnstile/v0/siteverify";
 
@@ -45,9 +44,8 @@ export const verifyTurnstile = async ({
     }
     return "failed";
   } catch (error) {
-    logger.warn("Turnstile siteverify failed", {
-      errorName: error instanceof Error ? error.name : "UnknownError",
-    });
+    // The name only: an unreadable body's parse error quotes the body.
+    logger.warn("Turnstile siteverify failed", { error: errorForLog(error, { message: false }) });
     return "unavailable";
   }
 };

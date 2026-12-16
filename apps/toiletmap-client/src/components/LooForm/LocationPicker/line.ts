@@ -1,4 +1,5 @@
-import { formatDistance, type MoveSummary } from "./move";
+import { formatDistance, PICKER_DISTANCE } from "../geometry";
+import type { MoveSummary } from "./move";
 
 /**
  * The one line under the picker's map. Everything the picker says about where the pin is goes
@@ -16,7 +17,7 @@ export const JUMP_ADD = `Pin placed. ${CHECK_PLACED}`;
 /** Adding: the announcement for a jump that placed the pin at `where` (a place, coordinates…). */
 export const jumpAddAnnouncement = (where: string) => `Pin placed at ${where}. ${CHECK_PLACED}`;
 /** Editing: added after the distance when a jump moved the pin. */
-export const CHECK_ENTRANCE = "Check the pin is on the entrance.";
+const CHECK_ENTRANCE = "Check the pin is on the entrance.";
 /**
  * What to do when Save is blocked by a big move, or by a jump while editing. The error summary
  * says the same words, and the line under the map adds them to the distance (the inline error).
@@ -31,6 +32,10 @@ export const GEO_BLOCKED =
 export const GEO_UNAVAILABLE = "We couldn't find your location. Move the map instead.";
 export const GEO_FAILED = "We couldn't get your location. Move the map instead.";
 
+/** The line's words for a failed "Use my location" (code 1: the user or browser said no). */
+export const geolocationErrorMessage = (error: GeolocationPositionError | { code?: number }) =>
+  error.code === 1 ? GEO_BLOCKED : GEO_UNAVAILABLE;
+
 /** How the pin was placed (adding), or what moved the map last (editing). */
 export type JumpKind = "search" | "gps" | "coords";
 
@@ -39,7 +44,7 @@ export type JumpKind = "search" | "gps" | "coords";
  * - warning: a compact amber Notice (a rough "Use my location" fix);
  * - error: a compact error Notice (a geolocation error, or Save blocked by this line).
  */
-export type LineTone = "plain" | "warning" | "error";
+type LineTone = "plain" | "warning" | "error";
 
 export interface Line {
   text: string;
@@ -65,8 +70,11 @@ export interface LineState {
   approximate: number | null;
   /** "Use my location" failed (moving only). */
   geoError: string | null;
-  /** Signed in and not blocked: a big move is then checked by a moderator on its own. */
-  canWriteDirectly: boolean;
+  /**
+   * The rest of the visitor's changes go live, but the server queues a big move for a
+   * moderator (LooForm decides it from the write-access answer).
+   */
+  moderatorChecksBigMove: boolean;
   /** Save was blocked by what this line says (a big move or a jump): it is the inline error. */
   blocked: boolean;
   /**
@@ -77,20 +85,20 @@ export interface LineState {
 }
 
 /**
- * "Moved 128 m south, so a moderator will check it before it goes live." for someone whose
- * changes go live; just the distance for anyone else (the notice above the form already says a
- * moderator checks every change of theirs).
+ * "Moved 128 m south, so a moderator will check it before it goes live." when only the big
+ * move is checked; just the distance otherwise: a moderator checks every change of theirs (the
+ * line beside the Save button says so), or none, when their big moves go live too.
  */
-export const bigMoveText = (move: MoveSummary, canWriteDirectly: boolean) =>
-  canWriteDirectly
+export const bigMoveText = (move: MoveSummary, moderatorChecksBigMove: boolean) =>
+  moderatorChecksBigMove
     ? `${move.label}, so a moderator will check it before it goes live.`
     : `${move.label}.`;
 
 const accuracy = (meters: number) =>
-  `Your location is only accurate to about ${formatDistance(meters)}`;
+  `Your location is only accurate to about ${formatDistance(meters, PICKER_DISTANCE)}`;
 
 /** Adding, at a rough fix: the pin is not placed. */
-export const approximateAddText = (meters: number) =>
+const approximateAddText = (meters: number) =>
   `${accuracy(meters)}. Move the map until the pin is on the entrance.`;
 
 /** What the line under the map says, or null for no line at all. */
@@ -102,7 +110,7 @@ export function lineFor(state: LineState): Line | null {
     // Locked: nothing to say unless the kept spot is not the saved one.
     if (mode === "add" || !move || move.unmoved) return null;
     return {
-      text: move.big ? bigMoveText(move, state.canWriteDirectly) : `${move.label}.`,
+      text: move.big ? bigMoveText(move, state.moderatorChecksBigMove) : `${move.label}.`,
       tone: "plain",
     };
   }
@@ -125,7 +133,7 @@ export function lineFor(state: LineState): Line | null {
     return { text: `${move.label}. ${action}`, tone: "error" };
   }
   if (move.big) {
-    const big = bigMoveText(move, state.canWriteDirectly);
+    const big = bigMoveText(move, state.moderatorChecksBigMove);
     return state.approximate !== null
       ? { text: `${big} ${accuracy(state.approximate)}.`, tone: "warning" }
       : { text: big, tone: "plain" };

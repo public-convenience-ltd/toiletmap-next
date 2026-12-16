@@ -1,10 +1,14 @@
 import { randomBytes } from "node:crypto";
+import {
+  type StatisticsResponse,
+  StatisticsResponseSchema,
+  type ToiletCounts,
+} from "@toiletmap/api-contract";
 import { afterEach, describe, expect, it } from "vitest";
-import type { DatasetStatistics, ToiletCounts } from "../../src/services/loo/statistics";
 import { getTestContext } from "./setup";
 import { createFixtureFactory } from "./utils/fixtures";
 import type { SearchBody } from "./utils/response-types";
-import { callApi, readJson } from "./utils/test-client";
+import { callApi, readContract, readJson } from "./utils/test-client";
 
 /**
  * The public endpoints behind the website's explorer page (/explorer): the statistics
@@ -56,7 +60,10 @@ const getStatistics = async () => {
   await (caches as unknown as { default: Cache }).default.delete(STATISTICS_CACHE_KEY);
   const response = await callApi("/api/loos/statistics");
   expect(response.status).toBe(200);
-  return { response, body: await readJson<DatasetStatistics>(response) };
+  return {
+    response,
+    body: await readContract(response, StatisticsResponseSchema),
+  };
 };
 
 describe("GET /api/loos/statistics", () => {
@@ -153,7 +160,7 @@ describe("GET /api/loos/statistics", () => {
     const text = await response.text();
     expect(text).not.toContain(contributor);
     expect(text).not.toContain(reason);
-    const body = JSON.parse(text) as DatasetStatistics;
+    const body = JSON.parse(text) as StatisticsResponse;
     expect(Object.keys(body).sort()).toEqual(
       ["areas", "generatedAt", "totals", "unassigned", "verifiedWindowDays"].sort(),
     );

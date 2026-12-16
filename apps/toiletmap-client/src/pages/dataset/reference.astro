@@ -1,0 +1,165 @@
+---
+import DatasetSection from "../../components/DatasetSection/DatasetSection.astro";
+import ContentLayout from "../../layouts/ContentLayout.astro";
+import { DATASET_COLUMNS, DATASET_FIELD_GROUPS, meaningParts } from "../../utils/datasetFields";
+import { DATASET_PATH, DATASET_REFERENCE_PATH } from "../../utils/legacyRedirects";
+import { pageTitle } from "../../utils/seo";
+
+/**
+ * The dataset reference: every field of the open dataset, grouped by topic, then the exact
+ * JSON and CSV file format. The downloads and the licence are on /dataset (dataset.astro),
+ * which links here. The fields come from `utils/datasetFields.ts`, which a test checks
+ * against the export's fixtures.
+ *
+ * Prerendered: it only changes with a deploy. As a static file it is served before the
+ * worker, so the download route beside it (`[...path].ts`) never handles this path.
+ */
+export const prerender = true;
+---
+
+<ContentLayout
+  title={pageTitle("Dataset Reference")}
+  description="Every field in the Toilet Map's open dataset, with what it can hold, what it means and an example, and the exact format of the JSON and CSV files."
+  heading="Dataset Reference"
+  canonical={DATASET_REFERENCE_PATH}
+>
+  <p>
+    The fields of the Toilet Map's open data, and the exact format of its files. The downloads
+    and the licence are on the <a href={DATASET_PATH}>dataset page</a>.
+  </p>
+
+  <DatasetSection labelledby="fields">
+    <h2 id="fields">Fields</h2>
+    <p>
+      Each toilet has the fields below, grouped by topic (the{" "}
+      <a href="#file-format">file format</a> gives their order). The CSV adds{" "}
+      <code>longitude</code> and <code>latitude</code>. <code>null</code> means not known. For a
+      yes-or-no field, <code>true</code> means yes and <code>false</code> means no. These are
+      contributors' answers, collected since 2014 under wording that has changed over time.
+    </p>
+    <ul class="dataset__groups">
+      {
+        DATASET_FIELD_GROUPS.map((group) => (
+          <li>
+            <a href={`#${group.id}`}>{group.title}</a>
+          </li>
+        ))
+      }
+    </ul>
+    {
+      DATASET_FIELD_GROUPS.map((group) => (
+        <>
+          <h3 id={group.id}>{group.title}</h3>
+          <dl class="dataset__fields">
+            {group.fields.map((field) => (
+              <div class="dataset__field">
+                <dt>
+                  <code>{field.name}</code> <span class="dataset__type">{field.type}</span>
+                </dt>
+                <dd>
+                  {meaningParts(field.meaning).map((part, index) =>
+                    index % 2 === 1 ? <code>{part}</code> : part,
+                  )}
+                </dd>
+                {field.example && (
+                  <dd class="dataset__example">
+                    Example: <code>{field.example}</code>
+                  </dd>
+                )}
+              </div>
+            ))}
+          </dl>
+        </>
+      ))
+    }
+  </DatasetSection>
+
+  <DatasetSection labelledby="file-format">
+    <h2 id="file-format">File format</h2>
+    <p>
+      Both files are UTF-8, with no byte-order mark, and hold one record per active toilet,
+      ordered by <code>id</code>.
+      Dates are ISO 8601 in UTC, such as <code>2016-09-14T08:29:33.237Z</code>.
+    </p>
+    <h3 id="format-json">JSON</h3>
+    <p>One array of objects, with no spaces or line breaks.</p>
+    <h3 id="format-csv">CSV</h3>
+    <p>A header row of field names, in this order:</p>
+    <details class="dataset__header-row">
+      <summary>Show the header row ({DATASET_COLUMNS.length} columns)</summary>
+      <pre><code>{DATASET_COLUMNS.join(",")}</code></pre>
+    </details>
+    <ul>
+      <li>
+        Every cell after the header row is in double quotes, with any <code>"</code> inside
+        doubled. A <code>notes</code> cell can hold line breaks.
+      </li>
+      <li>Rows end with a line feed (<code>\n</code>), with none after the last row.</li>
+      <li>
+        <code>true</code> and <code>false</code> are written as words. <code>null</code>, and
+        empty text, are an empty cell.
+      </li>
+      <li>
+        <code>opening_times</code>, <code>location</code> and <code>areas</code> hold JSON
+        text, in which a <code>null</code> is written as <code>""</code>.
+      </li>
+      <li>
+        <code>longitude</code> and <code>latitude</code> are two extra columns at the end, taken
+        from <code>location</code>.
+      </li>
+      <li>
+        A text cell starting with <code>=</code>, <code>+</code>, <code>-</code> or{" "}
+        <code>@</code> (or the full-width form of one of these), a tab or a carriage return
+        gets a leading <code>'</code>, so spreadsheets do not run it as a formula. Numbers,
+        such as a negative <code>longitude</code>, are not changed. The JSON is unchanged.
+      </li>
+    </ul>
+  </DatasetSection>
+</ContentLayout>
+
+<style>
+  /* Links to the field groups, in columns where there is room. */
+  .dataset__groups {
+    columns: 14rem;
+  }
+
+  /*
+   * The field reference: one entry per field, its name and type on one line and its meaning
+   * below, so no entry is wider than a phone screen.
+   */
+  .dataset__fields {
+    border-block-start: 1px solid var(--color-neutral-grey);
+  }
+
+  .dataset__field {
+    padding-block: var(--space-2xs);
+    border-block-end: 1px solid var(--color-neutral-grey);
+  }
+
+  .dataset__field dt code {
+    font-weight: 700;
+  }
+
+  .dataset__type {
+    color: var(--color-text-muted);
+    font-size: var(--text--1);
+  }
+
+  .dataset__field dd {
+    margin: var(--space-3xs) 0 0;
+  }
+
+  .dataset__example {
+    font-size: var(--text--1);
+  }
+
+  /* The CSV header row: closed until asked for, then wrapping rather than scrolling. */
+  .dataset__header-row summary {
+    cursor: pointer;
+  }
+
+  .dataset__header-row pre {
+    margin-block: var(--space-2xs) 0;
+    white-space: pre-wrap;
+  }
+</style>

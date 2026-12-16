@@ -64,10 +64,10 @@ export const ICON_NAMES = [
 export type IconName = (typeof ICON_NAMES)[number];
 
 /** The sprite, copied into `public/admin/` at build (see vite.config.client.ts). */
-export const SPRITE_PATH = "/admin/sprites/solid.svg";
+const SPRITE_PATH = "/admin/sprites/solid.svg";
 
 /** The site's logo, copied next to the sprite. */
-export const LOGO_PATH = "/admin/logo.svg";
+const LOGO_PATH = "/admin/logo.svg";
 
 export const Icon = (props: {
   icon: IconName;
@@ -95,14 +95,14 @@ export const Icon = (props: {
   );
 };
 
-export type ButtonVariant = "primary" | "secondary" | "destructive";
+type ButtonVariant = "primary" | "secondary" | "destructive";
 
 type ButtonProps = {
   variant?: ButtonVariant;
   class?: string;
   children: Child;
 } & (
-  | ({ href: string; newTab?: boolean } & Attributes<"a">)
+  | ({ href: string; newTab?: boolean; type?: never } & Attributes<"a">)
   | ({ href?: undefined; newTab?: never } & Attributes<"button">)
 );
 
@@ -270,16 +270,6 @@ export const Select = ({
   <select class={cx("input", extra)} {...rest}>
     {children}
   </select>
-);
-
-export const TextArea = ({
-  class: extra,
-  children,
-  ...rest
-}: { class?: string; children?: Child } & Attributes<"textarea">) => (
-  <textarea class={cx("text-area", extra)} {...rest}>
-    {children}
-  </textarea>
 );
 
 /** The page column (the design system's Center). */

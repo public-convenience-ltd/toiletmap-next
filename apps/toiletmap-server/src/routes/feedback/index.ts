@@ -19,16 +19,17 @@
 import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { z } from "zod";
+import type { ErrorResponse, ValidationErrorResponse } from "../../common/responses";
 import { rateLimiters } from "../../middleware/cloudflare-rate-limit";
 import {
   FEEDBACK_EMAIL_MAX_LENGTH,
   FEEDBACK_ROUTE_MAX_LENGTH,
   FEEDBACK_TEXT_MAX_LENGTH,
 } from "../../services/feedback/feedback.service";
-import { scheduleFeedbackNotification } from "../../services/feedback/notify";
 import { TURNSTILE_TOKEN_MAX_LENGTH, verifyTurnstile } from "../../services/feedback/turnstile";
+import { scheduleFeedbackNotification } from "../../services/moderation-alert";
 import type { AppVariables, Env } from "../../types";
-import { logger } from "../../utils/logger";
+import { errorForLog, logger } from "../../utils/logger";
 
 /** Generous for 5000 four-byte characters, percent-encoded. */
 const FEEDBACK_BODY_MAX_BYTES = 128 * 1024;
@@ -40,9 +41,9 @@ const emailFormat = z.email();
 /**
  * Strict: exactly the fields the Flutter app, the legacy website and this
  * site's form send (text, email, route) plus the Turnstile token. Anything
- * else is a 400.
+ * else is a 400. The descriptions feed the OpenAPI document (src/docs/).
  */
-const feedbackBodySchema = z
+export const feedbackBodySchema = z
   .object({
     text: z
       .string({ error: TEXT_REQUIRED })
@@ -51,7 +52,8 @@ const feedbackBodySchema = z
       .max(
         FEEDBACK_TEXT_MAX_LENGTH,
         `Feedback must be ${FEEDBACK_TEXT_MAX_LENGTH} characters or fewer`,
-      ),
+      )
+      .describe("The message (trimmed)."),
     /** Optional; "" (what the Flutter app sends when the field is empty) means none. */
     email: z
       .string()
@@ -61,7 +63,10 @@ const feedbackBodySchema = z
       .transform((value) => (value ? value : null))
       .refine((value) => value === null || emailFormat.safeParse(value).success, {
         message: "Enter a valid email address, or leave it blank",
-      }),
+      })
+      .describe(
+        "Optional reply address. Empty means none. Never logged or sent to Slack. Trimmed; anything else must be a valid email address.",
+      ),
     /** Page path or app/version string. Metadata, so it is trimmed to fit rather than rejected. */
     route: z
       .string()
@@ -70,12 +75,32 @@ const feedbackBodySchema = z
         Array.from((value ?? "").trim())
           .slice(0, FEEDBACK_ROUTE_MAX_LENGTH)
           .join(""),
+      )
+      .describe(
+        `Page path or app version the message was sent from. Longer values are truncated (to ${FEEDBACK_ROUTE_MAX_LENGTH} characters, after trimming).`,
       ),
-    turnstileToken: z.string().max(TURNSTILE_TOKEN_MAX_LENGTH).optional(),
+    turnstileToken: z
+      .string()
+      .max(TURNSTILE_TOKEN_MAX_LENGTH)
+      .optional()
+      .describe("Cloudflare Turnstile token; required only when the server enables Turnstile."),
     /** The field name Turnstile's widget adds to a plain HTML form. */
-    "cf-turnstile-response": z.string().max(TURNSTILE_TOKEN_MAX_LENGTH).optional(),
+    "cf-turnstile-response": z
+      .string()
+      .max(TURNSTILE_TOKEN_MAX_LENGTH)
+      .optional()
+      .describe(
+        "The Turnstile token under the field name Turnstile's widget adds to a plain HTML form. Used when `turnstileToken` is absent.",
+      ),
   })
   .strict();
+
+/** The 200 body: stored. (The OpenAPI document is generated from this; nothing parses it.) */
+export const FeedbackResponseSchema = z.object({
+  ok: z.literal(true),
+  message: z.string().meta({ example: "Thank you for your feedback." }),
+});
+type FeedbackResponse = z.infer<typeof FeedbackResponseSchema>;
 
 type BodyResult = { ok: true; value: unknown } | { ok: false; status: 400 | 415; message: string };
 
@@ -112,15 +137,21 @@ feedbackRouter.post(
   rateLimiters.feedback,
   bodyLimit({
     maxSize: FEEDBACK_BODY_MAX_BYTES,
-    onError: (c) => c.json({ message: "Feedback is too large" }, 413),
+    onError: (c) => c.json({ message: "Feedback is too large" } satisfies ErrorResponse, 413),
   }),
   async (c) => {
     const body: BodyResult = await readBody(c.req.raw, () => c.req.parseBody());
-    if (!body.ok) return c.json({ message: body.message }, body.status);
+    if (!body.ok) return c.json({ message: body.message } satisfies ErrorResponse, body.status);
 
     const parsed = feedbackBodySchema.safeParse(body.value);
     if (!parsed.success) {
-      return c.json({ message: "Invalid feedback", issues: parsed.error.format() }, 400);
+      return c.json(
+        {
+          message: "Invalid feedback",
+          issues: z.formatError(parsed.error),
+        } satisfies ValidationErrorResponse,
+        400,
+      );
     }
     const { text, email, route } = parsed.data;
 
@@ -129,7 +160,10 @@ feedbackRouter.post(
       const token = parsed.data.turnstileToken ?? parsed.data["cf-turnstile-response"];
       if (!token) {
         return c.json(
-          { message: "Please complete the verification", error: "turnstile_required" },
+          {
+            message: "Please complete the verification",
+            error: "turnstile_required",
+          } satisfies ErrorResponse,
           403,
         );
       }
@@ -139,13 +173,16 @@ feedbackRouter.post(
           {
             message: "Could not verify the submission. Please try again.",
             error: "turnstile_unavailable",
-          },
+          } satisfies ErrorResponse,
           503,
         );
       }
       if (verdict === "failed") {
         return c.json(
-          { message: "Verification failed. Please try again.", error: "turnstile_failed" },
+          {
+            message: "Verification failed. Please try again.",
+            error: "turnstile_failed",
+          } satisfies ErrorResponse,
           403,
         );
       }
@@ -155,20 +192,20 @@ feedbackRouter.post(
       await c.get("feedbackService").create({ text, email, route });
     } catch (error) {
       // Name and code only: Prisma messages can echo the submitted values.
-      logger.error("Storing feedback failed", {
-        errorName: error instanceof Error ? error.name : "UnknownError",
-        errorCode:
-          typeof error === "object" && error !== null && "code" in error
-            ? String((error as { code: unknown }).code)
-            : undefined,
-      });
-      return c.json({ message: "Could not save your feedback. Please try again." }, 500);
+      logger.error("Storing feedback failed", { error: errorForLog(error, { message: false }) });
+      return c.json(
+        { message: "Could not save your feedback. Please try again." } satisfies ErrorResponse,
+        500,
+      );
     }
 
-    // Counts only (never the text), throttled: see services/feedback/notify.ts.
+    // Counts only (never the text), throttled: see services/moderation-alert.ts.
     scheduleFeedbackNotification(c);
 
     // 200, not 201: the Flutter app treats only 200 as success.
-    return c.json({ ok: true, message: "Thank you for your feedback." }, 200);
+    return c.json(
+      { ok: true, message: "Thank you for your feedback." } satisfies FeedbackResponse,
+      200,
+    );
   },
 );

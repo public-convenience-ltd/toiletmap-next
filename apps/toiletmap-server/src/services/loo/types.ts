@@ -1,209 +1,99 @@
-import { z } from "zod";
 import {
-  jsonValueSchema,
+  type AdminArea,
+  type CompressedLoo,
+  type Coordinates,
+  type LooCommon,
+  LooCommonSchema,
+  type LooResponse,
+  type NearbyLooResponse,
   type OpeningTimes,
-  openingTimesFromDbSchema,
-  openingTimesSchema,
-} from "../../common/schemas";
+} from "@toiletmap/api-contract";
+import type { RemovalCategory } from "@toiletmap/api-contract/limits";
+import { z } from "zod";
+import { jsonValueSchema, openingTimesFromDbSchema } from "../../common/schemas";
+import type { toilets } from "../../generated/prisma/client";
+import type { baseMutationSchema } from "../../routes/loos/schemas";
 
-export const CoordinatesSchema = z
-  .object({
-    lat: z.number().finite(),
-    lng: z.number().finite(),
-  })
-  .strict();
-export type Coordinates = z.infer<typeof CoordinatesSchema>;
-
-const AdminGeoSchema = z
-  .object({
-    name: z.string().nullable(),
-    type: z.string().nullable(),
-  })
-  .strict();
-export type AdminGeo = z.infer<typeof AdminGeoSchema>;
+// The response shapes both workers need live in @toiletmap/api-contract.
+export type {
+  CompressedLoo,
+  Coordinates,
+  LooCommon,
+  LooResponse,
+  NearbyLooResponse,
+  OpeningTimes,
+  RemovalCategory,
+};
+export type AdminGeo = AdminArea;
+export { REMOVAL_CATEGORIES } from "@toiletmap/api-contract/limits";
 
 const nullableBoolean = z.boolean().nullable();
 const nullableString = z.string().nullable();
 
-/**
- * Why a toilet was removed from the map (`toilets.removal_category`).
- * Free-text details live in `removal_reason`.
+/*
+ * `GET /loos/:id/reports`. These schemas give the service its types and the OpenAPI
+ * document its schemas (src/docs/); nothing parses with them.
  */
-export const REMOVAL_CATEGORIES = [
-  "permanently_closed",
-  "does_not_exist",
-  "not_public",
-  "duplicate",
-  "other",
-] as const;
-export type RemovalCategory = (typeof REMOVAL_CATEGORIES)[number];
 
-// Shared base for every outward-facing loo representation.
-const LooCommonSchema = z
+/** A field's value before or after a change: any JSON, including null. */
+export const DiffValueSchema = z.unknown().describe("Arbitrary JSON value.");
+
+export const ReportDiffEntrySchema = z
   .object({
-    geohash: nullableString,
-    accessible: nullableBoolean,
-    active: nullableBoolean,
-    allGender: nullableBoolean,
-    attended: nullableBoolean,
-    automatic: nullableBoolean,
-    babyChange: nullableBoolean,
-    children: nullableBoolean,
-    men: nullableBoolean,
-    women: nullableBoolean,
-    urinalOnly: nullableBoolean,
-    notes: nullableString,
-    noPayment: nullableBoolean,
-    paymentDetails: nullableString,
-    removalReason: nullableString,
-    removalCategory: nullableString,
-    duplicateOf: nullableString,
-    radar: nullableBoolean,
-    openingTimes: openingTimesSchema,
-    location: CoordinatesSchema.nullable(),
+    previous: DiffValueSchema,
+    current: DiffValueSchema,
   })
   .strict();
-export type LooCommon = z.infer<typeof LooCommonSchema>;
 
-const LooResponseSchema = z
+export const ReportDiffSchema = z.record(z.string(), ReportDiffEntrySchema);
+
+const reportId = z.string().meta({ example: "9234" });
+const reportContributor = z
+  .string()
+  .meta({ example: "jane.doe" })
+  .nullable()
+  .describe("Contributor identifier. Null unless the caller is a confirmed admin.");
+const reportCreatedAt = z.string().meta({ format: "date-time" });
+const reportDiff = ReportDiffSchema.nullable().describe(
+  "Field-level changes introduced by the report.",
+);
+
+/** A report without its snapshot (the default). */
+export const ReportSummaryResponseSchema = z
   .object({
-    id: z.string(),
-    name: nullableString,
-    area: z.array(AdminGeoSchema),
-    createdAt: nullableString,
-    updatedAt: nullableString,
-    verifiedAt: nullableString,
-    reports: z.array(z.unknown()),
-    contributorsCount: z.number().int().nonnegative().default(0),
-  })
-  .merge(LooCommonSchema);
-export type LooResponse = z.infer<typeof LooResponseSchema>;
-
-const NearbyLooResponseSchema = LooResponseSchema.extend({
-  distance: z.number().nonnegative(),
-});
-export type NearbyLooResponse = z.infer<typeof NearbyLooResponseSchema>;
-
-export type CompressedLoo = [
-  string, // id
-  string, // geohash
-  number, // filter mask
-];
-
-export const LooSearchSortOptions = [
-  "updated-desc",
-  "updated-asc",
-  "created-desc",
-  "created-asc",
-  "verified-desc",
-  "verified-asc",
-  "name-asc",
-  "name-desc",
-] as const;
-
-const LooSearchSortSchema = z.enum(LooSearchSortOptions);
-export type LooSearchSort = z.infer<typeof LooSearchSortSchema>;
-
-// LooSearchParams is now imported from routes/loos/schemas to ensure type consistency
-// This is re-exported here for convenience and backwards compatibility
-export type { SearchQuery as LooSearchParams } from "../../routes/loos/schemas";
-
-const ReportDiffEntrySchema = z
-  .object({
-    previous: z.unknown(),
-    current: z.unknown(),
-  })
-  .strict();
-type _ReportDiffEntry = z.infer<typeof ReportDiffEntrySchema>;
-
-const ReportDiffSchema = z.record(z.string(), ReportDiffEntrySchema);
-type _ReportDiff = z.infer<typeof ReportDiffSchema>;
-
-const ReportSummaryResponseSchema = z
-  .object({
-    id: z.string(),
-    contributor: z.string().nullable(),
-    createdAt: z.string(),
-    diff: ReportDiffSchema.nullable(),
+    id: reportId,
+    contributor: reportContributor,
+    createdAt: reportCreatedAt,
+    diff: reportDiff,
   })
   .strict();
 export type ReportSummaryResponse = z.infer<typeof ReportSummaryResponseSchema>;
 
-const ReportResponseSchema = z
+/** A report with the loo as it was after the change (`hydrate=true`). */
+export const ReportResponseSchema = z
   .object({
-    id: z.string(),
-    contributor: z.string().nullable(),
-    createdAt: z.string(),
-    verifiedAt: nullableString,
-    diff: ReportDiffSchema.nullable(),
+    id: reportId,
+    contributor: reportContributor,
+    createdAt: reportCreatedAt,
+    verifiedAt: nullableString.meta({ format: "date-time" }),
+    diff: reportDiff,
   })
-  .merge(LooCommonSchema);
+  .extend(LooCommonSchema.shape);
 export type ReportResponse = z.infer<typeof ReportResponseSchema>;
 
-// Re-export types for backwards compatibility
-export type { OpeningTimes };
-
-export type LooMetricsResponse = {
-  recentWindowDays: number;
-  totals: {
-    filtered: number;
-    active: number;
-    verified: number;
-    accessible: number;
-    babyChange: number;
-    radar: number;
-    freeAccess: number;
-    recent: number;
-  };
-  areas: Array<{
-    areaId: string | null;
-    name: string;
-    count: number;
-  }>;
-};
-
-// Schema for validating toilets database records from JSON audit fields
-// This matches the structure of the toilets table in Prisma
-export const ToiletsRecordSchema = z
-  .object({
-    id: z.string(),
-    created_at: z.coerce.date().nullable(),
-    contributors: z.array(z.string()),
-    accessible: nullableBoolean,
-    active: nullableBoolean,
-    attended: nullableBoolean,
-    automatic: nullableBoolean,
-    baby_change: nullableBoolean,
-    men: nullableBoolean,
-    name: nullableString,
-    no_payment: nullableBoolean,
-    notes: nullableString,
-    payment_details: nullableString,
-    radar: nullableBoolean,
-    removal_reason: nullableString,
-    women: nullableBoolean,
-    updated_at: z.coerce.date().nullable(),
-    geography: jsonValueSchema.nullable(),
-    urinal_only: nullableBoolean,
-    all_gender: nullableBoolean,
-    children: nullableBoolean,
-    geohash: nullableString,
-    verified_at: z.coerce.date().nullable(),
-    area_id: nullableString,
-    opening_times: openingTimesFromDbSchema,
-    location: jsonValueSchema.nullable(),
-    removal_category: nullableString,
-    duplicate_of: nullableString,
-  })
-  .partial();
-
-type _ToiletsRecord = z.infer<typeof ToiletsRecordSchema>;
-
-// Schema for validating raw SQL query results (toilets with joined area fields)
-export const RawLooRowSchema = z.object({
+/**
+ * A `toilets` row, every column once. Keyed by Prisma's `toilets` type, so a column added to
+ * the Prisma schema and not here does not compile. `geography` is not in that type (Prisma
+ * cannot read it); the reads take `location`, its GeoJSON copy, instead.
+ */
+const toiletsRowShape = {
   id: z.string(),
   created_at: z.coerce.date().nullable(),
-  contributors: z.array(z.string()).optional().default([]),
+  // The column allows null (no NOT NULL); a snapshot with null has no contributors.
+  contributors: z
+    .array(z.string())
+    .nullable()
+    .transform((list) => list ?? []),
   accessible: nullableBoolean,
   active: nullableBoolean,
   attended: nullableBoolean,
@@ -226,10 +116,23 @@ export const RawLooRowSchema = z.object({
   area_id: nullableString,
   opening_times: openingTimesFromDbSchema,
   location: jsonValueSchema.nullable(),
-  removal_category: nullableString.optional(),
-  duplicate_of: nullableString.optional(),
-  area_name: nullableString.optional(),
-  area_type: nullableString.optional(),
+  removal_category: nullableString,
+  duplicate_of: nullableString,
+} satisfies Record<keyof toilets, z.ZodType>;
+
+const ToiletsRowSchema = z.object(toiletsRowShape);
+
+/** A `toilets` row as an audit snapshot (`record_version`) holds it: older ones lack columns. */
+export const ToiletsRecordSchema = ToiletsRowSchema.partial();
+
+/**
+ * A row of the raw SQL reads (`BASE_COLUMNS` in sql.ts): every column but the contributor
+ * names, which those reads leave out, plus the joined area and the contributor count.
+ */
+export const RawLooRowSchema = ToiletsRowSchema.omit({ contributors: true }).extend({
+  area_name: nullableString,
+  area_type: nullableString,
+  contributors_count: z.coerce.number().int().nonnegative(),
 });
 
 export type RawLooRow = z.infer<typeof RawLooRowSchema>;
@@ -239,33 +142,14 @@ export const RawNearbyLooRowSchema = RawLooRowSchema.extend({
   distance: z.number().nonnegative(),
 });
 
-export type RawNearbyLooRow = z.infer<typeof RawNearbyLooRowSchema>;
-
-export type LooMutationAttributes = {
-  name?: string | null;
-  areaId?: string | null;
-  accessible?: boolean | null;
+/**
+ * A create or edit as the services apply it: what the mutation schema outputs, plus two
+ * fields only the report and restore flows set (no request body may carry them; the
+ * schema is strict and does not list them). `active` also allows null, as the column
+ * does, though a request may only send true or false.
+ */
+export type LooMutationAttributes = Omit<z.output<typeof baseMutationSchema>, "active"> & {
   active?: boolean | null;
-  allGender?: boolean | null;
-  attended?: boolean | null;
-  automatic?: boolean | null;
-  babyChange?: boolean | null;
-  children?: boolean | null;
-  men?: boolean | null;
-  women?: boolean | null;
-  urinalOnly?: boolean | null;
-  radar?: boolean | null;
-  notes?: string | null;
-  noPayment?: boolean | null;
-  paymentDetails?: string | null;
-  removalReason?: string | null;
-  /**
-   * Set only by the report/restore flows (never accepted from request bodies;
-   * the mutation schemas are strict and do not list it).
-   */
   removalCategory?: RemovalCategory | null;
-  /** Set only by the report/restore flows, like `removalCategory`. */
   duplicateOf?: string | null;
-  openingTimes?: OpeningTimes;
-  location?: Coordinates | null;
 };

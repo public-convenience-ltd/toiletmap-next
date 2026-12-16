@@ -130,15 +130,6 @@
   font-size: var(--text--1);
 }
 
-.mapStage {
-  position: relative;
-  isolation: isolate;
-  height: 22rem;
-  overflow: hidden;
-  border-radius: var(--radius-md);
-  background: var(--color-light-grey);
-}
-
 .sheetTitle {
   margin: 0 0 var(--space-2xs);
   font-size: var(--text-1);

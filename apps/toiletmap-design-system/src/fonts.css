@@ -1,0 +1,15 @@
+/*
+ * Open Sans, the --font-family font, served from the site's (or the admin's) own origin.
+ * From @fontsource/open-sans: the 400, 500, 600 and 700 weights, upright, font-display: swap,
+ * in all ten of the package's subsets. Each subset's @font-face has a unicode-range, so a
+ * browser downloads only the subsets a page uses (Latin, and Latin Extended for letters such
+ * as Welsh ŵ). Italics are synthesised, as they were from Google Fonts.
+ *
+ * The font is under the SIL Open Font License 1.1, which requires its copyright notice and
+ * licence to go with every copy: each build copies the package's LICENSE next to the files
+ * (the client's src/integrations/fontLicence.ts, the server's vite.config.client.ts).
+ */
+@import "@fontsource/open-sans/400.css";
+@import "@fontsource/open-sans/500.css";
+@import "@fontsource/open-sans/600.css";
+@import "@fontsource/open-sans/700.css";

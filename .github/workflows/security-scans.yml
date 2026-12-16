@@ -1,0 +1,95 @@
+# Secret and dependency scans. Neither job is a required check.
+# How to read and handle a failure: docs/deployment.md, "Security scans".
+name: Security Scans
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  schedule:
+    # Weekly, because new advisories appear without any change here.
+    - cron: '23 6 * * 1'
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  # Scans only the commits a pull request or a push to main adds.
+  # Run the workflow by hand to scan all history on every branch.
+  gitleaks:
+    name: Secret Scan (gitleaks)
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          # Full history, so the PR's base, the push's previous head and every branch are present.
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Choose the commits to scan
+        id: range
+        env:
+          EVENT: ${{ github.event_name }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          PUSH_BEFORE: ${{ github.event.before }}
+          PUSH_AFTER: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          is_commit() {
+            [[ "$1" =~ ^[0-9a-f]{40}$ ]] && [[ "$1" != 0000000000000000000000000000000000000000 ]] \
+              && git cat-file -e "$1^{commit}" 2>/dev/null
+          }
+          if [[ "$EVENT" == pull_request ]]; then
+            from="$PR_BASE"; to="$PR_HEAD"
+          else
+            from="$PUSH_BEFORE"; to="$PUSH_AFTER"
+          fi
+          is_commit "$to" || { echo "::error::Commit $to is not in the checkout"; exit 1; }
+          if [[ "$EVENT" == workflow_dispatch ]]; then
+            range="--all"
+            count=$(git rev-list --count --all)
+          elif is_commit "$from"; then
+            range="$from..$to"
+            count=$(git rev-list --count "$range")
+          else
+            # A new branch or a force push: the old head is unknown, so scan the new head only.
+            # A merge head has no diff of its own, so diff it against its first parent.
+            range="--diff-merges=first-parent -1 $to"
+            count=1
+          fi
+          echo "Scanning: $range ($count commits)"
+          echo "log_opts=$range" >> "$GITHUB_OUTPUT"
+
+      # --redact keeps any secret that is found out of the public log.
+      - name: gitleaks
+        env:
+          LOG_OPTS: ${{ steps.range.outputs.log_opts }}
+        run: >-
+          docker run --rm -v "$PWD:/repo:ro" --workdir /repo
+          ghcr.io/gitleaks/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f
+          git /repo --log-opts="$LOG_OPTS" --redact --no-banner --verbose
+
+  osv:
+    name: Dependency Scan (OSV)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - name: OSV-Scanner
+        run: >-
+          docker run --rm -v "$PWD:/repo:ro" --workdir /repo
+          ghcr.io/google/osv-scanner:v2.7.1@sha256:a70ffffc2bfd33482953e5d6b64c6fcdb30239717a07b0f0d3ab2859ce3e4cde
+          scan source --config osv-scanner.toml
+          --lockfile pnpm-lock.yaml --lockfile apps/toiletmap-app/pubspec.lock

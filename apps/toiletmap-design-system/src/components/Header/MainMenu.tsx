@@ -40,7 +40,7 @@ const MainMenu = ({
       {links.map(({ href, label, button }) => (
         <li key={href}>
           {button ? (
-            <Button htmlElement="a" variant="primary" href={href} onClick={onLinkClick}>
+            <Button variant="primary" href={href} onClick={onLinkClick}>
               {label}
             </Button>
           ) : (

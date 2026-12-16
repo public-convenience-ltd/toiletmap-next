@@ -1,5 +1,7 @@
 import { env } from "cloudflare:workers";
 import { authenticateToken } from "@toiletmap/auth";
+import { fetchWithTimeout } from "@toiletmap/auth/fetch-timeout";
+import { auth0TokenResponseSchema } from "@toiletmap/auth/token-response";
 import type { APIContext, APIRoute } from "astro";
 import { constantTimeEquals } from "../../server/crypto";
 import {
@@ -9,8 +11,14 @@ import {
   auth0ErrorKind,
   cleanAuthErrorDescription,
 } from "../../utils/authError";
+import { hasAdminPermission } from "../../utils/permissions";
 import { RETURN_TO_COOKIE, safeReturnTo, sessionMaxAge } from "../../utils/returnTo";
-import { LEGACY_USER_INFO_COOKIE, SIGNED_IN_COOKIE, SIGNED_IN_VALUE } from "../../utils/session";
+import {
+  ADMIN_LINK_COOKIE,
+  LEGACY_USER_INFO_COOKIE,
+  SIGNED_IN_COOKIE,
+  SIGNED_IN_VALUE,
+} from "../../utils/session";
 
 const SESSION_COOKIE_OPTS = {
   httpOnly: true,
@@ -71,7 +79,8 @@ export const GET: APIRoute = async (context) => {
 
   try {
     const tokenUrl = new URL(`${env.AUTH0_ISSUER_BASE_URL}oauth/token`);
-    const tokenResponse = await fetch(tokenUrl.toString(), {
+    // Gives up after AUTH0_TIMEOUT_MS, and then shows the error page as a failed fetch does.
+    const tokenResponse = await fetchWithTimeout(tokenUrl.toString(), {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -89,15 +98,13 @@ export const GET: APIRoute = async (context) => {
       return fail(body?.error === "invalid_grant" ? "expired" : "failed");
     }
 
-    const tokenData = (await tokenResponse.json()) as {
-      access_token: string;
-      id_token: string;
-    };
+    // A body without both tokens is Auth0 misbehaving: our error, like a token that fails.
+    const tokenData = auth0TokenResponseSchema.safeParse(await tokenResponse.json()).data;
+    if (!tokenData) return fail("error");
 
     const idTokenUser = await authenticateToken(tokenData.id_token, env, env.AUTH0_CLIENT_ID);
 
-    const nonceClaim = (idTokenUser as Record<string, unknown>).nonce;
-    const tokenNonce = typeof nonceClaim === "string" ? nonceClaim : null;
+    const tokenNonce = typeof idTokenUser.nonce === "string" ? idTokenUser.nonce : null;
 
     if (!tokenNonce || !constantTimeEquals(tokenNonce, storedNonce)) {
       return fail("state");
@@ -114,7 +121,15 @@ export const GET: APIRoute = async (context) => {
     cookies.set("id_token", tokenData.id_token, sessionCookieOpts);
     cookies.set("access_token", tokenData.access_token, sessionCookieOpts);
     // A value-less flag for "Sign out" in the header; the profile is never in a readable cookie.
-    cookies.set(SIGNED_IN_COOKIE, SIGNED_IN_VALUE, { ...sessionCookieOpts, httpOnly: false });
+    const flagCookieOpts = { ...sessionCookieOpts, httpOnly: false };
+    cookies.set(SIGNED_IN_COOKIE, SIGNED_IN_VALUE, flagCookieOpts);
+    // Shows "Admin" in the menu; the admin tool checks access itself. A flag left by an earlier
+    // session in this browser goes when this token has no admin permission.
+    if (hasAdminPermission(tokenData.access_token)) {
+      cookies.set(ADMIN_LINK_COOKIE, SIGNED_IN_VALUE, flagCookieOpts);
+    } else {
+      cookies.delete(ADMIN_LINK_COOKIE, { ...SESSION_COOKIE_OPTS, httpOnly: false });
+    }
     cookies.delete(LEGACY_USER_INFO_COOKIE, { path: "/" });
 
     return redirect(returnTo);

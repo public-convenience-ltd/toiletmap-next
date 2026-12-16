@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
-import { getApiUrl } from "../../api/config";
 import {
   applyDelta,
   type CompressedLoo,
@@ -29,7 +28,10 @@ export interface MapDataChange {
 
 export interface MapDataState {
   data: CompressedLoo[];
-  /** True until the first render-able data (cache or network) or the first failure. */
+  /**
+   * True until the first render-able data (cache or network) or the first failure, and
+   * again while a `refresh` with nothing to show is under way.
+   */
   loading: boolean;
   status: MapDataStatus;
   /** Epoch ms of the last successful sync with the server (null: never). */
@@ -43,7 +45,10 @@ export interface MapDataState {
    * tab, a local save), i.e. "unknown".
    */
   lastChange: MapDataChange | null;
-  /** Triggers a sync now (e.g. from a "Retry" button on a stale banner). */
+  /**
+   * Triggers a sync now (e.g. from a "Retry" button on a stale banner). With nothing on
+   * screen, `loading` is true again until it settles.
+   */
   refresh: () => void;
 }
 
@@ -52,6 +57,10 @@ export interface UseMapDataOptions {
   pollIntervalMs?: number;
   /** Upper bound for the exponential back-off after repeated failures. Default 5 min. */
   maxBackoffMs?: number;
+  /** First retry after a failure while there is nothing to show. Default 10s. */
+  firstLoadRetryMs?: number;
+  /** Give up on a sync request (response and body) after this long. Default 30s. */
+  timeoutMs?: number;
 }
 
 const noop = () => {
@@ -60,6 +69,16 @@ const noop = () => {
 
 export const POLL_INTERVAL_MS = 60_000;
 export const MAX_BACKOFF_MS = 5 * 60_000;
+/**
+ * With no data on screen (a first visit whose load failed), the first retry comes after this
+ * long rather than a backed-off poll, doubling up to the poll interval.
+ */
+const FIRST_LOAD_RETRY_MS = 10_000;
+/**
+ * A sync request (headers and body) that takes longer than this fails like any other, so a
+ * stalled connection can't leave the map waiting for good. Generous: the dump is large.
+ */
+const SYNC_TIMEOUT_MS = 30_000;
 
 /** Delay before the next sync after `failures` consecutive failures. */
 export const nextPollDelay = (failures: number, base = POLL_INTERVAL_MS, max = MAX_BACKOFF_MS) =>
@@ -93,10 +112,27 @@ const isDeltaBody = (value: unknown): value is MapDelta => {
   );
 };
 
-async function fetchJson(url: string): Promise<unknown> {
+async function fetchJson(url: string, timeoutMs: number): Promise<unknown> {
+  const controller = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  // Raced rather than trusting the abort alone: a body read may not stop at the signal.
+  const timedOut = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      controller.abort();
+      reject(new SyncError(`Timed out after ${timeoutMs} ms`, "stale"));
+    }, timeoutMs);
+  });
+  try {
+    return await Promise.race([readJson(url, controller.signal), timedOut]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function readJson(url: string, signal: AbortSignal): Promise<unknown> {
   let response: Response;
   try {
-    response = await fetch(url);
+    response = await fetch(url, { signal });
   } catch (error) {
     throw new SyncError(`Network error: ${String(error)}`, "offline");
   }
@@ -119,13 +155,16 @@ async function fetchJson(url: string): Promise<unknown> {
  *    an HTTP/edge cache, and `/updates` (never cached) corrects it straight away.
  *    Cache → `GET /api/loos/updates?since=<stored server cursor>`.
  * 3. Repeats every 60s, whenever the tab becomes visible and when the browser
- *    comes back online; failures keep the cached data on screen, set `status`,
- *    and back off exponentially (≤ 5 min).
+ *    comes back online; failures (and requests past SYNC_TIMEOUT_MS) keep the cached
+ *    data on screen, set `status`, and back off exponentially (≤ 5 min). With no data
+ *    to show, the retry comes sooner (FIRST_LOAD_RETRY_MS).
  * 4. Follows changes written by other tabs / the edit form via mapCache.subscribe.
  */
-export function useMapData(apiUrl: string, options: UseMapDataOptions = {}): MapDataState {
+export function useMapData(options: UseMapDataOptions = {}): MapDataState {
   const pollIntervalMs = options.pollIntervalMs ?? POLL_INTERVAL_MS;
   const maxBackoffMs = options.maxBackoffMs ?? MAX_BACKOFF_MS;
+  const firstLoadRetryMs = options.firstLoadRetryMs ?? FIRST_LOAD_RETRY_MS;
+  const timeoutMs = options.timeoutMs ?? SYNC_TIMEOUT_MS;
 
   const [data, setData] = useState<CompressedLoo[]>([]);
   const [loading, setLoading] = useState(true);
@@ -188,7 +227,7 @@ export function useMapData(apiUrl: string, options: UseMapDataOptions = {}): Map
      * `replace`: store it even over a record with a newer cursor (that cursor was rejected).
      */
     const fetchDump = async (replace = false) => {
-      const body = await fetchJson(getApiUrl(apiUrl, "/api/loos/dump"));
+      const body = await fetchJson("/api/loos/dump", timeoutMs);
       if (!isDumpBody(body)) throw new SyncError("Invalid dump payload", "stale");
       const serverCursor = typeof body.cursor === "string" ? body.cursor : null;
       try {
@@ -214,9 +253,7 @@ export function useMapData(apiUrl: string, options: UseMapDataOptions = {}): Map
     const fetchUpdates = async (since: string, dumpOnFailure = true) => {
       let body: unknown;
       try {
-        body = await fetchJson(
-          getApiUrl(apiUrl, `/api/loos/updates?since=${encodeURIComponent(since)}`),
-        );
+        body = await fetchJson(`/api/loos/updates?since=${encodeURIComponent(since)}`, timeoutMs);
       } catch (error) {
         // The server rejected the cursor: start over from a dump, replacing the record
         // that holds the rejected cursor even if the dump's cursor is older.
@@ -280,13 +317,21 @@ export function useMapData(apiUrl: string, options: UseMapDataOptions = {}): Map
           setLoading(false);
         } finally {
           inFlight = null;
-          schedule(nextPollDelay(failures, pollIntervalMs, maxBackoffMs));
+          // Nothing on screen: try again soon (doubling, at most a poll apart), not after a
+          // backed-off poll.
+          schedule(
+            failures > 0 && current.length === 0
+              ? nextPollDelay(failures - 1, firstLoadRetryMs, pollIntervalMs)
+              : nextPollDelay(failures, pollIntervalMs, maxBackoffMs),
+          );
         }
       })();
       return inFlight;
     };
 
     refreshRef.current = () => {
+      // A retry with nothing on screen shows the loading state again until it settles.
+      if (current.length === 0 && !cancelled) setLoading(true);
       sync();
     };
 
@@ -350,7 +395,7 @@ export function useMapData(apiUrl: string, options: UseMapDataOptions = {}): Map
       window.removeEventListener("online", onOnline);
       refreshRef.current = noop;
     };
-  }, [apiUrl, pollIntervalMs, maxBackoffMs]);
+  }, [pollIntervalMs, maxBackoffMs, firstLoadRetryMs, timeoutMs]);
 
   const refresh = useCallback(() => refreshRef.current(), []);
 

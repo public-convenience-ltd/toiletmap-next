@@ -19,7 +19,6 @@ declare namespace Cloudflare {
 		AUTH0_ISSUER_BASE_URL: "https://gbptm.eu.auth0.com/";
 		AUTH0_AUDIENCE: "https://www.toiletmap.org.uk/api";
 		AUTH0_PROFILE_KEY: "https://toiletmap.org.uk/profile";
-		AUTH0_PERMISSIONS_KEY: "https://toiletmap.org.uk/permissions";
 		AUTH0_SCOPE: "openid profile email offline_access roles";
 		ALLOWED_ORIGINS: "https://www.toiletmap.org.uk,https://toiletmap.org.uk,https://toiletmap-client.gbtoiletmap.workers.dev";
 	}
@@ -36,7 +35,6 @@ declare namespace Cloudflare {
 		AUTH0_ISSUER_BASE_URL: "https://gbptm.eu.auth0.com/";
 		AUTH0_AUDIENCE: "https://www.toiletmap.org.uk/api";
 		AUTH0_PROFILE_KEY: "https://toiletmap.org.uk/profile";
-		AUTH0_PERMISSIONS_KEY: "https://toiletmap.org.uk/permissions";
 		AUTH0_SCOPE: "openid profile email offline_access roles";
 		ALLOWED_ORIGINS: "https://toiletmap-client.gbtoiletmap.workers.dev";
 	}
@@ -54,7 +52,6 @@ declare namespace Cloudflare {
 		AUTH0_ISSUER_BASE_URL: "https://gbptm.eu.auth0.com/" | "http://127.0.0.1:44555/";
 		AUTH0_AUDIENCE: "https://www.toiletmap.org.uk/api" | "https://toiletmap.org.uk";
 		AUTH0_PROFILE_KEY: "https://toiletmap.org.uk/profile" | "name";
-		AUTH0_PERMISSIONS_KEY: "https://toiletmap.org.uk/permissions";
 		AUTH0_SCOPE: "openid profile email offline_access roles";
 		ALLOWED_ORIGINS: "https://www.toiletmap.org.uk,https://toiletmap.org.uk,https://toiletmap-client.gbtoiletmap.workers.dev" | "https://toiletmap-client.gbtoiletmap.workers.dev" | "http://localhost:8787,http://localhost:4321";
 		AUTH0_CLIENT_ID?: string;
@@ -67,7 +64,7 @@ type StringifyValues<EnvType extends Record<string, unknown>> = {
 	[Binding in keyof EnvType]: EnvType[Binding] extends string ? EnvType[Binding] : string;
 };
 declare namespace NodeJS {
-	interface ProcessEnv extends StringifyValues<Pick<Cloudflare.Env, "ENVIRONMENT" | "AUTH0_REDIRECT_URI" | "AUTH0_ISSUER_BASE_URL" | "AUTH0_AUDIENCE" | "AUTH0_PROFILE_KEY" | "AUTH0_PERMISSIONS_KEY" | "AUTH0_SCOPE" | "ALLOWED_ORIGINS" | "AUTH0_CLIENT_ID" | "AUTH0_CLIENT_SECRET">> {}
+	interface ProcessEnv extends StringifyValues<Pick<Cloudflare.Env, "ENVIRONMENT" | "AUTH0_REDIRECT_URI" | "AUTH0_ISSUER_BASE_URL" | "AUTH0_AUDIENCE" | "AUTH0_PROFILE_KEY" | "AUTH0_SCOPE" | "ALLOWED_ORIGINS" | "AUTH0_CLIENT_ID" | "AUTH0_CLIENT_SECRET">> {}
 }
 
 // Begin runtime types

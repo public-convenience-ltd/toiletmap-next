@@ -1,0 +1,33 @@
+import type { LooDetail } from "./loos";
+
+/** A toilet as the API returns one with nothing recorded: every answer unknown. */
+export const blankLoo = (id: string): LooDetail => ({
+  id,
+  name: null,
+  area: [],
+  createdAt: null,
+  updatedAt: null,
+  verifiedAt: null,
+  reports: [],
+  contributorsCount: 0,
+  geohash: null,
+  accessible: null,
+  active: null,
+  allGender: null,
+  attended: null,
+  automatic: null,
+  babyChange: null,
+  children: null,
+  men: null,
+  women: null,
+  urinalOnly: null,
+  notes: null,
+  noPayment: null,
+  paymentDetails: null,
+  removalReason: null,
+  removalCategory: null,
+  duplicateOf: null,
+  radar: null,
+  openingTimes: null,
+  location: null,
+});

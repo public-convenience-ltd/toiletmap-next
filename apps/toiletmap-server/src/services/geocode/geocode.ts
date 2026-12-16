@@ -22,41 +22,32 @@
  * key, so all isolates in a location share a budget) can refuse too; and the
  * route limits explicit searches per client IP. Identical queries in flight
  * share one upstream call and recent results are kept in memory. The route
- * also puts results in the edge cache, but that does nothing on workers.dev
- * (until the custom domain), so it isn't relied on.
+ * also puts results in the edge cache, which is per location and best effort,
+ * so it isn't relied on.
  */
 
-type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;
+import type { GeocodeResponse, GeocodeResult } from "@toiletmap/api-contract";
+import { FULL_POSTCODE_PATTERN, OUTCODE_PATTERN } from "@toiletmap/api-contract/limits";
+import { z } from "zod";
+import type { FetchLike } from "../../types";
 
-export type GeocodeKind = "postcode" | "place";
-
-export interface GeocodeResult {
-  /** Human-readable name, e.g. "SW1A 1AA, Westminster" or a Nominatim display name. */
-  label: string;
-  lat: number;
-  lng: number;
-  /** The result's extent as [west, south, east, north] (GeoJSON order), when known. */
-  bbox?: [number, number, number, number];
-  kind: GeocodeKind;
-}
-
-export interface GeocodeResponse {
-  results: GeocodeResult[];
-  /** Attribution the results require when shown (OpenStreetMap's for Nominatim), or null. */
-  attribution: string | null;
-}
+/*
+ * A result's `label` is a human-readable name ("SW1A 1AA, Westminster", or Nominatim's
+ * display name), and `bbox` its extent as [west, south, east, north] (GeoJSON order) when
+ * known. A response's `attribution` is what the results require when shown
+ * (OpenStreetMap's for Nominatim), or null. The shapes are `GeocodeResultSchema` and
+ * `GeocodeResponseSchema` in @toiletmap/api-contract.
+ */
 
 /** Nominatim's own licence string for its results. */
 export const OSM_ATTRIBUTION =
   "Data © OpenStreetMap contributors, ODbL 1.0. https://osm.org/copyright";
 
-export const NOMINATIM_SEARCH_URL = "https://nominatim.openstreetmap.org/search";
-export const POSTCODES_IO_URL = "https://api.postcodes.io";
+const NOMINATIM_SEARCH_URL = "https://nominatim.openstreetmap.org/search";
+const POSTCODES_IO_URL = "https://api.postcodes.io";
 export const GEOCODER_USER_AGENT = "ToiletMap/1.0 (+https://www.toiletmap.org.uk)";
 export const GEOCODER_REFERER = "https://www.toiletmap.org.uk/";
 
-export const GEOCODE_QUERY_MIN_LENGTH = 2;
-export const GEOCODE_QUERY_MAX_LENGTH = 200;
 const RESULT_LIMIT = 5;
 
 const NOMINATIM_TIMEOUT_MS = 5000;
@@ -71,9 +62,6 @@ const NOMINATIM_MAX_WAIT_MS = NOMINATIM_INTERVAL_MS;
 
 const MEMORY_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
 const MEMORY_CACHE_MAX_ENTRIES = 500;
-
-const FULL_POSTCODE = /^[A-Z]{1,2}[0-9][A-Z0-9]?[0-9][A-Z]{2}$/;
-const OUTCODE = /^[A-Z]{1,2}[0-9][A-Z0-9]?$/;
 
 /** An upstream geocoder failed (HTTP error, timeout, unreadable body). */
 export class GeocodeUpstreamError extends Error {
@@ -100,89 +88,107 @@ export const normaliseQuery = (query: string): string =>
   query.normalize("NFKC").replace(/\s+/g, " ").trim().toLowerCase();
 
 /** "sw1a 1aa" → { kind: "postcode", code: "SW1A1AA" }, "m1" → outcode, else null. */
-export const classifyPostcode = (
-  query: string,
-): { type: "postcode" | "outcode"; code: string } | null => {
+const classifyPostcode = (query: string): { type: "postcode" | "outcode"; code: string } | null => {
   const compact = query.replace(/\s+/g, "").toUpperCase();
-  if (FULL_POSTCODE.test(compact)) return { type: "postcode", code: compact };
-  if (OUTCODE.test(compact)) return { type: "outcode", code: compact };
+  if (FULL_POSTCODE_PATTERN.test(compact)) return { type: "postcode", code: compact };
+  if (OUTCODE_PATTERN.test(compact)) return { type: "outcode", code: compact };
   return null;
 };
 
-const finiteNumber = (value: unknown): number | null => {
-  const n =
-    typeof value === "number" ? value : typeof value === "string" ? Number(value) : Number.NaN;
-  return Number.isFinite(n) ? n : null;
-};
+/** A number, or a string holding one: Nominatim sends coordinates as strings. */
+const numeric = z.union([z.number(), z.string().transform(Number)]);
+// Finite only: zod 4's z.number() rejects NaN (a string that is not a number) and ±Infinity.
+const latitude = numeric.pipe(z.number().min(-90).max(90));
+const longitude = numeric.pipe(z.number().min(-180).max(180));
 
-const validLatLng = (lat: number | null, lng: number | null): lat is number =>
-  lat !== null && lng !== null && Math.abs(lat) <= 90 && Math.abs(lng) <= 180;
+/** Nominatim's [south, north, west, east], every edge in range and none crossed. */
+const nominatimBbox = z
+  .tuple([latitude, latitude, longitude, longitude])
+  .refine(([south, north, west, east]) => south <= north && west <= east)
+  .transform(([south, north, west, east]): [number, number, number, number] => [
+    west,
+    south,
+    east,
+    north,
+  ]);
 
 /** Nominatim's [south, north, west, east] strings → [west, south, east, north], or undefined. */
-export const toBbox = (box: unknown): GeocodeResult["bbox"] => {
-  if (!Array.isArray(box) || box.length !== 4) return undefined;
-  const [south, north, west, east] = box.map(finiteNumber);
-  if (south === null || north === null || west === null || east === null) return undefined;
-  if (south > north || west > east) return undefined;
-  if (south < -90 || north > 90 || west < -180 || east > 180) return undefined;
-  return [west, south, east, north];
-};
+export const toBbox = (box: unknown): GeocodeResult["bbox"] => nominatimBbox.safeParse(box).data;
 
 /** Every result is in Great Britain, so the country adds nothing to the label. */
 const shortenLabel = (label: string): string => label.replace(/,\s*United Kingdom$/, "");
 
+/** One Nominatim jsonv2 result. A missing or unusable box is left off; the place is kept. */
+const nominatimPlace = z
+  .object({
+    lat: latitude,
+    lon: longitude,
+    display_name: z.string().trim().min(1),
+    boundingbox: nominatimBbox.optional().catch(undefined),
+  })
+  .transform(
+    ({ lat, lon, display_name, boundingbox }): GeocodeResult => ({
+      label: shortenLabel(display_name),
+      lat,
+      lng: lon,
+      ...(boundingbox ? { bbox: boundingbox } : {}),
+      kind: "place",
+    }),
+  );
+
 /** Maps a Nominatim jsonv2 search body to results, dropping anything unusable. */
 export const mapNominatimResults = (body: unknown): GeocodeResult[] => {
   if (!Array.isArray(body)) throw new GeocodeUpstreamError("Nominatim returned a non-array body");
-  const results: GeocodeResult[] = [];
-  for (const item of body) {
-    if (!item || typeof item !== "object") continue;
-    const record = item as Record<string, unknown>;
-    const lat = finiteNumber(record.lat);
-    const lng = finiteNumber(record.lon);
-    if (!validLatLng(lat, lng) || lng === null) continue;
-    if (typeof record.display_name !== "string" || !record.display_name.trim()) continue;
-    const bbox = toBbox(record.boundingbox);
-    results.push({
-      label: shortenLabel(record.display_name.trim()),
-      lat,
-      lng,
-      ...(bbox ? { bbox } : {}),
-      kind: "place",
-    });
-    if (results.length === RESULT_LIMIT) break;
-  }
-  return results;
+  return body.flatMap((item) => nominatimPlace.safeParse(item).data ?? []).slice(0, RESULT_LIMIT);
 };
+
+/** A postcode or outcode, or nothing when it is not a string. */
+const postcodeCode = z.string().optional().catch(undefined);
+
+/** A postcodes.io result: the code is under `postcode` or `outcode`, as the lookup was. */
+const postcodesIoResult = z.object({
+  latitude,
+  longitude,
+  postcode: postcodeCode,
+  outcode: postcodeCode,
+  // /postcodes gives one district as a string; /outcodes lists every district it spans.
+  admin_district: z
+    .union([
+      z.string(),
+      z
+        .array(z.unknown())
+        .transform((list) => list.find((d): d is string => typeof d === "string" && d.length > 0)),
+    ])
+    .optional()
+    .catch(undefined),
+});
 
 /** Maps a postcodes.io `/postcodes/<pc>` or `/outcodes/<oc>` result, or null without coordinates. */
 export const mapPostcodeResult = (
   result: unknown,
   type: "postcode" | "outcode",
 ): GeocodeResult | null => {
-  if (!result || typeof result !== "object") return null;
-  const record = result as Record<string, unknown>;
-  const lat = finiteNumber(record.latitude);
-  const lng = finiteNumber(record.longitude);
-  if (!validLatLng(lat, lng) || lng === null) return null;
-  const code = type === "postcode" ? record.postcode : record.outcode;
-  if (typeof code !== "string" || !code) return null;
-  // /postcodes gives one district as a string; /outcodes lists every district it spans.
-  const district = Array.isArray(record.admin_district)
-    ? record.admin_district.find((d): d is string => typeof d === "string" && d.length > 0)
-    : typeof record.admin_district === "string"
-      ? record.admin_district
-      : undefined;
+  const place = postcodesIoResult.safeParse(result).data;
+  const code = place?.[type];
+  if (!place || !code) return null;
+  const district = place.admin_district;
   return {
     label: district ? `${code}, ${district}` : code,
-    lat,
-    lng,
+    lat: place.latitude,
+    lng: place.longitude,
     kind: "postcode",
   };
 };
 
-const describeError = (error: unknown): string =>
-  error instanceof Error ? `${error.name}: ${error.message}` : String(error);
+/**
+ * An error for a {@link GeocodeUpstreamError} message, which is logged. Ours
+ * are built from fixed text and status codes; anything else (a fetch error,
+ * whose message may quote the URL and so the search) is named only.
+ */
+const describeError = (error: unknown): string => {
+  if (error instanceof GeocodeUpstreamError) return error.message;
+  return error instanceof Error ? error.name : "unknown error";
+};
 
 export interface GeocoderOptions {
   fetchImpl?: FetchLike;
@@ -194,7 +200,7 @@ export interface GeocoderOptions {
 /** `search` may use Nominatim; `suggest` (typing) only ever looks postcodes up. */
 export type GeocodeMode = "search" | "suggest";
 
-export interface SearchOptions {
+interface SearchOptions {
   /** Defaults to `search`. */
   mode?: GeocodeMode;
   /**

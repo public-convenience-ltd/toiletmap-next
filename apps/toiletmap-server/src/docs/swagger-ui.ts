@@ -1,4 +1,4 @@
-import { swaggerUI } from "@hono/swagger-ui";
+import type { Context } from "hono";
 
 /**
  * Swagger UI for /api/docs, loaded from jsDelivr at an exact version with
@@ -26,13 +26,21 @@ export const SWAGGER_UI_ASSETS = {
   },
 } as const;
 
-/** The /api/docs page for the OpenAPI document at `specUrl`. */
-export const swaggerUiPage = (specUrl: string) =>
-  swaggerUI({
-    title: "Toilet Map API",
-    url: specUrl,
-    // The library's own markup has no integrity attributes, so render it here.
-    manuallySwaggerUIHtml: () => `
+/**
+ * The /api/docs page for the OpenAPI document at `specUrl` (a path of ours, not
+ * user input). Written here rather than with a Swagger UI wrapper so that both
+ * CDN files carry their integrity hashes.
+ */
+export const swaggerUiPage = (specUrl: string) => (c: Context) =>
+  c.html(`<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="description" content="SwaggerUI" />
+    <title>Toilet Map API</title>
+  </head>
+  <body>
     <div>
       <div id="swagger-ui"></div>
       <link rel="stylesheet" href="${SWAGGER_UI_ASSETS.css.href}" integrity="${SWAGGER_UI_ASSETS.css.integrity}" crossorigin="anonymous" />
@@ -43,5 +51,6 @@ export const swaggerUiPage = (specUrl: string) =>
         };
       </script>
     </div>
-  `,
-  });
+  </body>
+</html>
+`);

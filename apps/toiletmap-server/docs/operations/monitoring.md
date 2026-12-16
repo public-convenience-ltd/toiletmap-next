@@ -6,7 +6,7 @@
 | --- | --- |
 | `GET /health/live` | Always 200 while the worker runs. No database call. |
 | `GET /health/ready` | 200 `ok`, or 503 `degraded` when the database check fails. `Cache-Control: no-store`. |
-| `GET /` | `status` from the same database check, plus who is signed in. |
+| `GET /` | `status` from the same database check. No auth; `Cache-Control: no-store`. |
 
 The database check is cached per isolate (`READINESS_CACHE_MS`, and a shorter
 `READINESS_FAILURE_CACHE_MS` after a failure; `src/services/health/readiness.ts`). Its error
@@ -15,8 +15,10 @@ message is sanitised outside development. The production deploy's smoke check ca
 
 ## Logs
 
-Both workers have Workers Logs on (`observability` in each `wrangler.jsonc`). Read them in the
-Cloudflare dashboard (the worker, then Logs), or stream them:
+Both workers have Workers Logs on (`observability` in each `wrangler.jsonc`). Cloudflare's
+invocation logs are off (`invocation_logs: false`), because they record each request's full
+URL, query string included. So the logs hold only what the workers write themselves. Read
+them in the Cloudflare dashboard (the worker, then Logs), or stream them:
 
 ```bash
 pnpm exec wrangler tail toiletmap-server --env production
@@ -24,13 +26,18 @@ pnpm exec wrangler tail toiletmap-server --env production
 
 The logger is `src/utils/logger.ts`:
 
-- The request logger and the error handler write JSON lines
-  (`{level, message, timestamp, service, context}`) at info level and above in production
-  and preview. The shared `logger` used by services writes `[time] LEVEL: message {context}`.
+- Every line is JSON (`{level, message, timestamp, service, context}`) in production and
+  preview, and `[time] LEVEL: message {context}` in development (`configureLogger`, from
+  `ENVIRONMENT`). The one exception is the token verifier in `packages/auth`: it writes its
+  own `console.warn` when a JWKS refetch fails.
 - Each request logs "Incoming request" and "Request completed" with a `requestId`, method,
   path, status, duration and `signedIn`. Never the query string. `/health*` is not logged.
 - Logs never identify a person: no IP, user agent, email, sub, contributor name or search
   term. The logger drops the keys in `PERSONAL_DATA_KEYS` as a backstop.
+- A caught error is under `error`, reduced by `errorForLog`: a database error to its name,
+  Prisma code and Postgres code (`sqlState`, which tells one `P2039` from another), a Zod
+  error to its issue paths and codes, and an error whose message may quote a token, a
+  response body or a secret to its name. Others keep their message and stack.
 
 Lines worth searching for:
 
@@ -42,13 +49,31 @@ Lines worth searching for:
 | "Auth0 Management API is not configured outside development" | Missing Management secrets: every signed-in write is queued and admin access is denied. |
 | "Failed to check whether user is blocked" | An Auth0 lookup failed; that user's writes are queued. |
 | "Could not read write_mode from SETTINGS" | KV is unreadable; the last known mode is used. |
+| "Auth0 signing keys unavailable; treating the request as anonymous" | Auth0's JWKS could not be fetched: signed-in callers are anonymous, so their writes are queued. |
+| "Blocked a cookie-authenticated request from another origin" | A CSRF 403. |
+| "SITE_PROXY_SECRET is not set: place search answers any caller" | Once per isolate in a public environment: `/api/geocode` answers callers other than the site. |
+| "Nominatim budget used up" | The shared Nominatim budget is spent: place searches that need Nominatim answer 503 `geocoder_busy`. |
+| "Retention failed" | The cron's retention step failed, so old IPs were not cleared. The cron run shows as failed. |
 | "Dataset export refused" / "Dataset export failed" | See [dataset export](dataset-export.md#monitoring-and-failures). |
+| "Slack alert failed" / "Slack alert skipped" | A Slack message was not delivered, or not sent because building it failed (a count query, say). Has the alert and the HTTP status or error name. See [alerts](../../../../docs/write-safety.md#alerts). |
 | "Legacy GraphQL request" | One per GraphQL call, with the operation name. |
+| "Left a queued change pending: its payload could not be read" / "Rejected a queued change whose payload could not be read" | An approve or reject of a change the current schema refuses. Has the change id, type and the failing field paths and Zod codes. |
 
 The client worker logs CSP reports as `[csp] ...` lines
 ([client security](../../../toiletmap-client/docs/security.md#report-only)).
 
 ## Incidents
 
-Start with the [incident runbook](../../../../docs/runbooks/incident.md). It links the
-others in `docs/runbooks/`.
+First checks:
+
+1. `GET /health/ready` on the server and the site's home page, as the deploy's `smoke` job
+   does.
+2. Workers Logs for "Unhandled error" and the lines above.
+3. If a deploy just ran, [roll back](../../../../docs/deployment.md#rolling-back).
+4. If Auth0 is down, reads go on, signed-in writes are queued and `/admin` closes after
+   `PERMISSION_GRACE_MS` ([admin access](../../../../docs/auth.md#admin-access)).
+5. If bad data is arriving, use the [kill switch](../../../../docs/runbooks/kill-switch.md),
+   then [revert one account](../../../../docs/runbooks/revert-by-account.md).
+
+Then follow the [incident runbook](../../../../docs/runbooks/incident.md): severity, roles,
+containment, the log and the 72-hour personal-data breach steps.

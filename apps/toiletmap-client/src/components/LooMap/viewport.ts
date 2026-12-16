@@ -13,13 +13,15 @@ export interface Insets {
 }
 
 /**
- * What the details panel reports through `onLayoutChange` (shared contract P1): the viewport's
- * mode (where toasts go), collapsed ("peek") or expanded, and how much of the map container
- * it covers (a strip along the bottom).
+ * What the details panel reports through `onLayoutChange` whenever its size changes: the
+ * viewport's mode (where toasts go), collapsed ("peek") or expanded, and how much of the map
+ * container it covers (a strip along the bottom), so the map can keep the selected marker
+ * clear of it.
  */
 export interface PanelLayout {
   mode: "sheet" | "card";
   state: "peek" | "expanded";
+  /** Pixels of the map container the panel covers, measured in from each edge. */
   occludes: Insets;
 }
 
@@ -40,14 +42,14 @@ export interface PanPadding {
 export const NO_INSETS: Insets = Object.freeze({ top: 0, right: 0, bottom: 0, left: 0 });
 
 /** Clear space kept between the marker and anything covering the map. */
-export const REVEAL_MARGIN = 16;
+const REVEAL_MARGIN = 16;
 
 /**
  * The selected marker's icon (see looIcon.ts LOO_ICON_SIZE.highlighted): 28×44, anchored at
  * its tip (bottom centre). `panInside` keeps the anchor point inside the padding, so the icon
  * itself needs room above the point and half its width either side.
  */
-export const SELECTED_MARKER_SIZE: readonly [number, number] = [28, 44];
+const SELECTED_MARKER_SIZE: readonly [number, number] = [28, 44];
 
 const clampPx = (n: number) => (Number.isFinite(n) && n > 0 ? Math.round(n) : 0);
 

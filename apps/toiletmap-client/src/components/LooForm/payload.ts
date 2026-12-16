@@ -1,11 +1,12 @@
 import type { OpeningTimes, TriStateValue } from "toiletmap-design-system";
+import { FEATURE_LABELS } from "../../api/looFeatures";
 import type { LooDetail } from "../../api/loos";
 import { distanceMeters, type LatLng } from "./geometry";
 
 export type LooFormMode = "edit" | "add";
 
 /** Location changes smaller than this are treated as map/rounding jitter. */
-export const LOCATION_CHANGE_THRESHOLD_METERS = 0.5;
+const LOCATION_CHANGE_THRESHOLD_METERS = 0.5;
 
 export const TRI_STATE_FIELDS = [
   "accessible",
@@ -51,20 +52,19 @@ export const FIELD_LABELS: Record<LooFormField, string> = {
   notes: "Notes",
   paymentDetails: "Payment details",
   openingTimes: "Opening hours",
-  accessible: "Accessible",
-  allGender: "All gender",
-  men: "Men",
-  women: "Women",
-  children: "Children",
-  urinalOnly: "Urinal only",
-  babyChange: "Baby change",
-  radar: "RADAR key",
-  automatic: "Automatic",
-  noPayment: "Free",
+  accessible: FEATURE_LABELS.accessible,
+  allGender: FEATURE_LABELS.allGender,
+  men: FEATURE_LABELS.men,
+  women: FEATURE_LABELS.women,
+  children: FEATURE_LABELS.children,
+  urinalOnly: FEATURE_LABELS.urinalOnly,
+  babyChange: FEATURE_LABELS.babyChange,
+  radar: FEATURE_LABELS.radar,
+  automatic: FEATURE_LABELS.automatic,
+  noPayment: FEATURE_LABELS.noPayment,
 };
 
-export const boolToTri = (v: unknown): TriStateValue =>
-  v === true ? "true" : v === false ? "false" : "";
+const boolToTri = (v: unknown): TriStateValue => (v === true ? "true" : v === false ? "false" : "");
 
 export const triToBool = (v: TriStateValue): boolean | null =>
   v === "true" ? true : v === "false" ? false : null;
@@ -106,7 +106,7 @@ export function formStateFromLoo(
   };
 }
 
-export const openingTimesEqual = (a: OpeningTimes | null, b: OpeningTimes | null): boolean =>
+const openingTimesEqual = (a: OpeningTimes | null, b: OpeningTimes | null): boolean =>
   JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 
 export const locationMoved = (from: LatLng | null, to: LatLng | null): boolean => {

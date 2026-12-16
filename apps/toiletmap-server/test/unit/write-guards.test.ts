@@ -13,7 +13,7 @@ import {
   checkNonAdminLocation,
   isLargeMove,
   isNullIsland,
-} from "../../src/routes/loos/write-guards";
+} from "../../src/services/loo-write/write-guards";
 
 describe("isNullIsland", () => {
   it("is true only for exactly 0,0", () => {
@@ -105,13 +105,12 @@ describe("the shared loo id schema", () => {
     expect(looIdSchema.safeParse(value).success).toBe(false);
   });
 
-  it("is used for path ids, ?ids=, exclude, body ids, areaId and duplicateOf", () => {
+  it("is used for path ids, ?ids=, exclude, areaId and duplicateOf", () => {
     const bad = "zzzzzzzzzzzzzzzzzzzzzzzz";
     expect(looIdParamSchema.safeParse({ id: bad }).success).toBe(false);
     expect(idsQuerySchema.safeParse({ ids: `${id},${bad}` }).success).toBe(false);
     expect(idsQuerySchema.parse({ ids: id.toUpperCase() }).ids).toEqual([id]);
     expect(proximitySchema.safeParse({ lat: "51", lng: "0", exclude: bad }).success).toBe(false);
-    expect(createMutationSchema.safeParse({ id: bad }).success).toBe(false);
     expect(updateMutationSchema.safeParse({ areaId: bad }).success).toBe(false);
   });
 });

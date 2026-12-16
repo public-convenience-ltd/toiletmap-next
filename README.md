@@ -19,24 +19,27 @@ by Public Convenience Ltd. This monorepo holds:
 | `apps/toiletmap-app` | Flutter app |
 | `packages/auth` | `@toiletmap/auth`: Auth0 RS256 token verification, used by both workers |
 | `packages/opening-hours` | `@toiletmap/opening-hours`: opening-times validation, formatting and open-now |
+| `packages/api-contract` | `@toiletmap/api-contract`: REST response schemas (Zod) and shared limits, used by both workers |
+
+The three packages export their TypeScript source (`exports` in each `package.json`), so they
+have no build step.
 
 ## Run it locally
 
 1. Install Docker. Run `nvm use` (Node version from `.nvmrc`) and `corepack enable` (the pnpm
    version is pinned in `package.json`).
-2. `pnpm bootstrap`: installs dependencies, copies any missing env files from their examples
-   (server `.env` and `.dev.vars`, client `.dev.vars`), generates the Prisma clients, starts
-   the local Supabase database and applies new migrations. Safe to re-run.
+2. `pnpm bootstrap`: installs dependencies, turns on the pre-commit hook, copies the server's
+   `.env` from its example if missing, generates the Prisma clients, starts the local Supabase
+   database and applies new migrations. Safe to re-run.
 3. `pnpm dev`: the API and `/admin` on http://localhost:8787, the site on
    http://localhost:4321 and a mock Auth0 on http://127.0.0.1:44555, in one terminal.
-4. Sign in on the mock Auth0 page ("Continue as Test User"). For tokens and real Auth0, see
-   [docs/auth.md](docs/auth.md).
+4. Sign in on the mock Auth0 page: "Continue as Test User" (an admin) or "Sign in as Test
+   Contributor". For tokens and real Auth0, see [docs/auth.md](docs/auth.md#local-development).
 
 Notes:
 
-- Without `apps/toiletmap-client/.dev.vars` the client talks to the production API and Auth0.
-- The server's local values are in `env.development` in `apps/toiletmap-server/wrangler.jsonc`;
-  its env files only override them. With a server `.dev.vars`, Wrangler ignores `.env`.
+- Both workers' local values are in `env.development` of their `wrangler.jsonc`; a `.dev.vars`
+  only overrides them. `astro dev` picks `env.development` however it is started.
 - After pulling new migrations, re-run `pnpm bootstrap`, or
   `pnpm exec supabase migration up --local` in `apps/toiletmap-server`.
 - Stop or reset the database with `pnpm --filter toiletmap-server supabase:stop` or
@@ -62,6 +65,7 @@ server's typechecks and a Wrangler dry-run deploy. More in [docs/testing.md](doc
 | Topic | Where |
 | --- | --- |
 | How the system fits together | [docs/architecture.md](docs/architecture.md) |
+| Rules for any change, migrations | [AGENTS.md](AGENTS.md#hard-rules); [migrations](docs/deployment.md#migrations) |
 | Who can write, queueing, caps, kill switch | [docs/write-safety.md](docs/write-safety.md) |
 | Sign-in, tokens, admin access | [docs/auth.md](docs/auth.md) |
 | Running tests | [docs/testing.md](docs/testing.md); Playwright: [apps/toiletmap-client/e2e/README.md](apps/toiletmap-client/e2e/README.md) |
@@ -69,7 +73,7 @@ server's typechecks and a Wrangler dry-run deploy. More in [docs/testing.md](doc
 | Rate limits | [rate-limiting.md](apps/toiletmap-server/docs/operations/rate-limiting.md) |
 | Logs and health checks | [monitoring.md](apps/toiletmap-server/docs/operations/monitoring.md) |
 | Daily dataset export | [dataset-export.md](apps/toiletmap-server/docs/operations/dataset-export.md) |
-| REST API reference | `/api/docs` on a running server; [openapi.json](apps/toiletmap-server/docs/openapi.json) |
+| REST API reference | `/api/docs` on a running server; [openapi.json](apps/toiletmap-server/docs/openapi.json); for third parties, the site's `/developers` page and the [compatibility policy](apps/toiletmap-server/README.md#compatibility) |
 | API worker, input limits, legacy GraphQL | [apps/toiletmap-server/README.md](apps/toiletmap-server/README.md) |
 | Website worker | [apps/toiletmap-client/README.md](apps/toiletmap-client/README.md) |
 | Client headers, CSP, API proxy, redirects | [apps/toiletmap-client/docs/security.md](apps/toiletmap-client/docs/security.md) |
@@ -77,14 +81,20 @@ server's typechecks and a Wrangler dry-run deploy. More in [docs/testing.md](doc
 | Analytics | [apps/toiletmap-client/docs/analytics.md](apps/toiletmap-client/docs/analytics.md) |
 | Design system | [apps/toiletmap-design-system/README.md](apps/toiletmap-design-system/README.md) |
 | Mobile app | [apps/toiletmap-app/README.md](apps/toiletmap-app/README.md) |
+| Reporting a vulnerability | [SECURITY.md](SECURITY.md) |
 | Runbooks | [incidents](docs/runbooks/incident.md) (start here), [kill switch](docs/runbooks/kill-switch.md), [revert an account](docs/runbooks/revert-by-account.md), [erase a contributor](docs/runbooks/erase-contributor.md), [restore](docs/runbooks/restore.md), [rotate credentials](docs/runbooks/credential-rotation.md), [cutover and rollback](docs/runbooks/cutover-checklist.md) |
 
 ## Contributing
 
-Open a pull request; the template lists the checks. `pnpm check:fix` runs Biome with fixes,
-and a pre-commit hook runs it on staged files. Merging to `main` deploys to production (see
+Open a pull request; the template lists the checks. Every change follows the
+[hard rules](AGENTS.md#hard-rules), whoever writes it. `pnpm check:fix` runs Biome with fixes,
+and a pre-commit hook (`.husky/pre-commit`, turned on by `pnpm bootstrap`) runs it on staged
+files. Merging to `main` deploys to production (see
 [docs/deployment.md](docs/deployment.md)). AI agents: read [AGENTS.md](AGENTS.md).
 
 ## Licence
 
 MIT. See [LICENCE](LICENCE).
+
+The bundled Open Sans font files (`@fontsource/open-sans`) are under the SIL Open Font License
+1.1; both builds ship its licence text beside them (`open-sans-LICENSE.txt`).

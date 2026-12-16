@@ -13,7 +13,7 @@
   height: calc(var(--app-height, 100vh) - var(--drawer-offset));
   overflow-y: auto;
   overscroll-behavior: contain;
-  background-color: var(--color-white);
+  background-color: var(--color-base-white);
   z-index: var(--z-drawer);
   padding: var(--space-s) calc(var(--space-s) + var(--safe-right, 0px))
     calc(var(--space-s) + var(--safe-bottom, 0px)) calc(var(--space-s) + var(--safe-left, 0px));

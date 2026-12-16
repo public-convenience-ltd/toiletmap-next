@@ -1,11 +1,13 @@
 import { createSign, generateKeyPairSync } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { AUTH0_TIMEOUT_MS } from "./fetch-timeout";
 import {
   __jwksTestUtils,
   authenticateToken,
   JwksUnavailableError,
   matchesAudience,
   normalizeUser,
+  TokenVerificationError,
 } from "./verify";
 
 describe("matchesAudience", () => {
@@ -107,7 +109,7 @@ describe("authenticateToken", () => {
   it("accepts a valid token", async () => {
     const user = await authenticateToken(sign(validClaims()), env);
     expect(user.sub).toBe("auth0|abc");
-    expect(fetchMock).toHaveBeenCalledWith(JWKS_URI);
+    expect(fetchMock).toHaveBeenCalledWith(JWKS_URI, expect.anything());
   });
 
   it("requires exp", async () => {
@@ -200,6 +202,45 @@ describe("authenticateToken", () => {
     }
   });
 
+  describe("when Auth0 accepts the request and never answers", () => {
+    /** Serves nothing: rejects only when the request's signal aborts, as a real fetch does. */
+    const hang = () =>
+      fetchMock.mockImplementation(
+        (_uri: string, init?: RequestInit) =>
+          new Promise((_resolve, reject) => {
+            init?.signal?.addEventListener("abort", () =>
+              reject(new DOMException("aborted", "AbortError")),
+            );
+          }),
+      );
+
+    it("gives up after AUTH0_TIMEOUT_MS with JwksUnavailableError", async () => {
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      hang();
+      const result = authenticateToken(sign(validClaims()), env);
+      const rejected = expect(result).rejects.toBeInstanceOf(JwksUnavailableError);
+      await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+      await vi.advanceTimersByTimeAsync(AUTH0_TIMEOUT_MS);
+      await rejected;
+    });
+
+    it("keeps verifying with earlier keys", async () => {
+      vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+      try {
+        await authenticateToken(sign(validClaims()), env);
+        vi.setSystemTime(Date.now() + 11 * 60 * 1000);
+        hang();
+        const result = authenticateToken(sign(validClaims()), env);
+        await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+        await vi.advanceTimersByTimeAsync(AUTH0_TIMEOUT_MS);
+        expect((await result).sub).toBe("auth0|abc");
+      } finally {
+        warn.mockRestore();
+      }
+    });
+  });
+
   it("retries once itself when a shared fetch it joined fails", async () => {
     let calls = 0;
     fetchMock.mockImplementation(() => {
@@ -232,6 +273,56 @@ describe("authenticateToken", () => {
     await expect(authenticateToken(sign(validClaims()), env)).rejects.toBeInstanceOf(
       JwksUnavailableError,
     );
+  });
+
+  describe("never puts the token in an error", () => {
+    /** The error `authenticateToken` rejects `token` with. */
+    const rejection = async (token: string) => {
+      const error = await authenticateToken(token, env).then(
+        () => expect.fail("the token was accepted"),
+        (reason: unknown) => reason,
+      );
+      expect(error).toBeInstanceOf(TokenVerificationError);
+      expect(error).not.toHaveProperty("cause");
+      const { name, message, stack } = error as Error;
+      for (const text of [name, message, stack ?? ""]) {
+        expect(text).not.toContain(token);
+        // Nor any part of it (header, claims or signature).
+        for (const part of token.split(".").filter((p) => p.length > 8)) {
+          expect(text).not.toContain(part);
+        }
+      }
+      return error as Error;
+    };
+
+    it("an expired token", async () => {
+      const error = await rejection(sign({ ...validClaims(), exp: now() - 10 }));
+      expect(error.name).toBe("JwtTokenExpired");
+      expect(error.message).toBe("The token has expired");
+    });
+
+    it("a malformed token", async () => {
+      const error = await rejection("not-a-jwt-but-a-long-secret-looking-string");
+      expect(error.name).toBe("JwtTokenInvalid");
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    it("a token whose parts are not JSON", async () => {
+      const error = await rejection(
+        `${Buffer.from("{not json secret-header").toString("base64url")}.${Buffer.from("secret-payload").toString("base64url")}.c2lnbmF0dXJlLXNlY3JldA`,
+      );
+      expect(error.message).not.toMatch(/secret/);
+    });
+
+    it("a token signed with another key", async () => {
+      const error = await rejection(sign(validClaims(), { ...keyPair("key-1"), kid: "key-1" }));
+      expect(error.name).toBe("JwtTokenSignatureMismatched");
+    });
+
+    it("a token for another audience", async () => {
+      const error = await rejection(sign({ ...validClaims(), aud: "https://other.example" }));
+      expect(error.name).toBe("JwtTokenAudience");
+    });
   });
 });
 

@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { parseCss } from "../../../toiletmap-design-system/src/components/Button/css.testutil";
+import { classesIn, readWithImports } from "../../../toiletmap-design-system/src/css.testutil";
 import {
   Badge,
   Button,
@@ -16,7 +16,6 @@ import {
   Stack,
   StatTile,
   Tag,
-  TextArea,
   VisuallyHidden,
 } from "../../src/admin/components/ds";
 import { Layout } from "../../src/admin/components/Layout";
@@ -29,23 +28,6 @@ const root = path.resolve(import.meta.dirname, "../..");
 const designSystem = path.resolve(root, "../toiletmap-design-system/src");
 const adminCssPath = path.join(root, "src/admin/styles/admin.css");
 const spritePath = path.resolve(root, "../toiletmap-client/public/sprites/solid.svg");
-
-/** A stylesheet and everything it @imports, in order. */
-const readWithImports = (file: string): string =>
-  readFileSync(file, "utf8").replace(/@import\s+"([^"]+)";/g, (_match, href: string) =>
-    readWithImports(path.resolve(path.dirname(file), href)),
-  );
-
-/** Every class name used in a selector of the stylesheet. */
-const classesIn = (css: string) => {
-  const classes = new Set<string>();
-  for (const rule of parseCss(css)) {
-    for (const selector of rule.selectors) {
-      for (const match of selector.matchAll(/\.(-?[_a-zA-Z][\w-]*)/g)) classes.add(match[1]);
-    }
-  }
-  return classes;
-};
 
 const designSystemCss = readWithImports(path.join(designSystem, "stylesheet.css"));
 const adminCss = readFileSync(adminCssPath, "utf8");
@@ -92,7 +74,6 @@ const designSystemCopies: [string, unknown][] = [
   ["Icon labelled", Icon({ icon: "check", size: "large", label: "Done" })],
   ["InputField", InputField({ name: "q" })],
   ["Select", Select({ name: "s", children: "" })],
-  ["TextArea", TextArea({ name: "t" })],
   ["Center", Center({ gutter: true, text: true, article: true, children: "x" })],
   ...(["3xs", "2xs", "xs", "s", "m", "l", "xl", "2xl", "3xl"] as const).map(
     (space): [string, unknown] => [`Stack ${space}`, Stack({ space, children: "x" })],
@@ -160,12 +141,43 @@ describe("admin design-system components", () => {
     expect(html).toContain('href="/admin/sprites/solid.svg#check"');
     expect(html).toContain('aria-hidden="true"');
   });
+
+  it("Button is a link when it has href, like the site's (a link takes no type)", async () => {
+    expect(await render(Button({ href: "/x", children: "Open" }))).toBe(
+      '<a href="/x" class="button">Open</a>',
+    );
+    // @ts-expect-error a link (it has href) takes no type, so cannot pose as a submit button
+    expect(Button({ href: "/x", type: "submit", children: "Go" })).toBeDefined();
+  });
 });
 
 describe("admin styles", () => {
   it("builds on the design system's whole stylesheet", () => {
     expect(readFileSync(path.join(root, "src/admin/styles.ts"), "utf8")).toContain(
       'import "toiletmap-design-system/stylesheet.css"',
+    );
+  });
+
+  it("serves Open Sans from /admin, not Google Fonts", () => {
+    expect(readFileSync(path.join(root, "src/admin/styles.ts"), "utf8")).toContain(
+      'import "toiletmap-design-system/fonts.css"',
+    );
+    expect(readFileSync(path.join(root, "src/admin/components/Layout.tsx"), "utf8")).not.toMatch(
+      /fonts\.(googleapis|gstatic)\.com/,
+    );
+  });
+
+  // The policy has font-src 'self' (no data:), so the build must keep fonts as files under
+  // /admin/fonts/, with the licence the SIL Open Font License requires beside them.
+  it("builds the font files into /admin/fonts/ with their licence, never as data: URLs", () => {
+    const config = readFileSync(path.join(root, "vite.config.client.ts"), "utf8");
+    expect(config).toContain("base: '/admin/',");
+    expect(config).toContain("const isFont = (name: string | undefined) => /\\.woff2?$/.test(");
+    expect(config).toContain("assetsInlineLimit: (file) => (isFont(file) ? false : undefined),");
+    expect(config).toContain("isFont(asset.names[0]) ? 'fonts/[name].[ext]'");
+    expect(config).toContain(".resolve('@fontsource/open-sans/LICENSE')");
+    expect(config).toContain(
+      "[openSansLicence, path.join(outDir, 'fonts/open-sans-LICENSE.txt')],",
     );
   });
 

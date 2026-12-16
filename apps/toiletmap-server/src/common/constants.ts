@@ -1,4 +1,4 @@
-export const RECENT_WINDOW_DAYS = 30;
+import { MAX_SEARCH_OFFSET } from "@toiletmap/api-contract/limits";
 
 /**
  * The required length for loo IDs.
@@ -25,14 +25,6 @@ export const DEFAULT_PROXIMITY_RADIUS = 1000;
  * Maximum proximity radius in meters for nearby loo searches
  */
 export const MAX_PROXIMITY_RADIUS = 50000;
-
-/**
- * Largest row offset (`(page - 1) * limit`) the search endpoint accepts. The
- * whole dataset, inactive loos included, is a few tens of thousands of rows,
- * so every page the admin explorer offers fits even at 10 per page; it only
- * stops absurd offsets.
- */
-export const MAX_SEARCH_OFFSET = 100_000;
 
 /** Highest `page` the search endpoint accepts (reachable only at `limit=1`). */
 export const MAX_SEARCH_PAGE = MAX_SEARCH_OFFSET + 1;
@@ -61,6 +53,12 @@ export const MIN_GEOHASH_PREFIX_LENGTH = 4;
 export const MAX_GEOHASH_PREFIX_LENGTH = 12;
 
 /**
+ * The geohash alphabet as a regex character class: lowercase base32 without a,
+ * i, l and o. It holds no LIKE wildcard (`%`, `_`) or escape character (`\`).
+ */
+export const GEOHASH_CHARACTER_CLASS = "[0-9bcdefghjkmnpqrstuvwxyz]";
+
+/**
  * Proximity searches wider than this (metres) count as heavy reads and take
  * the stricter per-IP limit. The website asks for 100-150 m and the Flutter
  * app's radius setting tops out at 5000 m.
@@ -87,3 +85,13 @@ export const LOO_ID_PATTERN = /^[0-9a-f]{24}$/;
  * (matches the client's "big move" warning).
  */
 export const MAX_DIRECT_MOVE_METRES = 50;
+
+/**
+ * How close (metres) a toilet already on the map must be to a proposed new one for the review
+ * queue to list it. The site's add form asks "same toilet?" within the same distance
+ * (`DUPLICATE_RADIUS_METERS` in the client's LocationPicker/nearby.ts).
+ */
+export const REVIEW_NEARBY_RADIUS_METRES = 30;
+
+/** Methods that cannot change state: the CSRF check and the write kill switch let them through. */
+export const SAFE_METHODS: ReadonlySet<string> = new Set(["GET", "HEAD", "OPTIONS"]);

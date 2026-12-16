@@ -1,22 +1,23 @@
+import { DATASET_LATEST_MANIFEST_KEY } from "@toiletmap/api-contract";
 import {
   type DatasetManifest,
   type ExportOutcome,
-  LATEST_MANIFEST_KEY,
   parseManifest,
   runDatasetExport,
 } from "../../../services/export";
 import type { AppContext, Env } from "../../../types";
-import { getEnvironmentName } from "../../../utils/environment";
-import { createLogger } from "../../../utils/logger";
+import { logger } from "../../../utils/logger";
 import { runInBackground } from "../../../utils/run-in-background";
 import { Button, Notice } from "../../components/ds";
+import { findNotice, type NoticeTable } from "../../utils/notices";
+import { formatDateTime } from "../../utils/time";
 
 /** Where the panel lives (the dataset explorer), and where the button returns to. */
 const PANEL_PATH = "/admin/loos";
 
 /**
- * Fixed notice codes. The redirect carries only a code, never free text, so
- * nothing is reflected into the page; the panel itself shows the numbers.
+ * Fixed notice codes (see utils/notices.ts), in `?export=` because the panel shares
+ * /admin/loos; the panel itself shows the numbers.
  */
 const NOTICES = {
   published: { tone: "success", text: "Dataset regenerated and published." },
@@ -48,7 +49,7 @@ const NOTICES = {
     tone: "warning",
     text: "The export failed. The previous files are still published. Check the logs.",
   },
-} as const;
+} as const satisfies NoticeTable;
 
 type NoticeCode = keyof typeof NOTICES;
 
@@ -63,19 +64,12 @@ export type DatasetExportStatus =
 export const loadDatasetExportStatus = async (env: Env): Promise<DatasetExportStatus> => {
   if (!env.EXPORTS) return { configured: false };
   try {
-    const object = await env.EXPORTS.get(LATEST_MANIFEST_KEY);
+    const object = await env.EXPORTS.get(DATASET_LATEST_MANIFEST_KEY);
     return { configured: true, manifest: parseManifest(object ? await object.text() : null) };
   } catch {
     return { configured: true, manifest: null, error: true };
   }
 };
-
-const formatGeneratedAt = (iso: string) =>
-  new Intl.DateTimeFormat("en-GB", {
-    dateStyle: "medium",
-    timeStyle: "short",
-    timeZone: "Europe/London",
-  }).format(new Date(iso));
 
 const formatMegabytes = (bytes: number) => `${(bytes / 1e6).toFixed(2)} MB`;
 
@@ -87,7 +81,7 @@ export const DatasetExportPanel = ({
   status: DatasetExportStatus;
   notice: string | undefined;
 }) => {
-  const banner = notice && Object.hasOwn(NOTICES, notice) ? NOTICES[notice as NoticeCode] : null;
+  const banner = findNotice(NOTICES, notice);
   const manifest = status.configured ? status.manifest : null;
   return (
     <section class="admin-card" aria-labelledby="dataset-export-heading">
@@ -100,7 +94,7 @@ export const DatasetExportPanel = ({
             {!status.configured
               ? "Export storage is not configured in this environment (production only)."
               : manifest
-                ? `Last published ${formatGeneratedAt(manifest.generatedAt)}: ${manifest.rowCount.toLocaleString("en-GB")} toilets, ${manifest.files
+                ? `Last published ${formatDateTime(new Date(manifest.generatedAt))}: ${manifest.rowCount.toLocaleString("en-GB")} toilets, ${manifest.files
                     .map((file) => `${file.format.toUpperCase()} ${formatMegabytes(file.size)}`)
                     .join(", ")}.`
                 : status.error
@@ -139,7 +133,6 @@ export const datasetRegenerate = async (c: AppContext) => {
     return c.text("Cross-origin request refused", 403);
   }
 
-  const logger = createLogger(getEnvironmentName(c.env));
   logger.info("Dataset export requested from admin");
 
   const looService = c.get("looService");

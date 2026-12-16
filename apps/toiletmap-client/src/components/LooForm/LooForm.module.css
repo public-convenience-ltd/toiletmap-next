@@ -30,18 +30,6 @@
   color: var(--color-text-muted);
 }
 
-/* What a save will do (goes live / a moderator checks), said once, above the questions. */
-.saveNotice {
-  margin-bottom: var(--space-m);
-  font-size: var(--text--1);
-}
-
-.saveNotice a {
-  position: relative;
-  color: inherit;
-  font-weight: 600;
-}
-
 .alerts:focus,
 .errorSummary:focus,
 .outcome:focus {
@@ -304,6 +292,18 @@
   font-weight: 600;
 }
 
+/* What Save will do: plain text just above the sticky bar that holds the Save button. */
+.saveLine {
+  margin: var(--space-m) 0 0;
+  font-size: var(--text--1);
+  color: var(--color-text-muted);
+}
+
+.saveLine a {
+  position: relative;
+  font-weight: 600;
+}
+
 /* Edit only: the quiet "Report a problem" / "Restore it" line under the last question. */
 .reportProblem {
   margin: var(--space-m) 0 0;
@@ -357,7 +357,7 @@
   }
 
   /* A 44px-tall hit area around the inline link, without making the line any taller. */
-  .saveNotice a::after,
+  .saveLine a::after,
   .reportProblem a::after {
     content: "";
     position: absolute;

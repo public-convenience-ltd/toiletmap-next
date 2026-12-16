@@ -5,9 +5,9 @@ import {
   CSP_REPORT_ONLY_HEADER,
   cmsContentSecurityPolicy,
   crossOriginOpenerPolicy,
-  REMOTE_IMAGE_ORIGINS,
   SITE_CSP_ENFORCED,
 } from "../src/server/csp/securityHeaders";
+import { AUTH_URL, SERVER_URL } from "./support/env";
 import { expect, authedTest as test } from "./support/fixtures";
 import { looForm, openEditForm } from "./support/form";
 import { detailsPanelHeading, waitForMap } from "./support/map";
@@ -39,11 +39,6 @@ declare global {
   }
 }
 
-const ONE_PIXEL_PNG = Buffer.from(
-  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=",
-  "base64",
-);
-
 const SITE_CSP = SITE_CSP_ENFORCED ? CSP_HEADER : CSP_REPORT_ONLY_HEADER;
 const CMS_CSP = CMS_CSP_ENFORCED ? CSP_HEADER : CSP_REPORT_ONLY_HEADER;
 
@@ -65,12 +60,18 @@ async function collectViolations(page: Page): Promise<void> {
   });
 }
 
-/** Lets late loads (tiles, lazy chunks, fonts) and the async violation events land. */
+/**
+ * Lets late loads (tiles, lazy chunks, fonts) finish, then lets the page run the tasks it has
+ * queued, which include the violation events those loads raised.
+ */
 async function settle(page: Page): Promise<void> {
   await page.waitForLoadState("networkidle").catch(() => {
-    // Polling (the map's sync) can keep the network busy: the timeout below still applies.
+    // Polling (the map's sync) can keep the network busy: check what has landed so far.
   });
-  await page.waitForTimeout(500);
+  await page.evaluate(
+    () =>
+      new Promise<void>((resolve) => requestAnimationFrame(() => setTimeout(() => resolve(), 0))),
+  );
 }
 
 async function expectNoViolations(page: Page): Promise<void> {
@@ -140,15 +141,18 @@ test.describe("Content Security Policy", () => {
     await expectNoViolations(page);
   });
 
+  test("the developers page", async ({ page }) => {
+    const response = await page.goto("/developers");
+    expectSitePolicy(response);
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("Toilet Map API");
+    await expectNoViolations(page);
+  });
+
   test("the blog and every post (images, avatars and the inline share script)", async ({
     page,
   }) => {
-    // Remote post images are answered locally (no network in tests). The browser checks the
+    // Remote post images are answered locally (support/network.ts). The browser checks the
     // CSP before a request is made, so a host img-src doesn't allow is still reported.
-    await page.route(
-      (url) => (REMOTE_IMAGE_ORIGINS as readonly string[]).includes(url.origin),
-      (route) => route.fulfill({ contentType: "image/png", body: ONE_PIXEL_PNG }),
-    );
     expectSitePolicy(await page.goto("/posts"));
     await expectNoViolations(page);
     const links = page.locator(".post-list__title a");
@@ -174,6 +178,15 @@ test.describe("Content Security Policy", () => {
     const response = await page.goto("/feedback");
     expectSitePolicy(response);
     await expect(page.getByRole("heading", { level: 1 })).toHaveText("Send us feedback");
+    await expectNoViolations(page);
+  });
+
+  test("the dataset reference, with its header row open", async ({ page }) => {
+    const response = await page.goto("/dataset/reference");
+    expectSitePolicy(response);
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("Dataset Reference");
+    await page.getByText(/^Show the header row/).click();
+    await expect(page.locator("details pre")).toBeVisible();
     await expectNoViolations(page);
   });
 
@@ -210,6 +223,109 @@ test.describe("Content Security Policy", () => {
     await expect(
       page.getByRole("heading", { level: 1, name: "CMS sign-in isn't configured yet" }),
     ).toBeVisible();
+    await expectNoViolations(page);
+  });
+});
+
+/**
+ * The server worker's own policy (apps/toiletmap-server/src/middleware/security-headers.ts),
+ * which is enforced: strict on the admin, looser on the Swagger UI page only. The admin runs
+ * on the server's origin, signed in with the access token as its session cookie.
+ */
+test.describe("Content Security Policy on the server worker", () => {
+  test.beforeEach(async ({ page, context, apiToken }) => {
+    await collectViolations(page);
+    // Only the admin's own session: not the site's cookies, which share the host.
+    await context.clearCookies();
+    await context.addCookies([
+      { name: "access_token", value: apiToken, url: SERVER_URL, httpOnly: true },
+    ]);
+    // The toilet page's map embed (www.openstreetmap.org) gets an empty page from
+    // support/network.ts. The browser checks frame-src before the request is made.
+  });
+
+  function expectStrictPolicy(response: Response | null): void {
+    expect(response?.status(), `status of ${response?.url()}`).toBe(200);
+    const policy = response?.headers()[CSP_HEADER.toLowerCase()] ?? "";
+    expect(policy).toContain("script-src 'self';");
+    expect(policy).toContain("frame-ancestors 'none'");
+    expect(policy).not.toContain("unsafe");
+  }
+
+  test("the admin's pages, under the strict policy", async ({ page, loos }) => {
+    const loo = await loos.create({}, "csp-admin");
+
+    expectStrictPolicy(await page.goto(`${SERVER_URL}/admin`));
+    await expect(page.getByRole("heading", { level: 2, name: "Map health" })).toBeVisible();
+    // The bars are drawn (an SVG attribute, not an inline style).
+    const bar = page.locator(".admin-meter__track").first();
+    await expect(bar).toBeVisible();
+    expect((await bar.boundingBox())?.width).toBeGreaterThan(100);
+    await expectNoViolations(page);
+
+    // The explorer's island reads its JSON config and renders the table.
+    expectStrictPolicy(
+      await page.goto(`${SERVER_URL}/admin/loos?search=${encodeURIComponent(loo.name ?? "")}`),
+    );
+    await expect(
+      page.locator("#loos-app-root").getByRole("link", { name: loo.name ?? "" }),
+    ).toBeVisible();
+    await expectNoViolations(page);
+
+    expectStrictPolicy(await page.goto(`${SERVER_URL}/admin/loos/${loo.id}`));
+    await expect(page.locator("iframe.admin-map")).toBeVisible();
+    await expectNoViolations(page);
+
+    for (const path of ["/admin/pending", "/admin/feedback"]) {
+      expectStrictPolicy(await page.goto(`${SERVER_URL}${path}`));
+      await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+      await expectNoViolations(page);
+    }
+  });
+
+  test("an admin form sent after the session ran out still reaches sign-in", async ({
+    page,
+    context,
+    loos,
+  }) => {
+    // Browsers apply form-action to the redirects after a form post:
+    // /admin/pending/:id/reject -> /admin/login -> the sign-in origin.
+    const loo = await loos.create({}, "csp-admin-form");
+    const queued = await fetch(`${SERVER_URL}/api/loos/${loo.id}/report`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ reason: "not_public" }),
+    });
+    expect(queued.status).toBe(202);
+    const { id } = (await queued.json()) as { id: string };
+    loos.trackPendingChange(id);
+
+    await page.goto(`${SERVER_URL}/admin/pending?order=newest`);
+    const card = page.locator(`#change-${id}`);
+    await expect(card).toBeVisible();
+    await context.clearCookies();
+    await card.getByRole("button", { name: /^Reject/ }).click();
+    await page.waitForURL((url) => url.origin === new URL(AUTH_URL).origin);
+    await expectNoViolations(page);
+  });
+
+  test("the API docs (Swagger UI), under their own policy", async ({ page }) => {
+    const response = await page.goto(`${SERVER_URL}/api/docs`);
+    expect(response?.status()).toBe(200);
+    const policy = response?.headers()[CSP_HEADER.toLowerCase()] ?? "";
+    expect(policy).toContain("'unsafe-inline'");
+    expect(policy).toContain("https://cdn.jsdelivr.net");
+    // Swagger UI itself comes from the CDN, which tests never reach (support/network.ts): the
+    // page asks for it with Subresource Integrity, and the policy lets it, inline start-up
+    // script included (the browser checks the CSP before the request is refused).
+    const cdn = /^https:\/\/cdn\.jsdelivr\.net\//;
+    const script = page.locator("script[src]");
+    const stylesheet = page.locator("link[rel=stylesheet]");
+    await expect(script).toHaveAttribute("src", cdn);
+    await expect(stylesheet).toHaveAttribute("href", cdn);
+    for (const asset of [script, stylesheet]) {
+      await expect(asset).toHaveAttribute("integrity", /^sha384-/);
+    }
     await expectNoViolations(page);
   });
 });

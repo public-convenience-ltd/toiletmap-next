@@ -1,2 +1,5 @@
-# Run Biome check on staged files with auto-fix
+#!/bin/sh
+# Run Biome check on staged files with auto-fix. Git runs this directly:
+# `pnpm bootstrap` points core.hooksPath at this directory.
+set -e
 pnpm exec biome check --staged --write --no-errors-on-unmatched

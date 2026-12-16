@@ -6,6 +6,27 @@ export async function waitForMap(page: Page): Promise<void> {
 }
 
 /**
+ * The view the map last remembered (localStorage, `MAP_VIEW_STORAGE_KEY` in mapView.ts): where
+ * it opens next, and where the add form opens from a link that carries no view (the header's
+ * "Add a toilet").
+ */
+const rememberedMapView = (page: Page) =>
+  page.evaluate(
+    () =>
+      JSON.parse(localStorage.getItem("toiletmap-map-view") ?? "null") as {
+        lat: number;
+        lng: number;
+        zoom: number;
+      } | null,
+  );
+
+/** Whether the map remembers a view within 1e-4 degrees of `at`. */
+export const remembersViewAt = async (page: Page, at: { lat: number; lng: number }) => {
+  const view = await rememberedMapView(page);
+  return !!view && Math.abs(view.lat - at.lat) < 1e-4 && Math.abs(view.lng - at.lng) < 1e-4;
+};
+
+/**
  * A random spot for a deep-linked fixture, in its own region away from the default home view
  * (so the home tests only ever see seed rows) and from the random fixture band in
  * support/api.ts. Random rather than fixed so that tests running at the same time (other
@@ -95,6 +116,8 @@ export async function closeDetailsWithEscape(page: Page): Promise<void> {
 
 /**
  * Closes the details panel with its buttons: Close (collapses), then Close again (closes).
+ * No spec calls it today; `e2e/README.md` lists it with the other panel helpers.
+ * @public
  */
 export async function closeDetails(page: Page): Promise<void> {
   await collapseDetails(page);
@@ -250,24 +273,27 @@ export async function clickMarkerAt(
 /**
  * The plain marker drawn where `box` (a marker's bounding box) was, once it is
  * there: after the panel closes, the marker is redrawn (and the map may still
- * be settling), so this waits for it rather than measuring too early.
+ * be settling), so this waits for it rather than measuring too early. Both icons
+ * are anchored at the pin's tip (bottom centre), so it is found by its tip.
  */
-export async function markerAt(
+export function markerAt(
   page: Page,
   box: { x: number; y: number; width: number; height: number },
 ): Promise<Locator> {
+  return markerWithTipAt(page, { x: box.x + box.width / 2, y: box.y + box.height });
+}
+
+/** The marker whose tip (bottom centre) is at `tip`, once one is drawn there. */
+export async function markerWithTipAt(page: Page, tip: { x: number; y: number }): Promise<Locator> {
   const markers = page.locator("#map .loo-marker");
   const findIndex = () =>
     markers.evaluateAll(
-      (elements, b) =>
+      (elements, t) =>
         elements.findIndex((el) => {
           const r = el.getBoundingClientRect();
-          return (
-            Math.abs(r.left + r.width / 2 - (b.x + b.width / 2)) < 2 &&
-            Math.abs(r.bottom - (b.y + b.height)) < 2
-          );
+          return Math.abs(r.left + r.width / 2 - t.x) < 3 && Math.abs(r.bottom - t.y) < 3;
         }),
-      box,
+      tip,
     );
   let index = -1;
   await expect
@@ -280,6 +306,30 @@ export async function markerAt(
     )
     .toBeGreaterThanOrEqual(0);
   return markers.nth(index);
+}
+
+/**
+ * How long a drag holds still before letting go, so Leaflet flings nothing. Leaflet works out
+ * the speed from the pointer positions of the last 50 ms before release (`_prunePositions` in
+ * leaflet/src/map/handler/Map.Drag.js), recorded on animation frames: a pause well past that
+ * leaves no speed. It is a span of the page's time with no state to wait for instead.
+ */
+export const NO_FLING_PAUSE_MS = 200;
+
+/**
+ * Drags with the mouse from `from` by `by`, slowly enough (and pausing before letting go) that
+ * Leaflet applies no inertia.
+ */
+export async function drag(
+  page: Page,
+  from: { x: number; y: number },
+  by: { x: number; y: number },
+): Promise<void> {
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down();
+  await page.mouse.move(from.x + by.x, from.y + by.y, { steps: 10 });
+  await page.waitForTimeout(NO_FLING_PAUSE_MS);
+  await page.mouse.up();
 }
 
 /**

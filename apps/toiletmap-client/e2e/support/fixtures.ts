@@ -11,11 +11,12 @@ import {
 } from "./api";
 import { deleteLoos, deletePendingChanges } from "./db";
 import { CLIENT_URL } from "./env";
+import { blockRemoteHosts } from "./network";
 
 export type StorageState = Awaited<ReturnType<BrowserContext["storageState"]>>;
 
 /** Creates toilets for one test and deletes them (plus pending changes) afterwards. */
-export interface LooFactory {
+interface LooFactory {
   /** Creates a toilet via the API as the mock "Test User". Name and location are randomised. */
   create(input?: Partial<LooInput>, label?: string): Promise<ApiLoo>;
   /** Registers a toilet created some other way (e.g. through the UI) for clean-up. */
@@ -35,34 +36,18 @@ type WorkerFixtures = {
   authState: StorageState;
 };
 
-/** 1×1 transparent PNG served instead of OpenStreetMap tiles. */
-const BLANK_PNG = Buffer.from(
-  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=",
-  "base64",
-);
-
-/**
- * Never hit tile.openstreetmap.org from tests (usage policy, speed, flakiness).
- * Leaflet behaves the same with blank tiles.
- */
-export async function blockMapTiles(context: BrowserContext): Promise<void> {
-  await context.route(/^https:\/\/([a-z]\.)?tile\.openstreetmap\.org\//, (route) =>
-    route.fulfill({ status: 200, contentType: "image/png", body: BLANK_PNG }),
-  );
-}
-
 /**
  * Signs in through the client's real flow: /auth/login → mock Auth0 login page
- * → "Continue as Test User" → /auth/callback (sets access_token, id_token and
- * the signed_in flag) → /.
+ * → "Continue as Test User" → /auth/callback (sets access_token, id_token, the
+ * signed_in flag and, as Test User is an admin, the admin_link flag) → /.
  */
-export async function signInThroughMockAuth(page: Page): Promise<void> {
+async function signInThroughMockAuth(page: Page): Promise<void> {
   await page.goto("/auth/login");
   await page.getByRole("button", { name: /^Continue as / }).click();
   await page.waitForURL(`${CLIENT_URL}/`);
   const names = (await page.context().cookies(CLIENT_URL)).map((c) => c.name);
   expect(names, "callback should set the session cookies").toEqual(
-    expect.arrayContaining(["access_token", "id_token", "signed_in"]),
+    expect.arrayContaining(["access_token", "id_token", "signed_in", "admin_link"]),
   );
 }
 
@@ -72,7 +57,7 @@ export async function signInThroughMockAuth(page: Page): Promise<void> {
  * "Test User"), minus the `Secure` flag.
  * `id_token` is omitted: nothing in the client reads it after sign-in.
  */
-export async function injectedSessionState(user?: MockUser): Promise<StorageState> {
+async function injectedSessionState(user?: MockUser): Promise<StorageState> {
   const accessToken = await issueAccessToken(user);
   const { hostname } = new URL(CLIENT_URL);
   const expires = Math.floor(Date.now() / 1000) + 86_400;
@@ -81,6 +66,8 @@ export async function injectedSessionState(user?: MockUser): Promise<StorageStat
     cookies: [
       { ...cookie, name: "access_token", value: accessToken, httpOnly: true },
       { ...cookie, name: "signed_in", value: "1", httpOnly: false },
+      // The default "Test User" has access:admin; a MockUser has no permissions.
+      ...(user ? [] : [{ ...cookie, name: "admin_link", value: "1", httpOnly: false }]),
     ],
     origins: [],
   };
@@ -88,7 +75,7 @@ export async function injectedSessionState(user?: MockUser): Promise<StorageStat
 
 export const test = base.extend<TestFixtures, WorkerFixtures>({
   context: async ({ context }, use) => {
-    await blockMapTiles(context);
+    await blockRemoteHosts(context);
     await use(context);
   },
 
@@ -110,7 +97,7 @@ export const test = base.extend<TestFixtures, WorkerFixtures>({
         return;
       }
       const context = await browser.newContext({ baseURL: CLIENT_URL });
-      await blockMapTiles(context);
+      await blockRemoteHosts(context);
       const page = await context.newPage();
       await signInThroughMockAuth(page);
       const state = await context.storageState();
@@ -159,7 +146,7 @@ export const authedTest = test.extend<AuthedTestFixtures>({
   secondEditor: async ({ browser, authState }, use) => {
     const context = await browser.newContext({ baseURL: CLIENT_URL, storageState: authState });
     try {
-      await blockMapTiles(context);
+      await blockRemoteHosts(context);
       await use(await context.newPage());
     } finally {
       await context.close();

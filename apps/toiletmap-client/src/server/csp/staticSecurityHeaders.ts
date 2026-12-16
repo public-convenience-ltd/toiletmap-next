@@ -38,7 +38,7 @@ function rule(pattern: string, lines: string[]): string {
 }
 
 /** The catch-all rule: goes before every other rule in `_headers`. */
-export function staticCatchAllRule({ production, scriptHashes }: StaticHeadersOptions): string {
+function staticCatchAllRule({ production, scriptHashes }: StaticHeadersOptions): string {
   // Static assets are only ever served over HTTPS by Cloudflare.
   const base = baseSecurityHeaders({ pathname: "/", production, https: true });
   const [cspName, csp] = contentSecurityPolicyFor("/", {
@@ -52,13 +52,13 @@ export function staticCatchAllRule({ production, scriptHashes }: StaticHeadersOp
 }
 
 /** Paths the generated rules own: public/_headers must not have rules for them. */
-export const GENERATED_PATHS = ["/*", "/cms", "/cms/*"] as const;
+const GENERATED_PATHS = ["/*", "/cms", "/cms/*"] as const;
 
 /**
  * The /cms rules (Sveltia CMS, public/cms/): its own CSP and COOP, kept out of search results,
  * and no referrer to other sites. They go after the catch-all.
  */
-export function staticCmsRules(): string {
+function staticCmsRules(): string {
   const [cspName, csp] = contentSecurityPolicyFor("/cms/", {});
   const coop = crossOriginOpenerPolicy("/cms/");
   const lines = [

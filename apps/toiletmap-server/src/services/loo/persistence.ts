@@ -1,9 +1,6 @@
 import { randomBytes } from "crypto";
-import { LOO_ID_LENGTH } from "../../common/constants";
 import { Prisma } from "../../prisma";
 import type { LooMutationAttributes } from "./types";
-
-export { LOO_ID_LENGTH };
 
 /**
  * Generates a unique identifier for a new loo.
@@ -105,10 +102,7 @@ export type WriteActor = {
  * it (an anonymous change). Must run inside the same transaction as the write.
  */
 export const setWriteActorSub = async (tx: Prisma.TransactionClient, sub: string | null) => {
-  // biome-ignore lint/suspicious/noExplicitAny: Prisma 7.8.0 / TS 6.0.3 type gap (see insertLoo)
-  await (tx as any).$queryRaw(
-    Prisma.sql`SELECT set_config('toiletmap.actor_sub', ${sub ?? ""}, true)`,
-  );
+  await tx.$queryRaw(Prisma.sql`SELECT set_config('toiletmap.actor_sub', ${sub ?? ""}, true)`);
 };
 
 type InsertArgs = {
@@ -154,10 +148,7 @@ export const insertLoo = async ({ tx, id, data, mutation, actor }: InsertArgs) =
   `;
 
   await setWriteActorSub(tx, actor.sub);
-  // Prisma.TransactionClient omits $executeRaw in TS 6.0.3 due to over-eager
-  // ITXClientDenyList resolution; the method is present at runtime.
-  // biome-ignore lint/suspicious/noExplicitAny: Prisma 7.8.0 / TS 6.0.3 type gap
-  await (tx as any).$executeRaw(insertSql);
+  await tx.$executeRaw(insertSql);
 };
 
 type UpdateArgs = {
@@ -219,7 +210,6 @@ export const updateLoo = async ({
   `;
 
   await setWriteActorSub(tx, actor.sub);
-  // biome-ignore lint/suspicious/noExplicitAny: Prisma 7.8.0 / TS 6.0.3 type gap
-  const result = await (tx as any).$executeRaw(updateSql);
+  const result = await tx.$executeRaw(updateSql);
   return Number(result);
 };

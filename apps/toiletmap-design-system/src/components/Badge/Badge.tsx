@@ -2,7 +2,7 @@ import type { ComponentChildren, JSX } from "preact";
 
 export type BadgeTone = "neutral" | "info" | "success" | "warning" | "error";
 
-interface BadgeProps extends JSX.HTMLAttributes<HTMLSpanElement> {
+interface BadgeProps extends Omit<JSX.HTMLAttributes<HTMLSpanElement>, "className"> {
   children: ComponentChildren;
   /** The status colours Notice and Toast use (`neutral`: navy on light grey). */
   tone?: BadgeTone;

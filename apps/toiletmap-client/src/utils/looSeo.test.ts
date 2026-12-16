@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
 import type { LooDetail } from "../api/loos";
+import { blankLoo } from "../api/loos.testutil";
 import {
   looDescription,
   looDisplayName,
@@ -16,7 +17,7 @@ const SITE = "https://www.toiletmap.org.uk";
 const ID = "0123456789abcdef01234567";
 
 const loo = (overrides: Partial<LooDetail> = {}): LooDetail => ({
-  id: ID,
+  ...blankLoo(ID),
   name: "Victoria Park",
   location: { lat: 51.5362, lng: -0.0392 },
   accessible: true,
@@ -69,8 +70,14 @@ describe("looTitle / looDescription", () => {
     expect(text).toContain("free to use");
     expect(text).toContain("Opening hours: Mon–Fri 9am–5pm · Sat 10am–4pm · Sun closed.");
     // Unknown facilities are not claimed either way.
-    expect(text).not.toContain("all-gender");
+    expect(text).not.toContain("gender-neutral");
     expect(text.length).toBeLessThanOrEqual(300);
+  });
+
+  it("lists a gender-neutral toilet as such", () => {
+    expect(looDescription(loo({ allGender: true }))).toContain(
+      ": accessible, RADAR key, baby changing, gender-neutral, men, women, free to use.",
+    );
   });
 
   it("says when the hours are not known", () => {
@@ -217,9 +224,18 @@ describe("looJsonLd", () => {
       value: false,
     });
     const names = (data.amenityFeature as { name: string }[]).map((feature) => feature.name);
-    expect(names).not.toContain("All-gender");
+    expect(names).not.toContain("Gender-neutral toilets");
     expect(names).not.toContain("Children's toilets");
     expect(data.openingHoursSpecification).toHaveLength(2);
+  });
+
+  it("names a gender-neutral toilet in full", () => {
+    const data = toilet(looJsonLd(loo({ allGender: true }), url) as Node);
+    expect(data.amenityFeature).toContainEqual({
+      "@type": "LocationFeatureSpecification",
+      name: "Gender-neutral toilets",
+      value: true,
+    });
   });
 
   it("gives the PublicToilet only Place properties; page facts go on a WebPage node", () => {

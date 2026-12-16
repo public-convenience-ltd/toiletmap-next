@@ -1,12 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { isMove } from "../../src/routes/loos/write-guards";
+import { Prisma } from "../../src/prisma";
 import { LooService } from "../../src/services/loo/loo.service";
-import { dailyCapAlertText, removalAlertText } from "../../src/services/moderation-alert";
 import {
   DEFAULT_ACCOUNT_DAILY_CAP,
   parseAccountDailyCap,
-  runUnderDailyCap,
-} from "../../src/services/write-caps";
+  writeUnderDailyCap,
+} from "../../src/services/loo-write/daily-cap";
+import { isMove } from "../../src/services/loo-write/write-guards";
+import { dailyCapAlertText, removalAlertText } from "../../src/services/moderation-alert";
 import {
   __writeModeTestUtils,
   getWriteMode,
@@ -14,6 +15,7 @@ import {
   WRITE_MODE_CACHE_MS,
 } from "../../src/services/write-mode";
 import type { RequestUser } from "../../src/types";
+import { logger } from "../../src/utils/logger";
 
 const store = (value: string | null) => {
   const get = vi.fn(async () => value);
@@ -113,28 +115,30 @@ describe("isMove", () => {
 });
 
 describe("alert texts", () => {
-  const link = "https://api.example/admin/loos/0123456789abcdef01234567";
+  const origin = "https://api.example";
+  const id = "0123456789abcdef01234567";
   it("removal alert: a count and a link", () => {
-    expect(removalAlertText(1, link)).toBe(
-      `1 toilet removed from the map in the last 24 hours. Latest direct removal: ${link}`,
+    expect(removalAlertText(1, origin, id)).toBe(
+      `*1 toilet was removed from the map in the last 24 hours.* <${origin}/admin/loos/${id}|See it>`,
     );
-    expect(removalAlertText(3, link)).toMatch(/^3 toilets removed/);
+    expect(removalAlertText(3, origin, id)).toBe(
+      `*3 toilets were removed from the map in the last 24 hours.* <${origin}/admin/loos/${id}|See the latest>`,
+    );
   });
-  it("daily-cap alert: the cap and a link", () => {
-    expect(dailyCapAlertText(10, link)).toBe(
-      `An account reached its daily limit of 10 removals and moves; its change to ${link} was queued for review (see /admin/pending).`,
+  it("daily-cap alert: the cap and links to the toilet and the queue", () => {
+    expect(dailyCapAlertText(10, origin, id)).toBe(
+      `*An account reached its daily limit of 10 removals, restores and moves.* Its change to <${origin}/admin/loos/${id}|this toilet> was queued. <${origin}/admin/pending|Review the queue>`,
     );
   });
 });
 
-describe("runUnderDailyCap", () => {
+describe("writeUnderDailyCap", () => {
   const user = { sub: "auth0|capped" } as RequestUser;
 
-  /** A LooService over a fake Prisma whose transaction runs `tx` as given. */
-  const contextWith = (tx: Record<string, unknown>, env: Record<string, string> = {}) => {
+  /** A caller whose LooService is over a fake Prisma whose transaction runs `tx` as given. */
+  const callerWith = (tx: Record<string, unknown>, env: Record<string, string> = {}) => {
     const prisma = { $transaction: async (fn: (t: unknown) => unknown) => fn(tx) };
-    const looService = new LooService(prisma as never);
-    return { env, get: () => looService } as never;
+    return { user, env, looService: new LooService(prisma as never) };
   };
 
   it("queues the change, without writing, when the count cannot be read", async () => {
@@ -143,8 +147,33 @@ describe("runUnderDailyCap", () => {
       $queryRaw: vi.fn(() => Promise.reject(new Error("connection reset"))),
     };
     const write = vi.fn(async () => "written");
-    expect(await runUnderDailyCap(contextWith(tx), user, write)).toEqual({ overCap: true });
+    expect(await writeUnderDailyCap(callerWith(tx), false, write)).toEqual({
+      overCap: true,
+      cap: DEFAULT_ACCOUNT_DAILY_CAP,
+    });
     expect(write).not.toHaveBeenCalled();
+  });
+
+  it("logs a failed count by the database error's name and code, never the sub it quotes", async () => {
+    const failure = new Prisma.PrismaClientKnownRequestError(
+      `Query failed for contributor ${user.sub}`,
+      { code: "P1001", clientVersion: "test" },
+    );
+    const tx = {
+      $executeRaw: vi.fn(async () => 1),
+      $queryRaw: vi.fn(() => Promise.reject(failure)),
+    };
+    const error = vi.spyOn(logger, "error").mockImplementation(() => undefined);
+    expect(await writeUnderDailyCap(callerWith(tx), false, vi.fn())).toEqual({
+      overCap: true,
+      cap: DEFAULT_ACCOUNT_DAILY_CAP,
+    });
+    expect(error).toHaveBeenCalledWith(
+      "Could not count the account's recent removals and moves; queueing",
+      { error: { name: "PrismaClientKnownRequestError", code: "P1001" } },
+    );
+    expect(JSON.stringify(error.mock.calls)).not.toContain(user.sub);
+    error.mockRestore();
   });
 
   it("queues the change when the lock cannot be taken", async () => {
@@ -153,7 +182,10 @@ describe("runUnderDailyCap", () => {
       $queryRaw: vi.fn(async () => [{ count: 0 }]),
     };
     const write = vi.fn(async () => "written");
-    expect(await runUnderDailyCap(contextWith(tx), user, write)).toEqual({ overCap: true });
+    expect(await writeUnderDailyCap(callerWith(tx), false, write)).toEqual({
+      overCap: true,
+      cap: DEFAULT_ACCOUNT_DAILY_CAP,
+    });
     expect(write).not.toHaveBeenCalled();
   });
 
@@ -161,7 +193,7 @@ describe("runUnderDailyCap", () => {
     const tx = { $executeRaw: vi.fn(async () => 1), $queryRaw: vi.fn(async () => [{ count: 1 }]) };
     const write = vi.fn(async (t: unknown) => (t === tx ? "written in tx" : "wrong tx"));
     expect(
-      await runUnderDailyCap(contextWith(tx, { ACCOUNT_DAILY_CAP: "2" }), user, write),
+      await writeUnderDailyCap(callerWith(tx, { ACCOUNT_DAILY_CAP: "2" }), false, write),
     ).toEqual({ overCap: false, result: "written in tx" });
     expect(tx.$executeRaw).toHaveBeenCalledBefore(tx.$queryRaw);
   });
@@ -170,14 +202,24 @@ describe("runUnderDailyCap", () => {
     const tx = { $executeRaw: vi.fn(async () => 1), $queryRaw: vi.fn(async () => [{ count: 2 }]) };
     const write = vi.fn(async () => "written");
     expect(
-      await runUnderDailyCap(contextWith(tx, { ACCOUNT_DAILY_CAP: "2" }), user, write),
-    ).toEqual({ overCap: true });
+      await writeUnderDailyCap(callerWith(tx, { ACCOUNT_DAILY_CAP: "2" }), false, write),
+    ).toEqual({ overCap: true, cap: 2 });
     expect(write).not.toHaveBeenCalled();
+  });
+
+  it("runs a confirmed admin's write on its own, without locking or counting", async () => {
+    const tx = { $executeRaw: vi.fn(async () => 1), $queryRaw: vi.fn(async () => [{ count: 2 }]) };
+    const write = vi.fn(async (t?: unknown) => (t === undefined ? "written" : "in a tx"));
+    expect(
+      await writeUnderDailyCap(callerWith(tx, { ACCOUNT_DAILY_CAP: "2" }), true, write),
+    ).toEqual({ overCap: false, result: "written" });
+    expect(tx.$executeRaw).not.toHaveBeenCalled();
+    expect(tx.$queryRaw).not.toHaveBeenCalled();
   });
 
   it("rethrows a failure of the write itself", async () => {
     const tx = { $executeRaw: vi.fn(async () => 1), $queryRaw: vi.fn(async () => [{ count: 0 }]) };
     const write = vi.fn(() => Promise.reject(new Error("write failed")));
-    await expect(runUnderDailyCap(contextWith(tx), user, write)).rejects.toThrow("write failed");
+    await expect(writeUnderDailyCap(callerWith(tx), false, write)).rejects.toThrow("write failed");
   });
 });

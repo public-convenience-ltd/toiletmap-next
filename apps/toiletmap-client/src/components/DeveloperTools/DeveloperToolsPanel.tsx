@@ -39,9 +39,9 @@ interface DeveloperToolsPanelProps {
   onClose: () => void;
   map: L.Map | null;
   mapData: MapDataSummary;
-  environment: string;
-  developer?: DeveloperInfo;
+  developer: DeveloperInfo;
   canWriteDirectly: boolean;
+  queueMode?: boolean;
 }
 
 /** Above the details panel (--z-sheet) and toasts (--z-toast), below dialogs (--z-dialog). */
@@ -108,9 +108,9 @@ export default function DeveloperToolsPanel({
   onClose,
   map,
   mapData,
-  environment,
   developer,
   canWriteDirectly,
+  queueMode = false,
 }: DeveloperToolsPanelProps) {
   const [cache, setCache] = useState<CacheStats | null>(null);
   const [cacheError, setCacheError] = useState(false);
@@ -123,9 +123,12 @@ export default function DeveloperToolsPanel({
   const bodyRef = useRef<HTMLDivElement>(null);
 
   // Each open starts at the top, not where the last one was scrolled to.
-  useLayoutEffect(() => {
-    if (open && bodyRef.current) bodyRef.current.scrollTop = 0;
-  }, [open]);
+  useLayoutEffect(
+    function scrollToTopOnOpen() {
+      if (open && bodyRef.current) bodyRef.current.scrollTop = 0;
+    },
+    [open],
+  );
 
   const loadCache = () => {
     readCacheStats().then(
@@ -139,44 +142,55 @@ export default function DeveloperToolsPanel({
   };
 
   // While open: read the cache now, whenever the data changes, and whenever any tab writes it.
-  useEffect(() => {
-    if (!open) return;
-    loadCache();
-    return subscribe(() => loadCache());
-  }, [open, mapData.version, mapData.lastSyncedAt]);
+  useEffect(
+    function readCacheWhileOpen() {
+      if (!open) return;
+      loadCache();
+      return subscribe(() => loadCache());
+    },
+    [open, mapData.version, mapData.lastSyncedAt],
+  );
 
   // While open: follow the map as it moves (once a frame at most).
-  useEffect(() => {
-    if (!open || !map) return;
-    let frame = 0;
-    const update = () => {
-      cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(() => setMapStats(readMapStats(map)));
-    };
-    setMapStats(readMapStats(map));
-    map.on("move zoomend moveend", update);
-    return () => {
-      cancelAnimationFrame(frame);
-      map.off("move zoomend moveend", update);
-    };
-  }, [open, map, mapData.version]);
+  useEffect(
+    function followMapWhileOpen() {
+      if (!open || !map) return;
+      let frame = 0;
+      const update = () => {
+        cancelAnimationFrame(frame);
+        frame = requestAnimationFrame(() => setMapStats(readMapStats(map)));
+      };
+      setMapStats(readMapStats(map));
+      map.on("move zoomend moveend", update);
+      return () => {
+        cancelAnimationFrame(frame);
+        map.off("move zoomend moveend", update);
+      };
+    },
+    [open, map, mapData.version],
+  );
 
   // Keep "3 min ago" honest while open.
-  useEffect(() => {
-    if (!open) return;
-    const timer = setInterval(() => setNow(Date.now()), 15_000);
-    return () => clearInterval(timer);
-  }, [open]);
+  useEffect(
+    function refreshRelativeTimes() {
+      if (!open) return;
+      const timer = setInterval(() => setNow(Date.now()), 15_000);
+      return () => clearInterval(timer);
+    },
+    [open],
+  );
 
-  useEffect(() => {
-    if (open) return;
-    setDataMessage("");
-    setMapMessage("");
-  }, [open]);
+  useEffect(
+    function clearMessagesOnClose() {
+      if (open) return;
+      setDataMessage("");
+      setMapMessage("");
+    },
+    [open],
+  );
 
-  // The page's own data wins when it is there, even when it says ENVIRONMENT is unset.
-  const env = developer ? developer.environment || "Not set" : environment || "Not set";
-  const serverUrl = developer?.serverUrl?.replace(/\/+$/, "") ?? "";
+  const env = developer.environment || "Not set";
+  const serverUrl = developer.serverUrl.replace(/\/+$/, "");
   const dataset = cache?.dataset ?? null;
 
   const copyLink = async () => {
@@ -223,11 +237,20 @@ export default function DeveloperToolsPanel({
               ],
               ["API", "/api on this site (proxy)"],
               ["Server", serverUrl || "Unknown"],
-              ["Signed in", developer ? yesNo(developer.signedIn) : "Unknown"],
-              ["Edits go live", canWriteDirectly ? "Yes" : "No, queued for review"],
+              ["Signed in", yesNo(developer.signedIn)],
+              [
+                "Edits go live",
+                canWriteDirectly
+                  ? "Yes"
+                  : queueMode
+                    ? "No, queue mode: queued for review"
+                    : "No, queued for review",
+              ],
             ]}
           />
-          <p class={styles.note}>"Edits go live" is the page's guess. The API decides.</p>
+          <p class={styles.note}>
+            "Edits go live" is the server's answer when the page loaded. The API decides each edit.
+          </p>
         </Section>
 
         <Section title="Data and cache">
@@ -257,12 +280,11 @@ export default function DeveloperToolsPanel({
             ]}
           />
           <div class={styles.actions}>
-            <Button htmlElement="button" type="button" variant="secondary" onClick={loadCache}>
+            <Button type="button" variant="secondary" onClick={loadCache}>
               Refresh
             </Button>
             {mapData.refresh && (
               <Button
-                htmlElement="button"
                 type="button"
                 variant="secondary"
                 onClick={() => {
@@ -273,12 +295,7 @@ export default function DeveloperToolsPanel({
                 Re-sync now
               </Button>
             )}
-            <Button
-              htmlElement="button"
-              type="button"
-              variant="destructive"
-              onClick={() => setConfirmClear(true)}
-            >
+            <Button type="button" variant="destructive" onClick={() => setConfirmClear(true)}>
               Clear cache and reload
             </Button>
           </div>
@@ -305,17 +322,10 @@ export default function DeveloperToolsPanel({
             <p class={styles.note}>The map hasn't started yet.</p>
           )}
           <div class={styles.actions}>
-            <Button
-              htmlElement="button"
-              type="button"
-              variant="secondary"
-              disabled={!mapStats}
-              onClick={copyLink}
-            >
+            <Button type="button" variant="secondary" disabled={!mapStats} onClick={copyLink}>
               Copy link to this view
             </Button>
             <Button
-              htmlElement="button"
               type="button"
               variant="secondary"
               disabled={!mapStats}

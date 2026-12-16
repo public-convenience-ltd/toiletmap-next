@@ -4,11 +4,12 @@
  * test/unit/legacy-graphql-mappers.test.ts); the quirks reproduced here are
  * documented in test/fixtures/legacy-graphql/README.md.
  */
+import { encodeGeohash } from "@toiletmap/api-contract/geohash";
 import { isLegacyLocationSnapshot } from "../../services/loo/legacy-location-report";
 import { genLooFilterBitmask } from "../../services/loo/mappers";
 import type { AdminGeo, LooResponse } from "../../services/loo/types";
 
-export type LegacyPoint = { lat: number; lng: number };
+type LegacyPoint = { lat: number; lng: number };
 
 export type LegacyLoo = {
   id: string;
@@ -105,41 +106,6 @@ export const encodeDetailMask = (
   (encodeTriState(loo.children) << DETAIL_OFFSETS.children) |
   (encodeTriState(loo.urinalOnly) << DETAIL_OFFSETS.urinalOnly);
 
-const GEOHASH_BASE32 = "0123456789bcdefghjkmnpqrstuvwxyz";
-
-/**
- * `ngeohash.encode(lat, lng, precision)`: longitude first, alternating, and a
- * bit is 1 only when the value is strictly above the midpoint.
- */
-export const encodeGeohash = (lat: number, lng: number, precision: number): string => {
-  let hash = "";
-  let value = 0;
-  let bits = 0;
-  let evenBit = true;
-  let [minLat, maxLat, minLng, maxLng] = [-90, 90, -180, 180];
-  while (hash.length < precision) {
-    if (evenBit) {
-      const mid = (minLng + maxLng) / 2;
-      value = value * 2 + (lng > mid ? 1 : 0);
-      if (lng > mid) minLng = mid;
-      else maxLng = mid;
-    } else {
-      const mid = (minLat + maxLat) / 2;
-      value = value * 2 + (lat > mid ? 1 : 0);
-      if (lat > mid) minLat = mid;
-      else maxLat = mid;
-    }
-    evenBit = !evenBit;
-    bits += 1;
-    if (bits === 5) {
-      hash += GEOHASH_BASE32[value];
-      bits = 0;
-      value = 0;
-    }
-  }
-  return hash;
-};
-
 /**
  * The legacy strings carry a 9-character geohash that legacy encoded from
  * the GeoJSON `location` (rounded to 9 decimals), not from the stored
@@ -148,13 +114,13 @@ export const encodeGeohash = (lat: number, lng: number, precision: number): stri
  * location is encoded the same way here. The stored prefix is only a fallback
  * for a loo without a location.
  */
-export const geohash9 = (loo: Pick<LooResponse, "geohash" | "location">): string =>
+const geohash9 = (loo: Pick<LooResponse, "geohash" | "location">): string =>
   loo.location
     ? encodeGeohash(loo.location.lat, loo.location.lng, 9)
     : (loo.geohash ?? "").slice(0, 9);
 
 /** `"<HHMMHHMM|empty>.<...>"` for 7 days, or undefined when the hours are unknown. */
-export const compressOpeningTimes = (openingTimes: unknown): string | undefined => {
+const compressOpeningTimes = (openingTimes: unknown): string | undefined => {
   if (!Array.isArray(openingTimes)) return undefined;
   return openingTimes
     .map((day) => {
@@ -254,7 +220,7 @@ const toLegacyLocation = (value: unknown): LegacyPoint | null => {
  * trimmed fraction digits survive DateTime serialization), and the report
  * time is the snapshot's `updated_at`.
  */
-export const toLegacyReport = ({ id, record }: AuditSnapshot): LegacyReport => {
+const toLegacyReport = ({ id, record }: AuditSnapshot): LegacyReport => {
   const snapshot =
     record && typeof record === "object" && !Array.isArray(record)
       ? (record as Record<string, unknown>)

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { LooDetail } from "../../api/loos";
+import { blankLoo } from "../../api/loos.testutil";
 import { buildLooPatch, formStateFromLoo, type LooFormState } from "../LooForm/payload";
 import {
   compassDirection,
@@ -9,7 +10,7 @@ import {
 } from "./describeChanges";
 
 const loo: LooDetail = {
-  id: "abcdefabcdefabcdefabcdef",
+  ...blankLoo("abcdefabcdefabcdefabcdef"),
   name: "High Street toilets",
   location: { lat: 51.5, lng: -0.12 },
   accessible: true,

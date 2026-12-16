@@ -9,21 +9,37 @@
  * - edge-cache keys come from the validated parameters, not the raw URL;
  * - heavy reads take the stricter `heavy:<ip>` limit, confirmed admins excepted.
  */
-import { Hono } from "hono";
+import { MAX_SEARCH_OFFSET } from "@toiletmap/api-contract/limits";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { __adminRoleTestUtils } from "../../src/auth/auth0-lookups";
 import {
+  DEFAULT_PROXIMITY_RADIUS,
   MAX_IDS_PER_REQUEST,
-  MAX_SEARCH_OFFSET,
   MAX_SEARCH_PAGE,
 } from "../../src/common/constants";
 import { normalisedCacheKey } from "../../src/middleware/cache";
 import { LOO_WRITE_BODY_MAX_BYTES, loosRouter } from "../../src/routes/loos";
 import { Auth0ManagementClient } from "../../src/services/auth0/management";
+import {
+  SYNC_CURSOR_FUTURE_ALLOWANCE_SECONDS,
+  SYNC_CURSOR_MAX_AGE_DAYS,
+} from "../../src/services/loo";
 import type { LooService } from "../../src/services/loo/loo.service";
-import type { AppVariables, Env, RequestUser } from "../../src/types";
+import type { Env, RequestUser } from "../../src/types";
+import {
+  appWith,
+  createCapturingExecutionContext,
+  createTestExecutionContext,
+  installEdgeCache,
+} from "../helpers/worker";
 
 const LOO_ID = "0123456789abcdef01234567";
+
+/** How far an issued cursor trails the database clock (SYNC_CURSOR_OVERLAP_SECONDS). */
+const SYNC_CURSOR_OVERLAP_MS = 120_000;
+
+/** A `since` cursor `offsetMs` from now (negative: in the past). */
+const cursorAt = (offsetMs: number) => new Date(Date.now() + offsetMs).toISOString();
 
 const createFakeService = () => {
   const calls: Array<{ name: string; args: unknown[] }> = [];
@@ -36,10 +52,8 @@ const createFakeService = () => {
   const service = {
     getWithinGeohash: record("getWithinGeohash", []),
     getWithinGeohashCompressed: record("getWithinGeohashCompressed", []),
-    getWithinGeohashSummary: record("getWithinGeohashSummary", []),
     getByProximity: record("getByProximity", []),
     search: record("search", { data: [], total: 0 }),
-    getSearchMetrics: record("getSearchMetrics", {}),
     getByIds: record("getByIds", []),
     getDatasetVersion: record("getDatasetVersion", {
       maxUpdatedAt: 1,
@@ -47,31 +61,20 @@ const createFakeService = () => {
       updatedAtSum: "0",
       cursor: "2026-01-01T00:00:00.000Z",
     }),
-    getAll: record("getAll", []),
     getAllCompressed: record("getAllCompressed", []),
     getSyncCursor: record("getSyncCursor", "2026-01-01T00:00:00.000Z"),
     getUpdates: record("getUpdates", { upserted: [], deleted: [] }),
     getById: record("getById", null),
     getStatistics: record("getStatistics", { totals: {}, areas: [] }),
+    getReports: record("getReports", []),
   };
   return { service: service as unknown as LooService, calls };
 };
 
-const ctx = {
-  waitUntil: () => undefined,
-  passThroughOnException: () => undefined,
-} as unknown as ExecutionContext;
+const ctx = createTestExecutionContext();
 
-const buildApp = (service: LooService, user?: RequestUser) => {
-  const app = new Hono<{ Variables: AppVariables; Bindings: Env }>();
-  app.use("*", async (c, next) => {
-    c.set("looService", service);
-    if (user) c.set("user", user);
-    await next();
-  });
-  app.route("/api/loos", loosRouter);
-  return app;
-};
+const buildApp = (service: LooService, user?: RequestUser) =>
+  appWith("/api/loos", loosRouter, { looService: service, user });
 
 const request = (
   service: LooService,
@@ -117,12 +120,12 @@ describe("GET /api/loos/geohash/:geohash input", () => {
 describe("strict query schemas", () => {
   it.each([
     "/api/loos/dump?cachebust=1",
+    "/api/loos/dump?rich=true",
     "/api/loos/geohash/gcpvj?compressed=true&x=1",
     "/api/loos/proximity?lat=51.5&lng=-0.12&_=123",
     "/api/loos/search?search=abc&foo=bar",
-    "/api/loos/metrics?bar=1",
     "/api/loos/statistics?x=1",
-    `/api/loos/updates?since=${encodeURIComponent("2026-01-01T00:00:00.000Z")}&x=1`,
+    `/api/loos/updates?since=${encodeURIComponent(cursorAt(-SYNC_CURSOR_OVERLAP_MS))}&x=1`,
     `/api/loos?ids=${LOO_ID}&x=1`,
     `/api/loos/${LOO_ID}/reports?x=1`,
   ])("refuses an unknown parameter: %s", async (path) => {
@@ -139,13 +142,81 @@ describe("strict query schemas", () => {
       `/api/loos/proximity?lat=51.5&lng=-0.12&radius=150&includeInactive=true&exclude=${LOO_ID}`,
       "/api/loos/proximity?lat=51.5&lng=-0.12&radius=100",
       "/api/loos/search?search=x&page=2&limit=50&sort=name-asc&active=true&accessible=false&noPayment=true&verified=true",
-      "/api/loos/metrics?search=x&sort=updated-desc&active=true&recentWindowDays=30",
       "/api/loos/search?area=Leeds&active=true&babyChange=true&radar=true&sort=verified-desc&limit=25",
       "/api/loos/statistics",
       `/api/loos?ids=${LOO_ID}&ids=${LOO_ID.replace("0", "f")}`,
     ]) {
       expect((await request(service, path)).status, path).toBe(200);
     }
+  });
+});
+
+describe("GET /api/loos/updates cursor bounds", () => {
+  const DAY_MS = 24 * 60 * 60 * 1000;
+  const updates = (service: LooService, since: string) =>
+    request(service, `/api/loos/updates?since=${encodeURIComponent(since)}`);
+
+  it.each([
+    ["the cursor a dump just issued", -SYNC_CURSOR_OVERLAP_MS],
+    ["a tab reopened after four weeks", -(SYNC_CURSOR_MAX_AGE_DAYS - 2) * DAY_MS],
+    ["a clock slightly ahead of this one", (SYNC_CURSOR_FUTURE_ALLOWANCE_SECONDS - 60) * 1000],
+  ])("accepts %s", async (_label, offsetMs) => {
+    const { service, calls } = createFakeService();
+    const since = cursorAt(offsetMs);
+    const response = await updates(service, since);
+    expect(response.status).toBe(200);
+    expect(calls.map((call) => call.name)).toEqual(["getSyncCursor", "getUpdates"]);
+    expect(calls[1]?.args[0]).toEqual(new Date(since));
+  });
+
+  it.each([
+    ["one day past the limit", cursorAt(-(SYNC_CURSOR_MAX_AGE_DAYS + 1) * DAY_MS), "days old"],
+    ["the epoch", "1970-01-01T00:00:00Z", "days old"],
+    [
+      "well ahead of the clock",
+      cursorAt((SYNC_CURSOR_FUTURE_ALLOWANCE_SECONDS + 60) * 1000),
+      "in the future",
+    ],
+  ])(
+    "refuses a cursor %s, pointing at the dump, without a query",
+    async (_label, since, reason) => {
+      const { service, calls } = createFakeService();
+      const response = await updates(service, since);
+      // The site's map treats a 400 here as "start over from the dump".
+      expect(response.status).toBe(400);
+      const body = (await response.json()) as {
+        message: string;
+        issues: { since?: { _errors: string[] } };
+      };
+      expect(body.message).toBe("Invalid updates query");
+      expect(body.issues.since?._errors).toHaveLength(1);
+      expect(body.issues.since?._errors[0]).toContain(reason);
+      expect(body.issues.since?._errors[0]).toContain("Fetch /api/loos/dump again");
+      expect(calls).toHaveLength(0);
+    },
+  );
+
+  it("reports a value that is not a date once, as before", async () => {
+    const { service, calls } = createFakeService();
+    const response = await updates(service, "yesterday");
+    expect(response.status).toBe(400);
+    const body = (await response.json()) as { issues: { since?: { _errors: string[] } } };
+    expect(body.issues.since?._errors).toEqual(["Invalid ISO date string for 'since' parameter"]);
+    expect(calls).toHaveLength(0);
+  });
+
+  it.each([
+    ["missing", "/api/loos/updates", "undefined"],
+    ["repeated", "/api/loos/updates?since=a&since=b", "array"],
+  ])("reports a %s since as not a string", async (_, path, received) => {
+    const { service, calls } = createFakeService();
+    const response = await request(service, path);
+    expect(response.status).toBe(400);
+    const body = (await response.json()) as { issues: { since?: { _errors: string[] } } };
+    expect(body.issues.since?._errors).toEqual([
+      `Invalid input: expected string, received ${received}`,
+    ]);
+    expect(calls).toHaveLength(0);
   });
 });
 
@@ -196,6 +267,137 @@ describe("ids and page caps", () => {
   });
 });
 
+/**
+ * One rule for blank values and one grammar for numbers (`queryNumber` in
+ * src/common/schemas.ts): an empty value, or only whitespace, counts as absent, and a
+ * number is written in decimal with an optional sign, fraction and exponent.
+ */
+describe("blank values and numbers", () => {
+  const proximity = (query: string) => `/api/loos/proximity?${query}`;
+  const named = (calls: Array<{ name: string; args: unknown[] }>, name: string) =>
+    calls.filter((call) => call.name === name);
+
+  it.each([
+    "lat=&lng=-0.12",
+    "lat=51.5&lng=",
+    "lat=%20&lng=-0.12",
+    "lat=51.5&lng=%09",
+    "lat&lng",
+    "lat=51.5&lng",
+  ])("refuses a blank lat or lng, or the bare key, instead of reading 0: %s", async (query) => {
+    const { service, calls } = createFakeService();
+    expect((await request(service, proximity(query))).status).toBe(400);
+    expect(calls).toHaveLength(0);
+  });
+
+  it.each(["", "%20", "+"])("reads a blank radius (%j) as the default", async (radius) => {
+    const { service, calls } = createFakeService();
+    const response = await request(service, proximity(`lat=51.5&lng=-0.12&radius=${radius}`));
+    expect(response.status).toBe(200);
+    expect(calls[0]?.args.slice(0, 3)).toEqual([51.5, -0.12, DEFAULT_PROXIMITY_RADIUS]);
+  });
+
+  it("reads a blank flag as false on every route that takes one", async () => {
+    const { service, calls } = createFakeService();
+    for (const path of [
+      proximity("lat=51.5&lng=-0.12&includeInactive="),
+      "/api/loos/geohash/gcpvj?compressed=&summary=%20",
+      `/api/loos/${LOO_ID}/reports?hydrate=`,
+    ]) {
+      expect((await request(service, path)).status, path).toBe(200);
+    }
+    expect(named(calls, "getByProximity")[0]?.args[3]).toEqual({
+      includeInactive: false,
+      excludeId: undefined,
+    });
+    expect(named(calls, "getWithinGeohash")).toHaveLength(1);
+    expect(named(calls, "getWithinGeohashCompressed")).toHaveLength(0);
+    expect(named(calls, "getReports")[0]?.args[1]).toEqual({
+      hydrate: false,
+      includeContributors: false,
+    });
+  });
+
+  it.each(["0x10", "0X10", "0b1", "0B1", "0o7", "0O7", "%200x10%20"])(
+    "refuses the hexadecimal, binary or octal number %s for every number parameter",
+    async (value) => {
+      const { service, calls } = createFakeService();
+      for (const path of [
+        proximity(`lat=${value}&lng=-0.12`),
+        proximity(`lat=51.5&lng=${value}`),
+        proximity(`lat=51.5&lng=-0.12&radius=${value}`),
+        `/api/loos/search?limit=${value}`,
+        `/api/loos/search?page=${value}`,
+      ]) {
+        expect((await request(service, path)).status, path).toBe(400);
+      }
+      expect(calls).toHaveLength(0);
+    },
+  );
+
+  it.each([
+    ["51.5", 51.5],
+    ["-51.5", -51.5],
+    ["%2B51.5", 51.5],
+    ["51", 51],
+    [".5", 0.5],
+    ["-.5", -0.5],
+    ["5.", 5],
+    ["1.5e1", 15],
+    ["5E1", 50],
+    ["1e%2B1", 10],
+    ["1e-7", 0],
+    ["-0", 0],
+    ["%2051.5%20", 51.5],
+    ["%0951.5%0A", 51.5],
+  ])("accepts lat=%s as %d", async (value, expected) => {
+    const { service, calls } = createFakeService();
+    expect((await request(service, proximity(`lat=${value}&lng=-0.12`))).status).toBe(200);
+    expect(calls[0]?.args[0]).toBe(expected);
+  });
+
+  it.each([
+    "-0x10",
+    "Infinity",
+    "-Infinity",
+    "NaN",
+    "1e999",
+    "1_0",
+    "1,5",
+    "5abc",
+    "abc",
+    "--1",
+    "e5",
+    ".",
+  ])("refuses lat=%s", async (value) => {
+    const { service, calls } = createFakeService();
+    expect((await request(service, proximity(`lat=${value}&lng=-0.12`))).status).toBe(400);
+    expect(calls).toHaveLength(0);
+  });
+
+  it("reads search numbers in the same grammar", async () => {
+    const { service, calls } = createFakeService();
+    for (const [query, limit, page] of [
+      ["limit=25&page=2", 25, 2],
+      ["limit=2.5e1&page=%2B2", 25, 2],
+      ["limit=&page=%20", 50, 1],
+    ] as const) {
+      expect((await request(service, `/api/loos/search?${query}`)).status, query).toBe(200);
+      expect(calls.at(-1)?.args[0], query).toMatchObject({ limit, page });
+    }
+  });
+
+  it("leaves blank `active` as it was: no filter on search, active loos on geohash", async () => {
+    const { service, calls } = createFakeService();
+    expect((await request(service, "/api/loos/search?active=")).status).toBe(200);
+    const searched = calls[0]?.args[0] as { active?: unknown } | undefined;
+    expect(searched).toBeDefined();
+    expect(searched?.active).toBeUndefined();
+    expect((await request(service, "/api/loos/geohash/gcpvj?active=")).status).toBe(200);
+    expect(calls[1]?.args[1]).toBe(true);
+  });
+});
+
 describe("write body limit", () => {
   const big = JSON.stringify({ notes: "x".repeat(LOO_WRITE_BODY_MAX_BYTES) });
 
@@ -240,40 +442,19 @@ describe("write body limit", () => {
 });
 
 describe("edge-cache keys", () => {
-  const store = new Map<string, Response>();
-  let pending: Promise<unknown>[] = [];
-  let original: PropertyDescriptor | undefined;
-  const cachingCtx = {
-    waitUntil: (p: Promise<unknown>) => {
-      pending.push(p);
-    },
-    passThroughOnException: () => undefined,
-  } as unknown as ExecutionContext;
+  let edge: ReturnType<typeof installEdgeCache>;
+  let store: Map<string, Response>;
+  let cachingCtx: ExecutionContext;
+  let pending: Promise<unknown>[];
 
   beforeEach(() => {
-    store.clear();
-    pending = [];
-    original = Object.getOwnPropertyDescriptor(globalThis, "caches");
-    const keyOf = (req: RequestInfo | URL) =>
-      typeof req === "string" ? req : req instanceof URL ? req.href : req.url;
-    Object.defineProperty(globalThis, "caches", {
-      configurable: true,
-      writable: true,
-      value: {
-        default: {
-          match: (req: RequestInfo | URL) => Promise.resolve(store.get(keyOf(req))?.clone()),
-          put: (req: RequestInfo | URL, res: Response) => {
-            store.set(keyOf(req), res.clone());
-            return Promise.resolve();
-          },
-        },
-      },
-    });
+    edge = installEdgeCache();
+    store = edge.store;
+    ({ ctx: cachingCtx, tasks: pending } = createCapturingExecutionContext());
   });
 
   afterEach(() => {
-    if (original) Object.defineProperty(globalThis, "caches", original);
-    else Reflect.deleteProperty(globalThis, "caches");
+    edge.restore();
   });
 
   const fetchCached = (service: LooService, path: string) =>
@@ -288,6 +469,8 @@ describe("edge-cache keys", () => {
       "/api/loos/proximity?lng=-0.12&lat=51.5",
       "/api/loos/proximity?lat=51.50&lng=-0.120&radius=1000",
       "/api/loos/proximity?lat=51.5&lng=-0.12&includeInactive=false",
+      // Blank values count as absent, so they take the defaults' entry too.
+      "/api/loos/proximity?lat=51.5&lng=-0.12&radius=&includeInactive=",
     ]) {
       expect((await fetchCached(service, path)).status, path).toBe(200);
     }
@@ -376,10 +559,8 @@ describe("heavy-read limiter", () => {
   };
 
   it.each([
-    "/api/loos/dump?rich=true",
     "/api/loos/search?limit=51",
     "/api/loos/search?limit=25&page=42",
-    "/api/loos/metrics",
     "/api/loos/proximity?lat=51.5&lng=-0.12&radius=5001",
     "/api/loos/geohash/gcpv",
   ])("limits %s per IP under heavy:", async (path) => {
@@ -394,6 +575,7 @@ describe("heavy-read limiter", () => {
   it.each([
     "/api/loos/dump",
     "/api/loos/proximity?lat=51.5&lng=-0.12&radius=5000",
+    "/api/loos/proximity?lat=51.5&lng=-0.12&radius=",
     "/api/loos/geohash/gcpvj",
     `/api/loos?ids=${LOO_ID}`,
     "/api/loos/statistics",
@@ -412,13 +594,12 @@ describe("heavy-read limiter", () => {
   // A page of 200, as the admin dataset explorer can ask for.
   const HEAVY_SEARCH = "/api/loos/search?limit=200";
 
-  it("exempts admins (the dataset explorer pages through /search and /metrics)", async () => {
+  it("exempts admins (the dataset explorer pages through /search)", async () => {
     const { service } = createFakeService();
     const { limit, env: limiterEnv } = denying();
     // Local development without Management credentials trusts the token's claim.
     const env: Partial<Env> = { ...limiterEnv, ENVIRONMENT: "development" };
     expect((await request(service, HEAVY_SEARCH, { env, user: admin })).status).toBe(200);
-    expect((await request(service, "/api/loos/metrics", { env, user: admin })).status).toBe(200);
     expect(limit).not.toHaveBeenCalled();
 
     const signedIn = { sub: "auth0|someone", permissions: [] } as unknown as RequestUser;

@@ -1,7 +1,47 @@
 import { Hono } from "hono";
+import { z } from "zod";
 import { getDatabaseReadiness } from "../services/health/readiness";
 import type { AppVariables, Env } from "../types";
-import { sanitizeHealthCheckError } from "../utils/error-sanitizer";
+import { isPublicEnvironment } from "../utils/environment";
+
+/*
+ * The bodies of `/health/live`, `/health/ready` and `GET /` (app.ts). Each place that
+ * builds one checks it with `satisfies`, and the OpenAPI document (src/docs/components.ts)
+ * is generated from these. Nothing parses with them.
+ */
+
+const service = z.string().meta({ example: "toiletmap-server" });
+const timestamp = z.string().meta({ format: "date-time", example: "2025-01-21T12:00:00.000Z" });
+
+export const LivenessResponseSchema = z.object({
+  status: z.enum(["ok"]),
+  service,
+  timestamp,
+});
+export type LivenessResponse = z.infer<typeof LivenessResponseSchema>;
+
+/** `GET /`. */
+export const HealthResponseSchema = z.object({
+  status: z.enum(["ok", "degraded"]).describe("`degraded` when the database check fails."),
+  service,
+  timestamp,
+});
+export type HealthResponse = z.infer<typeof HealthResponseSchema>;
+
+export const ReadinessResponseSchema = z.object({
+  status: z.enum(["ok", "degraded"]),
+  service,
+  timestamp,
+  checks: z.array(
+    z.object({
+      name: z.string().meta({ example: "database" }),
+      status: z.enum(["ok", "error"]),
+      message: z.string().optional(),
+      responseTime: z.number().optional().describe("Milliseconds."),
+    }),
+  ),
+});
+export type ReadinessResponse = z.infer<typeof ReadinessResponseSchema>;
 
 /**
  * Health check routes
@@ -27,7 +67,7 @@ healthRouter.get("/live", (c) => {
     status: "ok",
     service: "toiletmap-server",
     timestamp: new Date().toISOString(),
-  });
+  } satisfies LivenessResponse);
 });
 
 /**
@@ -40,29 +80,21 @@ healthRouter.get("/live", (c) => {
  * isolate, so polling this endpoint does not put a query on every request.
  */
 healthRouter.get("/ready", async (c) => {
-  const checks: {
-    name: string;
-    status: "ok" | "error";
-    message?: string;
-    responseTime?: number;
-  }[] = [];
+  const checks: ReadinessResponse["checks"] = [];
 
   const database = await getDatabaseReadiness(c.env);
   if (database.ok) {
     checks.push({ name: "database", status: "ok", responseTime: database.responseTime });
   } else {
-    // Sanitize error for client response
-    const sanitized = sanitizeHealthCheckError(
-      c.env,
-      "database",
-      database.error,
-      database.responseTime,
-    );
+    // Public environments get a generic message: the error may name the
+    // database host or credentials.
+    const detail =
+      database.error instanceof Error ? database.error.message : String(database.error);
     checks.push({
       name: "database",
       status: "error",
-      message: sanitized.message,
-      responseTime: sanitized.responseTime,
+      message: isPublicEnvironment(c.env) ? "database check failed" : detail,
+      responseTime: database.responseTime,
     });
   }
 
@@ -76,7 +108,7 @@ healthRouter.get("/ready", async (c) => {
       service: "toiletmap-server",
       timestamp: new Date().toISOString(),
       checks,
-    },
+    } satisfies ReadinessResponse,
     statusCode,
     { "Cache-Control": "no-store" },
   );

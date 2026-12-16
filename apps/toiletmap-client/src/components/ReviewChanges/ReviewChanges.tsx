@@ -11,33 +11,39 @@ export interface ReviewChangesProps {
   /** The save succeeded and the page is navigating away: keep the buttons disabled. */
   saved?: boolean;
   /**
-   * The user's changes go live straight away (signed in with an unexpired session). Anonymous
+   * The user's changes go live straight away (the server's answer when the page loaded). Anonymous
    * suggestions are checked by a moderator first; the sheet says which will happen, and its
    * button says "Send for review" rather than "Confirm and save".
    */
   canWriteDirectly: boolean;
   /**
-   * Editing: the change moves the toilet more than BIG_MOVE_METERS. The server sends such a
-   * move to a moderator even from a signed-in user, so the sheet says that instead of "live
-   * straight away", and its button says "Send for review".
+   * Editing: the change moves the toilet more than BIG_MOVE_METERS and the server sends such a
+   * move to a moderator even from this signed-in user (LooForm's `bigMovesChecked`), so the
+   * sheet says that instead of "live straight away", and its button says "Send for review".
+   * False for a big move that goes live too.
    */
   moderatorChecksMove?: boolean;
+  /**
+   * Why a moderator checks every change of this user's, when the form knows it before saving
+   * (queue mode): said in place of the usual "A moderator will check…" note.
+   */
+  moderatorNote?: string | null;
   onBack: () => void;
   onConfirm: () => void;
 }
 
 /** The primary button for someone whose change is checked by a moderator first. */
-export const SEND_FOR_REVIEW_LABEL = "Send for review";
+const SEND_FOR_REVIEW_LABEL = "Send for review";
 /** The primary button for someone whose change goes live straight away. */
-export const CONFIRM_AND_SAVE_LABEL = "Confirm and save";
+const CONFIRM_AND_SAVE_LABEL = "Confirm and save";
 /** The note for a signed-in user's change that is only a move over 50 m. */
-export const MODERATOR_CHECKS_MOVE =
+const MODERATOR_CHECKS_MOVE =
   "A moderator will check the new location before it appears on the map.";
 /**
  * The note when a move over 50 m comes with other changes: the server holds back the whole
  * edit, not just the location, so none of it goes live until a moderator has checked it.
  */
-export const MODERATOR_CHECKS_MOVE_AND_CHANGES =
+const MODERATOR_CHECKS_MOVE_AND_CHANGES =
   "A moderator will check your changes, including the new location, before they appear on the map.";
 
 /**
@@ -58,6 +64,7 @@ export default function ReviewChanges({
   saved = false,
   canWriteDirectly,
   moderatorChecksMove = false,
+  moderatorNote = null,
   onBack,
   onConfirm,
 }: ReviewChangesProps) {
@@ -72,14 +79,14 @@ export default function ReviewChanges({
     mode === "add"
       ? canWriteDirectly
         ? "The toilet will go on the map straight away."
-        : "A moderator will check the new toilet before it appears on the map."
+        : (moderatorNote ?? "A moderator will check the new toilet before it appears on the map.")
       : goesLive
         ? "Your change will go live straight away."
         : canWriteDirectly
           ? count > 1
             ? MODERATOR_CHECKS_MOVE_AND_CHANGES
             : MODERATOR_CHECKS_MOVE
-          : "A moderator will check your change before it appears on the map.";
+          : (moderatorNote ?? "A moderator will check your change before it appears on the map.");
 
   return (
     <ConfirmDialog

@@ -106,8 +106,9 @@
 }
 
 /*
- * Zoom buttons above "Add a toilet here", bottom right. While a toilet is open they sit just
- * above its panel, which LooMap measures into --toilet-panel-cover.
+ * Zoom buttons above "Add a toilet here" (shown only where the header's menu is collapsed),
+ * bottom right. While a toilet is open they sit just above its panel, which LooMap measures
+ * into --toilet-panel-cover.
  */
 .map-chrome-bottom-right {
   right: calc(var(--safe-right, 0px) + var(--space-s, 12px));
@@ -197,6 +198,20 @@
 }
 
 /*
+ * Only where the header's navigation is collapsed into its menu. Where the header shows it in
+ * full, its "Add a toilet" button does the same: the add form opens at the map view the map
+ * last remembered (resolveStartView), which it keeps up to date as it moves. The query is the
+ * design system's for the full header (Header.css, .header__larger-devices): a media query
+ * cannot read a custom property. `display: none` also takes it out of the tab order and the
+ * accessibility tree.
+ */
+@media (min-width: 768px) and (min-height: 500.02px) {
+  .add-toilet-here {
+    display: none;
+  }
+}
+
+/*
  * Messages about the map ("Offline — showing saved data", the empty state): DS Notices at the
  * top of the bottom-right column, so they stack above "Add a toilet here" and never cover it.
  */
@@ -275,10 +290,15 @@
 
 /*
  * From 768px toasts sit between an open card and the right-hand buttons (LooMap sets
- * --map-toast-left and --map-toast-right).
+ * --map-toast-left and --map-toast-right). With no card, the left edge mirrors the right one,
+ * so the toasts stay centred under the search bar (centred in the map) rather than shifted
+ * left by the buttons' column.
  */
 .map-toasts .map-toast-region {
-  left: calc(var(--map-toast-left, var(--safe-left, 0px)) + var(--space-s));
+  left: calc(
+    var(--map-toast-left, max(var(--map-toast-right, 0px), var(--safe-left, 0px))) +
+    var(--space-s)
+  );
   right: calc(var(--map-toast-right, var(--safe-right, 0px)) + var(--space-s));
 }
 
@@ -330,11 +350,28 @@
   pointer-events: none;
 }
 
+/* A tapped toilet whose details are on their way (MapMarkers): its pin pulses. */
+.loo-marker.loo-marker--loading svg {
+  animation: loo-marker-loading 0.6s ease-in-out infinite alternate;
+}
+
+@keyframes loo-marker-loading {
+  to {
+    opacity: 0.45;
+  }
+}
+
 /* With reduced motion, the map's own fades and zoom transitions don't animate either. */
 @media (prefers-reduced-motion: reduce) {
   .loo-map-container .leaflet-fade-anim .leaflet-tile,
   .loo-map-container .leaflet-zoom-anim .leaflet-zoom-animated,
   .loo-map-container .leaflet-pan-anim {
     transition: none;
+  }
+
+  /* The loading pin is dimmed instead of pulsing. */
+  .loo-marker.loo-marker--loading svg {
+    animation: none;
+    opacity: 0.6;
   }
 }

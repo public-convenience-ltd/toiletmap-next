@@ -59,7 +59,7 @@ function headersFor(content: string, path: string): Headers {
   const seen = new Set<string>();
   for (const [pattern, rule] of parseRules(content)) {
     const regex = new RegExp(
-      `^${pattern.replace(/[.+?^${}()|[\]\\]/g, "\\$&").replace("*", ".*")}$`,
+      `^${pattern.replace(/[.+?^${}()|[\]\\]/g, "\\$&").replaceAll("*", ".*")}$`,
     );
     if (!regex.test(path)) continue;
     for (const name of rule.unset) headers.delete(name);
@@ -89,7 +89,17 @@ describe("withStaticSecurityHeaders", () => {
     expect(headers.get("Cross-Origin-Opener-Policy")).toBe("same-origin");
     expect(headers.get("Permissions-Policy")).toContain("geolocation=(self)");
     expect(headers.get(SITE_CSP_NAME)).toContain("script-src 'self' 'sha256-abc'");
+    expect(headers.get(SITE_CSP_ENFORCED ? CSP_REPORT_ONLY_HEADER : CSP_HEADER)).toBeNull();
     expect(headers.get("Strict-Transport-Security")).toBe(HSTS_VALUE);
+  });
+
+  it("upgrades insecure requests in an enforced production policy only", () => {
+    const upgrades = (production: boolean) =>
+      (headersFor(generate(production), "/about").get(SITE_CSP_NAME) ?? "").includes(
+        "upgrade-insecure-requests",
+      );
+    expect(upgrades(true)).toBe(SITE_CSP_ENFORCED);
+    expect(upgrades(false)).toBe(false);
   });
 
   it("adds HSTS to production builds only", () => {

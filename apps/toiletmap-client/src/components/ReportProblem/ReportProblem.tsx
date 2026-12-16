@@ -1,21 +1,22 @@
+import { REPORT_DETAILS_MAX_LENGTH } from "@toiletmap/api-contract/limits";
 import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
-import { Button, Icon, Notice } from "toiletmap-design-system";
+import { Button, Icon, Notice, TextArea } from "toiletmap-design-system";
 import { feedbackHref } from "../../api/feedback";
 import type { LooDetail } from "../../api/loos";
+import type { NearbyLoo } from "../../api/nearby";
 import {
   type ChangeOutcome,
-  fetchNearbyLoos,
-  formatDistance,
-  MAX_DETAILS_LENGTH,
-  type NearbyLoo,
+  fetchDuplicateCandidates,
   type ReportReason,
   rememberPendingChange,
   reportLoo,
   restoreLoo,
 } from "../../api/reports";
-import { EDITING_PAUSED_MESSAGE, EDITING_PAUSED_TITLE } from "../../api/writeMode";
+import { queuedExplanation, WRITE_MESSAGES } from "../../api/writes";
 import { currentPath, loginHref } from "../../utils/returnTo";
+import { CONTRIBUTIONS_PATH } from "../../utils/siteNav";
+import { formatDistance, NEARBY_LIST_DISTANCE } from "../LooForm/geometry";
 import { compassDirection } from "../ReviewChanges/describeChanges";
 import styles from "./ReportProblem.module.css";
 
@@ -37,7 +38,7 @@ interface ChoiceDef {
   label: string;
 }
 
-export const REPORT_CHOICES: readonly ChoiceDef[] = [
+const REPORT_CHOICES: readonly ChoiceDef[] = [
   { value: "permanently_closed", label: "It's permanently closed or demolished" },
   { value: "wrong_place", label: "It's in the wrong place on the map" },
   { value: "does_not_exist", label: "It doesn't exist" },
@@ -51,18 +52,22 @@ const choiceLabel = (choice: ReportChoice) =>
   REPORT_CHOICES.find((c) => c.value === choice)?.label ?? choice;
 
 /** Radius searched for the toilet this one duplicates, in metres. */
-export const DUPLICATE_RADIUS = 100;
+const DUPLICATE_RADIUS = 100;
 
 export interface ReportProblemProps {
   loo: LooDetail;
-  apiUrl: string;
   isAuthenticated: boolean;
   /**
-   * The user's reports go live straight away (signed in with an unexpired session), so the
-   * confirm step says it will be removed at once. Only used for the copy: the server decides,
-   * and a blocked user's report is queued and shown as such.
+   * The user's reports go live straight away, as the server answered when the page loaded
+   * (src/server/writeAccess.ts), so the confirm step says it will be removed at once. Only used
+   * for the copy: the server decides, and a report it queues instead says why on the result
+   * screen.
    */
   canWriteDirectly?: boolean;
+  /** Moderators are checking every change (queue mode): the confirm step says so. */
+  queueMode?: boolean;
+  /** The viewer's account key from the page, or null: whose pending notice a queued report is. */
+  pendingAccount?: string | null;
 }
 
 type Step = "choose" | "confirm" | "result";
@@ -74,9 +79,9 @@ type NearbyState =
   | { status: "loaded"; items: NearbyLoo[] };
 
 /** The check step's button for a report a moderator checks first. */
-export const REPORT_LABEL = "Report it";
+const REPORT_LABEL = "Report it";
 /** …and for one that removes the toilet straight away (any signed-in user). */
-export const REMOVE_LABEL = "Remove it from the map";
+const REMOVE_LABEL = "Remove it from the map";
 
 /** Where the error summary's links point. */
 const ERROR_ANCHORS = {
@@ -103,28 +108,32 @@ const signInHref = () => loginHref(currentPath("/"));
 function useFocusOnChange(key: unknown) {
   const ref = useRef<HTMLHeadingElement>(null);
   const first = useRef(true);
-  useEffect(() => {
-    if (first.current) {
-      first.current = false;
-      return;
-    }
-    ref.current?.focus();
-  }, [key]);
+  useEffect(
+    function focusOnLaterChanges() {
+      if (first.current) {
+        first.current = false;
+        return;
+      }
+      ref.current?.focus();
+    },
+    [key],
+  );
   return ref;
 }
 
 /** "23 m away" or, when both locations are known, "23 m north". */
 function describeNearby(from: LooDetail["location"], item: NearbyLoo): string {
-  const distance = formatDistance(item.distance);
+  const distance = formatDistance(item.distance, NEARBY_LIST_DISTANCE);
   if (!from || !item.location || !distance || item.distance < 1) return distance;
   return `${distance.replace(/ away$/, "")} ${compassDirection(from, item.location)}`;
 }
 
 export default function ReportProblem({
   loo,
-  apiUrl,
   isAuthenticated,
   canWriteDirectly = false,
+  queueMode = false,
+  pendingAccount = null,
 }: ReportProblemProps) {
   const trusted = isAuthenticated && canWriteDirectly;
   /** The check step's button says what it does: a trusted report removes the toilet at once. */
@@ -149,6 +158,7 @@ export default function ReportProblem({
   const headingRef = useFocusOnChange(step);
   const submitErrorRef = useRef<HTMLDivElement>(null);
   const choiceRef = useRef<HTMLInputElement>(null);
+  const doesNotExistRef = useRef<HTMLInputElement>(null);
   const duplicateRef = useRef<HTMLFieldSetElement>(null);
   const detailsRef = useRef<HTMLTextAreaElement>(null);
   const undoResultRef = useRef<HTMLDivElement>(null);
@@ -159,7 +169,7 @@ export default function ReportProblem({
     if (!location) return;
     setNearby({ status: "loading" });
     try {
-      const items = await fetchNearbyLoos(apiUrl, location, {
+      const items = await fetchDuplicateCandidates(location, {
         radius: DUPLICATE_RADIUS,
         excludeId: loo.id,
       });
@@ -170,17 +180,26 @@ export default function ReportProblem({
     }
   };
 
-  useEffect(() => {
-    if (choice === "duplicate" && nearby.status === "idle") loadNearby();
-  }, [choice]);
+  useEffect(
+    function loadNearbyForDuplicate() {
+      if (choice === "duplicate" && nearby.status === "idle") loadNearby();
+    },
+    [choice],
+  );
 
-  useEffect(() => {
-    if (submitError) submitErrorRef.current?.focus();
-  }, [submitError]);
+  useEffect(
+    function focusSubmitError() {
+      if (submitError) submitErrorRef.current?.focus();
+    },
+    [submitError],
+  );
 
-  useEffect(() => {
-    if (undo.status === "done") undoResultRef.current?.focus();
-  }, [undo.status]);
+  useEffect(
+    function focusUndoResult() {
+      if (undo.status === "done") undoResultRef.current?.focus();
+    },
+    [undo.status],
+  );
 
   const nearbyItems = nearby.status === "loaded" ? nearby.items : [];
   const duplicateLoo = nearbyItems.find((item) => item.id === duplicateOf) ?? null;
@@ -190,6 +209,12 @@ export default function ReportProblem({
     setErrors({});
   };
 
+  /** "Wrong place → no toilet near the pin": the same as choosing "It doesn't exist". */
+  const chooseDoesNotExist = () => {
+    selectChoice("does_not_exist");
+    doesNotExistRef.current?.focus();
+  };
+
   const validate = (): boolean => {
     const next: Errors = {};
     const trimmed = details.trim();
@@ -197,8 +222,8 @@ export default function ReportProblem({
     if (choice === "duplicate" && !duplicateOf) {
       next.duplicate = "Choose the toilet this one duplicates.";
     }
-    if (trimmed.length > MAX_DETAILS_LENGTH) {
-      next.details = `Keep the details to ${MAX_DETAILS_LENGTH} characters or fewer.`;
+    if (trimmed.length > REPORT_DETAILS_MAX_LENGTH) {
+      next.details = `Keep the details to ${REPORT_DETAILS_MAX_LENGTH} characters or fewer.`;
     }
     setErrors(next);
     const first = ERROR_ORDER.find((key) => next[key]);
@@ -226,11 +251,12 @@ export default function ReportProblem({
     if (!choice || isFixInstead(choice) || submitting) return;
     setSubmitting(true);
     setSubmitError(null);
-    const result = await reportLoo(apiUrl, loo.id, {
+    const result = await reportLoo(loo.id, {
       reason: choice,
       details,
       duplicateOf: duplicateOf ?? undefined,
       baseUpdatedAt: loo.updatedAt,
+      signedInAtLoad: isAuthenticated,
     });
     setSubmitting(false);
     if (
@@ -242,7 +268,9 @@ export default function ReportProblem({
       setSubmitError(result);
       return;
     }
-    if (result.kind === "queued") rememberPendingChange(loo.id, "remove", result.pendingId);
+    if (result.kind === "queued") {
+      rememberPendingChange(loo.id, "remove", result.pendingId, pendingAccount);
+    }
     setOutcome(result);
     setStep("result");
   };
@@ -250,11 +278,14 @@ export default function ReportProblem({
   const onUndo = async () => {
     if (outcome?.kind !== "applied" || undo.status === "sending") return;
     setUndo({ status: "sending" });
-    const result = await restoreLoo(apiUrl, loo.id, {
+    const result = await restoreLoo(loo.id, {
       details: "Undone straight after reporting it by mistake.",
       baseUpdatedAt: outcome.loo.updatedAt,
+      signedInAtLoad: isAuthenticated,
     });
-    if (result.kind === "queued") rememberPendingChange(loo.id, "restore", result.pendingId);
+    if (result.kind === "queued") {
+      rememberPendingChange(loo.id, "restore", result.pendingId, pendingAccount);
+    }
     setUndo({ status: "done", outcome: result });
   };
 
@@ -268,10 +299,10 @@ export default function ReportProblem({
         <p>Nobody needs to report it again.</p>
         <div className={styles.actions}>
           {/* Matches the toilet page's restore button: signed-in users restore it themselves. */}
-          <Button htmlElement="a" variant="primary" href={`${looHref}?restore=1`}>
+          <Button variant="primary" href={`${looHref}?restore=1`}>
             {trusted ? "It's still here — restore it" : "It's still here — ask to restore it"}
           </Button>
-          <Button htmlElement="a" variant="secondary" href="/">
+          <Button variant="secondary" href="/">
             Back to map
           </Button>
         </div>
@@ -300,7 +331,7 @@ export default function ReportProblem({
     if (undo.status !== "done") return null;
     const r = undo.outcome;
     let message: ComponentChildren;
-    let variant: "success" | "error" = "success";
+    let variant: "success" | "info" | "error" = "success";
     if (r.kind === "applied" || r.kind === "notRemoved") {
       message = (
         <>
@@ -308,10 +339,12 @@ export default function ReportProblem({
         </>
       );
     } else if (r.kind === "queued") {
-      message = "A moderator will review your request to put it back.";
+      // Undo follows a report that went live and said it could be undone: say why it wasn't.
+      variant = "info";
+      message = queuedExplanation(r.reason, "restore");
     } else if (r.kind === "paused") {
       variant = "error";
-      message = `${EDITING_PAUSED_TITLE}, so we couldn't undo that yet. Please try again later.`;
+      message = `${WRITE_MESSAGES.pausedTitle}, so we couldn't undo that yet. Please try again later.`;
     } else {
       variant = "error";
       message =
@@ -356,12 +389,11 @@ export default function ReportProblem({
             )}
             {renderUndoResult()}
             <div className={styles.actions}>
-              <Button htmlElement="a" variant="primary" href="/">
+              <Button variant="primary" href="/">
                 Back to map
               </Button>
               {!undone && (
                 <Button
-                  htmlElement="button"
                   type="button"
                   variant="secondary"
                   onClick={onUndo}
@@ -379,21 +411,33 @@ export default function ReportProblem({
           <>
             {resultHeading("Thanks — a moderator will review your report")}
             <div className={styles.outcomeNotice}>
-              <Notice tone="success" announce="off">
-                {Name} stays on the map until they've checked it.
-              </Notice>
+              {/* Told it would be removed at once: say why a moderator checks it instead. */}
+              {trusted ? (
+                <Notice tone="info" announce="off">
+                  {queuedExplanation(outcome.reason, "report")}
+                </Notice>
+              ) : (
+                <Notice tone="success" announce="off">
+                  {Name} stays on the map unless a moderator approves your report.
+                </Notice>
+              )}
             </div>
             <div className={styles.actions}>
-              <Button htmlElement="a" variant="primary" href={looHref}>
+              <Button variant="primary" href={looHref}>
                 Back to the toilet
               </Button>
-              <Button htmlElement="a" variant="secondary" href="/">
+              <Button variant="secondary" href="/">
                 Back to map
               </Button>
             </div>
             {!isAuthenticated && (
               <p className={styles.signInPrompt}>
                 <a href={signInHref()}>Sign in</a> to keep track of your contributions.
+              </p>
+            )}
+            {isAuthenticated && (
+              <p className={styles.signInPrompt}>
+                You can follow this in <a href={CONTRIBUTIONS_PATH}>your contributions</a>.
               </p>
             )}
           </>
@@ -408,7 +452,7 @@ export default function ReportProblem({
               </Notice>
             </div>
             <div className={styles.actions}>
-              <Button htmlElement="a" variant="primary" href="/">
+              <Button variant="primary" href="/">
                 Back to map
               </Button>
             </div>
@@ -425,12 +469,7 @@ export default function ReportProblem({
               </Notice>
             </div>
             <div className={styles.actions}>
-              <Button
-                htmlElement="button"
-                type="button"
-                variant="primary"
-                onClick={() => window.location.reload()}
-              >
+              <Button type="button" variant="primary" onClick={() => window.location.reload()}>
                 Reload page
               </Button>
             </div>
@@ -446,7 +485,7 @@ export default function ReportProblem({
               </Notice>
             </div>
             <div className={styles.actions}>
-              <Button htmlElement="a" variant="primary" href="/">
+              <Button variant="primary" href="/">
                 Back to map
               </Button>
             </div>
@@ -498,14 +537,16 @@ export default function ReportProblem({
           <Notice tone={trusted ? "warning" : "info"} announce="off">
             {trusted
               ? `${Name} will be removed from the map straight away. You can undo this on the next screen.`
-              : `A moderator will check your report before ${name} is removed from the map.`}
+              : isAuthenticated && queueMode
+                ? queuedExplanation("queue_mode", "report")
+                : `A moderator will check your report before ${name} is removed from the map.`}
           </Notice>
         </div>
         {submitError && (
           <div ref={submitErrorRef} tabIndex={-1} className={styles.submitError}>
             {submitError.kind === "paused" ? (
-              <Notice tone="warning" title={EDITING_PAUSED_TITLE} headingLevel={2}>
-                {EDITING_PAUSED_MESSAGE}
+              <Notice tone="warning" title={WRITE_MESSAGES.pausedTitle} headingLevel={2}>
+                {WRITE_MESSAGES.paused}
               </Notice>
             ) : (
               <Notice tone="error">{renderSubmitError(submitError)}</Notice>
@@ -515,7 +556,6 @@ export default function ReportProblem({
         {/* Primary first, as on every outcome screen and the form's own Continue. */}
         <div className={styles.actions}>
           <Button
-            htmlElement="button"
             type="button"
             // Removing a toilet at once is destructive (even with Undo), and says so; a report
             // a moderator checks first is not.
@@ -527,7 +567,6 @@ export default function ReportProblem({
             {submitting ? (trusted ? "Removing…" : "Sending…") : submitLabel}
           </Button>
           <Button
-            htmlElement="button"
             type="button"
             variant="secondary"
             onClick={() => setStep("choose")}
@@ -544,11 +583,13 @@ export default function ReportProblem({
     if (error.kind === "auth") {
       return (
         <>
-          Your sign-in has expired. <a href={signInHref()}>Sign in again</a> to send your report.
+          {WRITE_MESSAGES.signInExpired}. <a href={signInHref()}>Sign in again</a> to send your
+          report.
         </>
       );
     }
     if (error.kind === "rateLimited") {
+      // Its own wording, not WRITE_MESSAGES.rateLimited: this flow speaks of reports throughout.
       return "You've sent a lot of reports in a short time. Please wait a few minutes and try again.";
     }
     if (error.kind === "error") {
@@ -624,7 +665,13 @@ export default function ReportProblem({
                   value={c.value}
                   checked={choice === c.value}
                   onChange={() => selectChoice(c.value)}
-                  ref={index === 0 ? choiceRef : undefined}
+                  ref={
+                    index === 0
+                      ? choiceRef
+                      : c.value === "does_not_exist"
+                        ? doesNotExistRef
+                        : undefined
+                  }
                   className={styles.radio}
                 />
                 <span>{c.label}</span>
@@ -634,16 +681,36 @@ export default function ReportProblem({
         </fieldset>
 
         {choice === "wrong_place" && (
-          <div className={styles.explain}>
-            <p>
-              If the toilet is there but its pin is in the wrong place, it stays on the map: move
-              the pin to where the toilet really is.
-            </p>
-            <div className={styles.actions}>
-              <Button htmlElement="a" variant="primary" href={`${editHref}#location`}>
-                <Icon icon="map-location-dot" size="small" />
-                Move the pin
-              </Button>
+          <div className={`${styles.explain} ${styles.options}`}>
+            <div className={styles.option}>
+              <h2 className={styles.optionHeading}>You know where it is</h2>
+              <div className={styles.actions}>
+                <Button variant="primary" href={`${editHref}#location`}>
+                  <Icon icon="map-location-dot" size="small" />
+                  Move the pin
+                </Button>
+              </div>
+            </div>
+            <div className={styles.option}>
+              <h2 className={styles.optionHeading}>You're not sure where it is</h2>
+              <p>
+                Tell us what you found, for example “it's inside the station”. A moderator will move
+                the pin.
+              </p>
+              <div className={styles.actions}>
+                <Button variant="secondary" href={feedbackHref(loo.id, "location")}>
+                  <Icon icon="comments" size="small" />
+                  Send us a message
+                </Button>
+              </div>
+            </div>
+            <div className={styles.option}>
+              <h2 className={styles.optionHeading}>There's no toilet near the pin</h2>
+              <div className={styles.actions}>
+                <Button variant="secondary" type="button" onClick={chooseDoesNotExist}>
+                  Report that it doesn't exist
+                </Button>
+              </div>
             </div>
           </div>
         )}
@@ -656,7 +723,7 @@ export default function ReportProblem({
               off.
             </p>
             <div className={styles.actions}>
-              <Button htmlElement="a" variant="primary" href={`${editHref}#hours`}>
+              <Button variant="primary" href={`${editHref}#hours`}>
                 <Icon icon="clock" size="small" />
                 Update opening hours or notes
               </Button>
@@ -679,7 +746,7 @@ export default function ReportProblem({
               and the toilet stays on the map.
             </p>
             <div className={styles.actions}>
-              <Button htmlElement="a" variant="primary" href={feedbackHref(loo.id)}>
+              <Button variant="primary" href={feedbackHref(loo.id)}>
                 <Icon icon="comments" size="small" />
                 Send us a message
               </Button>
@@ -717,13 +784,13 @@ export default function ReportProblem({
                 {errors.details}
               </p>
             )}
-            <textarea
+            <TextArea
               id="report-details"
               ref={detailsRef}
-              className={`text-area ${styles.textarea}`}
+              class={styles.textarea}
               value={details}
               rows={4}
-              maxLength={MAX_DETAILS_LENGTH}
+              maxLength={REPORT_DETAILS_MAX_LENGTH}
               aria-invalid={errors.details ? true : undefined}
               aria-describedby={`${detailsHintId}${errors.details ? ` ${detailsErrorId}` : ""}`}
               onInput={(e) => setDetails((e.currentTarget as HTMLTextAreaElement).value)}
@@ -733,11 +800,11 @@ export default function ReportProblem({
 
         <div className={styles.actions}>
           {!isFixInstead(choice) && (
-            <Button htmlElement="button" type="submit" variant="primary">
+            <Button type="submit" variant="primary">
               Continue
             </Button>
           )}
-          <Button htmlElement="a" variant="secondary" href={looHref}>
+          <Button variant="secondary" href={looHref}>
             Cancel
           </Button>
         </div>

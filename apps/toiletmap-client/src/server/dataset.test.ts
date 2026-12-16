@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { DATASET_FILES } from "@toiletmap/api-contract";
 import { beforeEach, describe, expect, it } from "vitest";
 import { FakeDatasetBucket } from "../test/r2-fake";
 import {
@@ -220,6 +221,32 @@ describe("serveDatasetFile", () => {
     expect(missing.headers.get("cache-control")).toBe("no-store");
   });
 
+  it("serves exactly the three published files, so adding one to DATASET_FILES is a choice made here too", async () => {
+    const names = new Set([
+      ...DATASET_FILES.map((file) => file.name),
+      "toilets.json",
+      "toilets.csv",
+      "manifest.json",
+      "run.json",
+      "toilets.geojson",
+    ]);
+    const served: string[] = [];
+    for (const prefix of ["latest/", "archive/2026-11-17/"]) {
+      for (const name of names) {
+        bucket.put(`${prefix}${name}`, "x");
+        if ((await serve(`${prefix}${name}`)).status === 200) served.push(`${prefix}${name}`);
+      }
+    }
+    expect(served.sort()).toEqual([
+      "archive/2026-11-17/manifest.json",
+      "archive/2026-11-17/toilets.csv",
+      "archive/2026-11-17/toilets.json",
+      "latest/manifest.json",
+      "latest/toilets.csv",
+      "latest/toilets.json",
+    ]);
+  });
+
   it("refuses other methods", async () => {
     const res = await serve("latest/toilets.csv", { method: "POST" });
     expect(res.status).toBe(405);
@@ -263,6 +290,32 @@ describe("readDatasetManifest", () => {
         rowCount: 3,
         files: [{ key: "latest/toilets.json", size: 1_234_567 }],
         archives: ["2026-11-18", "2026-11-17"],
+      },
+    });
+  });
+
+  it("ignores fields it does not know, and reads a manifest without archives", async () => {
+    const { archives: _archives, ...withoutArchives } = manifest;
+    bucket.put(
+      "latest/manifest.json",
+      JSON.stringify({ ...withoutArchives, schemaVersion: 2, mirrors: ["https://example.test"] }),
+    );
+    expect(await readDatasetManifest(bucket)).toEqual({
+      status: "ok",
+      manifest: {
+        generatedAt: manifest.generatedAt,
+        date: manifest.date,
+        rowCount: 3,
+        files: [
+          {
+            name: "toilets.json",
+            format: "json",
+            key: "latest/toilets.json",
+            size: 1_234_567,
+            sha256: "ab".repeat(32),
+          },
+        ],
+        archives: [],
       },
     });
   });

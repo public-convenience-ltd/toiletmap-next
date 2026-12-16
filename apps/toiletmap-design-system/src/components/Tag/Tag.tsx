@@ -1,6 +1,7 @@
 import type { ComponentChildren, JSX } from "preact";
 
-export interface TagProps extends Omit<JSX.ButtonHTMLAttributes<HTMLButtonElement>, "children"> {
+export interface TagProps
+  extends Omit<JSX.ButtonHTMLAttributes<HTMLButtonElement>, "children" | "className"> {
   active?: boolean;
   children: ComponentChildren;
 }

@@ -24,6 +24,12 @@ export const DUMP_EDGE_TTL_SECONDS = 3600;
 export const UPDATES_CACHE_CONTROL = "no-store";
 
 /**
+ * Responses that hold personal data (reports with contributor names,
+ * `/admin` pages): no browser or shared cache may keep a copy.
+ */
+export const PERSONAL_CACHE_CONTROL = "no-store";
+
+/**
  * `/api/loos/:id`: revalidate on every use (cheap 304 via ETag). Private
  * because the API applies optional auth to every `/api/*` request, so a shared
  * cache must never reuse one caller's copy for another.
@@ -60,13 +66,12 @@ export const etagMatches = (ifNoneMatch: string | undefined | null, etag: string
 /**
  * Dataset-version ETag for the dump:
  * `W/"dump-<max updated_at ms>-<row count>-<sum of updated_at µs>"`.
- * The rich variant gets its own prefix since it is a different representation.
  */
-export const dumpEtag = (
-  version: { maxUpdatedAt: number; count: number; updatedAtSum: string },
-  rich = false,
-): string =>
-  `W/"dump-${rich ? "rich-" : ""}${version.maxUpdatedAt}-${version.count}-${version.updatedAtSum}"`;
+export const dumpEtag = (version: {
+  maxUpdatedAt: number;
+  count: number;
+  updatedAtSum: string;
+}): string => `W/"dump-${version.maxUpdatedAt}-${version.count}-${version.updatedAtSum}"`;
 
 /**
  * 32-bit FNV-1a over a string's UTF-16 code units, as 8 hex digits. Not

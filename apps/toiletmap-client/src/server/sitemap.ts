@@ -8,21 +8,33 @@
  */
 
 import { type PageLike, type PostLike, pagePath, postPath, publishedPosts } from "../utils/content";
+import { DEVELOPERS_PATH } from "../utils/developerApi";
+import { DATASET_REFERENCE_PATH } from "../utils/legacyRedirects";
 import { absoluteUrl } from "../utils/seo";
 import { BLOG_PATH } from "../utils/siteNav";
 import { escapeXml, XML_DECLARATION } from "../utils/xml";
 import { type ApiEnv, fetchApi } from "./proxy";
 
 /** Google allows 50,000 URLs (and 50 MB) per file; stay well under it. */
-export const SITEMAP_URL_LIMIT = 45_000;
+const SITEMAP_URL_LIMIT = 45_000;
 
 /**
  * Pages that are always there (content pages come from the `pages` collection). `/dataset`
  * is the open dataset page (src/pages/dataset.astro); its downloads under `/dataset/*` are
- * files, not pages, so they are not listed. `/explorer` is the dataset in numbers
+ * files, not pages, so they are not listed, but its reference (`/dataset/reference`) is.
+ * `/explorer` is the dataset in numbers
  * (src/pages/explorer/index.astro); its filtered views are noindex, so only it is listed.
+ * `/developers` introduces the API (src/pages/developers.astro).
  */
-export const STATIC_SITEMAP_PATHS = ["/", BLOG_PATH, "/feedback", "/dataset", "/explorer"] as const;
+const STATIC_SITEMAP_PATHS = [
+  "/",
+  BLOG_PATH,
+  "/feedback",
+  "/dataset",
+  DATASET_REFERENCE_PATH,
+  "/explorer",
+  DEVELOPERS_PATH,
+] as const;
 
 /** An hour fresh, then served stale for a day while it refreshes. */
 export const SITEMAP_CACHE_CONTROL = "public, max-age=3600, stale-while-revalidate=86400";
@@ -56,7 +68,7 @@ export function buildUrlset(entries: readonly SitemapEntry[]): string {
 }
 
 /** A `<sitemapindex>` document listing the chunk files. */
-export function buildSitemapIndex(sitemaps: readonly SitemapEntry[]): string {
+function buildSitemapIndex(sitemaps: readonly SitemapEntry[]): string {
   return [
     XML_DECLARATION,
     '<sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">',

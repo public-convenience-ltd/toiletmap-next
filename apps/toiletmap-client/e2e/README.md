@@ -70,10 +70,13 @@ the new URLs, `e2e/.wrangler.e2e.ports.jsonc`. Two runs in one checkout would st
 ## In CI
 
 The `e2e` job in `.github/workflows/ci.yml` reserves the stack's fixed ports (Supabase
-54320-54329 and 44555, so outgoing connections never take them), starts Supabase, installs
-browsers (cached) and runs `pnpm test:e2e` with `CI=true`. With `CI` set, Playwright never
-reuses servers, uses 2 workers and 1 retry, records traces on retry, and stops the whole run at
+54320-54329 and 44555, so outgoing connections never take them), starts Supabase in the
+background while it installs dependencies and browsers (cached), waits for it, and runs
+`pnpm test:e2e` with `CI=true`. With `CI` set, Playwright never reuses servers, uses 2
+workers and 1 retry, records traces on retry, and stops the whole run at
 `globalTimeout`. The job uploads the report, traces and server logs even when the run fails.
+A test that passed only on retry leaves the job green; the job lists it in its summary and as a
+warning (from the JSON report, `test-results/results.json`).
 
 ## Logs and restarts
 
@@ -81,10 +84,10 @@ reuses servers, uses 2 workers and 1 retry, records traces on retry, and stops t
 `e2e/.logs/auth.log`, `server.log` and `client.log`. Wrangler's own debug logs go to
 `e2e/.logs/wrangler/`. Nothing is written for reused servers.
 
-A server that exits mid-run is restarted with backoff, up to 5 times, and the restart is
-logged. Tests running during a restart can fail; in CI their retry normally passes. The mock
-Auth0 runs on its own because it makes new signing keys on every start: restarting it would
-sign every worker out.
+A server that exits mid-run is restarted with backoff, up to `MAX_RESTARTS` (5) times, and the
+restart is logged. Tests running during a restart can fail; in CI their retry normally passes.
+The mock Auth0 runs on its own, apart from wrangler. It keeps its signing key between starts
+(see [local development](../../../docs/auth.md#local-development)), so a restart keeps sessions.
 
 ## Projects
 
@@ -93,10 +96,17 @@ Defined in `playwright.config.ts`:
 | Project | Device | Specs |
 | --- | --- | --- |
 | `desktop-chromium` | Desktop Chrome | all |
-| `mobile-chromium` | Pixel 7 | `MOBILE_SPECS` |
-| `mobile-webkit` | iPhone 13 | `MOBILE_SPECS` |
-| `mobile-landscape` | Pixel 7 landscape | `LANDSCAPE_SPECS` |
+| `mobile-chromium` | Pixel 7 | `MOBILE_SPECS`, `screenshots.spec.ts` and `banners.spec.ts` |
+| `mobile-webkit` | iPhone 13 | `MOBILE_SPECS` and one save journey in `freshness.spec.ts` |
+| `mobile-landscape` | Pixel 7 landscape | `LANDSCAPE_SPECS` and `banners.spec.ts` |
 | `mobile-landscape-webkit` | iPhone 13 landscape | `LANDSCAPE_SPECS` |
+
+`MOBILE_SPECS` are the specs whose checks depend on the screen, touch or the browser's layout.
+Specs about data and saving run on desktop only. A test meant for some projects only carries a
+tag (`@desktop`, `@pixel`, `@iphone`, `@landscape`, `@not-landscape`, `@not-iphone`), which each
+project filters with `grepInvert`, rather than calling `test.skip` in its body. Tests that set
+their own viewport size are `@not-landscape`: on a landscape project they would repeat the
+portrait project's run on the same device.
 
 ## How the tests work
 
@@ -108,7 +118,7 @@ cookies. On Chromium it uses the real flow through the mock Auth0 page. WebKit r
 **Who writes directly.** The e2e server runs with `ENVIRONMENT=development` and no Auth0
 Management API, so nobody counts as blocked: every signed-in write goes live. The mock "Test
 User" (`access:admin`) backs `authedTest` and the `loos` fixture. `contributorTest` signs in as
-`CONTRIBUTOR` (`support/api.ts`, no permissions). Plain `test` is signed out, so it exercises
+`CONTRIBUTOR` (`support/api.ts`) through the mock's "Someone else" form, with no permissions. Plain `test` is signed out, so it exercises
 the queued path. Blocked users are covered by the server's integration tests. See
 [write safety](../../../docs/write-safety.md).
 
@@ -122,19 +132,35 @@ coordinates" box.
   `[e2e <run id>] ...` and placed in the Midlands, away from the default view.
 - The fixture deletes them after each test, with their `pending_change` and audit rows,
   through `apps/toiletmap-server/scripts/e2e-db.ts`.
-- The global setup sweeps `[e2e ...]` rows left by aborted runs older than an hour
-  (`db-sweep.spec.ts`). Several runs may share the database, so recent rows are kept. To
-  sweep by hand (`--all` also removes recent rows; only when no run is in progress):
+- The global setup sweeps `[e2e ...]` rows left by aborted runs older than
+  `E2E_SWEEP_MIN_AGE_MS` (an hour; `db-sweep.spec.ts`). Several runs may share the database,
+  so recent rows are kept. To sweep by hand (`--all` also removes recent rows; only when no
+  run is in progress):
 
   ```bash
   pnpm --filter toiletmap-server exec tsx scripts/e2e-db.ts sweep [--all]
   ```
 
-**Map tiles** are stubbed with a blank PNG.
+**No network.** `blockRemoteHosts` (`support/network.ts`) answers every browser request to a
+host outside the local stack, in every context: images (map tiles, blog photos) get a blank
+PNG, pages an empty document, and anything else (Swagger UI's CDN) is refused. A context a
+spec opens itself needs `blockRemoteHosts(context)` too. Place search is mocked per test with
+`page.route` on `/api/geocode` (`map.spec.ts`, `panel.spec.ts`).
+
+**Shared helpers.** `drag`, `markerAt` and `markerWithTipAt` are in `support/map.ts`,
+`isOnTop` and `waitForStillLayout` (scrolling and layout have stopped) in `support/layout.ts`,
+and `waitForIsland` (an island has hydrated) in `support/islands.ts`.
+
+**No fixed waits.** Wait for the state the test needs: a locator assertion, `expect.poll`,
+`waitForMapToSettle`, or `page.clock.fastForward` past a time the page measures itself. Two
+pauses are left: `NO_FLING_PAUSE_MS` before a drag lets go (Leaflet's inertia is a span of
+time), and `serverFetch`'s retry while the server restarts (`support/api.ts`).
 
 **Map freshness.** `freshness.spec.ts` triggers a sync with a `visibilitychange` event
 (`triggerMapSync`) instead of waiting for the poll, and reads the IndexedDB cache directly
 (`readMapCache`). After a signed-in save, use `waitForSaved` (`support/form.ts`).
+`offline.spec.ts` covers toilets opened with no connection and reads the saved details from
+IndexedDB.
 
 **Details panel.** The panel is a strip along the bottom of the map, as on the original site.
 Expanded, its Close collapses it; collapsed, its Close closes it. `panel.spec.ts` covers
@@ -146,10 +172,13 @@ also checks that the map's buttons and attribution sit above the strip. On a pho
 (the `mobile-landscape` projects) the expanded panel covers most of the map, so the marker is
 checked once it is collapsed.
 
+**Banners.** `banners.spec.ts` drives the site into each kind of `Notice` and `Toast` (the
+map's toasts and notices, the panel's, the forms', the kitchen sink's), checks their geometry
+(a dismiss button tap-sized and centred on the first line, a map toast below the header, inside
+the side insets and centred under the search bar; after "Yes", its thanks a toast clear of the
+panel and the button where it was, showing a tick for a while) and saves screenshots next to
+`screenshots.spec.ts`'s (`banners-*.png`).
+
 **Headers, redirects and sign-in.** `csp.spec.ts` fails on any CSP violation on the main pages
 ([security](../docs/security.md#report-only)). `redirects.spec.ts` checks the legacy
 redirects. `sign-in.spec.ts` checks the return to the page and the error pages.
-
-## Known failures
-
-Known app bugs are `test.fixme` with the reason. Search the specs for `fixme`.

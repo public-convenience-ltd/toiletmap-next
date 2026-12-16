@@ -71,7 +71,7 @@ export function writeMapView(view: MapView, storage: Storage | null = safeLocalS
 /** The zoom a pin can be placed at in the add/edit location picker. */
 export const PIN_PLACE_ZOOM = 17;
 /** A main-map view at least this close opens the add form at PIN_PLACE_ZOOM. */
-export const CLOSE_VIEW_ZOOM = 15;
+const CLOSE_VIEW_ZOOM = 15;
 
 /**
  * Where the add form's picker opens for a main-map view: a view at zoom 15 or closer is close

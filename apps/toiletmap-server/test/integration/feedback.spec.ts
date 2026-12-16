@@ -8,17 +8,14 @@
  */
 import { randomBytes } from "node:crypto";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { __feedbackAlertTestUtils } from "../../src/services/feedback/notify";
 import { TURNSTILE_SITEVERIFY_URL } from "../../src/services/feedback/turnstile";
+import { __moderationAlertTestUtils } from "../../src/services/moderation-alert";
 import type { Env } from "../../src/types";
+import { captureLogs } from "../helpers/logs";
+import { createCapturingExecutionContext } from "../helpers/worker";
 import { getPrismaClient } from "./setup";
 import { cleanupManager } from "./utils/cleanup";
-import {
-  callApi,
-  createCapturingExecutionContext,
-  jsonRequest,
-  readJson,
-} from "./utils/test-client";
+import { callApi, jsonRequest, readJson } from "./utils/test-client";
 
 const WEBHOOK = "https://hooks.slack.test/services/T000/B000/FEEDBACK";
 const IP = "203.0.113.77";
@@ -86,7 +83,7 @@ const interceptFetch = (responses: Record<string, () => Response | Promise<Respo
 afterEach(() => {
   globalThis.fetch = realFetch;
   vi.restoreAllMocks();
-  __feedbackAlertTestUtils.reset();
+  __moderationAlertTestUtils.reset();
 });
 
 describe("POST /api/feedback: storage", () => {
@@ -299,7 +296,7 @@ describe("POST /api/feedback: Slack", () => {
     expect(calls).toHaveLength(1);
     const message = (JSON.parse(calls[0]?.body ?? "{}") as { text: string }).text;
     expect(message).toMatch(
-      /^\d+ feedback messages? in the last 24 hours \(see \/admin\/feedback\)$/,
+      /^\*\d+ feedback messages? in the last 24 hours\.\* <https:\/\/integration\.test\/admin\/feedback\|Read (it|them)>$/,
     );
     for (const secret of [tag, "<!channel>", "evil.example", "spam-route", EMAIL, IP]) {
       expect(calls[0]?.body).not.toContain(secret);
@@ -326,7 +323,7 @@ describe("POST /api/feedback: Slack", () => {
     // The first post claims the 10-minute window; the next two only post if
     // the 24-hour count happens to land on a threshold (1, 5, 10, 25, ...).
     const counts = calls.map((call) =>
-      Number((JSON.parse(call.body) as { text: string }).text.split(" ")[0]),
+      Number.parseInt((JSON.parse(call.body) as { text: string }).text.slice(1), 10),
     );
     expect(calls.length).toBeGreaterThanOrEqual(1);
     expect(calls.length).toBeLessThan(tags.length);
@@ -418,21 +415,8 @@ describe("POST /api/feedback: Turnstile", () => {
 });
 
 describe("POST /api/feedback: logging", () => {
-  const captureConsole = () => {
-    const lines: string[] = [];
-    const record = (...args: unknown[]) => {
-      lines.push(
-        args.map((arg) => (typeof arg === "string" ? arg : JSON.stringify(arg))).join(" "),
-      );
-    };
-    for (const method of ["log", "info", "warn", "error", "debug"] as const) {
-      vi.spyOn(console, method).mockImplementation(record);
-    }
-    return lines;
-  };
-
   it("never logs the email address or IP: success, rate limits, Slack failure, Turnstile failure", async () => {
-    const lines = captureConsole();
+    const lines = captureLogs();
     interceptFetch({
       [WEBHOOK]: () => new Response("nope", { status: 500 }),
       [TURNSTILE_SITEVERIFY_URL]: () =>
@@ -474,7 +458,7 @@ describe("POST /api/feedback: logging", () => {
 
     // The request logger and the Slack failure did log something...
     expect(lines.some((line) => line.includes("/api/feedback"))).toBe(true);
-    expect(lines.some((line) => line.includes("Feedback Slack webhook failed"))).toBe(true);
+    expect(lines.some((line) => line.includes("Slack alert failed"))).toBe(true);
     // ...but never the email, the IP or the user agent.
     const output = lines.join("\n");
     expect(output).not.toContain(EMAIL);

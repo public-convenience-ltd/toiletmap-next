@@ -2,8 +2,8 @@
  * A read-only client for the Auth0 Management API. The server makes two calls,
  * both through `request()` with a cached client-credentials token:
  *
- * - `GET /api/v2/users/{id}`: the user's profile, or only its `blocked` field
- *   (`isUserBlocked`, used by `canWriteDirectly` and the admin gate).
+ * - `GET /api/v2/users/{id}`: only the user's `blocked` field (`isUserBlocked`,
+ *   used by `canWriteDirectly` and the admin gate).
  * - `GET /api/v2/users/{id}/permissions`: the user's current permissions (the
  *   live `access:admin` check in `src/auth/access.ts`).
  *
@@ -11,6 +11,8 @@
  * needs only the `read:users` scope. Admin access (`access:admin`) is granted
  * and revoked in the Auth0 dashboard, never from this server.
  */
+import { Auth0TimeoutError, fetchWithTimeout } from "@toiletmap/auth/fetch-timeout";
+import { z } from "zod";
 import type { Env } from "../../types";
 
 type Auth0ManagementClientConfig = {
@@ -28,38 +30,25 @@ type TokenCacheEntry = {
 
 const tokenCache = new Map<string, TokenCacheEntry>();
 
-export type Auth0ManagementUser = {
-  user_id: string;
-  email?: string;
-  name?: string;
-  nickname?: string;
-  given_name?: string;
-  family_name?: string;
-  picture?: string;
-  last_login?: string;
-  created_at?: string;
-  updated_at?: string;
-  logins_count?: number;
-  /** Set by Auth0's "Block user"; absent when the user has never been blocked. */
-  blocked?: boolean;
-  app_metadata?: Record<string, unknown>;
-  user_metadata?: Record<string, unknown>;
-  identities?: Array<{
-    provider?: string;
-    user_id?: string;
-    connection?: string;
-    isSocial?: boolean;
-  }>;
-};
+/** A client-credentials token; without a numeric `expires_in`, it is kept for a minute. */
+const managementTokenSchema = z.object({
+  access_token: z.string().min(1),
+  expires_in: z.number().catch(60),
+});
 
-export type Auth0PermissionRecord = {
-  id?: string;
-  permission_name: string;
-  description?: string;
-  resource_server_name?: string;
-  resource_server_identifier: string;
-  sources?: Array<{ source_name: string }>;
-};
+/**
+ * The one field of an Auth0 user this server reads: `blocked`, set by Auth0's "Block user"
+ * and absent when the user has never been blocked.
+ */
+const managementUserSchema = z.object({ blocked: z.boolean().optional() });
+
+/** One of a user's permissions: only its name is read. */
+const permissionSchema = z.object({ permission_name: z.string() });
+
+/** A user's permissions: a list, every entry named. `[]` means none. */
+const permissionListSchema = z.array(permissionSchema);
+
+type Auth0Permission = z.infer<typeof permissionSchema>;
 
 export class Auth0ManagementError extends Error {
   constructor(
@@ -118,6 +107,16 @@ export class Auth0ManagementClient {
     return new URL(trimmed, this.apiBaseUrl).toString();
   }
 
+  /** One request, given up after AUTH0_TIMEOUT_MS: a timeout fails as an Auth0ManagementError. */
+  private async send(url: string, init: RequestInit): Promise<Response> {
+    try {
+      return await fetchWithTimeout(url, init, { fetchImpl: this.fetchImpl });
+    } catch (error) {
+      if (error instanceof Auth0TimeoutError) throw new Auth0ManagementError(error.message);
+      throw error;
+    }
+  }
+
   private async request(path: string, init: RequestInit = {}, retry = true): Promise<Response> {
     const token = await this.getAccessToken();
     const headers = new Headers(init.headers ?? {});
@@ -127,7 +126,7 @@ export class Auth0ManagementClient {
     if (!headers.has("Accept")) {
       headers.set("Accept", "application/json");
     }
-    const response = await this.fetchImpl(this.resolveUrl(path), {
+    const response = await this.send(this.resolveUrl(path), {
       ...init,
       headers,
     });
@@ -159,7 +158,7 @@ export class Auth0ManagementClient {
       }
     }
 
-    const response = await this.fetchImpl(`${this.issuerBaseUrl}/oauth/token`, {
+    const response = await this.send(`${this.issuerBaseUrl}/oauth/token`, {
       method: "POST",
       headers: {
         "content-type": "application/json",
@@ -186,37 +185,22 @@ export class Auth0ManagementClient {
       );
     }
 
-    const payload: { access_token?: string; expires_in?: number } = await response.json();
-    if (!payload.access_token) {
+    const payload = managementTokenSchema.safeParse(await response.json()).data;
+    if (!payload) {
       throw new Auth0ManagementError("Auth0 management token response missing access_token");
     }
-    const expiresIn = typeof payload.expires_in === "number" ? payload.expires_in : 60;
     tokenCache.set(this.cacheKey, {
       token: payload.access_token,
-      expiresAt: Date.now() + Math.max(expiresIn - 30, 30) * 1000,
+      expiresAt: Date.now() + Math.max(payload.expires_in - 30, 30) * 1000,
     });
     return payload.access_token;
-  }
-
-  async getUser(userId: string): Promise<Auth0ManagementUser | null> {
-    if (!userId) {
-      return null;
-    }
-    try {
-      const response = await this.request(`users/${encodeURIComponent(userId)}`, { method: "GET" });
-      return (await response.json()) as Auth0ManagementUser;
-    } catch (error) {
-      if (error instanceof Auth0ManagementError && error.status === 404) {
-        return null;
-      }
-      throw error;
-    }
   }
 
   /**
    * Whether the user is blocked in Auth0 (the dashboard's "Block user").
    * Fetches only the `blocked` field. Throws when the lookup fails, including
-   * for an unknown user, so callers can tell "not blocked" from "unknown".
+   * for an unknown user or an answer that is not a user object with a boolean
+   * or absent `blocked`, so callers can tell "not blocked" from "unknown".
    */
   async isUserBlocked(userId: string): Promise<boolean> {
     if (!userId) {
@@ -226,19 +210,32 @@ export class Auth0ManagementClient {
     const response = await this.request(`users/${encodeURIComponent(userId)}?${params}`, {
       method: "GET",
     });
-    const user = (await response.json()) as Pick<Auth0ManagementUser, "blocked">;
-    return user?.blocked === true;
+    // Never the body in the error: it is a user profile.
+    const user = managementUserSchema.safeParse(await response.json());
+    if (!user.success) {
+      throw new Auth0ManagementError("Auth0 Management API user response is malformed");
+    }
+    return user.data.blocked === true;
   }
 
-  async getUserPermissions(userId: string): Promise<Auth0PermissionRecord[]> {
+  /**
+   * The user's permissions. Throws when the lookup fails, including for an
+   * answer that is not a list of named permissions (one unreadable entry fails
+   * the whole answer), so callers can tell "no permissions" (`[]`) from
+   * "unknown".
+   */
+  async getUserPermissions(userId: string): Promise<Auth0Permission[]> {
     if (!userId) {
       return [];
     }
     const response = await this.request(`users/${encodeURIComponent(userId)}/permissions`, {
       method: "GET",
     });
-    const results = (await response.json()) as Auth0PermissionRecord[];
-    return Array.isArray(results) ? results : [];
+    const body: unknown = await response.json();
+    if (!permissionListSchema.safeParse(body).success) {
+      throw new Auth0ManagementError("Auth0 Management API permissions response is malformed");
+    }
+    return body as Auth0Permission[];
   }
 }
 

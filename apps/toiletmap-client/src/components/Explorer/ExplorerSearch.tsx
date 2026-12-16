@@ -1,3 +1,4 @@
+import { SEARCH_TEXT_MAX_LENGTH } from "@toiletmap/api-contract/limits";
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import { Badge, Button, Icon, InputField, Notice } from "toiletmap-design-system";
 import {
@@ -9,7 +10,6 @@ import {
   EXPLORER_PATH,
   EXPLORER_SORTS,
   EXPLORER_STATUSES,
-  EXPLORER_TEXT_MAX_LENGTH,
   type ExplorerFeature,
   type ExplorerFetch,
   type ExplorerLoo,
@@ -42,8 +42,6 @@ export const RATE_LIMITED_MESSAGE =
 export const ERROR_MESSAGE = "The list isn't loading right now. Try again in a moment.";
 
 interface ExplorerSearchProps {
-  /** Base URL for the API: "" (the same-origin /api proxy). */
-  apiUrl: string;
   initialQuery: ExplorerQuery;
   /** The first list, loaded with the page; null when the page didn't try. */
   initialResults: ExplorerFetch<ExplorerResults> | null;
@@ -77,22 +75,7 @@ const SORT_CAPTIONS: Record<ExplorerSort, string> = {
 };
 
 function Features({ loo }: { loo: ExplorerLoo }) {
-  const present = EXPLORER_FEATURES.filter((feature) => {
-    switch (feature.key) {
-      case "accessible":
-        return loo.accessible;
-      case "free":
-        return loo.noPayment;
-      case "baby-change":
-        return loo.babyChange;
-      case "radar":
-        return loo.radar;
-      case "all-gender":
-        return loo.allGender;
-      default:
-        return false;
-    }
-  });
+  const present = EXPLORER_FEATURES.filter((feature) => loo[feature.api]);
   if (present.length === 0) return <span class={styles.muted}>None listed</span>;
   return (
     <ul class={styles.featureIcons}>
@@ -119,7 +102,6 @@ function DateCell({ value }: { value: string | null }) {
  * recent lists are kept in memory, so the API's rate limits are never hit by normal use.
  */
 export default function ExplorerSearch({
-  apiUrl,
   initialQuery,
   initialResults,
   areaNames,
@@ -182,7 +164,7 @@ export default function ExplorerSearch({
       kind: "loading",
       previous: current.kind === "ok" ? current.results : current.previous,
     }));
-    fetchExplorerResults(apiUrl, query, controller.signal)
+    fetchExplorerResults(query, controller.signal)
       .then((result) => {
         if (controller.signal.aborted) return;
         if (result.kind === "ok") {
@@ -209,7 +191,7 @@ export default function ExplorerSearch({
         }));
       });
     return () => controller.abort();
-  }, [apiUrl, query, retry]);
+  }, [query, retry]);
 
   useEffect(
     () => () => {
@@ -310,13 +292,13 @@ export default function ExplorerSearch({
                 name="q"
                 type="search"
                 value={draft}
-                maxLength={EXPLORER_TEXT_MAX_LENGTH}
+                maxLength={SEARCH_TEXT_MAX_LENGTH}
                 autoComplete="off"
                 enterKeyHint="search"
                 class={styles.input}
                 onInput={(event) => onType(event.currentTarget.value)}
               />
-              <Button htmlElement="button" type="submit" variant="primary">
+              <Button type="submit" variant="primary">
                 <Icon icon="magnifying-glass" size="small" />
                 <span>Search</span>
               </Button>
@@ -517,14 +499,14 @@ export default function ExplorerSearch({
       {shown && pages > 1 && (
         <nav class={styles.pagination} aria-label="Pages">
           {page > 1 ? (
-            <a
+            <Button
+              variant="secondary"
               href={explorerHref({ ...query, page: previous }, `#${TOILETS_ANCHOR}`)}
               rel="prev nofollow"
-              class="button button--secondary"
-              onClick={(event) => goToPage(event, previous)}
+              onClick={(event: MouseEvent) => goToPage(event, previous)}
             >
               Previous
-            </a>
+            </Button>
           ) : (
             <span />
           )}
@@ -532,14 +514,14 @@ export default function ExplorerSearch({
             Page {formatCount(page)} of {formatCount(pages)}
           </span>
           {page < pages ? (
-            <a
+            <Button
+              variant="secondary"
               href={explorerHref({ ...query, page: page + 1 }, `#${TOILETS_ANCHOR}`)}
               rel="next nofollow"
-              class="button button--secondary"
-              onClick={(event) => goToPage(event, page + 1)}
+              onClick={(event: MouseEvent) => goToPage(event, page + 1)}
             >
               Next
-            </a>
+            </Button>
           ) : (
             <span />
           )}

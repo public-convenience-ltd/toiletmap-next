@@ -1,7 +1,7 @@
 import type { Env } from "../../../src/types";
 
 /** Connection string for the local Supabase stack started by `pnpm supabase:start`. */
-export const DEFAULT_TEST_DATABASE_URL = "postgresql://postgres:postgres@localhost:54322/postgres";
+const DEFAULT_TEST_DATABASE_URL = "postgresql://postgres:postgres@localhost:54322/postgres";
 
 /**
  * Database URL used by the integration suite.
@@ -57,7 +57,7 @@ const readEnvironment = (): EnvironmentName => {
 };
 
 /** Rate limiter binding that always allows the request, like a missing binding would. */
-export const allowAllRateLimiter: Env["RATE_LIMIT_READ"] = {
+const allowAllRateLimiter: Env["RATE_LIMIT_READ"] = {
   limit: async () => ({ success: true }),
 };
 
@@ -77,7 +77,6 @@ export const buildTestEnv = (overrides: Partial<Env> = {}): Env => ({
   AUTH0_SCOPE: testProcessEnv.AUTH0_SCOPE ?? "",
   AUTH0_REDIRECT_URI: testProcessEnv.AUTH0_REDIRECT_URI ?? "",
   AUTH0_PROFILE_KEY: testProcessEnv.AUTH0_PROFILE_KEY,
-  AUTH0_PERMISSIONS_KEY: testProcessEnv.AUTH0_PERMISSIONS_KEY,
   AUTH0_MANAGEMENT_CLIENT_ID: testProcessEnv.AUTH0_MANAGEMENT_CLIENT_ID,
   AUTH0_MANAGEMENT_CLIENT_SECRET: testProcessEnv.AUTH0_MANAGEMENT_CLIENT_SECRET,
   AUTH0_MANAGEMENT_AUDIENCE: testProcessEnv.AUTH0_MANAGEMENT_AUDIENCE,
@@ -94,18 +93,4 @@ export const buildTestEnv = (overrides: Partial<Env> = {}): Env => ({
   // by default, so write_mode is `open` (loos.write-mode.spec.ts passes one).
   ACCOUNT_DAILY_CAP: testProcessEnv.ACCOUNT_DAILY_CAP ?? "1000000",
   ...overrides,
-});
-
-/** A no-op ExecutionContext: background work passed to `waitUntil` is not awaited. */
-export const createTestExecutionContext = (): ExecutionContext => ({
-  waitUntil: () => {
-    // No-op: tests do not wait on background work.
-  },
-  passThroughOnException: () => {
-    // No-op: there is no origin to fall back to.
-  },
-  get exports(): Cloudflare.Exports {
-    throw new Error("ctx.exports (loopback bindings) is not available in tests.");
-  },
-  props: undefined,
 });

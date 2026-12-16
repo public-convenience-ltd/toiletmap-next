@@ -1,23 +1,26 @@
 #!/usr/bin/env bash
-# One-time local setup (`pnpm bootstrap`): installs dependencies, copies the
-# example env files that are missing (never overwrites), generates the Prisma
-# clients and starts local Supabase (Docker must be running). Safe to re-run.
+# One-time local setup (`pnpm bootstrap`): installs dependencies, turns on the
+# git pre-commit hook, copies the server's .env.example if .env is missing (never
+# overwrites), generates the Prisma clients and starts local Supabase (Docker must
+# be running). Safe to re-run. Both workers' local settings are in env.development
+# of their wrangler.jsonc, so no .dev.vars is needed.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
 
 pnpm install --frozen-lockfile
 
-for example in apps/toiletmap-server/.env.example apps/toiletmap-server/.dev.vars.example \
-  apps/toiletmap-client/.dev.vars.example; do
-  target=${example%.example}
-  if [ -e "$target" ]; then
-    echo "bootstrap: $target exists, leaving it alone"
-  else
-    cp "$example" "$target"
-    echo "bootstrap: created $target from $example"
-  fi
-done
+# The pre-commit hook (Biome on staged files) lives in .husky/; git runs it from there.
+if git rev-parse --git-dir >/dev/null 2>&1; then
+  git config core.hooksPath .husky
+fi
+
+if [ -e apps/toiletmap-server/.env ]; then
+  echo "bootstrap: apps/toiletmap-server/.env exists, leaving it alone"
+else
+  cp apps/toiletmap-server/.env.example apps/toiletmap-server/.env
+  echo "bootstrap: created apps/toiletmap-server/.env from .env.example"
+fi
 
 pnpm --filter toiletmap-server prisma:generate
 pnpm --filter toiletmap-server supabase:start

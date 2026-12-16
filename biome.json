@@ -100,6 +100,17 @@
         "useValidTypeof": "error"
       },
       "style": {
+        "noRestrictedImports": {
+          "level": "error",
+          "options": {
+            "paths": {
+              "zod": {
+                "importNames": ["ZodSchema"],
+                "message": "ZodSchema is deprecated: use z.ZodType."
+              }
+            }
+          }
+        },
         "noImplicitBoolean": "off",
         "noNegationElse": "off",
         "noParameterAssign": "warn",

@@ -1,14 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { canWriteDirectlyFromToken, sessionCanWriteDirectly } from "./permissions";
+import { canWriteDirectlyFromToken, hasAdminPermission } from "./permissions";
 
 const b64url = (value: unknown) =>
   btoa(JSON.stringify(value)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 const token = (claims: Record<string, unknown>) =>
   `${b64url({ alg: "RS256", typ: "JWT" })}.${b64url(claims)}.signature`;
-
-const cookies = (values: Record<string, string>) => ({
-  get: (name: string) => (name in values ? { value: values[name] } : undefined),
-});
 
 const NOW_MS = Date.parse("2026-11-17T09:00:00.000Z");
 const NOW_S = NOW_MS / 1000;
@@ -44,34 +40,24 @@ describe("canWriteDirectlyFromToken", () => {
   });
 });
 
-describe("sessionCanWriteDirectly", () => {
-  const live = token({ exp: NOW_S + 3600 });
-
-  it("is true for a signed-in session with an unexpired access token", () => {
-    expect(sessionCanWriteDirectly(cookies({ signed_in: "x", access_token: live }), NOW_MS)).toBe(
-      true,
-    );
+describe("hasAdminPermission", () => {
+  it("is true when the permissions claim lists access:admin", () => {
+    expect(hasAdminPermission(token({ permissions: ["access:admin"] }))).toBe(true);
+    expect(hasAdminPermission(token({ permissions: ["read:loos", "access:admin"] }))).toBe(true);
   });
 
-  it("counts a pre-flag session's legacy user_info cookie as signed in", () => {
-    expect(
-      sessionCanWriteDirectly(cookies({ user_info: "%7B%7D", access_token: live }), NOW_MS),
-    ).toBe(true);
-    expect(sessionCanWriteDirectly(cookies({ user_info: "%7B%7D" }), NOW_MS)).toBe(false);
+  it("is false without it, or for a claim that isn't a list", () => {
+    expect(hasAdminPermission(token({ permissions: [] }))).toBe(false);
+    expect(hasAdminPermission(token({ permissions: ["access:admin:x"] }))).toBe(false);
+    expect(hasAdminPermission(token({ sub: "auth0|1" }))).toBe(false);
+    expect(hasAdminPermission(token({ permissions: "access:admin" }))).toBe(false);
+    expect(hasAdminPermission(token({ permissions: { 0: "access:admin" } }))).toBe(false);
   });
 
-  it("is false when not signed in, or the access token is missing or expired", () => {
-    expect(sessionCanWriteDirectly(cookies({ access_token: live }), NOW_MS)).toBe(false);
-    expect(sessionCanWriteDirectly(cookies({ signed_in: "", access_token: live }), NOW_MS)).toBe(
-      false,
-    );
-    expect(sessionCanWriteDirectly(cookies({ signed_in: "x" }), NOW_MS)).toBe(false);
-    expect(
-      sessionCanWriteDirectly(
-        cookies({ signed_in: "x", access_token: token({ exp: NOW_S - 60 }) }),
-        NOW_MS,
-      ),
-    ).toBe(false);
-    expect(sessionCanWriteDirectly(cookies({}), NOW_MS)).toBe(false);
+  it("is false for a token that isn't a readable JWT", () => {
+    expect(hasAdminPermission("not-a-jwt")).toBe(false);
+    expect(hasAdminPermission("a.b!!.c")).toBe(false);
+    expect(hasAdminPermission("")).toBe(false);
+    expect(hasAdminPermission(undefined)).toBe(false);
   });
 });

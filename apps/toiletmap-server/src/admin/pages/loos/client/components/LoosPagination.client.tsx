@@ -4,7 +4,7 @@
  * Pagination controls component
  */
 
-import { MAX_SEARCH_OFFSET } from "../../../../../common/constants";
+import { MAX_SEARCH_OFFSET } from "@toiletmap/api-contract/limits";
 import { Button, Icon } from "../../../../components/ds";
 import { buildNavigationUrl } from "../utils/builders";
 import { formatNumber } from "../utils/formatters";

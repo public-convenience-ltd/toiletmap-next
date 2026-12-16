@@ -93,7 +93,7 @@ describe("LooService.searchLegacy", () => {
 describe("LooService.getAuditSnapshots", () => {
   it("returns every audit row for the loo, oldest first, with raw JSON timestamps", async () => {
     const loo = await fixtures.loos.create({ name: "Audit snapshot loo" });
-    await fixtures.loos.upsert(loo.id, { notes: "second" }, "snapshot-tester");
+    await fixtures.loos.update(loo.id, { notes: "second" }, "snapshot-tester");
 
     const snapshots = await service().getAuditSnapshots(loo.id);
     expect(snapshots.length).toBeGreaterThanOrEqual(2);

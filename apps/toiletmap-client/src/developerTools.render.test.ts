@@ -1,18 +1,17 @@
 // @vitest-environment node
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { pathToFileURL } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
+import { builtWorker, DIST_CLIENT as clientDir, hasBuild } from "./test/builtWorker.testutil";
 import { env as workerEnv } from "./test/cloudflare-workers.stub";
 
 /**
  * The developer tools against the built worker (a production build, so not `astro dev`): what
  * a page sends depends only on the worker's ENVIRONMENT. Needs dist/ from `astro build`, like
- * render.test.ts, and is skipped without it.
+ * render.test.ts: skipped without it locally, failing in CI
+ * (src/test/builtWorker.testutil.ts).
  */
-const entryPath = resolve(import.meta.dirname, "../dist/server/entry.mjs");
-const distExists = existsSync(entryPath);
-const clientDir = resolve(import.meta.dirname, "../dist/client");
+const built = hasBuild({ routes: ["/", "/dev/components"], files: ["_astro"] });
 
 /** Every class in DeveloperTools.css starts with this (CSS modules would keep it in the hash). */
 const TOOLS_CSS = "developer-tools__";
@@ -25,7 +24,6 @@ function pageWithStyles(html: string): string {
   return [html, ...linked].join("\n");
 }
 
-type Handler = { fetch: (req: Request, env: unknown, ctx: unknown) => Promise<Response> };
 const ctx = { waitUntil: () => undefined };
 
 async function get(path: string, environment: string | undefined): Promise<Response> {
@@ -35,10 +33,7 @@ async function get(path: string, environment: string | undefined): Promise<Respo
     ENVIRONMENT: environment,
   };
   Object.assign(workerEnv, bindings);
-  const entry = (await import(/* @vite-ignore */ pathToFileURL(entryPath).href)) as {
-    default: Handler;
-  };
-  return entry.default.fetch(new Request(`http://localhost:4321${path}`), bindings, ctx);
+  return (await builtWorker()).fetch(new Request(`http://localhost:4321${path}`), bindings, ctx);
 }
 
 afterEach(() => {
@@ -46,7 +41,7 @@ afterEach(() => {
 });
 
 describe("developer tools in the built worker (needs dist/)", () => {
-  it.skipIf(!distExists).each(["production", undefined, "staging"])(
+  it.skipIf(!built).each(["production", undefined, "staging"])(
     "ENVIRONMENT=%s: the map page carries no developer data and /dev/components is a 404",
     async (environment) => {
       const map = await get("/", environment);
@@ -62,7 +57,7 @@ describe("developer tools in the built worker (needs dist/)", () => {
     },
   );
 
-  it.skipIf(!distExists)(
+  it.skipIf(!built)(
     "the tools' CSS is in their own lazy chunk, so the check above can fail",
     () => {
       const assets = resolve(clientDir, "_astro");
@@ -74,7 +69,7 @@ describe("developer tools in the built worker (needs dist/)", () => {
     },
   );
 
-  it.skipIf(!distExists).each(["preview", "development", "local"])(
+  it.skipIf(!built).each(["preview", "development", "local"])(
     "ENVIRONMENT=%s: the map page gets the developer data and /dev/components is served",
     async (environment) => {
       const html = await (await get("/", environment)).text();

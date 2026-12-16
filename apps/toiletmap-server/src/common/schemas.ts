@@ -1,43 +1,9 @@
+import { OpeningTimesSchema } from "@toiletmap/api-contract";
 import { z } from "zod";
-
-/**
- * Unified opening times schema
- * Each day is either ["HH:mm", "HH:mm"] (open) or [] (closed)
- * Array has 7 elements: Monday (0) through Sunday (6)
- * If all opening times are unknown, the field is null
- * Accepts times from 00:00 to 24:00 (24:00 represents midnight)
- */
-const timeRegex = /^(([0-1][0-9]|2[0-3]):[0-5][0-9]|24:00)$/;
-
-export const dayOpeningHoursSchema = z.union([
-  z
-    .tuple([
-      z.string().regex(timeRegex, "Time must be in HH:mm format (00:00-24:00)"),
-      z.string().regex(timeRegex, "Time must be in HH:mm format (00:00-24:00)"),
-    ])
-    .refine(
-      () => {
-        // All combinations are allowed:
-        // - Any repeated value (e.g., ["00:00", "00:00"], ["12:00", "12:00"]) represents 24 hours
-        // - Overnight (e.g., ["22:00", "06:00"]) is valid
-        // - Standard (e.g., ["09:00", "17:00"]) is valid
-        return true;
-      },
-      {
-        message: "Invalid opening times",
-      },
-    ),
-  z.array(z.never()).length(0), // Empty array for closed days
-]);
-
-export const openingTimesSchema = z.array(dayOpeningHoursSchema).length(7).nullable();
 
 // Database records occasionally contain legacy or incomplete opening_times data.
 // This schema gracefully falls back to null instead of throwing so searches don't explode.
-export const openingTimesFromDbSchema = openingTimesSchema.catch(null);
-
-export type OpeningTimes = z.infer<typeof openingTimesSchema>;
-export type DayOpeningHours = z.infer<typeof dayOpeningHoursSchema>;
+export const openingTimesFromDbSchema = OpeningTimesSchema.catch(null);
 
 export const nullableTrimmed = (max: number) =>
   z
@@ -61,12 +27,6 @@ export const jsonValueSchema: z.ZodType<JsonValue> = z.lazy(() =>
     z.record(z.string(), z.union([jsonValueSchema, z.null()])),
   ]),
 );
-
-export const normalizeOptionalString = (value: unknown) => {
-  if (typeof value !== "string") return value;
-  const trimmed = value.trim();
-  return trimmed.length ? trimmed : undefined;
-};
 
 export const normalizeOptionalOption = (value: unknown) => {
   if (typeof value !== "string") return value;
@@ -92,30 +52,56 @@ export const triStateFilterSchema = z
   });
 
 const booleanOptions = ["true", "false", "any"] as const;
+/**
+ * `true`, `false` or `any` (case and surrounding whitespace ignored); absent or empty is `any`,
+ * which applies no filter. The docs list `any` first (`.meta()`); the enum keeps its own
+ * order because the 400 message lists the options in it.
+ */
 export const booleanFilterSchema = z
-  .preprocess(normalizeOptionalOption, z.enum(booleanOptions).optional())
-  .transform((value) => {
-    if (!value || value === "any") return undefined;
-    return value === "true";
-  });
+  .preprocess(normalizeOptionalOption, z.enum(booleanOptions).default("any"))
+  .transform((value) => (value === "any" ? undefined : value === "true"))
+  .meta({ enum: ["any", "true", "false"] });
 
-export const createNumberParam = (min: number, max: number | null, fallback: number) =>
-  z.preprocess(
-    (value) => {
-      if (
-        value === undefined ||
-        value === null ||
-        (typeof value === "string" && value.trim() === "")
-      ) {
-        return fallback;
-      }
-      return value;
-    },
+/**
+ * A number as a query parameter may write it, once surrounding whitespace is trimmed: an
+ * optional sign, decimal digits with an optional fraction (`5`, `5.`, `.5`, `-0.12`) and an
+ * optional exponent (`1e-7`, `2E+3`). The site sends `String(number)`, which uses an exponent
+ * for very small values.
+ */
+const DECIMAL_NUMBER = /^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i;
+
+const NUMBER_FORMAT_RULES =
+  "surrounding whitespace is ignored, and hexadecimal, binary and octal forms are refused. Empty counts as absent.";
+
+/** {@link DECIMAL_NUMBER} for the API docs, for a parameter that takes any number. */
+export const QUERY_NUMBER_FORMAT = `Written in decimal, with an optional sign, fraction and exponent (\`51.5\`, \`-0.12\`, \`.5\`, \`1e-7\`); ${NUMBER_FORMAT_RULES}`;
+
+/** {@link DECIMAL_NUMBER} for the API docs, for a parameter that takes a whole number. */
+export const QUERY_WHOLE_NUMBER_FORMAT = `A whole number, written in decimal; a fraction or exponent is allowed if the value is whole (\`25\`, \`25.0\`, \`2.5e1\`); ${NUMBER_FORMAT_RULES}`;
+
+/**
+ * The one way a number query parameter is read, before `schema` checks it: empty (or only
+ * whitespace) is absent, so `schema` refuses it or takes its default, and a
+ * {@link DECIMAL_NUMBER} is that number. `Number()` would also read `0x10`, `0b1` and `0o7`;
+ * those become NaN, which `schema` refuses. Anything else (`abc`, `Infinity`, repeated
+ * values) reaches `schema` as before and is refused there.
+ */
+export const queryNumber = <T extends z.ZodType>(schema: T) =>
+  z.preprocess((value) => {
+    if (typeof value !== "string") return value;
+    const trimmed = value.trim();
+    if (trimmed === "") return undefined;
+    const parsed = Number(trimmed);
+    return Number.isFinite(parsed) && !DECIMAL_NUMBER.test(trimmed) ? Number.NaN : parsed;
+  }, schema);
+
+/** A whole-number query parameter from `min` to `max`; absent or empty is `fallback`. */
+export const createNumberParam = (min: number, max: number, fallback: number) =>
+  queryNumber(
     z.coerce
       .number()
       .int()
       .min(min)
-      .refine((val) => (max === null ? true : val <= max), {
-        message: max === null ? `must be at least ${min}` : `must be between ${min} and ${max}`,
-      }),
+      .max(max, `must be between ${min} and ${max}`)
+      .default(fallback),
   );

@@ -1,10 +1,11 @@
+import { type ColumnField, MUTATION_COLUMNS } from "./mutation";
 import type { Coordinates, LooMutationAttributes, LooResponse, OpeningTimes } from "./types";
 
 /**
  * Locations closer than this (in metres) are treated as the same point. This
  * absorbs float jitter from map widgets and coordinate rounding in clients.
  */
-export const LOCATION_TOLERANCE_METRES = 0.5;
+const LOCATION_TOLERANCE_METRES = 0.5;
 
 const EARTH_RADIUS_METRES = 6_371_008.8;
 
@@ -42,31 +43,19 @@ const openingTimesEqual = (a: OpeningTimes, b: OpeningTimes): boolean => {
  */
 export type LooDiffBase = LooResponse & { areaId?: string | null };
 
-type ScalarKey = Exclude<keyof LooMutationAttributes, "openingTimes" | "location" | "areaId">;
+/**
+ * The fields compared value by value: every column field but `areaId`, which is compared below
+ * because the base may not know it.
+ */
+type ScalarKey = Exclude<ColumnField, "areaId">;
 
-const SCALAR_KEYS = [
-  "name",
-  "accessible",
-  "active",
-  "allGender",
-  "attended",
-  "automatic",
-  "babyChange",
-  "children",
-  "men",
-  "women",
-  "urinalOnly",
-  "radar",
-  "notes",
-  "noPayment",
-  "paymentDetails",
-  "removalReason",
-  "removalCategory",
-  "duplicateOf",
-] as const satisfies readonly ScalarKey[];
+const SCALAR_KEYS = (Object.keys(MUTATION_COLUMNS) as ColumnField[]).filter(
+  (key): key is ScalarKey => key !== "areaId",
+);
 
 /**
- * Returns only the fields of `mutation` that would actually change `existing`.
+ * Returns only the fields of `mutation` that would actually change `existing`, typed as the
+ * mutation's own fields (so a diff of a request body is still that body's type).
  *
  * Semantics:
  * - A key that is absent (or `undefined`) in the mutation means "leave as is"
@@ -78,11 +67,11 @@ const SCALAR_KEYS = [
  *
  * The function is pure and does not mutate its inputs.
  */
-export const diffMutation = (
-  mutation: LooMutationAttributes,
+export const diffMutation = <M extends LooMutationAttributes>(
+  mutation: M,
   existing: LooDiffBase,
-): LooMutationAttributes => {
-  const changes: LooMutationAttributes = {};
+): Partial<M> => {
+  const changes: Partial<M> = {};
   const writable = changes as Record<ScalarKey, unknown>;
 
   for (const key of SCALAR_KEYS) {
@@ -114,6 +103,25 @@ export const diffMutation = (
   }
 
   return changes;
+};
+
+/**
+ * Whether creating `mutation` would give a toilet equal to `existing`, every field compared as
+ * {@link diffMutation} compares them. A field the create leaves out counts as a create stores
+ * it: null, and `active` true. So a create that leaves out a field `existing` has set does not
+ * match. `areaId` is compared only when sent: the database fills it in from the location.
+ */
+export const matchesCreate = (mutation: LooMutationAttributes, existing: LooDiffBase): boolean => {
+  const asCreated: Record<string, unknown> = {
+    openingTimes: null,
+    location: null,
+    ...Object.fromEntries(SCALAR_KEYS.map((key) => [key, null])),
+    active: true,
+  };
+  for (const [key, value] of Object.entries(mutation)) {
+    if (value !== undefined) asCreated[key] = value;
+  }
+  return isEmptyMutation(diffMutation(asCreated as LooMutationAttributes, existing));
 };
 
 /** True when a mutation (typically the result of {@link diffMutation}) has no fields. */

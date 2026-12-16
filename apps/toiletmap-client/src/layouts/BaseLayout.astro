@@ -1,11 +1,14 @@
 ---
 /**
  * The HTML document every page shares: <head> (meta, social cards, canonical, robots,
- * JSON-LD, fonts, the design-system stylesheet, analytics) and a <body> laid out as a column
+ * JSON-LD, the design system's fonts and stylesheet, analytics) and a <body> laid out as a column
  * (header, main, footer). It has no header or footer of its own: pages add them with
  * SiteChrome, or use MapLayout (map pages) or ContentLayout (text pages), which do.
  */
 import { env } from "cloudflare:workers";
+// Open Sans, served from this origin (the build puts the files in /_astro/). Imported here,
+// not with @import in the <style> below: Vite only finds the font files from a CSS import.
+import "toiletmap-design-system/fonts.css";
 import Analytics from "../components/Analytics.astro";
 import {
   absoluteUrl,
@@ -83,12 +86,6 @@ const structuredData = jsonLd ? serializeJsonLd(jsonLd) : null;
 		<link rel="icon" type="image/x-icon" href="/favicon.ico" />
 		<link rel="apple-touch-icon" href="/apple-touch-icon.png" />
 		<meta name="generator" content={Astro.generator} />
-		<link rel="preconnect" href="https://fonts.googleapis.com" />
-		<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-		<link
-			href="https://fonts.googleapis.com/css2?family=Open+Sans:wght@400;500;600;700&display=swap"
-			rel="stylesheet"
-		/>
 		<title>{title}</title>
 		<meta name="description" content={description} />
 		{robots && <meta name="robots" content={robots} />}

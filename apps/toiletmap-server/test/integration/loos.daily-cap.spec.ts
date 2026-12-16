@@ -1,6 +1,6 @@
 /**
- * Per-account daily caps (audit H4 / B11; src/services/write-caps.ts): an
- * account's removals (trusted reports) and moves (any location change of a
+ * Per-account daily caps (src/services/loo-write/daily-cap.ts): an
+ * account's removals (trusted reports), restores and moves (any location change of a
  * toilet that had one), counted together from the audit trail by Auth0 sub
  * over the last 24 hours. At the cap, the next one is queued (202, `reason:
  * "daily_cap"`) instead of applied; other edits still apply. Confirmed admins
@@ -14,30 +14,23 @@
 import { randomBytes } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { __adminRoleTestUtils } from "../../src/auth/auth0-lookups";
+import { InsightsService } from "../../src/services/insights/insights.service";
+import { DEFAULT_ACCOUNT_DAILY_CAP } from "../../src/services/loo-write/daily-cap";
 import { __moderationAlertTestUtils } from "../../src/services/moderation-alert";
-import { DEFAULT_ACCOUNT_DAILY_CAP } from "../../src/services/write-caps";
 import type { Env } from "../../src/types";
-import { getPrismaClient, getTestContext } from "./setup";
+import { createCapturingExecutionContext } from "../helpers/worker";
+import { getPrismaClient } from "./setup";
 import { cleanupManager } from "./utils/cleanup";
-import { createFixtureFactory } from "./utils/fixtures";
+import { createFixtureFactory, uniqueLocation } from "./utils/fixtures";
 import type { QueuedBody } from "./utils/response-types";
-import { sessionHeaders } from "./utils/session";
-import {
-  callApi,
-  createCapturingExecutionContext,
-  jsonRequest,
-  readJson,
-} from "./utils/test-client";
+import { bearer, sessionHeaders } from "./utils/session";
+import { callApi, jsonRequest, readJson } from "./utils/test-client";
 
 const fixtures = createFixtureFactory();
 
 const freshSub = () => `auth0|daily-cap-${randomBytes(6).toString("hex")}`;
-const bearerFor = (sub: string, permissions: string[] = []) => ({
-  Authorization: `Bearer ${getTestContext().issueToken({ sub, permissions })}`,
-});
+const bearerFor = (sub: string, permissions: string[] = []) => bearer({ sub, permissions });
 
-/** Somewhere in the Highlands, away from other tests' loos. */
-const uniqueLocation = () => ({ lat: 56.5 + Math.random() * 1.5, lng: -5 + Math.random() * 1.5 });
 /** `metres` due north (one degree of latitude is about 111.2 km). */
 const north = (from: { lat: number; lng: number }, metres: number) => ({
   lat: from.lat + metres / 111_195,
@@ -68,6 +61,16 @@ const move = async (headers: Record<string, string>, options: Options = { env: C
   return { loo, response };
 };
 
+const restore = async (headers: Record<string, string>, options: Options = { env: CAP_2 }) => {
+  const loo = await fixtures.loos.create({ active: false });
+  const response = await callApi(
+    `/api/loos/${loo.id}/restore`,
+    jsonRequest("POST", {}, headers),
+    options,
+  );
+  return { loo, response };
+};
+
 const expectCapped = async (response: Response, type: string) => {
   expect(response.status).toBe(202);
   const body = await readJson<QueuedBody & { reason?: string }>(response);
@@ -78,7 +81,7 @@ const expectCapped = async (response: Response, type: string) => {
   return row;
 };
 
-describe("per-account daily cap on removals and moves", () => {
+describe("per-account daily cap on removals, restores and moves", () => {
   it("queues an account's removal once it has made its allowance", async () => {
     const headers = bearerFor(freshSub());
     expect((await report(headers)).response.status).toBe(200);
@@ -99,6 +102,60 @@ describe("per-account daily cap on removals and moves", () => {
     await expectCapped(third.response, "update");
     const stored = await callApi(`/api/loos/${third.loo.id}`);
     expect((await readJson<{ location: unknown }>(stored)).location).toEqual(third.loo.location);
+  });
+
+  it("counts restores with removals, and queues the restore past the cap", async () => {
+    const headers = bearerFor(freshSub());
+    expect((await restore(headers)).response.status).toBe(200);
+    expect((await report(headers)).response.status).toBe(200);
+
+    const third = await restore(headers);
+    await expectCapped(third.response, "restore");
+    const row = await getPrismaClient().toilets.findUnique({ where: { id: third.loo.id } });
+    expect(row?.active).toBe(false);
+    // The restore that went through counts toward the next removal too.
+    await expectCapped((await report(headers)).response, "remove");
+  });
+
+  it("holds against parallel restores from one account", async () => {
+    const headers = bearerFor(freshSub());
+    const results = await Promise.all(Array.from({ length: 4 }, () => restore(headers)));
+    const statuses = results.map(({ response }) => response.status).sort();
+    expect(statuses).toEqual([200, 200, 202, 202]);
+    for (const { response } of results) {
+      if (response.status === 202) await expectCapped(response, "restore");
+    }
+  });
+
+  it("counts a restore from active unknown (null), as the Overview and daily summary do", async () => {
+    // restore() accepts a toilet whose `active` is null: it is off the map either way.
+    const headers = bearerFor(freshSub());
+    const options = { env: { ACCOUNT_DAILY_CAP: "1" } };
+    const loo = await fixtures.loos.create();
+    await getPrismaClient().toilets.update({ where: { id: loo.id }, data: { active: null } });
+
+    const insights = new InsightsService(getPrismaClient());
+    // A minute ahead, so both readings cover the restore whatever the clocks' skew.
+    const now = new Date(Date.now() + 60_000);
+    const overview = () => insights.getOverview(now);
+    const daily = () => insights.getDailyActivity({ now });
+    const before = { overview: await overview(), daily: await daily() };
+
+    const response = await callApi(
+      `/api/loos/${loo.id}/restore`,
+      jsonRequest("POST", {}, headers),
+      options,
+    );
+    expect(response.status).toBe(200);
+
+    const after = { overview: await overview(), daily: await daily() };
+    const { restores, edits } = after.overview.activity;
+    expect(restores.current - before.overview.activity.restores.current).toBe(1);
+    expect(edits.current - before.overview.activity.edits.current).toBe(0);
+    expect(after.daily.restores - before.daily.restores).toBe(1);
+    expect(after.daily.edits - before.daily.edits).toBe(0);
+    // The cap counted it too: at a cap of 1 the account's next removal is queued.
+    await expectCapped((await report(headers, options)).response, "remove");
   });
 
   it("still applies edits that neither remove nor move a toilet", async () => {
@@ -126,6 +183,7 @@ describe("per-account daily cap on removals and moves", () => {
     const options = { env: { ACCOUNT_DAILY_CAP: "0" } };
     await expectCapped((await report(headers, options)).response, "remove");
     await expectCapped((await move(headers, options)).response, "update");
+    await expectCapped((await restore(headers, options)).response, "restore");
   });
 
   it("exempts admins", async () => {
@@ -133,6 +191,7 @@ describe("per-account daily cap on removals and moves", () => {
     const options = { env: { ACCOUNT_DAILY_CAP: "0" } };
     expect((await report(headers, options)).response.status).toBe(200);
     expect((await move(headers, options)).response.status).toBe(200);
+    expect((await restore(headers, options)).response.status).toBe(200);
   });
 
   it("holds against parallel requests from one account", async () => {
@@ -255,7 +314,7 @@ describe("removal and daily-cap alerts", () => {
     expect(texts).toHaveLength(1);
     expect(texts[0]).toMatch(
       new RegExp(
-        `^\\d+ toilets? removed from the map in the last 24 hours\\. Latest direct removal: https://integration\\.test/admin/loos/${loo.id}$`,
+        `^\\*\\d+ toilets? (was|were) removed from the map in the last 24 hours\\.\\* <https://integration\\.test/admin/loos/${loo.id}\\|See (it|the latest)>$`,
       ),
     );
     expect(texts[0]).not.toContain("Secret removal details");
@@ -279,12 +338,33 @@ describe("removal and daily-cap alerts", () => {
 
     const capAlert = texts.find((text) => text.includes("daily limit"));
     expect(capAlert).toBe(
-      `An account reached its daily limit of 2 removals and moves; its change to https://integration.test/admin/loos/${capped.loo.id} was queued for review (see /admin/pending).`,
+      `*An account reached its daily limit of 2 removals, restores and moves.* Its change to <https://integration.test/admin/loos/${capped.loo.id}|this toilet> was queued. <https://integration.test/admin/pending|Review the queue>`,
     );
     // The queue alert is the usual counts-only one; no removal alert (nothing was removed).
     expect(texts.filter((text) => !text.includes("daily limit"))).toEqual([
-      expect.stringMatching(/^\d+ changes? awaiting review$/),
+      expect.stringMatching(/^\*\d+ changes? (is|are) waiting for review\.\* /),
     ]);
+    for (const text of texts) expect(text).not.toContain(sub);
+  });
+
+  it("posts the same alert when an account reaches its cap through restores", async () => {
+    const sub = freshSub();
+    const headers = bearerFor(sub);
+    await restore(headers);
+    await restore(headers);
+
+    const texts = interceptWebhook();
+    const { ctx, settle } = createCapturingExecutionContext();
+    const capped = await restore(headers, {
+      env: { ...CAP_2, MODERATION_SLACK_WEBHOOK: WEBHOOK },
+      ctx,
+    });
+    await expectCapped(capped.response, "restore");
+    await settle();
+
+    expect(texts.find((text) => text.includes("daily limit"))).toBe(
+      `*An account reached its daily limit of 2 removals, restores and moves.* Its change to <https://integration.test/admin/loos/${capped.loo.id}|this toilet> was queued. <https://integration.test/admin/pending|Review the queue>`,
+    );
     for (const text of texts) expect(text).not.toContain(sub);
   });
 });

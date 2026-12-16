@@ -1,8 +1,8 @@
 /**
- * The Auth0 sub behind every write (audit M3 / B13, migration
- * 20261125000000_write_attribution.sql):
+ * The Auth0 sub behind every write, so one account's changes can be found and
+ * reverted (migration 20261125000000_write_attribution.sql):
  * - every direct write path stores the caller's sub in toilets.updated_by_sub
- *   (create, PUT update and upsert, report, restore, verify), NULL when
+ *   (create, PUT update, report, restore, verify), NULL when
  *   anonymous, and each record_version snapshot carries it;
  * - queued changes keep the submitter's sub in pending_change.submitter_sub,
  *   and approval stores the submitter's sub, never the moderator's;
@@ -14,23 +14,23 @@
  */
 import { randomBytes } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { __adminRoleTestUtils } from "../../src/auth/auth0-lookups";
 import { createPrismaClient, type PrismaClientInstance } from "../../src/prisma";
 import { buildJson, toExportToilet } from "../../src/services/export/format";
 import { LooService } from "../../src/services/loo";
+import { UNNAMED_CONTRIBUTOR_LABEL } from "../../src/services/loo/mappers";
 import { getPrismaClient, getTestContext } from "./setup";
 import { BLOCKED_SUB, useAuth0ManagementStub } from "./utils/auth0-management";
 import { cleanupManager } from "./utils/cleanup";
 import { getTestDatabaseUrl } from "./utils/env";
 import { createFixtureFactory } from "./utils/fixtures";
 import type { QueuedBody, SavedLooBody } from "./utils/response-types";
-import { sessionHeaders } from "./utils/session";
+import { bearer, sessionHeaders } from "./utils/session";
 import { callApi, jsonRequest, readJson } from "./utils/test-client";
 
 const fixtures = createFixtureFactory();
 
-const bearer = (sub: string, permissions: string[] = []) => ({
-  Authorization: `Bearer ${getTestContext().issueToken({ sub, permissions })}`,
-});
+const bearerFor = (sub: string, permissions: string[] = []) => bearer({ sub, permissions });
 
 /** A distinctive sub per test, so a leak is easy to search for. */
 const uniqueSub = () => `auth0|attribution-${randomBytes(6).toString("hex")}`;
@@ -60,7 +60,7 @@ describe("direct writes store the caller's sub", () => {
     const creator = uniqueSub();
     const created = await callApi(
       "/api/loos",
-      jsonRequest("POST", { name: "Attributed", location: LONDON }, bearer(creator)),
+      jsonRequest("POST", { name: "Attributed", location: LONDON }, bearerFor(creator)),
     );
     expect(created.status).toBe(201);
     const { id } = await readJson<SavedLooBody>(created);
@@ -70,7 +70,7 @@ describe("direct writes store the caller's sub", () => {
     const editor = uniqueSub();
     const edited = await callApi(
       `/api/loos/${id}`,
-      jsonRequest("PUT", { notes: "Edited" }, bearer(editor)),
+      jsonRequest("PUT", { notes: "Edited" }, bearerFor(editor)),
     );
     expect(edited.status).toBe(200);
     expect(await updatedBySub(id)).toBe(editor);
@@ -78,7 +78,7 @@ describe("direct writes store the caller's sub", () => {
     const reporter = uniqueSub();
     const reported = await callApi(
       `/api/loos/${id}/report`,
-      jsonRequest("POST", { reason: "not_public" }, bearer(reporter)),
+      jsonRequest("POST", { reason: "not_public" }, bearerFor(reporter)),
     );
     expect(reported.status).toBe(200);
     expect(await updatedBySub(id)).toBe(reporter);
@@ -86,7 +86,7 @@ describe("direct writes store the caller's sub", () => {
     const restorer = uniqueSub();
     const restored = await callApi(
       `/api/loos/${id}/restore`,
-      jsonRequest("POST", {}, bearer(restorer)),
+      jsonRequest("POST", {}, bearerFor(restorer)),
     );
     expect(restored.status).toBe(200);
     expect(await updatedBySub(id)).toBe(restorer);
@@ -94,7 +94,7 @@ describe("direct writes store the caller's sub", () => {
     const verifier = uniqueSub();
     const verified = await callApi(`/api/loos/${id}/verify`, {
       method: "POST",
-      headers: bearer(verifier),
+      headers: bearerFor(verifier),
     });
     expect(verified.status).toBe(200);
     expect(await updatedBySub(id)).toBe(verifier);
@@ -103,25 +103,12 @@ describe("direct writes store the caller's sub", () => {
     expect(await snapshotSubs(id)).toEqual([creator, editor, reporter, restorer, verifier]);
   });
 
-  it("on an admin PUT that creates the loo", async () => {
-    const adminSub = uniqueSub();
-    const id = randomBytes(12).toString("hex");
-    cleanupManager.trackLoo(id);
-    const response = await callApi(
-      `/api/loos/${id}`,
-      jsonRequest(
-        "PUT",
-        { name: "Admin upsert", location: LONDON },
-        bearer(adminSub, ["access:admin"]),
-      ),
-    );
-    expect(response.status).toBe(201);
-    expect(await updatedBySub(id)).toBe(adminSub);
-  });
-
   it("stores NULL for an anonymous verify", async () => {
     const loo = await fixtures.loos.create();
-    await callApi(`/api/loos/${loo.id}`, jsonRequest("PUT", { notes: "x" }, bearer(uniqueSub())));
+    await callApi(
+      `/api/loos/${loo.id}`,
+      jsonRequest("PUT", { notes: "x" }, bearerFor(uniqueSub())),
+    );
     const verified = await callApi(`/api/loos/${loo.id}/verify`, { method: "POST" });
     expect(verified.status).toBe(200);
     expect(await updatedBySub(loo.id)).toBeNull();
@@ -148,7 +135,11 @@ describe("queued changes: approval credits the submitter's sub", () => {
     const loo = await fixtures.loos.create({ location: LONDON });
     const queued = await callApi(
       `/api/loos/${loo.id}`,
-      jsonRequest("PUT", { location: { lat: LONDON.lat + 0.01, lng: LONDON.lng } }, bearer(mover)),
+      jsonRequest(
+        "PUT",
+        { location: { lat: LONDON.lat + 0.01, lng: LONDON.lng } },
+        bearerFor(mover),
+      ),
     );
     expect(queued.status).toBe(202);
     const { id: pendingId } = await readJson<QueuedBody>(queued);
@@ -165,7 +156,7 @@ describe("queued changes: approval credits the submitter's sub", () => {
     const loo = await fixtures.loos.create({ notes: "Before" });
     await callApi(
       `/api/loos/${loo.id}`,
-      jsonRequest("PUT", { notes: "Signed" }, bearer(uniqueSub())),
+      jsonRequest("PUT", { notes: "Signed" }, bearerFor(uniqueSub())),
     );
 
     const queued = await callApi(`/api/loos/${loo.id}`, jsonRequest("PUT", { notes: "Anon" }));
@@ -208,7 +199,7 @@ describe("queued changes: approval credits the submitter's sub", () => {
 
       // Admin history names the submitter, not the moderator.
       const reports = await callApi(`/api/loos/${loo.id}/reports?hydrate=true`, {
-        headers: bearer(uniqueSub(), ["access:admin"]),
+        headers: bearerFor(uniqueSub(), ["access:admin"]),
       });
       const { data } = await readJson<{ data: Array<{ contributor: string }> }>(reports);
       const names = data.map((report) => report.contributor);
@@ -255,7 +246,7 @@ describe("queued changes: approval credits the submitter's sub", () => {
       const name = `Blocked create ${randomBytes(4).toString("hex")}`;
       const created = await callApi(
         "/api/loos",
-        jsonRequest("POST", { name, location: LONDON }, bearer(BLOCKED_SUB)),
+        jsonRequest("POST", { name, location: LONDON }, bearerFor(BLOCKED_SUB)),
       );
       expect(created.status).toBe(202);
       const { id: createId } = await readJson<QueuedBody>(created);
@@ -276,7 +267,7 @@ describe("queued changes: approval credits the submitter's sub", () => {
       const loo = await fixtures.loos.create();
       const removal = await callApi(
         `/api/loos/${loo.id}/report`,
-        jsonRequest("POST", { reason: "does_not_exist" }, bearer(BLOCKED_SUB)),
+        jsonRequest("POST", { reason: "does_not_exist" }, bearerFor(BLOCKED_SUB)),
       );
       expect(removal.status).toBe(202);
       const { id: removalId } = await readJson<QueuedBody>(removal);
@@ -286,7 +277,7 @@ describe("queued changes: approval credits the submitter's sub", () => {
 
       const restoral = await callApi(
         `/api/loos/${loo.id}/restore`,
-        jsonRequest("POST", {}, bearer(BLOCKED_SUB)),
+        jsonRequest("POST", {}, bearerFor(BLOCKED_SUB)),
       );
       expect(restoral.status).toBe(202);
       const { id: restoreId } = await readJson<QueuedBody>(restoral);
@@ -333,7 +324,7 @@ describe("legacy-app writes (toiletmap_web, no actor setting)", () => {
     const appSub = uniqueSub();
     const edited = await callApi(
       `/api/loos/${id}`,
-      jsonRequest("PUT", { notes: "From the new app" }, bearer(appSub)),
+      jsonRequest("PUT", { notes: "From the new app" }, bearerFor(appSub)),
     );
     expect(edited.status).toBe(200);
     expect(await updatedBySub(id)).toBe(appSub);
@@ -361,16 +352,16 @@ describe("the sub is never published", () => {
     const name = `Private sub ${randomBytes(4).toString("hex")}`;
     const created = await callApi(
       "/api/loos",
-      jsonRequest("POST", { name, location: LONDON }, bearer(sub)),
+      jsonRequest("POST", { name, location: LONDON }, bearerFor(sub)),
     );
     expect(created.status).toBe(201);
     const createdText = await created.text();
     const { id, geohash } = JSON.parse(createdText) as SavedLooBody;
     cleanupManager.trackLoo(id);
-    await callApi(`/api/loos/${id}`, jsonRequest("PUT", { notes: "Second" }, bearer(sub)));
+    await callApi(`/api/loos/${id}`, jsonRequest("PUT", { notes: "Second" }, bearerFor(sub)));
     expect(await updatedBySub(id)).toBe(sub);
 
-    const admin = bearer("auth0|attribution-admin", ["access:admin"]);
+    const admin = bearerFor("auth0|attribution-admin", ["access:admin"]);
     const graphql = `{ loo(id: "${id}") { id name notes } reportsForLoo(id: "${id}") { id contributor createdAt notes } }`;
     const responses = await Promise.all([
       callApi(`/api/loos/${id}`),
@@ -380,7 +371,6 @@ describe("the sub is never published", () => {
       callApi(`/api/loos/geohash/${geohash?.slice(0, 6)}`),
       callApi(`/api/loos/proximity?lat=${LONDON.lat}&lng=${LONDON.lng}&radius=50`),
       callApi(`/api/loos/search?search=${encodeURIComponent(name)}`, { headers: admin }),
-      callApi("/api/loos/dump?rich=true"),
       callApi(`/api/graphql?query=${encodeURIComponent(graphql)}`),
     ]);
 
@@ -405,5 +395,58 @@ describe("the sub is never published", () => {
     );
     expect(exported).toContain(id);
     expect(exported).not.toContain(sub);
+  });
+});
+
+/**
+ * A signed-in user with no nickname or name is credited under their Auth0 sub
+ * (extractContributor falls back to it). The sub is private: the toilet's
+ * history shows admins a label in its place, as /admin/pending does.
+ */
+describe("history credited to an Auth0 sub", () => {
+  it("shows admins a label, not the sub, in the API and on /admin/loos/:id", async () => {
+    const { prisma, issueToken } = getTestContext();
+    const service = new LooService(prisma);
+    const hex = randomBytes(4).toString("hex");
+    const unnamed = `auth0|unnamed-history-${hex}`;
+    const named = `Named contributor ${hex}`;
+    const id = randomBytes(12).toString("hex");
+
+    await service.create(
+      id,
+      { name: `Unnamed history ${hex}`, location: { lat: 51.4, lng: -0.3 } },
+      { contributor: unnamed, sub: unnamed },
+    );
+    cleanupManager.trackLoo(id);
+    // A verify credits no one: its snapshot's latest contributor is still the
+    // sub, recorded under the verifier's sub.
+    const namedSub = `auth0|named-${hex}`;
+    await service.verify(id, namedSub);
+    await service.updateExisting(id, { notes: "Edited" }, { contributor: named, sub: namedSub });
+
+    const api = await callApi(`/api/loos/${id}/reports?hydrate=true`, {
+      headers: {
+        Authorization: `Bearer ${issueToken({ permissions: ["access:admin"] })}`,
+      },
+    });
+    expect(api.status).toBe(200);
+    const text = await api.text();
+    expect(text).not.toContain(unnamed);
+    const { data } = JSON.parse(text) as { data: Array<{ contributor: string | null }> };
+    expect(data.map((report) => report.contributor)).toEqual([
+      UNNAMED_CONTRIBUTOR_LABEL,
+      UNNAMED_CONTRIBUTOR_LABEL,
+      named,
+    ]);
+
+    __adminRoleTestUtils.clearPermissionCache();
+    const page = await callApi(`/admin/loos/${id}`, {
+      headers: sessionHeaders({ sub: "auth0|test-admin", permissions: ["access:admin"] }),
+    });
+    expect(page.status).toBe(200);
+    const html = await page.text();
+    expect(html).not.toContain(unnamed);
+    expect(html).toContain(UNNAMED_CONTRIBUTOR_LABEL);
+    expect(html).toContain(named);
   });
 });

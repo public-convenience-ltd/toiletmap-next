@@ -2,6 +2,7 @@ import { render, screen, waitFor, within } from "@testing-library/preact";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ERROR_MESSAGES, RATE_LIMITED_MESSAGE, VERIFICATION_MESSAGE } from "../../api/feedback";
+import { jsonResponse, stubFetch } from "../../test/stubs.testutil";
 import FeedbackForm, {
   FEEDBACK_INTRO_ATTRIBUTE,
   FEEDBACK_TITLES,
@@ -10,14 +11,10 @@ import FeedbackForm, {
 
 const ID = "0123456789abcdef01234567";
 
-const jsonResponse = (status: number, body: unknown) =>
-  new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
-
 let fetchMock: ReturnType<typeof vi.fn>;
 
 beforeEach(() => {
-  fetchMock = vi.fn(async () => jsonResponse(200, { ok: true, message: "Thank you" }));
-  vi.stubGlobal("fetch", fetchMock);
+  fetchMock = stubFetch(async () => jsonResponse(200, { ok: true, message: "Thank you" }));
 });
 
 afterEach(() => {
@@ -29,7 +26,7 @@ afterEach(() => {
 
 const setup = (props: Partial<FeedbackFormProps> = {}) => {
   const user = userEvent.setup();
-  render(<FeedbackForm apiUrl="" {...props} />);
+  render(<FeedbackForm {...props} />);
   return user;
 };
 
@@ -71,6 +68,26 @@ describe("FeedbackForm — fields", () => {
     expect(
       within(hint as HTMLElement).getByRole("link", { name: "privacy policy" }),
     ).toHaveAttribute("href", "/privacy");
+  });
+
+  it("asks where a toilet might be for the location topic, and carries the topic in the post", () => {
+    setup({ loo: { id: "abc123", name: null }, topic: "location" });
+    const description = message().getAttribute("aria-describedby") ?? "";
+    const hint = document.getElementById(description.split(" ")[0] ?? "");
+    expect(hint).toHaveTextContent(/where you think it is/);
+    expect(hint).toHaveTextContent(/reads every message/);
+    expect(document.querySelector('input[type="hidden"][name="topic"]')).toHaveAttribute(
+      "value",
+      "location",
+    );
+  });
+
+  it("keeps the usual message hint without a topic", () => {
+    setup({ loo: { id: "abc123", name: null } });
+    const description = message().getAttribute("aria-describedby") ?? "";
+    const hint = document.getElementById(description.split(" ")[0] ?? "");
+    expect(hint).toHaveTextContent(/Tell us what's wrong/);
+    expect(document.querySelector('input[name="topic"]')).toBeNull();
   });
 
   it("is a real form post to /feedback, so it works before (or without) JavaScript", () => {

@@ -3,7 +3,8 @@
   "type": "module",
   "version": "0.0.1",
   "scripts": {
-    "dev": "concurrently --names \"ASTRO,AUTH\" -c \"cyan,green\" \"astro dev\" \"pnpm --filter toiletmap-server auth:server\"",
+    "dev": "concurrently --names \"AUTH,ASTRO\" -c \"green,cyan\" \"pnpm --filter toiletmap-server auth:server\" \"pnpm dev:astro\"",
+    "dev:astro": "CLOUDFLARE_ENV=development astro dev",
     "build": "astro build",
     "build:production": "CLOUDFLARE_ENV=production astro build",
     "build:preview": "CLOUDFLARE_ENV=preview astro build",
@@ -20,16 +21,16 @@
   "dependencies": {
     "@astrojs/cloudflare": "^14.4.4",
     "@astrojs/preact": "^6.1.1",
+    "@toiletmap/api-contract": "workspace:*",
     "@toiletmap/auth": "workspace:*",
     "@toiletmap/opening-hours": "workspace:*",
-    "@types/leaflet": "^1.9.22",
     "astro": "7.4.7",
     "idb-keyval": "^6.3.0",
     "leaflet": "^1.9.4",
     "leaflet.markercluster": "^1.5.3",
-    "ngeohash": "^0.6.4",
     "preact": "^10.29.8",
-    "toiletmap-design-system": "workspace:*"
+    "toiletmap-design-system": "workspace:*",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@astrojs/check": "^0.9.12",
@@ -38,8 +39,8 @@
     "@testing-library/jest-dom": "7.0.1",
     "@testing-library/preact": "3.2.6",
     "@testing-library/user-event": "14.6.8",
+    "@types/leaflet": "^1.9.22",
     "@types/leaflet.markercluster": "^1.5.6",
-    "@types/ngeohash": "^0.6.8",
     "@types/node": "26.6.6",
     "concurrently": "^10.0.6",
     "fake-indexeddb": "6.2.7",

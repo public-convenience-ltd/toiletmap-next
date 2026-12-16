@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { LooDetail } from "../../api/loos";
+import { blankLoo } from "../../api/loos.testutil";
 import {
   buildLooPatch,
   changedFormFields,
@@ -12,7 +13,7 @@ import {
 const UPDATED_AT = "2025-11-01T10:00:00.000Z";
 
 const makeLoo = (overrides: Partial<LooDetail> = {}): LooDetail => ({
-  id: "abcdefghijklmnopqrstuvwx",
+  ...blankLoo("abcdefghijklmnopqrstuvwx"),
   name: "High Street toilets",
   location: { lat: 51.5073509123, lng: -0.1277583456 },
   accessible: true,
@@ -195,7 +196,9 @@ describe("buildLooPatch (edit)", () => {
   it("changed opening times are sent in full, and 'unknown' clears them", () => {
     const week = Array.from({ length: 7 }, () => ["09:00", "17:00"] as [string, string]);
     const loo = makeLoo({ openingTimes: week });
-    const sundayClosed = week.map((d, i) => (i === 6 ? [] : [...d])) as LooDetail["openingTimes"];
+    const sundayClosed = week.map((d, i) =>
+      i === 6 ? [] : [...d],
+    ) as LooFormState["openingTimes"];
     expect(editPatch(loo, (f) => ({ ...f, openingTimes: sundayClosed })).payload).toEqual({
       openingTimes: sundayClosed,
       baseUpdatedAt: UPDATED_AT,

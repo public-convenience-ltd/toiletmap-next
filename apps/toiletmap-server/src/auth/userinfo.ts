@@ -1,4 +1,6 @@
-import { logger } from "../utils/logger";
+import { fetchWithTimeout } from "@toiletmap/auth/fetch-timeout";
+import { z } from "zod";
+import { errorForLog, logger } from "../utils/logger";
 
 const USERINFO_CACHE_TTL_MS = 2 * 60 * 1000; // 2 minutes
 
@@ -41,13 +43,21 @@ const normalizeIssuer = (issuerBaseUrl: string) => {
   return issuerBaseUrl.endsWith("/") ? issuerBaseUrl : `${issuerBaseUrl}/`;
 };
 
-type UserInfoResponse = {
-  sub: string;
-  email?: string;
-  name?: string;
-  nickname?: string;
-  [key: string]: unknown;
-};
+/** A profile string, or nothing when Auth0 sends something else. */
+const profileClaim = z.string().optional().catch(undefined);
+
+/**
+ * The /userinfo claims this server reads. Every other claim is dropped here, so it is never
+ * cached; a body without a `sub` is not a profile at all.
+ */
+const userInfoSchema = z.object({
+  sub: z.string().min(1),
+  email: profileClaim,
+  name: profileClaim,
+  nickname: profileClaim,
+});
+
+type UserInfoResponse = z.infer<typeof userInfoSchema>;
 
 export const fetchUserInfo = async (
   accessToken: string | null | undefined,
@@ -63,7 +73,7 @@ export const fetchUserInfo = async (
     }
 
     const userInfoUrl = `${normalizeIssuer(issuerBaseUrl)}userinfo`;
-    const response = await fetch(userInfoUrl, {
+    const response = await fetchWithTimeout(userInfoUrl, {
       headers: {
         Authorization: `Bearer ${accessToken}`,
       },
@@ -78,8 +88,8 @@ export const fetchUserInfo = async (
       return null;
     }
 
-    const payload = (await response.json()) as UserInfoResponse;
-    if (!payload?.sub) {
+    const payload = userInfoSchema.safeParse(await response.json()).data;
+    if (!payload) {
       logger.warn('Auth0 userinfo response missing "sub" claim', {
         endpoint: "/userinfo",
       });
@@ -89,14 +99,11 @@ export const fetchUserInfo = async (
     setCachedUserInfo(cacheKey, payload);
     return payload;
   } catch (error) {
-    if (error instanceof Error) {
-      logger.logError(error, { endpoint: "/userinfo" });
-    } else {
-      logger.error("Failed to fetch Auth0 userinfo", {
-        endpoint: "/userinfo",
-        errorMessage: String(error),
-      });
-    }
+    // The name only: a parse error quotes the body, which holds the profile.
+    logger.error("Failed to fetch Auth0 userinfo", {
+      endpoint: "/userinfo",
+      error: errorForLog(error, { message: false }),
+    });
     return null;
   }
 };

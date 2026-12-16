@@ -28,7 +28,7 @@ export const PLAUSIBLE_UPSTREAM_SCRIPT_URL = "https://plausible.io/js/script.js"
 export const PLAUSIBLE_UPSTREAM_EVENT_URL = "https://plausible.io/api/event";
 
 /** How long the script is cached, at the edge and in the browser (seconds). */
-export const PLAUSIBLE_SCRIPT_MAX_AGE = 6 * 60 * 60;
+const PLAUSIBLE_SCRIPT_MAX_AGE = 6 * 60 * 60;
 /** Plausible events are a few hundred bytes; anything far larger is not one. */
 export const PLAUSIBLE_MAX_EVENT_BYTES = 4096;
 

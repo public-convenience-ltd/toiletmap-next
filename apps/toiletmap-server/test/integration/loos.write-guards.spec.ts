@@ -1,36 +1,36 @@
 /**
- * Write guards for non-admin POST/PUT /api/loos (audit M2, L3, B18, B19; see
- * src/routes/loos/write-guards.ts):
+ * Write guards for non-admin POST/PUT /api/loos (see
+ * src/services/loo-write/write-guards.ts):
  * - `active`, `removalReason` and `location: null` are 400s (report/restore
  *   instead), whether the write would go live or be queued;
  * - a new or changed location may be anywhere in the world (the map is
  *   worldwide) except exactly 0,0 ("Null Island"), a 400 `location_invalid`;
  * - a move of more than 50 m is queued even for a trusted contributor;
- * - only admins choose ids (POST) or create with PUT (unknown id: 404);
  * - ids everywhere are 24 hex characters.
- * Admins may still do each of these.
+ * Admins may still do each of these. Two rules hold for admins too: a POST
+ * that names an id is a 400 `id_not_allowed` (ids are generated), and a PUT
+ * to an unknown id is a 404 (PUT never creates). A new toilet needs a
+ * location, whoever creates it (a 400 from validation, not a guard).
  *
  * Without the Auth0 Management API (local dev) an `access:admin` claim is
  * enough to count as an admin; the last block checks a revoked admin against
  * the stubbed Management API.
  */
+import { randomBytes } from "node:crypto";
 import { describe, expect, it, vi } from "vitest";
 import { generateLooId } from "../../src/services/loo";
 import type { LooResponse } from "../../src/services/loo/types";
-import { getPrismaClient, getTestContext } from "./setup";
+import { getPrismaClient } from "./setup";
 import { REVOKED_ADMIN_SUB, useAuth0ManagementStub } from "./utils/auth0-management";
 import { cleanupManager } from "./utils/cleanup";
 import { createFixtureFactory } from "./utils/fixtures";
 import type { QueuedBody, SavedLooBody } from "./utils/response-types";
+import { bearer } from "./utils/session";
 import { callApi, jsonRequest, readJson } from "./utils/test-client";
 
 const fixtures = createFixtureFactory();
 
 type Headers = Record<string, string>;
-
-const bearer = (claims?: Parameters<ReturnType<typeof getTestContext>["issueToken"]>[0]) => ({
-  Authorization: `Bearer ${getTestContext().issueToken(claims)}`,
-});
 
 const TRUSTED_SUB = "auth0|write-guards-contributor";
 /** Signed in, no permissions: writes directly. */
@@ -104,7 +104,8 @@ describe("non-admins cannot remove, restore or unlocate a toilet with PUT/POST",
     expect(await pendingCount(loo.id)).toBe(0);
   });
 
-  it("a non-admin POST with active, removalReason or location: null is a 400", async () => {
+  // A POST with `location: null` is a 400 for everyone: see "a new toilet needs a location".
+  it("a non-admin POST with active or removalReason is a 400", async () => {
     await expectRefused(
       await post({ name: "Inactive", active: false, location: LONDON }, trusted()),
       "admin_only_fields",
@@ -114,10 +115,6 @@ describe("non-admins cannot remove, restore or unlocate a toilet with PUT/POST",
       await post({ name: "Reasoned", removalReason: "x", location: LONDON }, anonymous),
       "admin_only_fields",
       "removalReason",
-    );
-    await expectRefused(
-      await post({ name: "Nowhere", location: null }, trusted()),
-      "location_required",
     );
   });
 
@@ -147,6 +144,92 @@ describe("non-admins cannot remove, restore or unlocate a toilet with PUT/POST",
     const unlocatedBody = await readJson<SavedLooBody>(unlocated);
     expect(unlocatedBody.location).toBeNull();
     expect(unlocatedBody.compressed).toBeNull();
+  });
+});
+
+describe("a new toilet needs a location", () => {
+  const prisma = () => getPrismaClient();
+  const NEEDS_LOCATION = "A new toilet needs a location";
+
+  /** The 400 validate() gives: no write-guard `error` code, `location` named in `issues`. */
+  const expectNeedsLocation = async (response: Response, message: string) => {
+    expect(response.status).toBe(400);
+    const body = await readJson<RefusalBody>(response);
+    expect(body.message).toBe(message);
+    expect(body.error).toBeUndefined();
+    expect(body.issues.location?._errors).toEqual([NEEDS_LOCATION]);
+  };
+
+  /**
+   * The smallest body the site's add form sends (apps/toiletmap-client, LooForm/payload.ts): it
+   * always has a name and a location, and sends every yes/no question, unanswered as null.
+   */
+  const smallestFormCreate = (name: string) => ({
+    name,
+    location: north(LONDON, 200),
+    accessible: null,
+    allGender: null,
+    men: null,
+    women: null,
+    children: null,
+    urinalOnly: null,
+    babyChange: null,
+    radar: null,
+    automatic: null,
+    noPayment: null,
+  });
+
+  it.each([
+    ["an anonymous", () => anonymous],
+    ["a trusted", trusted],
+    ["an admin", admin],
+  ] as const)(
+    "refuses a create without one from %s caller, and writes and queues nothing",
+    async (_caller, headers) => {
+      const name = `Nowhere ${randomBytes(4).toString("hex")}`;
+      const pendingBefore = await prisma().pending_change.count();
+      for (const body of [{}, { name }, { name, location: null }, { name, accessible: true }]) {
+        await expectNeedsLocation(await post(body, headers()), "Invalid create request body");
+      }
+      // No body at all is validated as `{}` (src/common/validator.ts).
+      await expectNeedsLocation(
+        await callApi("/api/loos", { method: "POST", headers: headers() }),
+        "Invalid create request body",
+      );
+      expect(await prisma().toilets.count({ where: { name } })).toBe(0);
+      expect(await prisma().pending_change.count()).toBe(pendingBefore);
+    },
+  );
+
+  it("still takes the smallest create: a location alone, or what the site's form sends", async () => {
+    const located = await savedAndTracked(await post({ location: LONDON }, trusted()), 201);
+    expect(located.name).toBeNull();
+    expect(located.location?.lat).toBeCloseTo(LONDON.lat, 6);
+
+    const name = `Smallest ${randomBytes(4).toString("hex")}`;
+    const created = await savedAndTracked(await post(smallestFormCreate(name), trusted()), 201);
+    expect(created.name).toBe(name);
+
+    const queued = await post(smallestFormCreate(name), anonymous);
+    expect(queued.status).toBe(202);
+    const { id } = await readJson<QueuedBody>(queued);
+    cleanupManager.trackPendingChange(id);
+    const pending = await prisma().pending_change.findUniqueOrThrow({ where: { id } });
+    expect(pending.type).toBe("create");
+    expect(pending.payload).toMatchObject({ name, location: north(LONDON, 200) });
+  });
+
+  it("still takes a partial edit of an existing toilet, direct or queued", async () => {
+    const loo = await fixtures.loos.create({ location: LONDON, notes: "Before" });
+    const direct = await put(loo.id, { notes: "After" }, trusted());
+    expect(direct.status).toBe(200);
+    const saved = await readJson<SavedLooBody>(direct);
+    expect(saved.notes).toBe("After");
+    expect(saved.location?.lat).toBeCloseTo(LONDON.lat, 6);
+
+    const queued = await put(loo.id, { notes: "Later" }, anonymous);
+    expect(queued.status).toBe(202);
+    cleanupManager.trackPendingChange((await readJson<QueuedBody>(queued)).id);
   });
 });
 
@@ -320,47 +403,43 @@ describe("moves of more than 50 m by non-admins are queued", () => {
   });
 });
 
-describe("only admins choose ids or create with PUT", () => {
-  it("refuses a non-admin POST that names an id (trusted or anonymous)", async () => {
-    const id = generateLooId();
-    await expectRefused(
-      await post({ id, name: "Chosen id", location: LONDON }, trusted()),
-      "id_not_allowed",
-      "id",
-    );
-    await expectRefused(
-      await post({ id, name: "Chosen id", location: LONDON }, anonymous),
-      "id_not_allowed",
-    );
-    expect(await fixtures.loos.getRawById(id)).toBeNull();
-  });
+describe("ids are generated and PUT never creates, for admins too", () => {
+  it.each([
+    ["an anonymous", () => anonymous],
+    ["a trusted", trusted],
+    ["an admin", admin],
+  ] as const)(
+    "refuses a POST from %s caller that names an id, and writes and queues nothing",
+    async (_caller, headers) => {
+      const id = generateLooId();
+      const pendingBefore = await getPrismaClient().pending_change.count();
+      for (const sent of [id, id.toUpperCase()]) {
+        await expectRefused(
+          await post({ id: sent, name: "Chosen id", location: LONDON }, headers()),
+          "id_not_allowed",
+          "id",
+        );
+      }
+      expect(await fixtures.loos.getRawById(id)).toBeNull();
+      expect(await getPrismaClient().pending_change.count()).toBe(pendingBefore);
+    },
+  );
 
-  it("lets an admin POST a chosen id, lowercasing it", async () => {
-    const id = generateLooId();
-    cleanupManager.trackLoo(id);
-    const body = await savedAndTracked(
-      await post({ id: id.toUpperCase(), name: "Admin id", location: LONDON }, admin()),
-      201,
-    );
-    expect(body.id).toBe(id);
-  });
-
-  it("answers a trusted PUT to an unknown id with 404 and creates nothing", async () => {
-    const id = generateLooId();
-    const response = await put(id, { name: "Ghost", location: LONDON }, trusted());
-    expect(response.status).toBe(404);
-    expect(await fixtures.loos.getRawById(id)).toBeNull();
-  });
-
-  it("still lets an admin create with PUT", async () => {
-    const id = generateLooId();
-    cleanupManager.trackLoo(id);
-    const body = await savedAndTracked(
-      await put(id, { name: "Admin upsert", location: LONDON }, admin()),
-      201,
-    );
-    expect(body.id).toBe(id);
-  });
+  // A trusted `location: null` is refused by its guard first (400 `location_required`).
+  it.each([
+    ["a trusted", trusted, [{ name: "Ghost", location: LONDON }, {}]],
+    ["an admin", admin, [{ name: "Ghost", location: LONDON }, {}, { location: null }]],
+  ] as const)(
+    "answers a PUT from %s caller to an unknown id with 404 and creates nothing",
+    async (_caller, headers, bodies) => {
+      const id = generateLooId();
+      for (const body of bodies) {
+        const response = await put(id, body, headers());
+        expect(response.status).toBe(404);
+      }
+      expect(await fixtures.loos.getRawById(id)).toBeNull();
+    },
+  );
 
   it("refuses ids that are not 24 hex characters on every route", async () => {
     const bad = "zzzzzzzzzzzzzzzzzzzzzzzz";

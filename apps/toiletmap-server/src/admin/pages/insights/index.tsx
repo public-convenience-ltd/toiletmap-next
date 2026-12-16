@@ -1,7 +1,7 @@
 /**
- * The Overview (`GET /admin`, also `/admin/insights`): what needs doing, and how the map is
- * doing. Server-rendered, no script. Aggregates only (InsightsService): the page never shows a
- * contributor, email, IP, Auth0 sub, removal reason or pending payload.
+ * The Overview (`GET /admin`): what needs doing, and how the map is doing. Server-rendered, no
+ * script. Aggregates only (InsightsService): the page never shows a contributor, email, IP,
+ * Auth0 sub, removal reason or pending payload.
  *
  * Numbers are tiles, tables and CSS bar meters. Every bar is decoration (aria-hidden): the
  * figure beside it is the text.
@@ -14,6 +14,7 @@ import {
   type WindowCount,
 } from "../../../services/insights/insights.service";
 import type { AppVariables, Env } from "../../../types";
+import { errorForLog, logger } from "../../../utils/logger";
 import { Notice, PageHeader, StatTile, VisuallyHidden } from "../../components/ds";
 import { Layout } from "../../components/Layout";
 import { TimeAgo } from "../../components/TimeAgo";
@@ -79,6 +80,16 @@ const Section = ({
   </section>
 );
 
+/**
+ * The bar itself. An SVG, so its width is an attribute: the admin's
+ * Content-Security-Policy allows no inline styles (`style=""`).
+ */
+const MeterBar = ({ part, whole }: { part: number; whole: number }) => (
+  <svg class="admin-meter__track" aria-hidden="true" focusable="false">
+    <rect class="admin-meter__fill" width={`${barWidth(part, whole).toFixed(1)}%`} />
+  </svg>
+);
+
 const Meter = ({ label, part, whole }: { label: string; part: number; whole: number }) => (
   <li class="admin-meter">
     <span class="admin-meter__name">{label}</span>
@@ -86,9 +97,7 @@ const Meter = ({ label, part, whole }: { label: string; part: number; whole: num
       <strong>{formatShare(part, whole)}</strong>{" "}
       <span class="admin-muted">({formatCount(part)})</span>
     </span>
-    <span class="admin-meter__track" aria-hidden="true">
-      <span class="admin-meter__fill" style={`width: ${barWidth(part, whole).toFixed(1)}%`} />
-    </span>
+    <MeterBar part={part} whole={whole} />
   </li>
 );
 
@@ -260,12 +269,7 @@ const Areas = ({ areas }: { areas: InsightsOverview["areas"] }) => (
                     <span class="admin-meter__figure">
                       {formatShare(area.outOfDate, area.active)}
                     </span>
-                    <span class="admin-meter__track" aria-hidden="true">
-                      <span
-                        class="admin-meter__fill"
-                        style={`width: ${barWidth(area.outOfDate, area.active).toFixed(1)}%`}
-                      />
-                    </span>
+                    <MeterBar part={area.outOfDate} whole={area.active} />
                   </span>
                 </td>
               </tr>
@@ -310,7 +314,9 @@ export const insightsOverview = async (c: AdminContext) => {
   try {
     overview = await c.get("insightsService").getOverview(now);
   } catch (error) {
-    console.error("Failed to load the admin overview", error);
+    logger.error("Failed to load the admin overview", {
+      error: errorForLog(error, { message: false }),
+    });
   }
   return c.html(<OverviewView overview={overview} now={now} />, overview ? 200 : 503);
 };

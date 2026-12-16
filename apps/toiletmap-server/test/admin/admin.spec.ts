@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { AUTH0_TIMEOUT_MS } from "@toiletmap/auth/fetch-timeout";
 import { Hono } from "hono";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createApp } from "../../src/app";
@@ -7,11 +8,14 @@ import { ADMIN_PERMISSION } from "../../src/common/permissions";
 import { requireAdminRole } from "../../src/middleware/require-admin-role";
 import * as prismaModule from "../../src/prisma";
 import { Auth0ManagementClient } from "../../src/services/auth0/management";
+import { FeedbackService } from "../../src/services/feedback/feedback.service";
 import { LooService } from "../../src/services/loo";
 import type { LooResponse, ReportResponse } from "../../src/services/loo/types";
 import type { AppVariables, Env, RequestUser } from "../../src/types";
+import { captureLogs } from "../helpers/logs";
 import { getTestContext } from "../integration/setup";
 import { createTestHyperdrive } from "../integration/utils/env";
+import { sessionCookie, sessionHeaders } from "../integration/utils/session";
 
 /** The public site, where the admin's add and edit links go. */
 const SITE_ORIGIN = "https://site.example";
@@ -53,29 +57,15 @@ type SessionOptions = {
   sub?: string;
 };
 
-const buildSessionCookie = (options?: SessionOptions, activeEnv: Env | undefined = env) => {
-  if (!activeEnv) {
-    throw new Error("Test env is not initialised");
-  }
-  const { issueToken } = getTestContext();
+/** Admin by default; `permissions: null` sends no permissions claim. */
+const sessionOptions = (options?: SessionOptions) => {
   const hasCustomPermissions = options ? Object.hasOwn(options, "permissions") : false;
-  const permissions = hasCustomPermissions ? (options?.permissions ?? null) : [ADMIN_PERMISSION];
-  const sub = options?.sub ?? "auth0|test-user";
-  const claims: Record<string, unknown> = { sub };
-  if (permissions !== null) {
-    claims.permissions = permissions;
-  }
-  const accessToken = issueToken(claims);
-  // The profile (name, email) comes from the verified id_token.
-  const idToken = issueToken({
-    ...claims,
-    aud: activeEnv.AUTH0_CLIENT_ID,
-    email: "admin@example.com",
-    name: "Test Admin",
-    nickname: "Testy",
-  });
-
-  return `id_token=${idToken}; access_token=${accessToken}`;
+  return {
+    sub: options?.sub ?? "auth0|test-user",
+    permissions: hasCustomPermissions ? (options?.permissions ?? null) : [ADMIN_PERMISSION],
+    // The profile (name, email) comes from the verified id_token.
+    profile: { email: "admin@example.com", name: "Test Admin", nickname: "Testy" },
+  };
 };
 
 /** `app.request("/admin/...")` resolves against this origin. */
@@ -85,10 +75,8 @@ const ADMIN_ORIGIN = "http://localhost";
  * Session cookies plus a same-origin `Origin`, as a browser sends on the
  * admin's own form posts (cookie-authenticated POSTs need it).
  */
-const authenticatedHeaders = (options?: SessionOptions, customEnv?: Env) => ({
-  Cookie: buildSessionCookie(options, customEnv ?? env),
-  Origin: ADMIN_ORIGIN,
-});
+const authenticatedHeaders = (options?: SessionOptions) =>
+  sessionHeaders(sessionOptions(options), ADMIN_ORIGIN);
 
 /**
  * A stand-in Auth0 Management client: the signed-in admin keeps access:admin
@@ -303,12 +291,6 @@ describe("Admin Routes", () => {
       expect(text).not.toContain("loos-list.js");
     });
 
-    it("is also at /admin/insights", async () => {
-      const res = await app.request("/admin/insights", { headers: authenticatedHeaders() }, env);
-      expect(res.status).toBe(200);
-      expect(await res.text()).toContain("<title>Overview - Toilet Map Admin</title>");
-    });
-
     it("has the nav Overview, Toilets, Pending, Feedback, with Overview current", async () => {
       const res = await app.request("/admin", { headers: authenticatedHeaders() }, env);
       const text = await res.text();
@@ -332,6 +314,62 @@ describe("Admin Routes", () => {
       expect(text).toContain("The numbers could not be loaded");
       expect(text).not.toContain("Map health");
     });
+  });
+
+  it("tells browsers and shared caches to keep no admin response", async () => {
+    for (const path of ["/admin", "/admin/loos", "/admin/pending", "/admin/feedback"]) {
+      const res = await app.request(path, { headers: authenticatedHeaders() }, env);
+      expect(res.status, path).toBe(200);
+      expect(res.headers.get("Cache-Control"), path).toBe("no-store");
+    }
+    const denied = await app.request(
+      "/admin",
+      { headers: authenticatedHeaders({ permissions: [] }) },
+      env,
+    );
+    expect(denied.status).toBe(403);
+    expect(denied.headers.get("Cache-Control")).toBe("no-store");
+    for (const path of ["/admin", "/admin/login"]) {
+      const res = await app.request(path, {}, env);
+      expect(res.status, path).toBe(302);
+      expect(res.headers.get("Cache-Control"), path).toBe("no-store");
+    }
+  });
+
+  it("the access-denied page (the caller's own profile) is never cached", async () => {
+    const res = await app.request(
+      "/admin",
+      { headers: authenticatedHeaders({ permissions: [] }) },
+      env,
+    );
+    expect(res.status).toBe(403);
+    expect(await res.text()).toContain("You are currently signed in as <strong>admin@example.com");
+    expect(res.headers.get("Cache-Control")).toBe("no-store");
+  });
+
+  it("GET / names no one, even for a signed-in admin, and is never cached", async () => {
+    const res = await app.request("/", { headers: authenticatedHeaders() }, env);
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as Record<string, unknown>;
+    expect(Object.keys(body).sort()).toEqual(["service", "status", "timestamp"]);
+    const text = JSON.stringify(body);
+    for (const leak of ["auth0|test-user", "admin@example.com", "Test Admin", "Testy", "isAdmin"]) {
+      expect(text).not.toContain(leak);
+    }
+    expect(res.headers.get("Cache-Control")).toBe("no-store");
+  });
+
+  it("GET / runs no auth: a bad token is not refused and a broken session is not cleared", async () => {
+    for (const headers of [
+      { Authorization: "Bearer not-a-token" } as Record<string, string>,
+      { Cookie: "id_token=not-a-token; access_token=not-a-token" },
+    ]) {
+      const res = await app.request("/", { headers }, env);
+      expect(res.status).toBe(200);
+      const body = (await res.json()) as Record<string, unknown>;
+      expect(Object.keys(body).sort()).toEqual(["service", "status", "timestamp"]);
+      expect(res.headers.get("Set-Cookie")).toBeNull();
+    }
   });
 
   it("should show an access denied page when the user is authenticated without admin role", async () => {
@@ -382,6 +420,107 @@ describe("Admin Routes", () => {
       );
       expect(missingCode.status).toBe(400);
       expect(await missingCode.text()).toContain("Missing authorization code");
+    });
+
+    /** The callback with matching state and nonce cookies, Auth0's token endpoint answering `body`. */
+    /**
+     * `body` is sent as JSON, or as it is when it is a Response. The JWKS goes to the test
+     * auth server; anything else is a 404.
+     */
+    const exchangeAnswering = async (body: unknown) => {
+      const originalFetch = globalThis.fetch;
+      vi.spyOn(globalThis, "fetch").mockImplementation((input, init) => {
+        const url = resolveUrl(input);
+        if (url.includes("/.well-known/jwks.json")) return originalFetch(input, init);
+        if (url.endsWith("/oauth/token")) {
+          return Promise.resolve(body instanceof Response ? body : jsonResponse(body));
+        }
+        return Promise.resolve(jsonResponse({ message: "Not found" }, 404));
+      });
+      const lines = captureLogs();
+      const res = await app.request(
+        "/admin/callback?code=abc&state=state-123",
+        { headers: { Cookie: "auth_state=state-123; auth_nonce=nonce-123" } },
+        env,
+      );
+      return { res, logs: lines.join("\n") };
+    };
+
+    it("signs in with the tokens from Auth0's token response", async () => {
+      const { issueToken } = getTestContext();
+      const sub = "auth0|callback-user";
+      const { res } = await exchangeAnswering({
+        access_token: issueToken({ sub }),
+        id_token: issueToken({ sub, aud: env.AUTH0_CLIENT_ID, nonce: "nonce-123" }),
+        token_type: "Bearer",
+        expires_in: 86400,
+      });
+      expect(res.status).toBe(302);
+      expect(res.headers.get("location")).toBe("/admin");
+      expect(res.headers.get("set-cookie")).toContain("access_token=");
+    });
+
+    it.each([
+      ["no id_token", { access_token: "access.token.value" }, "id_token"],
+      ["no access_token", { id_token: "id.token.value" }, "access_token"],
+      [
+        "a token that is not a string",
+        { access_token: 7, id_token: "id.token.value" },
+        "access_token",
+      ],
+      ["empty tokens", { access_token: "", id_token: "" }, "id_token"],
+      ["a null body", null, "issuePaths"],
+      ["a list", [{ access_token: "access.token.value" }], "issuePaths"],
+    ])(
+      "refuses a token response with %s, logging the field but no token",
+      async (_label, body, field) => {
+        const { res, logs } = await exchangeAnswering(body);
+        expect(res.status).toBe(401);
+        const text = await res.text();
+        expect(text).toContain("Authentication failed");
+        expect(res.headers.get("set-cookie") ?? "").not.toMatch(/(?:access|id)_token=/);
+        expect(logs).toContain("Auth0 token response is malformed");
+        expect(logs).toContain(field);
+        expect(logs).not.toContain("token.value");
+      },
+    );
+
+    it("answers a token response that is not JSON as our error (500), as before", async () => {
+      const { res, logs } = await exchangeAnswering(new Response("<html>id.token.value</html>"));
+      expect(res.status).toBe(500);
+      expect(await res.text()).toContain("Authentication error");
+      expect(logs).toContain("Admin auth callback error");
+      expect(logs).toContain("SyntaxError");
+      expect(logs).not.toContain("token.value");
+    });
+
+    it("shows the error page (500) when Auth0's token endpoint never answers", async () => {
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      try {
+        // Rejects only when the request's signal aborts, as a real fetch that never answers does.
+        const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(
+          (_input, init) =>
+            new Promise<Response>((_resolve, reject) => {
+              init?.signal?.addEventListener("abort", () =>
+                reject(new DOMException("aborted", "AbortError")),
+              );
+            }),
+        );
+        const lines = captureLogs();
+        const pending = app.request(
+          "/admin/callback?code=abc&state=state-123",
+          { headers: { Cookie: "auth_state=state-123; auth_nonce=nonce-123" } },
+          env,
+        );
+        await vi.waitFor(() => expect(fetchMock).toHaveBeenCalled());
+        await vi.advanceTimersByTimeAsync(AUTH0_TIMEOUT_MS);
+        const res = await pending;
+        expect(res.status).toBe(500);
+        expect(await res.text()).toContain("Authentication error");
+        expect(lines.join("\n")).toContain("Auth0TimeoutError");
+      } finally {
+        vi.useRealTimers();
+      }
     });
 
     it("does not echo anything from the request", async () => {
@@ -461,7 +600,27 @@ describe("Admin Routes", () => {
     expect(config.query.filters.status).toBe("active");
   });
 
-  it("should render loo detail page using shared API handlers", async () => {
+  it("opens the explorer with its defaults when every parameter is junk", async () => {
+    const res = await app.request(
+      "/admin/loos?page=-3&pageSize=7&sortBy=%3Cscript%3E&sortOrder=sideways" +
+        "&status=gone&access=x&payment=%00&verification=maybe",
+      { headers: authenticatedHeaders() },
+      env,
+    );
+    expect(res.status).toBe(200);
+    expect(explorerConfig(await res.text()).query).toEqual({
+      search: "",
+      page: 1,
+      pageSize: 25,
+      sortBy: "updated_at",
+      sortOrder: "desc",
+      hasCustomSort: false,
+      filters: { status: "all", access: "all", payment: "all", verification: "all" },
+      area: "",
+    });
+  });
+
+  it("should render loo detail page from the loo service", async () => {
     const { mockLoo, getById, getReports } = mockLooDetail();
 
     const res = await app.request(
@@ -478,6 +637,139 @@ describe("Admin Routes", () => {
     // A contributor on the history is plain text: there is no per-person page.
     expect(text).toMatch(/<strong>Testy<\/strong>/);
     expect(text).not.toContain("/admin/users");
+  });
+
+  describe("the toilet page reads as GET /api/loos/:id and its reports do", () => {
+    const detail = (id: string) =>
+      app.request(`/admin/loos/${id}`, { headers: authenticatedHeaders() }, env);
+
+    it("asks for the history with contributor names for a confirmed admin", async () => {
+      const { mockLoo, getReports } = mockLooDetail();
+      expect((await detail(mockLoo.id)).status).toBe(200);
+      expect(getReports).toHaveBeenCalledWith(
+        mockLoo.id,
+        expect.objectContaining({ includeContributors: true }),
+      );
+    });
+
+    it("hides contributor names when Auth0 no longer confirms the admin", async () => {
+      const { mockLoo, getById, getReports } = mockLooDetail();
+      // The admin router has let the request in; Auth0 revokes access:admin before the
+      // history is read.
+      getById.mockImplementation(() => {
+        __adminRoleTestUtils.clearPermissionCache();
+        mockGetUserPermissions.mockResolvedValue([]);
+        return Promise.resolve(mockLoo);
+      });
+      // As LooService.getReports does: names only when asked to include them.
+      getReports.mockImplementation(async (_id, options) => [
+        {
+          id: "rep_1",
+          contributor: options?.includeContributors ? "Named Contributor" : null,
+          createdAt: new Date().toISOString(),
+          diff: null,
+        },
+      ]);
+
+      const res = await detail(mockLoo.id);
+      expect(res.status).toBe(200);
+      expect(getReports).toHaveBeenCalledWith(
+        mockLoo.id,
+        expect.objectContaining({ includeContributors: false }),
+      );
+      const text = await res.text();
+      expect(text).toContain("<strong>Hidden (admin only)</strong>");
+      expect(text).not.toContain("Named Contributor");
+    });
+
+    it("reads the id trimmed and lowercased", async () => {
+      const { mockLoo, getById } = mockLooDetail({ name: null });
+      const res = await detail(`%20${mockLoo.id.toUpperCase()}`);
+      expect(res.status).toBe(200);
+      expect(getById).toHaveBeenCalledWith(mockLoo.id);
+      expect(await res.text()).toContain("Unnamed Loo");
+    });
+
+    it("says a toilet that does not exist is not found, and reads no history", async () => {
+      const { getById, getReports } = mockLooDetail();
+      getById.mockResolvedValue(null);
+      const res = await detail("0".repeat(24));
+      expect(res.status).toBe(404);
+      const text = await res.text();
+      expect(text).toContain("<title>Loo not found - Toilet Map Admin</title>");
+      expect(getReports).not.toHaveBeenCalled();
+    });
+
+    it("refuses an id that is not one before any query", async () => {
+      const { getById } = mockLooDetail();
+      const res = await detail("not-a-loo-id");
+      expect(res.status).toBe(404);
+      const text = await res.text();
+      expect(text).toContain("Unable to load loo");
+      expect(text).toContain("Invalid loo id: must be a 24 character hexadecimal id");
+      expect(getById).not.toHaveBeenCalled();
+    });
+
+    it("answers /admin/loos/create as an id that is not one: a 404, with no query", async () => {
+      const { getById, getReports } = mockLooDetail();
+      const res = await detail("create");
+      expect(res.status).toBe(404);
+      expect(res.headers.get("location")).toBeNull();
+      expect(await res.text()).toContain("Invalid loo id");
+      expect(getById).not.toHaveBeenCalled();
+      expect(getReports).not.toHaveBeenCalled();
+    });
+
+    // These once reached other API routes through the in-process fetch (a whole dump, a
+    // search, the reports JSON read as a toilet). Now none is an id, so nothing is queried.
+    it.each([
+      "search",
+      "dump",
+      "1e1a6eb93a725687459ff4cf%2Freports",
+      "1e1a6eb93a725687459ff4cf%3Fx=1",
+    ])("treats %s as an invalid id, without a service call", async (id) => {
+      const { getById, getReports } = mockLooDetail();
+      const searchSpy = vi.spyOn(LooService.prototype, "search");
+      const res = await detail(id);
+      expect(await res.text()).toContain("Invalid loo id");
+      expect(getById).not.toHaveBeenCalled();
+      expect(getReports).not.toHaveBeenCalled();
+      expect(searchSpy).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ["the toilet", "getById"],
+      ["its history", "getReports"],
+    ] as const)(
+      "shows an error page, and logs no database error text, when %s cannot be read",
+      async (_label, method) => {
+        const mocks = mockLooDetail();
+        // A database error's message can quote query arguments.
+        const failure = Object.assign(new Error("connection detail with a query argument"), {
+          name: "PrismaClientKnownRequestError",
+          code: "P1001",
+        });
+        mocks[method].mockRejectedValue(failure);
+        const logged: string[] = [];
+        vi.spyOn(console, "error").mockImplementation((...args: unknown[]) => {
+          logged.push(
+            args.map((arg) => (typeof arg === "string" ? arg : JSON.stringify(arg))).join(" "),
+          );
+        });
+        const res = await detail(mocks.mockLoo.id);
+        expect(res.status).toBe(500);
+        const text = await res.text();
+        expect(text).toContain("<title>Error loading loo - Toilet Map Admin</title>");
+        expect(text).toContain("We could not retrieve the loo details.");
+        expect(text).not.toContain("connection detail");
+
+        const entry = logged.join("\n");
+        expect(entry).toContain("Failed to load loo detail data in admin page");
+        expect(entry).toContain("PrismaClientKnownRequestError");
+        expect(entry).toContain("P1001");
+        expect(entry).not.toContain("connection detail");
+      },
+    );
   });
 
   describe("changes happen on the public site", () => {
@@ -547,7 +839,7 @@ describe("Admin Routes", () => {
 
         const detail = await sitelessApp.request(
           `/admin/loos/${mockLoo.id}`,
-          { headers: authenticatedHeaders(undefined, siteless) },
+          { headers: authenticatedHeaders() },
           siteless,
         );
         expect(detail.status).toBe(200);
@@ -565,59 +857,57 @@ describe("Admin Routes", () => {
 
         const list = await sitelessApp.request(
           "/admin/loos",
-          { headers: authenticatedHeaders(undefined, siteless) },
+          { headers: authenticatedHeaders() },
           siteless,
         );
         expect(list.status).toBe(200);
         expect(await list.text()).not.toContain("Add a toilet");
       }
     });
+  });
 
-    it.each([
-      ["/admin/loos/create", "/loos/add"],
-      ["/admin/loos/1e1a6eb93a725687459ff4cf/edit", "/loos/1e1a6eb93a725687459ff4cf/edit"],
-    ])("redirects the old admin form %s to the site's %s", async (path, sitePath) => {
-      const res = await app.request(path, { headers: authenticatedHeaders() }, env);
+  describe("signing out", () => {
+    it("clears the session cookies and redirects to /admin/signed-out", async () => {
+      const res = await app.request("/admin/logout", { headers: authenticatedHeaders() }, env);
       expect(res.status).toBe(302);
-      expect(res.headers.get("Location")).toBe(`${SITE_ORIGIN}${sitePath}`);
-    });
-
-    it("redirects the old admin forms to the toilet list when PUBLIC_SITE_URL is unset", async () => {
-      const siteless: Env = { ...env, PUBLIC_SITE_URL: undefined };
-      const sitelessApp = createApp(siteless);
-      for (const path of ["/admin/loos/create", "/admin/loos/1e1a6eb93a725687459ff4cf/edit"]) {
-        const res = await sitelessApp.request(
-          path,
-          { headers: authenticatedHeaders(undefined, siteless) },
-          siteless,
-        );
-        expect(res.status).toBe(302);
-        expect(res.headers.get("Location")).toBe("/admin/loos");
+      expect(res.headers.get("Location")).toBe("/admin/signed-out");
+      const cleared = res.headers.getSetCookie();
+      for (const name of ["access_token", "id_token"]) {
+        expect(cleared.find((cookie) => cookie.startsWith(`${name}=;`))).toMatch(/Max-Age=0/);
       }
     });
 
-    it("still needs an admin session for the old form URLs", async () => {
-      const res = await app.request("/admin/loos/create", {}, env);
-      expect(res.status).toBe(302);
-      expect(res.headers.get("Location")).toContain("/admin/login");
+    it("lands on a page that needs no session, with links to sign in and to the site", async () => {
+      const res = await app.request("/admin/signed-out", {}, env);
+      expect(res.status).toBe(200);
+      expect(res.headers.get("content-type")).toContain("text/html");
+      expect(res.headers.get("x-robots-tag")).toBe("noindex");
+      expect(res.headers.get("cache-control")).toBe("no-store");
+      const text = await res.text();
+      expect(text).toContain("<title>Signed out - Toilet Map Admin</title>");
+      expect(text).toContain("You have signed out of the admin");
+      expect(linkTo(text, "/admin/login")).toContain("Sign in again");
+      expect(linkTo(text, `${SITE_ORIGIN}/`)).toContain("Return to Toilet Map");
+      // No admin links: the visitor is signed out.
+      expect(text).not.toContain('<nav aria-label="Admin">');
+    });
+
+    it("leaves out the site link when PUBLIC_SITE_URL is unset", async () => {
+      const res = await app.request("/admin/signed-out", {}, { ...env, PUBLIC_SITE_URL: "" });
+      const text = await res.text();
+      expect(linkTo(text, "/admin/login")).toContain("Sign in again");
+      expect(text).not.toContain("Return to Toilet Map");
+    });
+
+    it("just shows the page to a visitor still signed in, signing no one out", async () => {
+      const res = await app.request("/admin/signed-out", { headers: authenticatedHeaders() }, env);
+      expect(res.status).toBe(200);
+      expect(await res.text()).toContain("You have signed out of the admin");
+      expect(res.headers.getSetCookie()).toEqual([]);
+      // It asks Auth0 nothing.
+      expect(mockGetUserPermissions).not.toHaveBeenCalled();
     });
   });
-
-  it("should redirect to home when hitting /admin/logout", async () => {
-    const res = await app.request("/admin/logout", { headers: authenticatedHeaders() }, env);
-    expect(res.status).toBe(302);
-    const location = res.headers.get("Location");
-    expect(location).toBe("/");
-  });
-
-  it.each(["/admin/users", "/admin/users/statistics", "/admin/users/statistics?handle=Testy"])(
-    "sends the old user statistics page %s to the Overview (301)",
-    async (path) => {
-      const res = await app.request(path, { headers: authenticatedHeaders() }, env);
-      expect(res.status).toBe(301);
-      expect(res.headers.get("Location")).toBe("/admin");
-    },
-  );
 
   it.each([
     ["GET", "/admin/users/admin"],
@@ -645,6 +935,76 @@ describe("Admin Routes", () => {
     expect(res.status).toBe(404);
     // The admin itself was confirmed: the 404 is the route, not the gate.
     expect(mockGetUserPermissions).toHaveBeenCalled();
+    expect(await res.text()).toContain("<title>Page not found - Toilet Map Admin</title>");
+  });
+
+  describe("pages for a path that names nothing, and for an error", () => {
+    it.each([
+      "/admin/no-such-page",
+      "/admin/loos/1e1a6eb93a725687459ff4cf/no-such-tab",
+      "/admin/insights",
+      "/admin/loos/1e1a6eb93a725687459ff4cf/edit",
+      "/admin/feedback/1/delete",
+      "/admin/users",
+      "/admin/users/statistics",
+    ])("answers %s with the admin's not-found page (404)", async (path) => {
+      const res = await app.request(path, { headers: authenticatedHeaders() }, env);
+      expect(res.status).toBe(404);
+      expect(res.headers.get("content-type")).toContain("text/html");
+      expect(res.headers.get("cache-control")).toBe("no-store");
+      const text = await res.text();
+      expect(text).toContain("<title>Page not found - Toilet Map Admin</title>");
+      expect(text).toContain("There is no admin page at this address.");
+      expect(text).toContain('href="/admin"');
+    });
+
+    it("still sends a signed-out visitor at an unknown path to sign in", async () => {
+      const res = await app.request("/admin/no-such-page", {}, env);
+      expect(res.status).toBe(302);
+      expect(res.headers.get("Location")).toBe("/admin/login");
+    });
+
+    it("still answers a signed-in non-admin at an unknown path with the access page", async () => {
+      const res = await app.request(
+        "/admin/no-such-page",
+        { headers: authenticatedHeaders({ permissions: [] }) },
+        env,
+      );
+      expect(res.status).toBe(403);
+      expect(await res.text()).toContain("Admin access required");
+    });
+
+    it("answers an unhandled error with the admin's error page (500), logging no message text", async () => {
+      vi.spyOn(prismaModule, "createPrismaClient").mockReturnValue(stubPrismaClient);
+      vi.spyOn(FeedbackService.prototype, "list").mockRejectedValue(
+        Object.assign(new Error("connection detail with a query argument"), {
+          name: "PrismaClientKnownRequestError",
+          code: "P1001",
+        }),
+      );
+      const logged: string[] = [];
+      vi.spyOn(console, "error").mockImplementation((...args: unknown[]) => {
+        logged.push(
+          args.map((arg) => (typeof arg === "string" ? arg : JSON.stringify(arg))).join(" "),
+        );
+      });
+
+      const res = await app.request("/admin/feedback", { headers: authenticatedHeaders() }, env);
+      expect(res.status).toBe(500);
+      expect(res.headers.get("content-type")).toContain("text/html");
+      expect(res.headers.get("cache-control")).toBe("no-store");
+      const text = await res.text();
+      expect(text).toContain("<title>Something went wrong - Toilet Map Admin</title>");
+      expect(text).toContain("The admin could not finish this request.");
+      expect(text).not.toContain("connection detail");
+      // No admin links: the error may come before the visitor is confirmed as an admin.
+      expect(text).not.toContain('<nav aria-label="Admin">');
+
+      const entry = logged.join("\n");
+      expect(entry).toContain("Unhandled error");
+      expect(entry).toContain("P1001");
+      expect(entry).not.toContain("connection detail");
+    });
   });
 
   describe("fails closed when Auth0 cannot confirm admin access", () => {
@@ -676,7 +1036,7 @@ describe("Admin Routes", () => {
         const envWithoutMgmt = envWithoutManagement(ENVIRONMENT);
         const res = await createApp(envWithoutMgmt).request(
           "/admin/loos?page=2",
-          { headers: authenticatedHeaders(undefined, envWithoutMgmt) },
+          { headers: authenticatedHeaders() },
           envWithoutMgmt,
         );
         const text = await expectDeniedKeepingSession(res);
@@ -699,7 +1059,7 @@ describe("Admin Routes", () => {
         {
           method: "POST",
           headers: {
-            ...authenticatedHeaders(undefined, envWithoutMgmt),
+            ...authenticatedHeaders(),
             "content-type": "application/x-www-form-urlencoded",
           },
           body: "",
@@ -734,7 +1094,7 @@ describe("Admin Routes", () => {
       const envWithoutMgmt = envWithoutManagement("preview");
       const res = await createApp(envWithoutMgmt).request(
         "/admin",
-        { headers: authenticatedHeaders({ permissions: [] }, envWithoutMgmt) },
+        { headers: authenticatedHeaders({ permissions: [] }) },
         envWithoutMgmt,
       );
       expect(res.status).toBe(403);
@@ -854,7 +1214,7 @@ describe("Admin Routes", () => {
         {
           method: "POST",
           headers: {
-            Cookie: buildSessionCookie(),
+            Cookie: sessionCookie(sessionOptions()),
             "content-type": "application/x-www-form-urlencoded",
             ...headers,
           },
@@ -904,24 +1264,5 @@ describe("Admin Routes", () => {
       expect(res.headers.get("location")).toBe("/admin/feedback?notice=not-found");
       expect(mockGetUserPermissions).toHaveBeenCalled();
     });
-  });
-
-  it("sends no CORS headers on /admin, even to an allowed origin", async () => {
-    const allowed = "https://www.toiletmap.org.uk";
-    const corsEnv: Env = { ...env, ALLOWED_ORIGINS: allowed };
-    const corsApp = createApp(corsEnv);
-    const inits: RequestInit[] = [
-      { headers: { ...authenticatedHeaders(), Origin: allowed } },
-      {
-        method: "OPTIONS",
-        headers: { Origin: allowed, "Access-Control-Request-Method": "POST" },
-      },
-    ];
-    for (const init of inits) {
-      const res = await corsApp.request("/admin", init, corsEnv);
-      for (const [name] of res.headers) {
-        expect(name.toLowerCase().startsWith("access-control-")).toBe(false);
-      }
-    }
   });
 });

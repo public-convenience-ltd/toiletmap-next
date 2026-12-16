@@ -1,10 +1,13 @@
-// Tests for the /auth/login and /auth/callback endpoints. The leading underscore keeps
+// Tests for the /auth/login, /auth/callback and /auth/logout endpoints. The leading underscore keeps
 // Astro from treating this file as a route.
 import { env } from "cloudflare:workers";
+import { AUTH0_TIMEOUT_MS } from "@toiletmap/auth/fetch-timeout";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { stubFetch } from "../../test/stubs.testutil";
 import { RETURN_TO_COOKIE } from "../../utils/returnTo";
 import { GET as callback } from "./callback";
 import { GET as login } from "./login";
+import { GET as logout } from "./logout";
 
 // A name outside Latin-1: btoa() of it would throw.
 vi.mock("@toiletmap/auth", () => ({
@@ -99,10 +102,12 @@ describe("GET /auth/login", () => {
 describe("GET /auth/callback", () => {
   const NOW = 1_800_000_000_000;
 
-  const callbackWith = async (jarInit: Record<string, string>) => {
+  const callbackWith = async (
+    jarInit: Record<string, string>,
+    accessToken = jwt({ exp: NOW / 1000 + 5400 }),
+  ) => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(NOW);
-    const accessToken = jwt({ exp: NOW / 1000 + 5400 });
     vi.stubGlobal(
       "fetch",
       vi.fn(
@@ -152,6 +157,39 @@ describe("GET /auth/callback", () => {
     expect(tokenOpts).toMatchObject({ httpOnly: true });
   });
 
+  it("sets the admin-link flag, with the signed-in flag's options, for an admin's token", async () => {
+    const { cookies } = await callbackWith(
+      {},
+      jwt({ exp: NOW / 1000 + 5400, permissions: ["access:admin"] }),
+    );
+    expect(cookies.jar.get("admin_link")).toBe("1");
+    const opts = (name: string) => cookies.set.mock.calls.find(([n]) => n === name)?.[2];
+    expect(opts("admin_link")).toEqual(opts("signed_in"));
+    expect(opts("admin_link")).toMatchObject({ httpOnly: false, maxAge: 5400 });
+    expect(cookies.delete.mock.calls.map(([name]) => name)).not.toContain("admin_link");
+  });
+
+  it("sets no admin-link flag without the admin permission, and deletes an old one", async () => {
+    const { res, cookies } = await callbackWith(
+      { admin_link: "1" },
+      jwt({ exp: NOW / 1000 + 5400, permissions: [] }),
+    );
+    expect(res.status).toBe(302);
+    expect(cookies.jar.has("admin_link")).toBe(false);
+    expect(cookies.set.mock.calls.map(([name]) => name)).not.toContain("admin_link");
+    const deleteOpts = cookies.delete.mock.calls.find(([n]) => n === "admin_link")?.[1];
+    expect(deleteOpts).toEqual({ httpOnly: false, secure: true, sameSite: "lax", path: "/" });
+  });
+
+  it("still signs in with an access token that isn't a readable JWT, with no admin-link flag", async () => {
+    const { res, cookies } = await callbackWith({ admin_link: "1" }, "opaque-token");
+    expect(res.status).toBe(302);
+    expect(res.headers.get("Location")).toBe("/");
+    expect(cookies.jar.get("access_token")).toBe("opaque-token");
+    expect(cookies.jar.get("signed_in")).toBe("1");
+    expect(cookies.jar.has("admin_link")).toBe(false);
+  });
+
   it("signs in a user whose name is outside Latin-1 (Łukasz Ŵyn)", async () => {
     const { res, cookies } = await callbackWith({});
     expect(res.status).toBe(302);
@@ -170,10 +208,64 @@ describe("GET /auth/callback", () => {
   });
 });
 
+describe("GET /auth/logout", () => {
+  const SESSION = ["id_token", "access_token", "signed_in", "admin_link", "user_info"];
+  const logoutWith = async () => {
+    const cookies = makeCookies(Object.fromEntries(SESSION.map((name) => [name, "x"])));
+    const res = (await call(logout, {
+      cookies,
+      redirect,
+      url: new URL("https://site.example/loos/abc?x=1"),
+    })) as Response;
+    return { res, cookies };
+  };
+
+  it("clears every session cookie: the tokens httpOnly, the flags readable, all secure on /", async () => {
+    const { cookies } = await logoutWith();
+    expect(cookies.delete.mock.calls.map(([name]) => name).sort()).toEqual([...SESSION].sort());
+    expect(cookies.jar.size).toBe(0);
+    const opts = (name: string) => cookies.delete.mock.calls.find(([n]) => n === name)?.[1];
+    for (const name of ["id_token", "access_token"]) {
+      expect(opts(name), name).toEqual({
+        httpOnly: true,
+        secure: true,
+        sameSite: "lax",
+        path: "/",
+      });
+    }
+    for (const name of ["signed_in", "admin_link", "user_info"]) {
+      expect(opts(name), name).toEqual({
+        httpOnly: false,
+        secure: true,
+        sameSite: "lax",
+        path: "/",
+      });
+    }
+  });
+
+  it("ends the Auth0 session too, returning to the site's origin", async () => {
+    const { res } = await logoutWith();
+    expect(res.status).toBe(302);
+    const location = new URL(res.headers.get("Location") ?? "");
+    expect(`${location.origin}${location.pathname}`).toBe("https://tenant.example/v2/logout");
+    expect(Object.fromEntries(location.searchParams)).toEqual({
+      client_id: "client",
+      returnTo: "https://site.example",
+    });
+  });
+
+  it("goes home when Auth0 isn't configured, still clearing the cookies", async () => {
+    Object.assign(env, { AUTH0_ISSUER_BASE_URL: undefined, AUTH0_CLIENT_ID: undefined });
+    const { res, cookies } = await logoutWith();
+    expect(res.headers.get("Location")).toBe("/");
+    expect(cookies.jar.size).toBe(0);
+  });
+});
+
 /** No session cookie was written. */
 const expectNoSession = (cookies: ReturnType<typeof makeCookies>) => {
   const written = cookies.set.mock.calls.map(([name]) => name);
-  for (const name of ["access_token", "id_token", "signed_in", "user_info"]) {
+  for (const name of ["access_token", "id_token", "signed_in", "admin_link", "user_info"]) {
     expect(written, name).not.toContain(name);
   }
 };
@@ -189,8 +281,7 @@ describe("GET /auth/callback errors: the friendly error page", () => {
     jar?: Record<string, string>;
     token?: Response;
   }) => {
-    const fetchMock = vi.fn(async () => token ?? new Response("{}", { status: 500 }));
-    vi.stubGlobal("fetch", fetchMock);
+    const fetchMock = stubFetch(async () => token ?? new Response("{}", { status: 500 }));
     const cookies = makeCookies(jar);
     const locals: Record<string, unknown> = {};
     const rewrite = vi.fn(async (path: string) => new Response(`page:${path}`, { status: 200 }));
@@ -302,6 +393,26 @@ describe("GET /auth/callback errors: the friendly error page", () => {
     expectNoSession(cookies);
   });
 
+  it.each([
+    ["no id_token", { access_token: "a.b.c" }],
+    ["no access_token", { id_token: "id.token.x" }],
+    ["a token that is not a string", { access_token: 42, id_token: "id.token.x" }],
+    ["null", null],
+  ])(
+    "reports a token response with %s as our error, before verifying anything",
+    async (_label, body) => {
+      const { authenticateToken } = await import("@toiletmap/auth");
+      vi.mocked(authenticateToken).mockClear();
+      const { error, cookies } = await failWith({
+        query: "code=abc&state=state-1",
+        token: new Response(JSON.stringify(body)),
+      });
+      expect(error).toMatchObject({ kind: "error" });
+      expect(authenticateToken).not.toHaveBeenCalled();
+      expectNoSession(cookies);
+    },
+  );
+
   it("reports an exception as our error", async () => {
     vi.stubGlobal(
       "fetch",
@@ -316,6 +427,35 @@ describe("GET /auth/callback errors: the friendly error page", () => {
       url: new URL("https://site.example/auth/callback?code=abc&state=state-1"),
     });
     expect(locals.authError).toMatchObject({ kind: "error" });
+  });
+
+  it("reports a token exchange that never answers as our error, after AUTH0_TIMEOUT_MS", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      // Rejects only when the request's signal aborts, as a real fetch that never answers does.
+      const fetchMock = stubFetch(
+        (_input, init) =>
+          new Promise<Response>((_resolve, reject) => {
+            init?.signal?.addEventListener("abort", () =>
+              reject(new DOMException("aborted", "AbortError")),
+            );
+          }),
+      );
+      const locals: Record<string, unknown> = {};
+      const result = call(callback, {
+        cookies: makeCookies({ auth_state: "state-1", auth_nonce: "nonce-123" }),
+        redirect,
+        locals,
+        rewrite: vi.fn(),
+        url: new URL("https://site.example/auth/callback?code=abc&state=state-1"),
+      });
+      await vi.waitFor(() => expect(fetchMock).toHaveBeenCalled());
+      await vi.advanceTimersByTimeAsync(AUTH0_TIMEOUT_MS);
+      await result;
+      expect(locals.authError).toMatchObject({ kind: "error" });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("never keeps an unsafe remembered returnTo for Try again", async () => {

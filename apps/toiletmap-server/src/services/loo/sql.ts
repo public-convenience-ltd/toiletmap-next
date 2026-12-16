@@ -1,38 +1,46 @@
+import type { LooSearchSort } from "@toiletmap/api-contract/limits";
 import { Prisma } from "../../prisma";
-import type { LooSearchParams, LooSearchSort } from "./types";
+import type { SearchQuery } from "../../routes/loos/schemas";
+import type { RawLooRow } from "./types";
 
 // Centralised SQL fragments for read-heavy loo operations.
 
-const BASE_COLUMNS: readonly Prisma.Sql[] = [
-  Prisma.sql`loo.id`,
-  Prisma.sql`loo.name`,
-  Prisma.sql`loo.created_at`,
-  Prisma.sql`loo.updated_at`,
-  Prisma.sql`loo.verified_at`,
-  Prisma.sql`loo.geohash`,
-  Prisma.sql`loo.accessible`,
-  Prisma.sql`loo.active`,
-  Prisma.sql`loo.all_gender`,
-  Prisma.sql`loo.attended`,
-  Prisma.sql`loo.automatic`,
-  Prisma.sql`loo.baby_change`,
-  Prisma.sql`loo.children`,
-  Prisma.sql`loo.men`,
-  Prisma.sql`loo.women`,
-  Prisma.sql`loo.urinal_only`,
-  Prisma.sql`loo.notes`,
-  Prisma.sql`loo.no_payment`,
-  Prisma.sql`loo.payment_details`,
-  Prisma.sql`loo.removal_reason`,
-  Prisma.sql`loo.removal_category`,
-  Prisma.sql`loo.duplicate_of`,
-  Prisma.sql`loo.opening_times`,
-  Prisma.sql`loo.radar`,
-  Prisma.sql`loo.location`,
-  Prisma.sql`loo.area_id`,
-  Prisma.sql`area.name AS area_name`,
-  Prisma.sql`area.type AS area_type`,
-];
+/**
+ * The columns of the raw SQL reads, keyed by the field of `RawLooRowSchema` each one fills, so
+ * that a field the schema needs and the query leaves out does not compile.
+ */
+const BASE_COLUMNS: readonly Prisma.Sql[] = Object.values({
+  id: Prisma.sql`loo.id`,
+  name: Prisma.sql`loo.name`,
+  created_at: Prisma.sql`loo.created_at`,
+  updated_at: Prisma.sql`loo.updated_at`,
+  verified_at: Prisma.sql`loo.verified_at`,
+  geohash: Prisma.sql`loo.geohash`,
+  accessible: Prisma.sql`loo.accessible`,
+  active: Prisma.sql`loo.active`,
+  all_gender: Prisma.sql`loo.all_gender`,
+  attended: Prisma.sql`loo.attended`,
+  automatic: Prisma.sql`loo.automatic`,
+  baby_change: Prisma.sql`loo.baby_change`,
+  children: Prisma.sql`loo.children`,
+  men: Prisma.sql`loo.men`,
+  women: Prisma.sql`loo.women`,
+  urinal_only: Prisma.sql`loo.urinal_only`,
+  notes: Prisma.sql`loo.notes`,
+  no_payment: Prisma.sql`loo.no_payment`,
+  payment_details: Prisma.sql`loo.payment_details`,
+  removal_reason: Prisma.sql`loo.removal_reason`,
+  removal_category: Prisma.sql`loo.removal_category`,
+  duplicate_of: Prisma.sql`loo.duplicate_of`,
+  opening_times: Prisma.sql`loo.opening_times`,
+  radar: Prisma.sql`loo.radar`,
+  location: Prisma.sql`loo.location`,
+  area_id: Prisma.sql`loo.area_id`,
+  area_name: Prisma.sql`area.name AS area_name`,
+  area_type: Prisma.sql`area.type AS area_type`,
+  // The count only: contributor names stay out of these reads.
+  contributors_count: Prisma.sql`COALESCE(cardinality(loo.contributors), 0)::int AS contributors_count`,
+} satisfies Record<keyof RawLooRow, Prisma.Sql>);
 
 const joinColumns = (columns: readonly Prisma.Sql[]) => Prisma.join(columns, ",\n      ");
 
@@ -114,7 +122,7 @@ const addNullableBooleanCondition = (
 };
 
 type SearchFilterParams = Pick<
-  LooSearchParams,
+  SearchQuery,
   | "search"
   | "areaName"
   | "area"
@@ -187,7 +195,7 @@ const buildSearchFilterConditions = (params: SearchFilterParams) => {
 const buildWhereClauseFromConditions = (conditions: Prisma.Sql[]) =>
   conditions.length ? Prisma.sql`WHERE ${Prisma.join(conditions, " AND ")}` : Prisma.sql``;
 
-const extractSearchFilters = (params: LooSearchParams): SearchFilterParams => ({
+const extractSearchFilters = (params: SearchQuery): SearchFilterParams => ({
   search: params.search,
   areaName: params.areaName,
   area: params.area,
@@ -202,18 +210,11 @@ const extractSearchFilters = (params: LooSearchParams): SearchFilterParams => ({
   hasLocation: params.hasLocation,
 });
 
-export const createSearchWhereBuilder = (params: LooSearchParams) => {
-  const filterParams = extractSearchFilters(params);
-  const baseConditions = buildSearchFilterConditions(filterParams);
-
-  return (extra?: Prisma.Sql | Prisma.Sql[]) => {
-    const extras = extra ? (Array.isArray(extra) ? extra : [extra]) : [];
-    return buildWhereClauseFromConditions([...baseConditions, ...extras]);
-  };
-};
+const buildSearchWhereClause = (params: SearchQuery) =>
+  buildWhereClauseFromConditions(buildSearchFilterConditions(extractSearchFilters(params)));
 
 type BuildSearchQueryArgs = {
-  params: LooSearchParams;
+  params: SearchQuery;
   limit: number;
   offset: number;
 };
@@ -223,10 +224,9 @@ type BuildSearchQueryArgs = {
  * Returns both the data query and the count query.
  */
 export const buildSearchQueries = ({ params, limit, offset }: BuildSearchQueryArgs) => {
-  const buildWhere = createSearchWhereBuilder(params);
   const orderExpression = SORT_ORDER_SQL[params.sort] ?? SORT_ORDER_SQL["updated-desc"];
   const orderSql = Prisma.sql`ORDER BY ${Prisma.join([orderExpression, Prisma.sql`loo.id ASC`])}`;
-  const whereClause = buildWhere();
+  const whereClause = buildSearchWhereClause(params);
 
   const dataQuery = Prisma.sql`
     ${buildSelectClause()}
@@ -259,6 +259,22 @@ export const buildSelectByIdsQuery = (ids: readonly string[]) => {
     ORDER BY array_position(${ids}, loo.id)
   `;
 };
+
+/**
+ * One toilet's audit rows in recording order (`ts`, then `id`): `id` and
+ * `record`, plus `old_record` on request. The filter is `record ->> 'id' = $1`
+ * so that it matches the expression index record_version_toilet_id_ts;
+ * `record: { path: ["id"], equals }` in Prisma compiles to a different
+ * expression and reads the whole table. The plan is pinned by
+ * test/integration/loos.history.spec.ts.
+ */
+export const buildAuditHistoryQuery = (id: string, options: { oldRecord?: boolean } = {}) =>
+  Prisma.sql`
+    SELECT rv.id, rv.record${options.oldRecord ? Prisma.sql`, rv.old_record` : Prisma.empty}
+    FROM audit.record_version rv
+    WHERE rv.record ->> 'id' = ${id}
+    ORDER BY rv.ts ASC, rv.id ASC
+  `;
 
 export type ProximityOptions = {
   /** Include removed (inactive) loos. Defaults to active loos only. */

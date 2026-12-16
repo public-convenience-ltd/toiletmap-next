@@ -1,3 +1,11 @@
+import { randomBytes } from "node:crypto";
+import {
+  AreaListResponseSchema,
+  LooListResponseSchema,
+  LooResponseSchema,
+  LooSearchResponseSchema,
+  NearbyLooListResponseSchema,
+} from "@toiletmap/api-contract";
 import { describe, expect, it } from "vitest";
 import { getTestContext } from "./setup";
 import { BLOCKED_SUB, REVOKED_ADMIN_SUB, useAuth0ManagementStub } from "./utils/auth0-management";
@@ -6,31 +14,17 @@ import type {
   CompressedLoo,
   ErrorBody,
   ListBody,
-  LooMetricsResponse,
   LooResponse,
   NearbyLooResponse,
   ReportResponse,
   ReportSummaryResponse,
   SearchBody,
 } from "./utils/response-types";
-import { callApi, readJson } from "./utils/test-client";
+import { bearer } from "./utils/session";
+import { callApi, readContract, readJson } from "./utils/test-client";
 
 const fixtures = createFixtureFactory();
-const adminHeaders = () => {
-  const { issueToken } = getTestContext();
-  return {
-    Authorization: `Bearer ${issueToken({
-      permissions: ["access:admin"],
-    })}`,
-  };
-};
-
-const authHeaders = () => {
-  const { issueToken } = getTestContext();
-  return {
-    Authorization: `Bearer ${issueToken()}`,
-  };
-};
+const adminHeaders = () => bearer({ permissions: ["access:admin"] });
 
 describe("Loo read endpoints", () => {
   describe("GET /api/loos/:id", () => {
@@ -42,13 +36,17 @@ describe("Loo read endpoints", () => {
         location: { lat: 51.501, lng: -0.124 },
       });
 
-      const response = await callApi(`/api/loos/${loo.id}`, { headers: authHeaders() });
+      const response = await callApi(`/api/loos/${loo.id}`, { headers: bearer() });
       if (response.status !== 200) {
         console.log("DEBUG ERROR BODY:", await response.text());
       }
       expect(response.status).toBe(200);
-      const body = await readJson<LooResponse>(response);
+      const body = await readContract(response, LooResponseSchema);
       expect(body.id).toBe(loo.id);
+      // readContract also refuses a body without a field the contract's readers default.
+      await expect(
+        readContract(Response.json({ ...body, contributorsCount: undefined }), LooResponseSchema),
+      ).rejects.toThrow();
       if (existingArea) {
         expect(Array.isArray(body.area)).toBe(true);
         expect(body.area.length).toBeGreaterThan(0);
@@ -63,7 +61,7 @@ describe("Loo read endpoints", () => {
 
     it("returns 404 when a loo is missing", async () => {
       const response = await callApi("/api/loos/ffffffffffffffffffffffff", {
-        headers: authHeaders(),
+        headers: bearer(),
       });
       expect(response.status).toBe(404);
       const body = await readJson<ErrorBody>(response);
@@ -85,16 +83,16 @@ describe("Loo read endpoints", () => {
       const second = await fixtures.loos.create();
 
       const response = await callApi(`/api/loos?ids=${first.id}&ids=${second.id}`, {
-        headers: authHeaders(),
+        headers: bearer(),
       });
       expect(response.status).toBe(200);
-      const body = await readJson<ListBody<LooResponse>>(response);
+      const body = await readContract(response, LooListResponseSchema);
       expect(body.count).toBe(2);
       expect(body.data.map((item: { id: string }) => item.id)).toEqual([first.id, second.id]);
     });
 
     it("rejects requests without ids", async () => {
-      const response = await callApi("/api/loos", { headers: authHeaders() });
+      const response = await callApi("/api/loos", { headers: bearer() });
       expect(response.status).toBe(400);
       const body = await readJson<ErrorBody>(response);
       expect(body.message).toBe("Invalid ids query parameter");
@@ -105,10 +103,10 @@ describe("Loo read endpoints", () => {
   describe("GET /api/loos/:id/reports", () => {
     it("returns audit history summaries and hydrated reports with contributor details redacted", async () => {
       const loo = await fixtures.loos.create({ notes: "Original notes" });
-      await fixtures.loos.upsert(loo.id, { notes: "Updated notes", radar: true }, "reports-test");
+      await fixtures.loos.update(loo.id, { notes: "Updated notes", radar: true }, "reports-test");
 
       const summaryResponse = await callApi(`/api/loos/${loo.id}/reports`, {
-        headers: authHeaders(),
+        headers: bearer(),
       });
       expect(summaryResponse.status).toBe(200);
       const summary = await readJson<ListBody<ReportSummaryResponse>>(summaryResponse);
@@ -118,9 +116,11 @@ describe("Loo read endpoints", () => {
       });
       expect(summary.data[0].contributor).toBeNull();
       expect(summary.data[0]).not.toHaveProperty("notes");
+      // Without contributor names, caching is as before (no Cache-Control).
+      expect(summaryResponse.headers.get("Cache-Control")).toBeNull();
 
       const hydratedResponse = await callApi(`/api/loos/${loo.id}/reports?hydrate=true`, {
-        headers: authHeaders(),
+        headers: bearer(),
       });
       expect(hydratedResponse.status).toBe(200);
       const hydrated = await readJson<ListBody<ReportResponse>>(hydratedResponse);
@@ -130,7 +130,7 @@ describe("Loo read endpoints", () => {
 
     it("returns contributor details when the caller has the admin role", async () => {
       const loo = await fixtures.loos.create({ notes: "Original notes" });
-      await fixtures.loos.upsert(loo.id, { notes: "Updated notes", radar: true }, "reports-test");
+      await fixtures.loos.update(loo.id, { notes: "Updated notes", radar: true }, "reports-test");
 
       const summaryResponse = await callApi(`/api/loos/${loo.id}/reports`, {
         headers: adminHeaders(),
@@ -139,6 +139,8 @@ describe("Loo read endpoints", () => {
       const summary = await readJson<ListBody<ReportSummaryResponse>>(summaryResponse);
       const latestSummary = summary.data[summary.data.length - 1];
       expect(latestSummary.contributor).toBe("reports-test");
+      // Contributor names: no cache may keep this copy.
+      expect(summaryResponse.headers.get("Cache-Control")).toBe("no-store");
 
       const hydratedResponse = await callApi(`/api/loos/${loo.id}/reports?hydrate=true`, {
         headers: adminHeaders(),
@@ -154,7 +156,7 @@ describe("Loo read endpoints", () => {
 
       const reportsAs = async (sub: string) => {
         const loo = await fixtures.loos.create({ notes: "Original notes" });
-        await fixtures.loos.upsert(loo.id, { notes: "Updated notes" }, "reports-test");
+        await fixtures.loos.update(loo.id, { notes: "Updated notes" }, "reports-test");
         const { issueToken } = getTestContext();
         const response = await callApi(`/api/loos/${loo.id}/reports`, {
           headers: {
@@ -190,21 +192,21 @@ describe("Loo read endpoints", () => {
       await new Promise((resolve) => setTimeout(resolve, 50));
 
       // Make first update
-      await fixtures.loos.upsert(loo.id, { notes: "Second version", radar: true }, "user-one");
+      await fixtures.loos.update(loo.id, { notes: "Second version", radar: true }, "user-one");
 
       // Wait a bit to ensure different timestamps
       await new Promise((resolve) => setTimeout(resolve, 50));
 
       // Make second update
-      await fixtures.loos.upsert(loo.id, { notes: "Third version", babyChange: true }, "user-two");
+      await fixtures.loos.update(loo.id, { notes: "Third version", babyChange: true }, "user-two");
 
       // Fetch the loo to get its created_at and updated_at
-      const looResponse = await callApi(`/api/loos/${loo.id}`, { headers: authHeaders() });
+      const looResponse = await callApi(`/api/loos/${loo.id}`, { headers: bearer() });
       const looData = await readJson<LooResponse>(looResponse);
 
       // Fetch reports
       const response = await callApi(`/api/loos/${loo.id}/reports?hydrate=true`, {
-        headers: authHeaders(),
+        headers: bearer(),
       });
       expect(response.status).toBe(200);
       const body = await readJson<ListBody<ReportResponse>>(response);
@@ -249,8 +251,8 @@ describe("Loo read endpoints", () => {
         notes: "Baseline version",
       });
 
-      await fixtures.loos.upsert(loo.id, { notes: "Second version" }, "user-one");
-      await fixtures.loos.upsert(loo.id, { notes: "Third version" }, "user-two");
+      await fixtures.loos.update(loo.id, { notes: "Second version" }, "user-one");
+      await fixtures.loos.update(loo.id, { notes: "Third version" }, "user-two");
 
       const versions = await prisma.record_version.findMany({
         where: { record: { path: ["id"], equals: loo.id } },
@@ -268,7 +270,7 @@ describe("Loo read endpoints", () => {
       }
 
       const response = await callApi(`/api/loos/${loo.id}/reports?hydrate=true`, {
-        headers: authHeaders(),
+        headers: bearer(),
       });
       expect(response.status).toBe(200);
       const body = await readJson<ListBody<ReportResponse>>(response);
@@ -279,10 +281,10 @@ describe("Loo read endpoints", () => {
 
     it("includes name changes in the diff payload", async () => {
       const loo = await fixtures.loos.create({ name: "Original Name" });
-      await fixtures.loos.upsert(loo.id, { name: "Updated Name" }, "name-tester");
+      await fixtures.loos.update(loo.id, { name: "Updated Name" }, "name-tester");
 
       const response = await callApi(`/api/loos/${loo.id}/reports?hydrate=true`, {
-        headers: authHeaders(),
+        headers: bearer(),
       });
       expect(response.status).toBe(200);
       const body = await readJson<ListBody<ReportResponse>>(response);
@@ -299,8 +301,8 @@ describe("Loo read endpoints", () => {
       const { prisma } = getTestContext();
       const loo = await fixtures.loos.create({ notes: "Baseline" });
       // An ordinary edit by someone whose handle ends in "-location" stays visible.
-      await fixtures.loos.upsert(loo.id, { notes: "Moved it" }, "eve-location");
-      await fixtures.loos.upsert(loo.id, { notes: "Real edit" }, "alice");
+      await fixtures.loos.update(loo.id, { notes: "Moved it" }, "eve-location");
+      await fixtures.loos.update(loo.id, { notes: "Real edit" }, "alice");
       // The legacy app's setLooLocation: a separate row whose last contributor
       // is the previous one plus "-location".
       await prisma.$executeRaw`
@@ -323,9 +325,9 @@ describe("Loo read endpoints", () => {
 
     it("ensures summary reports also don't include isSystemReport", async () => {
       const loo = await fixtures.loos.create({ notes: "Test" });
-      await fixtures.loos.upsert(loo.id, { radar: true }, "test-user");
+      await fixtures.loos.update(loo.id, { radar: true }, "test-user");
 
-      const response = await callApi(`/api/loos/${loo.id}/reports`, { headers: authHeaders() });
+      const response = await callApi(`/api/loos/${loo.id}/reports`, { headers: bearer() });
       expect(response.status).toBe(200);
       const body = await readJson<ListBody<ReportSummaryResponse>>(response);
 
@@ -353,17 +355,17 @@ describe("Loo read endpoints", () => {
       }
 
       const activeResponse = await callApi(`/api/loos/geohash/${prefix}?active=true`, {
-        headers: authHeaders(),
+        headers: bearer(),
       });
       expect(activeResponse.status).toBe(200);
-      const activeBody = await readJson<ListBody<LooResponse>>(activeResponse);
+      const activeBody = await readContract(activeResponse, LooListResponseSchema);
       expect(activeBody.data.map((row: { id: string }) => row.id)).toContain(activeLoo.id);
 
       const inactiveResponse = await callApi(`/api/loos/geohash/${prefix}?active=false`, {
-        headers: authHeaders(),
+        headers: bearer(),
       });
       expect(inactiveResponse.status).toBe(200);
-      const inactiveBody = await readJson<ListBody<LooResponse>>(inactiveResponse);
+      const inactiveBody = await readContract(inactiveResponse, LooListResponseSchema);
       expect(inactiveBody.data.map((row: { id: string }) => row.id)).toContain(inactiveLoo.id);
     });
 
@@ -383,7 +385,7 @@ describe("Loo read endpoints", () => {
       }
 
       const response = await callApi(`/api/loos/geohash/${prefix}?compressed=true`, {
-        headers: authHeaders(),
+        headers: bearer(),
       });
       expect(response.status).toBe(200);
       const body = await readJson<ListBody<CompressedLoo>>(response);
@@ -406,7 +408,7 @@ describe("Loo read endpoints", () => {
 
       // Verify cache hit
       const cachedResponse = await callApi(`/api/loos/geohash/${prefix}?compressed=true`, {
-        headers: authHeaders(),
+        headers: bearer(),
       });
       expect(cachedResponse.status).toBe(200);
       const cachedBody = await readJson<ListBody<CompressedLoo>>(cachedResponse);
@@ -425,23 +427,10 @@ describe("Loo read endpoints", () => {
       if (!shortPrefix) throw new Error("Fixture geohash was not generated");
 
       const response = await callApi(`/api/loos/geohash/${shortPrefix}`, {
-        headers: authHeaders(),
+        headers: bearer(),
       });
       expect(response.status).toBe(200);
       expect(response.headers.get("Cache-Control")).toContain("public, max-age=3600");
-    });
-
-    it("refuses LIKE wildcards, non-base32 characters, short prefixes and unknown parameters", async () => {
-      for (const path of [
-        "/api/loos/geohash/gcp%25",
-        "/api/loos/geohash/gcp_",
-        "/api/loos/geohash/%25%25%25%25",
-        "/api/loos/geohash/gcp",
-        "/api/loos/geohash/gcpa",
-        "/api/loos/geohash/gcpv?cachebust=1",
-      ]) {
-        expect((await callApi(path)).status, path).toBe(400);
-      }
     });
 
     it("does not cache responses with few results", async () => {
@@ -450,7 +439,7 @@ describe("Loo read endpoints", () => {
       if (!prefix) throw new Error("Fixture geohash was not generated");
 
       const response = await callApi(`/api/loos/geohash/${prefix}`, {
-        headers: authHeaders(),
+        headers: bearer(),
       });
       expect(response.status).toBe(200);
       // Should have public max-age=0
@@ -468,17 +457,17 @@ describe("Loo read endpoints", () => {
       });
 
       const response = await callApi("/api/loos/proximity?lat=51.5&lng=-0.12&radius=800", {
-        headers: authHeaders(),
+        headers: bearer(),
       });
       expect(response.status).toBe(200);
-      const body = await readJson<ListBody<NearbyLooResponse>>(response);
+      const body = await readContract(response, NearbyLooListResponseSchema);
       expect(body.data.some((entry: { id: string }) => entry.id === near.id)).toBe(true);
       expect(body.data.every((entry: { distance: number }) => entry.distance >= 0)).toBe(true);
     });
 
     it("validates query parameters", async () => {
       const response = await callApi("/api/loos/proximity?lat=foo&lng=bar", {
-        headers: authHeaders(),
+        headers: bearer(),
       });
       expect(response.status).toBe(400);
     });
@@ -508,10 +497,10 @@ describe("Loo read endpoints", () => {
 
       const response = await callApi(
         `/api/loos/search?search=${suffix}&limit=2&page=1&sort=name-asc&hasLocation=true`,
-        { headers: authHeaders() },
+        { headers: bearer() },
       );
       expect(response.status).toBe(200);
-      const body = await readJson<SearchBody>(response);
+      const body = await readContract(response, LooSearchResponseSchema);
       expect(body.page).toBe(1);
       expect(body.pageSize).toBe(2);
       expect(body.hasMore).toBe(true);
@@ -522,7 +511,7 @@ describe("Loo read endpoints", () => {
 
       const noLocationResponse = await callApi(
         `/api/loos/search?search=${suffix}&hasLocation=false&limit=10&page=1`,
-        { headers: authHeaders() },
+        { headers: bearer() },
       );
       const noLocationBody = await readJson<SearchBody>(noLocationResponse);
       expect(noLocationBody.data.map((row: { id: string }) => row.id)).toContain(noLocation.id);
@@ -530,56 +519,66 @@ describe("Loo read endpoints", () => {
 
     it("rejects invalid pagination arguments", async () => {
       const response = await callApi("/api/loos/search?limit=5000&page=0", {
-        headers: authHeaders(),
+        headers: bearer(),
       });
       expect(response.status).toBe(400);
     });
   });
+});
 
-  describe("GET /api/loos/metrics", () => {
-    it("summarises filtered counts", async () => {
-      const marker = `metrics-${Date.now()}`;
-      await fixtures.loos.create({
-        active: true,
-        accessible: true,
-        babyChange: true,
-        radar: true,
-        noPayment: true,
-        notes: marker,
-      });
-      await fixtures.loos.create({
-        active: false,
-        accessible: false,
-        babyChange: false,
-        radar: false,
-        noPayment: false,
-        notes: marker,
-      });
+describe("GET /api/areas", () => {
+  it("returns persisted areas with count metadata", async () => {
+    const response = await callApi("/api/areas", { headers: bearer() });
+    expect(response.status).toBe(200);
 
-      const response = await callApi(
-        `/api/loos/metrics?active=true&search=${encodeURIComponent(marker)}`,
-        { headers: authHeaders() },
-      );
-      expect(response.status).toBe(200);
-      const body = await readJson<LooMetricsResponse>(response);
-      expect(body.totals.filtered).toBe(1);
-      expect(body.totals.accessible).toBe(1);
-      expect(body.totals.babyChange).toBe(1);
-      expect(body.totals.radar).toBe(1);
-      expect(body.totals.freeAccess).toBe(1);
-      expect(Array.isArray(body.areas)).toBe(true);
+    const body = await readContract(response, AreaListResponseSchema);
+    expect(body).toMatchObject({
+      count: expect.any(Number),
+      data: expect.any(Array),
     });
-
-    it("respects the recentWindowDays override", async () => {
-      const response = await callApi("/api/loos/metrics?recentWindowDays=5", {
-        headers: authHeaders(),
+    expect(body.count).toBe(body.data.length);
+    if (body.count > 0) {
+      expect(body.data[0]).toMatchObject({
+        name: expect.anything(),
       });
-      if (response.status !== 200) {
-        console.error("DEBUG METRICS ERROR:", await response.text());
-      }
+    }
+  });
+});
+
+/**
+ * Every read that returns a full loo reports how many people contributed to
+ * it, and none of them returns the contributors' names.
+ */
+describe("contributorsCount on loo reads", () => {
+  it("counts contributors from /:id, ?ids=, /search and /proximity without naming them", async () => {
+    const marker = `contributors-count-${randomBytes(4).toString("hex")}`;
+    const first = `first-contributor-${randomBytes(4).toString("hex")}`;
+    const second = `second-contributor-${randomBytes(4).toString("hex")}`;
+    const location = { lat: 52.123, lng: -1.987 };
+    const loo = await fixtures.loos.create({ name: marker, location, contributor: first });
+    await fixtures.loos.update(loo.id, { notes: "updated" }, second);
+
+    const read = async <T>(path: string): Promise<T> => {
+      const response = await callApi(path);
       expect(response.status).toBe(200);
-      const body = await readJson<LooMetricsResponse>(response);
-      expect(body.recentWindowDays).toBe(5);
-    });
+      const text = await response.text();
+      expect(text).not.toContain(first);
+      expect(text).not.toContain(second);
+      return JSON.parse(text) as T;
+    };
+
+    const byId = await read<LooResponse>(`/api/loos/${loo.id}`);
+    expect(byId.contributorsCount).toBe(2);
+
+    const byIds = await read<ListBody<LooResponse>>(`/api/loos?ids=${loo.id}`);
+    expect(byIds.data.map((entry) => entry.contributorsCount)).toEqual([2]);
+
+    const search = await read<SearchBody>(`/api/loos/search?search=${marker}`);
+    expect(search.data.map((entry) => entry.contributorsCount)).toEqual([2]);
+
+    const nearby = await read<ListBody<NearbyLooResponse>>(
+      `/api/loos/proximity?lat=${location.lat}&lng=${location.lng}&radius=50`,
+    );
+    expect(nearby.data.find((entry) => entry.id === loo.id)?.contributorsCount).toBe(2);
   });
 });

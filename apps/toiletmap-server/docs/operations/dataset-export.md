@@ -28,10 +28,11 @@ archive/YYYY-MM-DD/manifest.json             that day's manifest
 _state/run.json                              run bookkeeping for the guards; never served
 ```
 
-The manifest (`manifest.ts`) holds `schemaVersion`, `generatedAt`, `date`, `rowCount`, the
-licence fields (`licence`, `licenceUrl`, `attribution`, `source`), each file's `key`,
-`archiveKey`, `contentType`, `size` and `sha256`, and `archives` (archived days, newest
-first).
+The manifest holds `schemaVersion`, `generatedAt`, `date`, `rowCount`, the licence fields
+(`licence`, `licenceUrl`, `attribution`, `source`), each file's `key`, `archiveKey`,
+`contentType`, `size` and `sha256`, and `archives` (archived days, newest first). Its schema
+is `DatasetManifestSchema` in `packages/api-contract`, shared with the site; `manifest.ts`
+reads it back.
 
 ### Order of writes and guards
 
@@ -46,6 +47,13 @@ first).
 4. Write the archive files, the archive manifest, the latest files, and the latest manifest
    last. Nothing is deleted. If a run fails part-way, the previous manifest stays; only the
    bytes behind `latest/` can be newer than it until the next good run.
+
+The guards read only the latest manifest's header: `schemaVersion` 1, `generatedAt`, `date`,
+`rowCount`, and `files` and `archives` as lists. A manifest with that header guards the run
+even if the rest is off the schema; the run logs the schema's issue paths and codes. Without
+that header (not JSON, or another `schemaVersion`) it counts as no previous manifest: cron
+does not skip, and only the empty check applies. The admin's dataset page needs the whole
+schema and shows a manifest that fails it as not published.
 
 To publish a genuine drop beyond the guard (a bulk removal, say), delete the latest manifest
 and press the admin button. With no previous manifest, only the empty check applies:
@@ -69,6 +77,10 @@ only, ordered by id.
   text. `longitude` and `latitude` are the last two columns.
 - `contributors` and `removal_reason` are never published. The query selects an allowlist of
   columns, so a new column stays private until someone adds it there.
+- The site's `/dataset/reference` page documents each column from
+  `apps/toiletmap-client/src/utils/datasetFields.ts`. Its test compares that list with
+  `EXPORT_CSV_COLUMNS` and `EXPORT_JSON_COLUMNS` in `format.ts` and with these fixtures, so a
+  change to the export's columns fails the client's tests until the page is updated.
 
 Differences from legacy:
 
@@ -115,11 +127,17 @@ the [cutover checklist](../../../../docs/runbooks/cutover-checklist.md).
 - A **refused** run (empty, or too large a drop) or a **failed** one (database or R2 error)
   logs "Dataset export refused" or "Dataset export failed" at error level. The cron event
   shows an exception. The previous files stay published.
+- With `MODERATION_SLACK_WEBHOOK` set, a refused or failed scheduled run also posts to Slack
+  ([alerts](../../../../docs/write-safety.md#alerts)). A run killed by the platform still
+  posts nothing.
 - A run **killed by the platform** logs nothing. The cron event shows `exceededCpu` or
   `exceededMemory`, the manifest keeps the previous `date`, and `_state/run.json` has a
   `startedAt` with no `finishedAt`. Cron runs are not retried: press the button after fixing
   the cause.
 - A good run logs "Dataset export published" with `rowCount`, `sizes` and `duration`.
+- The retention step (`src/services/retention.ts`) runs in the same cron. If it fails, it
+  logs "Retention failed" and the cron event shows an exception, but the export is
+  unaffected.
 - Past cron runs: the worker's Settings, Triggers, Cron Events in the Cloudflare dashboard.
 - Daily check: `date` in `latest/manifest.json`:
 

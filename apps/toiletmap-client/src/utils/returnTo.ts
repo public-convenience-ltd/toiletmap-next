@@ -163,6 +163,20 @@ export function jwtExpiry(token: string | null | undefined): number | null {
   return typeof exp === "number" && Number.isFinite(exp) ? exp : null;
 }
 
+/** The `sub` claim of a JWT, or null when it can't be read or is blank. */
+export function jwtSubject(token: string | null | undefined): string | null {
+  const sub = jwtPayload(token)?.sub;
+  return typeof sub === "string" && sub ? sub : null;
+}
+
+/** The `permissions` claim of a JWT (Auth0 RBAC), or [] when it can't be read or isn't a list. */
+export function jwtPermissions(token: string | null | undefined): string[] {
+  const permissions = jwtPayload(token)?.permissions;
+  return Array.isArray(permissions)
+    ? permissions.filter((permission): permission is string => typeof permission === "string")
+    : [];
+}
+
 /**
  * Cookie `maxAge` (seconds) matching the token's remaining lifetime: `exp - now`, or
  * DEFAULT_SESSION_MAX_AGE_SECONDS when the token has no readable `exp`. An already-expired

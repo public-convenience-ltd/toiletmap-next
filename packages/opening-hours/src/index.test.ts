@@ -12,7 +12,6 @@ import {
   isOpen24Every,
   isOpenNow,
   isOvernight,
-  isTwentyFourHours,
   isValidTime,
   londonClock,
   normaliseOpeningTimes,
@@ -52,7 +51,7 @@ describe("is24h / isClosedDay / isOvernight", () => {
     expect(is24h(["00:00", "00:00"])).toBe(true);
     expect(is24h(["12:00", "12:00"])).toBe(true);
     expect(is24h(["24:00", "24:00"])).toBe(true);
-    expect(isTwentyFourHours(["07:30", "07:30"])).toBe(true);
+    expect(is24h(["07:30", "07:30"])).toBe(true);
   });
 
   it("treats 00:00–24:00 (midnight to midnight) as 24 hours", () => {
@@ -238,8 +237,10 @@ describe("presets", () => {
     expect(isOpen24Every(allDay24())).toBe(true);
   });
 
-  it("createDefaultOpeningTimes is 09:00–17:00 every day", () => {
-    expect(createDefaultOpeningTimes()).toEqual(week(["09:00", "17:00"]));
+  it("createDefaultOpeningTimes is 09:00–17:00 every day, as independent arrays", () => {
+    const value = createDefaultOpeningTimes();
+    expect(value).toEqual(week(["09:00", "17:00"]));
+    expect(value[0]).not.toBe(value[1]);
   });
 });
 
@@ -262,6 +263,7 @@ describe("helpers", () => {
     const next = copyDayTo(value, 0, [1, 2, 3, 4]);
     expect(next.slice(0, 5)).toEqual(Array.from({ length: 5 }, () => ["08:00", "20:00"]));
     expect(next[1]).not.toBe(next[0]);
+    expect(next[5]).toEqual([]);
     expect(next[6]).toEqual(["10:00", "16:00"]);
     expect(value[1]).toEqual([]);
   });

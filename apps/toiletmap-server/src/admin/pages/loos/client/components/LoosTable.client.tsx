@@ -15,7 +15,7 @@ import {
   getStatusInfo,
   getVerificationLabel,
 } from "../utils/formatters";
-import type { SearchResponse } from "../utils/types";
+import type { SearchResponse, SearchRow } from "../utils/types";
 import { LoosTableStates } from "./LoosTableStates.client";
 
 type LoosTableProps = {
@@ -25,7 +25,8 @@ type LoosTableProps = {
   onRetry: () => void;
 };
 
-function LoosTableRow({ row }: { row: Record<string, unknown> }) {
+/** One row. The row comes over the network, so each field is still checked before use. */
+function LoosTableRow({ row }: { row: SearchRow }) {
   const name = typeof row.name === "string" && row.name ? row.name : "Unnamed location";
   const area =
     Array.isArray(row.area) && row.area[0] && typeof row.area[0].name === "string"
@@ -34,47 +35,15 @@ function LoosTableRow({ row }: { row: Record<string, unknown> }) {
   const geohash = typeof row.geohash === "string" ? row.geohash : "";
   const id = typeof row.id === "string" ? row.id : "";
   const active = typeof row.active === "boolean" ? row.active : null;
-  const verificationDate =
-    typeof row.verified_at === "string"
-      ? row.verified_at
-      : typeof row.verifiedAt === "string"
-        ? row.verifiedAt
-        : null;
+  const verificationDate = typeof row.verifiedAt === "string" ? row.verifiedAt : null;
   const accessible = typeof row.accessible === "boolean" ? row.accessible : null;
-  const babyChange =
-    typeof row.baby_change === "boolean"
-      ? row.baby_change
-      : typeof row.babyChange === "boolean"
-        ? row.babyChange
-        : null;
-  const noPayment =
-    typeof row.no_payment === "boolean"
-      ? row.no_payment
-      : typeof row.noPayment === "boolean"
-        ? row.noPayment
-        : null;
+  const babyChange = typeof row.babyChange === "boolean" ? row.babyChange : null;
+  const noPayment = typeof row.noPayment === "boolean" ? row.noPayment : null;
   const radar = typeof row.radar === "boolean" ? row.radar : null;
-  const updatedAt =
-    typeof row.updated_at === "string"
-      ? row.updated_at
-      : typeof row.updatedAt === "string"
-        ? row.updatedAt
-        : null;
-  const createdAt =
-    typeof row.created_at === "string"
-      ? row.created_at
-      : typeof row.createdAt === "string"
-        ? row.createdAt
-        : null;
-  const contributorsCount =
-    typeof row.contributorsCount === "number"
-      ? row.contributorsCount
-      : typeof row.contributors_count === "number"
-        ? row.contributors_count
-        : 0;
-  const openingLabel = getOpeningLabel(
-    row.openingTimes || (row as Record<string, unknown>).opening_times,
-  );
+  const updatedAt = typeof row.updatedAt === "string" ? row.updatedAt : null;
+  const createdAt = typeof row.createdAt === "string" ? row.createdAt : null;
+  const contributorsCount = typeof row.contributorsCount === "number" ? row.contributorsCount : 0;
+  const openingLabel = getOpeningLabel(row.openingTimes);
   const statusInfo = getStatusInfo(active);
   const verificationLabel = getVerificationLabel(verificationDate);
   const accessLabel = getAccessLabel(accessible);
@@ -164,7 +133,7 @@ export function LoosTable({ searchData, loading, error, onRetry }: LoosTableProp
             </thead>
             <tbody data-loos-table-body>
               {rows.map((row, index) => (
-                <LoosTableRow row={row} key={(row.id as string) || index} />
+                <LoosTableRow row={row} key={row.id || index} />
               ))}
             </tbody>
           </table>

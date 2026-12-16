@@ -323,10 +323,24 @@
   gap: var(--space-s);
 }
 
+/*
+ * "Yes" with no spinner or tick: as wide as with one (the button's gap and the icon's 1cap,
+ * from Button.css and Icon.css, shared between its sides), so the icon coming and going
+ * moves nothing, the button included.
+ */
+.verifyButtons .yesWithoutIcon {
+  padding-inline: calc(var(--space-s) + (var(--space-2xs) + 1cap) / 2);
+}
+
 .no {
   display: inline-flex;
   align-items: center;
   gap: var(--space-s);
+}
+
+/* An error from "Yes" (a compact Notice): the column's full width, like the notices above. */
+.verifyStatus {
+  align-self: stretch;
 }
 
 .verifyStatus:empty {
@@ -338,7 +352,8 @@
 .notices {
   display: flex;
   flex-direction: column;
-  gap: var(--space-3xs);
+  /* The same gap as between the map's notices and between toasts. */
+  gap: var(--space-2xs);
   align-self: stretch;
 }
 

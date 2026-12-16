@@ -4,6 +4,7 @@ import {
   GEO_BLOCKED,
   GEO_FAILED,
   GEO_UNAVAILABLE,
+  geolocationErrorMessage,
   INSTRUCTION,
   JUMP_ACTION,
   JUMP_ADD,
@@ -30,7 +31,7 @@ const edit = (over: Partial<LineState> = {}): LineState => ({
   jump: null,
   approximate: null,
   geoError: null,
-  canWriteDirectly: true,
+  moderatorChecksBigMove: true,
   blocked: false,
   promptOpen: false,
   ...over,
@@ -56,8 +57,8 @@ describe("lineFor: editing", () => {
       { text: BIG_TRUSTED, tone: "plain" },
     ],
     [
-      "11 a big move (anonymous): only the distance (every change of theirs is checked), plain",
-      edit({ move: moved(-128), canWriteDirectly: false }),
+      "11 a big move with no moderator sentence (anonymous, or big moves go live): the distance",
+      edit({ move: moved(-128), moderatorChecksBigMove: false }),
       { text: "Moved 128 m south.", tone: "plain" },
     ],
     [
@@ -67,7 +68,7 @@ describe("lineFor: editing", () => {
     ],
     [
       "12 Save blocked by a big move (anonymous): the same error",
-      edit({ move: moved(-128), blocked: true, canWriteDirectly: false }),
+      edit({ move: moved(-128), blocked: true, moderatorChecksBigMove: false }),
       { text: `Moved 128 m south. ${BIG_MOVE_ACTION}`, tone: "error" },
     ],
     [
@@ -129,7 +130,7 @@ describe("lineFor: editing", () => {
 
   it("uses the picker's distance format (under 1 m, km)", () => {
     expect(lineFor(edit({ move: moved(0.8) }))?.text).toBe("Moved under 1 m north.");
-    expect(lineFor(edit({ move: moved(1000), canWriteDirectly: false }))?.text).toBe(
+    expect(lineFor(edit({ move: moved(1000), moderatorChecksBigMove: false }))?.text).toBe(
       "Moved 1 km north.",
     );
   });
@@ -196,6 +197,14 @@ describe("jumpAddAnnouncement", () => {
     expect(jumpAddAnnouncement("High Street")).toBe(
       "Pin placed at High Street. Check it's on the entrance.",
     );
-    expect(JUMP_ADD).toBe("Pin placed. Check it's on the entrance.");
+  });
+});
+
+describe("geolocationErrorMessage", () => {
+  it("says access is blocked for code 1, and that it couldn't find you otherwise", () => {
+    expect(geolocationErrorMessage({ code: 1 })).toBe(GEO_BLOCKED);
+    expect(geolocationErrorMessage({ code: 2 })).toBe(GEO_UNAVAILABLE);
+    expect(geolocationErrorMessage({ code: 3 })).toBe(GEO_UNAVAILABLE);
+    expect(geolocationErrorMessage({})).toBe(GEO_UNAVAILABLE);
   });
 });

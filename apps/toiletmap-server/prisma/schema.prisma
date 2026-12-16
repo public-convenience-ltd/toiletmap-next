@@ -72,6 +72,7 @@ model toilets {
   @@index([verified_at])
   @@index([updated_at])
   @@index([geohash, active], map: "idx_toilets_geohash_active")
+  @@index([geography], map: "idx_toilets_geography", type: Gist)
   @@schema("public")
 }
 

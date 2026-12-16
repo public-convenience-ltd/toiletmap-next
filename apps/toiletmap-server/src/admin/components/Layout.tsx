@@ -7,7 +7,8 @@ import { Badge, Center, cx, Logo, Tag, VisuallyHidden } from "./ds";
 /**
  * The admin's page shell: the site's header look (logo, a small "Admin" tag, a nav that wraps
  * on small screens and needs no script), a skip link and one centred column. Styles come from
- * /admin/styles.css: the design system's stylesheet plus src/admin/styles/admin.css.
+ * /admin/styles.css: Open Sans (served from /admin/fonts/), the design system's stylesheet
+ * plus src/admin/styles/admin.css.
  */
 
 type AdminContextVars = { Variables: AppVariables };
@@ -29,8 +30,7 @@ const NAV_ITEMS: NavItem[] = [
   {
     href: "/admin",
     label: "Overview",
-    current: (path) =>
-      path === "/admin" || path === "/admin/" || path.startsWith("/admin/insights"),
+    current: (path) => path === "/admin" || path === "/admin/",
   },
   {
     href: "/admin/loos",
@@ -124,12 +124,6 @@ export const Layout = (props: {
         <meta charset="UTF-8" />
         <meta name="viewport" content="width=device-width, initial-scale=1.0" />
         <title>{props.title} - Toilet Map Admin</title>
-        <link rel="preconnect" href="https://fonts.googleapis.com" />
-        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin="" />
-        <link
-          href="https://fonts.googleapis.com/css2?family=Open+Sans:wght@400;500;600;700&display=swap"
-          rel="stylesheet"
-        />
         <link rel="stylesheet" href="/admin/styles.css" />
       </head>
       <body>

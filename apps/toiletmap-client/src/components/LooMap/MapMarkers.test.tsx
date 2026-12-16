@@ -1,10 +1,16 @@
-import { render, waitFor } from "@testing-library/preact";
+import { act, render, waitFor } from "@testing-library/preact";
+import { decodeGeohash } from "@toiletmap/api-contract/geohash";
+import { clear } from "idb-keyval";
 import L from "leaflet";
-import ngeohash from "ngeohash";
+import { toast } from "toiletmap-design-system";
 import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from "vitest";
 import { clearLooDetailCache, type LooDetail, primeLooDetail } from "../../api/loos";
+import { savedLooDetailsWritten } from "../../api/savedLooDetails";
+import { nextTask } from "../../test/timers.testutil";
 import { DEFAULT_FILTERS } from "../../types/filters";
 import MapMarkers, { diffMarkers, filterLoos } from "./MapMarkers";
+import { LOAD_FAILED_MESSAGE, NOT_FOUND_MESSAGE } from "./messages";
+import { basicToilet, type SelectedToilet } from "./selection";
 import type { CompressedLoo } from "./useMapData";
 
 const A: CompressedLoo = ["a", "gcpvj0", 0b001000]; // accessible
@@ -85,7 +91,7 @@ describe("MapMarkers", () => {
   };
   const markerIds = () => clusterGroup().getLayers().length;
 
-  beforeEach(() => {
+  beforeEach(async () => {
     container = document.createElement("div");
     container.style.width = "400px";
     container.style.height = "400px";
@@ -94,6 +100,9 @@ describe("MapMarkers", () => {
     fetchMock = vi.fn();
     global.fetch = fetchMock;
     clearLooDetailCache();
+    // Details saved on the device by an earlier test would otherwise be fallen back to.
+    await savedLooDetailsWritten();
+    await clear();
   });
 
   afterEach(() => {
@@ -109,7 +118,6 @@ describe("MapMarkers", () => {
     map,
     data,
     activeFilters: DEFAULT_FILTERS,
-    apiUrl: "",
     selectedToiletId: null,
     onToiletSelect: () => undefined,
     ...overrides,
@@ -159,7 +167,7 @@ describe("MapMarkers", () => {
     expect(after).toHaveLength(2);
     const moved = after.find((m) => !before.has(m));
     expect(moved).toBeDefined();
-    const target = ngeohash.decode("u10hb0");
+    const target = decodeGeohash("u10hb0");
     expect(moved?.getLatLng().lat).toBeCloseTo(target.latitude, 6);
     expect(moved?.getLatLng().lng).toBeCloseTo(target.longitude, 6);
   });
@@ -187,7 +195,7 @@ describe("MapMarkers", () => {
         }),
     );
     let selectedId: string | null = null;
-    const onToiletSelect = vi.fn((loo: LooDetail) => {
+    const onToiletSelect = vi.fn((loo: SelectedToilet) => {
       selectedId = loo.id;
       rerender(<MapMarkers {...props([A], { onToiletSelect, selectedToiletId: selectedId })} />);
     });
@@ -210,8 +218,181 @@ describe("MapMarkers", () => {
     render(<MapMarkers {...props([A], { onToiletSelect })} />);
     clusterGroup().getLayers()[0].fire("click");
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
-    await new Promise((r) => setTimeout(r, 10));
+    // Let the 304 be read.
+    await nextTask();
     expect(onToiletSelect).toHaveBeenCalledTimes(1);
+  });
+
+  describe("a tap whose details aren't cached", () => {
+    let sizedContainer: HTMLDivElement;
+    beforeEach(() => {
+      // happy-dom has no layout: give the map a real size so the tapped pin is drawn.
+      map.remove();
+      sizedContainer = document.createElement("div");
+      Object.defineProperty(sizedContainer, "clientWidth", { value: 400 });
+      Object.defineProperty(sizedContainer, "clientHeight", { value: 400 });
+      document.body.appendChild(sizedContainer);
+      map = L.map(sizedContainer, { maxZoom: 18 }).setView(geohashCentre(A), 17);
+      vi.spyOn(console, "error").mockImplementation(() => undefined);
+    });
+    afterEach(() => {
+      act(() => toast.clear());
+      sizedContainer.remove();
+    });
+
+    /** A fetch the test answers later. */
+    const deferredFetch = () => {
+      let answer: (response: Response | Error) => void = () => undefined;
+      fetchMock.mockReturnValueOnce(
+        new Promise<Response>((resolve, reject) => {
+          answer = (response) => (response instanceof Error ? reject(response) : resolve(response));
+        }),
+      );
+      return (response: Response | Error) => answer(response);
+    };
+    const loo = (name: string) => new Response(JSON.stringify({ id: "a", name }), { status: 200 });
+    const pin = () => markerFor("a", [A]) as L.Marker;
+    const messages = () => toast.getAll().map((t) => t.message);
+
+    it("marks the pin until the details arrive, then opens them", async () => {
+      const answer = deferredFetch();
+      const onToiletSelect = vi.fn();
+      render(<MapMarkers {...props([A], { onToiletSelect })} />);
+      pin().fire("click");
+      expect(pin().getElement()).toHaveClass("loo-marker--loading");
+      expect(onToiletSelect).not.toHaveBeenCalled();
+
+      answer(loo("Fresh"));
+      await waitFor(() => expect(onToiletSelect).toHaveBeenCalledTimes(1));
+      // No move in between: the panel reveals the toilet as usual (no options).
+      expect(onToiletSelect.mock.calls[0]).toEqual([expect.objectContaining({ name: "Fresh" })]);
+      expect(pin().getElement()).not.toHaveClass("loo-marker--loading");
+      expect(messages()).toEqual([]);
+    });
+
+    it("opens the basic toilet, with no toast, when the request fails and nothing is saved", async () => {
+      const answer = deferredFetch();
+      const onToiletSelect = vi.fn();
+      render(<MapMarkers {...props([A], { onToiletSelect })} />);
+      pin().fire("click");
+      answer(new TypeError("Failed to fetch"));
+      await waitFor(() => expect(onToiletSelect).toHaveBeenCalledTimes(1));
+      // Only what the map data knows, as a plain selection (no options).
+      expect(onToiletSelect.mock.calls[0]).toEqual([basicToilet(A)]);
+      expect(messages()).toEqual([]);
+      expect(pin().getElement()).not.toHaveClass("loo-marker--loading");
+
+      // Tapping again tries again.
+      fetchMock.mockResolvedValueOnce(loo("Second try"));
+      pin().fire("click");
+      await waitFor(() => expect(onToiletSelect).toHaveBeenCalledTimes(2));
+      expect(onToiletSelect.mock.calls[1][0]).toMatchObject({ name: "Second try" });
+      expect(messages()).not.toContain(LOAD_FAILED_MESSAGE);
+    });
+
+    it("does the same for a server error, keeping the view if the map moved meanwhile", async () => {
+      const answer = deferredFetch();
+      const onToiletSelect = vi.fn();
+      render(<MapMarkers {...props([A], { onToiletSelect })} />);
+      pin().fire("click");
+      map.panBy([200, 0], { animate: false });
+      answer(new Response("", { status: 503 }));
+      await waitFor(() => expect(onToiletSelect).toHaveBeenCalledTimes(1));
+      expect(onToiletSelect.mock.calls[0]).toEqual([basicToilet(A), { keepView: true }]);
+      expect(messages()).toEqual([]);
+    });
+
+    it("builds the basic toilet from the latest map data, not the marker's first row", async () => {
+      const answer = deferredFetch();
+      const onToiletSelect = vi.fn();
+      const { rerender } = render(<MapMarkers {...props([A], { onToiletSelect })} />);
+      // A feature-only change keeps the marker (and its click handler's row).
+      const changed: CompressedLoo = ["a", A[1], 0b000001];
+      rerender(<MapMarkers {...props([changed], { onToiletSelect })} />);
+      pin().fire("click");
+      answer(new TypeError("Failed to fetch"));
+      await waitFor(() => expect(onToiletSelect).toHaveBeenCalledTimes(1));
+      expect(onToiletSelect.mock.calls[0]).toEqual([basicToilet(changed)]);
+    });
+
+    it("says 'not found' for a 404, and opens nothing", async () => {
+      fetchMock.mockResolvedValueOnce(new Response("", { status: 404 }));
+      const onToiletSelect = vi.fn();
+      render(<MapMarkers {...props([A], { onToiletSelect })} />);
+      pin().fire("click");
+      await waitFor(() => expect(messages()).toEqual([NOT_FOUND_MESSAGE]));
+      expect(toast.getAll()[0].tone).toBe("warning");
+      expect(onToiletSelect).not.toHaveBeenCalled();
+    });
+
+    it("opens the details saved on an earlier visit when offline, saying when they were saved", async () => {
+      vi.spyOn(Date, "now").mockReturnValue(1_700_000_000_000);
+      fetchMock.mockResolvedValueOnce(loo("Saved"));
+      const onToiletSelect = vi.fn();
+      const { unmount } = render(<MapMarkers {...props([A], { onToiletSelect })} />);
+      pin().fire("click");
+      await waitFor(() => expect(onToiletSelect).toHaveBeenCalledTimes(1));
+      unmount();
+      // A later visit: nothing in memory, no connection.
+      await savedLooDetailsWritten();
+      clearLooDetailCache();
+      onToiletSelect.mockClear();
+      fetchMock.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+      render(<MapMarkers {...props([A], { onToiletSelect })} />);
+      pin().fire("click");
+      await waitFor(() => expect(onToiletSelect).toHaveBeenCalledTimes(1));
+      expect(onToiletSelect.mock.calls[0]).toEqual([
+        expect.objectContaining({ id: "a", name: "Saved" }),
+        { unconfirmed: { savedAt: 1_700_000_000_000 } },
+      ]);
+      expect(messages()).toEqual([]);
+    });
+
+    it("says a copy on screen couldn't be checked when the request fails", async () => {
+      const cached = { id: "a", name: "Cached" } as unknown as LooDetail;
+      primeLooDetail(cached, 'W/"loo-a-1"');
+      fetchMock.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+      const onToiletSelect = vi.fn();
+      const { rerender } = render(<MapMarkers {...props([A], { onToiletSelect })} />);
+      onToiletSelect.mockImplementation(() =>
+        rerender(<MapMarkers {...props([A], { onToiletSelect, selectedToiletId: "a" })} />),
+      );
+      pin().fire("click");
+      await waitFor(() => expect(onToiletSelect).toHaveBeenCalledTimes(2));
+      expect(onToiletSelect.mock.calls).toEqual([
+        [cached],
+        [cached, { unconfirmed: { savedAt: null } }],
+      ]);
+    });
+
+    it("opens the panel without moving the map back when the map moved meanwhile", async () => {
+      const answer = deferredFetch();
+      const onToiletSelect = vi.fn();
+      render(<MapMarkers {...props([A], { onToiletSelect })} />);
+      pin().fire("click");
+      map.panBy([200, 0], { animate: false });
+      answer(loo("Fresh"));
+      await waitFor(() => expect(onToiletSelect).toHaveBeenCalledTimes(1));
+      expect(onToiletSelect.mock.calls[0][1]).toEqual({ keepView: true });
+
+      // The next tap, with no move: revealed as usual.
+      fetchMock.mockResolvedValueOnce(loo("Again"));
+      onToiletSelect.mockClear();
+      clearLooDetailCache();
+      pin().fire("click");
+      await waitFor(() => expect(onToiletSelect).toHaveBeenCalledTimes(1));
+      expect(onToiletSelect.mock.calls[0]).toHaveLength(1);
+    });
+
+    it("doesn't mark a pin whose cached details show at once", () => {
+      primeLooDetail({ id: "a", name: "Cached" } as unknown as LooDetail);
+      fetchMock.mockReturnValueOnce(new Promise(() => undefined));
+      const onToiletSelect = vi.fn();
+      render(<MapMarkers {...props([A], { onToiletSelect })} />);
+      pin().fire("click");
+      expect(onToiletSelect).toHaveBeenCalledTimes(1);
+      expect(pin().getElement()).not.toHaveClass("loo-marker--loading");
+    });
   });
 
   describe("the selected marker", () => {
@@ -235,7 +416,7 @@ describe("MapMarkers", () => {
       expect(markerIds()).toBe(2);
       const loose = looseMarkers();
       expect(loose).toHaveLength(1);
-      const target = ngeohash.decode(B[1]);
+      const target = decodeGeohash(B[1]);
       expect(loose[0].getLatLng().lat).toBeCloseTo(target.latitude, 6);
       expect(iconHeight(loose[0])[1]).toBe(44);
       expect(loose[0].options.zIndexOffset).toBeGreaterThan(1000);
@@ -279,7 +460,7 @@ describe("MapMarkers", () => {
       rerender(<MapMarkers {...props([A, movedB], { selectedToiletId: "b" })} />);
       const loose = looseMarkers();
       expect(loose).toHaveLength(1);
-      expect(loose[0].getLatLng().lat).toBeCloseTo(ngeohash.decode("u10hb0").latitude, 6);
+      expect(loose[0].getLatLng().lat).toBeCloseTo(decodeGeohash("u10hb0").latitude, 6);
       expect(markerIds()).toBe(1);
 
       rerender(<MapMarkers {...props([A], { selectedToiletId: "b" })} />);
@@ -300,14 +481,6 @@ describe("MapMarkers", () => {
       // Only C passes both filters, and it is the detached one.
       expect(markerIds()).toBe(0);
       expect(looseMarkers()).toHaveLength(1);
-    });
-
-    it("can be focused (to return focus from the panel)", () => {
-      const focusMarkerRef: { current: ((id: string) => boolean) | null } = { current: null };
-      render(<MapMarkers {...props([A, B], { selectedToiletId: "a", focusMarkerRef })} />);
-      expect(focusMarkerRef.current?.("a")).toBe(true);
-      expect(document.activeElement).toBe(looseMarkers()[0].getElement());
-      expect(focusMarkerRef.current?.("zzz")).toBe(false);
     });
   });
 
@@ -338,14 +511,66 @@ describe("MapMarkers", () => {
 
     it("shows toilets a few metres apart as their own pins at the closest zoom, even if they overlap", () => {
       render(<MapMarkers {...props(rows)} />);
-      map.setView(ngeohashCentre(NEAR_1), 18, { animate: false });
+      map.setView(geohashCentre(NEAR_1), 18, { animate: false });
       expect(shownAs("n1")).toBe(marker("n1"));
       expect(shownAs("n2")).toBe(marker("n2"));
     });
 
+    it("does not move the map to give a marker out of view the focus (the panel closing)", () => {
+      const focusMarkerRef: { current: ((id: string) => boolean) | null } = { current: null };
+      const view = render(
+        <MapMarkers {...props(rows, { selectedToiletId: "n1", focusMarkerRef })} />,
+      );
+      map.setView(geohashCentre(NEAR_1), 18, { animate: false });
+      // The user looks somewhere else: the toilet is now off screen, to the left.
+      map.panBy([700, 0], { animate: false });
+      const moved = vi.fn();
+      map.on("movestart", moved);
+      // The panel closes: the marker goes back to its clusters, and focus is offered to it.
+      view.rerender(<MapMarkers {...props(rows, { selectedToiletId: null, focusMarkerRef })} />);
+
+      const focused = focusMarkerRef.current?.("n1");
+      expect(moved).not.toHaveBeenCalled();
+      expect(focused).toBe(false);
+    });
+
+    it("gives a marker in view the focus (to return it from the panel), selected or not", () => {
+      const focusMarkerRef: { current: ((id: string) => boolean) | null } = { current: null };
+      const view = render(
+        <MapMarkers {...props(rows, { selectedToiletId: "n1", focusMarkerRef })} />,
+      );
+      map.setView(geohashCentre(NEAR_1), 18, { animate: false });
+      const moved = vi.fn();
+      map.on("movestart", moved);
+
+      expect(focusMarkerRef.current?.("n1")).toBe(true);
+      expect(document.activeElement?.classList.contains("loo-marker")).toBe(true);
+      expect(focusMarkerRef.current?.("zzz")).toBe(false);
+
+      // Back in its clusters, it is drawn again: focus goes to the new pin.
+      view.rerender(<MapMarkers {...props(rows, { selectedToiletId: null, focusMarkerRef })} />);
+      (document.activeElement as HTMLElement | null)?.blur();
+      expect(focusMarkerRef.current?.("n1")).toBe(true);
+      expect(document.activeElement?.classList.contains("loo-marker")).toBe(true);
+      expect(moved).not.toHaveBeenCalled();
+    });
+
+    it("leaves a marker cut off by the edge of the map alone, as Leaflet would pan to it", () => {
+      const focusMarkerRef: { current: ((id: string) => boolean) | null } = { current: null };
+      render(<MapMarkers {...props(rows, { focusMarkerRef })} />);
+      map.setView(geohashCentre(NEAR_1), 18, { animate: false });
+      // Its tip is 2px inside the left edge: most of the pin is outside.
+      map.panBy([398, 0], { animate: false });
+      const moved = vi.fn();
+      map.on("movestart", moved);
+
+      expect(focusMarkerRef.current?.("n1")).toBe(false);
+      expect(moved).not.toHaveBeenCalled();
+    });
+
     it("folds overlapping pins together one zoom out", () => {
       render(<MapMarkers {...props(rows)} />);
-      map.setView(ngeohashCentre(NEAR_1), 17, { animate: false });
+      map.setView(geohashCentre(NEAR_1), 17, { animate: false });
       const parent = shownAs("n1");
       expect(parent).toBeInstanceOf(L.MarkerCluster);
       expect(parent).toBe(shownAs("n2"));
@@ -353,7 +578,7 @@ describe("MapMarkers", () => {
 
     it("keeps stacked toilets reachable at the closest zoom: tapping spreads them out", () => {
       render(<MapMarkers {...props(rows)} />);
-      map.setView(ngeohashCentre(SAME_1), 18, { animate: false });
+      map.setView(geohashCentre(SAME_1), 18, { animate: false });
       const cluster = shownAs("s1") as L.MarkerCluster;
       expect(cluster).toBeInstanceOf(L.MarkerCluster);
       expect(cluster.getChildCount()).toBe(3);
@@ -367,7 +592,7 @@ describe("MapMarkers", () => {
 
     it("spreads stacked toilets out from the keyboard too (Enter on the cluster)", () => {
       render(<MapMarkers {...props(rows)} />);
-      map.setView(ngeohashCentre(SAME_1), 18, { animate: false });
+      map.setView(geohashCentre(SAME_1), 18, { animate: false });
       const cluster = shownAs("s1") as L.MarkerCluster;
       expect(cluster.getElement()?.tabIndex).toBe(0);
       expect(cluster.getElement()?.getAttribute("aria-label")).toBe("3 toilets");
@@ -377,7 +602,7 @@ describe("MapMarkers", () => {
   });
 });
 
-function ngeohashCentre(row: CompressedLoo): [number, number] {
-  const { latitude, longitude } = ngeohash.decode(row[1]);
+function geohashCentre(row: CompressedLoo): [number, number] {
+  const { latitude, longitude } = decodeGeohash(row[1]);
   return [latitude, longitude];
 }

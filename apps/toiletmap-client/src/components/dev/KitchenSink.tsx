@@ -1,13 +1,11 @@
+import { createDefaultOpeningTimes } from "@toiletmap/opening-hours";
 import type { ComponentChildren } from "preact";
 import { useState } from "preact/hooks";
 import {
   Badge,
-  BottomSheet,
-  type BottomSheetState,
   Button,
   Center,
   ConfirmDialog,
-  createDefaultOpeningTimes,
   Drawer,
   Icon,
   IconButton,
@@ -147,8 +145,6 @@ export default function KitchenSink({ logoSrc }: { logoSrc: string }) {
   const [hours, setHours] = useState<OpeningTimes | null>(createDefaultOpeningTimes());
   const [sheet, setSheet] = useState<"bottom" | "left" | "right" | null>(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
-  const [sheetState, setSheetState] = useState<BottomSheetState>("peek");
-  const [sheetGone, setSheetGone] = useState(false);
 
   const closeDialog = (result: string) => {
     setDialog(null);
@@ -251,7 +247,6 @@ export default function KitchenSink({ logoSrc }: { logoSrc: string }) {
             <Example key={tone} label={`${tone}: title, body, action, dismiss`}>
               {dismissed.includes(tone) ? (
                 <Button
-                  htmlElement="button"
                   type="button"
                   variant="secondary"
                   onClick={() => setDismissed((keys) => keys.filter((k) => k !== tone))}
@@ -331,7 +326,6 @@ export default function KitchenSink({ logoSrc }: { logoSrc: string }) {
           <Example label="Show a toast (live region, auto-dismisses after 6 s; hover or focus pauses)">
             <div class={styles.row}>
               <Button
-                htmlElement="button"
                 type="button"
                 variant="primary"
                 onClick={() =>
@@ -341,7 +335,6 @@ export default function KitchenSink({ logoSrc }: { logoSrc: string }) {
                 Success toast
               </Button>
               <Button
-                htmlElement="button"
                 type="button"
                 variant="secondary"
                 onClick={() =>
@@ -355,7 +348,6 @@ export default function KitchenSink({ logoSrc }: { logoSrc: string }) {
                 Toast with an action
               </Button>
               <Button
-                htmlElement="button"
                 type="button"
                 variant="secondary"
                 onClick={() =>
@@ -371,7 +363,6 @@ export default function KitchenSink({ logoSrc }: { logoSrc: string }) {
                 Sticky warning toast
               </Button>
               <Button
-                htmlElement="button"
                 type="button"
                 variant="secondary"
                 onClick={() => toast.show({ tone: "error", message: "Couldn't save. Try again." })}
@@ -379,7 +370,6 @@ export default function KitchenSink({ logoSrc }: { logoSrc: string }) {
                 Error toast
               </Button>
               <Button
-                htmlElement="button"
                 type="button"
                 variant="secondary"
                 onClick={() => setToastPlacement((p) => (p === "bottom" ? "top" : "bottom"))}
@@ -406,36 +396,16 @@ export default function KitchenSink({ logoSrc }: { logoSrc: string }) {
         <Section id="confirm" title="ConfirmDialog">
           <Example label="Open a dialog (a bottom sheet on narrow or touch screens)">
             <div class={styles.row}>
-              <Button
-                htmlElement="button"
-                type="button"
-                variant="primary"
-                onClick={() => setDialog("default")}
-              >
+              <Button type="button" variant="primary" onClick={() => setDialog("default")}>
                 Default
               </Button>
-              <Button
-                htmlElement="button"
-                type="button"
-                variant="secondary"
-                onClick={() => setDialog("destructive")}
-              >
+              <Button type="button" variant="secondary" onClick={() => setDialog("destructive")}>
                 Destructive
               </Button>
-              <Button
-                htmlElement="button"
-                type="button"
-                variant="secondary"
-                onClick={() => setDialog("busy")}
-              >
+              <Button type="button" variant="secondary" onClick={() => setDialog("busy")}>
                 Busy while saving
               </Button>
-              <Button
-                htmlElement="button"
-                type="button"
-                variant="secondary"
-                onClick={() => setDialog("locked")}
-              >
+              <Button type="button" variant="secondary" onClick={() => setDialog("locked")}>
                 No Escape or backdrop
               </Button>
             </div>
@@ -497,22 +467,22 @@ export default function KitchenSink({ logoSrc }: { logoSrc: string }) {
         <Section id="buttons" title="Buttons">
           <Example label="Button: primary, secondary, destructive, disabled, link">
             <div class={styles.row}>
-              <Button htmlElement="button" type="button" variant="primary">
+              <Button type="button" variant="primary">
                 Primary
               </Button>
-              <Button htmlElement="button" type="button" variant="secondary">
+              <Button type="button" variant="secondary">
                 Secondary
               </Button>
-              <Button htmlElement="button" type="button" variant="destructive">
+              <Button type="button" variant="destructive">
                 Destructive
               </Button>
-              <Button htmlElement="button" type="button" variant="primary" disabled>
+              <Button type="button" variant="primary" disabled>
                 Disabled
               </Button>
-              <Button htmlElement="a" variant="secondary" href="#buttons-title">
+              <Button variant="secondary" href="#buttons-title">
                 Link as a button
               </Button>
-              <Button htmlElement="button" type="button" variant="primary">
+              <Button type="button" variant="primary">
                 <Icon icon="plus" /> With an icon
               </Button>
             </div>
@@ -622,57 +592,17 @@ export default function KitchenSink({ logoSrc }: { logoSrc: string }) {
           <Example label="Sheet (modal side or bottom panel)">
             <div class={styles.row}>
               {(["bottom", "left", "right"] as const).map((side) => (
-                <Button
-                  key={side}
-                  htmlElement="button"
-                  type="button"
-                  variant="secondary"
-                  onClick={() => setSheet(side)}
-                >
+                <Button key={side} type="button" variant="secondary" onClick={() => setSheet(side)}>
                   Open {side} sheet
                 </Button>
               ))}
               <Button
-                htmlElement="button"
                 type="button"
                 variant="secondary"
                 onClick={() => setDrawerOpen((open) => !open)}
               >
                 {drawerOpen ? "Close" : "Open"} drawer
               </Button>
-            </div>
-          </Example>
-          <Example label="BottomSheet (non-modal, peek and expanded)">
-            <div class={styles.mapStage}>
-              {sheetGone ? (
-                <Button
-                  htmlElement="button"
-                  type="button"
-                  variant="secondary"
-                  onClick={() => {
-                    setSheetGone(false);
-                    setSheetState("peek");
-                  }}
-                >
-                  Show the bottom sheet
-                </Button>
-              ) : (
-                <BottomSheet
-                  state={sheetState}
-                  onStateChange={setSheetState}
-                  onDismiss={() => setSheetGone(true)}
-                  aria-labelledby="ks-sheet-title"
-                  handleLabel="Toilet details"
-                >
-                  <h3 id="ks-sheet-title" class={styles.sheetTitle}>
-                    High Street toilets
-                  </h3>
-                  <p>State: {sheetState}. Drag or tap the handle; Escape collapses then closes.</p>
-                  {sheetState === "expanded" && (
-                    <p>Expanded content scrolls inside the sheet when it is taller than the cap.</p>
-                  )}
-                </BottomSheet>
-              )}
             </div>
           </Example>
           <Sheet
@@ -686,12 +616,7 @@ export default function KitchenSink({ logoSrc }: { logoSrc: string }) {
                 A {sheet} sheet
               </h3>
               <p>Escape or the backdrop closes it; focus goes back to the button that opened it.</p>
-              <Button
-                htmlElement="button"
-                type="button"
-                variant="primary"
-                onClick={() => setSheet(null)}
-              >
+              <Button type="button" variant="primary" onClick={() => setSheet(null)}>
                 Close
               </Button>
             </div>
@@ -699,12 +624,7 @@ export default function KitchenSink({ logoSrc }: { logoSrc: string }) {
           <Drawer visible={drawerOpen} animateFrom="right">
             <div class={styles.sheetBody}>
               <p>A drawer under the header.</p>
-              <Button
-                htmlElement="button"
-                type="button"
-                variant="secondary"
-                onClick={() => setDrawerOpen(false)}
-              >
+              <Button type="button" variant="secondary" onClick={() => setDrawerOpen(false)}>
                 Close drawer
               </Button>
             </div>

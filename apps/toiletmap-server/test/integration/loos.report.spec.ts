@@ -5,10 +5,11 @@
 import { randomBytes } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { __moderationAlertTestUtils } from "../../src/services/moderation-alert";
-import { getPrismaClient, getTestContext } from "./setup";
+import { createCapturingExecutionContext } from "../helpers/worker";
+import { getPrismaClient } from "./setup";
 import { BLOCKED_SUB, useAuth0ManagementStub } from "./utils/auth0-management";
 import { cleanupManager } from "./utils/cleanup";
-import { createFixtureFactory } from "./utils/fixtures";
+import { createFixtureFactory, uniqueLocation } from "./utils/fixtures";
 import type {
   ConflictBody,
   DumpBody,
@@ -22,12 +23,8 @@ import type {
   UpdatesBody,
   VerifyBody,
 } from "./utils/response-types";
-import {
-  callApi,
-  createCapturingExecutionContext,
-  jsonRequest,
-  readJson,
-} from "./utils/test-client";
+import { bearer } from "./utils/session";
+import { callApi, jsonRequest, readJson } from "./utils/test-client";
 
 const fixtures = createFixtureFactory();
 
@@ -35,24 +32,15 @@ const fixtures = createFixtureFactory();
 useAuth0ManagementStub();
 
 /** Signed in with no permissions at all (the default test token): writes directly. */
-const trustedHeaders = () => ({ Authorization: `Bearer ${getTestContext().issueToken()}` });
+const trustedHeaders = () => bearer();
 
 /** An admin: trusted like anyone else signed in. */
-const adminHeaders = () => ({
-  Authorization: `Bearer ${getTestContext().issueToken({
-    sub: "auth0|admin-only",
-    permissions: ["access:admin"],
-  })}`,
-});
+const adminHeaders = () => bearer({ sub: "auth0|admin-only", permissions: ["access:admin"] });
 
 /** Signed in, but blocked in Auth0: changes are queued. */
 const BLOCKED_NICKNAME = "blocked-contributor";
-const blockedHeaders = () => ({
-  Authorization: `Bearer ${getTestContext().issueToken({
-    sub: BLOCKED_SUB,
-    app_metadata: { nickname: BLOCKED_NICKNAME },
-  })}`,
-});
+const blockedHeaders = () =>
+  bearer({ sub: BLOCKED_SUB, app_metadata: { nickname: BLOCKED_NICKNAME } });
 
 const post = (path: string, body: unknown, headers: Record<string, string> = {}) =>
   callApi(path, jsonRequest("POST", body, headers));
@@ -61,15 +49,6 @@ const pendingRow = (id: string) => {
   cleanupManager.trackPendingChange(id);
   return getPrismaClient().pending_change.findUnique({ where: { id } });
 };
-
-/**
- * A location nobody else uses, so proximity queries (whose responses are
- * cached per URL) see only this test's loos. Somewhere in the Highlands.
- */
-const uniqueLocation = () => ({
-  lat: 56.5 + Math.random() * 1.5,
-  lng: -5 + Math.random() * 1.5,
-});
 
 /** ~`metres` north of a point. */
 const offsetNorth = (point: { lat: number; lng: number }, metres: number) => ({
@@ -178,8 +157,7 @@ describe("POST /api/loos/:id/report", () => {
       expect(response.status).toBe(409);
       const body = await readJson<ConflictBody>(response);
       expect(body.error).toBe("conflict");
-      expect(body.current.id).toBe(loo.id);
-      expect(body.current.active).toBe(true);
+      expect(body.current).toMatchObject({ id: loo.id, active: true });
 
       const row = await getPrismaClient().toilets.findUnique({ where: { id: loo.id } });
       expect(row?.active).toBe(true);
@@ -453,6 +431,55 @@ describe("POST /api/loos/:id/report", () => {
       );
       expect(response.status).toBe(429);
       expect(limiter.limit).toHaveBeenCalledWith({ key: "anon-write:203.0.113.9" });
+      expect(await readJson<unknown>(response)).toEqual({
+        message: "Too many submissions, please try again in a minute",
+        error: "rate_limit_exceeded",
+      });
+    });
+
+    it("limits an IPv6 caller by its /64, whichever address in it they use", async () => {
+      const loo = await fixtures.loos.create();
+      const limiter = { limit: vi.fn(async () => ({ success: false })) };
+      for (const ip of ["2001:db8:1:2::1", "2001:db8:1:2:aaaa:bbbb:cccc:dddd"]) {
+        const response = await callApi(
+          `/api/loos/${loo.id}/report`,
+          jsonRequest("POST", { reason: "not_public" }, { "cf-connecting-ip": ip }),
+          { env: { RATE_LIMIT_ANON_WRITE: limiter } },
+        );
+        expect(response.status).toBe(429);
+      }
+      expect(limiter.limit.mock.calls).toEqual([
+        [{ key: "anon-write:2001:db8:1:2::/64" }],
+        [{ key: "anon-write:2001:db8:1:2::/64" }],
+      ]);
+    });
+
+    it("still stores the caller's full address with the queued change", async () => {
+      const loo = await fixtures.loos.create();
+      const response = await callApi(
+        `/api/loos/${loo.id}/report`,
+        jsonRequest("POST", { reason: "not_public" }, { "cf-connecting-ip": "2001:db8:1:2::1" }),
+      );
+      expect(response.status).toBe(202);
+      const row = await pendingRow((await readJson<QueuedBody>(response)).id);
+      expect(row?.ip).toBe("2001:db8:1:2::1");
+    });
+
+    it("fails open when the limiter binding throws: the report is still queued", async () => {
+      const loo = await fixtures.loos.create();
+      const limiter = {
+        limit: vi.fn(
+          (): Promise<{ success: boolean }> => Promise.reject(new Error("limiter unavailable")),
+        ),
+      };
+      const response = await callApi(
+        `/api/loos/${loo.id}/report`,
+        jsonRequest("POST", { reason: "not_public" }, { "cf-connecting-ip": "203.0.113.9" }),
+        { env: { RATE_LIMIT_ANON_WRITE: limiter } },
+      );
+      expect(response.status).toBe(202);
+      cleanupManager.trackPendingChange((await readJson<QueuedBody>(response)).id);
+      expect(limiter.limit).toHaveBeenCalledTimes(1);
     });
   });
 });
@@ -761,7 +788,9 @@ describe("moderation alerts", () => {
 
     expect(calls).toHaveLength(1);
     const text = (JSON.parse(calls[0]?.body ?? "{}") as { text: string }).text;
-    expect(text).toMatch(/^\d+ changes? awaiting review$/);
+    expect(text).toMatch(
+      /^\*\d+ changes? (is|are) waiting for review\.\* (It|The oldest) has waited (less than an hour|\d+ (hours?|days?))\. <https:\/\/integration\.test\/admin\/pending\|Review (it|them)>$/,
+    );
     expect(calls[0]?.body).not.toContain("Secret details");
     expect(calls[0]?.body).not.toContain("198.51.100.7");
     expect(calls[0]?.body).not.toContain(loo.id);
@@ -803,6 +832,6 @@ describe("moderation alerts", () => {
     expect(calls).toHaveLength(1);
     const text = (JSON.parse(calls[0]?.body ?? "{}") as { text: string }).text;
     expect(text).toContain("removed from the map");
-    expect(text).toContain(`/admin/loos/${loo.id}`);
+    expect(text).toContain(`<https://integration.test/admin/loos/${loo.id}|`);
   });
 });

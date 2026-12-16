@@ -1,20 +1,25 @@
 ---
+import { env } from "cloudflare:workers";
 import LooForm from "../../components/LooForm/LooForm";
 import { mapViewFromSearch } from "../../components/LooMap/mapView";
 import SiteChrome from "../../components/SiteChrome/SiteChrome.astro";
 import BaseLayout from "../../layouts/BaseLayout.astro";
 
-import { BROWSER_API_URL } from "../../utils/api";
-import { sessionCanWriteDirectly } from "../../utils/permissions";
+import { loadWriteAccess } from "../../server/writeAccess";
 import { pageTitle } from "../../utils/seo";
 import { hasSignedInFlag } from "../../utils/session";
 
-// LooForm calls the same-origin /api/* proxy, which attaches the access token
-// server-side; the token is never rendered into the page.
-const apiUrl = BROWSER_API_URL;
+// Only a signed-in flag goes to LooForm, never the access token: the island posts to the
+// same-origin /api/* proxy, which attaches the token server-side.
 const isAuthenticated = hasSignedInFlag(Astro.cookies);
-// Only for the copy ("goes live straight away" vs "a moderator will check"): the API decides.
-const canWriteDirectly = sessionCanWriteDirectly(Astro.cookies);
+// Only for the copy ("goes live straight away" vs "a moderator will check"): the API decides
+// on every write.
+const writeAccess = await loadWriteAccess({
+  env,
+  url: Astro.url,
+  cookies: Astro.cookies,
+  clientIp: Astro.request.headers.get("cf-connecting-ip"),
+});
 
 // "Add a toilet here" on the map links to /loos/add?lat&lng&zoom; the picker opens there.
 const initialView = mapViewFromSearch(Astro.url.search);
@@ -30,10 +35,10 @@ const initialView = mapViewFromSearch(Astro.url.search);
       <LooForm
         client:only="preact"
         mode="add"
-        apiUrl={apiUrl}
         initialView={initialView}
         isAuthenticated={isAuthenticated}
-        canWriteDirectly={canWriteDirectly}
+        canWriteDirectly={writeAccess.direct}
+        queueMode={writeAccess.queueMode}
       />
     </main>
   </SiteChrome>

@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import userEvent from "@testing-library/user-event";
 import { clear, get, set } from "idb-keyval";
 import type L from "leaflet";
+import { render as renderNow } from "preact";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MAP_CACHE_KEY } from "../../api/constants";
 import DeveloperTools, {
@@ -67,13 +68,12 @@ function fakeMap() {
   return map;
 }
 
-const setup = (overrides: Partial<DeveloperToolsProps> = {}) => {
+const buildProps = (overrides: Partial<DeveloperToolsProps> = {}) => {
   const map = fakeMap();
   const refresh = vi.fn();
   const props: DeveloperToolsProps = {
     map: map as unknown as L.Map,
     mapData: { count: 1234, status: "ok", lastSyncedAt: Date.now(), version: 1, refresh },
-    environment: "preview",
     developer: {
       environment: "preview",
       serverUrl: "https://branch-toiletmap-server.example.dev/",
@@ -82,6 +82,11 @@ const setup = (overrides: Partial<DeveloperToolsProps> = {}) => {
     canWriteDirectly: true,
     ...overrides,
   };
+  return { props, map, refresh };
+};
+
+const setup = (overrides: Partial<DeveloperToolsProps> = {}) => {
+  const { props, map, refresh } = buildProps(overrides);
   render(<DeveloperTools {...props} />);
   return { map, refresh };
 };
@@ -164,6 +169,23 @@ describe("DeveloperTools panel", () => {
     expect(document.activeElement).toBe(button());
   });
 
+  it("answers Shift+D as soon as its button is in the page, before the next frame", async () => {
+    // Preact's own render, not Testing Library's: that one waits for effects, which run after
+    // the next paint. A key pressed before then must not be lost.
+    const host = document.body.appendChild(document.createElement("div"));
+    try {
+      renderNow(<DeveloperTools {...buildProps().props} />, host);
+      expect(button()).toBeInTheDocument();
+      document.body.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "D", shiftKey: true, bubbles: true, cancelable: true }),
+      );
+      await waitFor(() => expect(panel()).toHaveAttribute("aria-modal", "true"));
+    } finally {
+      renderNow(null, host);
+      host.remove();
+    }
+  });
+
   it("gives focus back to what had it when Shift+D opened it", async () => {
     setup();
     const other = document.body.appendChild(document.createElement("button"));
@@ -216,25 +238,23 @@ describe("DeveloperTools panel", () => {
     expect(dialog.textContent).not.toMatch(/@/);
   });
 
-  it("falls back to the page's environment when it sent no developer data", async () => {
-    setup({ developer: undefined, environment: "development" });
-    const dialog = await openPanel();
-    const environment = within(dialog).getByRole("region", { name: "Environment" });
-    expect(environment).toHaveTextContent("Deploymentdevelopment");
-    expect(environment).toHaveTextContent("Signed inUnknown");
-    // No server URL, so no links to its docs or admin.
-    expect(within(dialog).queryByRole("link", { name: "Admin" })).toBeNull();
-  });
-
-  it("says when the page's data has no ENVIRONMENT, rather than the map's default", async () => {
-    setup({
-      developer: { environment: "", serverUrl: "", signedIn: false },
-      environment: "production",
-    });
+  it("says when edits are queued because of queue mode", async () => {
+    setup({ canWriteDirectly: false, queueMode: true });
     const dialog = await openPanel();
     expect(within(dialog).getByRole("region", { name: "Environment" })).toHaveTextContent(
-      "DeploymentNot set",
+      "Edits go liveNo, queue mode: queued for review",
     );
+  });
+
+  it("says when the page's data has no ENVIRONMENT or server URL", async () => {
+    setup({ developer: { environment: "", serverUrl: "", signedIn: false } });
+    const dialog = await openPanel();
+    const environment = within(dialog).getByRole("region", { name: "Environment" });
+    expect(environment).toHaveTextContent("DeploymentNot set");
+    expect(environment).toHaveTextContent("ServerUnknown");
+    expect(environment).toHaveTextContent("Signed inNo");
+    // No server URL, so no links to its docs or admin.
+    expect(within(dialog).queryByRole("link", { name: "Admin" })).toBeNull();
   });
 
   it("shows what is cached, and re-syncs on request", async () => {

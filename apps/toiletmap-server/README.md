@@ -15,45 +15,121 @@ and a mock Auth0 on http://127.0.0.1:44555. Full steps:
 
 | Script | What it does |
 | --- | --- |
-| `pnpm dev` | Admin asset watcher, `wrangler dev --env development` and the mock Auth0 (reuses one already running) |
-| `pnpm dev:api` | The same without the mock Auth0 |
+| `pnpm dev` | The mock Auth0 (reuses one already running), the admin asset watcher (`dev:client`) and `wrangler dev --env development` (`dev:server`) |
 | `pnpm build` | Admin assets, Prisma client and worker bundle |
 | `pnpm prisma:generate` | Both Prisma clients (Workers and Node) |
 | `pnpm supabase:start` / `supabase:stop` / `supabase:reset` | Local database |
 | `pnpm test` | All tests: the unit project, then integration (`scripts/test.sh`; [testing](../../docs/testing.md)) |
 | `pnpm test:unit [file]` | Unit tests (`test/unit/`); no database or Docker |
 | `pnpm test:integration [file]` | Integration and admin tests (`test/integration/`, `test/admin/`); need the local database |
-| `pnpm typecheck`, `pnpm typecheck:test` | Type checks for `src/`, and for tests and scripts |
+| `pnpm typecheck`, `pnpm typecheck:test` | Type checks for `src/` (the admin island with `tsconfig.island.json`), and for tests and scripts |
 | `pnpm check` | `prisma:generate` and `build:client`, then both type checks and a dry-run deploy |
-| `pnpm auth:server` | The mock Auth0 alone |
-| `pnpm token:issue` | A bearer token from the running mock Auth0 |
-| `pnpm docs:generate` | Regenerates `docs/openapi.json` from `src/docs/openapi.ts` |
+| `pnpm auth:server` | The mock Auth0 alone ([local sign-in](../../docs/auth.md#local-development)) |
+| `pnpm token:issue` | A bearer token from the running mock Auth0 (`pnpm -s` keeps pnpm's banner out of `$(…)`) |
+| `pnpm docs:generate` | Regenerates `docs/openapi.json` from `src/docs/` (`test/unit/openapi-json.test.ts` fails while it is stale, including after a change to a schema it documents) |
+| `pnpm api:baseline` | Rewrites the stable API baseline ([compatibility](#compatibility)); only for a deliberate change |
 | `pnpm cf-typegen` | Regenerates `worker-configuration.d.ts` |
 | `pnpm run deploy` | `wrangler deploy --env production`. Normally CI does this ([deployment](../../docs/deployment.md)). |
 
 ## API
 
 The reference is Swagger UI at `/api/docs` on a running server, built from
-`src/docs/openapi.ts` (also saved as [docs/openapi.json](docs/openapi.json)).
+`src/docs/openapi.ts` (also saved as [docs/openapi.json](docs/openapi.json)). Paths and
+operations are written there. The request and response schemas, and the query and path
+parameters, are generated (`src/docs/components.ts`) from the Zod schemas the routes validate
+with and the response schemas each body is checked against with `satisfies` (in
+`@toiletmap/api-contract` when the site reads it), so their descriptions and examples live on
+those schemas (`.describe()`, `.meta()`). No component is written by hand, and only the
+parameters JSON Schema cannot describe are. `test/unit/openapi-schemas.test.ts` fails on any
+other (`HAND_WRITTEN_COMPONENTS`, `HAND_WRITTEN_PARAMETERS`), and checks each route's
+documented body and parameters against the schemas it validates with.
 
 | Group | Routes |
 | --- | --- |
 | Health | `GET /health/live`, `GET /health/ready` (503 `degraded` when the database fails), `GET /` |
-| Loos, read | `GET /api/loos/:id`, `?ids=`, `/dump`, `/updates`, `/geohash/:prefix`, `/proximity`, `/search`, `/metrics`, `/statistics`, `/:id/reports` |
+| Loos, read | `GET /api/loos/:id`, `?ids=`, `/dump`, `/updates`, `/geohash/:prefix`, `/proximity`, `/search`, `/statistics`, `/:id/reports` |
 | Loos, write | `POST /api/loos`, `PUT /api/loos/:id`, `POST /api/loos/:id/report`, `/restore`, `/verify` |
-| Other | `GET /api/areas`, `POST /api/feedback`, `GET /api/geocode` |
+| Other | `GET /api/areas`, `POST /api/feedback`, `GET /api/geocode`, `GET /api/contributions` (the signed-in caller's own; [attribution](../../docs/write-safety.md#attribution)) |
 | Legacy | `GET`/`POST /api/graphql` (below) |
-| Admin | `/admin/*`, server-rendered; routes in `src/admin/index.tsx`. `/admin` is the Overview (aggregates only), `/admin/loos` the toilet list. No toilet forms: admins add and edit toilets on the site, linked through `PUBLIC_SITE_URL` ([architecture](../../docs/architecture.md#admin)) |
+| Admin | `/admin/*`, server-rendered; routes in `src/admin/index.tsx` ([below](#admin)) |
 
 Who may write, and when a write is queued: [docs/write-safety.md](../../docs/write-safety.md).
 Rate limits: [docs/operations/rate-limiting.md](docs/operations/rate-limiting.md).
 
+### Compatibility
+
+Third parties may use the read API; the dataset export (`/dataset` on the site) is the route
+for bulk use. The site's `/developers` page introduces it
+(`apps/toiletmap-client/src/pages/developers.astro`). Each operation in the OpenAPI document
+carries `x-stability`, set in `operationStability` (`src/docs/config.ts`):
+
+- **stable**: the public reads (`GET /api/loos/{id}`, `?ids=`, `/geohash/{geohash}`,
+  `/proximity`, `/search`, `/statistics`, and `GET /api/areas`). Anyone may rely on them.
+- **internal**: the site's own. Every write, `/dump`, `/updates`, `/{id}/reports`,
+  `/write-access`, `/api/contributions`, `/api/geocode` (it relays to Nominatim, whose usage
+  policy does not let us offer it on) and the health checks. They may change in any release.
+- **frozen**: kept as they are for the installed app: `POST /api/feedback` and the
+  [legacy GraphQL endpoint](#legacy-graphql-compatibility-endpoint).
+
+**Breaking**, for a stable operation: removing or renaming an operation, parameter, response
+field or response header; making something required, including credentials; refusing input
+that was accepted; changing a field's type, format or meaning, or a parameter's default; adding
+a new shape to a response field; removing a documented status. **Additive** changes (a new
+operation, optional parameter, response field or header, enum value, error status or `error`
+code) can ship at any time, so clients must ignore fields they do not know. Error statuses and
+the error body's `message` field are kept.
+
+A breaking change gets 90 days' notice: the operation sends `Deprecation`, `Link` (to what
+replaces it) and `Sunset` headers. Nothing sends them yet; the pull request that starts a
+notice period adds them. The incompatible shape ships beside the old one, as a new operation
+or under `/api/v2/...`, never in place. The one exception: a change that stops abuse, protects
+privacy or protects the database may tighten input at once.
+
+`test/unit/api-compatibility.test.ts` requires `test/fixtures/api-compat/stable-surface.json`
+to equal the stable operations' facts exactly, so every change to them, additive or not, needs
+`pnpm api:baseline` and shows in the diff. A diff that only adds lines is additive. One that
+removes or changes a line is a break, and the test names it: it needs the notice period, or
+the exception, stated in the pull request. The checker is strict: some changes it names are
+harmless, such as a looser input pattern, an input widened from `integer` to `number`, or an
+output field that can no longer be null. For those, regenerate the baseline and say in the
+pull request why it is not a break. Never rewrite the baseline just to make the test pass.
+
+**Internal operations** change across two deploys: the server deploys before the site
+([deployment](../../docs/deployment.md#what-runs-on-merge-in-order)), and open tabs keep
+running the old site code. So add the new shape, switch the site to it, and remove the old one
+in a later pull request. If the `/dump` tuple changes, bump `MAP_CACHE_SCHEMA_VERSION`
+(`apps/toiletmap-client/src/api/mapCache.ts`).
+
+### Adding an operation
+
+1. Zod schemas for the input in `src/routes/<area>/schemas.ts`, and for the response in
+   `@toiletmap/api-contract` if the site reads it.
+2. A thin route: `validate()`, one service call, return its result. A new router is mounted
+   in `src/app.ts`.
+3. The operation in `src/docs/openapi.ts` and its stability in `operationStability`, then
+   `pnpm docs:generate`. A stable one also needs `pnpm api:baseline`
+   ([above](#compatibility)).
+4. A write goes through the [write pipeline](../../docs/write-safety.md).
+   `test/unit/write-routes.test.ts` fails until the new route is reviewed and listed.
+5. If the browser calls it outside `/api/loos`, allow its path in the site's proxy
+   (`apps/toiletmap-client/src/server/proxy.ts`,
+   [API proxy](../toiletmap-client/docs/security.md#api-proxy)).
+6. Integration tests in `test/integration/<area>.spec.ts` (`readContract` checks a body
+   against its schema), and a row in [read caching](../../docs/architecture.md#read-caching)
+   for a GET.
+
 ### API input limits
 
-These apply to every caller. Constants are in `src/common/constants.ts`.
+These apply to every caller. Constants are in `src/common/constants.ts`, or in
+`packages/api-contract/src/limits.ts` when the site uses them too (`MAX_SEARCH_OFFSET`).
 
 - Unknown query parameters on `GET /api/loos*` are a 400, so a cache-buster such as `?_=123`
-  is refused. An unknown body field on `POST /api/feedback` is a 400 too.
+  is refused; `GET /api/loos/:id` does not check its query yet. An unknown body field on a loo
+  write or `POST /api/feedback` is a 400 too.
+- An empty query value (or only whitespace) counts as absent for the `/search` filters, the
+  `true`/`false` flags and the numbers: it takes the default, and a blank `lat` or `lng` is a
+  400. Numbers are written in decimal, with an optional sign, fraction and exponent
+  (`queryNumber` in `src/common/schemas.ts`); hexadecimal, binary and octal are refused.
 - Loo ids are 24 hex characters everywhere (`LOO_ID_PATTERN`); upper case is lower-cased.
 - Geohash prefixes are `MIN_GEOHASH_PREFIX_LENGTH` to `MAX_GEOHASH_PREFIX_LENGTH` base32
   characters.
@@ -68,10 +144,14 @@ These apply to every caller. Constants are in `src/common/constants.ts`.
 - `/proximity`: `radius` at most `MAX_PROXIMITY_RADIUS`. Coordinates are rounded to
   `PROXIMITY_COORDINATE_DECIMALS` places (about 1 m) first.
 - **Heavy reads** take a stricter per-IP limit on top of the read limit: `/search` with
-  `limit` over `HEAVY_SEARCH_LIMIT` or starting past row `HEAVY_SEARCH_OFFSET`, `/metrics`, `/dump?rich=true`, the shortest geohash prefixes and `/proximity` beyond
+  `limit` over `HEAVY_SEARCH_LIMIT` or skipping more than `HEAVY_SEARCH_OFFSET` rows, the
+  shortest geohash prefixes and `/proximity` beyond
   `HEAVY_PROXIMITY_RADIUS`. Wide legacy GraphQL queries share it. Confirmed admins skip it on
   REST routes.
 - Loo write bodies are capped at `LOO_WRITE_BODY_MAX_BYTES` (`src/routes/loos/index.ts`).
+- Text lengths: `LOO_NAME_MAX_LENGTH`, `LOO_TEXT_MAX_LENGTH`, `REPORT_DETAILS_MAX_LENGTH`,
+  `SEARCH_TEXT_MAX_LENGTH`, `GEOCODE_QUERY_MIN_LENGTH` and `GEOCODE_QUERY_MAX_LENGTH`, and the
+  `FEEDBACK_*` lengths.
 
 ### Geocoding
 
@@ -86,6 +166,11 @@ sets these rules:
 - Nominatim results carry `attribution` (OpenStreetMap, ODbL). The UI must show it.
 - Every upstream call sends the fixed `GEOCODER_USER_AGENT`.
 - The query is never logged.
+- Results are not for other applications. With `SITE_PROXY_SECRET` set (both workers;
+  [deployment](../../docs/deployment.md#where-secrets-live)) the server answers only the site's
+  worker, and refuses anyone else (403 `forbidden`) before the cache, the `geocode` limit and
+  Nominatim; only the shared read limit comes first (`src/middleware/require-site-proxy.ts`). The site's proxy forwards a search only from its
+  own pages.
 
 ### Legacy GraphQL compatibility endpoint
 
@@ -111,8 +196,33 @@ proxies exactly `/api` and `/api/` to it, with no cookies and no token. Code:
   `Access-Control-Allow-Origin: *`, preflights only for the legacy allow-list, never
   credentials.
 - **Usage logging.** One info line per request ("Legacy GraphQL request") with the operation
-  name, root fields, a hash of the query shape and the `Origin`. No IP, user agent or
-  variables.
+  name, root fields, a hash of the query shape and the `Origin`, labelled as the usage counter
+  stores them (below). No IP, user agent, variables or other free text.
+- **Usage counter.** In production each request also writes one data point to the Workers
+  Analytics Engine dataset `toiletmap_legacy_graphql` (binding `LEGACY_GRAPHQL_USAGE`,
+  `usage-counter.ts`). `index1` is the operation name, or the sorted root fields when it has
+  none. Blobs 1 to 6: operation name, sorted root fields (`?` for one the schema lacks),
+  `Origin` scheme and host (`none` when absent, `ip` for an IP address), method, `ok` or
+  `error`, and the query shape hash. The shape hash ignores literal values and list lengths,
+  so it tells the Flutter app's `loosByProximity` (shape `bdd1f39a`, no `Origin`) apart from
+  other callers of the same field. Rate-limited requests, CORS preflights and browser-cached
+  GETs are not counted. Dev, tests and previews have no binding and count nothing. Analytics
+  Engine keeps three months of data, so export anything needed for a longer trend. Query it
+  with an API token that has Account Analytics Read (top operations, origins and shapes over
+  30 days):
+
+  ```sh
+  curl "https://api.cloudflare.com/client/v4/accounts/$ACCOUNT_ID/analytics_engine/sql" \
+    --header "Authorization: Bearer $API_TOKEN" --data "
+  SELECT index1 AS operation, blob3 AS origin, blob6 AS shape,
+    SUM(_sample_interval) AS requests,
+    SUM(if(blob5 = 'error', _sample_interval, 0)) AS errors
+  FROM toiletmap_legacy_graphql
+  WHERE timestamp > NOW() - INTERVAL '30' DAY
+  GROUP BY operation, origin, shape
+  ORDER BY requests DESC
+  LIMIT 50"
+  ```
 - **Deliberate deviations from the legacy API** (tell third parties before cutover):
   - Read-only: the three mutations are gone.
   - CORS: simple GET and POST responses send `Access-Control-Allow-Origin: *` without
@@ -137,13 +247,50 @@ proxies exactly `/api` and `/api/` to it, with no cookies and no token. Code:
 - **Not GraphQL:** the Flutter app also posts feedback to `www.toiletmap.org.uk/api/feedback`.
   That is the REST feedback route, which the client proxies.
 - **Sunset.** About 12 months after cutover (no date yet). Set `GRAPHQL_SUNSET`, contact the
-  known callers, review usage from the logs, then delete `src/routes/legacy-graphql/` and the
-  client's `/api` route.
+  known callers, review usage from the counter above, then delete
+  `src/routes/legacy-graphql/` and the client's `/api` route.
 - **Contract tests.** `test/fixtures/legacy-graphql/` holds responses captured from the live
   legacy API (see its README). `test/integration/legacy-graphql.contract.spec.ts` replays every
   fixture; `legacy-graphql.http.spec.ts` covers the Flutter request, limits, headers, CORS and
   mutation rejection. Recapture only while legacy is live, with the owner's agreement:
   `node test/fixtures/legacy-graphql/capture.mjs --dry-run`, then without `--dry-run`.
+
+## Admin
+
+`/admin` is server-rendered with `hono/jsx`; the routes are in `src/admin/index.tsx`. Who may
+open it: [admin access](../../docs/auth.md#admin-access).
+
+- **Islands.** Interactive parts are `hono/jsx/dom` islands (`*.client.tsx`).
+  `vite.config.client.ts` bundles them into `public/admin/`, served from `ASSETS`. They
+  import no Zod, directly or through another module: `test/unit/admin-island-imports.test.ts`
+  fails if they do. Their types come from the server with `import type` (the page config
+  from `loosPageConfig()`, search results from `@toiletmap/api-contract`).
+  `tsconfig.island.json` checks them as the browser build sees them: DOM and ES2020 only,
+  no Node or Workers types, and `hono/jsx/dom` for every file they reach.
+- **Styling.** The admin looks like the site. `src/admin/styles.ts` imports the design
+  system's `fonts.css` (Open Sans, built into `public/admin/fonts/` with its licence,
+  `open-sans-LICENSE.txt`), its `stylesheet.css` and `src/admin/styles/admin.css` (page
+  layout). The font files keep fixed names, like `styles.css`, so they get Cloudflare's
+  default static-asset caching (`public, max-age=0, must-revalidate` with an ETag): each
+  admin page load revalidates them. The design system's components are Preact, so `src/admin/components/ds.tsx` holds Hono JSX copies of
+  the ones the admin uses. `test/unit/admin-ds.test.ts` fails on a class the stylesheets do
+  not define. Icons and the logo are copied from the client at build time, so a change to
+  either redeploys the server. Pages have no `<style>` blocks or icon fonts. The only
+  third-party load is the OpenStreetMap embed (`src/admin/utils/osm-embed.ts`): on a toilet's
+  page, and in the review queue under "Show on a map", where the browser defers it
+  (`loading="lazy"` in a closed `<details>`); with scripting off it loads with the page.
+- **Links to the site.** The admin has no forms for toilets. `siteUrl()`
+  (`src/admin/utils/site-url.ts`) builds links to the site's add, edit, remove and restore
+  pages from the var `PUBLIC_SITE_URL`: `http://localhost:4321` in development, the branch's
+  own client in a preview (set by `deploy-preview.yml`) and the production client otherwise.
+  Without a valid value the links are hidden. The two workers keep separate sessions, so an
+  admin may need to sign in on the site too.
+- **Overview.** `/admin` opens on aggregate figures from `InsightsService`
+  (`src/services/insights/`): what needs doing, map health, recent activity and the areas
+  most likely to be out of date. It reads no per-person data, and
+  `test/integration/insights.spec.ts` checks none reaches the page. To find what one person
+  did, use the SQL in the [erase](../../docs/runbooks/erase-contributor.md) and
+  [revert](../../docs/runbooks/revert-by-account.md) runbooks.
 
 ## Dataset export
 

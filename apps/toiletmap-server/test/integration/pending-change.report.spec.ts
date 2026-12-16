@@ -4,26 +4,18 @@
  */
 import { randomBytes } from "node:crypto";
 import { describe, expect, it } from "vitest";
-import { __adminRoleTestUtils } from "../../src/auth/auth0-lookups";
 import type { Prisma } from "../../src/prisma";
 import { PendingChangeService } from "../../src/services/pending-change/pending-change.service";
-import { getPrismaClient, getTestContext } from "./setup";
+import { getPrismaClient } from "./setup";
 import { cleanupManager } from "./utils/cleanup";
 import { createFixtureFactory } from "./utils/fixtures";
 import type { LooResponse } from "./utils/response-types";
-import { sessionHeaders } from "./utils/session";
+import { adminSessionHeaders, bearer } from "./utils/session";
 import { callApi, jsonRequest, readJson } from "./utils/test-client";
 
 const fixtures = createFixtureFactory();
 
-const adminHeaders = () => {
-  __adminRoleTestUtils.clearPermissionCache();
-  return sessionHeaders({
-    sub: "auth0|test-admin",
-    permissions: ["access:admin"],
-    profile: { email: "admin@example.com", name: "Test Admin" },
-  });
-};
+const adminHeaders = () => adminSessionHeaders();
 
 const seedPending = async (
   type: "remove" | "restore" | "update" | "create",
@@ -31,17 +23,14 @@ const seedPending = async (
   payload: Record<string, unknown>,
   extra: { submittedBy?: string; submittedAt?: Date } = {},
 ) => {
-  const record = await getPrismaClient().pending_change.create({
-    data: {
-      type,
-      loo_id: looId,
-      payload: payload as Prisma.InputJsonValue,
-      ip: "127.0.0.1",
-      submitted_by: extra.submittedBy ?? null,
-      ...(extra.submittedAt ? { submitted_at: extra.submittedAt } : {}),
-    },
+  const record = await fixtures.pendingChanges.create({
+    type,
+    loo_id: looId,
+    payload: payload as Prisma.InputJsonValue,
+    ip: "127.0.0.1",
+    submitted_by: extra.submittedBy ?? null,
+    ...(extra.submittedAt ? { submitted_at: extra.submittedAt } : {}),
   });
-  cleanupManager.trackPendingChange(record.id);
   return record;
 };
 
@@ -83,7 +72,7 @@ const removeLoo = async (loo: LooResponse, details?: string) => {
     jsonRequest(
       "POST",
       { reason: "permanently_closed", ...(details ? { details } : {}) },
-      { Authorization: `Bearer ${getTestContext().issueToken()}` },
+      bearer(),
     ),
   );
   expect(response.status).toBe(200);
@@ -164,11 +153,7 @@ describe("moderating removal requests", () => {
 
     const edit = await callApi(
       `/api/loos/${loo.id}`,
-      jsonRequest(
-        "PUT",
-        { notes: "Edited meanwhile" },
-        { Authorization: `Bearer ${getTestContext().issueToken()}` },
-      ),
+      jsonRequest("PUT", { notes: "Edited meanwhile" }, bearer()),
     );
     expect(edit.status).toBe(200);
 
@@ -209,16 +194,17 @@ describe("moderating removal requests", () => {
     expect((await looRow(loo.id))?.active).toBe(true);
   });
 
-  it("rejects a malformed removal request", async () => {
+  it("leaves a removal request it cannot read pending, with nothing applied", async () => {
     const loo = await fixtures.loos.create();
     const change = await seedPending("remove", loo.id, { reason: "because" });
 
     const html = await pendingPage();
-    expect(html).toContain("malformed");
+    expect(html).toContain("This change could not be read, so it cannot be applied.");
+    expect(html).toContain("Where it failed: reason (invalid_value)");
 
     const response = await approve(change.id);
-    expect(noticeOf(response)).toBe("/admin/pending?notice=malformed");
-    expect(await statusOf(change.id)).toBe("rejected");
+    expect(noticeOf(response)).toBe("/admin/pending?notice=unreadable");
+    expect(await statusOf(change.id)).toBe("pending");
     expect((await looRow(loo.id))?.active).toBe(true);
   });
 
@@ -294,7 +280,7 @@ describe("moderating restore requests", () => {
     // Someone restores it directly between review and approval.
     const restored = await callApi(
       `/api/loos/${loo.id}/restore`,
-      jsonRequest("POST", {}, { Authorization: `Bearer ${getTestContext().issueToken()}` }),
+      jsonRequest("POST", {}, bearer()),
     );
     expect(restored.status).toBe(200);
 
@@ -306,15 +292,39 @@ describe("moderating restore requests", () => {
     expect(noticeOf(noop)).toBe("/admin/pending?notice=approved-noop");
     expect(await statusOf(change.id)).toBe("approved");
   });
+
+  it("leaves a restore request it cannot read pending, and a moderator can reject it", async () => {
+    const loo = await fixtures.loos.create();
+    await removeLoo(loo);
+    const change = await seedPending("restore", loo.id, { details: 5 });
+
+    const html = await pendingPage();
+    expect(html).toContain("This change could not be read, so it cannot be applied.");
+    expect(html).toContain("Where it failed: details (invalid_type)");
+
+    const response = await approve(change.id);
+    expect(noticeOf(response)).toBe("/admin/pending?notice=unreadable");
+    expect(await statusOf(change.id)).toBe("pending");
+    expect((await looRow(loo.id))?.active).toBe(false);
+
+    const rejected = await callApi(`/admin/pending/${change.id}/reject`, {
+      method: "POST",
+      headers: adminHeaders(),
+    });
+    expect(noticeOf(rejected)).toBe("/admin/pending?notice=rejected");
+    expect(await statusOf(change.id)).toBe("rejected");
+    expect((await looRow(loo.id))?.active).toBe(false);
+  });
 });
 
 describe("pending queue pagination and count", () => {
+  // Each on a toilet of its own: changes to one toilet are one entry of the queue.
   const seedMany = async (count: number) => {
-    const loo = await fixtures.loos.create();
     // Recent but in the past, so other tests' rows are never pushed off page 1.
     const base = Date.now() - (count + 1) * 1000;
     const rows = [];
     for (let i = 0; i < count; i++) {
+      const loo = await fixtures.loos.create();
       rows.push(
         await seedPending(
           "update",
@@ -327,23 +337,25 @@ describe("pending queue pagination and count", () => {
     return rows;
   };
 
-  const rowsOnPage = (html: string) =>
-    (html.match(/action="\/admin\/pending\/[^"]+\/approve"/g) ?? []).length;
+  /** Entries on a page: a card, or a block of changes to one toilet. */
+  const entriesOnPage = (html: string) => (html.match(/<li class="admin-card"/g) ?? []).length;
 
-  it("pages the queue 25 at a time, oldest first by default", async () => {
+  it("pages the queue 25 entries at a time, oldest first by default", async () => {
     const seeded = await seedMany(30);
     const newest = seeded.at(-1);
-    const total = await new PendingChangeService(getPrismaClient()).countPending();
-    const pageCount = Math.ceil(total / 25);
+    const service = new PendingChangeService(getPrismaClient());
+    const total = await service.countPending();
+    const { pageCount } = await service.listForReview();
+    expect(pageCount).toBeGreaterThan(1);
 
     const first = await pendingPage();
-    expect(rowsOnPage(first)).toBe(25);
+    expect(entriesOnPage(first)).toBe(25);
     expect(first).toContain(`${total} pending changes · Page 1 of ${pageCount}`);
-    expect(first).not.toContain(`/admin/pending/${newest?.id}/approve`);
+    expect(first).not.toContain(`/admin/pending/${newest?.id}/reject`);
     expect(first).toContain('rel="next" href="/admin/pending?page=2"');
 
     const newestFirst = await pendingPage("?order=newest");
-    expect(newestFirst).toContain(`/admin/pending/${newest?.id}/approve`);
+    expect(newestFirst).toContain(`/admin/pending/${newest?.id}/reject`);
     expect(newestFirst).toContain('rel="next" href="/admin/pending?page=2&amp;order=newest"');
     // A decision on this page comes back to it.
     expect(newestFirst).toContain('<input type="hidden" name="order" value="newest"/>');
@@ -358,14 +370,23 @@ describe("pending queue pagination and count", () => {
     expect(beyond).toContain(`Page ${pageCount} of ${pageCount}`);
   });
 
+  it("shows page 1, oldest first, for a junk page or order", async () => {
+    await seedMany(1);
+    for (const query of ["?page=abc&order=random", "?page=0&order=NEWEST", "?page=-4&order="]) {
+      const html = await pendingPage(query);
+      expect(html, query).toMatch(/pending changes? · Page 1 of/);
+      expect(html, query).not.toContain('name="order" value="newest"');
+    }
+  });
+
   it("lists pages through the service with stable ordering", async () => {
     await seedMany(3);
     const service = new PendingChangeService(getPrismaClient());
-    const page = await service.listPending({ pageSize: 2, order: "newest" });
-    expect(page.rows).toHaveLength(2);
+    const page = await service.listForReview({ pageSize: 2, order: "newest" });
+    expect(page.entries).toHaveLength(2);
     expect(page.pageSize).toBe(2);
     expect(page.total).toBe(await service.countPending());
-    const [a, b] = page.rows;
+    const [a, b] = page.entries.map(([item]) => item?.change);
     expect(a && b && a.submitted_at.getTime() >= b.submitted_at.getTime()).toBe(true);
   });
 

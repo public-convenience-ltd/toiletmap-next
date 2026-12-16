@@ -39,16 +39,14 @@ export const DAYS = [
 
 export const SHORT_DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"] as const;
 
-/** Indexes (Monday = 0) of the weekdays. */
-export const WEEKDAY_INDEXES = [0, 1, 2, 3, 4] as const;
-
 export const DEFAULT_DAY_HOURS: [string, string] = ["09:00", "17:00"];
 export const TWENTY_FOUR_HOURS: [string, string] = ["00:00", "00:00"];
 
 /** The time zone every toilet's hours are expressed in. */
 export const TIME_ZONE = "Europe/London";
 
-const TIME_PATTERN = /^(([01][0-9]|2[0-3]):[0-5][0-9]|24:00)$/;
+/** "HH:mm", 00:00 to 24:00: what {@link isValidTime} accepts. */
+export const TIME_PATTERN = /^(([01][0-9]|2[0-3]):[0-5][0-9]|24:00)$/;
 const MINUTES_PER_DAY = 24 * 60;
 
 // ── Predicates ────────────────────────────────────────────────────────────────
@@ -66,9 +64,6 @@ export function is24h(day: DayLike | null | undefined): boolean {
   if (day?.length !== 2 || day[0] === "") return false;
   return day[0] === day[1] || (day[0] === "00:00" && day[1] === "24:00");
 }
-
-/** Alias kept for existing callers (design system and admin UI). */
-export const isTwentyFourHours = is24h;
 
 /** True for a day marked closed (an empty array). */
 export function isClosedDay(day: DayLike | null | undefined): boolean {

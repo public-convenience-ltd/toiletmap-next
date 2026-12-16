@@ -1,10 +1,16 @@
+import type {
+  LooListResponse,
+  LooSearchResponse,
+  NearbyLooListResponse,
+  QueuedChangeResponse,
+  StatisticsResponse,
+  WriteAccessResponse,
+} from "@toiletmap/api-contract";
 import type { Context, MiddlewareHandler } from "hono";
 import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { every } from "hono/combine";
 import { canWriteDirectly, isConfirmedAdmin } from "../../auth/access";
-import { extractContributor } from "../../auth/contributor";
-import { optionalAuth } from "../../auth/middleware";
 import {
   HEAVY_PROXIMITY_RADIUS,
   HEAVY_SEARCH_LIMIT,
@@ -12,6 +18,7 @@ import {
   MIN_GEOHASH_PREFIX_LENGTH,
   SEARCH_CACHE_SECONDS,
 } from "../../common/constants";
+import type { ErrorResponse, ValidationErrorResponse } from "../../common/responses";
 import { validate } from "../../common/validator";
 import {
   type CacheKeyValue,
@@ -19,35 +26,34 @@ import {
   edgeCache,
   normalisedCacheKey,
 } from "../../middleware/cache";
-import { rateLimiters } from "../../middleware/cloudflare-rate-limit";
-import { writeModeGate } from "../../middleware/write-mode";
-import type { Prisma } from "../../prisma";
-import { generateLooId } from "../../services/loo";
 import {
-  clearRemovalOnReactivate,
-  diffMutation,
-  isEmptyMutation,
-  isStaleBase,
-} from "../../services/loo/diff";
-import type {
-  DailyCapResult,
-  LooMutationBase,
-  StateChangeResult,
-} from "../../services/loo/loo.service";
+  clientIpKey,
+  isOverRateLimit,
+  rateLimiters,
+  rateLimitResponse,
+} from "../../middleware/cloudflare-rate-limit";
+import { writeModeGate } from "../../middleware/write-mode";
+import type { StateChangeResult } from "../../services/loo/loo.service";
 import { toCompressedLoo, toSearchLoo } from "../../services/loo/mappers";
-import type { WriteActor } from "../../services/loo/persistence";
 import type { LooResponse } from "../../services/loo/types";
+import type { WriteRefusal } from "../../services/loo-write/write-guards";
+import {
+  createLoo,
+  type QueueReason,
+  reportLoo,
+  restoreLoo,
+  updateLoo,
+  verifyLoo,
+  type WriteRequest,
+  writeAccess,
+} from "../../services/loo-write/write-pipeline";
 import {
   scheduleDailyCapAlert,
   scheduleModerationAlert,
   scheduleRemovalAlert,
 } from "../../services/moderation-alert";
-import type {
-  PendingChangeType,
-  PendingPayload,
-} from "../../services/pending-change/pending-change.service";
-import { parseAccountDailyCap, runUnderDailyCap } from "../../services/write-caps";
-import type { AppContext, AppVariables, Env, RequestUser } from "../../types";
+import { getWriteMode } from "../../services/write-mode";
+import type { AppContext, AppVariables, Env } from "../../types";
 import {
   DUMP_CACHE_CONTROL,
   DUMP_EDGE_TTL_SECONDS,
@@ -56,10 +62,22 @@ import {
   LOO_DETAIL_CACHE_CONTROL,
   LOO_IDS_CACHE_CONTROL,
   looEtag,
+  PERSONAL_CACHE_CONTROL,
   UPDATES_CACHE_CONTROL,
 } from "../../utils/http-cache";
 import { badRequest, notFound } from "../shared/route-helpers";
-import type { MetricsQuery, SearchQuery } from "./schemas";
+import {
+  CONFLICT_MESSAGE,
+  type CompressedLooListResponse,
+  type ConflictResponse,
+  type DumpResponse,
+  type ReportListResponse,
+  type RestoredLooResponse,
+  type SavedLooResponse,
+  type StateConflictResponse,
+  type UpdatesResponse,
+  type VerifyResponse,
+} from "./responses";
 import {
   createMutationSchema,
   dumpQuerySchema,
@@ -67,7 +85,6 @@ import {
   geohashQuerySchema,
   idsQuerySchema,
   looIdParamSchema,
-  metricsQuerySchema,
   proximitySchema,
   reportSchema,
   reportsQuerySchema,
@@ -76,47 +93,17 @@ import {
   statisticsQuerySchema,
   updateMutationSchema,
   updatesQuerySchema,
+  writeAccessQuerySchema,
 } from "./schemas";
-import {
-  checkNonAdminFields,
-  checkNonAdminLocation,
-  idNotAllowedRefusal,
-  isLargeMove,
-  isMove,
-  type WriteRefusal,
-} from "./write-guards";
 
+// Mounted under app.ts's `/api/*` optionalAuth, so `c.get("user")` is already
+// set for a signed-in caller.
 const loosRouter = new Hono<{ Variables: AppVariables; Bindings: Env }>();
 
 // The write kill switch (services/write-mode.ts): read-only refuses every
-// POST/PUT here with a 503, whoever sends it; queue mode is applied by each
-// write route through decideWrite. Reads never consult it.
+// POST/PUT here with a 503, whoever sends it; queue mode is applied by the
+// write pipeline through decideWrite. Reads never consult it.
 loosRouter.use("*", writeModeGate());
-
-/**
- * The 1/min submission limit for writes that are queued for moderation:
- * anonymous callers by IP, signed-in callers (blocked, or block status
- * unknown) by user, so a blocked account cannot fill the queue faster than
- * an anonymous caller can. Anonymous verifies share it too.
- */
-const queuedWriteRateLimitExceeded = async (c: AppContext): Promise<Response | null> => {
-  const user = c.get("user");
-  const key = user
-    ? `anon-write:user:${user.sub}`
-    : `anon-write:${c.req.header("cf-connecting-ip") ?? "unknown"}`;
-  const { success } = await (c.env.RATE_LIMIT_ANON_WRITE?.limit({ key }) ??
-    Promise.resolve({ success: true }));
-  if (!success) {
-    return c.json(
-      {
-        message: "Too many submissions, please try again in a minute",
-        error: "rate_limit_exceeded",
-      },
-      429,
-    );
-  }
-  return null;
-};
 
 const signedInWriteLimiters = every(rateLimiters.write, rateLimiters.writeIp);
 
@@ -148,7 +135,11 @@ export const LOO_WRITE_BODY_MAX_BYTES = 64 * 1024;
 
 const writeBodyLimit = bodyLimit({
   maxSize: LOO_WRITE_BODY_MAX_BYTES,
-  onError: (c) => c.json({ message: "Request body is too large", error: "payload_too_large" }, 413),
+  onError: (c) =>
+    c.json(
+      { message: "Request body is too large", error: "payload_too_large" } satisfies ErrorResponse,
+      413,
+    ),
 });
 
 /**
@@ -156,7 +147,7 @@ const writeBodyLimit = bodyLimit({
  * applied when `isHeavy` says this request is one. Registered after the
  * route's validators so `isHeavy` can read the validated parameters, and
  * before the edge cache. Confirmed admins are exempt (the admin dataset
- * explorer pages through /search and /metrics); only a token that claims
+ * explorer pages through /search); only a token that claims
  * `access:admin` costs an Auth0 Management lookup, cached per user for 60s.
  */
 const heavyReadLimit =
@@ -192,12 +183,52 @@ const cacheForAnonymous =
 const validated = (c: Context, target: "query" | "param"): Record<string, CacheKeyValue> =>
   (c.req.valid as (target: "query" | "param") => Record<string, CacheKeyValue>)(target);
 
-const CONFLICT_MESSAGE = "This toilet was changed by someone else while you were editing.";
+/**
+ * The 1/min submission limit for writes that are queued for moderation:
+ * anonymous callers by IP, signed-in callers (blocked, or block status
+ * unknown) by user, so a blocked account cannot fill the queue faster than
+ * an anonymous caller can. Anonymous verifies share it too. True when the
+ * caller is over it (answered with {@link tooManySubmissions}).
+ */
+const queuedWriteRateLimitExceeded = (c: AppContext): Promise<boolean> => {
+  const user = c.get("user");
+  return isOverRateLimit(c, {
+    binding: "RATE_LIMIT_ANON_WRITE",
+    key: user ? `anon-write:user:${user.sub}` : `anon-write:${clientIpKey(c)}`,
+    name: "anon-write",
+  });
+};
 
-const stripMutationBase = ({ areaId: _areaId, ...loo }: LooMutationBase): LooResponse => loo;
+const tooManySubmissions = (c: AppContext) =>
+  rateLimitResponse(c, "Too many submissions, please try again in a minute");
+
+/**
+ * This request as the write pipeline (services/loo-write/write-pipeline.ts)
+ * takes it: the caller, the services, and the checks and alerts that need the
+ * request, bound to it.
+ */
+const writeRequest = (c: AppContext): WriteRequest => {
+  const user = c.get("user");
+  return {
+    user,
+    writeMode: c.get("writeMode"),
+    env: c.env,
+    ip: c.req.header("cf-connecting-ip") ?? null,
+    looService: c.get("looService"),
+    pendingChangeService: c.get("pendingChangeService"),
+    canWriteDirectly: () => canWriteDirectly(c, user),
+    isConfirmedAdmin: () => isConfirmedAdmin(c, user),
+    queuedWriteLimited: () => queuedWriteRateLimitExceeded(c),
+    alerts: {
+      queued: () => scheduleModerationAlert(c),
+      dailyCap: (details) => scheduleDailyCapAlert(c, details),
+      removal: (looId) => scheduleRemovalAlert(c, looId),
+    },
+  };
+};
 
 const conflictResponse = (c: AppContext, current: LooResponse) =>
-  c.json({ message: CONFLICT_MESSAGE, error: "conflict", current }, 409);
+  c.json({ message: CONFLICT_MESSAGE, error: "conflict", current } satisfies ConflictResponse, 409);
 
 /**
  * Body of a successful authenticated create/update: the loo plus its map tuple
@@ -205,99 +236,18 @@ const conflictResponse = (c: AppContext, current: LooResponse) =>
  * cache straight away instead of re-downloading the dump.
  */
 const savedLooResponse = (c: AppContext, loo: LooResponse, status: 200 | 201) =>
-  c.json({ ...loo, compressed: toCompressedLoo(loo) }, status);
+  c.json({ ...loo, compressed: toCompressedLoo(loo) } satisfies SavedLooResponse, status);
 
-/** Bounded retries when a concurrent write lands between our read and our update. */
-const MAX_UPDATE_ATTEMPTS = 3;
+/** A non-admin write refused by a write guard (see services/loo-write/write-guards.ts). */
+const refuseWrite = (c: AppContext, refusal: WriteRefusal) =>
+  c.json(refusal satisfies ValidationErrorResponse, 400);
 
-/**
- * Who a direct write is attributed to: the caller's contributor name and
- * Auth0 sub (stored privately in `toilets.updated_by_sub`); both null when
- * anonymous.
- */
-const writeActor = (c: AppContext, user: RequestUser | null | undefined): WriteActor => ({
-  contributor: user ? extractContributor(user, c.env.AUTH0_PROFILE_KEY) : null,
-  sub: user?.sub ?? null,
-});
-
-/** A non-admin write refused by a write guard (see write-guards.ts). */
-const refuseWrite = (c: AppContext, refusal: WriteRefusal) => c.json(refusal, 400);
-
-/**
- * Why a write that the caller could otherwise have applied was queued (the
- * 202 body's `reason`):
- * - `large_move`: a non-admin moved a toilet more than 50 m;
- * - `daily_cap`: the account reached its daily cap of removals and moves
- *   (services/write-caps.ts);
- * - `queue_mode`: the write kill switch is in queue mode (services/write-mode.ts).
- * Writes queued because the caller is anonymous or blocked carry no reason.
- */
-type QueueReason = "large_move" | "daily_cap" | "queue_mode";
-
-/**
- * Whether a write goes straight to the map. In queue mode only confirmed
- * admins write directly (`isAdmin` is only called then); otherwise the trust
- * rule decides (canWriteDirectly).
- */
-const decideWrite = async (
-  c: AppContext,
-  user: RequestUser | null | undefined,
-  isAdmin: () => Promise<boolean>,
-): Promise<{ direct: true } | { direct: false; reason?: QueueReason }> => {
-  if (c.get("writeMode") === "queue") {
-    return (await isAdmin()) ? { direct: true } : { direct: false, reason: "queue_mode" };
-  }
-  return (await canWriteDirectly(c, user)) ? { direct: true } : { direct: false };
-};
-
-/**
- * Runs a removal or move by `user`, who could write directly, under their
- * account's daily cap (services/write-caps.ts): `{ overCap: true }` means
- * nothing was written and the change must be queued. Confirmed admins are
- * exempt, and their write runs on its own.
- */
-const writeUnderDailyCap = async <T>(
-  c: AppContext,
-  user: RequestUser | null | undefined,
-  admin: boolean,
-  write: (tx?: Prisma.TransactionClient) => Promise<T>,
-): Promise<DailyCapResult<T>> =>
-  user && !admin ? runUnderDailyCap(c, user, write) : { overCap: false, result: await write() };
-
-/**
- * Queues a change for moderation and alerts moderators (when configured).
- * Signed-in submitters are recorded (name and Auth0 sub) so approval
- * credits them. `reason` explains a queued write from a caller who could
- * otherwise have written directly; a `daily_cap` one also posts the
- * daily-cap alert.
- */
-const queueForModeration = async (
-  c: AppContext,
-  type: PendingChangeType,
-  payload: PendingPayload,
-  looId: string | null,
-  baseUpdatedAt: string | Date | null | undefined,
-  reason?: QueueReason,
-) => {
-  const user = c.get("user");
-  const submitter = writeActor(c, user);
-  const { id } = await c.get("pendingChangeService").queue(type, payload, {
-    looId,
-    ip: c.req.header("cf-connecting-ip") ?? null,
-    baseUpdatedAt: baseUpdatedAt ? new Date(baseUpdatedAt) : null,
-    submittedBy: submitter.contributor,
-    submitterSub: submitter.sub,
-  });
-  scheduleModerationAlert(c);
-  if (reason === "daily_cap" && user && looId) {
-    scheduleDailyCapAlert(c, {
-      sub: user.sub,
-      looId,
-      cap: parseAccountDailyCap(c.env.ACCOUNT_DAILY_CAP),
-    });
-  }
-  return c.json(reason ? { queued: true, id, reason } : { queued: true, id }, 202);
-};
+/** A change queued for moderation; `reason` only when the caller could have written directly. */
+const queuedResponse = (c: AppContext, { id, reason }: { id: string; reason?: QueueReason }) =>
+  c.json(
+    (reason ? { queued: true, id, reason } : { queued: true, id }) satisfies QueuedChangeResponse,
+    202,
+  );
 
 /** Maps a refused or completed report/restore to its HTTP response. */
 const stateChangeResponse = (c: AppContext, result: StateChangeResult) => {
@@ -314,7 +264,7 @@ const stateChangeResponse = (c: AppContext, result: StateChangeResult) => {
           message: "This toilet has already been removed from the map.",
           error: "already_removed",
           current: result.current,
-        },
+        } satisfies StateConflictResponse,
         409,
       );
     case "not_removed":
@@ -323,7 +273,7 @@ const stateChangeResponse = (c: AppContext, result: StateChangeResult) => {
           message: "This toilet is already on the map.",
           error: "not_removed",
           current: result.current,
-        },
+        } satisfies StateConflictResponse,
         409,
       );
     case "invalid_duplicate":
@@ -331,6 +281,8 @@ const stateChangeResponse = (c: AppContext, result: StateChangeResult) => {
         _errors: [],
         duplicateOf: { _errors: [result.message] },
       });
+    default:
+      return result satisfies never;
   }
 };
 
@@ -339,8 +291,9 @@ const stateChangeResponse = (c: AppContext, result: StateChangeResult) => {
  *
  * Map changes since a cursor previously returned by `/dump` or `/updates`.
  * Clients must send back the server's cursor, never their own clock. The
- * returned cursor trails the database clock by 120s (read before the query),
- * so rows near the boundary can be delivered twice; apply idempotently.
+ * returned cursor trails the database clock by SYNC_CURSOR_OVERLAP_SECONDS
+ * (read before the query), so rows near the boundary can be delivered twice;
+ * apply idempotently.
  * Never cached, so mutations are visible immediately.
  */
 loosRouter.get(
@@ -351,7 +304,9 @@ loosRouter.get(
     const looService = c.get("looService");
     const cursor = await looService.getSyncCursor();
     const updates = await looService.getUpdates(new Date(since));
-    return c.json({ ...updates, cursor }, 200, { "Cache-Control": UPDATES_CACHE_CONTROL });
+    return c.json({ ...updates, cursor } satisfies UpdatesResponse, 200, {
+      "Cache-Control": UPDATES_CACHE_CONTROL,
+    });
   },
 );
 
@@ -382,33 +337,27 @@ loosRouter.get(
   ),
   async (c) => {
     const { geohash } = c.req.valid("param");
-    const { active, compressed, summary } = c.req.valid("query");
+    // `summary` is accepted (and kept in the cache key) but returns the full loos.
+    const { active, compressed } = c.req.valid("query");
     const looService = c.get("looService");
 
     if (compressed) {
       const loos = await looService.getWithinGeohashCompressed(geohash, active);
       c.set("resultCount", loos.length);
-      return c.json({ data: loos, count: loos.length });
-    }
-
-    if (summary) {
-      const loos = await looService.getWithinGeohashSummary(geohash, active);
-      c.set("resultCount", loos.length);
-      return c.json({ data: loos, count: loos.length });
+      return c.json({ data: loos, count: loos.length } satisfies CompressedLooListResponse);
     }
 
     const loos = await looService.getWithinGeohash(geohash, active);
     c.set("resultCount", loos.length);
-    return c.json({ data: loos, count: loos.length });
+    return c.json({ data: loos, count: loos.length } satisfies LooListResponse);
   },
 );
 
 /**
- * GET /loos/dump[?rich=true]
+ * GET /loos/dump
  *
- * Every active, located loo: compressed `[id, geohash, filterMask]` tuples by
- * default, full LooResponse objects with `rich=true` (heavy; for API
- * consumers). The body carries a sync `cursor` for `/updates`.
+ * Every active, located loo as compressed `[id, geohash, filterMask]` tuples,
+ * with a sync `cursor` for `/updates`.
  *
  * Freshness: the ETag is a dataset version (see LooService.getDatasetVersion), so
  * `If-None-Match` revalidation is a single cheap query and a 304. The
@@ -417,34 +366,29 @@ loosRouter.get(
  * carries the cursor from when it was built, which is older and therefore
  * still safe (it only widens the next `/updates` window).
  */
-loosRouter.get(
-  "/dump",
-  validate("query", dumpQuerySchema, "Invalid dump query"),
-  heavyReadLimit((c) => validated(c, "query").rich === true),
-  async (c) => {
-    const { rich } = c.req.valid("query");
-    const looService = c.get("looService");
+loosRouter.get("/dump", validate("query", dumpQuerySchema, "Invalid dump query"), async (c) => {
+  const looService = c.get("looService");
 
-    // Read before the dump query: see LooService.getSyncCursor.
-    const version = await looService.getDatasetVersion();
-    const etag = dumpEtag(version, rich);
-    const headers = { "Cache-Control": DUMP_CACHE_CONTROL, ETag: etag };
+  // Read before the dump query: see LooService.getSyncCursor.
+  const version = await looService.getDatasetVersion();
+  const etag = dumpEtag(version);
+  const headers = { "Cache-Control": DUMP_CACHE_CONTROL, ETag: etag };
 
-    if (etagMatches(c.req.header("If-None-Match"), etag)) {
-      return c.body(null, 304, headers);
-    }
+  if (etagMatches(c.req.header("If-None-Match"), etag)) {
+    return c.body(null, 304, headers);
+  }
 
-    const { origin } = new URL(c.req.url);
-    const key = `${origin}/api/loos/dump?rich=${rich}&v=${encodeURIComponent(etag)}`;
-    const cached = await edgeCache.match(c, key, DUMP_CACHE_CONTROL);
-    if (cached) return cached;
+  const { origin } = new URL(c.req.url);
+  const key = `${origin}/api/loos/dump?v=${encodeURIComponent(etag)}`;
+  const cached = await edgeCache.match(c, key, DUMP_CACHE_CONTROL);
+  if (cached) return cached;
 
-    const data = rich ? await looService.getAll() : await looService.getAllCompressed();
-    const response = c.json({ data, count: data.length, cursor: version.cursor }, 200, headers);
-    edgeCache.put(c, key, response, DUMP_EDGE_TTL_SECONDS);
-    return response;
-  },
-);
+  const data = await looService.getAllCompressed();
+  const body = { data, count: data.length, cursor: version.cursor } satisfies DumpResponse;
+  const response = c.json(body, 200, headers);
+  edgeCache.put(c, key, response, DUMP_EDGE_TTL_SECONDS);
+  return response;
+});
 
 /** GET /loos/proximity */
 loosRouter.get(
@@ -460,7 +404,7 @@ loosRouter.get(
       includeInactive,
       excludeId: exclude,
     });
-    return c.json({ data: loos, count: loos.length });
+    return c.json({ data: loos, count: loos.length } satisfies NearbyLooListResponse);
   },
 );
 
@@ -497,22 +441,7 @@ loosRouter.get(
       page: params.page,
       pageSize: params.limit,
       hasMore,
-    });
-  },
-);
-
-/** GET /loos/metrics */
-loosRouter.get(
-  "/metrics",
-  validate("query", metricsQuerySchema, "Invalid metrics query"),
-  heavyReadLimit(() => true),
-  async (c) => {
-    const looService = c.get("looService");
-    const { recentWindowDays, ...params } = c.req.valid("query") as MetricsQuery;
-    const metrics = await looService.getSearchMetrics(params as SearchQuery, {
-      recentWindowDays,
-    });
-    return c.json(metrics);
+    } satisfies LooSearchResponse);
   },
 );
 
@@ -520,7 +449,7 @@ loosRouter.get(
  * Seconds `/loos/statistics` is cached, in browsers and the edge cache. The counts are a
  * public overview, so ten minutes of staleness is fine.
  */
-export const STATISTICS_CACHE_SECONDS = 600;
+const STATISTICS_CACHE_SECONDS = 600;
 
 /**
  * GET /loos/statistics: headline and per-area counts for the website's explorer page.
@@ -534,27 +463,47 @@ loosRouter.get(
   cacheResponse(STATISTICS_CACHE_SECONDS, (c) => normalisedCacheKey(c, "loos/statistics", {})),
   async (c) => {
     const looService = c.get("looService");
-    return c.json(await looService.getStatistics());
+    return c.json((await looService.getStatistics()) satisfies StatisticsResponse);
+  },
+);
+
+/**
+ * GET /loos/write-access: whether this caller's loo writes would go live
+ * straight away now (see writeAccess). The site asks before showing a form,
+ * so its promise is the server's. Per caller: never stored by any cache.
+ * Reads skip writeModeGate, so the mode is read here.
+ */
+loosRouter.get(
+  "/write-access",
+  validate("query", writeAccessQuerySchema, "Invalid write-access query"),
+  async (c) => {
+    const access = await writeAccess({ ...writeRequest(c), writeMode: await getWriteMode(c.env) });
+    return c.json(access satisfies WriteAccessResponse, 200, {
+      "Cache-Control": PERSONAL_CACHE_CONTROL,
+    });
   },
 );
 
 /** GET /loos/:id/reports */
 loosRouter.get(
   "/:id/reports",
-  optionalAuth,
   validate("param", looIdParamSchema, "Invalid id path parameter"),
   validate("query", reportsQuerySchema, "Invalid reports query parameter"),
   async (c) => {
     const { id } = c.req.valid("param");
     const { hydrate } = c.req.valid("query");
     const looService = c.get("looService");
-    const reports = await looService.getReports(id, {
-      hydrate,
-      // Auth0 must still grant access:admin (and not block the user): the
-      // token's claim alone would outlive a revocation by up to 24 h.
-      includeContributors: await isConfirmedAdmin(c, c.get("user")),
-    });
-    return c.json({ data: reports, count: reports.length });
+    // Auth0 must still grant access:admin (and not block the user): the
+    // token's claim alone would outlive a revocation by up to 24 h.
+    const includeContributors = await isConfirmedAdmin(c, c.get("user"));
+    const reports = await looService.getReports(id, { hydrate, includeContributors });
+    // Contributor names are personal: no cache may keep that copy.
+    const headers = includeContributors ? { "Cache-Control": PERSONAL_CACHE_CONTROL } : undefined;
+    return c.json(
+      { data: reports, count: reports.length } satisfies ReportListResponse,
+      200,
+      headers,
+    );
   },
 );
 
@@ -584,7 +533,7 @@ loosRouter.get("/", validate("query", idsQuerySchema, "Invalid ids query paramet
   const { ids } = c.req.valid("query");
   const looService = c.get("looService");
   const loos = await looService.getByIds(ids);
-  return c.json({ data: loos, count: loos.length }, 200, {
+  return c.json({ data: loos, count: loos.length } satisfies LooListResponse, 200, {
     "Cache-Control": LOO_IDS_CACHE_CONTROL,
   });
 });
@@ -592,42 +541,23 @@ loosRouter.get("/", validate("query", idsQuerySchema, "Invalid ids query paramet
 /** POST /loos */
 loosRouter.post(
   "/",
-  optionalAuth,
   authenticatedWriteRateLimit,
   writeBodyLimit,
   validate("json", createMutationSchema, "Invalid create request body"),
   async (c) => {
-    const user = c.get("user");
-    const { id: requestedId, ...rest } = c.req.valid("json");
-
-    // Only confirmed admins choose ids or set the admin-only fields; the
-    // write guards apply whether the create is written or queued.
-    const admin = await isConfirmedAdmin(c, user);
-    if (!admin) {
-      if (requestedId !== undefined) return refuseWrite(c, idNotAllowedRefusal());
-      const refused = checkNonAdminFields(rest) ?? checkNonAdminLocation(rest.location);
-      if (refused) return refuseWrite(c, refused);
+    const result = await createLoo(writeRequest(c), c.req.valid("json"));
+    switch (result.status) {
+      case "refused":
+        return refuseWrite(c, result.refusal);
+      case "rate_limited":
+        return tooManySubmissions(c);
+      case "queued":
+        return queuedResponse(c, result);
+      case "created":
+        return savedLooResponse(c, result.loo, 201);
+      default:
+        return result satisfies never;
     }
-
-    const decision = await decideWrite(c, user, async () => admin);
-    if (!decision.direct) {
-      // Anonymous, blocked, block status unknown, or queue mode: queue for
-      // approval. Approval generates the id.
-      const limited = await queuedWriteRateLimitExceeded(c);
-      if (limited) return limited;
-      return queueForModeration(c, "create", rest, null, null, decision.reason);
-    }
-
-    // Signed in and not blocked: direct write
-    const id = requestedId ?? generateLooId();
-
-    const looService = c.get("looService");
-    const existing = await looService.getById(id);
-    if (existing) return c.json({ message: `Loo with id ${id} already exists` }, 409);
-
-    const created = await looService.create(id, rest, writeActor(c, user));
-    if (!created) throw new Error(`Failed to reload loo ${id} after creation`);
-    return savedLooResponse(c, created, 201);
   },
 );
 
@@ -640,152 +570,37 @@ loosRouter.post(
  * (the `updatedAt` the client loaded) turns on optimistic concurrency: a
  * mismatch returns 409 with the current record.
  *
- * Only confirmed admins may create a toilet with PUT (an unknown id is a 404
- * for everyone else) or use the admin-only fields; a non-admin move of more
- * than 50 m is queued even for a trusted caller (202, `reason: "large_move"`).
- * See write-guards.ts.
+ * PUT never creates: an unknown id is a 404 for every caller, admins included
+ * (new toilets are POSTed). Only confirmed admins may use the admin-only
+ * fields; a non-admin move of more than 50 m is queued even for a trusted
+ * caller (202, `reason: "large_move"`). See services/loo-write/write-guards.ts.
  */
 loosRouter.put(
   "/:id",
-  optionalAuth,
   authenticatedWriteRateLimit,
   writeBodyLimit,
   validate("param", looIdParamSchema, "Invalid id path parameter"),
   validate("json", updateMutationSchema, "Invalid upsert request body"),
   async (c) => {
-    const user = c.get("user");
-    const { id } = c.req.valid("param");
-    const { baseUpdatedAt, ...mutation } = c.req.valid("json");
-    const looService = c.get("looService");
-
-    const admin = await isConfirmedAdmin(c, user);
-    if (!admin) {
-      const refused = checkNonAdminFields(mutation);
-      if (refused) return refuseWrite(c, refused);
-    }
-
-    const decision = await decideWrite(c, user, async () => admin);
-    if (!decision.direct) {
-      // Anonymous, blocked, block status unknown, or queue mode: queue the
-      // diff for approval. The queued-write limit is spent only on a change
-      // that is actually queued, so a refused one can be fixed and resent.
-      const existing = await looService.getMutationBase(id);
-      // Untrusted callers can only suggest edits to toilets that exist.
-      if (!existing) return notFound(c, "Loo not found");
-      if (isStaleBase(baseUpdatedAt, existing.updatedAt)) {
-        return conflictResponse(c, stripMutationBase(existing));
-      }
-
-      const changes = diffMutation(mutation, existing);
-      if (!admin) {
-        const refused = checkNonAdminLocation(changes.location);
-        if (refused) return refuseWrite(c, refused);
-      }
-      if (isEmptyMutation(changes)) {
-        return c.json({ queued: false, unchanged: true }, 200);
-      }
-
-      const limited = await queuedWriteRateLimitExceeded(c);
-      if (limited) return limited;
-      return queueForModeration(
-        c,
-        "update",
-        changes,
-        id,
-        baseUpdatedAt ?? existing.updatedAt,
-        decision.reason,
-      );
-    }
-
-    // Signed in and not blocked: direct write
-    const actor = writeActor(c, user);
-
-    for (let attempt = 1; attempt <= MAX_UPDATE_ATTEMPTS; attempt++) {
-      const existing = await looService.getMutationBase(id);
-
-      if (!existing) {
-        // Only admins may create with PUT (upsert); for everyone else an
-        // unknown id is a 404, as for queued edits. The client only PUTs
-        // to toilets it loaded and creates with POST.
-        if (!admin) return notFound(c, "Loo not found");
-        const saved = await looService.upsert(id, mutation, actor);
-        if (!saved) throw new Error(`Failed to reload loo ${id} after upsert`);
-        return savedLooResponse(c, saved, 201);
-      }
-
-      if (isStaleBase(baseUpdatedAt, existing.updatedAt)) {
-        return conflictResponse(c, stripMutationBase(existing));
-      }
-
-      const changes = clearRemovalOnReactivate(diffMutation(mutation, existing), existing);
-
-      if (!admin) {
-        // Checked on the diff, so an unchanged location never blocks other edits.
-        const refused = checkNonAdminLocation(changes.location);
-        if (refused) return refuseWrite(c, refused);
-        if (isLargeMove(existing.location, changes.location)) {
-          // A big move goes to a moderator even from a trusted contributor.
-          const limited = await queuedWriteRateLimitExceeded(c);
-          if (limited) return limited;
-          return queueForModeration(
-            c,
-            "update",
-            changes,
-            id,
-            baseUpdatedAt ?? existing.updatedAt,
-            "large_move",
-          );
-        }
-      }
-
-      if (isEmptyMutation(changes)) {
-        return savedLooResponse(c, stripMutationBase(existing), 200);
-      }
-
-      // Guard the write with the version we diffed against so a concurrent
-      // edit between read and write is never silently overwritten. A move
-      // counts toward the daily cap, so it is written under the cap's lock.
-      const update = (tx?: Prisma.TransactionClient) =>
-        looService.updateExisting(id, changes, actor, {
-          expectedUpdatedAt: existing.updatedAt,
-          tx,
-        });
-      const capped = isMove(existing.location, changes.location)
-        ? await writeUnderDailyCap(c, user, admin, update)
-        : { overCap: false as const, result: await update() };
-      if (capped.overCap) {
-        const limited = await queuedWriteRateLimitExceeded(c);
-        if (limited) return limited;
-        return queueForModeration(
-          c,
-          "update",
-          changes,
-          id,
-          baseUpdatedAt ?? existing.updatedAt,
-          "daily_cap",
-        );
-      }
-      const result = capped.result;
-
-      if (result.status === "updated") {
-        if (!result.loo) throw new Error(`Failed to reload loo ${id} after update`);
-        // Only an admin can take a toilet off the map with PUT.
-        if (changes.active === false && existing.active !== false) scheduleRemovalAlert(c, id);
+    const result = await updateLoo(writeRequest(c), c.req.valid("param").id, c.req.valid("json"));
+    switch (result.status) {
+      case "refused":
+        return refuseWrite(c, result.refusal);
+      case "rate_limited":
+        return tooManySubmissions(c);
+      case "queued":
+        return queuedResponse(c, result);
+      case "not_found":
+        return notFound(c, "Loo not found");
+      case "conflict":
+        return conflictResponse(c, result.current);
+      case "unchanged":
+        return c.json({ queued: false, unchanged: true } satisfies QueuedChangeResponse, 200);
+      case "saved":
         return savedLooResponse(c, result.loo, 200);
-      }
-
-      // The record changed (or vanished) under us. A client that sent a base
-      // version gets an explicit conflict; otherwise re-read and re-diff.
-      if (baseUpdatedAt !== undefined) {
-        const current = await looService.getMutationBase(id);
-        if (current) return conflictResponse(c, stripMutationBase(current));
-      }
+      default:
+        return result satisfies never;
     }
-
-    return c.json(
-      { message: CONFLICT_MESSAGE, error: "conflict", current: await looService.getById(id) },
-      409,
-    );
   },
 );
 
@@ -800,51 +615,20 @@ loosRouter.put(
  */
 loosRouter.post(
   "/:id/report",
-  optionalAuth,
   authenticatedWriteRateLimit,
   writeBodyLimit,
   validate("param", looIdParamSchema, "Invalid id path parameter"),
   validate("json", reportSchema, "Invalid report request body"),
   async (c) => {
-    const user = c.get("user");
-    const { id } = c.req.valid("param");
-    const { baseUpdatedAt, ...input } = c.req.valid("json");
-    const looService = c.get("looService");
-
-    const isAdmin = () => isConfirmedAdmin(c, user);
-    const decision = await decideWrite(c, user, isAdmin);
-    let reason = decision.direct ? undefined : decision.reason;
-    if (decision.direct) {
-      const actor = writeActor(c, user);
-      const capped = await writeUnderDailyCap(c, user, await isAdmin(), (tx) =>
-        looService.report(id, input, actor, { baseUpdatedAt, tx }),
-      );
-      if (!capped.overCap) {
-        if (capped.result.status === "updated") scheduleRemovalAlert(c, id);
-        return stateChangeResponse(c, capped.result);
-      }
-      reason = "daily_cap";
+    const result = await reportLoo(writeRequest(c), c.req.valid("param").id, c.req.valid("json"));
+    switch (result.status) {
+      case "rate_limited":
+        return tooManySubmissions(c);
+      case "queued":
+        return queuedResponse(c, result);
+      default:
+        return stateChangeResponse(c, result);
     }
-
-    const checked = await looService.checkReport(id, input, { baseUpdatedAt });
-    if (checked.status !== "ok") return stateChangeResponse(c, checked);
-
-    const limited = await queuedWriteRateLimitExceeded(c);
-    if (limited) return limited;
-
-    const payload = {
-      reason: input.reason,
-      ...(input.details ? { details: input.details } : {}),
-      ...(input.duplicateOf ? { duplicateOf: input.duplicateOf } : {}),
-    };
-    return queueForModeration(
-      c,
-      "remove",
-      payload,
-      id,
-      baseUpdatedAt ?? checked.base.updatedAt,
-      reason,
-    );
   },
 );
 
@@ -859,46 +643,29 @@ loosRouter.post(
  */
 loosRouter.post(
   "/:id/restore",
-  optionalAuth,
   authenticatedWriteRateLimit,
   writeBodyLimit,
   validate("param", looIdParamSchema, "Invalid id path parameter"),
   validate("json", restoreSchema, "Invalid restore request body"),
   async (c) => {
-    const user = c.get("user");
-    const { id } = c.req.valid("param");
-    const { baseUpdatedAt, details } = c.req.valid("json");
-    const looService = c.get("looService");
-
-    const decision = await decideWrite(c, user, () => isConfirmedAdmin(c, user));
-    if (decision.direct) {
-      const result = await looService.restore(id, writeActor(c, user), { baseUpdatedAt });
-      // `details` is a note for moderators; a direct restore has no
-      // moderator and no field to store it in, so it is not kept. Say so
-      // rather than drop it silently.
-      if (result.status === "updated" && details) {
+    const result = await restoreLoo(writeRequest(c), c.req.valid("param").id, c.req.valid("json"));
+    switch (result.status) {
+      case "rate_limited":
+        return tooManySubmissions(c);
+      case "queued":
+        return queuedResponse(c, result);
+      case "details_ignored":
         return c.json(
-          { ...result.loo, compressed: toCompressedLoo(result.loo), detailsIgnored: true },
+          {
+            ...result.loo,
+            compressed: toCompressedLoo(result.loo),
+            detailsIgnored: true,
+          } satisfies RestoredLooResponse,
           200,
         );
-      }
-      return stateChangeResponse(c, result);
+      default:
+        return stateChangeResponse(c, result);
     }
-
-    const checked = await looService.checkRestore(id, { baseUpdatedAt });
-    if (checked.status !== "ok") return stateChangeResponse(c, checked);
-
-    const limited = await queuedWriteRateLimitExceeded(c);
-    if (limited) return limited;
-
-    return queueForModeration(
-      c,
-      "restore",
-      details ? { details } : {},
-      id,
-      baseUpdatedAt ?? checked.base.updatedAt,
-      decision.reason,
-    );
   },
 );
 
@@ -913,28 +680,30 @@ loosRouter.post(
  */
 loosRouter.post(
   "/:id/verify",
-  optionalAuth,
   authenticatedWriteRateLimit,
   writeBodyLimit,
   validate("param", looIdParamSchema, "Invalid id path parameter"),
   async (c) => {
     const { id } = c.req.valid("param");
-    const user = c.get("user");
-    // In queue mode a non-admin still verifies, but under the queued-write limit.
-    if (!(await decideWrite(c, user, () => isConfirmedAdmin(c, user))).direct) {
-      const limited = await queuedWriteRateLimitExceeded(c);
-      if (limited) return limited;
+    const result = await verifyLoo(writeRequest(c), id);
+    switch (result.status) {
+      case "rate_limited":
+        return tooManySubmissions(c);
+      case "not_found":
+        return notFound(c, "Loo not found");
+      case "removed":
+        return c.json(
+          {
+            message: "This toilet has been removed from the map.",
+            error: "removed",
+          } satisfies ErrorResponse,
+          409,
+        );
+      case "verified":
+        return c.json({ id, verifiedAt: result.verifiedAt } satisfies VerifyResponse, 200);
+      default:
+        return result satisfies never;
     }
-
-    const result = await c.get("looService").verify(id, user?.sub ?? null);
-    if (result.status === "not_found") return notFound(c, "Loo not found");
-    if (result.status === "removed") {
-      return c.json(
-        { message: "This toilet has been removed from the map.", error: "removed" },
-        409,
-      );
-    }
-    return c.json({ id, verifiedAt: result.verifiedAt }, 200);
   },
 );
 

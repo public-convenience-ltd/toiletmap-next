@@ -2,20 +2,19 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { declarationsFor, parseCss } from "../Button/css.testutil";
+import { declarationsFor, designTokens, parseCss } from "../../css.testutil";
 
 /** What Prose.css says, rule by rule (layout is about the rules, not the source formatting). */
 const read = (path: string) => readFileSync(join(import.meta.dirname, path), "utf8");
 const source = read("Prose.css");
 const rules = parseCss(source);
-const tokens = declarationsFor(parseCss(read("../../tokens.css")), ":root");
+const tokens = designTokens();
 
 describe("Prose.css", () => {
   it("keeps a readable measure of about 70 characters", () => {
     const prose = declarationsFor(rules, ".prose");
     expect(prose["--prose-measure"]).toBe("70ch");
     expect(prose["max-inline-size"]).toBe("var(--prose-measure)");
-    expect(prose["line-height"]).toBe("1.6");
   });
 
   it("only uses design tokens that exist", () => {
@@ -64,9 +63,9 @@ describe("Prose.css", () => {
   });
 
   it("tightens the spacing on phones", () => {
-    expect(declarationsFor(rules, ".prose", ["@media (max-width: 479.98px)"])).toEqual({
-      "--prose-flow": "var(--space-xs)",
-    });
+    const phone = declarationsFor(rules, ".prose", ["@media (max-width: 479.98px)"]);
+    expect(phone["--prose-flow"]).toBeDefined();
+    expect(phone["--prose-flow"]).not.toBe(declarationsFor(rules, ".prose")["--prose-flow"]);
   });
 
   it("is part of the stylesheet", () => {

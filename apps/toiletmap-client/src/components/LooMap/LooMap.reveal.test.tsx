@@ -1,5 +1,5 @@
 /**
- * LooMap keeping the selected toilet in view (shared contract P1), the floating chrome
+ * LooMap keeping the selected toilet clear of the details panel, the floating chrome
  * (developer tools gating, zoom buttons) and "Find a toilet near me".
  */
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/preact";
@@ -24,7 +24,7 @@ const fakeMap = vi.hoisted(() => {
     addLayer: vi.fn(),
     removeLayer: vi.fn(),
     remove: vi.fn(),
-    getBounds: vi.fn(() => ({ contains: () => true })),
+    getBounds: vi.fn(() => ({ contains: (): boolean => true })),
     on: vi.fn((_event: string, _handler: () => void) => m),
   };
   m.setView.mockReturnValue(m);
@@ -68,7 +68,7 @@ vi.mock("./MapMarkers", () => ({
     focusMarkerRef,
   }: {
     data: CompressedLoo[];
-    onToiletSelect: (loo: LooDetail) => void;
+    onToiletSelect: (loo: LooDetail, options?: { keepView?: boolean }) => void;
     focusMarkerRef?: { current: ((id: string) => boolean) | null };
   }) {
     if (focusMarkerRef) focusMarkerRef.current = focusMarker;
@@ -77,6 +77,16 @@ vi.mock("./MapMarkers", () => ({
         {data.map(([id]) => (
           <button key={id} type="button" onClick={() => onToiletSelect(looFor(id))}>
             Marker {id}
+          </button>
+        ))}
+        {/* A tap whose details arrived after the visitor moved the map (MapMarkers). */}
+        {data.map(([id]) => (
+          <button
+            key={`${id}-moved`}
+            type="button"
+            onClick={() => onToiletSelect(looFor(id), { keepView: true })}
+          >
+            Marker {id} after a move
           </button>
         ))}
       </div>
@@ -122,11 +132,11 @@ vi.mock("../ToiletDetailsPanel", () => ({
 const mapState = vi.hoisted(() => ({ current: null as unknown as MapDataState }));
 vi.mock("./useMapData", () => ({ useMapData: () => mapState.current }));
 
-const getLooById = vi.hoisted(() => vi.fn());
+const getLooDetail = vi.hoisted(() => vi.fn());
 vi.mock("../../api/loos", () => ({
-  getLooById,
-  getLooDetail: vi.fn(async () => ({ loo: null, fresh: false })),
+  getLooDetail,
   peekLooDetail: vi.fn(() => null),
+  primeLooDetail: vi.fn(),
 }));
 
 const looFor = (id: string): LooDetail =>
@@ -210,10 +220,11 @@ beforeEach(() => {
     lastChange: null,
     refresh: () => undefined,
   };
-  getLooById.mockReset();
-  getLooById.mockImplementation(async (_api: string, id: string) => looFor(id));
+  getLooDetail.mockReset();
+  getLooDetail.mockImplementation(async (id: string) => ({ loo: looFor(id), fresh: true }));
   for (const fn of Object.values(fakeMap)) if (vi.isMockFunction(fn)) fn.mockClear();
   fakeMap.getZoom.mockReturnValue(13);
+  fakeMap.getBounds.mockReturnValue({ contains: () => true });
   fakeLayers.length = 0;
   focusMarker.mockClear();
   panel.props = null;
@@ -241,7 +252,7 @@ const TOP = 128;
 describe("LooMap keeps the selected marker in view", () => {
   it("centres a deep-linked toilet in the map left free by the bar and the panel", async () => {
     window.history.replaceState(null, "", "/loos/aaa");
-    render(<LooMap apiUrl="" initialToiletId="aaa" />);
+    render(<LooMap initialToiletId="aaa" />);
     await screen.findByRole("heading", { name: "Toilet aaa" });
     await waitFor(() => expect(fakeMap.panBy).toHaveBeenCalled());
     await nextFrame();
@@ -254,7 +265,7 @@ describe("LooMap keeps the selected marker in view", () => {
 
   it("uses the layout the panel reports over its measured box", async () => {
     window.history.replaceState(null, "", "/loos/aaa");
-    render(<LooMap apiUrl="" initialToiletId="aaa" />);
+    render(<LooMap initialToiletId="aaa" />);
     await screen.findByRole("heading", { name: "Toilet aaa" });
     // The panel reports (from its ResizeObserver) before the map's own fallback frame.
     act(() =>
@@ -272,7 +283,7 @@ describe("LooMap keeps the selected marker in view", () => {
 
   it("pans just enough when a marker is tapped (measuring the panel until it reports)", async () => {
     const user = userEvent.setup();
-    render(<LooMap apiUrl="" />);
+    render(<LooMap />);
     await user.click(screen.getByRole("button", { name: "Marker bbb" }));
     await screen.findByRole("heading", { name: "Toilet bbb" });
     await waitFor(() => expect(fakeMap.panInside).toHaveBeenCalled());
@@ -299,7 +310,7 @@ describe("LooMap keeps the selected marker in view", () => {
   it("keeps a tapped marker above the expanded sheet from the first open, and on collapse", async () => {
     panel.firstLayout = EXPANDED_SHEET;
     const user = userEvent.setup();
-    render(<LooMap apiUrl="" />);
+    render(<LooMap />);
     await user.click(screen.getByRole("button", { name: "Marker bbb" }));
     await screen.findByRole("heading", { name: "Toilet bbb" });
     await waitFor(() => expect(fakeMap.panInside).toHaveBeenCalled());
@@ -339,10 +350,61 @@ describe("LooMap keeps the selected marker in view", () => {
     });
   });
 
+  it("leaves the map alone when the panel collapses or expands with the toilet moved off it", async () => {
+    panel.firstLayout = EXPANDED_SHEET;
+    const user = userEvent.setup();
+    render(<LooMap />);
+    await user.click(screen.getByRole("button", { name: "Marker bbb" }));
+    await screen.findByRole("heading", { name: "Toilet bbb" });
+    await waitFor(() => expect(fakeMap.panInside).toHaveBeenCalledTimes(1));
+    await nextFrame();
+
+    // The user pans the toilet off the map, then collapses the panel (Escape, Close).
+    fakeMap.getBounds.mockReturnValue({ contains: () => false });
+    act(() =>
+      panel.props?.onLayoutChange?.({
+        mode: "sheet",
+        state: "peek",
+        occludes: { top: 0, right: 0, bottom: 200, left: 0 },
+      }),
+    );
+    act(() => panel.props?.onLayoutChange?.(EXPANDED_SHEET));
+    await nextFrame();
+    expect(fakeMap.panInside).toHaveBeenCalledTimes(1);
+
+    // Another toilet tapped: the map goes to that one as usual.
+    await user.click(screen.getByRole("button", { name: "Marker aaa" }));
+    await screen.findByRole("heading", { name: "Toilet aaa" });
+    await waitFor(() => expect(fakeMap.panInside).toHaveBeenCalledTimes(2));
+  });
+
+  it.each([
+    ["reports its first layout", EXPANDED_SHEET],
+    ["is measured instead", null],
+  ])(
+    "leaves the map where the visitor moved it while the tapped toilet loaded (the panel %s)",
+    async (_, firstLayout) => {
+      panel.firstLayout = firstLayout;
+      const user = userEvent.setup();
+      render(<LooMap />);
+      await user.click(screen.getByRole("button", { name: "Marker bbb after a move" }));
+      await screen.findByRole("heading", { name: "Toilet bbb" });
+      await nextFrame();
+      expect(fakeMap.panInside).not.toHaveBeenCalled();
+      expect(fakeMap.panBy).not.toHaveBeenCalled();
+      expect(window.location.pathname).toBe("/loos/bbb");
+
+      // Another toilet tapped with no move in between: revealed as usual.
+      await user.click(screen.getByRole("button", { name: "Marker aaa" }));
+      await screen.findByRole("heading", { name: "Toilet aaa" });
+      await waitFor(() => expect(fakeMap.panInside).toHaveBeenCalledTimes(1));
+    },
+  );
+
   it("keeps the marker clear of the expanded sheet when switching toilets", async () => {
     panel.firstLayout = EXPANDED_SHEET;
     const user = userEvent.setup();
-    render(<LooMap apiUrl="" />);
+    render(<LooMap />);
     await user.click(screen.getByRole("button", { name: "Marker aaa" }));
     await screen.findByRole("heading", { name: "Toilet aaa" });
     await waitFor(() => expect(fakeMap.panInside).toHaveBeenCalledTimes(1));
@@ -361,7 +423,7 @@ describe("LooMap keeps the selected marker in view", () => {
   it("centres a deep-linked toilet above the expanded sheet it opens with", async () => {
     panel.firstLayout = EXPANDED_SHEET;
     window.history.replaceState(null, "", "/loos/aaa");
-    render(<LooMap apiUrl="" initialToiletId="aaa" />);
+    render(<LooMap initialToiletId="aaa" />);
     await screen.findByRole("heading", { name: "Toilet aaa" });
     await waitFor(() => expect(fakeMap.panBy).toHaveBeenCalled());
     await nextFrame();
@@ -373,7 +435,7 @@ describe("LooMap keeps the selected marker in view", () => {
   it("keeps a deep-linked toilet clear of the 'changes are live' toast it opens with", async () => {
     panel.firstLayout = EXPANDED_SHEET;
     window.history.replaceState(null, "", "/loos/aaa?saved=1");
-    render(<LooMap apiUrl="" initialToiletId="aaa" />);
+    render(<LooMap initialToiletId="aaa" />);
     await screen.findByRole("heading", { name: "Toilet aaa" });
     await screen.findByText("Thanks — your changes are live.");
     await waitFor(() => expect(fakeMap.panBy).toHaveBeenCalled());
@@ -387,7 +449,7 @@ describe("LooMap keeps the selected marker in view", () => {
     panel.firstLayout = EXPANDED_SHEET;
     const user = userEvent.setup();
     window.history.replaceState(null, "", "/loos/aaa?saved=1");
-    render(<LooMap apiUrl="" initialToiletId="aaa" />);
+    render(<LooMap initialToiletId="aaa" />);
     await screen.findByRole("heading", { name: "Toilet aaa" });
     await screen.findByText("Thanks — your changes are live.");
     await waitFor(() => expect(fakeMap.panBy).toHaveBeenCalled());
@@ -408,7 +470,7 @@ describe("LooMap keeps the selected marker in view", () => {
     panel.firstLayout = EXPANDED_SHEET;
     const user = userEvent.setup();
     window.history.replaceState(null, "", "/loos/aaa?saved=1");
-    render(<LooMap apiUrl="" initialToiletId="aaa" />);
+    render(<LooMap initialToiletId="aaa" />);
     await screen.findByRole("heading", { name: "Toilet aaa" });
     await screen.findByText("Thanks — your changes are live.");
     await waitFor(() => expect(fakeMap.panBy).toHaveBeenCalled());
@@ -428,7 +490,7 @@ describe("LooMap keeps the selected marker in view", () => {
 
   it("hides the bottom-right buttons where, above the panel, they would reach the search bar", async () => {
     const user = userEvent.setup();
-    render(<LooMap apiUrl="" />);
+    render(<LooMap />);
     const root = document.querySelector(".loo-map-container") as HTMLElement;
     // Lifted above a tall panel, "Add a toilet here" would sit over the search bar.
     addRect = rectOf(250, 40, 150, 48);
@@ -463,7 +525,7 @@ describe("LooMap keeps the selected marker in view", () => {
   it("ignores the freshness notice while it is hidden in the panel (no phantom left inset)", async () => {
     mapState.current = { ...mapState.current, status: "offline" };
     const user = userEvent.setup();
-    render(<LooMap apiUrl="" />);
+    render(<LooMap />);
     await user.click(screen.getByRole("button", { name: "Marker aaa" }));
     await screen.findByRole("heading", { name: "Toilet aaa" });
     await waitFor(() => expect(fakeMap.panInside).toHaveBeenCalled());
@@ -485,7 +547,7 @@ describe("LooMap keeps the selected marker in view", () => {
       occludes: { top: 0, right: 0, bottom: 0, left: 412 - 100 },
     };
     const user = userEvent.setup();
-    render(<LooMap apiUrl="" />);
+    render(<LooMap />);
     await user.click(screen.getByRole("button", { name: "Marker aaa" }));
     await screen.findByRole("heading", { name: "Toilet aaa" });
     await waitFor(() => expect(fakeMap.panInside).toHaveBeenCalled());
@@ -501,7 +563,7 @@ describe("LooMap keeps the selected marker in view", () => {
   it("doesn't animate with reduced motion", async () => {
     setReducedMotion(true);
     const user = userEvent.setup();
-    render(<LooMap apiUrl="" />);
+    render(<LooMap />);
     expect(mapOptions.current).toMatchObject({ zoomAnimation: false, fadeAnimation: false });
     await user.click(screen.getByRole("button", { name: "Marker aaa" }));
     await screen.findByRole("heading", { name: "Toilet aaa" });
@@ -515,7 +577,7 @@ describe("LooMap keeps the selected marker in view", () => {
 
   it("re-selecting the same toilet (a revalidated copy) doesn't pan again", async () => {
     const user = userEvent.setup();
-    render(<LooMap apiUrl="" />);
+    render(<LooMap />);
     await user.click(screen.getByRole("button", { name: "Marker aaa" }));
     await screen.findByRole("heading", { name: "Toilet aaa" });
     await waitFor(() => expect(fakeMap.panInside).toHaveBeenCalled());
@@ -527,7 +589,7 @@ describe("LooMap keeps the selected marker in view", () => {
 
   it("puts focus back on the toilet's marker when the panel closes", async () => {
     const user = userEvent.setup();
-    render(<LooMap apiUrl="" />);
+    render(<LooMap />);
     await user.click(screen.getByRole("button", { name: "Marker aaa" }));
     await screen.findByRole("heading", { name: "Toilet aaa" });
     await user.click(screen.getByRole("button", { name: "Close" }));
@@ -536,7 +598,7 @@ describe("LooMap keeps the selected marker in view", () => {
 
   it("Escape in the search bar doesn't close the panel; elsewhere it does", async () => {
     const user = userEvent.setup();
-    render(<LooMap apiUrl="" />);
+    render(<LooMap />);
     await user.click(screen.getByRole("button", { name: "Marker aaa" }));
     await screen.findByRole("heading", { name: "Toilet aaa" });
 
@@ -553,7 +615,7 @@ describe("LooMap keeps the selected marker in view", () => {
 
   it("Escape on the zoom and 'Add a toilet here' controls closes the panel", async () => {
     const user = userEvent.setup();
-    render(<LooMap apiUrl="" />);
+    render(<LooMap />);
     for (const control of [
       () => screen.getByRole("button", { name: "Zoom in" }),
       () => screen.getByRole("link", { name: "Add a toilet here" }),
@@ -569,7 +631,7 @@ describe("LooMap keeps the selected marker in view", () => {
 
   it("Escape on the search bar's buttons closes the panel", async () => {
     const user = userEvent.setup();
-    render(<LooMap apiUrl="" />);
+    render(<LooMap />);
     for (const name of [/^Filters/, "Find a toilet near me"]) {
       await user.click(screen.getByRole("button", { name: "Marker aaa" }));
       await screen.findByRole("heading", { name: "Toilet aaa" });
@@ -582,7 +644,7 @@ describe("LooMap keeps the selected marker in view", () => {
 
   it("Escape on the map collapses an expanded panel first, then closes it", async () => {
     const user = userEvent.setup();
-    render(<LooMap apiUrl="" />);
+    render(<LooMap />);
     await user.click(screen.getByRole("button", { name: "Marker aaa" }));
     await screen.findByRole("heading", { name: "Toilet aaa" });
     let expanded = true;
@@ -605,7 +667,7 @@ describe("LooMap keeps the selected marker in view", () => {
 
   it("Escape with nothing focused closes the panel", async () => {
     const user = userEvent.setup();
-    render(<LooMap apiUrl="" />);
+    render(<LooMap />);
     await user.click(screen.getByRole("button", { name: "Marker aaa" }));
     await screen.findByRole("heading", { name: "Toilet aaa" });
     fireEvent.keyDown(document.body, { key: "Escape" });
@@ -621,7 +683,7 @@ describe("LooMap keeps the selected marker in view", () => {
     header.innerHTML = '<div class="drawer"><a href="/about">About</a></div>';
     document.body.insertBefore(header, document.body.firstChild);
     try {
-      render(<LooMap apiUrl="" />);
+      render(<LooMap />);
       await user.click(screen.getByRole("button", { name: "Marker aaa" }));
       await screen.findByRole("heading", { name: "Toilet aaa" });
       fireEvent.keyDown(screen.getByRole("link", { name: "About" }), { key: "Escape" });
@@ -643,18 +705,16 @@ describe("LooMap floating controls", () => {
     vi.unstubAllEnvs();
   });
 
-  it("hides the developer tools in production", () => {
-    render(<LooMap apiUrl="" />);
-    expect(screen.queryByRole("button", { name: "Developer tools" })).not.toBeInTheDocument();
-
-    render(<LooMap apiUrl="" environment="production" />);
+  it("hides the developer tools without developer data (production)", () => {
+    render(<LooMap />);
     expect(screen.queryByRole("button", { name: "Developer tools" })).not.toBeInTheDocument();
   });
 
   it.each(["preview", "development"])(
     "shows one developer tools button in %s, beside the search bar",
     async (environment) => {
-      render(<LooMap apiUrl="" environment={environment} />);
+      const developer = { environment, serverUrl: "", signedIn: false };
+      render(<LooMap developer={developer} />);
       // Loaded on demand (see LooMap.devcontrols.test.tsx).
       const button = await screen.findByRole("button", { name: "Developer tools" });
       expect(screen.queryByRole("button", { name: "Open settings" })).not.toBeInTheDocument();
@@ -670,7 +730,7 @@ describe("LooMap floating controls", () => {
 
   it("zooms with the + and − buttons, without animating under reduced motion", async () => {
     const user = userEvent.setup();
-    const { unmount } = render(<LooMap apiUrl="" />);
+    const { unmount } = render(<LooMap />);
     await user.click(screen.getByRole("button", { name: "Zoom in" }));
     expect(fakeMap.zoomIn).toHaveBeenCalledWith(1, { animate: true });
     await user.click(screen.getByRole("button", { name: "Zoom out" }));
@@ -678,7 +738,7 @@ describe("LooMap floating controls", () => {
     unmount();
 
     setReducedMotion(true);
-    render(<LooMap apiUrl="" />);
+    render(<LooMap />);
     await user.click(screen.getByRole("button", { name: "Zoom in" }));
     expect(fakeMap.zoomIn).toHaveBeenLastCalledWith(1, { animate: false });
   });
@@ -707,7 +767,7 @@ describe("LooMap 'Find a toilet near me'", () => {
   it("centres on the viewer, shows the dot, follows them and tells the panel", async () => {
     const user = userEvent.setup();
     const watch = stubGeolocation();
-    render(<LooMap apiUrl="" />);
+    render(<LooMap />);
 
     await user.click(screen.getByRole("button", { name: "Find a toilet near me" }));
     act(() => watch.success?.(at(52.2, 0.12)));
@@ -730,7 +790,7 @@ describe("LooMap 'Find a toilet near me'", () => {
   it("shows why the location couldn't be found", async () => {
     const user = userEvent.setup();
     const watch = stubGeolocation();
-    render(<LooMap apiUrl="" />);
+    render(<LooMap />);
     await user.click(screen.getByRole("button", { name: "Find a toilet near me" }));
     act(() => watch.failure?.({ code: 1 } as GeolocationPositionError));
     expect(screen.getByRole("alert")).toHaveTextContent(/Location access is blocked/);

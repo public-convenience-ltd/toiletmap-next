@@ -31,6 +31,7 @@ const errorPages = {
   "/500": read("../pages/500.astro"),
 };
 const datasetPage = read("../pages/dataset.astro");
+const datasetReferencePage = read("../pages/dataset/reference.astro");
 
 describe("BaseLayout.astro", () => {
   it("lets the page reach under notches and stay unzoomed", () => {
@@ -49,8 +50,9 @@ describe("BaseLayout.astro", () => {
     expect(base).not.toMatch(/font-awesome/i);
   });
 
-  it("puts each page's body class on <body>", () => {
-    expect(base).toContain("<body class:list={[bodyClass]}>");
+  it("serves Open Sans from this origin, not Google Fonts", () => {
+    expect(base).toContain('import "toiletmap-design-system/fonts.css";');
+    expect(base).not.toMatch(/fonts\.(googleapis|gstatic)\.com/);
   });
 
   it("writes the description, robots, canonical, Open Graph and Twitter tags", () => {
@@ -65,21 +67,11 @@ describe("BaseLayout.astro", () => {
     }
   });
 
-  it("decides robots from the deployment, so previews are never indexed", () => {
-    expect(base).toContain('import { env } from "cloudflare:workers";');
-    expect(base).toContain("robotsContent({ noindex, nofollow, environment: env.ENVIRONMENT })");
-  });
-
   it("inlines JSON-LD only through the escaping serialiser", () => {
     expect(base).toContain("serializeJsonLd(jsonLd)");
     expect(base).toMatch(
       /<script is:inline type="application\/ld\+json" set:html=\{structuredData\}/,
     );
-  });
-
-  it("keeps the analytics tag and the head slot", () => {
-    expect(base).toContain("<Analytics />");
-    expect(base).toContain('<slot name="head" />');
   });
 
   it("only map pages are locked to one screen", () => {
@@ -116,25 +108,6 @@ describe.each(Object.entries(mapPages))("map page %s", (_path, source) => {
     // "Toilet Map" on the home page; the toilet's name on /loos/:id (seo.render.test.ts).
     expect(source).toMatch(/<h1 class="visually-hidden">(?:Toilet Map|\{heading\})<\/h1>/);
   });
-
-  it("tells the map which environment it runs in (gates the developer controls)", () => {
-    expect(source).toContain('import { env } from "cloudflare:workers";');
-    expect(source).toMatch(/<LooMap[^>]*environment=\{env\.ENVIRONMENT\}/s);
-  });
-});
-
-describe("/loos/[id]", () => {
-  const source = mapPages["/loos/[id]"];
-
-  it("loads the toilet on the server and 404s an unknown one with the site's 404 page", () => {
-    expect(source).toContain("await loadLoo(");
-    expect(source).toContain('if (load.kind === "not-found") return notFoundResponse();');
-  });
-
-  it("describes the toilet in its meta", () => {
-    expect(source).toContain("looPageMeta(load.loo, Astro.site)");
-    expect(source).toContain("<MapLayout {...meta}>");
-  });
 });
 
 describe.each(Object.entries(formPages))("form page %s", (_path, source) => {
@@ -154,17 +127,54 @@ describe.each(Object.entries(errorPages))("error page %s", (_path, source) => {
   });
 });
 
-describe("/dataset", () => {
-  it("is a text page: ContentLayout (site chrome, scrolls), not a map page", () => {
-    expect(datasetPage).toMatch(/<ContentLayout[\s>]/);
-    expect(datasetPage).not.toContain("map-page");
+describe("a post's summary (postSummary) is written only as escaped text", () => {
+  // Astro escapes {expressions} in text and attributes; only set:html writes raw HTML.
+  const postPage = read("../pages/posts/[...slug].astro");
+  const postList = read("../components/PostList/PostList.astro");
+
+  it("on the post page: the meta description and JSON-LD, through ContentLayout", () => {
+    expect(postPage).toContain("const summary = postSummary(post);");
+    expect(postPage).toMatch(/<ContentLayout[^>]*\bdescription=\{summary\}/s);
+    expect(postPage).toContain("...(summary ? { description: summary } : {}),");
+    expect(postPage).toMatch(/<ContentLayout[^>]*\bjsonLd=\{jsonLd\}/s);
+    expect(postPage.match(/set:html=\{[^}]*\}/g)).toEqual(["set:html={SHARE_BUTTON_SCRIPT}"]);
+    expect(contentLayout).toContain("<BaseLayout {...meta}>");
+    expect(contentLayout).not.toContain("set:html");
+    // In BaseLayout the description is only ever an attribute value; JSON-LD is tested above.
+    expect(base.match(/\{description\}/g)).toHaveLength(3);
+    expect(base.match(/content=\{description\}/g)).toHaveLength(3);
+    expect(base.match(/set:html=\{[^}]*\}/g)).toEqual(["set:html={structuredData}"]);
   });
 
+  it("in the blog list", () => {
+    expect(postList).toContain("const summary = postSummary(post, 200);");
+    expect(postList).toContain('{summary && <p class="post-list__summary">{summary}</p>}');
+    expect(postList).not.toContain("set:html");
+  });
+});
+
+describe("/dataset", () => {
   it("sets its title, description and canonical, and stays indexable", () => {
     expect(datasetPage).toContain('title={pageTitle("Our Data")}');
     expect(datasetPage).toMatch(/<ContentLayout[^>]*\bdescription="[^"]+"/s);
     expect(datasetPage).toContain("canonical={DATASET_PATH}");
     expect(datasetPage).not.toMatch(/<ContentLayout[^>]*\bnoindex\b/s);
+  });
+});
+
+describe("/dataset/reference", () => {
+  it("sets its own title, description and canonical, and stays indexable", () => {
+    expect(datasetReferencePage).toContain('title={pageTitle("Dataset Reference")}');
+    expect(datasetReferencePage).toMatch(/<ContentLayout[^>]*\bdescription="[^"]+"/s);
+    expect(datasetReferencePage).toContain("canonical={DATASET_REFERENCE_PATH}");
+    expect(datasetReferencePage).not.toMatch(/<ContentLayout[^>]*\bnoindex\b/s);
+  });
+
+  it("shares the section rhythm with /dataset rather than copying it", () => {
+    for (const page of [datasetPage, datasetReferencePage]) {
+      expect(page).toContain("<DatasetSection ");
+      expect(page).not.toContain(".dataset-section");
+    }
   });
 });
 

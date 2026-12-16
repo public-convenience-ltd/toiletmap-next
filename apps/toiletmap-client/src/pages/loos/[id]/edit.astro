@@ -6,29 +6,42 @@ import BaseLayout from "../../../layouts/BaseLayout.astro";
 
 const { id } = Astro.params;
 
-import { BROWSER_API_URL } from "../../../utils/api";
-import { loadLoo, notFoundResponse } from "../../../utils/looPage";
+import { EDIT_PAGE_EXACT, loadLoo } from "../../../server/loadLoo";
+import { pendingAccountKey } from "../../../server/pendingAccount";
+import { loadWriteAccess } from "../../../server/writeAccess";
+import { notFoundResponse } from "../../../utils/looPage";
 import { looDisplayName } from "../../../utils/looSeo";
-import { sessionCanWriteDirectly } from "../../../utils/permissions";
 import { pageTitle } from "../../../utils/seo";
 import { hasSignedInFlag } from "../../../utils/session";
 
-// LooForm calls the same-origin /api/* proxy, which attaches the access token
-// server-side; the token is never rendered into the page.
-const apiUrl = BROWSER_API_URL;
+// Only a signed-in flag goes to LooForm, never the access token: the island posts to the
+// same-origin /api/* proxy, which attaches the token server-side.
 const isAuthenticated = hasSignedInFlag(Astro.cookies);
-// Only for the copy ("goes live straight away" vs "a moderator will check"): the API decides.
-const canWriteDirectly = sessionCanWriteDirectly(Astro.cookies);
+// Whose "You suggested a change" notices this visitor sees. Per visitor, like the write access:
+// the page is rendered for each request and never stored in a shared cache.
+const pendingAccount = await pendingAccountKey(Astro.cookies);
 
 // SSR fetch goes straight upstream (service binding or PUBLIC_API_URL), not via
 // the /api proxy (which is for browser requests only).
-const load = await loadLoo({
-  env,
-  url: Astro.url,
-  id,
-  clientIp: Astro.request.headers.get("cf-connecting-ip"),
-  purpose: "editing",
-});
+// Only for the copy ("goes live straight away" vs "a moderator will check"): the API decides
+// on every write. Asked of the server alongside the toilet.
+const [writeAccess, load] = await Promise.all([
+  loadWriteAccess({
+    env,
+    url: Astro.url,
+    cookies: Astro.cookies,
+    clientIp: Astro.request.headers.get("cf-connecting-ip"),
+  }),
+  loadLoo({
+    env,
+    url: Astro.url,
+    id,
+    clientIp: Astro.request.headers.get("cf-connecting-ip"),
+    purpose: "editing",
+    // The form is the baseline the user edits: every field must be the server's own.
+    exact: EDIT_PAGE_EXACT,
+  }),
+]);
 // Unknown toilet: the site's 404 page. API down: the site's error page (500.astro).
 if (load.kind === "not-found") return notFoundResponse();
 if (load.kind === "unavailable") return new Response(null, { status: 500 });
@@ -44,9 +57,11 @@ const looId = id ?? toilet.id;
         mode="edit"
         initialData={toilet}
         looId={looId}
-        apiUrl={apiUrl}
         isAuthenticated={isAuthenticated}
-        canWriteDirectly={canWriteDirectly}
+        canWriteDirectly={writeAccess.direct}
+        queueMode={writeAccess.queueMode}
+        largeMovesDirect={writeAccess.largeMovesDirect}
+        pendingAccount={pendingAccount}
       />
     </main>
   </SiteChrome>

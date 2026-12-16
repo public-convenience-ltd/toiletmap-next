@@ -1,4 +1,5 @@
 import "leaflet/dist/leaflet.css";
+import { validateOpeningTimes } from "@toiletmap/opening-hours";
 import type { ComponentChildren } from "preact";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import {
@@ -10,14 +11,14 @@ import {
   TextArea,
   TriStateToggle,
   type TriStateValue,
-  validateOpeningTimes,
 } from "toiletmap-design-system";
+import { fieldErrorsFromIssues } from "../../api/issues";
 import type { LooDetail } from "../../api/loos";
-import { applyLocalMutation } from "../../api/mapCache";
-import { readPendingChange, rememberPendingChange } from "../../api/reports";
-import { EDITING_PAUSED_MESSAGE, EDITING_PAUSED_TITLE } from "../../api/writeMode";
+import { applyWriteLocally, readPendingChange, rememberPendingChange } from "../../api/reports";
+import { queuedExplanation, readJson, sendWrite, WRITE_MESSAGES } from "../../api/writes";
 import { useSoftKeyboardOpen } from "../../hooks/useSoftKeyboardOpen";
 import { currentPath, loginHref } from "../../utils/returnTo";
+import { CONTRIBUTIONS_PATH, sessionEndedSinceLoad } from "../../utils/siteNav";
 import { type MapView, mapViewFromSearch } from "../LooMap/mapView";
 import { describeChanges } from "../ReviewChanges/describeChanges";
 import ReviewChanges from "../ReviewChanges/ReviewChanges";
@@ -31,7 +32,6 @@ import {
   type UnresolvedDraftConflicts,
 } from "./draft";
 import { distanceMeters, isValidLatLng, type LatLng } from "./geometry";
-import { fieldErrorsFromIssues } from "./issues";
 import LocationPicker, {
   type LocationPickerHandle,
   type PendingLocation,
@@ -59,15 +59,31 @@ export interface LooFormProps {
   mode: LooFormMode;
   initialData?: LooDetail | null;
   looId?: string;
-  /** API origin. "" means same-origin relative URLs (the client worker proxies /api/*). */
-  apiUrl: string;
   isAuthenticated: boolean;
   /**
-   * The user is signed in with an unexpired session, so their saves go live straight away
-   * (anonymous suggestions are checked by a moderator). Only used for the copy: the server
-   * decides, and queues a blocked user's save, which then shows the queued screen.
+   * The user's saves go live straight away, as the server answered when the page loaded
+   * (src/server/writeAccess.ts; anonymous suggestions are checked by a moderator). Only used
+   * for the copy: the server decides on every save, and one it queues instead says why on the
+   * queued screen.
    */
   canWriteDirectly?: boolean;
+  /**
+   * Not `canWriteDirectly` because moderators are checking every change at the moment (the
+   * server's queue mode): the form says so before saving, rather than only that a moderator
+   * will check.
+   */
+  queueMode?: boolean;
+  /**
+   * A move of more than `BIG_MOVE_METERS` goes live too, as the server answered when the page
+   * loaded (`largeMovesDirect` in src/server/writeAccess.ts). Otherwise the server queues such a
+   * move for a moderator even when the rest of the user's changes go live.
+   */
+  largeMovesDirect?: boolean;
+  /**
+   * The viewer's account key from the page (`pendingAccountKey`), or null when signed out: the
+   * "You already have a change … waiting" notice shows only for the account that made it.
+   */
+  pendingAccount?: string | null;
   /** Where the add picker opens (from `?lat&lng&zoom`). The picker falls back to the URL itself. */
   initialView?: MapView | null;
   /**
@@ -86,7 +102,31 @@ type SubmitError =
   | { kind: "paused" }
   | { kind: "conflict"; current: LooDetail; fields: LooFormField[] };
 
-type Outcome = "queued" | "unchanged";
+/**
+ * Where the save flow is. One at a time: each step replaces the last, so a sheet or dialog
+ * closes by moving on.
+ */
+type SaveStatus =
+  | { kind: "editing" }
+  /** Save is waiting for the picker to settle (a duplicate check can take a moment). */
+  | { kind: "resolving" }
+  /**
+   * "Is the pin on the toilet?": a new toilet's pin isn't placed (`accuracy`: it is at a rough
+   * "Use my location" fix, in metres; otherwise the map was never moved).
+   */
+  | { kind: "pinCheck"; accuracy?: number }
+  /** The "Check your changes" sheet is open. */
+  | { kind: "reviewing" }
+  | { kind: "submitting" }
+  /** The save succeeded and the page is navigating away. */
+  | { kind: "saved" }
+  /**
+   * Terminal outcome that replaces the form: queued for moderation, or nothing needed changing.
+   * `explanation`: why a save the form said would go live was queued (null otherwise).
+   */
+  | { kind: "done"; outcome: "queued" | "unchanged"; explanation: string | null };
+
+const EDITING: SaveStatus = { kind: "editing" };
 
 const CONFLICT_MESSAGE = "This toilet was changed by someone else while you were editing.";
 
@@ -124,8 +164,20 @@ export const ADDED_STRAIGHT_AWAY = "The toilet will go on the map straight away.
 /** The add form's version of MODERATOR_WILL_CHECK. */
 export const ADD_MODERATOR_WILL_CHECK =
   "A moderator will check the new toilet before it appears on the map.";
+/**
+ * Editing a toilet this visitor already has a change waiting on: each queued edit is its own
+ * pending change against the live toilet, and the form loads the live toilet.
+ */
+const PENDING_SUGGESTION_TITLE = "You have a change to this toilet waiting for review";
+const PENDING_SUGGESTION_BODY =
+  "This form shows the toilet as it is on the map now. Anything you send is reviewed separately.";
+/** Added to the queued screen when an earlier change of theirs to this toilet is still waiting. */
+export const EARLIER_CHANGE_WAITING =
+  "Your earlier change to this toilet is still waiting too; a moderator will check each one.";
 /** Read out with the disabled "No changes to save" button on the edit form. */
 export const NO_CHANGES_HINT = "Change any answer to save.";
+/** The id of the line beside the Save button that says what saving will do. */
+const SAVE_NOTICE_ID = "save-notice";
 
 /**
  * Two `?lat&lng` spots (or a pin and a spot) closer than this are the same place: a restored
@@ -156,58 +208,14 @@ const FIELD_ORDER: LooFormField[] = [
  * Deep links into the form (used by "Report a problem" and the details panel), and the field
  * each one focuses: `/loos/:id/edit#hours`, `#notes`, `#location`.
  */
-export const SECTION_ANCHORS = {
+const SECTION_ANCHORS = {
   location: "location",
   hours: "openingTimes",
   notes: "notes",
 } as const satisfies Record<string, LooFormField>;
 
 /** The element the error summary links to for each field. */
-export const fieldId = (field: LooFormField): string => `field-${field}`;
-
-/** The map row [id, geohash, filterMask] a 200/201 save returns as `compressed`. */
-type CompressedRow = [string, string, number];
-
-/**
- * Read `compressed` from a save response: a row, null (the toilet is inactive, so it leaves
- * the map), or undefined when absent/malformed (then the cache is left for the next delta,
- * rather than deleting a toilet that is still on the map).
- */
-const compressedFromSaveBody = (body: unknown, id: string): CompressedRow | null | undefined => {
-  if (!body || typeof body !== "object" || !("compressed" in body)) return undefined;
-  const value = (body as { compressed: unknown }).compressed;
-  if (value === null) return null;
-  if (
-    Array.isArray(value) &&
-    value.length === 3 &&
-    value[0] === id &&
-    typeof value[1] === "string" &&
-    typeof value[2] === "number"
-  ) {
-    return value as CompressedRow;
-  }
-  return undefined;
-};
-
-/**
- * Read-your-writes after a successful save: patch the map cache (IndexedDB, so it survives
- * the full navigation to the toilet's page) and mark the row with the save's `updatedAt`
- * so an in-flight delta read before the save can't undo it. Best effort: the save itself
- * has succeeded, and the next delta re-delivers the change anyway (its cursor overlaps).
- *
- * The detail itself is not cached here: the redirect is a full page load, which resets the
- * in-memory detail cache, and the toilet page's own fetch returns the saved version.
- */
-const applySavedLocally = async (body: LooDetail) => {
-  const compressed = compressedFromSaveBody(body, body.id);
-  if (compressed === undefined) return;
-  const updatedAt = typeof body.updatedAt === "string" ? body.updatedAt : null;
-  try {
-    await applyLocalMutation(body.id, compressed, updatedAt);
-  } catch (error) {
-    console.error("Couldn't update the cached map data:", error);
-  }
-};
+const fieldId = (field: LooFormField): string => `field-${field}`;
 
 /** A click the browser opens in a new tab or window (or not at all): the form stays open. */
 const opensElsewhere = (e: MouseEvent) =>
@@ -238,13 +246,6 @@ const focusField = (id: string, scroll = true) => {
         ));
   (focusable ?? target).focus(scroll ? undefined : { preventScroll: true });
   if (scroll) target.scrollIntoView?.({ block: "center" });
-};
-
-const formatSuggestedOn = (iso: string): string => {
-  const date = new Date(iso);
-  return Number.isNaN(date.getTime())
-    ? "recently"
-    : `on ${date.toLocaleDateString("en-GB", { day: "numeric", month: "long" })}`;
 };
 
 interface QuestionProps {
@@ -283,14 +284,22 @@ export default function LooForm({
   mode,
   initialData,
   looId,
-  apiUrl,
   isAuthenticated,
   canWriteDirectly = false,
+  queueMode = false,
+  largeMovesDirect = false,
+  pendingAccount = null,
   initialView,
   skipReview = false,
 }: LooFormProps) {
   const storageKey = draftKey(mode === "edit" ? looId : null);
   const trusted = isAuthenticated && canWriteDirectly;
+  /**
+   * The user's changes go live, but a moderator checks a move over `BIG_MOVE_METERS` on its own.
+   * The one place the form decides it: the save line, the review sheet, the line under the map
+   * and the queued screen all follow it, so they cannot disagree.
+   */
+  const bigMovesChecked = trusted && !largeMovesDirect;
 
   // Restore an unsaved draft from this tab (if any) on top of the record as it is now.
   const [start] = useState(() => {
@@ -357,31 +366,21 @@ export default function LooForm({
       : null,
   );
   const [formErrors, setFormErrors] = useState<FormErrors>({});
-  const [submitting, setSubmitting] = useState(false);
-  /** Set once a save succeeded and the page is navigating away. */
-  const [leaving, setLeaving] = useState(false);
+  const [status, setStatus] = useState<SaveStatus>(EDITING);
+  /** Kept apart from `status`: the error stays up while the visitor goes back to editing. */
   const [submitError, setSubmitError] = useState<SubmitError | null>(null);
-  /** Terminal outcome that replaces the form: queued for moderation, or nothing needed changing. */
-  const [outcome, setOutcome] = useState<Outcome | null>(null);
-  const [reviewOpen, setReviewOpen] = useState(false);
   /** The discard dialog is open, and where "Discard changes" goes. */
   const [discardTarget, setDiscardTarget] = useState<string | null>(null);
   /** Where the picker's pin is while it hasn't been kept yet: it counts as a change. */
   const [pendingLocation, setPendingLocation] = useState<PendingLocation | null>(null);
   /** What stops the picker keeping the pin, when the last save attempt was blocked by it. */
   const [locationIssue, setLocationIssue] = useState<PickerIssue | null>(null);
-  /**
-   * "Is the pin on the toilet?": a new toilet's pin isn't placed (`accuracy`: it is at a rough
-   * "Use my location" fix, in metres; otherwise the map was never moved).
-   */
-  const [pinCheck, setPinCheck] = useState<{ accuracy?: number } | null>(null);
-  const pinCheckOpen = pinCheck !== null;
-  /** Save is waiting for the picker to settle (a duplicate check can take a moment). */
-  const [resolving, setResolving] = useState(false);
   // Remounts the controlled opening-hours widget when the baseline is replaced.
   const [baseVersion, setBaseVersion] = useState(0);
   const [pendingSuggestion] = useState(() =>
-    mode === "edit" && looId ? readPendingChange(looId) : null,
+    mode === "edit" && looId
+      ? readPendingChange(looId, pendingAccount, { updatedAt: initialData?.updatedAt })
+      : null,
   );
 
   const formRef = useRef<HTMLFormElement>(null);
@@ -432,10 +431,17 @@ export default function LooForm({
   const canSave = mode === "add" ? dirty : changeCount > 0;
   const reviewRequired = !isAuthenticated || !skipReview;
   const requiresLocation = mode === "add" || !base.initialForm.location;
+  /** A save is in flight, or has succeeded and the page is going. */
+  const sending = status.kind === "submitting" || status.kind === "saved";
+  /** Nothing more to keep or warn about: the save succeeded, or the outcome replaced the form. */
+  const finished = status.kind === "saved" || status.kind === "done";
+  // When a review is required the sheet is the only way to send, so it stays up while the
+  // save runs (and says "Saved" once it has).
+  const reviewOpen = reviewRequired && (status.kind === "reviewing" || sending);
   // On a phone with the keyboard up, the action bar would sit on top of the field being typed
   // in: slide it away until the keyboard goes (never with a mouse, and never mid-save).
   const keyboardOpen = useSoftKeyboardOpen(formRef);
-  const actionBarHidden = keyboardOpen && !submitting && !leaving;
+  const actionBarHidden = keyboardOpen && !sending;
 
   /**
    * Store the draft. While restored-draft conflicts are unresolved, the user's own values for
@@ -454,32 +460,42 @@ export default function LooForm({
   };
 
   // Draft autosave: every change is kept in sessionStorage until it is saved or discarded.
-  useEffect(() => {
-    if (outcome || leaving) return;
-    if (draftDirty || draftConflicts) persistDraft();
-    else clearDraft(storageKey);
-  }, [storageKey, base, draftForm, draftDirty, draftConflicts, outcome, leaving]);
+  useEffect(
+    function autosaveDraft() {
+      if (finished) return;
+      if (draftDirty || draftConflicts) persistDraft();
+      else clearDraft(storageKey);
+    },
+    [storageKey, base, draftForm, draftDirty, draftConflicts, finished],
+  );
 
-  // Warn before leaving the page with unsaved changes.
-  useEffect(() => {
-    if (!dirty || outcome || leaving) return;
-    const onBeforeUnload = (event: BeforeUnloadEvent) => {
-      if (allowUnloadRef.current) return;
-      event.preventDefault();
-      // Older browsers need returnValue set to show the prompt.
-      event.returnValue = "";
-    };
-    window.addEventListener("beforeunload", onBeforeUnload);
-    return () => window.removeEventListener("beforeunload", onBeforeUnload);
-  }, [dirty, outcome, leaving]);
+  useEffect(
+    function warnBeforeLeavingUnsaved() {
+      if (!dirty || finished) return;
+      const onBeforeUnload = (event: BeforeUnloadEvent) => {
+        if (allowUnloadRef.current) return;
+        event.preventDefault();
+        // Older browsers need returnValue set to show the prompt.
+        event.returnValue = "";
+      };
+      window.addEventListener("beforeunload", onBeforeUnload);
+      return () => window.removeEventListener("beforeunload", onBeforeUnload);
+    },
+    [dirty, finished],
+  );
 
-  useEffect(() => {
-    if (outcome) outcomeRef.current?.focus();
-  }, [outcome]);
+  const outcome = status.kind === "done" ? status.outcome : null;
+  const explanation = status.kind === "done" ? status.explanation : null;
+  useEffect(
+    function focusOutcome() {
+      if (outcome) outcomeRef.current?.focus();
+    },
+    [outcome],
+  );
 
   // The form renders after page load (client-only island), so the browser can't scroll to a
   // `#hours` / `#notes` / `#location` deep link by itself: do it once on mount.
-  useEffect(() => {
+  useEffect(function scrollToDeepLinkedSection() {
     let hash = "";
     try {
       hash = decodeURIComponent((window.location.hash ?? "").replace(/^#/, ""));
@@ -495,9 +511,11 @@ export default function LooForm({
     return () => clearTimeout(timer);
   }, []);
 
-  const navigate = (href: string) => {
+  /** Go to `href`; `replace` takes the form out of history, so Back can't return to it. */
+  const navigate = (href: string, { replace = false } = {}) => {
     allowUnloadRef.current = true;
-    window.location.href = href;
+    if (replace) window.location.replace(href);
+    else window.location.href = href;
   };
 
   /** Leave for `href`, asking first when there are unsaved changes. */
@@ -528,10 +546,13 @@ export default function LooForm({
     clearError("location");
   };
 
-  const setTri = (key: TriStateField) => (value: TriStateValue) => {
+  /** An answer changed: its error is out of date. (The location goes through `setLocation`.) */
+  const setField = <K extends LooFormField>(key: K, value: LooFormState[K]) => {
     setForm((f) => ({ ...f, [key]: value }));
     clearError(key);
   };
+
+  const setTri = (key: TriStateField) => (value: TriStateValue) => setField(key, value);
 
   const focusLater = (ref: { current: HTMLElement | null }) =>
     setTimeout(() => ref.current?.focus(), 0);
@@ -565,8 +586,32 @@ export default function LooForm({
     return true;
   };
 
+  /** A save that didn't go through: back to the form (closing the sheet), with `error` up. */
+  const showSubmitError = (error: SubmitError | null, focus: { current: HTMLElement | null }) => {
+    setStatus(EDITING);
+    setSubmitError(error);
+    focusLater(focus);
+  };
+
+  /**
+   * Editing: `f` moves the toilet further than `BIG_MOVE_METERS` from its saved spot, and a
+   * moderator checks that even though the rest would go live (see `bigMovesChecked`).
+   */
+  const moveChecked = (f: LooFormState) => {
+    const saved = base.initialForm.location;
+    return (
+      bigMovesChecked &&
+      mode === "edit" &&
+      !!saved &&
+      !!f.location &&
+      describeMove(saved, f.location).big
+    );
+  };
+  /** What the form says a save will do: go live straight away (see `saveNotice`). */
+  const promisesLive = (f: LooFormState) => trusted && !moveChecked(f);
+
   const save = async (toSave: LooFormState = form) => {
-    if (submitting || leaving) return;
+    if (sending) return;
     const requestBody =
       toSave === form
         ? payload
@@ -576,74 +621,84 @@ export default function LooForm({
             form: toSave,
             mode,
           }).payload;
-    setSubmitting(true);
+    // Signed in at page load, but the session has ended since (its cookies expire with the
+    // access token): sent now, the change would be queued as anonymous. Keep the draft and ask
+    // the visitor to sign in again instead.
+    if (sessionEndedSinceLoad(isAuthenticated)) {
+      persistDraft();
+      showSubmitError({ kind: "auth" }, alertsRef);
+      return;
+    }
+    setStatus({ kind: "submitting" });
     setSubmitError(null);
-    setOutcome(null);
 
-    const url = mode === "edit" && looId ? `${apiUrl}/api/loos/${looId}` : `${apiUrl}/api/loos`;
+    const url = mode === "edit" && looId ? `/api/loos/${looId}` : "/api/loos";
     const method = mode === "edit" ? "PUT" : "POST";
 
     try {
-      const res = await fetch(url, {
-        method,
-        headers: { "Content-Type": "application/json" },
-        credentials: "same-origin",
-        body: JSON.stringify(requestBody),
-      });
-
-      const body: unknown = await res.json().catch(() => null);
+      const res = await sendWrite(url, { method, body: requestBody, accept: false });
+      const body = await readJson(res);
       const action = interpretSaveResponse(res.status, body, mode);
 
       switch (action.kind) {
         case "queued":
           clearDraft(storageKey);
-          // "You suggested a change" marker (C5). A new toilet has no id yet, so its marker
-          // is keyed by the pending change instead: toiletmap-pending:new:<pendingId>.
+          // The toilet's "You suggested a change" notice (ToiletDetailsPanel reads it). A new
+          // toilet has no page yet, so nothing is stored for it.
           if (mode === "edit" && looId) {
-            rememberPendingChange(looId, "edit", action.pendingId ?? null);
-          } else if (mode === "add" && action.pendingId) {
-            rememberPendingChange(`new:${action.pendingId}`, "create", action.pendingId);
+            rememberPendingChange(looId, "edit", action.pendingId, pendingAccount);
           }
-          setReviewOpen(false);
-          setOutcome("queued");
+          setStatus({
+            kind: "done",
+            outcome: "queued",
+            // Told it would go live: say why a moderator checks it instead.
+            explanation: promisesLive(toSave)
+              ? queuedExplanation(action.reason, mode === "add" ? "add" : "edit")
+              : null,
+          });
           return;
         case "unchanged":
           clearDraft(storageKey);
-          setReviewOpen(false);
-          setOutcome("unchanged");
+          setStatus({ kind: "done", outcome: "unchanged", explanation: null });
           return;
         case "saved":
-          // interpretSaveResponse only returns "saved" for a body with a valid id.
           clearDraft(storageKey);
-          setLeaving(true);
-          await applySavedLocally(body as LooDetail);
-          // The map confirms it in a toast: "added" says a new toilet is on the map.
+          setStatus({ kind: "saved" });
+          await applyWriteLocally(action.id, body);
+          // The map confirms it in a toast: "added" says a new toilet is on the map. Replaced,
+          // not pushed: Back would otherwise restore this finished form, busy and disabled,
+          // from the browser's back/forward cache.
           navigate(
             `/loos/${encodeURIComponent(action.id)}?saved=${mode === "add" ? "added" : "1"}`,
+            { replace: true },
           );
           return;
         case "conflict":
-          setReviewOpen(false);
-          setSubmitError({
-            kind: "conflict",
-            current: action.current,
-            fields: conflictingFields({
-              initialForm: base.initialForm,
-              form: toSave,
+          showSubmitError(
+            {
+              kind: "conflict",
               current: action.current,
-            }),
-          });
-          focusLater(alertsRef);
+              fields: conflictingFields({
+                initialForm: base.initialForm,
+                form: toSave,
+                current: action.current,
+              }),
+            },
+            alertsRef,
+          );
           return;
         case "auth":
         case "notFound":
         case "paused":
-          setReviewOpen(false);
-          setSubmitError({ kind: action.kind });
-          focusLater(alertsRef);
+          showSubmitError({ kind: action.kind }, alertsRef);
           return;
-        case "error": {
-          setReviewOpen(false);
+        case "rateLimited":
+          showSubmitError({ kind: "message", message: WRITE_MESSAGES.rateLimited }, alertsRef);
+          return;
+        case "error":
+          showSubmitError({ kind: "message", message: action.message }, alertsRef);
+          return;
+        case "invalid": {
           const mapped = fieldErrorsFromIssues(action.issues, FIELD_ORDER);
           const mappedFields = Object.entries(mapped.fields) as [LooFormField, string][];
           if (mappedFields.length > 0) {
@@ -655,31 +710,32 @@ export default function LooForm({
                 ]),
               ),
             );
-            setSubmitError(
+            showSubmitError(
               mapped.other.length > 0
                 ? { kind: "message", message: action.message, details: mapped.other }
                 : null,
+              errorSummaryRef,
             );
-            focusLater(errorSummaryRef);
           } else {
-            setSubmitError({ kind: "message", message: action.message, details: action.details });
-            focusLater(alertsRef);
+            showSubmitError(
+              { kind: "message", message: action.message, details: action.details },
+              alertsRef,
+            );
           }
           return;
         }
       }
     } catch {
-      setReviewOpen(false);
-      setSubmitError({ kind: "message", message: "Something went wrong. Please try again." });
-      focusLater(alertsRef);
-    } finally {
-      setSubmitting(false);
+      showSubmitError(
+        { kind: "message", message: "Something went wrong. Please try again." },
+        alertsRef,
+      );
     }
   };
 
   /** The review sheet (or, when it is skipped, the save itself) for `next`. */
   const proceed = (next: LooFormState) => {
-    if (reviewRequired) setReviewOpen(true);
+    if (reviewRequired) setStatus({ kind: "reviewing" });
     else save(next);
   };
 
@@ -701,19 +757,19 @@ export default function LooForm({
 
   const handleSubmit = async (e: Event) => {
     e.preventDefault();
-    if (submitting || leaving || resolving || !canSave) return;
+    if (status.kind !== "editing" || !canSave) return;
     // Save waits for the picker: it keeps a safe pending move, or says what has to be answered.
     let picker: PickerResolution = { kind: "ok", location: form.location, source: null };
     const handle = pickerRef.current;
     if (handle) {
-      setResolving(true);
+      setStatus({ kind: "resolving" });
       try {
         // For Save: a jump to typed coordinates or the device's position is kept, and then
         // listed in the review sheet like a dragged move, rather than refused with an error
         // after the bar said "Save 1 change".
         picker = await handle.resolve({ save: true });
       } finally {
-        setResolving(false);
+        setStatus(EDITING);
       }
     }
     let next = latestFormRef.current;
@@ -724,7 +780,7 @@ export default function LooForm({
     }
     if (!validate(next, picker)) return;
     if (picker.kind === "unplaced") {
-      setPinCheck(picker.accuracy !== undefined ? { accuracy: picker.accuracy } : {});
+      setStatus({ kind: "pinCheck", accuracy: picker.accuracy });
       return;
     }
     continueSave(next);
@@ -732,7 +788,7 @@ export default function LooForm({
 
   /** "Yes, it's on the toilet": keep the never-moved pin where the map opened, then carry on. */
   const confirmPinWhereItIs = () => {
-    setPinCheck(null);
+    setStatus(EDITING);
     const at: LatLng | null = pickerRef.current?.placeHere() ?? null;
     if (!at) return;
     const next = { ...latestFormRef.current, location: at };
@@ -795,6 +851,8 @@ export default function LooForm({
           };
 
   if (outcome) {
+    // This visitor already had a change to this toilet waiting (read when the form opened).
+    const earlierWaiting = pendingSuggestion ? ` ${EARLIER_CHANGE_WAITING}` : null;
     const toiletHref = mode === "edit" && looId ? `/loos/${encodeURIComponent(looId)}` : null;
     // One outcome pattern (shared with the report flow): a heading, a Notice saying what
     // happens next, then the next step as the primary button.
@@ -806,11 +864,17 @@ export default function LooForm({
               ? "Thanks — a moderator will review your suggestion"
               : "No changes needed"}
           </h1>
-          {outcome === "queued" ? (
+          {outcome === "queued" && explanation ? (
+            <Notice tone="info" announce="off">
+              {explanation}
+              {earlierWaiting}
+            </Notice>
+          ) : outcome === "queued" ? (
             <Notice tone="success" announce="off">
               {mode === "edit"
-                ? "Your changes are awaiting review by a moderator, and will appear on the map once they've been checked."
-                : "The new toilet is awaiting review by a moderator, and will appear on the map once it's been checked."}
+                ? "Your changes are awaiting review by a moderator, and will appear on the map if a moderator approves them."
+                : "The new toilet is awaiting review by a moderator, and will appear on the map if a moderator approves it."}
+              {earlierWaiting}
             </Notice>
           ) : (
             <Notice tone="info" announce="off">
@@ -820,17 +884,22 @@ export default function LooForm({
         </div>
         <div class={styles.outcomeActions}>
           {toiletHref && (
-            <Button htmlElement="a" variant="primary" href={toiletHref}>
+            <Button variant="primary" href={toiletHref}>
               View this toilet
             </Button>
           )}
-          <Button htmlElement="a" variant={toiletHref ? "secondary" : "primary"} href="/">
+          <Button variant={toiletHref ? "secondary" : "primary"} href="/">
             Back to map
           </Button>
         </div>
         {outcome === "queued" && !isAuthenticated && (
           <p class={styles.signInPrompt}>
             <a href={loginHref(toiletHref ?? "/")}>Sign in to keep track of your contributions</a>
+          </p>
+        )}
+        {outcome === "queued" && isAuthenticated && (
+          <p class={styles.signInPrompt}>
+            You can follow this in <a href={CONTRIBUTIONS_PATH}>your contributions</a>.
           </p>
         )}
       </div>
@@ -868,29 +937,33 @@ export default function LooForm({
     </div>
   );
 
-  const saveLabel = leaving
-    ? "Saved"
-    : submitting
-      ? "Saving…"
-      : mode === "add"
-        ? "Add toilet"
-        : changeCount === 0
-          ? "No changes to save"
-          : `Save ${changeCount} change${changeCount === 1 ? "" : "s"}`;
+  const saveLabel =
+    status.kind === "saved"
+      ? "Saved"
+      : status.kind === "submitting"
+        ? "Saving…"
+        : mode === "add"
+          ? "Add toilet"
+          : changeCount === 0
+            ? "No changes to save"
+            : `Save ${changeCount} change${changeCount === 1 ? "" : "s"}`;
 
-  // A move over 50 m is checked by a moderator even when the rest goes live (the server queues
-  // it): the review sheet says so instead of "Your change will go live straight away".
-  const savedLocation = base.initialForm.location;
-  const bigMoveToReview =
-    mode === "edit" &&
-    !!savedLocation &&
-    !!form.location &&
-    describeMove(savedLocation, form.location).big;
-  // Says what a save will do: signed-in users' changes go live straight away (the server may
-  // still queue one, e.g. from a user blocked in Auth0, and the queued screen then says so).
-  // After a kept big move it says nothing: the line under the map says a moderator checks it.
+  // A move over 50 m (`BIG_MOVE_METERS`) checked by a moderator even when the rest goes live
+  // (see `bigMovesChecked`): the review sheet says so instead of "Your change will go live
+  // straight away".
+  const bigMoveToReview = moveChecked(form);
+  // In queue mode, why a moderator checks a signed-in user's change, known before saving.
+  const queueModeNote =
+    isAuthenticated && queueMode && !canWriteDirectly
+      ? queuedExplanation("queue_mode", mode === "add" ? "add" : "edit")
+      : null;
+  // Says what a save will do, as plain text by the Save button: as the server answered when the
+  // page loaded, signed-in users' changes go live straight away (the server may still queue one,
+  // and the queued screen then says why). After a kept big move it says nothing: the line under
+  // the map says a moderator checks it.
   const saveNotice =
-    mode === "add"
+    queueModeNote ??
+    (mode === "add"
       ? trusted
         ? ADDED_STRAIGHT_AWAY
         : ADD_MODERATOR_WILL_CHECK
@@ -898,10 +971,14 @@ export default function LooForm({
         ? bigMoveToReview
           ? null
           : LIVE_STRAIGHT_AWAY
-        : MODERATOR_WILL_CHECK;
+        : MODERATOR_WILL_CHECK);
   // Why Save is disabled, for screen readers (the label already says "No changes to save").
-  const saveHint =
-    mode === "edit" && changeCount === 0 && !submitting && !leaving ? NO_CHANGES_HINT : null;
+  const saveHint = mode === "edit" && changeCount === 0 && !sending ? NO_CHANGES_HINT : null;
+  // The review sheet says the same thing while it is open.
+  const showSaveNotice = saveNotice !== null && !reviewOpen;
+  const saveDescribedBy =
+    [showSaveNotice && SAVE_NOTICE_ID, saveHint && "save-hint"].filter(Boolean).join(" ") ||
+    undefined;
 
   return (
     <form ref={formRef} class={styles.page} onSubmit={handleSubmit} noValidate>
@@ -910,91 +987,8 @@ export default function LooForm({
         Answer what you know. Anything you're not sure about can stay as “Don't know”.
       </p>
 
-      {saveNotice && (
-        <div class={styles.saveNotice}>
-          <Notice tone="info" size="compact" announce="off">
-            <p>
-              {saveNotice}
-              {!isAuthenticated && (
-                <>
-                  {" "}
-                  <a
-                    href={loginHref(currentPath(fallbackPath))}
-                    onClick={() => {
-                      // Changes so far are kept as a draft and restored after signing in.
-                      allowUnloadRef.current = true;
-                    }}
-                  >
-                    Sign in
-                  </a>
-                </>
-              )}
-            </p>
-          </Notice>
-        </div>
-      )}
-
-      {pendingSuggestion && (
-        <div class={styles.restored}>
-          <Notice tone="info" announce="off">
-            You suggested changes to this toilet {formatSuggestedOn(pendingSuggestion.at)} — they're
-            awaiting review by a moderator.
-          </Notice>
-        </div>
-      )}
-
-      {draftRestored && (
-        <div class={styles.restored}>
-          <Notice
-            tone="info"
-            announce="off"
-            action={{ label: "Discard", onClick: discardRestoredDraft }}
-          >
-            Restored your unsaved changes.
-            {start.pinSkipped && " The map is where you asked, not where your earlier pin was."}
-          </Notice>
-        </div>
-      )}
-
-      {draftConflicts && (
-        <div class={styles.restored}>
-          <Notice
-            tone="warning"
-            title={CONFLICT_MESSAGE}
-            headingLevel={2}
-            announce="assertive"
-            actions={
-              <>
-                <Button
-                  htmlElement="button"
-                  type="button"
-                  variant="primary"
-                  onClick={() => setDraftConflicts(null)}
-                >
-                  Keep their version
-                </Button>
-                <Button
-                  htmlElement="button"
-                  type="button"
-                  variant="secondary"
-                  onClick={restoreMyDraftValues}
-                >
-                  Use my changes instead
-                </Button>
-              </>
-            }
-          >
-            <p>You'd also changed these, so we're showing their newer version instead of yours:</p>
-            <ul class={styles.errorList}>
-              {draftConflicts.fields.map((field) => (
-                <li key={field}>{FIELD_LABELS[field]}</li>
-              ))}
-            </ul>
-            <p>Check them before you save, or put your own back.</p>
-          </Notice>
-        </div>
-      )}
-
+      {/* What needs acting on first (errors, then a draft conflict), then what is only
+          information (a change already waiting, a restored draft). */}
       {errorEntries.length > 0 && (
         <div ref={errorSummaryRef} tabIndex={-1} class={styles.errorSummary}>
           <Notice tone="error" title="There's a problem" headingLevel={2}>
@@ -1040,7 +1034,7 @@ export default function LooForm({
         )}
 
         {submitError?.kind === "auth" && (
-          <Notice tone="error" title="Your sign-in has expired" headingLevel={2}>
+          <Notice tone="error" title={WRITE_MESSAGES.signInExpired} headingLevel={2}>
             <a
               href={loginHref(currentPath(fallbackPath))}
               onClick={() => {
@@ -1057,8 +1051,8 @@ export default function LooForm({
 
         {submitError?.kind === "paused" && (
           // The form keeps everything entered, so it can be sent once editing is back.
-          <Notice tone="warning" title={EDITING_PAUSED_TITLE} headingLevel={2}>
-            {EDITING_PAUSED_MESSAGE} Your changes are still here.
+          <Notice tone="warning" title={WRITE_MESSAGES.pausedTitle} headingLevel={2}>
+            {WRITE_MESSAGES.paused} Your changes are still here.
           </Notice>
         )}
 
@@ -1080,12 +1074,7 @@ export default function LooForm({
             headingLevel={2}
             announce="assertive"
             actions={
-              <Button
-                htmlElement="button"
-                type="button"
-                variant="primary"
-                onClick={loadLatestKeepingChanges}
-              >
+              <Button type="button" variant="primary" onClick={loadLatestKeepingChanges}>
                 Load latest and keep my changes
               </Button>
             }
@@ -1107,6 +1096,56 @@ export default function LooForm({
         )}
       </div>
 
+      {draftConflicts && (
+        <div class={styles.restored}>
+          <Notice
+            tone="warning"
+            title={CONFLICT_MESSAGE}
+            headingLevel={2}
+            announce="assertive"
+            actions={
+              <>
+                <Button type="button" variant="primary" onClick={() => setDraftConflicts(null)}>
+                  Keep their version
+                </Button>
+                <Button type="button" variant="secondary" onClick={restoreMyDraftValues}>
+                  Use my changes instead
+                </Button>
+              </>
+            }
+          >
+            <p>You'd also changed these, so we're showing their newer version instead of yours:</p>
+            <ul class={styles.errorList}>
+              {draftConflicts.fields.map((field) => (
+                <li key={field}>{FIELD_LABELS[field]}</li>
+              ))}
+            </ul>
+            <p>Check them before you save, or put your own back.</p>
+          </Notice>
+        </div>
+      )}
+
+      {pendingSuggestion && (
+        <div class={styles.restored}>
+          <Notice tone="info" title={PENDING_SUGGESTION_TITLE} headingLevel={2} announce="off">
+            {PENDING_SUGGESTION_BODY}
+          </Notice>
+        </div>
+      )}
+
+      {draftRestored && (
+        <div class={styles.restored}>
+          <Notice
+            tone="info"
+            announce="off"
+            action={{ label: "Discard", onClick: discardRestoredDraft }}
+          >
+            Restored your unsaved changes.
+            {start.pinSkipped && " The map is where you asked, not where your earlier pin was."}
+          </Notice>
+        </div>
+      )}
+
       <div class={styles.questions}>
         <Question
           number={1}
@@ -1123,10 +1162,7 @@ export default function LooForm({
             aria-required="true"
             aria-invalid={formErrors.name ? "true" : undefined}
             aria-describedby={describedBy("name", "q-name-hint")}
-            onInput={(e) => {
-              setForm((f) => ({ ...f, name: (e.target as HTMLInputElement).value }));
-              clearError("name");
-            }}
+            onInput={(e) => setField("name", (e.target as HTMLInputElement).value)}
           />
           {fieldError("name")}
         </Question>
@@ -1159,10 +1195,9 @@ export default function LooForm({
                 }
               }}
               controllerRef={pickerRef}
-              canWriteDirectly={trusted}
+              moderatorChecksBigMove={bigMovesChecked}
               blockedIssue={locationIssue}
               mode={mode}
-              apiUrl={apiUrl}
               excludeId={mode === "edit" ? looId : undefined}
               initialView={mode === "add" ? initialView : undefined}
               onMovingChange={(moving) => {
@@ -1185,10 +1220,10 @@ export default function LooForm({
           hint="Choose Yes, No or Don't know for each."
         >
           <div class={styles.triGrid}>
-            {tri("women", "Women")}
-            {tri("men", "Men")}
-            {tri("allGender", "All gender", "One toilet anyone can use")}
-            {tri("children", "Children")}
+            {tri("women", FIELD_LABELS.women)}
+            {tri("men", FIELD_LABELS.men)}
+            {tri("allGender", FIELD_LABELS.allGender, "One toilet anyone can use")}
+            {tri("children", FIELD_LABELS.children)}
           </div>
         </Question>
 
@@ -1198,8 +1233,8 @@ export default function LooForm({
             {tri("radar", "Does it need a RADAR key?", "RADAR keys open locked accessible toilets")}
           </div>
           <div class={`${styles.triGrid} ${styles.triGridAfter}`}>
-            {tri("babyChange", "Baby changing")}
-            {tri("urinalOnly", "Urinal only", "There are urinals but no cubicles")}
+            {tri("babyChange", FIELD_LABELS.babyChange)}
+            {tri("urinalOnly", FIELD_LABELS.urinalOnly, "There are urinals but no cubicles")}
           </div>
           <div class={styles.triStack}>
             {tri("automatic", "Is it an automatic (self-cleaning) toilet?")}
@@ -1221,13 +1256,7 @@ export default function LooForm({
                   value={form.paymentDetails}
                   aria-invalid={formErrors.paymentDetails ? "true" : undefined}
                   aria-describedby={describedBy("paymentDetails")}
-                  onInput={(e) => {
-                    setForm((f) => ({
-                      ...f,
-                      paymentDetails: (e.target as HTMLInputElement).value,
-                    }));
-                    clearError("paymentDetails");
-                  }}
+                  onInput={(e) => setField("paymentDetails", (e.target as HTMLInputElement).value)}
                 />
                 {fieldError("paymentDetails")}
               </div>
@@ -1241,10 +1270,7 @@ export default function LooForm({
             id={fieldId("openingTimes")}
             value={form.openingTimes}
             error={formErrors.openingTimes}
-            onChange={(v) => {
-              setForm((f) => ({ ...f, openingTimes: v }));
-              clearError("openingTimes");
-            }}
+            onChange={(v) => setField("openingTimes", v)}
           />
         </Question>
 
@@ -1263,10 +1289,7 @@ export default function LooForm({
             rows={4}
             aria-invalid={formErrors.notes ? "true" : undefined}
             aria-describedby={describedBy("notes", "q-notes-hint")}
-            onInput={(e) => {
-              setForm((f) => ({ ...f, notes: (e.target as HTMLTextAreaElement).value }));
-              clearError("notes");
-            }}
+            onInput={(e) => setField("notes", (e.target as HTMLTextAreaElement).value)}
           />
           {fieldError("notes")}
         </Question>
@@ -1280,6 +1303,28 @@ export default function LooForm({
           <a href={reportLink.href} onClick={followInFormLink(reportLink.href)}>
             {reportLink.label}
           </a>
+        </p>
+      )}
+
+      {/* What Save will do, beside the bar that holds it (the Save button's description). */}
+      {showSaveNotice && (
+        <p id={SAVE_NOTICE_ID} class={styles.saveLine}>
+          <span>{saveNotice}</span>
+          {!isAuthenticated && (
+            <>
+              {" "}
+              <a
+                href={loginHref(currentPath(fallbackPath))}
+                onClick={() => {
+                  // Changes so far are kept as a draft and restored after signing in.
+                  allowUnloadRef.current = true;
+                }}
+              >
+                Sign in to keep track of your changes
+              </a>
+              .
+            </>
+          )}
         </p>
       )}
 
@@ -1303,12 +1348,11 @@ export default function LooForm({
             Cancel
           </a>
           <Button
-            htmlElement="button"
             type="submit"
             variant="primary"
             class={styles.saveButton}
-            disabled={submitting || leaving || !canSave}
-            aria-describedby={saveHint ? "save-hint" : undefined}
+            disabled={sending || !canSave}
+            aria-describedby={saveDescribedBy}
           >
             {saveLabel}
           </Button>
@@ -1325,11 +1369,12 @@ export default function LooForm({
         open={reviewOpen}
         mode={mode}
         items={reviewOpen ? describeChanges({ mode, initialForm: base.initialForm, payload }) : []}
-        submitting={submitting}
-        saved={leaving}
+        submitting={status.kind === "submitting"}
+        saved={status.kind === "saved"}
         canWriteDirectly={trusted}
         moderatorChecksMove={bigMoveToReview}
-        onBack={() => setReviewOpen(false)}
+        moderatorNote={queueModeNote}
+        onBack={() => setStatus(EDITING)}
         onConfirm={() => save()}
       />
 
@@ -1355,7 +1400,7 @@ export default function LooForm({
       </ConfirmDialog>
 
       <ConfirmDialog
-        open={pinCheckOpen}
+        open={status.kind === "pinCheck"}
         title="Is the pin on the toilet?"
         confirmLabel="Yes, it's on the toilet"
         cancelLabel="Move the map"
@@ -1363,13 +1408,13 @@ export default function LooForm({
         initialFocus="cancel"
         onConfirm={confirmPinWhereItIs}
         onCancel={() => {
-          setPinCheck(null);
+          setStatus(EDITING);
           pickerRef.current?.focusMap();
         }}
-        onDismiss={() => setPinCheck(null)}
+        onDismiss={() => setStatus(EDITING)}
       >
         <p>
-          {pinCheck?.accuracy !== undefined
+          {status.kind === "pinCheck" && status.accuracy !== undefined
             ? "The pin is only at your approximate location."
             : "You haven't moved the map, so the pin is where the map opened."}
         </p>

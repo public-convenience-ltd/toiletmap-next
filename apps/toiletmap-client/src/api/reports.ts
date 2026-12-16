@@ -4,38 +4,34 @@
  * record of changes this browser suggested that are awaiting moderation.
  *
  * Requests go to the same-origin `/api/*` proxy (which attaches the session's
- * access token server-side), so `apiUrl` is normally "".
+ * access token server-side).
  *
  * On a 200 from report/restore the change is already live: the map cache is
- * patched (read-your-writes) and the in-memory detail is evicted so the next
- * open of the toilet fetches the new version.
+ * patched and the in-memory detail evicted ({@link applyWriteLocally}).
  */
-import { describeIssues } from "../components/LooForm/issues";
+import type { RemovalCategory } from "@toiletmap/api-contract/limits";
 import { isRecord } from "../lib/guards";
-import { getApiUrl } from "./config";
+import { sessionEndedSinceLoad } from "../utils/siteNav";
 import { evictLooDetail, type LooDetail } from "./loos";
-import { applyLocalMutation, type CompressedLoo, isCompressedLoo } from "./mapCache";
-import { isEditingPaused } from "./writeMode";
+import { applyLocalMutation, isCompressedLoo } from "./mapCache";
+import { fetchNearbyLoos, type NearbyLoo } from "./nearby";
+import {
+  messageFrom,
+  type QueuedReason,
+  readJson,
+  readWriteResponse,
+  sendWrite,
+  UNEXPECTED_RESPONSE,
+  unexpectedStatus,
+} from "./writes";
 
-export type ReportReason =
-  | "permanently_closed"
-  | "does_not_exist"
-  | "not_public"
-  | "duplicate"
-  | "other";
-
-export const REPORT_REASONS: readonly ReportReason[] = [
-  "permanently_closed",
-  "does_not_exist",
-  "not_public",
-  "duplicate",
-  "other",
-];
+/** A report's `reason`: one of the API's `REMOVAL_CATEGORIES`. */
+export type ReportReason = RemovalCategory;
 
 /** Short labels for a removal category, as shown on a removed toilet. */
-export const REMOVAL_CATEGORY_LABELS: Record<ReportReason, string> = {
+const REMOVAL_CATEGORY_LABELS: Record<ReportReason, string> = {
   permanently_closed: "Permanently closed or demolished",
-  does_not_exist: "Doesn't exist or is in the wrong place",
+  does_not_exist: "Doesn't exist",
   not_public: "Not open to the public",
   duplicate: "Duplicate of another toilet",
   other: "Other",
@@ -47,9 +43,6 @@ export function removalCategoryLabel(category: unknown): string | null {
   return (REMOVAL_CATEGORY_LABELS as Record<string, string>)[category] ?? null;
 }
 
-/** Maximum length of the free-text details the server accepts. */
-export const MAX_DETAILS_LENGTH = 2000;
-
 export interface ReportInput {
   reason: ReportReason;
   details?: string;
@@ -57,19 +50,23 @@ export interface ReportInput {
   duplicateOf?: string;
   /** The `updatedAt` the user saw, so the server can refuse a stale report (409). */
   baseUpdatedAt?: string | null;
+  /** The visitor was signed in when the page loaded (see {@link sessionEndedSinceLoad}). */
+  signedInAtLoad: boolean;
 }
 
 export interface RestoreInput {
   details?: string;
   baseUpdatedAt?: string | null;
+  /** The visitor was signed in when the page loaded (see {@link sessionEndedSinceLoad}). */
+  signedInAtLoad: boolean;
 }
 
 /** Outcome of a report or restore request. */
 export type ChangeOutcome =
   /** 200: the change is live. `loo` is the updated toilet. */
   | { kind: "applied"; loo: LooDetail }
-  /** 202: queued for a moderator. */
-  | { kind: "queued"; pendingId: string | null }
+  /** 202: queued for a moderator; `reason` as in {@link WriteOutcome}. */
+  | { kind: "queued"; pendingId: string | null; reason: QueuedReason | null }
   /** 409 `already_removed` (report) — the toilet is already off the map. */
   | { kind: "alreadyRemoved" }
   /** 409 `not_removed` (restore) — the toilet is already on the map. */
@@ -77,7 +74,7 @@ export type ChangeOutcome =
   /** 409 `conflict`: someone changed the toilet since it was loaded. */
   | { kind: "conflict"; current: LooDetail | null }
   | { kind: "notFound" }
-  /** 401: the session expired. */
+  /** 401: the session expired, or it ended since the page loaded and nothing was sent. */
   | { kind: "auth" }
   | { kind: "rateLimited" }
   /** 503 `read_only`: editing is paused by the server's write kill switch. */
@@ -94,37 +91,17 @@ export type VerifyOutcome =
   | { kind: "paused" }
   | { kind: "error"; message: string };
 
-const messageFrom = (body: unknown, fallback: string): string =>
-  isRecord(body) && typeof body.message === "string" && body.message.trim()
-    ? body.message
-    : fallback;
-
 const NETWORK_MESSAGE = "We couldn't reach the server. Check your connection and try again.";
 
 const looPath = (id: string, action: string) => `/api/loos/${encodeURIComponent(id)}/${action}`;
 
 async function post(
-  apiUrl: string,
   path: string,
   body?: unknown,
 ): Promise<{ status: number; body: unknown } | null> {
   try {
-    const response = await fetch(getApiUrl(apiUrl, path), {
-      method: "POST",
-      credentials: "same-origin",
-      headers: {
-        accept: "application/json",
-        ...(body === undefined ? {} : { "content-type": "application/json" }),
-      },
-      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-    });
-    let parsed: unknown = null;
-    try {
-      parsed = await response.json();
-    } catch {
-      parsed = null;
-    }
-    return { status: response.status, body: parsed };
+    const response = await sendWrite(path, { body });
+    return { status: response.status, body: await readJson(response) };
   } catch (error) {
     console.error(`Request to ${path} failed:`, error);
     return null;
@@ -132,82 +109,28 @@ async function post(
 }
 
 /**
- * Read-your-writes after a live report/restore: patch the cached map row (a report
- * removes it, a restore adds it back) and drop the stale in-memory detail. Best effort.
+ * Read-your-writes after a write that went live (a save, report or restore): patch the cached
+ * map row (IndexedDB, so it survives a full navigation) and mark it with the write's
+ * `updatedAt`, so an in-flight delta read before the write can't undo it; and drop the stale
+ * in-memory detail. Best effort: the write has succeeded, and the next delta re-delivers it
+ * anyway (its cursor overlaps).
+ *
+ * `body.compressed` is the toilet's new map row, or null when it has left the map. A row that
+ * is missing, malformed or another toilet's leaves the map to the next delta, rather than
+ * deleting a toilet that is still on it; `removes` (a report) takes it off whatever the body says.
  */
-async function applyLocally(id: string, body: Record<string, unknown>, removal: boolean) {
+export async function applyWriteLocally(id: string, body: unknown, { removes = false } = {}) {
   evictLooDetail(id);
-  let compressed: CompressedLoo | null | undefined;
-  if (isCompressedLoo(body.compressed) && body.compressed[0] === id) {
-    compressed = body.compressed;
-  } else if (removal) {
-    // A removal always takes the toilet off the map, whatever `compressed` says.
-    compressed = null;
-  } else {
-    // A restore without a usable row: leave the map to the next delta.
-    compressed = undefined;
-  }
+  const sent = isRecord(body) ? body.compressed : undefined;
+  const row = sent === null ? null : isCompressedLoo(sent) && sent[0] === id ? sent : undefined;
+  const compressed = removes ? (row ?? null) : row;
   if (compressed === undefined) return;
-  const updatedAt = typeof body.updatedAt === "string" ? body.updatedAt : null;
+  const updatedAt = isRecord(body) && typeof body.updatedAt === "string" ? body.updatedAt : null;
   try {
     await applyLocalMutation(id, compressed, updatedAt);
   } catch (error) {
     console.error("Couldn't update the cached map data:", error);
   }
-}
-
-function interpretChange(
-  id: string,
-  status: number,
-  body: unknown,
-  fallback: string,
-):
-  | Exclude<ChangeOutcome, { kind: "applied" }>
-  | { kind: "applied-raw"; body: Record<string, unknown> } {
-  if (status === 202) {
-    const pendingId = isRecord(body) && typeof body.id === "string" ? body.id : null;
-    return { kind: "queued", pendingId };
-  }
-  if (status >= 200 && status < 300) {
-    if (isRecord(body) && typeof body.id === "string" && body.id === id) {
-      return { kind: "applied-raw", body };
-    }
-    return {
-      kind: "error",
-      message:
-        "The server sent an unexpected response. Please check the toilet's page before trying again.",
-    };
-  }
-  if (status === 409 && isRecord(body)) {
-    if (body.error === "already_removed") return { kind: "alreadyRemoved" };
-    if (body.error === "not_removed") return { kind: "notRemoved" };
-    if (body.error === "conflict") {
-      const current =
-        isRecord(body.current) && typeof body.current.id === "string"
-          ? (body.current as LooDetail)
-          : null;
-      return { kind: "conflict", current };
-    }
-  }
-  if (status === 404) return { kind: "notFound" };
-  if (status === 401) return { kind: "auth" };
-  if (status === 429) return { kind: "rateLimited" };
-  if (isEditingPaused(status, body)) return { kind: "paused" };
-  if (status === 400) {
-    const details = isRecord(body) ? describeIssues(body.issues) : [];
-    return {
-      kind: "error",
-      message: messageFrom(body, "Some of the details aren't valid."),
-      ...(details.length > 0 ? { details } : {}),
-    };
-  }
-  if (status >= 500) {
-    return {
-      kind: "error",
-      message: messageFrom(body, `Something went wrong on our side (error ${status}). ${fallback}`),
-    };
-  }
-  return { kind: "error", message: messageFrom(body, `Error ${status}. ${fallback}`) };
 }
 
 const trimmedOrUndefined = (text: string | undefined) => {
@@ -216,40 +139,57 @@ const trimmedOrUndefined = (text: string | undefined) => {
 };
 
 async function sendChange(
-  apiUrl: string,
   id: string,
   action: "report" | "restore",
   payload: Record<string, unknown>,
+  signedInAtLoad: boolean,
 ): Promise<ChangeOutcome> {
-  const result = await post(apiUrl, looPath(id, action), payload);
+  // Signed in at page load, but the session has ended since: sent now, the change would be
+  // queued as anonymous. Not sent: every caller asks the visitor to sign in again, as for a 401.
+  if (sessionEndedSinceLoad(signedInAtLoad)) return { kind: "auth" };
+  const result = await post(looPath(id, action), payload);
   if (!result) return { kind: "error", message: NETWORK_MESSAGE };
-  const outcome = interpretChange(id, result.status, result.body, "Please try again.");
-  if (outcome.kind !== "applied-raw") return outcome;
-  await applyLocally(id, outcome.body, action === "report");
-  return { kind: "applied", loo: outcome.body as LooDetail };
+  const outcome = readWriteResponse(result.status, result.body);
+  switch (outcome.kind) {
+    case "applied":
+      if (outcome.id !== id) return UNEXPECTED_RESPONSE;
+      await applyWriteLocally(id, outcome.body, { removes: action === "report" });
+      return { kind: "applied", loo: outcome.body as LooDetail };
+    case "unchanged":
+      // Only an anonymous edit answers this: a report or restore never does.
+      return UNEXPECTED_RESPONSE;
+    case "conflict":
+      if (outcome.code === "already_removed") return { kind: "alreadyRemoved" };
+      if (outcome.code === "not_removed") return { kind: "notRemoved" };
+      if (outcome.code === "conflict") return { kind: "conflict", current: outcome.current };
+      return unexpectedStatus(result.status, result.body);
+    case "invalid": {
+      // The raw `issues` stay out: nothing here maps them onto fields.
+      const { message, details } = outcome;
+      return { kind: "error", message, ...(details.length > 0 ? { details } : {}) };
+    }
+    default:
+      return outcome;
+  }
 }
 
 /** `POST /api/loos/:id/report` — remove a toilet from the map (or queue the report). */
-export function reportLoo(apiUrl: string, id: string, input: ReportInput): Promise<ChangeOutcome> {
+export function reportLoo(id: string, input: ReportInput): Promise<ChangeOutcome> {
   const details = trimmedOrUndefined(input.details);
   const payload: Record<string, unknown> = { reason: input.reason };
   if (details) payload.details = details;
   if (input.reason === "duplicate" && input.duplicateOf) payload.duplicateOf = input.duplicateOf;
   if (input.baseUpdatedAt) payload.baseUpdatedAt = input.baseUpdatedAt;
-  return sendChange(apiUrl, id, "report", payload);
+  return sendChange(id, "report", payload, input.signedInAtLoad);
 }
 
 /** `POST /api/loos/:id/restore` — put a removed toilet back on the map (or queue the request). */
-export function restoreLoo(
-  apiUrl: string,
-  id: string,
-  input: RestoreInput = {},
-): Promise<ChangeOutcome> {
+export function restoreLoo(id: string, input: RestoreInput): Promise<ChangeOutcome> {
   const details = trimmedOrUndefined(input.details);
   const payload: Record<string, unknown> = {};
   if (details) payload.details = details;
   if (input.baseUpdatedAt) payload.baseUpdatedAt = input.baseUpdatedAt;
-  return sendChange(apiUrl, id, "restore", payload);
+  return sendChange(id, "restore", payload, input.signedInAtLoad);
 }
 
 /**
@@ -257,31 +197,43 @@ export function restoreLoo(
  * doesn't change the toilet's map row, so the map cache is left alone; the cached detail
  * is evicted so the next open shows the new date.
  */
-export async function verifyLoo(apiUrl: string, id: string): Promise<VerifyOutcome> {
-  const result = await post(apiUrl, looPath(id, "verify"));
+export async function verifyLoo(id: string): Promise<VerifyOutcome> {
+  const result = await post(looPath(id, "verify"));
   if (!result) return { kind: "error", message: NETWORK_MESSAGE };
   const { status, body } = result;
-  if (status >= 200 && status < 300) {
-    evictLooDetail(id);
-    const verifiedAt =
-      isRecord(body) && typeof body.verifiedAt === "string" ? body.verifiedAt : null;
-    return { kind: "verified", verifiedAt };
+  const outcome = readWriteResponse(status, body);
+  switch (outcome.kind) {
+    case "applied":
+    case "queued":
+    case "unchanged": {
+      evictLooDetail(id);
+      const verifiedAt =
+        isRecord(body) && typeof body.verifiedAt === "string" ? body.verifiedAt : null;
+      return { kind: "verified", verifiedAt };
+    }
+    case "conflict":
+      return { kind: "removed" };
+    case "notFound":
+    case "rateLimited":
+    case "paused":
+      return outcome;
+    default:
+      return {
+        kind: "error",
+        message: messageFrom(body, "We couldn't record that just now. Please try again."),
+      };
   }
-  if (status === 409) return { kind: "removed" };
-  if (status === 404) return { kind: "notFound" };
-  if (status === 429) return { kind: "rateLimited" };
-  if (isEditingPaused(status, body)) return { kind: "paused" };
-  return {
-    kind: "error",
-    message: messageFrom(body, "We couldn't record that just now. Please try again."),
-  };
 }
 
 // ---------------------------------------------------------------------------
 // "You suggested a change" (localStorage)
 // ---------------------------------------------------------------------------
+//
+// Each entry records whose it is: the account key the page was given (`pendingAccountKey` in
+// src/server/pendingAccount.ts), or null for a signed-out visitor. Only the same visitor sees
+// it, so after switching accounts on a shared browser nobody sees another's notices.
 
-export type PendingKind = "edit" | "remove" | "restore" | "create";
+export type PendingKind = "edit" | "remove" | "restore";
 
 export interface PendingChange {
   kind: PendingKind;
@@ -294,7 +246,7 @@ export const PENDING_KEY_PREFIX = "toiletmap-pending:";
 /** Pending notices are forgotten after 30 days. */
 export const PENDING_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 
-const PENDING_KINDS = new Set<PendingKind>(["edit", "remove", "restore", "create"]);
+const PENDING_KINDS = new Set<PendingKind>(["edit", "remove", "restore"]);
 
 const storage = (): Storage | null => {
   try {
@@ -305,15 +257,19 @@ const storage = (): Storage | null => {
   }
 };
 
-/** Records that this browser suggested a change to `looId` (after a 202). Best effort. */
+/**
+ * Records that `account` (null: signed out) suggested a change to `looId` in this browser
+ * (after a 202). Best effort.
+ */
 export function rememberPendingChange(
   looId: string,
   kind: PendingKind,
   pendingId: string | null,
+  account: string | null,
   now: Date = new Date(),
 ): void {
-  // pendingId is always a string in storage (LooForm's reader requires one).
-  const entry = { kind, pendingId: pendingId ?? "", at: now.toISOString() };
+  // A missing pendingId is stored as ""; readPendingChange turns it back into null.
+  const entry = { kind, pendingId: pendingId ?? "", at: now.toISOString(), account };
   try {
     storage()?.setItem(`${PENDING_KEY_PREFIX}${looId}`, JSON.stringify(entry));
   } catch {
@@ -321,8 +277,17 @@ export function rememberPendingChange(
   }
 }
 
-/** The pending suggestion for `looId`, or null (none, malformed or older than 30 days). */
-export function readPendingChange(looId: string, now: Date = new Date()): PendingChange | null {
+/**
+ * `account`'s pending suggestion for `looId` (null: signed out), or null: none, someone else's
+ * (left in place, to expire), or malformed, without an account, older than 30 days or sent
+ * before the toilet's `updatedAt` (removed: a change written since means it is no longer
+ * waiting, whoever's it is).
+ */
+export function readPendingChange(
+  looId: string,
+  account: string | null,
+  { updatedAt, now = new Date() }: { updatedAt?: string | null; now?: Date } = {},
+): PendingChange | null {
   const store = storage();
   if (!store) return null;
   const key = `${PENDING_KEY_PREFIX}${looId}`;
@@ -341,11 +306,16 @@ export function readPendingChange(looId: string, now: Date = new Date()): Pendin
   }
   const record = isRecord(value) ? value : null;
   const at = record && typeof record.at === "string" ? Date.parse(record.at) : Number.NaN;
+  // Unknown or unparseable (NaN) clears nothing: NaN > at is false.
+  const changedSince = updatedAt ? Date.parse(updatedAt) > at : false;
   if (
     !record ||
     !PENDING_KINDS.has(record.kind as PendingKind) ||
     !Number.isFinite(at) ||
-    now.getTime() - at >= PENDING_TTL_MS
+    now.getTime() - at >= PENDING_TTL_MS ||
+    changedSince ||
+    // Written before entries recorded their account: nobody can tell whose it is.
+    !(record.account === null || typeof record.account === "string")
   ) {
     try {
       store.removeItem(key);
@@ -354,6 +324,7 @@ export function readPendingChange(looId: string, now: Date = new Date()): Pendin
     }
     return null;
   }
+  if (record.account !== account) return null;
   return {
     kind: record.kind as PendingKind,
     pendingId: typeof record.pendingId === "string" && record.pendingId ? record.pendingId : null,
@@ -361,76 +332,21 @@ export function readPendingChange(looId: string, now: Date = new Date()): Pendin
   };
 }
 
-export function clearPendingChange(looId: string): void {
-  try {
-    storage()?.removeItem(`${PENDING_KEY_PREFIX}${looId}`);
-  } catch {
-    // ignore
-  }
-}
-
 // ---------------------------------------------------------------------------
 // Nearby toilets (duplicate picker)
 // ---------------------------------------------------------------------------
 
-export interface NearbyLoo {
-  id: string;
-  name: string | null;
-  distance: number;
-  active: boolean;
-  /** Where it is, when the server sent a usable location (for "12 m north"). */
-  location: { lat: number; lng: number } | null;
-}
-
-const readLatLng = (value: unknown): { lat: number; lng: number } | null => {
-  if (!isRecord(value)) return null;
-  const { lat, lng } = value;
-  return typeof lat === "number" &&
-    typeof lng === "number" &&
-    Number.isFinite(lat) &&
-    Number.isFinite(lng)
-    ? { lat, lng }
-    : null;
-};
-
 /**
- * Active toilets within `radius` metres of a point, nearest first, excluding `excludeId`.
- * Filters inactive/self client-side too, in case the server ignores the query options.
- * Throws on a network or server error.
+ * The choices for "it's a duplicate of": other active toilets within `radius` metres of a
+ * point, nearest first. Leaves out inactive toilets and `excludeId` here too, in case the
+ * server ignores the query options. Throws on a network or server error.
  */
-export async function fetchNearbyLoos(
-  apiUrl: string,
+export async function fetchDuplicateCandidates(
   location: { lat: number; lng: number },
   { radius = 100, excludeId }: { radius?: number; excludeId?: string } = {},
 ): Promise<NearbyLoo[]> {
-  const params = new URLSearchParams({
-    lat: String(location.lat),
-    lng: String(location.lng),
-    radius: String(radius),
-  });
-  if (excludeId) params.set("exclude", excludeId);
-  const response = await fetch(getApiUrl(apiUrl, `/api/loos/proximity?${params.toString()}`), {
-    headers: { accept: "application/json" },
-  });
-  if (!response.ok) throw new Error(`Nearby toilets request failed: ${response.status}`);
-  const body = (await response.json()) as { data?: unknown };
-  const rows = Array.isArray(body?.data) ? body.data : [];
+  const rows = await fetchNearbyLoos(location, { radius, excludeId });
   return rows
-    .filter(isRecord)
-    .filter((row) => typeof row.id === "string" && row.id !== excludeId && row.active !== false)
-    .map((row) => ({
-      id: row.id as string,
-      name: typeof row.name === "string" && row.name.trim() ? row.name.trim() : null,
-      distance: typeof row.distance === "number" ? row.distance : Number.NaN,
-      active: true,
-      location: readLatLng(row.location),
-    }))
+    .filter((row) => row.id !== excludeId && row.active)
     .sort((a, b) => (a.distance || 0) - (b.distance || 0));
-}
-
-/** "8 m away", "1.2 km away". */
-export function formatDistance(metres: number): string {
-  if (!Number.isFinite(metres)) return "";
-  if (metres < 1000) return `${Math.max(0, Math.round(metres))} m away`;
-  return `${(metres / 1000).toFixed(1)} km away`;
 }

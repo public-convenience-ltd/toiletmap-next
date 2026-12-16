@@ -4,20 +4,26 @@
  * isolate), the response shape, caching and upstream failures. Every upstream
  * call goes to a mocked fetch: nothing here touches the network.
  */
-import { Hono } from "hono";
+import type { GeocodeResponse } from "@toiletmap/api-contract";
+import { SITE_PROXY_HEADER } from "@toiletmap/api-contract/limits";
 import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from "vitest";
 import { createGeocodeRouter, GEOCODE_CACHE_CONTROL } from "../../src/routes/geocode";
 import {
   createGeocoder,
   GEOCODER_REFERER,
   GEOCODER_USER_AGENT,
-  type GeocodeResponse,
   type GeocoderOptions,
+  GeocodeUpstreamError,
+  mapNominatimResults,
+  mapPostcodeResult,
   normaliseQuery,
   OSM_ATTRIBUTION,
   toBbox,
 } from "../../src/services/geocode/geocode";
-import type { AppVariables, Env } from "../../src/types";
+import type { Env } from "../../src/types";
+import { logger } from "../../src/utils/logger";
+import { captureLogs } from "../helpers/logs";
+import { appWith, createCapturingExecutionContext, installEdgeCache } from "../helpers/worker";
 
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), {
@@ -61,56 +67,13 @@ const NOMINATIM_BODY = [
 type FetchFn = (input: string, init?: RequestInit) => Promise<Response>;
 type FetchMock = Mock<FetchFn>;
 
-/** In-memory stand-in for `caches.default`, fresh for every test. */
-const installEdgeCache = () => {
-  const store = new Map<string, Response>();
-  const key = (request: RequestInfo | URL) =>
-    typeof request === "string" ? request : request instanceof URL ? request.href : request.url;
-  const previous = Object.getOwnPropertyDescriptor(globalThis, "caches");
-  Object.defineProperty(globalThis, "caches", {
-    value: {
-      default: {
-        match: (request: RequestInfo | URL) => Promise.resolve(store.get(key(request))?.clone()),
-        put: (request: RequestInfo | URL, response: Response) => {
-          store.set(key(request), response.clone());
-          return Promise.resolve();
-        },
-      },
-    },
-    configurable: true,
-    writable: true,
-  });
-  return {
-    store,
-    restore: () => {
-      if (previous) Object.defineProperty(globalThis, "caches", previous);
-      else Reflect.deleteProperty(globalThis, "caches");
-    },
-  };
-};
-
-const createContext = () => {
-  const tasks: Promise<unknown>[] = [];
-  const ctx = {
-    waitUntil: (promise: Promise<unknown>) => {
-      tasks.push(promise);
-    },
-    passThroughOnException: () => undefined,
-    props: undefined,
-  } as unknown as ExecutionContext;
-  return { ctx, settle: () => Promise.allSettled(tasks) };
-};
-
-const buildApp = (fetchImpl: FetchMock, options: Omit<GeocoderOptions, "fetchImpl"> = {}) => {
-  const app = new Hono<{ Variables: AppVariables; Bindings: Env }>();
-  app.route(
+const buildApp = (fetchImpl: FetchMock, options: Omit<GeocoderOptions, "fetchImpl"> = {}) =>
+  appWith(
     "/api/geocode",
     createGeocodeRouter(
       createGeocoder({ fetchImpl, now: () => 0, sleep: () => Promise.resolve(), ...options }),
     ),
   );
-  return app;
-};
 
 let edge: ReturnType<typeof installEdgeCache>;
 let fetchMock: FetchMock;
@@ -125,19 +88,28 @@ afterEach(() => {
 });
 
 const search = async (
-  app: Hono<{ Variables: AppVariables; Bindings: Env }>,
+  app: ReturnType<typeof appWith>,
   q: string | null,
-  { mode, env = {} }: { mode?: string; env?: Partial<Record<keyof Env, unknown>> } = {},
+  {
+    mode,
+    env = {},
+    headers = {},
+  }: {
+    mode?: string;
+    env?: Partial<Record<keyof Env, unknown>>;
+    headers?: Record<string, string>;
+  } = {},
 ) => {
-  const { ctx, settle } = createContext();
+  const { ctx, settle } = createCapturingExecutionContext();
   const params = new URLSearchParams();
   if (q !== null) params.set("q", q);
   if (mode !== undefined) params.set("mode", mode);
   const query = params.toString();
   const response = await app.request(
     `/api/geocode${query ? `?${query}` : ""}`,
-    { headers: { "cf-connecting-ip": "203.0.113.7" } },
-    env as Env,
+    { headers: { "cf-connecting-ip": "203.0.113.7", ...headers } },
+    // Development unless a test says otherwise: a public one logs that place search is open.
+    { ENVIRONMENT: "development", ...env } as Env,
     ctx,
   );
   await settle();
@@ -350,6 +322,111 @@ describe("GET /api/geocode: per-IP limit on explicit searches", () => {
   });
 });
 
+describe("GET /api/geocode: only the site's worker, when SITE_PROXY_SECRET is set", () => {
+  const SECRET = "test-site-proxy-secret";
+  const fromSite = { [SITE_PROXY_HEADER]: SECRET };
+
+  it.each(["search", "suggest"])(
+    "answers anyone in %s mode when the secret is unset",
+    async (mode) => {
+      fetchMock.mockImplementation(async () => json(POSTCODE_BODY));
+      const app = buildApp(fetchMock);
+      expect((await search(app, "SW1A 1AA", { mode })).status).toBe(200);
+      // A blank secret counts as unset, and a header with nothing to match is ignored.
+      const response = await search(app, "SW1A 2AA", {
+        mode,
+        env: { SITE_PROXY_SECRET: "  " },
+        headers: { [SITE_PROXY_HEADER]: "x" },
+      });
+      expect(response.status).toBe(200);
+    },
+  );
+
+  it.each(["search", "suggest"])("answers the site's worker in %s mode", async (mode) => {
+    fetchMock.mockImplementation(async () => json(POSTCODE_BODY));
+    const response = await search(buildApp(fetchMock), "SW1A 1AA", {
+      mode,
+      env: { SITE_PROXY_SECRET: SECRET },
+      headers: fromSite,
+    });
+    expect(response.status).toBe(200);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it.each<[string, Record<string, string>]>([
+    ["no header", {}],
+    ["an empty header", { [SITE_PROXY_HEADER]: "" }],
+    ["a wrong value", { [SITE_PROXY_HEADER]: "wrong" }],
+    ["a wrong value of the right length", { [SITE_PROXY_HEADER]: `${SECRET.slice(0, -1)}x` }],
+    ["the secret with more after it", { [SITE_PROXY_HEADER]: `${SECRET}x` }],
+  ])(
+    "refuses %s with 403 in both modes, before any cache, limiter, budget or upstream call",
+    async (_label, headers) => {
+      fetchMock.mockImplementation(async () => json(NOMINATIM_BODY));
+      const perIp = limiter();
+      const budget = limiter();
+      const app = buildApp(fetchMock);
+      const env = { SITE_PROXY_SECRET: SECRET, RATE_LIMIT_WRITE: perIp, RATE_LIMIT_ADMIN: budget };
+      for (const mode of ["search", "suggest"]) {
+        const response = await search(app, "Trafalgar Square", { mode, env, headers });
+        expect(response.status).toBe(403);
+        expect(response.headers.get("cache-control")).toBe("no-store");
+        expect(response.headers.get("content-type")).toMatch(/^application\/json/);
+        expect(await response.json()).toEqual({
+          message: "Place search is only available on the Toilet Map website.",
+          error: "forbidden",
+        });
+      }
+      expect(fetchMock).not.toHaveBeenCalled();
+      expect(perIp.limit).not.toHaveBeenCalled();
+      expect(budget.limit).not.toHaveBeenCalled();
+      expect(edge.store.size).toBe(0);
+    },
+  );
+
+  it("does not serve a refused request what an allowed one cached", async () => {
+    fetchMock.mockImplementation(async () => json(NOMINATIM_BODY));
+    const app = buildApp(fetchMock);
+    const env = { SITE_PROXY_SECRET: SECRET };
+    expect((await search(app, "Trafalgar Square", { env, headers: fromSite })).status).toBe(200);
+    expect(edge.store.size).toBe(1);
+
+    const refused = await search(app, "Trafalgar Square", { env });
+    expect(refused.status).toBe(403);
+    expect(await refused.json()).toMatchObject({ error: "forbidden" });
+    // A fresh isolate, where only the edge cache holds the answer.
+    const fresh = await search(buildApp(vi.fn<FetchFn>()), "Trafalgar Square", { env });
+    expect(fresh.status).toBe(403);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("logs once, without the query, that a public environment answers anyone", async () => {
+    const warn = vi.spyOn(logger, "warn").mockImplementation(() => undefined);
+    try {
+      fetchMock.mockImplementation(async () => json(POSTCODE_BODY));
+      const app = buildApp(fetchMock);
+      const env = { ENVIRONMENT: "production" };
+      expect((await search(app, "SW1A 1AA", { env })).status).toBe(200);
+      expect((await search(app, "SW1A 2AA", { env, mode: "suggest" })).status).toBe(200);
+      expect(warn).toHaveBeenCalledTimes(1);
+      expect(warn.mock.calls[0]?.[0]).toContain("SITE_PROXY_SECRET");
+      expect(JSON.stringify(warn.mock.calls)).not.toMatch(/SW1A/i);
+
+      // Not in development, nor once the secret is set.
+      warn.mockClear();
+      expect((await search(buildApp(fetchMock), "SW1A 1AA")).status).toBe(200);
+      const withSecret = await search(buildApp(fetchMock), "SW1A 1AA", {
+        env: { ENVIRONMENT: "production", SITE_PROXY_SECRET: SECRET },
+        headers: fromSite,
+      });
+      expect(withSecret.status).toBe(200);
+      expect(warn).not.toHaveBeenCalled();
+    } finally {
+      warn.mockRestore();
+    }
+  });
+});
+
 describe("GET /api/geocode: validation", () => {
   it.each([
     ["missing", null],
@@ -516,6 +593,25 @@ describe("GET /api/geocode: upstream failures", () => {
     expect(response.status).toBe(502);
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
+
+  it("logs the failure without the search, even when a fetch error quotes the URL", async () => {
+    fetchMock.mockImplementation((input) =>
+      Promise.reject(new TypeError(`fetch failed: ${String(input)}`)),
+    );
+    const lines = captureLogs();
+    try {
+      expect((await search(buildApp(fetchMock), "SW1A 1AA")).status).toBe(502);
+      expect((await search(buildApp(fetchMock), "12 Acacia Avenue")).status).toBe(502);
+    } finally {
+      vi.restoreAllMocks();
+    }
+    const output = lines.join("\n");
+    expect(output).toContain("Geocoding failed");
+    expect(output).toContain("TypeError");
+    for (const fragment of ["SW1A", "sw1a", "Acacia", "acacia", "postcodes.io/", "nominatim"]) {
+      expect(output).not.toContain(fragment);
+    }
+  });
 });
 
 describe("geocode helpers", () => {
@@ -530,5 +626,153 @@ describe("geocode helpers", () => {
     expect(toBbox(["50", "95", "-1", "0"])).toBeUndefined();
     expect(toBbox(["a", "51", "-1", "0"])).toBeUndefined();
     expect(toBbox(undefined)).toBeUndefined();
+  });
+
+  it("accepts box edges given as numbers, and rejects boxes of the wrong length or range", () => {
+    expect(toBbox([50, 51, -1, 0.5])).toEqual([-1, 50, 0.5, 51]);
+    expect(toBbox(["-90", "90", "-180", "180"])).toEqual([-180, -90, 180, 90]);
+    // A point: south == north and west == east is a box, not a crossed one.
+    expect(toBbox(["51.5", "51.5", "-0.1", "-0.1"])).toEqual([-0.1, 51.5, -0.1, 51.5]);
+    expect(toBbox(["50", "51", "-1"])).toBeUndefined();
+    expect(toBbox(["50", "51", "-1", "0", "1"])).toBeUndefined();
+    expect(toBbox(["50", "51", "1", "0"])).toBeUndefined();
+    expect(toBbox(["-91", "51", "-1", "0"])).toBeUndefined();
+    expect(toBbox(["50", "51", "-181", "0"])).toBeUndefined();
+    expect(toBbox(["50", "51", "-1", "Infinity"])).toBeUndefined();
+    expect(toBbox(["50", "51", null, "0"])).toBeUndefined();
+    expect(toBbox("50,51,-1,0")).toBeUndefined();
+  });
+});
+
+describe("mapNominatimResults", () => {
+  const place = (overrides: Record<string, unknown> = {}) => ({
+    lat: "51.5",
+    lon: "-0.12",
+    display_name: "  Somewhere, London, United Kingdom  ",
+    ...overrides,
+  });
+
+  it("maps a place, trimming the label and leaving the country off", () => {
+    expect(
+      mapNominatimResults([place({ boundingbox: ["51.4", "51.6", "-0.2", "0"], osm_id: 7 })]),
+    ).toEqual([
+      {
+        label: "Somewhere, London",
+        lat: 51.5,
+        lng: -0.12,
+        bbox: [-0.2, 51.4, 0, 51.6],
+        kind: "place",
+      },
+    ]);
+  });
+
+  it("accepts coordinates given as numbers", () => {
+    expect(mapNominatimResults([place({ lat: 51.5, lon: -0.12 })])[0]).toMatchObject({
+      lat: 51.5,
+      lng: -0.12,
+    });
+  });
+
+  it("keeps a place whose box is unusable, without the box", () => {
+    const [result] = mapNominatimResults([place({ boundingbox: ["52", "51", "-1", "0"] })]);
+    expect(result).toEqual({ label: "Somewhere, London", lat: 51.5, lng: -0.12, kind: "place" });
+    expect(result).not.toHaveProperty("bbox");
+  });
+
+  it("drops unusable items and keeps the rest", () => {
+    const results = mapNominatimResults([
+      null,
+      "a string",
+      [],
+      place({ lat: "north" }),
+      place({ lat: "91" }),
+      place({ lon: "-181" }),
+      place({ lat: undefined }),
+      place({ display_name: "   " }),
+      place({ display_name: 42 }),
+      place({ display_name: "Kept" }),
+    ]);
+    expect(results.map((result) => result.label)).toEqual(["Kept"]);
+  });
+
+  it("stops at five results", () => {
+    const body = Array.from({ length: 8 }, (_, i) => place({ display_name: `Place ${i}` }));
+    expect(mapNominatimResults(body).map((result) => result.label)).toEqual([
+      "Place 0",
+      "Place 1",
+      "Place 2",
+      "Place 3",
+      "Place 4",
+    ]);
+  });
+
+  it.each([null, undefined, {}, "[]", 5])("throws an upstream error for %j", (body) => {
+    expect(() => mapNominatimResults(body)).toThrow(GeocodeUpstreamError);
+  });
+});
+
+describe("mapPostcodeResult", () => {
+  const result = (overrides: Record<string, unknown> = {}) => ({
+    postcode: "SW1A 1AA",
+    outcode: "SW1A",
+    latitude: 51.501009,
+    longitude: -0.141588,
+    admin_district: "Westminster",
+    ...overrides,
+  });
+
+  it("labels a postcode or outcode with its district", () => {
+    expect(mapPostcodeResult(result(), "postcode")).toEqual({
+      label: "SW1A 1AA, Westminster",
+      lat: 51.501009,
+      lng: -0.141588,
+      kind: "postcode",
+    });
+    expect(mapPostcodeResult(result(), "outcode")?.label).toBe("SW1A, Westminster");
+  });
+
+  it("reads only the field the lookup was for", () => {
+    expect(mapPostcodeResult(result({ postcode: 7 }), "outcode")?.label).toBe("SW1A, Westminster");
+    expect(mapPostcodeResult(result({ outcode: 7 }), "postcode")?.label).toBe(
+      "SW1A 1AA, Westminster",
+    );
+  });
+
+  it("uses an outcode's first named district", () => {
+    expect(
+      mapPostcodeResult(result({ admin_district: ["", 7, "Manchester", "Salford"] }), "outcode")
+        ?.label,
+    ).toBe("SW1A, Manchester");
+  });
+
+  it.each([
+    ["missing", undefined],
+    ["empty", ""],
+    ["a number", 7],
+    ["an empty list", []],
+    ["a list with no names", [null, ""]],
+  ])("labels with the code alone when the district is %s", (_label, district) => {
+    expect(mapPostcodeResult(result({ admin_district: district }), "postcode")?.label).toBe(
+      "SW1A 1AA",
+    );
+  });
+
+  it("accepts coordinates given as strings", () => {
+    expect(
+      mapPostcodeResult(result({ latitude: "51.5", longitude: "-0.1" }), "postcode"),
+    ).toMatchObject({ lat: 51.5, lng: -0.1 });
+  });
+
+  it.each([
+    ["no result", undefined],
+    ["a result that is not an object", "SW1A 1AA"],
+    ["no coordinates", result({ latitude: null, longitude: null })],
+    ["an out-of-range latitude", result({ latitude: 91 })],
+    ["an out-of-range longitude", result({ longitude: "181" })],
+    ["no code", result({ postcode: undefined })],
+    ["an empty code", result({ postcode: "" })],
+    ["a code that is not a string", result({ postcode: 1 })],
+  ])("is null for %s", (_label, body) => {
+    expect(mapPostcodeResult(body, "postcode")).toBeNull();
   });
 });

@@ -2,7 +2,15 @@ import { render, screen, waitFor, within } from "@testing-library/preact";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { clearLooDetailCache, type LooDetail } from "../../api/loos";
+import { blankLoo } from "../../api/loos.testutil";
 import { PENDING_KEY_PREFIX } from "../../api/reports";
+import {
+  jsonResponse,
+  setSignedInCookie,
+  stubFetch,
+  stubLocalStorage,
+} from "../../test/stubs.testutil";
+import { onTheWire } from "../../test/wire";
 import ReportProblem from "./ReportProblem";
 
 const ID = "0123456789abcdef01234567";
@@ -10,7 +18,7 @@ const DUP = "fedcba9876543210fedcba98";
 const UPDATED_AT = "2026-11-01T10:00:00.000Z";
 
 const loo: LooDetail = {
-  id: ID,
+  ...blankLoo(ID),
   name: "High Street toilets",
   location: { lat: 51.5, lng: -0.14 },
   accessible: null,
@@ -28,28 +36,6 @@ const loo: LooDetail = {
   active: true,
 };
 
-/** Node's own (non-functional) localStorage shadows happy-dom's here, so use a memory one. */
-function memoryStorage(): Storage {
-  const map = new Map<string, string>();
-  return {
-    get length() {
-      return map.size;
-    },
-    clear: () => map.clear(),
-    getItem: (key) => map.get(key) ?? null,
-    key: (index) => Array.from(map.keys())[index] ?? null,
-    removeItem: (key) => {
-      map.delete(key);
-    },
-    setItem: (key, value) => {
-      map.set(key, String(value));
-    },
-  };
-}
-
-const jsonResponse = (status: number, body: unknown) =>
-  new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
-
 type Route = (url: URL, init: RequestInit | undefined) => Response | Promise<Response> | undefined;
 let routes: Route[] = [];
 let fetchMock: ReturnType<typeof vi.fn>;
@@ -61,21 +47,23 @@ const posts = (action: string) =>
 
 beforeEach(() => {
   routes = [];
-  vi.stubGlobal("localStorage", memoryStorage());
-  fetchMock = vi.fn(async (input: string, init?: RequestInit) => {
-    const url = new URL(input, "http://localhost");
+  stubLocalStorage();
+  fetchMock = stubFetch(async (input, init) => {
+    const url = new URL(String(input), "http://localhost");
     for (const route of routes) {
       const response = await route(url, init);
       if (response) return response;
     }
     throw new Error(`Unexpected fetch ${input}`);
   });
-  vi.stubGlobal("fetch", fetchMock);
   clearLooDetailCache();
   history.replaceState(null, "", `/loos/${ID}/remove`);
+  // Signed-in renders have a live session unless a test ends it.
+  setSignedInCookie(true);
 });
 
 afterEach(() => {
+  setSignedInCookie(false);
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
@@ -95,7 +83,7 @@ const onProximity = (status: number, body: unknown) =>
 
 const setup = (props: Partial<Parameters<typeof ReportProblem>[0]> = {}) => {
   const user = userEvent.setup();
-  render(<ReportProblem loo={loo} apiUrl="" isAuthenticated={false} {...props} />);
+  render(<ReportProblem loo={loo} isAuthenticated={false} {...props} />);
   return user;
 };
 
@@ -213,13 +201,44 @@ describe("ReportProblem — step 1", () => {
   it("sends a toilet in the wrong place to move its pin, not to be removed", async () => {
     const user = setup();
     await choose(user, "It's in the wrong place on the map");
-    expect(screen.getByText(/it stays on the map/)).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "You know where it is" })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Move the pin" })).toHaveAttribute(
       "href",
       `/loos/${ID}/edit#location`,
     );
     expect(screen.queryByRole("button", { name: "Continue" })).not.toBeInTheDocument();
     expect(screen.queryByLabelText(/anything else/i)).not.toBeInTheDocument();
+  });
+
+  it("sends a toilet in the wrong place, when unsure where, to a message about this toilet", async () => {
+    const user = setup();
+    await choose(user, "It's in the wrong place on the map");
+    expect(
+      screen.getByRole("heading", { name: "You're not sure where it is" }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Send us a message" })).toHaveAttribute(
+      "href",
+      `/feedback?loo=${ID}&topic=location`,
+    );
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("turns a wrong-place report into 'It doesn't exist' when there's no toilet near the pin", async () => {
+    onReport(202, { queued: true, id: "p-dne" });
+    const user = setup();
+    await choose(user, "It's in the wrong place on the map");
+    expect(
+      screen.getByRole("heading", { name: "There's no toilet near the pin" }),
+    ).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Report that it doesn't exist" }));
+    const radio = screen.getByRole("radio", { name: "It doesn't exist" });
+    expect(radio).toBeChecked();
+    expect(radio).toHaveFocus();
+    expect(screen.queryByRole("link", { name: "Move the pin" })).not.toBeInTheDocument();
+    await continueToConfirm(user);
+    await user.click(submitButton());
+    await screen.findByRole("heading", { name: /moderator will review/ });
+    expect(posts("report")).toEqual([{ reason: "does_not_exist", baseUpdatedAt: UPDATED_AT }]);
   });
 
   it("reports a toilet that doesn't exist as does_not_exist", async () => {
@@ -293,6 +312,15 @@ describe("ReportProblem — duplicates", () => {
     const proximity = new URL(fetchMock.mock.calls[0][0] as string, "http://localhost");
     expect(proximity.searchParams.get("radius")).toBe("100");
     expect(proximity.searchParams.get("exclude")).toBe(ID);
+    expect(onTheWire(fetchMock.mock.calls[0])).toEqual({
+      url: `/api/loos/proximity?lat=51.5&lng=-0.14&radius=100&exclude=${ID}`,
+      method: "GET",
+      credentials: "same-origin",
+      headers: { accept: "application/json" },
+      body: null,
+      signal: false,
+      otherOptions: [],
+    });
 
     await user.click(screen.getByRole("button", { name: "Continue" }));
     // Inline, and in the error summary.
@@ -355,6 +383,19 @@ describe("ReportProblem — confirm and submit", () => {
     await user.click(screen.getByRole("button", { name: "Back" }));
     expect(screen.getByRole("radio", { name: /permanently closed/ })).toBeChecked();
     expect(screen.getByLabelText(/anything else/i)).toHaveValue("Knocked down last week");
+  });
+
+  it("tells a signed-in user in queue mode that moderators are checking every change", async () => {
+    const user = setup({ isAuthenticated: true, canWriteDirectly: false, queueMode: true });
+    await choose(user, /permanently closed/);
+    await continueToConfirm(user);
+    expect(
+      screen.getByText(
+        "Moderators are checking every change at the moment, so the toilet will come off the map if a moderator approves your report.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/straight away/)).toBeNull();
+    expect(submitButton()).toHaveTextContent("Report it");
   });
 
   it.each([
@@ -442,7 +483,14 @@ describe("ReportProblem — confirm and submit", () => {
     expect(JSON.parse(localStorage.getItem(`${PENDING_KEY_PREFIX}${ID}`) ?? "null")).toMatchObject({
       kind: "remove",
       pendingId: "pending-7",
+      account: null,
     });
+    // Told beforehand a moderator checks it: the same wording as ever, no reason.
+    expect(
+      screen.getByText(
+        "High Street toilets stays on the map unless a moderator approves your report.",
+      ),
+    ).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Back to the toilet" })).toHaveAttribute(
       "href",
       `/loos/${ID}`,
@@ -454,33 +502,49 @@ describe("ReportProblem — confirm and submit", () => {
     // Signing in no longer promises that reports go live.
     expect(screen.getByText(/to keep track of your contributions/)).toBeInTheDocument();
     expect(screen.queryByText(/go live/)).toBeNull();
+    // Signed out: nothing of theirs is listed on a contributions page.
+    expect(screen.queryByRole("link", { name: "your contributions" })).toBeNull();
   });
 
-  it("shows the queued result when the server queues a report it was expected to apply", async () => {
-    // A user blocked in Auth0 looks signed in to the client; the API queues their report.
-    onReport(202, { queued: true, id: "pending-blocked" });
-    const user = setup({ isAuthenticated: true, canWriteDirectly: true });
+  it("says why when the server queues a report it was expected to apply", async () => {
+    onReport(202, { queued: true, id: "pending-mode", reason: "queue_mode" });
+    const user = setup({ isAuthenticated: true, canWriteDirectly: true, pendingAccount: "a1" });
     await choose(user, /permanently closed/);
     await continueToConfirm(user);
     await user.click(submitButton());
     expect(
       await screen.findByText("Thanks — a moderator will review your report"),
     ).toBeInTheDocument();
+    const explanation = screen.getByText(
+      "Moderators are checking every change at the moment, so the toilet will come off the map if a moderator approves your report.",
+    );
+    expect(explanation.closest(".notice")?.classList).toContain("notice--info");
+    expect(screen.queryByText(/stays on the map unless/)).toBeNull();
     expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
     expect(screen.queryByText(/straight away/)).toBeNull();
+    // Signed in: the report waits on their contributions page, and no sign-in is offered.
+    const follow = screen.getByRole("link", { name: "your contributions" });
+    expect(follow).toHaveAttribute("href", "/contributions");
+    expect(follow.closest("p")).toHaveTextContent(/^You can follow this in your contributions\.$/);
+    expect(screen.queryByRole("link", { name: "Sign in" })).toBeNull();
+    expect(JSON.parse(localStorage.getItem(`${PENDING_KEY_PREFIX}${ID}`) ?? "null")).toMatchObject({
+      kind: "remove",
+      account: "a1",
+    });
   });
 
-  it("says 'Undo requested' when the undo is queued", async () => {
+  it("says 'Undo requested', and why a moderator checks it, when the undo is queued", async () => {
     onReport(200, { ...loo, active: false, compressed: null });
-    onRestore(202, { queued: true, id: "pending-undo" });
+    onRestore(202, { queued: true, id: "pending-undo", reason: "daily_cap" });
     const user = setup({ isAuthenticated: true, canWriteDirectly: true });
     await choose(user, /permanently closed/);
     await continueToConfirm(user);
     await user.click(submitButton());
     await user.click(await screen.findByRole("button", { name: "Undo" }));
-    expect(
-      await screen.findByText("A moderator will review your request to put it back."),
-    ).toBeInTheDocument();
+    const explanation = await screen.findByText(
+      "You've removed, restored or moved a lot of toilets recently, so the toilet will go back on the map if a moderator approves your request.",
+    );
+    expect(explanation.closest(".notice")?.classList).toContain("notice--info");
     expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Undo requested");
   });
 
@@ -546,6 +610,53 @@ describe("ReportProblem — confirm and submit", () => {
       "href",
       `/auth/login?returnTo=${encodeURIComponent(`/loos/${ID}/remove`)}`,
     );
+  });
+});
+
+describe("ReportProblem — session ended since the page loaded", () => {
+  it("sends no report and asks the visitor to sign in again", async () => {
+    onReport(202, { queued: true, id: "pending-anon" });
+    const user = setup({ isAuthenticated: true, canWriteDirectly: true });
+    await choose(user, /permanently closed/);
+    await continueToConfirm(user);
+    setSignedInCookie(false);
+    await user.click(submitButton());
+
+    expect(await screen.findByRole("link", { name: "Sign in again" })).toHaveAttribute(
+      "href",
+      `/auth/login?returnTo=${encodeURIComponent(`/loos/${ID}/remove`)}`,
+    );
+    expect(posts("report")).toEqual([]);
+    expect(submitButton()).toBeEnabled();
+  });
+
+  it("sends no undo either", async () => {
+    onReport(200, { ...loo, active: false, compressed: null });
+    onRestore(202, { queued: true, id: "pending-anon" });
+    const user = setup({ isAuthenticated: true, canWriteDirectly: true });
+    await choose(user, /permanently closed/);
+    await continueToConfirm(user);
+    await user.click(submitButton());
+    await screen.findByRole("heading", { name: "Removed — thanks." });
+    setSignedInCookie(false);
+    await user.click(screen.getByRole("button", { name: "Undo" }));
+
+    expect(await screen.findByText(/We couldn't undo that/)).toBeInTheDocument();
+    expect(posts("restore")).toEqual([]);
+  });
+
+  it("still sends an anonymous visitor's report", async () => {
+    onReport(202, { queued: true, id: "pending-anon" });
+    setSignedInCookie(false);
+    const user = setup();
+    await choose(user, /permanently closed/);
+    await continueToConfirm(user);
+    await user.click(submitButton());
+
+    expect(
+      await screen.findByRole("heading", { name: "Thanks — a moderator will review your report" }),
+    ).toBeInTheDocument();
+    expect(posts("report")).toHaveLength(1);
   });
 });
 

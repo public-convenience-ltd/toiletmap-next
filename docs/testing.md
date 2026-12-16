@@ -30,26 +30,40 @@ The suite connects as `postgres` to `DEFAULT_TEST_DATABASE_URL`. Set
 
 ### Writing a test
 
-Specs are flat files: `test/integration/<area>.spec.ts`. Helpers in `test/integration/utils/`:
+Specs are flat files: `test/integration/<area>.spec.ts`. A test that needs no database goes in
+`test/unit/`, even when it calls the whole worker (`callApi` works there). Add a test to the
+nearest existing spec rather than a new file of one or two: each integration file pays the
+worker import and `setup.ts` again. Helpers in `test/integration/utils/`:
 
 | Helper | Use |
 | --- | --- |
 | `callApi(path, init)` (`test-client.ts`) | Calls the worker's `fetch` directly, with `buildTestEnv()` |
 | `readJson<T>(response)`, `jsonRequest(...)` | Response and request helpers |
+| `readContract<T>(response, schema)` | `readJson`, and fails unless the body is exactly an `@toiletmap/api-contract` schema (no unknown or missing field) |
 | `buildTestEnv(overrides)` (`env.ts`) | Worker env: test database, mock Auth0, allow-all rate limiters, no KV |
 | `getTestContext().issueToken(claims)` (`setup.ts`) | A signed token. Default tokens have no permissions; pass `permissions: ["access:admin"]` for an admin. |
-| `createFixtureFactory()` (`fixtures.ts`) | Creates toilets |
-| `cleanupManager` (`cleanup.ts`) | Deletes tracked rows after the run |
+| `bearer(claims)` (`session.ts`) | An `Authorization: Bearer` header with such a token; `sessionHeaders(...)` is a cookie session, `adminSessionHeaders()` an admin's |
+| `createFixtureFactory()`, `uniqueLocation()` (`fixtures.ts`) | Seeds toilets, areas, `pending_change` and feedback rows, each tracked for cleanup; a random point away from other tests' toilets |
+| `cleanupManager` (`cleanup.ts`) | Deletes tracked rows (toilets, areas, queued changes, feedback) after the file |
 | `getPrismaClient()` (`setup.ts`) | Seed or inspect rows directly, such as `pending_change` |
 | `settingsWithWriteMode(mode)` (`kv-fake.ts`) | A fake `SETTINGS` KV for kill-switch tests |
 | `useAuth0ManagementStub()` (`auth0-management.ts`) | Blocked, failing and revoked users |
 | `r2-fake.ts` | In-memory R2 for the dataset export |
 
+Both projects share `test/helpers/`, which never imports the worker: `captureLogs()`
+(`logs.ts`) records console lines for log checks; `worker.ts` has the no-op and capturing
+`ExecutionContext`s, an in-memory `caches.default` (`installEdgeCache()`), `appWith(path,
+router, variables)` for a router with injected services, and `offlineEnv()` for `createApp`
+with no database; `pendingChange()` (`pending-change.ts`) builds a queued change as the review
+queue and approval get it.
+
 Rules:
 
 - An anonymous `POST` or `PUT /api/loos` returns 202 and queues a `pending_change`. Track its
   id with `cleanupManager.trackPendingChange(id)`.
-- Never call real services. Mock `fetch` for geocoders, Slack and Auth0.
+- Never call real services. Mock `fetch` for geocoders, Slack and Auth0. Both projects'
+  setup files install `test/network-guard.ts`: a real `fetch` to anything but the mock Auth0
+  fails the test, even when the code under test catches the error.
 - Rate limiters allow everything in tests. Limiter keys are unit-tested in
   `test/unit/rate-limit-keys.test.ts`.
 - The daily cap is set very high in `buildTestEnv`. `loos.daily-cap.spec.ts` sets its own.
@@ -64,10 +78,21 @@ pnpm --filter toiletmap-design-system test
 pnpm --filter toiletmap-design-system typecheck
 pnpm --filter @toiletmap/auth test
 pnpm --filter @toiletmap/opening-hours test
+pnpm --filter @toiletmap/api-contract test
 ```
 
-The client's SSR render test (`src/render.test.ts`) needs a build first:
-`pnpm --filter toiletmap-client build`.
+The client's SSR render tests (`src/render.test.ts` and `src/*.render.test.ts`) need a build
+first: `pnpm --filter toiletmap-client build`. Without one, or with one that lacks a route or
+page they test, they are skipped locally and fail when `CI` is set
+(`apps/toiletmap-client/src/test/builtWorker.testutil.ts`).
+
+Shared helpers: the client's JSON response, `fetch` stub and in-memory `localStorage` are in
+`apps/toiletmap-client/src/test/stubs.testutil.ts`. CSS tests in every package read rules with
+`apps/toiletmap-design-system/src/css.testutil.ts`, not by matching source text.
+
+No real waits: run a debounce on fake timers advanced by its exported constant (such as
+`NEARBY_DEBOUNCE_MS`), and to let a stubbed `fetch` settle use `nextTask()`
+(`apps/toiletmap-client/src/test/timers.testutil.ts`) inside `act()`.
 
 Browser tests (Playwright) run against the full local stack:
 [apps/toiletmap-client/e2e/README.md](../apps/toiletmap-client/e2e/README.md).
@@ -75,6 +100,27 @@ Browser tests (Playwright) run against the full local stack:
 ## CI
 
 `.github/workflows/ci.yml` runs on every pull request. Required checks: `Biome (Lint &
-Format)`, `Type Check` and `Integration Tests` (the server's `pnpm test`: unit, then
-integration). The other jobs (client checks, Playwright,
-Flutter, Knip, workflow lint, Cloudflare build, docs) run too but are not required.
+Format)`, `Type Check` and `Integration Tests` (the auth and API contract package tests and
+the server unit tests while Supabase starts in the background, then the server's integration
+tests). Opening hours, the design system and the client are tested in `Client Checks`. The
+other jobs (client checks, Playwright, Flutter, Knip, workflow lint, Cloudflare build, docs) run too but
+are not required. Production deploys wait for the required checks, `Client Checks` and
+`Cloudflare Build Check` ([deployment](deployment.md#what-runs-on-merge-in-order)).
+Knip (`pnpm knip`, rules in `knip.json`) fails on an unused file, dependency, export or
+exported type, and on a duplicate export. Drop `export` from what only its own file uses; tag
+an export kept on purpose `@public` in its doc comment, with the reason.
+The [security scans](deployment.md#security-scans) (gitleaks, OSV) are not required either.
+
+To reproduce a failed job locally:
+
+| Job | Run |
+| --- | --- |
+| `Biome (Lint & Format)` | `pnpm ci:check` (`pnpm check:fix` fixes most) |
+| `Type Check` | `pnpm typecheck` |
+| `Integration Tests` | `pnpm --filter toiletmap-server test`, with the database running |
+| `Client Checks` | In `apps/toiletmap-client`: `pnpm build`, `pnpm check:assets`, then `pnpm test` (the SSR render test needs the build) and `pnpm typecheck`; and `typecheck` and `test` in the design system and `packages/opening-hours` |
+| `Cloudflare Build Check` | The two "Build & Dry-Run Deploy" steps in `ci.yml`, in each worker |
+| `E2E (Playwright)` | `pnpm test:e2e`; the job uploads the report, traces and server logs |
+| `Knip (unused code)`, `Docs (links and paths)` | `pnpm knip`, `pnpm docs:check` |
+| `Workflow Lint` | [Checking the workflows](deployment.md#checking-the-workflows) |
+| `Mobile App (Flutter)` | `pnpm --filter toiletmap-app lint`, then `test` and `build` |

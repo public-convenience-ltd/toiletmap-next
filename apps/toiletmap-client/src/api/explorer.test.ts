@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { jsonResponse } from "../test/stubs.testutil";
 import {
   DEFAULT_EXPLORER_QUERY,
   EXPLORER_MAX_PAGE,
@@ -255,19 +256,18 @@ describe("parseStatistics", () => {
 });
 
 describe("readExplorerResponse", () => {
-  const json = (status: number, body: unknown) =>
-    new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
-
   it("tells a rate limit from other failures", async () => {
-    expect(await readExplorerResponse(json(429, {}), parseSearchResponse)).toEqual({
+    expect(await readExplorerResponse(jsonResponse(429, {}), parseSearchResponse)).toEqual({
       kind: "rateLimited",
     });
-    expect(await readExplorerResponse(json(502, {}), parseSearchResponse)).toEqual({
+    expect(await readExplorerResponse(jsonResponse(502, {}), parseSearchResponse)).toEqual({
       kind: "error",
     });
-    expect(await readExplorerResponse(json(200, { nope: 1 }), parseSearchResponse)).toEqual({
-      kind: "error",
-    });
+    expect(await readExplorerResponse(jsonResponse(200, { nope: 1 }), parseSearchResponse)).toEqual(
+      {
+        kind: "error",
+      },
+    );
     expect(
       await readExplorerResponse(new Response("<html>", { status: 200 }), parseSearchResponse),
     ).toEqual({ kind: "error" });

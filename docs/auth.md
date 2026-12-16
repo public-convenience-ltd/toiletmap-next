@@ -14,8 +14,13 @@ and their caches are in `src/auth/auth0-lookups.ts`.
   waits at least `JWKS_REFETCH_COOLDOWN_MS`. If Auth0 cannot be reached, stale keys are used
   for up to `JWKS_STALE_MAX_MS`. With no keys at all, `optionalAuth` routes treat the caller
   as anonymous.
+- **Every request to Auth0** (signing keys, `/userinfo`, the Management API and both
+  callbacks' token exchange) gives up after `AUTH0_TIMEOUT_MS`
+  (`packages/auth/src/fetch-timeout.ts`), reading the body included. A timeout counts as
+  Auth0 not answering: the fallbacks on this page run, and a callback shows its sign-in error.
 - **Permissions** come from the token's `permissions` claim. The only one the code checks is
-  `access:admin` (`src/common/permissions.ts`).
+  `access:admin` (`src/common/permissions.ts`). The site reads it, unverified, only to show its
+  menu's "Admin" link.
 
 ## Server middleware
 
@@ -23,12 +28,12 @@ and their caches are in `src/auth/auth0-lookups.ts`.
 
 | Middleware | No credentials | Used on |
 | --- | --- | --- |
-| `optionalAuth` | Carries on as anonymous | `/api/*`, `GET /` |
-| `requireAuth` | 401 | Admin-internal API calls |
+| `optionalAuth` | Carries on as anonymous | `/api/*` |
 | `requireAdminAuth` | 302 to `/admin/login` | `/admin/*` |
 
 The resolver (`src/auth/auth-context.ts`) tries the bearer header first, then the session
-cookies. Writes are never refused for lack of sign-in: anonymous writes are queued. See
+cookies. Writes are never refused for lack of sign-in: anonymous writes are queued. A bearer
+token that fails to verify is different: it is answered 401, never treated as anonymous. See
 [write safety](write-safety.md).
 
 **Session cookies** (`src/auth/session.ts`): `access_token` is the only credential. `id_token`
@@ -45,25 +50,30 @@ requests are not affected.
 `src/admin/auth.ts`, rate-limited by `RATE_LIMIT_AUTH`:
 
 1. `GET /admin/login` redirects to Auth0's `/authorize` with `state` and `nonce` cookies.
-   The redirect URI is `<request origin>/admin/callback`; `AUTH0_REDIRECT_URI` is only a
-   fallback.
+   The redirect URI is `<request origin>/admin/callback`.
 2. `GET /admin/callback` checks `state` and the nonce cookie (400 when wrong or missing).
-   It exchanges the code and verifies the id_token, its nonce and the access token (401).
+   It exchanges the code, reads the response with `auth0TokenResponseSchema`
+   (`@toiletmap/auth/token-response`, which both callbacks use), and verifies the id_token,
+   its nonce and the access token (401 for any of these).
    Both tokens must name the same `sub` (401). Only then does it set the cookies.
-3. `GET /admin/logout` clears the cookies. It needs a session.
+3. `GET /admin/logout` (it needs a session) clears the cookies and redirects to `/admin/signed-out`, a page that needs none; the Auth0 session is left as it is.
 
 ## Admin access
 
 Every `/admin` page needs `access:admin` in the token **and** confirmed now by the Auth0
-Management API (`checkAdminAccess`, applied by `requireAdminRole`). The user must also not be
-blocked. Answers are cached per user for 60 s, and during an Auth0 outage the last good answer
-is used for `PERMISSION_GRACE_MS`. Otherwise the page is a 403. When Auth0
-confirms the user is not an admin, or is blocked, the page says "Admin access required" and
-the session is cleared. When Auth0 could not be asked (no Management credentials) or did not
-answer, the page says admin access could not be checked and what to do, and the session is
-kept. Without a custom page the JSON message is "Forbidden: Admin access could not be
-confirmed". Previews get their Management credentials from GitHub secrets
-([deployment](deployment.md#previews)).
+Management API (`checkAdminAccess`, applied by `requireAdminRole`), and the user must not be
+blocked. Answers are cached per user for `MANAGEMENT_CACHE_TTL_MS` (60 s,
+`src/auth/auth0-lookups.ts`).
+
+| Auth0 says | Page | Session |
+| --- | --- | --- |
+| Admin, not blocked | Opens | Kept |
+| Not an admin, or blocked | 403 "Admin access required" | Cleared |
+| Nothing: no Management credentials, or no answer | 403 saying access could not be checked, and what to do. In an outage the last good answer counts for `PERMISSION_GRACE_MS` first. | Kept |
+
+Without a custom page the JSON message is "Forbidden: Admin role required" or "Forbidden:
+Admin access could not be confirmed". Previews get their Management credentials from GitHub
+secrets ([deployment](deployment.md#previews)).
 
 Two exceptions trust the token's claim alone. One is local development
 (`ENVIRONMENT=development` without Management credentials). The other is a machine-to-machine
@@ -84,7 +94,8 @@ dashboard, and the server only reads them:
 - **Stop someone editing**: block the user. Their writes are then queued for moderation, and
   a blocked admin loses `/admin`.
 
-A revoke or block takes effect within 60 s, when the cached answer expires. A grant takes
+A revoke or block takes effect within `MANAGEMENT_CACHE_TTL_MS` (60 s), when the cached answer
+expires. A grant takes
 effect when the user next signs in, because `access:admin` must also be in their token.
 
 The Management API client (`Auth0ManagementClient`, `src/services/auth0/management.ts`) is
@@ -94,11 +105,34 @@ read-only. It calls only `GET /api/v2/users/{id}` (block status) and
 
 ## Website sign-in
 
-The client worker runs its own authorization-code flow with the client secret, `state` and
-`nonce` (`apps/toiletmap-client/src/pages/auth/`): `/auth/login?returnTo=<path>`,
-`/auth/callback`, `/auth/logout`. It sets httpOnly `access_token` and `id_token` cookies and
-a readable `signed_in=1` flag. The proxy attaches the access token to API writes. Error pages
-and `returnTo` rules: [client security](../apps/toiletmap-client/docs/security.md#sign-in-returnto-and-error-pages).
+The client worker runs its own authorization-code flow with the client secret
+(`apps/toiletmap-client/src/pages/auth/`), and its proxy turns the session cookie into a bearer
+token for writes. Reads go without one.
+
+```mermaid
+sequenceDiagram
+  participant B as Browser
+  participant C as Site worker
+  participant A as Auth0
+  participant S as Server worker
+  B->>C: GET /auth/login?returnTo=path
+  C-->>B: Redirect to Auth0, with state and nonce cookies
+  B->>A: Sign in
+  A-->>B: Redirect to /auth/callback with a code
+  B->>C: GET /auth/callback
+  C->>A: Exchange the code, with the client secret
+  C-->>B: httpOnly access_token and id_token cookies, readable signed_in=1 (and admin_link=1 with access:admin)
+  B->>C: PUT /api/loos/:id with cookies, from the same origin
+  C->>S: The same request with a Bearer token, and no cookies
+  S->>A: Signing keys, and whether the user is blocked (both cached)
+  S-->>C: 200 written, or 202 queued
+  C-->>B: The response
+```
+
+`/admin` signs in the same way on the server itself ([admin sign-in](#admin-sign-in)), with its
+own cookies, which the server reads directly. The site's menu links admins to it through the
+site's `/admin`, which redirects to the server's. `/auth/logout` clears the site's cookies and
+the Auth0 session. Error pages and `returnTo` rules: [client security](../apps/toiletmap-client/docs/security.md#sign-in-returnto-and-error-pages).
 
 ## Environment variables
 
@@ -112,24 +146,37 @@ values in `apps/toiletmap-client/wrangler.jsonc`. Secrets are set with `wrangler
 | `AUTH0_CLIENT_ID`, `AUTH0_CLIENT_SECRET` | both | Secrets in production and previews. |
 | `AUTH0_SCOPE` | both | Does not include `access:admin`. |
 | `AUTH0_PROFILE_KEY` | server | Top-level claim whose `nickname` is the contributor name. Production: `https://toiletmap.org.uk/profile`. |
-| `AUTH0_PERMISSIONS_KEY` | server | Set in `wrangler.jsonc` but not read by the code. |
 | `AUTH0_MANAGEMENT_CLIENT_ID`, `AUTH0_MANAGEMENT_CLIENT_SECRET` | server | Secrets. The Management API app for block-status and permission lookups (`read:users` only, see [admin access](#admin-access)). Required outside development; see [write safety](write-safety.md#who-writes-directly). Previews get them from the `PREVIEW_AUTH0_MANAGEMENT_*` GitHub secrets ([deployment](deployment.md#previews)). |
 | `AUTH0_MANAGEMENT_AUDIENCE` | server | Optional. Defaults to `<issuer>api/v2/`. |
-| `AUTH0_REDIRECT_URI` | server | Fallback only. |
+| `AUTH0_REDIRECT_URI` | server | Not used for sign-in. Its origin is the admin link in Slack messages (`adminOriginFromEnv`). |
 
 ## Local development
 
 - `pnpm dev` (at the root, or in the server or the client) starts a mock Auth0 on
-  http://127.0.0.1:44555 (`apps/toiletmap-server/test/integration/utils/auth-server.ts`), or
-  reuses one already running there. Its login page has
-  "Continue as Test User" and lets you edit the claims. Keys are at
-  `/.well-known/jwks.json` and change on every start, so restarting it signs everyone out.
-- `env.development` in the server's `wrangler.jsonc` already points at the mock. The client
-  needs `.dev.vars` copied from `.dev.vars.example`; `pnpm bootstrap` does it (see the
-  [README](../README.md#run-it-locally)).
+  http://127.0.0.1:44555 (`apps/toiletmap-server/scripts/start-auth-server.ts`), or reuses
+  one already running there. Its routes and login page are in
+  `test/integration/utils/auth-server.ts`. It serves only what the workers and tests call, and
+  like Auth0 it exchanges a code once, for the client and `redirect_uri` that asked for it.
+- Both workers' `env.development` in `wrangler.jsonc` point at it, so nothing needs copying.
+  `astro dev`, however it is started, uses that environment: `astro.config.ts` sets
+  `CLOUDFLARE_ENV=development` when nothing else chose one. A client `.dev.vars` copied from the
+  old `.dev.vars.example` is no longer needed: delete it.
+- Sign in at http://localhost:4321/auth/login (site) or http://localhost:8787/admin.
+  "Continue as Test User" is an admin (`access:admin`, so the site's menu has "Admin"),
+  "Sign in as Test Contributor" has no permissions, and "Someone else" signs in any name and email (the subject comes from the
+  email), with `access:admin` if ticked. Locally the development config trusts the
+  token's permissions (see [admin access](#admin-access)); a blocked user cannot be tried.
+- The workers share cookies on `localhost` (cookies ignore the port) and use the same client
+  id there, so signing in on the site signs you in to `/admin` too, and signing out of the
+  site signs you out of both. `/admin`'s own sign-in and sign-out, and the 403 that clears a
+  non-admin's session there, do not touch the site's `signed_in` and `admin_link` flags, so the
+  site's header can say "Sign out" with no session until you sign in or out on the site.
+- The mock keeps its signing key in the server's node_modules/.cache/mock-auth folder (never
+  committed), so restarts keep sessions. Delete it and restart `pnpm dev` to sign everyone out.
 - A bearer token for curl: `pnpm -s --filter toiletmap-server token:issue`. It is the mock
   "Test User" token, which carries `access:admin`.
-- Real Auth0 locally: put the values in the server's `.dev.vars`. Wrangler reads `.dev.vars`
-  and ignores `.env` when both exist.
-- Tests start their own mock on a random port and issue tokens with
-  `getTestContext().issueToken()`. See [testing](testing.md).
+- Real Auth0 locally: put its values in `.dev.vars` (server or client); `.dev.vars` overrides
+  `env.development`. With a server `.dev.vars`, Wrangler ignores the server's `.env`.
+- The server's integration tests start their own mock on a random port with a new key and
+  issue tokens with `getTestContext().issueToken()` (see [testing](testing.md)). Playwright runs
+  `pnpm auth:server`, so locally it keeps the key too.

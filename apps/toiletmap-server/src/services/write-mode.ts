@@ -1,9 +1,11 @@
+import type { ErrorResponse } from "../common/responses";
 import type { Env } from "../types";
-import { logger } from "../utils/logger";
+import { errorForLog, logger } from "../utils/logger";
 
 /**
- * The write kill switch (audit H4 / B12), read from the `SETTINGS` KV
- * namespace, key {@link WRITE_MODE_KEY}:
+ * The write kill switch, which lets an operator queue or pause every edit
+ * without a deploy. It is read from the `SETTINGS` KV namespace, key
+ * {@link WRITE_MODE_KEY}:
  *
  * - `open` (the default): writes follow the normal trust rules.
  * - `queue`: every write from a caller who is not a confirmed admin is queued
@@ -17,7 +19,7 @@ import { logger } from "../utils/logger";
  */
 export type WriteMode = "open" | "queue" | "read-only";
 
-export const WRITE_MODE_KEY = "write_mode";
+const WRITE_MODE_KEY = "write_mode";
 
 /** How long an isolate keeps the value it read (KV itself may add up to about a minute). */
 export const WRITE_MODE_CACHE_MS = 10_000;
@@ -29,10 +31,10 @@ export const READ_ONLY_RETRY_AFTER_SECONDS = 300;
 export const readOnlyBody = {
   error: "read_only",
   message: "Editing the Toilet Map is paused for a short while. Please try again later.",
-} as const;
+} as const satisfies ErrorResponse;
 
 /** The part of a KV binding this module uses. */
-export type SettingsStore = Pick<KVNamespace, "get">;
+type SettingsStore = Pick<KVNamespace, "get">;
 
 const ALIASES: Record<string, WriteMode> = {
   open: "open",
@@ -84,9 +86,7 @@ export const getWriteMode = async (
     cache = { store, mode, at };
     return mode;
   } catch (error) {
-    logger.error("Could not read write_mode from SETTINGS", {
-      errorMessage: error instanceof Error ? error.message : String(error),
-    });
+    logger.error("Could not read write_mode from SETTINGS", { error: errorForLog(error) });
     return cache && cache.store === store ? cache.mode : "open";
   }
 };

@@ -1,11 +1,17 @@
 import { clear } from "idb-keyval";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  jsonResponse,
+  setSignedInCookie,
+  stubFetch,
+  stubLocalStorage,
+} from "../test/stubs.testutil";
+import { onTheWire } from "../test/wire";
 import { clearLooDetailCache, type LooDetail, peekLooDetail, primeLooDetail } from "./loos";
+import { blankLoo } from "./loos.testutil";
 import { type CompressedLoo, loadMapCache, resetMapCacheForTests, saveSnapshot } from "./mapCache";
 import {
-  clearPendingChange,
-  fetchNearbyLoos,
-  formatDistance,
+  fetchDuplicateCandidates,
   PENDING_KEY_PREFIX,
   PENDING_TTL_MS,
   readPendingChange,
@@ -23,7 +29,7 @@ const OTHER_ROW: CompressedLoo = [OTHER, "gcpvj1", 1];
 const UPDATED_AT = "2026-11-17T10:00:00.000Z";
 
 const loo = (overrides: Partial<LooDetail> = {}): LooDetail => ({
-  id: ID,
+  ...blankLoo(ID),
   name: "High Street toilets",
   location: { lat: 51.5, lng: -0.14 },
   accessible: null,
@@ -42,31 +48,6 @@ const loo = (overrides: Partial<LooDetail> = {}): LooDetail => ({
   ...overrides,
 });
 
-const jsonResponse = (status: number, body: unknown) =>
-  new Response(body === undefined ? null : JSON.stringify(body), {
-    status,
-    headers: { "content-type": "application/json" },
-  });
-
-/** Node's own (non-functional) localStorage shadows happy-dom's here, so use a memory one. */
-function memoryStorage(): Storage {
-  const map = new Map<string, string>();
-  return {
-    get length() {
-      return map.size;
-    },
-    clear: () => map.clear(),
-    getItem: (key) => map.get(key) ?? null,
-    key: (index) => Array.from(map.keys())[index] ?? null,
-    removeItem: (key) => {
-      map.delete(key);
-    },
-    setItem: (key, value) => {
-      map.set(key, String(value));
-    },
-  };
-}
-
 let fetchMock: ReturnType<typeof vi.fn>;
 
 const lastCall = () => {
@@ -78,9 +59,8 @@ beforeEach(async () => {
   resetMapCacheForTests();
   await clear();
   clearLooDetailCache();
-  vi.stubGlobal("localStorage", memoryStorage());
-  fetchMock = vi.fn();
-  vi.stubGlobal("fetch", fetchMock);
+  stubLocalStorage();
+  fetchMock = stubFetch();
 });
 
 afterEach(() => {
@@ -91,11 +71,12 @@ afterEach(() => {
 describe("reportLoo", () => {
   it("posts the report to the same-origin proxy with only the relevant fields", async () => {
     fetchMock.mockResolvedValue(jsonResponse(202, { queued: true, id: "p1" }));
-    await reportLoo("", ID, {
+    await reportLoo(ID, {
       reason: "permanently_closed",
       details: "   ",
       duplicateOf: OTHER,
       baseUpdatedAt: UPDATED_AT,
+      signedInAtLoad: false,
     });
     const { url, init, body } = lastCall();
     expect(url).toBe(`/api/loos/${ID}/report`);
@@ -108,7 +89,12 @@ describe("reportLoo", () => {
 
   it("sends duplicateOf and trimmed details for a duplicate", async () => {
     fetchMock.mockResolvedValue(jsonResponse(202, { queued: true, id: "p1" }));
-    await reportLoo("", ID, { reason: "duplicate", duplicateOf: OTHER, details: "  same one " });
+    await reportLoo(ID, {
+      reason: "duplicate",
+      duplicateOf: OTHER,
+      details: "  same one ",
+      signedInAtLoad: false,
+    });
     expect(lastCall().body).toEqual({
       reason: "duplicate",
       duplicateOf: OTHER,
@@ -122,7 +108,7 @@ describe("reportLoo", () => {
     const removed = loo({ active: false, removalCategory: "permanently_closed" });
     fetchMock.mockResolvedValue(jsonResponse(200, { ...removed, compressed: null }));
 
-    const outcome = await reportLoo("", ID, { reason: "permanently_closed" });
+    const outcome = await reportLoo(ID, { reason: "permanently_closed", signedInAtLoad: false });
 
     expect(outcome).toEqual({ kind: "applied", loo: { ...removed, compressed: null } });
     const cache = await loadMapCache();
@@ -134,7 +120,7 @@ describe("reportLoo", () => {
   it("removes the cached row even when the 200 body lacks `compressed`", async () => {
     await saveSnapshot([ROW], "2026-11-17T09:00:00.000Z");
     fetchMock.mockResolvedValue(jsonResponse(200, loo({ active: false })));
-    await reportLoo("", ID, { reason: "does_not_exist" });
+    await reportLoo(ID, { reason: "does_not_exist", signedInAtLoad: false });
     expect((await loadMapCache())?.data).toEqual([]);
   });
 
@@ -142,8 +128,8 @@ describe("reportLoo", () => {
     await saveSnapshot([ROW], "2026-11-17T09:00:00.000Z");
     primeLooDetail(loo());
     fetchMock.mockResolvedValue(jsonResponse(202, { queued: true, id: "pending-1" }));
-    const outcome = await reportLoo("", ID, { reason: "not_public" });
-    expect(outcome).toEqual({ kind: "queued", pendingId: "pending-1" });
+    const outcome = await reportLoo(ID, { reason: "not_public", signedInAtLoad: false });
+    expect(outcome).toEqual({ kind: "queued", pendingId: "pending-1", reason: null });
     expect((await loadMapCache())?.data).toEqual([ROW]);
     expect(peekLooDetail(ID)).not.toBeNull();
   });
@@ -162,7 +148,9 @@ describe("reportLoo", () => {
     [503, { error: "read_only", message: "Paused" }, { kind: "paused" }],
   ])("maps HTTP %i %j", async (status, body, expected) => {
     fetchMock.mockResolvedValue(jsonResponse(status, body));
-    expect(await reportLoo("", ID, { reason: "other", details: "x" })).toEqual(expected);
+    expect(await reportLoo(ID, { reason: "other", details: "x", signedInAtLoad: false })).toEqual(
+      expected,
+    );
   });
 
   it("maps a 400 with issues to readable details", async () => {
@@ -172,7 +160,7 @@ describe("reportLoo", () => {
         issues: [{ path: ["details"], message: "Required for other" }],
       }),
     );
-    expect(await reportLoo("", ID, { reason: "other" })).toEqual({
+    expect(await reportLoo(ID, { reason: "other", signedInAtLoad: false })).toEqual({
       kind: "error",
       message: "Invalid report",
       details: ["details: Required for other"],
@@ -182,14 +170,20 @@ describe("reportLoo", () => {
   it("maps server errors, unexpected bodies and network failures to errors", async () => {
     vi.spyOn(console, "error").mockImplementation(() => undefined);
     fetchMock.mockResolvedValueOnce(jsonResponse(500, {}));
-    expect(await reportLoo("", ID, { reason: "other", details: "x" })).toMatchObject({
+    expect(
+      await reportLoo(ID, { reason: "other", details: "x", signedInAtLoad: false }),
+    ).toMatchObject({
       kind: "error",
       message: expect.stringContaining("error 500"),
     });
     fetchMock.mockResolvedValueOnce(jsonResponse(200, { id: "someone-else" }));
-    expect((await reportLoo("", ID, { reason: "other", details: "x" })).kind).toBe("error");
+    expect(
+      (await reportLoo(ID, { reason: "other", details: "x", signedInAtLoad: false })).kind,
+    ).toBe("error");
     fetchMock.mockRejectedValueOnce(new TypeError("offline"));
-    expect(await reportLoo("", ID, { reason: "other", details: "x" })).toMatchObject({
+    expect(
+      await reportLoo(ID, { reason: "other", details: "x", signedInAtLoad: false }),
+    ).toMatchObject({
       kind: "error",
       message: expect.stringContaining("connection"),
     });
@@ -202,7 +196,11 @@ describe("restoreLoo", () => {
     primeLooDetail(loo({ active: false }));
     fetchMock.mockResolvedValue(jsonResponse(200, { ...loo(), compressed: ROW }));
 
-    const outcome = await restoreLoo("", ID, { details: "Still here", baseUpdatedAt: UPDATED_AT });
+    const outcome = await restoreLoo(ID, {
+      details: "Still here",
+      baseUpdatedAt: UPDATED_AT,
+      signedInAtLoad: false,
+    });
 
     expect(lastCall().url).toBe(`/api/loos/${ID}/restore`);
     expect(lastCall().body).toEqual({ details: "Still here", baseUpdatedAt: UPDATED_AT });
@@ -214,16 +212,42 @@ describe("restoreLoo", () => {
   it("does not touch the map when the 200 has no usable row", async () => {
     await saveSnapshot([OTHER_ROW], "2026-11-17T09:00:00.000Z");
     fetchMock.mockResolvedValue(jsonResponse(200, { ...loo(), compressed: ["other", "x", 1] }));
-    await restoreLoo("", ID);
+    await restoreLoo(ID, { signedInAtLoad: false });
     expect(lastCall().body).toEqual({});
     expect((await loadMapCache())?.data).toEqual([OTHER_ROW]);
   });
 
   it("maps 202 and 409 not_removed", async () => {
-    fetchMock.mockResolvedValueOnce(jsonResponse(202, { queued: true, id: "p2" }));
-    expect(await restoreLoo("", ID)).toEqual({ kind: "queued", pendingId: "p2" });
+    fetchMock.mockResolvedValueOnce(
+      jsonResponse(202, { queued: true, id: "p2", reason: "daily_cap" }),
+    );
+    expect(await restoreLoo(ID, { signedInAtLoad: false })).toEqual({
+      kind: "queued",
+      pendingId: "p2",
+      reason: "daily_cap",
+    });
     fetchMock.mockResolvedValueOnce(jsonResponse(409, { error: "not_removed" }));
-    expect(await restoreLoo("", ID)).toEqual({ kind: "notRemoved" });
+    expect(await restoreLoo(ID, { signedInAtLoad: false })).toEqual({ kind: "notRemoved" });
+  });
+});
+
+describe("a session that ended since the page loaded", () => {
+  afterEach(() => setSignedInCookie(false));
+
+  it("report and restore send nothing and answer auth", async () => {
+    setSignedInCookie(false);
+    expect(await reportLoo(ID, { reason: "other", details: "x", signedInAtLoad: true })).toEqual({
+      kind: "auth",
+    });
+    expect(await restoreLoo(ID, { signedInAtLoad: true })).toEqual({ kind: "auth" });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("a session that is still there is sent", async () => {
+    setSignedInCookie(true);
+    fetchMock.mockResolvedValue(jsonResponse(202, { queued: true, id: "p1" }));
+    expect((await restoreLoo(ID, { signedInAtLoad: true })).kind).toBe("queued");
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -233,7 +257,7 @@ describe("verifyLoo", () => {
     primeLooDetail(loo());
     fetchMock.mockResolvedValue(jsonResponse(200, { id: ID, verifiedAt: "2026-11-17T12:00:00Z" }));
 
-    expect(await verifyLoo("", ID)).toEqual({
+    expect(await verifyLoo(ID)).toEqual({
       kind: "verified",
       verifiedAt: "2026-11-17T12:00:00Z",
     });
@@ -255,48 +279,197 @@ describe("verifyLoo", () => {
     [500, {}, "error"],
   ])("maps HTTP %i %j", async (status, body, kind) => {
     fetchMock.mockResolvedValue(jsonResponse(status, body));
-    expect((await verifyLoo("", ID)).kind).toBe(kind);
+    expect((await verifyLoo(ID)).kind).toBe(kind);
+  });
+});
+
+describe("the requests on the wire", () => {
+  it("report, restore and verify each send exactly this", async () => {
+    fetchMock.mockImplementation(async () => jsonResponse(202, { queued: true, id: "p1" }));
+    await reportLoo(ID, {
+      reason: "duplicate",
+      duplicateOf: OTHER,
+      details: " x ",
+      baseUpdatedAt: UPDATED_AT,
+      signedInAtLoad: false,
+    });
+    await restoreLoo(ID, { details: "back", baseUpdatedAt: UPDATED_AT, signedInAtLoad: false });
+    await verifyLoo(ID);
+    const json = { accept: "application/json", "content-type": "application/json" };
+    expect(fetchMock.mock.calls.map(onTheWire)).toEqual([
+      {
+        url: `/api/loos/${ID}/report`,
+        method: "POST",
+        credentials: "same-origin",
+        headers: json,
+        body: `{"reason":"duplicate","details":"x","duplicateOf":"${OTHER}","baseUpdatedAt":"${UPDATED_AT}"}`,
+        signal: false,
+        otherOptions: [],
+      },
+      {
+        url: `/api/loos/${ID}/restore`,
+        method: "POST",
+        credentials: "same-origin",
+        headers: json,
+        body: `{"details":"back","baseUpdatedAt":"${UPDATED_AT}"}`,
+        signal: false,
+        otherOptions: [],
+      },
+      {
+        url: `/api/loos/${ID}/verify`,
+        method: "POST",
+        credentials: "same-origin",
+        headers: { accept: "application/json" },
+        body: null,
+        signal: false,
+        otherOptions: [],
+      },
+    ]);
+  });
+
+  it("the duplicate list's lookup sends the centre as given, unrounded", async () => {
+    fetchMock.mockResolvedValue(jsonResponse(200, { data: [] }));
+    await fetchDuplicateCandidates(
+      { lat: 51.5000001234, lng: -0.1400000009 },
+      { radius: 100, excludeId: ID },
+    );
+    expect(onTheWire(fetchMock.mock.calls[0])).toEqual({
+      url: `/api/loos/proximity?lat=51.5000001234&lng=-0.1400000009&radius=100&exclude=${ID}`,
+      method: "GET",
+      credentials: "same-origin",
+      headers: { accept: "application/json" },
+      body: null,
+      signal: false,
+      otherOptions: [],
+    });
+  });
+
+  it("encodes the toilet's id in the path", async () => {
+    fetchMock.mockImplementation(async () => jsonResponse(202, { queued: true, id: "p1" }));
+    await verifyLoo("a/b c");
+    expect(onTheWire(fetchMock.mock.calls[0]).url).toBe("/api/loos/a%2Fb%20c/verify");
   });
 });
 
 describe("pending changes", () => {
   const now = new Date("2026-11-17T12:00:00.000Z");
+  const ALICE = "a1a1a1a1a1a1a1a1";
+  const BOB = "b2b2b2b2b2b2b2b2";
+  const stored = () => localStorage.getItem(`${PENDING_KEY_PREFIX}${ID}`);
 
-  it("stores the C5 shape and reads it back", () => {
-    rememberPendingChange(ID, "remove", "p1", now);
-    expect(JSON.parse(localStorage.getItem(`${PENDING_KEY_PREFIX}${ID}`) ?? "null")).toEqual({
+  it("stores a suggestion with its account and reads it back", () => {
+    rememberPendingChange(ID, "remove", "p1", ALICE, now);
+    expect(JSON.parse(stored() ?? "null")).toEqual({
       kind: "remove",
       pendingId: "p1",
       at: now.toISOString(),
+      account: ALICE,
     });
-    expect(readPendingChange(ID, now)).toEqual({
+    expect(readPendingChange(ID, ALICE, { now })).toEqual({
       kind: "remove",
       pendingId: "p1",
       at: now.toISOString(),
     });
   });
 
-  it("expires entries after 30 days and drops malformed ones", () => {
-    rememberPendingChange(ID, "edit", "p1", now);
-    expect(readPendingChange(ID, new Date(now.getTime() + PENDING_TTL_MS - 1))).not.toBeNull();
-    expect(readPendingChange(ID, new Date(now.getTime() + PENDING_TTL_MS))).toBeNull();
-    expect(localStorage.getItem(`${PENDING_KEY_PREFIX}${ID}`)).toBeNull();
+  it("shows a suggestion only to the account that made it, and keeps it for them", () => {
+    rememberPendingChange(ID, "edit", "p1", ALICE, now);
+    expect(readPendingChange(ID, BOB, { now })).toBeNull();
+    expect(readPendingChange(ID, null, { now })).toBeNull();
+    // Left in place for its owner, not removed.
+    expect(stored()).not.toBeNull();
+    expect(readPendingChange(ID, ALICE, { now })).toMatchObject({ kind: "edit", pendingId: "p1" });
+  });
+
+  it("shows a signed-out visitor's suggestion only to a signed-out visitor", () => {
+    rememberPendingChange(ID, "edit", "p1", null, now);
+    expect(readPendingChange(ID, ALICE, { now })).toBeNull();
+    expect(readPendingChange(ID, null, { now })).toMatchObject({ kind: "edit" });
+  });
+
+  it("removes a suggestion stored without an account", () => {
+    localStorage.setItem(
+      `${PENDING_KEY_PREFIX}${ID}`,
+      JSON.stringify({ kind: "edit", pendingId: "p1", at: now.toISOString() }),
+    );
+    expect(readPendingChange(ID, null, { now })).toBeNull();
+    expect(stored()).toBeNull();
+  });
+
+  it("expires entries after 30 days, whoever reads them, and drops malformed ones", () => {
+    rememberPendingChange(ID, "edit", "p1", ALICE, now);
+    expect(
+      readPendingChange(ID, ALICE, { now: new Date(now.getTime() + PENDING_TTL_MS - 1) }),
+    ).not.toBeNull();
+    expect(
+      readPendingChange(ID, BOB, { now: new Date(now.getTime() + PENDING_TTL_MS) }),
+    ).toBeNull();
+    expect(stored()).toBeNull();
 
     localStorage.setItem(`${PENDING_KEY_PREFIX}${ID}`, "{not json");
-    expect(readPendingChange(ID, now)).toBeNull();
-    localStorage.setItem(`${PENDING_KEY_PREFIX}${ID}`, JSON.stringify({ kind: "bogus", at: now }));
-    expect(readPendingChange(ID, now)).toBeNull();
+    expect(readPendingChange(ID, null, { now })).toBeNull();
+    localStorage.setItem(
+      `${PENDING_KEY_PREFIX}${ID}`,
+      JSON.stringify({ kind: "bogus", at: now, account: null }),
+    );
+    expect(readPendingChange(ID, null, { now })).toBeNull();
   });
 
-  it("clears an entry", () => {
-    rememberPendingChange(ID, "create", null, now);
-    expect(readPendingChange(ID, now)).toMatchObject({ kind: "create", pendingId: null });
-    clearPendingChange(ID);
-    expect(readPendingChange(ID, now)).toBeNull();
+  it("reads a suggestion stored without a pending id", () => {
+    rememberPendingChange(ID, "edit", null, null, now);
+    expect(readPendingChange(ID, null, { now })).toMatchObject({ kind: "edit", pendingId: null });
+  });
+
+  describe("once the toilet has changed", () => {
+    const sentAt = new Date("2026-11-17T10:00:00.000Z");
+    const later = "2026-11-17T10:00:00.001Z";
+
+    it("removes a suggestion sent before the toilet's updatedAt", () => {
+      rememberPendingChange(ID, "edit", "p1", ALICE, sentAt);
+      expect(readPendingChange(ID, ALICE, { updatedAt: later, now })).toBeNull();
+      expect(stored()).toBeNull();
+    });
+
+    it("keeps it while the toilet's updatedAt is not later", () => {
+      rememberPendingChange(ID, "edit", "p1", ALICE, sentAt);
+      for (const updatedAt of [sentAt.toISOString(), "2026-11-17T09:59:59.999Z"]) {
+        expect(readPendingChange(ID, ALICE, { updatedAt, now })).toMatchObject({ kind: "edit" });
+      }
+      expect(stored()).not.toBeNull();
+    });
+
+    it("keeps it when the updatedAt is missing or not a date", () => {
+      rememberPendingChange(ID, "edit", "p1", ALICE, sentAt);
+      for (const updatedAt of [undefined, null, "", "not a date"]) {
+        expect(readPendingChange(ID, ALICE, { updatedAt, now })).toMatchObject({ kind: "edit" });
+      }
+      expect(stored()).not.toBeNull();
+    });
+
+    it("removes another account's suggestion too", () => {
+      rememberPendingChange(ID, "edit", "p1", ALICE, sentAt);
+      expect(readPendingChange(ID, BOB, { updatedAt: later, now })).toBeNull();
+      expect(stored()).toBeNull();
+      expect(readPendingChange(ID, ALICE, { now })).toBeNull();
+    });
+
+    it("still applies the 30-day and account rules when the toilet is unchanged", () => {
+      rememberPendingChange(ID, "edit", "p1", ALICE, sentAt);
+      const updatedAt = "2026-11-01T00:00:00.000Z";
+      expect(readPendingChange(ID, BOB, { updatedAt, now })).toBeNull();
+      expect(stored()).not.toBeNull();
+      expect(
+        readPendingChange(ID, ALICE, {
+          updatedAt,
+          now: new Date(sentAt.getTime() + PENDING_TTL_MS),
+        }),
+      ).toBeNull();
+      expect(stored()).toBeNull();
+    });
   });
 });
 
-describe("fetchNearbyLoos", () => {
+describe("fetchDuplicateCandidates", () => {
   it("queries proximity and returns other active toilets, nearest first", async () => {
     fetchMock.mockResolvedValue(
       jsonResponse(200, {
@@ -314,8 +487,7 @@ describe("fetchNearbyLoos", () => {
         ],
       }),
     );
-    const items = await fetchNearbyLoos(
-      "",
+    const items = await fetchDuplicateCandidates(
       { lat: 51.5, lng: -0.14 },
       { radius: 100, excludeId: ID },
     );
@@ -341,17 +513,11 @@ describe("fetchNearbyLoos", () => {
 
   it("throws on an error response", async () => {
     fetchMock.mockResolvedValue(jsonResponse(500, {}));
-    await expect(fetchNearbyLoos("", { lat: 0, lng: 0 })).rejects.toThrow();
+    await expect(fetchDuplicateCandidates({ lat: 0, lng: 0 })).rejects.toThrow();
   });
 });
 
 describe("formatting", () => {
-  it("formats distances", () => {
-    expect(formatDistance(7.6)).toBe("8 m away");
-    expect(formatDistance(1234)).toBe("1.2 km away");
-    expect(formatDistance(Number.NaN)).toBe("");
-  });
-
   it("labels removal categories", () => {
     expect(removalCategoryLabel("duplicate")).toBe("Duplicate of another toilet");
     expect(removalCategoryLabel("nonsense")).toBeNull();

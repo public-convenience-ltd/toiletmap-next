@@ -20,7 +20,15 @@ export function locationPicker(page: Page) {
      * there is nothing to say.
      */
     line: page.locator("#location-line"),
-    /** A move over 50 m, for someone whose changes go live: the line's one sentence. */
+    /** What a click or tap on the locked map says. */
+    lockedMessage: page
+      .locator('[aria-roledescription="map"]')
+      .locator("..")
+      .getByText("Choose Change location to move the pin."),
+    /**
+     * A move over 50 m, for someone whose changes go live but whose big moves a moderator
+     * checks: the line's one sentence.
+     */
     bigMoveLine: page
       .locator("#location-line")
       .getByText(/^Moved [\d.]+ k?m [a-z-]+, so a moderator will check it before it goes live\.$/),
@@ -87,8 +95,6 @@ export function looForm(page: Page) {
   };
 }
 
-export type LooFormLocators = ReturnType<typeof looForm>;
-
 /** Labels of the yes/no questions (the form's legends). */
 export const QUESTIONS = {
   accessible: "Is there a wheelchair-accessible toilet?",
@@ -123,7 +129,7 @@ export const jsonBody = (req: Request): Record<string, unknown> =>
 /** The toast LooMap shows on `/loos/:id?saved=1` (LooMap/messages.ts SAVED_MESSAGE). */
 export const SAVED_BANNER_TEXT = "Thanks — your changes are live.";
 /** The toast after adding a toilet, `/loos/:id?saved=added` (ADDED_MESSAGE). */
-export const ADDED_BANNER_TEXT = "Thanks — the toilet is now on the map.";
+const ADDED_BANNER_TEXT = "Thanks — the toilet is now on the map.";
 
 /** The map page's toasts (the DS ToastRegion: a polite live list). */
 export const toasts = (page: Page) => page.getByRole("list", { name: "Notifications" });
@@ -152,17 +158,4 @@ export async function box(locator: Locator) {
   const b = await locator.boundingBox();
   if (!b) throw new Error("element has no bounding box");
   return b;
-}
-
-/** Drags from one point by an offset, slowly enough that Leaflet applies no inertia. */
-export async function drag(
-  page: Page,
-  from: { x: number; y: number },
-  by: { x: number; y: number },
-) {
-  await page.mouse.move(from.x, from.y);
-  await page.mouse.down();
-  await page.mouse.move(from.x + by.x, from.y + by.y, { steps: 10 });
-  await page.waitForTimeout(200);
-  await page.mouse.up();
 }

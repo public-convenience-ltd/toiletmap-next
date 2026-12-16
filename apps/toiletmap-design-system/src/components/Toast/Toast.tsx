@@ -220,5 +220,3 @@ export function ToastRegion({
     </div>
   );
 }
-
-export default Toast;

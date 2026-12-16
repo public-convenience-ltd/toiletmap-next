@@ -1,4 +1,30 @@
-import { expect, type Page } from "@playwright/test";
+import { expect, type Locator, type Page } from "@playwright/test";
+
+/**
+ * Waits until the page has stopped scrolling and `locator` has stopped moving: the scroll
+ * position and its box unchanged across two consecutive animation-frame pairs.
+ */
+export async function waitForStillLayout(locator: Locator): Promise<void> {
+  await locator.evaluate(async (el) => {
+    const frames = () =>
+      new Promise<void>((resolve) =>
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+      );
+    const read = () => {
+      const b = el.getBoundingClientRect();
+      return [window.scrollX, window.scrollY, b.x, b.y, b.width, b.height].join();
+    };
+    const deadline = performance.now() + 5_000;
+    let last = read();
+    for (;;) {
+      await frames();
+      const current = read();
+      if (current === last) return;
+      if (performance.now() > deadline) throw new Error("the layout did not settle within 5s");
+      last = current;
+    }
+  });
+}
 
 type Overflow = {
   clientWidth: number;
@@ -104,4 +130,16 @@ export async function expectNoHorizontalOverflow(page: Page) {
   ).toBeLessThanOrEqual(clientWidth);
   expect(offenders, `elements extend past the ${clientWidth}px layout viewport`).toEqual([]);
   expect(sidewaysScrollers, "scroll containers have content wider than themselves").toEqual([]);
+}
+
+/**
+ * Whether `locator` is what a pointer would hit at a point inside it (its middle, or `at`, a
+ * fraction of its width and height): nothing else is drawn over it there.
+ */
+export function isOnTop(locator: Locator, at = { x: 0.5, y: 0.5 }): Promise<boolean> {
+  return locator.evaluate((el, f) => {
+    const r = el.getBoundingClientRect();
+    const hit = document.elementFromPoint(r.left + r.width * f.x, r.top + r.height * f.y);
+    return !!hit && el.contains(hit);
+  }, at);
 }

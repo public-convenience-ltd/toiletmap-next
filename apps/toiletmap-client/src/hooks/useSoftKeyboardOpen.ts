@@ -19,7 +19,7 @@ const NON_TEXT_INPUT_TYPES = new Set([
  * The visible viewport has to shrink below this share of its keyboard-less height before we
  * call the keyboard open: browser chrome sliding in and out moves it by far less.
  */
-export const KEYBOARD_SHRINK_RATIO = 0.75;
+const KEYBOARD_SHRINK_RATIO = 0.75;
 
 /** An editable field that brings up the on-screen keyboard on a touch screen. */
 export const isTextEntry = (target: EventTarget | null): boolean => {

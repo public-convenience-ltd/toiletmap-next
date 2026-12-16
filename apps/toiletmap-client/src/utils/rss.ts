@@ -9,7 +9,7 @@ import { escapeXml, XML_DECLARATION } from "./xml";
 
 export const RSS_PATH = `${BLOG_PATH}/rss.xml`;
 export const RSS_TITLE = `${SITE_NAME} blog`;
-export const RSS_DESCRIPTION = "News and stories from the Toilet Map.";
+const RSS_DESCRIPTION = "News and stories from the Toilet Map.";
 /** The newest posts only; older ones are on the blog. */
 export const RSS_ITEM_LIMIT = 50;
 

@@ -1,4 +1,6 @@
-import { openingTimesSchema } from "../../common/schemas";
+import type { SearchLooResponse } from "@toiletmap/api-contract";
+import { FILTER_BITS } from "@toiletmap/api-contract/limits";
+import { openingTimesFromDbSchema } from "../../common/schemas";
 import type { areas, record_version, toilets } from "../../generated/prisma/client";
 import type {
   AdminGeo,
@@ -10,40 +12,7 @@ import type {
   RawLooRow,
   ReportResponse,
 } from "./types";
-import { ToiletsRecordSchema } from "./types";
-
-/**
- * Converts a validated RawLooRow to a toilets object by extracting only toilets fields.
- */
-export const rawLooToToilets = (raw: RawLooRow): toilets => ({
-  id: raw.id,
-  created_at: raw.created_at ?? null,
-  contributors: raw.contributors ?? [],
-  accessible: raw.accessible ?? null,
-  active: raw.active ?? null,
-  attended: raw.attended ?? null,
-  automatic: raw.automatic ?? null,
-  baby_change: raw.baby_change ?? null,
-  men: raw.men ?? null,
-  name: raw.name ?? null,
-  no_payment: raw.no_payment ?? null,
-  notes: raw.notes ?? null,
-  payment_details: raw.payment_details ?? null,
-  radar: raw.radar ?? null,
-  removal_reason: raw.removal_reason ?? null,
-  women: raw.women ?? null,
-  updated_at: raw.updated_at ?? null,
-  urinal_only: raw.urinal_only ?? null,
-  all_gender: raw.all_gender ?? null,
-  children: raw.children ?? null,
-  geohash: raw.geohash ?? null,
-  verified_at: raw.verified_at ?? null,
-  area_id: raw.area_id ?? null,
-  opening_times: raw.opening_times ?? null,
-  location: raw.location ?? null,
-  removal_category: raw.removal_category ?? null,
-  duplicate_of: raw.duplicate_of ?? null,
-});
+import { RawLooRowSchema, RawNearbyLooRowSchema, ToiletsRecordSchema } from "./types";
 
 export const areaSelection = {
   select: {
@@ -101,7 +70,7 @@ const mapSharedLooFields = (source: Partial<toilets> | null | undefined): LooCom
   removalReason: source?.removal_reason ?? null,
   removalCategory: source?.removal_category ?? null,
   duplicateOf: source?.duplicate_of?.trim() ?? null,
-  openingTimes: openingTimesSchema.catch(null).parse(source?.opening_times ?? null),
+  openingTimes: openingTimesFromDbSchema.parse(source?.opening_times ?? null),
   radar: source?.radar ?? null,
   location: extractCoordinates(source?.location),
 });
@@ -113,18 +82,16 @@ const mapArea = (area?: Partial<areas> | null): AdminGeo[] =>
   !area ? [] : [{ name: area.name ?? null, type: area.type ?? null }];
 
 /**
- * Helper to construct a partial area object from joined columns.
+ * Maps a loo row to the public API response format: a Prisma row with its area, or a raw SQL
+ * row, which carries `contributors_count` instead of the contributor names.
  */
-export const buildAreaFromJoin = (
-  name?: string | null,
-  type?: string | null,
-): Partial<areas> | null =>
-  name == null && type == null ? null : { name: name ?? null, type: type ?? null };
-
-/**
- * Maps a raw Prisma Loo result to the public API response format.
- */
-export const mapLoo = (loo: toilets & { areas?: Partial<areas> | null }): LooResponse => ({
+export const mapLoo = (
+  loo: Omit<toilets, "contributors"> & {
+    contributors?: string[];
+    contributors_count?: number;
+    areas?: Partial<areas> | null;
+  },
+): LooResponse => ({
   id: loo.id.toString(),
   name: loo.name ?? null,
   area: mapArea(loo.areas),
@@ -132,25 +99,29 @@ export const mapLoo = (loo: toilets & { areas?: Partial<areas> | null }): LooRes
   updatedAt: toDateISOString(loo.updated_at),
   verifiedAt: toDateISOString(loo.verified_at),
   reports: [],
-  contributorsCount: Array.isArray(loo.contributors) ? loo.contributors.length : 0,
+  contributorsCount:
+    loo.contributors_count ?? (Array.isArray(loo.contributors) ? loo.contributors.length : 0),
   ...mapSharedLooFields(loo),
 });
 
-/**
- * Maps a nearby loo result (including distance) to the public API response format.
- */
-export const mapNearbyLoo = (
-  loo: (toilets & { areas?: Partial<areas> | null }) & { distance: number },
-): NearbyLooResponse => ({ ...mapLoo(loo), distance: loo.distance });
+/** A raw SQL row with its joined area columns as the `areas` relation a Prisma row has. */
+const withJoinedArea = <Row extends RawLooRow>(row: Row) => ({
+  ...row,
+  areas:
+    row.area_name === null && row.area_type === null
+      ? null
+      : { name: row.area_name, type: row.area_type },
+});
 
-export enum FILTER_TYPE {
-  NO_PAYMENT = 0b00000001,
-  ALL_GENDER = 0b00000010,
-  AUTOMATIC = 0b00000100,
-  ACCESSIBLE = 0b00001000,
-  BABY_CHNG = 0b00010000,
-  RADAR = 0b00100000,
-}
+/** Parses one row of a raw SQL read (`sql.ts`), unknown until then, and maps it. */
+export const mapRawLooRow = (row: unknown): LooResponse =>
+  mapLoo(withJoinedArea(RawLooRowSchema.parse(row)));
+
+/** {@link mapRawLooRow} for a proximity read, whose rows add the distance. */
+export const mapRawNearbyLooRow = (row: unknown): NearbyLooResponse => {
+  const parsed = RawNearbyLooRowSchema.parse(row);
+  return { ...mapLoo(withJoinedArea(parsed)), distance: parsed.distance };
+};
 
 export const genLooFilterBitmask = (loo: {
   noPayment?: boolean | null;
@@ -169,12 +140,12 @@ export const genLooFilterBitmask = (loo: {
     radar = false,
   } = loo;
 
-  const noPaymentValue = noPayment ? FILTER_TYPE.NO_PAYMENT : 0;
-  const allGenderValue = allGender ? FILTER_TYPE.ALL_GENDER : 0;
-  const automaticValue = automatic ? FILTER_TYPE.AUTOMATIC : 0;
-  const accessibleValue = accessible ? FILTER_TYPE.ACCESSIBLE : 0;
-  const babyChangeValue = babyChange ? FILTER_TYPE.BABY_CHNG : 0;
-  const radarValue = radar ? FILTER_TYPE.RADAR : 0;
+  const noPaymentValue = noPayment ? FILTER_BITS.NO_PAYMENT : 0;
+  const allGenderValue = allGender ? FILTER_BITS.ALL_GENDER : 0;
+  const automaticValue = automatic ? FILTER_BITS.AUTOMATIC : 0;
+  const accessibleValue = accessible ? FILTER_BITS.ACCESSIBLE : 0;
+  const babyChangeValue = babyChange ? FILTER_BITS.BABY_CHNG : 0;
+  const radarValue = radar ? FILTER_BITS.RADAR : 0;
 
   return (
     noPaymentValue |
@@ -296,6 +267,12 @@ const calculateReportDiff = (
 };
 
 /**
+ * Shown to admins in place of a contributor name that is an Auth0 sub: a
+ * signed-in user with no nickname or name is credited under their sub.
+ */
+export const UNNAMED_CONTRIBUTOR_LABEL = "Signed-in user (no name)";
+
+/**
  * Maps a raw audit record (record_version) to a ReportResponse.
  * Calculates the diff between the old and new record states.
  */
@@ -338,10 +315,8 @@ export const mapAuditRecordToReport = ({
  * /explorer lists it, so it leaves the notes out. Other public reads (`/:id`, `?ids=`,
  * `/geohash` with `active=false|any`, `/proximity?includeInactive=true`) still return
  * them: the toilet page shows a removed toilet's note. Whether to hide them there too is
- * an open decision.
+ * an open decision. The shape is `SearchLooResponseSchema` (@toiletmap/api-contract).
  */
-export type SearchLooResponse = Omit<LooResponse, "removalReason">;
-
 export const toSearchLoo = ({
   removalReason: _removalReason,
   ...loo

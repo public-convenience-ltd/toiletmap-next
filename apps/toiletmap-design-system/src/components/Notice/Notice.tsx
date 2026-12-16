@@ -168,21 +168,11 @@ export default function Notice({
           <div class="notice__actions">
             {action &&
               (action.href ? (
-                <Button
-                  htmlElement="a"
-                  variant="secondary"
-                  href={action.href}
-                  onClick={action.onClick}
-                >
+                <Button variant="secondary" href={action.href} onClick={action.onClick}>
                   {action.label}
                 </Button>
               ) : (
-                <Button
-                  htmlElement="button"
-                  type="button"
-                  variant="secondary"
-                  onClick={action.onClick}
-                >
+                <Button type="button" variant="secondary" onClick={action.onClick}>
                   {action.label}
                 </Button>
               ))}

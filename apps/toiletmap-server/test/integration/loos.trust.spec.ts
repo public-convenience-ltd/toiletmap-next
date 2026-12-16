@@ -20,19 +20,15 @@ import {
   WITHOUT_MANAGEMENT_ENV,
 } from "./utils/auth0-management";
 import { cleanupManager } from "./utils/cleanup";
-import { createFixtureFactory } from "./utils/fixtures";
+import { createFixtureFactory, uniqueLocation } from "./utils/fixtures";
 import type { QueuedBody, SavedLooBody } from "./utils/response-types";
-import { TEST_ORIGIN } from "./utils/session";
+import { bearer, TEST_ORIGIN } from "./utils/session";
 import { callApi, jsonRequest, readJson } from "./utils/test-client";
 
 const fixtures = createFixtureFactory();
 
 /** Auth0's Management API is configured and stubbed for every test in this file. */
 const isUserBlocked = useAuth0ManagementStub();
-
-const bearer = (claims?: Parameters<ReturnType<typeof getTestContext>["issueToken"]>[0]) => ({
-  Authorization: `Bearer ${getTestContext().issueToken(claims)}`,
-});
 
 /** Signed in with no permissions at all (the default test token). */
 const signedInHeaders = () => bearer();
@@ -46,12 +42,6 @@ const pendingRow = (id: string) => {
   cleanupManager.trackPendingChange(id);
   return getPrismaClient().pending_change.findUnique({ where: { id } });
 };
-
-/** Somewhere in the Highlands, away from other tests' loos. */
-const uniqueLocation = () => ({
-  lat: 56.5 + Math.random() * 1.5,
-  lng: -5 + Math.random() * 1.5,
-});
 
 describe("direct writes: anyone signed in, unless blocked in Auth0", () => {
   type Headers = Record<string, string>;
@@ -184,11 +174,14 @@ describe("direct writes: anyone signed in, unless blocked in Auth0", () => {
     expect(isUserBlocked()).toHaveBeenCalledTimes(1);
   });
 
-  it("does not let a blocked user's PUT create a loo", async () => {
+  it.each([
+    ["a blocked user", blockedHeaders],
+    ["an admin", adminHeaders],
+  ] as const)("does not let a PUT from %s create a loo", async (_caller, headers) => {
     const id = randomBytes(12).toString("hex");
     const response = await callApi(
       `/api/loos/${id}`,
-      jsonRequest("PUT", { name: "Nope" }, blockedHeaders()),
+      jsonRequest("PUT", { name: "Nope", location: uniqueLocation() }, headers()),
     );
     expect(response.status).toBe(404);
     expect(await getPrismaClient().toilets.findUnique({ where: { id } })).toBeNull();

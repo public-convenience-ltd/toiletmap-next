@@ -1,34 +1,38 @@
 # Production deployment
 
-Production deploys automatically on every push to `main` (a merged pull request), through
+Production deploys automatically on every push to `main` (a merged pull request), once CI has
+passed on that commit, through
 [`.github/workflows/deploy-production.yml`](../.github/workflows/deploy-production.yml)
 ("Deploy Production"). It can also be run by hand: Actions, Deploy Production, Run workflow.
 
 ## What runs on merge, in order
 
 ```
-changes ─┐
-migrate ─┴─> deploy-server ─> deploy-client ─> smoke
+changes ───────────────────┐
+wait-for-ci ─> migrate ────┴─> deploy-server ─> deploy-client ─> smoke
 ```
 
-`changes` and `migrate` run in parallel. `smoke` runs after either worker deploys, so also
-after a client-only deploy.
+`changes` runs alongside `wait-for-ci` and `migrate`. `smoke` runs after either worker deploys,
+so also after a client-only deploy, and after a failed client deploy.
 
 | Job | What it does | When it runs |
 | --- | --- | --- |
+| `wait-for-ci` | Polls the check runs of the same commit (`gh api`) until the CI Checks jobs in its `CHECKS` list have finished: the required checks, `Client Checks` and `Cloudflare Build Check`. Fails if any finished other than successfully, or if they have not all finished within `WAIT_SECONDS`. | Always. |
 | `changes` | Compares the pushed commit with the commit of the last **successful** run of this workflow on `main` to decide which workers changed. | Always. |
-| `migrate` | `supabase db push` against the production Supabase project. A no-op when nothing is pending. | Always, only from `main`. The **only** place production migrations run. |
+| `migrate` | `supabase db push` against the production Supabase project. A no-op when nothing is pending. | After `wait-for-ci` passed, only from `main`. The **only** place production migrations run. |
 | `deploy-server` | `pnpm prisma:generate`, `pnpm build:client` (admin assets), the "Check required worker secrets" step (fails unless `AUTH0_MANAGEMENT_CLIENT_ID` and `AUTH0_MANAGEMENT_CLIENT_SECRET` are set on the worker), then `pnpm run deploy` in `apps/toiletmap-server`. | After `migrate`, when server code changed. |
 | `deploy-client` | `pnpm build:production`, the built-asset check, then `wrangler deploy --env production` in `apps/toiletmap-client`. | After `migrate`, and after the server deploy succeeded or was skipped, when client code changed. |
-| `smoke` | `curl`s the client home page, the server's `/health/ready`, the proximity API through the client and the Flutter app's legacy GraphQL URL through the client. Retries each for up to about 3 minutes. Fails unless each returns 200 with the expected body shape and no GraphQL `errors`. Uses no secrets and no environment. | After either worker deployed. |
+| `smoke` | `curl`s the client home page, the server's `/health/ready`, the map's data (`/api/loos/dump`, which must hold at least 5,000 toilets), the proximity API through the client and the Flutter app's legacy GraphQL URL through the client. Retries each for up to about 3 minutes. Fails unless each returns 200 with the expected body shape and no GraphQL `errors`, and fails when the client deploy failed (production then still runs the previous client). Uses no secrets and no environment. | After either worker deployed, or the client deploy failed. |
 
-**What counts as a change.** Server: anything under `apps/toiletmap-server/`. Client:
-anything under `apps/toiletmap-client/`, including Markdown content under its `src/` and
-`public/`. `packages/`, `apps/toiletmap-design-system/`, the root `package.json`,
-`pnpm-lock.yaml`, `pnpm-workspace.yaml` and the workflow itself deploy both. These deploy
-nothing (the migrate job still runs): `docs/`, `apps/*/docs/`, other Markdown,
-`apps/toiletmap-server/test/`, `apps/toiletmap-client/e2e/` and `*.test.ts(x)`. A manual run,
-a re-run, or a push that cannot be compared deploys both workers.
+**What counts as a change.** Server: anything under `apps/toiletmap-server/`, and the
+client's `public/sprites/solid.svg` and `src/assets/logo.svg` (the admin build copies them).
+Client: anything under `apps/toiletmap-client/`, including Markdown content under its `src/`
+and `public/`. `packages/`, `apps/toiletmap-design-system/`, the root `package.json`,
+`pnpm-lock.yaml`, `pnpm-workspace.yaml` and the workflow itself deploy both. Anything else
+deploys nothing (the migrate job still runs), including, inside the trees above, `docs/`,
+`apps/*/docs/`, other Markdown, `apps/toiletmap-server/test/`, `apps/toiletmap-client/e2e/`
+and `*.test.ts(x)`. A manual run, a re-run, or a push that cannot be compared deploys both
+workers.
 
 `migrate`, `deploy-server` and `deploy-client` also require `refs/heads/main`, so "Run
 workflow" from another branch deploys nothing. The `production` environment's main-only
@@ -44,10 +48,14 @@ server deploy.
 
 Runs are serialised (`concurrency: production`, never cancelled part-way). GitHub keeps at most
 one run waiting; a newer merge replaces the waiting run. Nothing is lost, because the next run
-compares with the last successful deploy.
+compares with the last successful deploy. A run holds the slot while `wait-for-ci` waits, so
+a merge that lands meanwhile waits for it, then for its own CI.
 
-**The deploy does not wait for CI.** CI runs on the same push, in parallel. Branch protection
-on `main` makes pull requests pass CI before they merge.
+**A failed CI deploys nothing.** When a check in `CHECKS` fails on the pushed commit,
+`wait-for-ci` fails and `migrate` and both deploys are skipped; the next push that passes
+deploys its changes too. After a flaky failure, re-run the failed CI job, then re-run Deploy
+Production (a re-run deploys both workers). A manual run waits for CI on the commit it
+deploys as well. To deploy without CI, deploy by hand (below).
 
 ### Deploying by hand
 
@@ -58,9 +66,11 @@ pnpm --filter toiletmap-client run deploy   # build:production, then deploy
 
 `run` is required, because pnpm has a built-in `deploy` command. The server deploy assumes
 `pnpm prisma:generate` and `pnpm build:client` have run in `apps/toiletmap-server`, and it
-skips the secrets check. Neither runs migrations: run the workflow, or `supabase db push`,
-first. Always deploy the client with `pnpm run deploy`: a plain `pnpm build` has no `API`
-binding (see the [client README](../apps/toiletmap-client/README.md#deploy)).
+skips the secrets check. Neither runs migrations: run the workflow first, or from
+`apps/toiletmap-server` run `supabase db push --db-url` with the production connection string,
+as the `migrate` job does. Always deploy the client with `pnpm run deploy`: a plain `pnpm build` has no `API`
+binding (see the [client README](../apps/toiletmap-client/README.md#deploy)). It skips the
+built-asset check (`pnpm check:assets`) that CI and the workflow run after the build.
 
 ### Migrations
 
@@ -68,12 +78,27 @@ Write migrations as described in [AGENTS.md](../AGENTS.md#hard-rules). Productio
 in the `migrate` job above. Staging: `supabase-migrations-stage.yml` pushes them to the staging
 project on every push to `postgres-staging`, or by hand from any branch.
 
+To add one, in `apps/toiletmap-server`:
+
+1. Add `YYYYMMDDHHMMSS_description.sql` to `supabase/migrations/`, with a `-- Rollback:`
+   comment (`test/unit/migration-rules.test.ts` checks both).
+2. Grant `toiletmap_web` what the workers need. `test/integration/db-grants.spec.ts` pins its
+   table privileges; extend it for a new table or privilege.
+3. Edit `prisma/schema.prisma` by hand to match: no script pulls it from the database. A
+   private column can stay unmapped, as `updated_by_sub` does.
+4. Until the cutover the legacy site writes to the same tables, as `toiletmap_web`, so a new
+   column must be nullable or have a default, and no new constraint or trigger may reject its
+   writes.
+5. Apply it locally with `pnpm exec supabase migration up --local`, and run the integration
+   tests.
+
 ## After a deploy
 
 The `smoke` job covers the basics. To check more by hand:
 
 - `GET /health/ready` answers 200 and `GET /health/live` 200.
-- Responses carry `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, a CSP and HSTS.
+- Responses carry `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, HSTS without
+  `preload` and a strict CSP (only `/api/docs` allows inline script).
 - The server's `ALLOWED_ORIGINS` lists exact origins only; wildcards are ignored.
 - Never test a write against production: it lands in the moderation queue or on the map.
 
@@ -84,7 +109,6 @@ GitHub (Settings, Secrets and variables, Actions):
 | Secret | Used by |
 | --- | --- |
 | `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID` | Deploys, the secrets check, previews and their teardown |
-| `SUPABASE_ACCESS_TOKEN` | Both migration workflows |
 | `SUPABASE_PRODUCTION_DB_PASSWORD` | The production `migrate` job |
 | `SUPABASE_STAGE_DB_PASSWORD` | Staging migrations |
 | `AUTH0_CLIENT_ID`, `AUTH0_CLIENT_SECRET` | Preview workers (set with `wrangler secret put`) |
@@ -103,6 +127,26 @@ has no widget yet. Client: `AUTH0_CLIENT_ID`, `AUTH0_CLIENT_SECRET`, `GITHUB_OAU
 and `GITHUB_OAUTH_CLIENT_SECRET` (set in production; they turn on CMS sign-in,
 [cms.md](../apps/toiletmap-client/docs/cms.md)). Plain vars live in each
 `wrangler.jsonc`; a deploy replaces any var set in the dashboard, so change vars in the file.
+
+`SITE_PROXY_SECRET` (optional, on **both** workers, the same value) limits place search
+(`GET /api/geocode`) to the site's own worker. Unset, the server answers anyone and logs a
+warning once per isolate; deploys do not check for it. To turn it on, set it on the client first
+(the server ignores the header until it has the secret), then on the server:
+
+```bash
+SECRET=$(openssl rand -hex 32)
+(cd apps/toiletmap-client && printf '%s' "$SECRET" | pnpm exec wrangler secret put SITE_PROXY_SECRET --env production)
+(cd apps/toiletmap-server && printf '%s' "$SECRET" | pnpm exec wrangler secret put SITE_PROXY_SECRET --env production)
+unset SECRET
+```
+
+Then search for a place on the site: it should still find it. To rotate, delete the server's
+copy first (`pnpm exec wrangler secret delete SITE_PROXY_SECRET --env production` in
+`apps/toiletmap-server`), then run the commands above. Search keeps working throughout; from
+the delete to the last command the server answers anyone, as it does when unset. Changing the
+two values without the delete, in either order, refuses the site's searches (403) between the
+two commands instead. Previews get their own per-branch value
+([previews](#previews)); local development uses `local-dev-only` from `env.development`.
 
 The Management app behind `AUTH0_MANAGEMENT_CLIENT_ID` needs only the `read:users` scope
 ([admin access](auth.md#admin-access)). To trim an older, wider grant: Auth0 dashboard →
@@ -149,7 +193,9 @@ For data loss, see the [restore runbook](runbooks/restore.md).
 
 ## Switching to manual deploys
 
-Delete the `push:` trigger from `deploy-production.yml`, leaving `workflow_dispatch`. Then
+Delete the `push:` trigger from `deploy-production.yml`, leaving `workflow_dispatch`, and
+change the trigger test in `apps/toiletmap-server/test/unit/deploy-workflows.test.ts` in the
+same pull request. Then
 deploy from Actions, Deploy Production, Run workflow, with `main` selected. A manual run
 deploys both workers.
 
@@ -158,7 +204,9 @@ deploys both workers.
 `deploy-preview.yml` deploys every pushed branch as `<branch>-toiletmap-server` and
 `<branch>-toiletmap-client`. It skips `main`, `postgres-staging`, `renovate/**` and
 `dependabot/**`. It sets their Auth0 client secrets with `wrangler secret put` and comments
-the URLs on the pull request. A newer push cancels an older run for the same branch.
+the URLs on the pull request. Both previews of a branch also get the same `SITE_PROXY_SECRET`,
+derived from `AUTH0_CLIENT_SECRET` and the branch name (an HMAC); without that GitHub secret
+they get none, and place search stays open. A newer push cancels an older run for the same branch.
 
 The server preview also gets `AUTH0_MANAGEMENT_CLIENT_ID` and `AUTH0_MANAGEMENT_CLIENT_SECRET`,
 from the `PREVIEW_AUTH0_MANAGEMENT_*` GitHub secrets. They belong to a separate Auth0
@@ -185,7 +233,6 @@ GitHub secrets only affects each preview when it next deploys.
 
 What a preview lacks:
 
-- Admin tools that change Auth0: `read:users` cannot grant or remove `access:admin`.
 - No `SETTINGS` KV (always `open`), no R2 bucket and no cron.
 - No service binding: the preview client calls its server over `PUBLIC_API_URL`.
 - Its own Hyperdrive, which points at the staging database, not production
@@ -195,7 +242,8 @@ What a preview lacks:
   ([rate limiting](../apps/toiletmap-server/docs/operations/rate-limiting.md#namespaces)).
 
 `teardown-preview.yml` deletes both preview workers when a pull request closes or its branch
-is deleted. Reopening a closed pull request does not redeploy: push a commit.
+is deleted, with the default branch's locked `wrangler`. Reopening a closed pull request does
+not redeploy: push a commit.
 
 ## Checking the workflows
 
@@ -210,3 +258,53 @@ asks for what it needs. The `Workflow Lint` CI job runs both linters; locally:
 docker run --rm -v "$PWD:/repo" --workdir /repo rhysd/actionlint:1.7.12
 docker run --rm -v "$PWD:/repo:ro" --workdir /repo ghcr.io/zizmorcore/zizmor:1.32.0 --offline .github/workflows
 ```
+
+## Security scans
+
+`security-scans.yml` runs two jobs on pull requests and pushes to `main`. Neither is required.
+
+- **Secret Scan (gitleaks)** scans only the new commits. Run the workflow by hand (Actions,
+  **Run workflow**) to scan all history on every branch. Findings are redacted in the log. A
+  real secret must be rotated: removing the commit does not help once it is pushed. Add a
+  false positive to `.gitleaksignore` by fingerprint, with a reason.
+- **Dependency Scan (OSV)** checks `pnpm-lock.yaml` and the app's `pubspec.lock`, and also runs
+  weekly, so it can start failing on a branch that changed no dependency: a new advisory was
+  published. See [When the dependency scan fails](#when-the-dependency-scan-fails).
+
+Bump the image digests by hand, as for the linters above. To run both scans locally, use a
+normal clone, not a git worktree:
+
+```bash
+docker run --rm -v "$PWD:/repo:ro" ghcr.io/gitleaks/gitleaks:v8.30.1 git /repo --redact --log-opts="--all"
+docker run --rm -v "$PWD:/repo:ro" --workdir /repo ghcr.io/google/osv-scanner:v2.7.1 \
+  scan source --config osv-scanner.toml --lockfile pnpm-lock.yaml --lockfile apps/toiletmap-app/pubspec.lock
+```
+
+### When the dependency scan fails
+
+The job's log ends with a table: package, installed version, fixed version and a link to each
+advisory. For each package in it:
+
+1. **Find who uses it**: `pnpm why <package> -r`. Read the advisory for what input it needs
+   (often "untrusted input to function X"), and work out whether that can happen here: is the
+   package in a worker bundle, or only in build and test tools?
+2. **Take the fix if it installs.** It must be at least 14 days old (`minimumReleaseAge` in
+   `pnpm-workspace.yaml`; `npm view <package> time` gives the dates).
+   - A fix inside the range its parents ask for: `pnpm update <package> -r --depth Infinity`.
+     Only `pnpm-lock.yaml` changes.
+   - A fix its parents' ranges exclude, but that is compatible: add it to `pnpm.overrides` in
+     the root `package.json` (as for `ws`), run `pnpm install`, and remove the override once
+     the parents ask for the fixed version themselves.
+   - A direct dependency: update it in its `package.json`.
+3. **Otherwise accept it for a while**: when the fix is younger than 14 days, is a major
+   version the parents cannot use, or does not exist, and the advisory cannot be reached in
+   production. Add one `[[IgnoredVulns]]` entry per advisory id to `osv-scanner.toml`, with
+   the reason and an `effectiveUntil` date: a week after the fix becomes installable, or about
+   a month ahead when there is no fix to wait for. The job fails again on that date, which is
+   the reminder to look again. Write above the entries what to check then.
+4. **If it can be reached in production and has no fix**, do not ignore it: replace or remove
+   the package, or guard the input, and treat it as a vulnerability
+   ([SECURITY.md](../SECURITY.md)).
+5. **Check and tidy**: run the scan locally (the command above) until it prints
+   `No issues found`, run the tests of whatever uses the package, and delete any
+   `osv-scanner.toml` entries whose advisory the update fixed.

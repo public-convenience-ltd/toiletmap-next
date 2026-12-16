@@ -1,17 +1,14 @@
 // @vitest-environment node
-import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   contrastRatio,
   declarationsFor,
-  parseCss,
+  readCss,
   resolveToken,
-} from "../ToiletDetailsPanel/css.testutil";
+} from "../../../../toiletmap-design-system/src/css.testutil";
 
-const rules = parseCss(
-  readFileSync(join(import.meta.dirname, "MapControlsPanel.module.css"), "utf8"),
-);
+const rules = readCss(join(import.meta.dirname, "MapControlsPanel.module.css"));
 const rule = (selector: string, at: string[] = []) => declarationsFor(rules, selector, at);
 
 /**

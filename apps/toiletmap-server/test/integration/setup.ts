@@ -1,8 +1,10 @@
-import "dotenv/config";
+import "./load-env";
 import { readdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll } from "vitest";
 import { createPrismaClient, type PrismaClientInstance } from "../../src/prisma";
+import { installEdgeCache } from "../helpers/worker";
+import { allowOrigin, blockNetwork } from "../network-guard";
 import { type AuthServer, type IssueTokenFn, startAuthServer } from "./utils/auth-server";
 import { cleanupManager } from "./utils/cleanup";
 import { getTestDatabaseUrl, testProcessEnv } from "./utils/env";
@@ -16,6 +18,9 @@ const state: {
   stopAuthServer: null,
   prisma: null,
 };
+
+// `fetch` reaches the mock Auth0 started below and nothing else.
+blockNetwork();
 
 const MIGRATIONS_DIR = fileURLToPath(new URL("../../supabase/migrations", import.meta.url));
 
@@ -57,27 +62,13 @@ beforeAll(async () => {
   testProcessEnv.AUTH0_AUDIENCE = audience;
 
   const authServer: AuthServer = await startAuthServer({ audience });
+  allowOrigin(new URL(authServer.issuer).origin);
   testProcessEnv.AUTH0_ISSUER_BASE_URL = authServer.issuer;
   testProcessEnv.AUTH0_PROFILE_KEY = "app_metadata";
   testProcessEnv.AUTH0_CLIENT_ID = "integration-test-client-id";
 
   // In-memory stand-in for the Cloudflare `caches.default` Cache API.
-  const cacheStore = new Map<string, Response>();
-  const cacheKey = (request: RequestInfo | URL) =>
-    typeof request === "string" ? request : request instanceof URL ? request.href : request.url;
-  const defaultCache: Pick<Cache, "match" | "put" | "delete"> = {
-    match: (request) => Promise.resolve(cacheStore.get(cacheKey(request))?.clone()),
-    put: (request, response) => {
-      cacheStore.set(cacheKey(request), response.clone());
-      return Promise.resolve();
-    },
-    delete: (request) => Promise.resolve(cacheStore.delete(cacheKey(request))),
-  };
-  Object.defineProperty(globalThis, "caches", {
-    value: { default: defaultCache },
-    configurable: true,
-    writable: true,
-  });
+  installEdgeCache();
 
   const prisma = createPrismaClient(databaseUrl);
   let ready = false;

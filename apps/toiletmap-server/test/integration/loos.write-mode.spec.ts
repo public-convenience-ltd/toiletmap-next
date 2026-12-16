@@ -1,5 +1,5 @@
 /**
- * The write kill switch (audit H4 / B12; src/services/write-mode.ts), driven
+ * The write kill switch (src/services/write-mode.ts), driven
  * through the SETTINGS KV namespace the way an operator would
  * (`wrangler kv key put write_mode ...`, docs/runbooks/kill-switch.md):
  * - no binding or no key: `open`, the normal trust rules;
@@ -17,26 +17,20 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { __adminRoleTestUtils } from "../../src/auth/auth0-lookups";
 import { __writeModeTestUtils } from "../../src/services/write-mode";
 import type { Env } from "../../src/types";
-import { getPrismaClient, getTestContext } from "./setup";
+import { getPrismaClient } from "./setup";
 import { cleanupManager } from "./utils/cleanup";
-import { createFixtureFactory } from "./utils/fixtures";
+import { createFixtureFactory, uniqueLocation } from "./utils/fixtures";
 import { FakeKvNamespace, settingsWithWriteMode } from "./utils/kv-fake";
 import type { QueuedBody, SavedLooBody } from "./utils/response-types";
-import { sessionHeaders } from "./utils/session";
+import { bearer, sessionHeaders } from "./utils/session";
 import { callApi, jsonRequest, readJson } from "./utils/test-client";
 
 const fixtures = createFixtureFactory();
 
 type Headers = Record<string, string>;
 
-const bearer = (claims?: Parameters<ReturnType<typeof getTestContext>["issueToken"]>[0]) => ({
-  Authorization: `Bearer ${getTestContext().issueToken(claims)}`,
-});
 const contributor = () => bearer({ sub: "auth0|write-mode-contributor" });
 const admin = () => bearer({ sub: "auth0|write-mode-admin", permissions: ["access:admin"] });
-
-/** Somewhere in the Highlands, away from other tests' loos. */
-const uniqueLocation = () => ({ lat: 56.5 + Math.random() * 1.5, lng: -5 + Math.random() * 1.5 });
 
 const withMode = (mode: string): { env: Partial<Env> } => ({
   env: { SETTINGS: settingsWithWriteMode(mode) },
@@ -182,10 +176,12 @@ describe("write_mode = read-only", () => {
   it("stops moderators approving or rejecting queued changes", async () => {
     const loo = await fixtures.loos.create({ notes: "Before review" });
     const prisma = getPrismaClient();
-    const change = await prisma.pending_change.create({
-      data: { type: "update", loo_id: loo.id, payload: { notes: "After review" }, ip: "127.0.0.1" },
+    const change = await fixtures.pendingChanges.create({
+      type: "update",
+      loo_id: loo.id,
+      payload: { notes: "After review" },
+      ip: "127.0.0.1",
     });
-    cleanupManager.trackPendingChange(change.id);
     const adminSession = sessionHeaders({
       sub: "auth0|write-mode-moderator",
       permissions: ["access:admin"],
@@ -200,6 +196,22 @@ describe("write_mode = read-only", () => {
       expect(response.status).toBe(302);
       expect(response.headers.get("location")).toBe("/admin/pending?notice=read-only");
     }
+
+    // Approving chosen fields too.
+    const fields = await callApi(
+      "/admin/pending/approve-fields",
+      {
+        method: "POST",
+        headers: { ...adminSession, "content-type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams({
+          reviewedUpdatedAt: loo.updatedAt ?? "",
+          "take-notes": change.id,
+        }).toString(),
+      },
+      withMode("read-only"),
+    );
+    expect(fields.status).toBe(302);
+    expect(fields.headers.get("location")).toBe("/admin/pending?notice=read-only");
 
     expect((await prisma.pending_change.findUnique({ where: { id: change.id } }))?.status).toBe(
       "pending",

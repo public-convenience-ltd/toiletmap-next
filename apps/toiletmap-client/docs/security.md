@@ -30,6 +30,18 @@ There are two delivery paths, because static assets never run the worker:
 `astro dev` sends every page through the middleware and ignores `_headers`, so `/cms` has no
 headers in dev.
 
+### The server worker
+
+The API and `/admin` set their own headers
+(`apps/toiletmap-server/src/middleware/security-headers.ts`): the same HSTS (production and
+previews, no `preload`), `X-Frame-Options: DENY`, `nosniff` and an enforced CSP. The policy is
+strict: `script-src 'self'`, no inline script or styles, `object-src 'none'`,
+`frame-ancestors 'none'`, and forms only to itself and the Auth0 sign-in. It allows just what
+the admin loads: its own `/admin/*` files (Open Sans included) and an OpenStreetMap embed. Only the
+Swagger UI page (`/api/docs`) gets a looser policy, for its inline script and jsDelivr files.
+So an admin page must not use an inline `<script>`, `style=""` or `on...=""` attribute:
+`apps/toiletmap-server/test/admin/content-security-policy.spec.ts` checks.
+
 ## CSP in one page
 
 | File | Role |
@@ -60,9 +72,9 @@ Rules:
 ```
 default-src 'self';
 script-src 'self' <hashes from inlineScripts.ts>;
-style-src 'self' 'unsafe-inline' https://fonts.googleapis.com;
+style-src 'self' 'unsafe-inline';
 img-src 'self' data: blob: https://tile.openstreetmap.org <REMOTE_IMAGE_ORIGINS>;
-font-src 'self' data: https://fonts.gstatic.com;
+font-src 'self' data:;
 connect-src 'self';                 (astro dev adds ws: wss:)
 worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self';
 frame-ancestors 'none';
@@ -70,9 +82,12 @@ report-uri /api/csp-report; report-to csp
 ```
 
 - No `'unsafe-inline'` or `'unsafe-eval'` for scripts. Hashes are never taken from a
-  response, so an injected `<script>` stays blocked once the policy is enforced. Hashes were
-  chosen over nonces because prerendered pages cannot carry a per-request nonce.
+  response, so an injected `<script>` is blocked. Hashes were chosen over nonces because
+  prerendered pages cannot carry a per-request nonce.
 - Styles need `'unsafe-inline'`: Leaflet, Preact and Astro set inline styles.
+- Fonts are this origin's: Open Sans comes from `toiletmap-design-system/fonts.css`
+  (`@fontsource/open-sans`), built into `/_astro/` with the immutable `/_astro/*` caching. Its
+  licence is copied to `/fonts/open-sans-LICENSE.txt` (`src/integrations/fontLicence.ts`).
 - Every connection is same-origin: the API proxy, Plausible's `/api/event` and the CMS
   status check. Auth0 sign-in and dataset downloads are navigations, which CSP does not
   govern.
@@ -89,22 +104,33 @@ It allows:
 
 Details and upgrades: [cms.md](cms.md).
 
-### Report-only
+### Reports and enforcement
 
-Both policies ship as `Content-Security-Policy-Report-Only`. Browsers report violations to
-`/api/csp-report`, and each becomes one `[csp] ...` line in the worker logs, with no query
-strings. Bodies over `MAX_CSP_REPORT_BYTES` are dropped, and a per-isolate budget
-(`createCspLogBudget`) skips duplicates and caps the lines per minute.
+<a id="report-only"></a>
+
+The site policy is enforced (`Content-Security-Policy`, `SITE_CSP_ENFORCED`). The CMS policy
+still ships as `Content-Security-Policy-Report-Only` (`CMS_CSP_ENFORCED`). The enforced
+production policy also gets `upgrade-insecure-requests`, so serve a local production build over
+HTTPS (`wrangler dev --local-protocol https`): WebKit upgrades `http://localhost` too.
+
+Browsers report violations of both policies to `/api/csp-report`, and each becomes one
+`[csp] ...` line in the worker logs, with no query strings. Bodies over `MAX_CSP_REPORT_BYTES`
+are dropped, and a per-isolate budget (`createCspLogBudget`) skips duplicates and caps the lines
+per minute.
 
 `e2e/csp.spec.ts` loads the main pages in Chromium against `astro dev` and fails on any
-violation (report-only violations fire the same event). Not yet checked: the production
-build, Safari and Firefox, Sveltia signed in, and scripts the Cloudflare zone may inject on
-the real domain.
+violation (report-only violations fire the same event). Not yet checked: Firefox, Sveltia
+signed in, and scripts the Cloudflare zone may inject on the real domain.
 
-**Turning on enforcement**: wait until the `[csp]` logs show no unexplained reports after the
-DNS cutover. Then set `SITE_CSP_ENFORCED = true`, run the client tests and `csp.spec.ts`, and
-deploy. Set `CMS_CSP_ENFORCED` after a clean signed-in CMS session. The enforced production policy
-also gets `upgrade-insecure-requests`.
+**After the DNS cutover**: watch the `[csp]` lines in Workers Logs (toiletmap-client). With
+the policy enforced, each one is something a visitor's browser blocked. Cloudflare zone
+features that inject scripts would be blocked: Rocket Loader, Email Address Obfuscation, the
+JavaScript challenge and Bot Fight Mode, and Web Analytics auto-injection. Keep them off for the
+zone, or add what they need to the policy. To roll back, set `SITE_CSP_ENFORCED` to `false` and
+deploy: the worker and the build's `_headers` both go back to report-only.
+
+**Enforcing the CMS policy**: after a clean signed-in CMS session, set `CMS_CSP_ENFORCED`, run
+the client tests and `csp.spec.ts`, and deploy.
 
 ## API proxy
 
@@ -120,8 +146,17 @@ browser never calls toiletmap-server directly.
 - **Writes**: any method other than GET, HEAD and OPTIONS must send an `Origin` equal to the
   site (else 403). The proxy then attaches `Authorization: Bearer <access_token>` from the
   httpOnly cookie. The token never reaches the page.
+- **Server-side reads with the token**: a page that says whether changes go live asks
+  `GET /api/loos/write-access` straight upstream, not through the proxy, with the cookie's
+  token as a bearer token (`src/server/writeAccess.ts`). Only `direct`, the queue-mode flag
+  and `largeMovesDirect` reach the page. `/contributions` asks `GET /api/contributions` the same way
+  (`src/server/contributions.ts`, `fetchApiAsVisitor`); the page is `no-store`.
 - **Exception, feedback**: `POST /api/feedback` may come with no `Origin` (the Flutter app
   sends none) and never gets the token.
+- **Place search** (`SITE_ONLY_PATHS`) is forwarded only for requests the browser marks as
+  from this site's pages (`isFromOwnPage`), else 403 without calling upstream. The proxy adds
+  the worker's `SITE_PROXY_SECRET`, which the server requires when it has it
+  ([deployment](../../../docs/deployment.md#where-secrets-live)).
 - **Bodies** are capped at `PROXY_MAX_BODY_BYTES` while they are read; bigger ones get a 413
   without calling upstream.
 - **Headers**: the browser's `Cookie` is never forwarded. `cf-connecting-ip` and
@@ -143,7 +178,6 @@ prerendered catch-all). The table is tested in `src/utils/legacyRedirects.test.t
 
 | Legacy URL | New URL | Route |
 | --- | --- | --- |
-| `/loo/*` | `/loos/*`, query kept | `src/pages/loo/[...path].ts` |
 | `/map/:lng/:lat[/:zoom]` (longitude first) | `/?lat=:lat&lng=:lng&zoom=:zoom` (default 16, clamped to 0–19) | `src/pages/map/[...path].ts` |
 | `/map`, or unreadable coordinates | `/` | same |
 | `/explorer/search?text=…&areaName=…` | `/explorer?q=…&area=…` (`sort=OLDEST_FIRST` becomes `sort=updated-oldest`; other legacy parameters dropped) | `src/pages/explorer/[...path].ts` |
@@ -167,10 +201,17 @@ such as `/api/auth/me` and legacy-only static files are 404s.
 - `/auth/login` keeps `returnTo` in a short-lived httpOnly cookie next to `state` and `nonce`.
   `/auth/callback` checks it again before redirecting.
 - `/auth/callback` writes the session cookies only after every step that can fail.
-  `access_token` and `id_token` are httpOnly. The only readable cookie is the value-less
-  `signed_in=1` flag (`src/utils/session.ts`), so page scripts never see a name, email or sub.
-  The old `user_info` cookie is deleted at sign-in and sign-out; until then its presence
-  counts as signed in.
+  `access_token` and `id_token` are httpOnly. The only readable cookies are value-less flags
+  (`src/utils/session.ts`): `signed_in=1`, and `admin_link=1` when the access token's
+  `permissions` claim has `access:admin` (deleted otherwise), which only shows the menu's
+  "Admin" link. Page scripts never see a name, email or sub.
+  Pages that show "You suggested a change" notices get only `pendingAccountKey`
+  (`src/server/pendingAccount.ts`), a truncated hash of a fixed prefix and the sub, to match
+  those notices on this device.
+  The old `user_info` cookie is deleted at sign-in and sign-out. The session cookies all expire
+  with the access token, with no refresh. When the flag has gone since the page loaded, the contribution
+  forms send nothing and ask the visitor to sign in again (`sessionEndedSinceLoad` in
+  `src/utils/siteNav.ts`), so the change is not queued as anonymous.
 - **`safeReturnTo`** (`src/utils/returnTo.ts`) accepts only a same-origin path. It refuses
   absolute and protocol-relative URLs, backslashes, control characters, other schemes, the
   same tricks percent-encoded up to three times, and the sign-in routes themselves (so
@@ -185,12 +226,13 @@ such as `/api/auth/me` and legacy-only static files are 404s.
 | `login_required` and similar; no state cookie; `invalid_grant` | 400 | "Your sign-in expired" |
 | State or nonce mismatch | 400 | "We stopped this sign-in" |
 | Missing code, other token failures | 400 | "We couldn't sign you in" |
-| An exception in the callback | 500 | "Something went wrong" |
+| An exception in the callback; a token response without both tokens | 500 | "Something went wrong" |
 
 Each page offers "Try signing in again" (keeping `returnTo`), "Back to the map" and "Send
 feedback". Auth0's `error_description` is shown only when the state matched.
 
 ## Tests
 
-`src/utils/*.test.ts` for the files above, `src/contentImages.test.ts`, `src/cms.test.ts`,
-`e2e/csp.spec.ts`, `e2e/redirects.spec.ts`, `e2e/sign-in.spec.ts` and `e2e/proxy.spec.ts`.
+`src/server/**/*.test.ts` and `src/utils/*.test.ts` for the files above,
+`src/contentImages.test.ts`, `src/cms.test.ts`, `e2e/csp.spec.ts`, `e2e/redirects.spec.ts`,
+`e2e/sign-in.spec.ts` and `e2e/proxy.spec.ts`.

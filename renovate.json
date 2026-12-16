@@ -11,6 +11,14 @@
   "postUpdateOptions": [
     "pnpmDedupe"
   ],
+  "lockFileMaintenance": {
+    "description": "On the 1st of each month, in the same early-morning hours as schedule:weekly, re-resolve pnpm-lock.yaml within the existing ranges (pnpm's minimumReleaseAge still applies), so transitive packages do not go stale. A person merges it.",
+    "enabled": true,
+    "schedule": [
+      "* 0-3 1 * *"
+    ],
+    "automerge": false
+  },
   "labels": [
     "dependencies"
   ],
@@ -98,6 +106,16 @@
         "minor",
         "patch"
       ],
+      "matchFileNames": [
+        "packages/api-contract/**"
+      ],
+      "groupName": "@toiletmap/api-contract (non-major)"
+    },
+    {
+      "matchUpdateTypes": [
+        "minor",
+        "patch"
+      ],
       "matchManagers": [
         "github-actions"
       ],
@@ -120,7 +138,7 @@
       "platformAutomerge": false
     },
     {
-      "description": "Keep the Cloudflare toolchain on one version across workspaces (wrangler, miniflare, workerd, vite plugin, adapter).",
+      "description": "Keep the Cloudflare toolchain on one version across workspaces (wrangler, miniflare, workerd, vite plugin, adapter). It runs with the deploy token, so a person merges it, even for a patch.",
       "matchPackageNames": [
         "wrangler",
         "miniflare",
@@ -128,7 +146,15 @@
         "@cloudflare/**",
         "@astrojs/cloudflare"
       ],
-      "groupName": "Cloudflare toolchain"
+      "groupName": "Cloudflare toolchain",
+      "automerge": false
+    },
+    {
+      "description": "The Supabase CLI is installed in the deploy jobs. It has no install script (its binary comes in a platform package, and pnpm-workspace.yaml does not let it build), but like the Cloudflare toolchain above it never merges itself.",
+      "matchPackageNames": [
+        "supabase"
+      ],
+      "automerge": false
     },
     {
       "description": "Astro packages move together.",
@@ -146,6 +172,13 @@
         "@prisma/**"
       ],
       "groupName": "Prisma"
+    },
+    {
+      "description": "Zod is in the server, the client's worker and @toiletmap/api-contract, which parse each other's output. Move it in one PR, and run `pnpm docs:generate` in apps/toiletmap-server: the OpenAPI document is generated with `z.toJSONSchema`, and `openapi-json.test.ts` fails until it is regenerated.",
+      "matchPackageNames": [
+        "zod"
+      ],
+      "groupName": "Zod"
     },
     {
       "description": "Test tooling shared across workspaces.",

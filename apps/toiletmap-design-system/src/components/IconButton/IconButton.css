@@ -34,14 +34,14 @@
 }
 
 .icon-button--filled {
-  background: var(--color-turquoise);
-  color: var(--color-blue);
+  background: var(--color-accent-turquoise);
+  color: var(--color-primary-navy);
   border-radius: 8px;
 }
 
 .icon-button--filled:hover:not(:disabled) {
-  background: var(--color-blue);
-  color: var(--color-turquoise);
+  background: var(--color-primary-navy);
+  color: var(--color-accent-turquoise);
 }
 
 /* Big enough to hit with a finger (--tap-min is 44px on touch screens). */

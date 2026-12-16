@@ -1,6 +1,7 @@
 import { clear, get, set } from "idb-keyval";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { CACHE_KEYS, MAP_CACHE_KEY } from "./constants";
+import { nextTask } from "../test/timers.testutil";
+import { MAP_CACHE_KEY } from "./constants";
 import {
   applyDelta,
   applyLocalMutation,
@@ -34,8 +35,11 @@ const nextEvent = (listen: (cb: (e: MapCacheEvent) => void) => () => void) =>
     });
   });
 
-/** Lets pending (deferred) local notifications from setup writes fire. */
-const flush = () => new Promise((r) => setTimeout(r, 5));
+/**
+ * Lets pending local notifications fire: they go out on a 0 ms timer, so one queued after them
+ * runs after them.
+ */
+const flush = nextTask;
 
 beforeEach(async () => {
   resetMapCacheForTests();
@@ -83,14 +87,6 @@ describe("loadMapCache / saveSnapshot", () => {
   it("ignores a record with another schema version", async () => {
     await set(MAP_CACHE_KEY, { schemaVersion: 1, cursor: T0, data: [A], rev: 1 });
     expect(await loadMapCache()).toBeNull();
-  });
-
-  it("deletes the legacy keys on first load", async () => {
-    await set(CACHE_KEYS.LOOS_LIST, [A]);
-    await set(CACHE_KEYS.LAST_UPDATED, T0);
-    await loadMapCache();
-    expect(await get(CACHE_KEYS.LOOS_LIST)).toBeUndefined();
-    expect(await get(CACHE_KEYS.LAST_UPDATED)).toBeUndefined();
   });
 
   it("keeps a newer snapshot written by another tab", async () => {
@@ -275,7 +271,7 @@ describe("change notifications", () => {
     const listener = vi.fn();
     subscribe(listener);
     await applyDelta({ upserted: [A], deleted: [], cursor: T1 });
-    await new Promise((r) => setTimeout(r, 20));
+    await flush();
     expect(listener).not.toHaveBeenCalled();
   });
 });

@@ -114,7 +114,13 @@ function overlappingMapControls(page: Page): Promise<string[]> {
   });
 }
 
-test.describe("map page layout on phones", () => {
+/*
+ * Tests that set their own viewport size are tagged @not-landscape: the size replaces the
+ * device's own, so on the landscape projects they would repeat the portrait projects' run on
+ * the same device (playwright.config.ts).
+ */
+
+test.describe("map page layout on phones @not-landscape", () => {
   for (const width of [360, 430]) {
     test(`the floating map controls don't overlap at ${width}px`, async ({ page }) => {
       await page.setViewportSize({ width, height: 800 });
@@ -146,14 +152,6 @@ test.describe("map page layout on phones", () => {
     await expect.poll(() => overlappingMapControls(page)).toEqual([]);
   });
 
-  test("the page asks for an unzoomed, edge-to-edge viewport", async ({ page }) => {
-    await page.goto("/");
-    await expect(page.locator('meta[name="viewport"]')).toHaveAttribute(
-      "content",
-      "width=device-width, initial-scale=1, viewport-fit=cover",
-    );
-  });
-
   test("below 768px map pages hide the footer and list its links in the menu", async ({
     page,
     loos,
@@ -172,7 +170,14 @@ test.describe("map page layout on phones", () => {
       await toggle.click();
       await expect(toggle).toHaveAttribute("aria-expanded", "true");
       const drawer = page.locator(`[id="${await toggle.getAttribute("aria-controls")}"]`);
-      for (const name of ["Privacy Policy", "Dataset", "Explorer", "App", "Support Us"]) {
+      for (const name of [
+        "Privacy Policy",
+        "Dataset",
+        "Developers",
+        "Explorer",
+        "App",
+        "Support Us",
+      ]) {
         await expect(
           drawer.getByRole("link", { name, exact: true }),
           `${path}: ${name}`,
@@ -269,7 +274,10 @@ test.describe("page shell", () => {
     }
   });
 
-  test("form pages scroll the document, not <main>", async ({ page, loos }) => {
+  test("form pages scroll the document, not <main>", { tag: "@not-landscape" }, async ({
+    page,
+    loos,
+  }) => {
     const loo = await loos.create({}, "shell forms");
     // Short enough that every form is taller than the screen.
     await page.setViewportSize({ width: 360, height: 480 });
@@ -298,7 +306,9 @@ test.describe("page shell", () => {
     }
   });
 
-  test("the dataset page scrolls the document (no export bucket in dev)", async ({ page }) => {
+  test("the dataset page scrolls the document (no export bucket in dev)", {
+    tag: "@not-landscape",
+  }, async ({ page }) => {
     await page.setViewportSize({ width: 360, height: 480 });
     await page.goto("/dataset");
     await expect(page.getByRole("heading", { level: 1, name: "Toilet Data" })).toBeVisible();
@@ -312,6 +322,19 @@ test.describe("page shell", () => {
     await page.evaluate(() => window.scrollTo(0, 100));
     expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
   });
+
+  test("the dataset reference scrolls the document", { tag: "@not-landscape" }, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 360, height: 480 });
+    await page.goto("/dataset/reference");
+    await expect(page.getByRole("heading", { level: 1, name: "Dataset Reference" })).toBeVisible();
+    const shell = await pageShell(page);
+    expect(shell.bodyOverflowY).toBe("visible");
+    expect(shell.documentHeight).toBeGreaterThan(shell.viewportHeight);
+    await page.evaluate(() => window.scrollTo(0, 100));
+    expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
+  });
 });
 
 /**
@@ -319,7 +342,7 @@ test.describe("page shell", () => {
  * they sit to the left of them instead, and must never cover the search bar, the filter button
  * or the buttons beside it.
  */
-test.describe("map notices on a landscape phone", () => {
+test.describe("map notices on a landscape phone @not-landscape", () => {
   /** Somewhere with no toilets at all: the North Sea. */
   const EMPTY_VIEW = { lat: 54.8, lng: 3.5, zoom: 15 };
 
@@ -358,7 +381,7 @@ test.describe("map notices on a landscape phone", () => {
       );
       await page.goto("/");
       await waitForMap(page);
-      await expect(page.locator(".map-freshness-notice")).toContainText(/^Couldn't refresh/);
+      await expect(page.locator(".map-freshness-notice")).toContainText(/^Couldn't load toilets/);
       // Nothing loaded, so it can't say the area is empty ("zoom out" wouldn't help).
       await expect(page.locator(".map-empty-notice")).toBeEmpty();
       expect(await overlappingMapControls(page)).toEqual([]);
@@ -371,7 +394,7 @@ test.describe("map notices on a landscape phone", () => {
  * bottom one, so the map's floating controls must not add them again. Emulation has no
  * insets, so they are stubbed on :root (where the design system defines --safe-*).
  */
-test.describe("map controls and the safe-area insets", () => {
+test.describe("map controls and the safe-area insets @not-landscape", () => {
   const setInsets = (page: Page, insets: { top?: string; bottom?: string }) =>
     page.evaluate(({ top, bottom }) => {
       const root = document.documentElement.style;
@@ -379,19 +402,22 @@ test.describe("map controls and the safe-area insets", () => {
       if (bottom) root.setProperty("--safe-bottom", bottom);
     }, insets);
 
-  /** The search bar's offset below the top of the map, and the Add link's above its bottom. */
+  /**
+   * The search bar's offset below the top of the map, and the bottom-right controls' above its
+   * bottom ("Add a toilet here" on phones, the zoom buttons where the header has its own Add).
+   */
   const chromeOffsets = (page: Page) =>
     page.evaluate(() => {
       const map = document.querySelector("#map")?.getBoundingClientRect();
       const search = document
         .querySelector('search[aria-label="Map search and filters"]')
         ?.getBoundingClientRect();
-      const add = document.querySelector(".add-toilet-here")?.getBoundingClientRect();
-      if (!map || !search || !add) throw new Error("map chrome not found");
+      const controls = document.querySelector(".map-chrome-bottom-right")?.getBoundingClientRect();
+      if (!map || !search || !controls) throw new Error("map chrome not found");
       return {
         headerBottom: Math.round(map.top),
         searchFromTop: Math.round(search.top - map.top),
-        addFromBottom: Math.round(map.bottom - add.bottom),
+        controlsFromBottom: Math.round(map.bottom - controls.bottom),
       };
     });
 
@@ -415,7 +441,7 @@ test.describe("map controls and the safe-area insets", () => {
       // The header has used up the top inset: the bar sits as far below it as before.
       expect(after.searchFromTop).toBe(before.searchFromTop);
       // With the footer showing, it pads the bottom inset; without, the map chrome does.
-      expect(after.addFromBottom).toBe(before.addFromBottom + (footer ? 0 : 34));
+      expect(after.controlsFromBottom).toBe(before.controlsFromBottom + (footer ? 0 : 34));
     });
   }
 });

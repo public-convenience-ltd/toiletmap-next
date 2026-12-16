@@ -2,16 +2,23 @@
  * Formatting utilities for Loos List client components
  */
 
+import { is24h, normaliseOpeningTimes } from "@toiletmap/opening-hours";
+
 const numberFormatter = new Intl.NumberFormat("en-GB");
 
 /**
- * Format a date string in British locale format (DD Mon YYYY)
+ * Format a date string in British locale format (DD Mon YYYY), in UK time
  */
 export const formatDate = (value?: string | null): string => {
   if (!value) return "—";
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return "—";
-  return date.toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" });
+  return date.toLocaleDateString("en-GB", {
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+    timeZone: "Europe/London",
+  });
 };
 
 /**
@@ -22,25 +29,16 @@ export const formatNumber = (value: number): string => {
 };
 
 /**
- * Get a human-readable label for opening times
+ * A short label for a week's opening times, by the rules of
+ * `@toiletmap/opening-hours`: `null` is unknown, a week of `[]` is closed, and
+ * a week of 24-hour days (an equal pair, or 00:00-24:00) is open 24 hours.
  */
 export const getOpeningLabel = (openingTimes: unknown): string => {
-  if (!Array.isArray(openingTimes) || openingTimes.length === 0) {
-    return "Hours unknown";
-  }
-  const normalized = openingTimes.filter(
-    (slot) => Array.isArray(slot) && slot.length === 2 && slot[0] && slot[1],
-  );
-  if (
-    normalized.length === openingTimes.length &&
-    normalized.every((slot) => slot[0] === "00:00" && slot[1] === "00:00")
-  ) {
-    return "Open 24h";
-  }
-  if (normalized.length > 0) {
-    return "Custom hours";
-  }
-  return "Hours unknown";
+  if (!Array.isArray(openingTimes)) return "Hours unknown";
+  const week = normaliseOpeningTimes(openingTimes);
+  if (week.every((day) => is24h(day))) return "Open 24h";
+  if (week.every((day) => day.length !== 2)) return "Closed";
+  return "Custom hours";
 };
 
 /**

@@ -1,11 +1,11 @@
 import { e2eName, getLoo, type OpeningTimes, stable } from "./support/api";
 import { expect, authedTest as test } from "./support/fixtures";
-import { jsonBody, looForm, nextSave, openEditForm, QUESTIONS, waitForSaved } from "./support/form";
+import { jsonBody, looForm, nextSave, openEditForm, waitForSaved } from "./support/form";
 import { detailsPanelHeading, expectDetailsExpanded } from "./support/map";
 
 /**
- * Signed-in editing (legacy cypress/e2e/{desktop,mobile}/edit.cy.ts), with the
- * Phase 0 guarantees: the form sends only what the user changed.
+ * Signed-in editing (legacy cypress/e2e/{desktop,mobile}/edit.cy.ts), and that the form sends
+ * only what the user changed.
  */
 
 const HOURS: OpeningTimes = [
@@ -54,26 +54,6 @@ test.describe("edit (signed in)", () => {
     expect(stable(after, "name")).toEqual(stable(before, "name"));
   });
 
-  test("unknown opening hours stay unknown when another field is edited", async ({
-    page,
-    loos,
-  }) => {
-    const loo = await loos.create({ notes: "Old notes" }, "edit hours unknown");
-    expect(loo.openingTimes).toBeNull();
-
-    const form = await openEditForm(page, loo.id);
-    await form.notes.fill("New notes");
-    const put = nextSave(page, "PUT");
-    await form.submit();
-    const body = jsonBody(await put);
-    expect(body).not.toHaveProperty("openingTimes");
-    await waitForSaved(page, loo.id);
-
-    const after = await getLoo(loo.id);
-    expect(after.notes).toBe("New notes");
-    expect(after.openingTimes).toBeNull();
-  });
-
   test("clearing the notes clears them", async ({ page, loos }) => {
     const loo = await loos.create({ notes: "Closed Sundays" }, "edit clear notes");
     const form = await openEditForm(page, loo.id);
@@ -88,24 +68,25 @@ test.describe("edit (signed in)", () => {
     expect((await getLoo(loo.id)).notes).toBeNull();
   });
 
-  test("Save stays disabled until something changes, and again once it is undone", async ({
-    page,
-    loos,
-  }) => {
-    const loo = await loos.create({ accessible: true }, "edit save state");
+  test("Back after a save does not return to the finished form", async ({ page, loos }) => {
+    const loo = await loos.create({}, "edit back after save");
+    await page.goto(`/loos/${loo.id}`);
+    await expect(detailsPanelHeading(page)).toHaveText(loo.name ?? "");
+
     const form = await openEditForm(page, loo.id);
-    await expect(form.save).toBeDisabled();
-    await expect(form.save).toHaveText("No changes to save");
+    const newName = e2eName("edit back after save renamed");
+    await form.name.fill(newName);
+    await form.submit();
+    await waitForSaved(page, loo.id);
 
-    await form.facility(QUESTIONS.accessible, "No").click();
-    await form.notes.fill("Something new");
-    await expect(form.save).toBeEnabled();
-    await expect(form.save).toHaveText("Save 2 changes");
-
-    await form.facility(QUESTIONS.accessible, "Yes").click();
-    await form.notes.fill("");
-    await expect(form.save).toBeDisabled();
-    await expect(form.save).toHaveText("No changes to save");
+    // The form replaced itself in history, so Back goes to the page before it: never to a
+    // review sheet left busy, with every button disabled.
+    await page.goBack();
+    await expect(page).toHaveURL(new RegExp(`/loos/${loo.id}$`));
+    await expect(detailsPanelHeading(page)).toHaveText(newName);
+    // The map page has a heading of its own (the toilet's name), so check the form's is gone.
+    await expect(form.heading).not.toHaveText("Edit toilet");
+    await expect(form.save).toHaveCount(0);
   });
 
   test("the edit page never contains the access token", async ({ page, context, loos }) => {

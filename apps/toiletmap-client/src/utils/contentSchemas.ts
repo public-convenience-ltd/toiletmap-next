@@ -8,7 +8,7 @@
 import { z } from "astro/zod";
 
 /** One of a post's authors, as the legacy site and the CMS write them. */
-export const postAuthorSchema = z.object({
+const postAuthorSchema = z.object({
   name: z.string().min(1),
   /** Link on the author's name, e.g. their Bluesky profile. */
   social_url: z.string().optional(),

@@ -5,20 +5,36 @@
  * and the FeedbackForm island uses them in the browser.
  */
 
+import {
+  FEEDBACK_EMAIL_MAX_LENGTH,
+  FEEDBACK_TEXT_MAX_LENGTH,
+} from "@toiletmap/api-contract/limits";
 import { isRecord } from "../lib/guards";
-import { getApiUrl } from "./config";
+import { fieldErrorsFromIssues } from "./issues";
+import { sendWrite } from "./writes";
 
 /** The server's limits (the `feedback` table's column sizes). */
-export const FEEDBACK_TEXT_MAX_LENGTH = 5000;
-export const FEEDBACK_EMAIL_MAX_LENGTH = 255;
+export { FEEDBACK_EMAIL_MAX_LENGTH, FEEDBACK_TEXT_MAX_LENGTH };
 
 /** The feedback page, and its query parameter for "this is about toilet X". */
 export const FEEDBACK_PATH = "/feedback";
 export const FEEDBACK_LOO_PARAM = "loo";
 
-/** `/feedback?loo=<id>`: the feedback page, about one toilet. */
-export const feedbackHref = (looId?: string | null): string =>
-  looId ? `${FEEDBACK_PATH}?${FEEDBACK_LOO_PARAM}=${encodeURIComponent(looId)}` : FEEDBACK_PATH;
+/**
+ * `topic=location`: "Report a problem → wrong place → not sure where". It only changes the
+ * message box's hint; nothing about it is stored, and other values are ignored.
+ */
+export const FEEDBACK_TOPIC_PARAM = "topic";
+export type FeedbackTopic = "location";
+export const feedbackTopic = (value: string | null | undefined): FeedbackTopic | null =>
+  value === "location" ? value : null;
+
+/** `/feedback?loo=<id>`: the feedback page, about one toilet (and optionally a topic). */
+export const feedbackHref = (looId?: string | null, topic?: FeedbackTopic): string => {
+  if (!looId) return FEEDBACK_PATH;
+  const href = `${FEEDBACK_PATH}?${FEEDBACK_LOO_PARAM}=${encodeURIComponent(looId)}`;
+  return topic ? `${href}&${FEEDBACK_TOPIC_PARAM}=${topic}` : href;
+};
 
 /** What the form sends. `route` says where it came from: the toilet's page, or /feedback. */
 export interface FeedbackInput {
@@ -98,13 +114,6 @@ export const SERVER_MESSAGE =
 export const VERIFICATION_MESSAGE =
   "We couldn't check that this message came from a person, so it wasn't sent. Please try again later. Your message is still here.";
 
-/** zod's `error.format()` shape: `{ text: { _errors: ["…"] } }`. */
-const hasIssue = (issues: unknown, field: string): boolean => {
-  if (!isRecord(issues)) return false;
-  const entry = issues[field];
-  return isRecord(entry) && Array.isArray(entry._errors) && entry._errors.length > 0;
-};
-
 /**
  * What a `POST /api/feedback` response means for the form. Our own wording, never the
  * server's: its messages are for developers.
@@ -122,25 +131,21 @@ export async function feedbackOutcome(response: Response): Promise<FeedbackOutco
     const code = isRecord(body) && typeof body.error === "string" ? body.error : "";
     if (code.startsWith("turnstile_")) return { kind: "error", message: VERIFICATION_MESSAGE };
     if (response.status !== 400) return { kind: "error", message: SERVER_MESSAGE };
-    const issues = isRecord(body) ? body.issues : null;
+    // Which fields the server refused (zod's `error.format()` tree), but never its words.
+    const { fields } = fieldErrorsFromIssues(isRecord(body) ? body.issues : null, FEEDBACK_FIELDS);
     const errors: FeedbackErrors = {};
-    if (hasIssue(issues, "text")) errors.text = ERROR_MESSAGES.textRequired;
-    if (hasIssue(issues, "email")) errors.email = ERROR_MESSAGES.emailInvalid;
+    if (fields.text !== undefined) errors.text = ERROR_MESSAGES.textRequired;
+    if (fields.email !== undefined) errors.email = ERROR_MESSAGES.emailInvalid;
     if (hasErrors(errors)) return { kind: "invalid", errors };
   }
   return { kind: "error", message: SERVER_MESSAGE };
 }
 
 /** Sends feedback from the browser, through the same-origin /api proxy. */
-export async function sendFeedback(apiUrl: string, input: FeedbackInput): Promise<FeedbackOutcome> {
+export async function sendFeedback(input: FeedbackInput): Promise<FeedbackOutcome> {
   let response: Response;
   try {
-    response = await fetch(getApiUrl(apiUrl, "/api/feedback"), {
-      method: "POST",
-      credentials: "same-origin",
-      headers: { accept: "application/json", "content-type": "application/json" },
-      body: JSON.stringify(feedbackBody(input)),
-    });
+    response = await sendWrite("/api/feedback", { body: feedbackBody(input) });
   } catch (error) {
     console.error("Sending feedback failed:", error instanceof Error ? error.name : error);
     return { kind: "error", message: NETWORK_MESSAGE };
