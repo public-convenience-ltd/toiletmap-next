@@ -379,7 +379,7 @@ describe("the /developers page's API facts", () => {
     // These sentences are built from HEAVY_SEARCH_LIMIT, HEAVY_SEARCH_OFFSET,
     // HEAVY_PROXIMITY_RADIUS and MIN_GEOHASH_PREFIX_LENGTH on the server.
     expect(document.paths["/api/loos/search"]?.get?.description).toContain(
-      `A page of more than ${API_LIMITS.heavySearchLimit} rows, or one starting past row ${API_LIMITS.heavySearchOffset}, takes the stricter heavy-read rate limit`,
+      `A page of more than ${API_LIMITS.heavySearchLimit} rows, or one skipping more than ${API_LIMITS.heavySearchOffset} rows, takes the stricter heavy-read rate limit`,
     );
     expect(parameterOf("/api/loos/proximity", "query", "radius")?.schema).toBeDefined();
     const radius = document.paths["/api/loos/proximity"]?.get?.parameters?.find(

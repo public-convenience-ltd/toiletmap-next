@@ -99,9 +99,10 @@ Browser tests (Playwright) run against the full local stack:
 ## CI
 
 `.github/workflows/ci.yml` runs on every pull request. Required checks: `Biome (Lint &
-Format)`, `Type Check` and `Integration Tests` (the package and server unit tests while
-Supabase starts in the background, then the server's integration tests). The other jobs
-(client checks, Playwright, Flutter, Knip, workflow lint, Cloudflare build, docs) run too but
+Format)`, `Type Check` and `Integration Tests` (the auth and API contract package tests and
+the server unit tests while Supabase starts in the background, then the server's integration
+tests). Opening hours, the design system and the client are tested in `Client Checks`. The
+other jobs (client checks, Playwright, Flutter, Knip, workflow lint, Cloudflare build, docs) run too but
 are not required. Production deploys wait for the required checks, `Client Checks` and
 `Cloudflare Build Check` ([deployment](deployment.md#what-runs-on-merge-in-order)).
 Knip (`pnpm knip`, rules in `knip.json`) fails on an unused file, dependency, export or

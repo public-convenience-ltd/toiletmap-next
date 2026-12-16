@@ -45,4 +45,6 @@ pnpm --filter toiletmap-design-system test
 pnpm --filter toiletmap-design-system typecheck
 ```
 
-`src/notifications.css.test.ts` checks the contrast of the status colours.
+`src/classes.test.tsx` fails when a component renders a class no stylesheet defines.
+`src/classProp.test.tsx` checks the `class` prop. `src/notifications.css.test.ts` checks the
+contrast of the status colours.
