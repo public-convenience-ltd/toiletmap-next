@@ -146,6 +146,44 @@ describe("unhandled errors", () => {
     });
   });
 
+  it("logs Postgres's code for a database error Prisma has no code of its own for", () => {
+    // What Prisma throws for one: P2039, with the driver adapter's error under `meta`.
+    const driverAdapterError = {
+      name: "DriverAdapterError",
+      cause: {
+        kind: "postgres",
+        originalCode: "57014",
+        originalMessage: `canceling statement: contributor ${HANDLE}`,
+      },
+    };
+    const error = new Prisma.PrismaClientKnownRequestError(
+      `Database error. Code: \`57014\`. Message: \`contributor ${HANDLE}\``,
+      { code: "P2039", clientVersion: "test", meta: { driverAdapterError } },
+    );
+    expect(errorForLog(error)).toEqual({
+      name: "PrismaClientKnownRequestError",
+      code: "P2039",
+      sqlState: "57014",
+    });
+
+    // The adapter's own error, uncaught by Prisma.
+    const adapterError = Object.assign(new Error(`ip ${IP}`), {
+      name: "DriverAdapterError",
+      cause: { kind: "postgres", originalCode: "08P01" },
+    });
+    expect(errorForLog(adapterError)).toEqual({ name: "DriverAdapterError", sqlState: "08P01" });
+
+    // Anything that is not a five-character code is left out, so no text can ride along.
+    for (const originalCode of [`ip ${IP}`, "57014 extra", "5701", 57014, null, undefined]) {
+      const odd = new Prisma.PrismaClientKnownRequestError("Database error", {
+        code: "P2039",
+        clientVersion: "test",
+        meta: { driverAdapterError: { cause: { originalCode } } },
+      });
+      expect(errorForLog(odd)).toEqual({ name: "PrismaClientKnownRequestError", code: "P2039" });
+    }
+  });
+
   /** A thrown Zod error with personal-looking input in several kinds of issue. */
   const zodError = () => {
     const schema = z
