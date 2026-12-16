@@ -49,6 +49,11 @@ it adds `reason`:
 | `daily_cap` | The account reached its daily cap (below). |
 | `queue_mode` | The kill switch is in `queue` mode. |
 
+The site's result screens show the reason (or, without one, only that the account could not be
+confirmed) when the visitor had been told the change would go live (`queuedExplanation` in
+`apps/toiletmap-client/src/api/writes.ts`). The "awaiting review" notice it keeps for a queued
+change is shown only to the account that made it ([client README](../apps/toiletmap-client/README.md#what-the-browser-keeps)).
+
 ## Order of checks
 
 ```mermaid
