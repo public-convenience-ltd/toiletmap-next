@@ -196,12 +196,13 @@ their IP or Auth0 sub. Approve and reject are refused while `write_mode` is `rea
 Changes to one toilet are not merged: where two set the same field, the one approved last is
 kept. So every change waiting for one toilet is shown as one block, where the oldest of them
 sits in the queue and in the order they were sent (the page size counts blocks;
-`listForReview`). Removals, restores and unreadable changes are listed above a table with a
-column per edit (when it was sent, the sender, and whether that is the same sender as an
-earlier change: the same account, or not signed in from the same IP, never the value). Cells
-where two edits set a field differently say so, and under the table is what the toilet ends as
-if every edit is approved in order, worked out with `planUpdate` as approval does. Each change
-keeps its own Approve and Reject.
+`listForReview`). A card and a block show an edit the same way: each field it would change,
+with the value now and under it the proposed value, or in a block one line per edit that sets
+the field ("Change 2"), so lines that set a field differently sit together and say so. Under
+the fields is what the toilet ends as if every edit is approved in order, worked out with
+`planUpdate` as approval does. Then each change in order, with when it was sent, the sender,
+and whether that is the same sender as an earlier change (the same account, or not signed in
+from the same IP, never the value), and its own Approve and Reject.
 
 ## Attribution
 

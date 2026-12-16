@@ -3,13 +3,14 @@
  * block for every change waiting for one toilet. Each card shows what kind of change it is, the
  * toilet, when it was sent and by whom, only what would change (a move with its distance and
  * direction, a new toilet with the toilets near it), what changed on the toilet since it was
- * sent, and Approve / Reject. A block shows its edits side by side and what approving them all
- * in order leaves. Never shows the submitter's IP or Auth0 sub.
+ * sent, and Approve / Reject. A block lists, per field, each edit's value under the value now,
+ * what approving them all in order leaves, then each change with its own Approve / Reject.
+ * Never shows the submitter's IP or Auth0 sub.
  */
 import type { Child } from "hono/jsx";
 import { MAX_DIRECT_MOVE_METRES } from "../../../common/constants";
 import { UNNAMED_CONTRIBUTOR_LABEL } from "../../../services/loo/mappers";
-import type { Coordinates, LooMutationAttributes, LooResponse } from "../../../services/loo/types";
+import type { Coordinates, LooResponse } from "../../../services/loo/types";
 import { isLargeMove } from "../../../services/loo-write/write-guards";
 import type { PayloadIssue, PendingChange } from "../../../services/pending-change/payloads";
 import type {
@@ -19,13 +20,12 @@ import type {
   ReviewItem,
   ReviewPage,
 } from "../../../services/pending-change/pending-change.service";
-import { Button, Notice, PageHeader, Tag, VisuallyHidden } from "../../components/ds";
+import { Badge, Button, Notice, PageHeader, Tag, VisuallyHidden } from "../../components/ds";
 import { Layout } from "../../components/Layout";
 import { Pager } from "../../components/Pager";
 import { TimeAgo } from "../../components/TimeAgo";
 import { findNotice, type NoticeTable } from "../../utils/notices";
 import {
-  type BlockCell,
   type BlockRow,
   blockRows,
   CHANGE_KIND_LABELS,
@@ -186,36 +186,70 @@ const LocationDetails = ({
   );
 };
 
-/** "Now" and "Proposed" side by side, one row per changed field. */
-const CompareTable = ({ changes, siteLink }: { changes: FieldChange[]; siteLink: SiteLink }) => (
-  <table class="admin-compare">
-    <thead>
-      <tr>
-        <td />
-        <th scope="col">Now</th>
-        <th scope="col">Proposed</th>
-      </tr>
-    </thead>
-    <tbody>
-      {changes.map((change) => (
-        <tr>
-          <th scope="row">{change.label}</th>
-          <td class="admin-compare__now">
-            <Value value={formatValue(change.key, change.before)} />
-          </td>
-          <td class="admin-compare__proposed">
-            <Value
-              value={formatValue(change.key, change.after)}
-              highlight={changedDays(change.before, change.after)}
-            />
-            {change.key === "location" && (
-              <LocationDetails before={change.before} after={change.after} siteLink={siteLink} />
-            )}
-          </td>
-        </tr>
-      ))}
-    </tbody>
-  </table>
+/** A value someone proposes for a field: whose it is ("Proposed", "Change 2") and notes on it. */
+type ProposedLine = { label: string; value: unknown; notes?: Child };
+
+/**
+ * One changed field: its name, then its value now and under it each proposed value, as a
+ * description list inside the list of fields. Lines under each other, not columns, so a long
+ * value keeps the card's width and two proposals for one field sit together.
+ */
+const FieldItem = ({
+  field,
+  label,
+  now,
+  lines,
+  siteLink,
+}: {
+  field: FieldKey;
+  label: string;
+  now: unknown;
+  lines: ProposedLine[];
+  siteLink: SiteLink;
+}) => (
+  <div class="admin-field">
+    <dt class="admin-field__name">{label}</dt>
+    <dd>
+      <dl class="admin-field__lines">
+        <div class="admin-field__line admin-field__line--now">
+          <dt>Now</dt>
+          <dd>
+            <Value value={formatValue(field, now)} />
+          </dd>
+        </div>
+        {lines.map((line) => (
+          <div class="admin-field__line">
+            <dt>{line.label}</dt>
+            <dd>
+              <Value
+                value={formatValue(field, line.value)}
+                highlight={changedDays(now, line.value)}
+              />
+              {field === "location" && (
+                <LocationDetails before={now} after={line.value} siteLink={siteLink} />
+              )}
+              {line.notes}
+            </dd>
+          </div>
+        ))}
+      </dl>
+    </dd>
+  </div>
+);
+
+/** An edit's changed fields, each with its value now and the proposed value under it. */
+const FieldList = ({ changes, siteLink }: { changes: FieldChange[]; siteLink: SiteLink }) => (
+  <dl class="admin-fields">
+    {changes.map((change) => (
+      <FieldItem
+        field={change.key}
+        label={change.label}
+        now={change.before}
+        lines={[{ label: "Proposed", value: change.after }]}
+        siteLink={siteLink}
+      />
+    ))}
+  </dl>
 );
 
 /** Label and value pairs (a new toilet, a removal, a restore). */
@@ -230,9 +264,22 @@ const Pairs = ({ pairs }: { pairs: Array<{ label: string; value: Child }> }) => 
   </dl>
 );
 
+/** A neutral note: grey text, so it does not compete with the problems below. */
 const Muted = ({ children }: { children: Child }) => <p class="admin-muted">{children}</p>;
 
-const Problem = ({ children }: { children: Child }) => <p class="admin-warning">{children}</p>;
+/** Something that stops the change being applied as sent: a plate, like the other warnings. */
+const Problem = ({ children }: { children: Child }) => (
+  <Notice tone="error" compact announce="off">
+    {children}
+  </Notice>
+);
+
+/** A short flag that needs the moderator's attention, beside neutral facts. */
+const Flag = ({ children }: { children: Child }) => (
+  <Badge tone="warning" icon="warning" class="admin-flag">
+    {children}
+  </Badge>
+);
 
 const MISSING_TOILET = "This toilet no longer exists. Approving rejects the change.";
 
@@ -241,13 +288,13 @@ const MISSING_TOILET = "This toilet no longer exists. Approving rejects the chan
  * and where it failed: field paths and Zod codes, never stored values or key names.
  */
 const Unreadable = ({ issues }: { issues: PayloadIssue[] }) => (
-  <>
-    <Problem>
+  <Problem>
+    <p>
       This change could not be read, so it cannot be applied. Approving leaves it in the queue; you
       can reject it.
-    </Problem>
-    <Muted>Where it failed: {issueSummary(issues)}</Muted>
-  </>
+    </p>
+    <p class="admin-muted">Where it failed: {issueSummary(issues)}</p>
+  </Problem>
 );
 
 /* ----------------------------------------------------------------- Bodies */
@@ -268,7 +315,7 @@ const EditBody = ({ change, current, areas, siteLink }: BodyProps<"update">) => 
   const note = unchangedLabel(unchanged);
   return (
     <>
-      <CompareTable changes={changes} siteLink={siteLink} />
+      <FieldList changes={changes} siteLink={siteLink} />
       {note && <Muted>{note}</Muted>}
     </>
   );
@@ -279,24 +326,28 @@ const hasNoLocation = (payload: unknown) =>
   typeof payload === "object" && payload !== null && !("location" in payload && payload.location);
 
 /** The toilets already on the map near a new one, each linked to its admin page. */
-const Nearby = ({ nearby }: { nearby: NearbyToilets }) => (
-  <>
-    <p>{nearbyText(nearby.count)}</p>
-    {nearby.nearest.length > 0 && (
-      <ul class="admin-sublist">
-        {nearby.nearest.map((loo) => (
-          <li>
-            <a href={`/admin/loos/${loo.id}`}>{loo.name || "Unnamed toilet"}</a>,{" "}
-            {distanceText(loo.distance)} away
-          </li>
-        ))}
-        {nearby.count > nearby.nearest.length && (
-          <li>and {nearby.count - nearby.nearest.length} more</li>
-        )}
-      </ul>
-    )}
-  </>
-);
+const Nearby = ({ nearby }: { nearby: NearbyToilets }) => {
+  if (nearby.count === 0) return <Muted>{nearbyText(0)}</Muted>;
+  // A toilet already there may be the same one: a warning, like the card's other risks.
+  return (
+    <Notice tone="warning" compact announce="off">
+      <p>{nearbyText(nearby.count)}</p>
+      {nearby.nearest.length > 0 && (
+        <ul class="admin-sublist">
+          {nearby.nearest.map((loo) => (
+            <li>
+              <a href={`/admin/loos/${loo.id}`}>{loo.name || "Unnamed toilet"}</a>,{" "}
+              {distanceText(loo.distance)} away
+            </li>
+          ))}
+          {nearby.count > nearby.nearest.length && (
+            <li>and {nearby.count - nearby.nearest.length} more</li>
+          )}
+        </ul>
+      )}
+    </Notice>
+  );
+};
 
 const CreateBody = ({ change, areas, nearby, siteLink }: BodyProps<"create">) => {
   if (!change.ok) {
@@ -532,11 +583,36 @@ const SiteLinkOf = ({ item, siteLink }: { item: ReviewItem; siteLink: SiteLink }
   const looId = item.current ? item.change.loo_id : null;
   const href = looId ? siteLink(`/loos/${looId}`) : null;
   return href ? (
-    <a href={href} target="_blank" rel="noopener">
+    <a class="admin-review__link" href={href} target="_blank" rel="noopener">
       Open on the site<VisuallyHidden> (opens in a new tab)</VisuallyHidden>
     </a>
   ) : null;
 };
+
+/**
+ * The top of a card or block: what kind it is and which toilet, with the toilet's links on the
+ * same line, then the neutral facts (`meta`) in small grey text.
+ */
+const CardHead = ({
+  label,
+  item,
+  siteLink,
+  meta,
+}: {
+  label: string;
+  item: ReviewItem;
+  siteLink: SiteLink;
+  meta: Child;
+}) => (
+  <div class="admin-review__head">
+    <div class="admin-review__heading">
+      <Tag>{label}</Tag>
+      <ToiletTitle item={item} />
+      <SiteLinkOf item={item} siteLink={siteLink} />
+    </div>
+    <p class="admin-meta">{meta}</p>
+  </div>
+);
 
 /** What changed on the toilet since a change was sent, when it did. */
 const ChangedSince = ({ item, prefix }: { item: ReviewItem; prefix?: string }) =>
@@ -554,16 +630,20 @@ const ReviewCard = ({ item, props }: { item: ReviewItem; props: PendingViewProps
 
   return (
     <li class="admin-card" id={`change-${change.id}`}>
-      <div class="admin-review__head">
-        <Tag>{kindLabel}</Tag>
-        <ToiletTitle item={item} />
-        <p class="admin-meta">
-          <SentBy change={change} now={props.now} />
-          {reason && <span>{reason}</span>}
-          <SiteLinkOf item={item} siteLink={props.siteLink} />
-        </p>
-      </div>
+      <CardHead
+        label={kindLabel}
+        item={item}
+        siteLink={props.siteLink}
+        meta={<SentBy change={change} now={props.now} />}
+      />
 
+      {reason && (
+        <p class="admin-review__flags">
+          <Flag>
+            <span>{reason}</span>
+          </Flag>
+        </p>
+      )}
       <ChangedSince item={item} />
 
       <div class="admin-review__body">
@@ -583,120 +663,115 @@ const ReviewCard = ({ item, props }: { item: ReviewItem; props: PendingViewProps
 
 /* ----------------------------------------------------------------- Block */
 
-/** A proposal's cell in a block's table: its value, or that it leaves the field alone. */
-const BlockCellView = ({
-  row,
-  cell,
+/** A change's place in its toilet's block, from 1 in the order they were sent. */
+type Numbered = { position: number; item: ReviewItem };
+
+/**
+ * The fields a block's edits would change, each with its value now and, under it, one line per
+ * edit that sets it: proposals for one field sit together, with any conflict said in words.
+ */
+const BlockFields = ({
+  edits,
+  rows,
   siteLink,
 }: {
-  row: BlockRow;
-  cell: BlockCell;
+  edits: Numbered[];
+  rows: BlockRow[];
   siteLink: SiteLink;
-}) => {
-  if (!cell.sets) {
-    return (
-      <td class="admin-muted">
-        <span aria-hidden="true">–</span>
-        <VisuallyHidden>Not in this change</VisuallyHidden>
-      </td>
-    );
-  }
-  return (
-    <td>
-      <Value
-        value={formatValue(row.key, cell.value)}
-        highlight={changedDays(row.now, cell.value)}
+}) => (
+  <dl class="admin-fields">
+    {rows.map((row) => (
+      <FieldItem
+        field={row.key}
+        label={row.label}
+        now={row.now}
+        lines={row.cells.flatMap((cell, index) =>
+          cell.sets
+            ? [
+                {
+                  label: `Change ${edits[index]?.position}`,
+                  value: cell.value,
+                  notes: (cell.unchanged || cell.conflictsWith.length > 0) && (
+                    <ul class="admin-sublist">
+                      {cell.unchanged && <li>Same as now</li>}
+                      {cell.conflictsWith.length > 0 && (
+                        <li>
+                          <Flag>
+                            <strong>{conflictText(cell.conflictsWith)}</strong>
+                          </Flag>
+                        </li>
+                      )}
+                    </ul>
+                  ),
+                },
+              ]
+            : [],
+        )}
+        siteLink={siteLink}
       />
-      {row.key === "location" && (
-        <LocationDetails before={row.now} after={cell.value} siteLink={siteLink} />
-      )}
-      {(cell.unchanged || cell.conflictsWith.length > 0) && (
-        <ul class="admin-sublist">
-          {cell.unchanged && <li>Same as now</li>}
-          {cell.conflictsWith.length > 0 && (
-            <li>
-              <strong>{conflictText(cell.conflictsWith)}</strong>
-            </li>
-          )}
-        </ul>
-      )}
-    </td>
-  );
-};
+    ))}
+  </dl>
+);
 
-/** The edits in a block side by side, and what approving them all in order leaves. */
-const BlockTable = ({
-  edits,
-  current,
-  areas,
+/** What approving every edit in a block, in order, leaves: the block's last word. */
+const Outcome = ({ rows }: { rows: BlockRow[] }) => (
+  <div class="admin-review__outcome">
+    <p>If you approve all of these in this order, the toilet ends as:</p>
+    <Pairs
+      pairs={rows.map((row) => ({
+        label: row.label,
+        value: <Value value={formatValue(row.key, row.result)} />,
+      }))}
+    />
+  </div>
+);
+
+/**
+ * One change in a block, in sent order: its number and kind, who sent it and any flags, what it
+ * does (an edit's fields are in the block's list above), and its own Approve and Reject.
+ */
+const BlockChange = ({
+  position,
+  item,
+  name,
   props,
-}: {
-  edits: Array<{ position: number; item: ReviewItem; fields: LooMutationAttributes }>;
-  current: LooResponse;
-  areas: ReviewItem["areas"];
-  props: PendingViewProps;
-}) => {
-  const rows = blockRows(edits, current, areas);
-  if (rows.length === 0) {
-    return <Muted>Every field these edits set already matches the toilet.</Muted>;
-  }
+}: Numbered & { name: string; props: PendingViewProps }) => {
+  const readableEdit = item.change.type === "update" && item.change.ok;
+  const reason = queuedBecause(item);
   return (
-    <>
-      <div class="admin-table-wrap">
-        <table class="admin-table">
-          <thead>
-            <tr>
-              <td />
-              <th scope="col">Now</th>
-              {edits.map(({ position, item }) => {
-                const reason = queuedBecause(item);
-                return (
-                  <th scope="col">
-                    <span class="admin-block__head">
-                      <span>Change {position}</span>
-                      <span class="admin-meta">
-                        <SentBy change={item.change} now={props.now} />
-                        {item.sameSenderAs !== undefined && (
-                          <span>Same sender as change {item.sameSenderAs}</span>
-                        )}
-                        {reason && <span>{reason}</span>}
-                      </span>
-                    </span>
-                  </th>
-                );
-              })}
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((row) => (
-              <tr>
-                <th scope="row">{row.label}</th>
-                <td class="admin-muted">
-                  <Value value={formatValue(row.key, row.now)} />
-                </td>
-                {row.cells.map((cell) => (
-                  <BlockCellView row={row} cell={cell} siteLink={props.siteLink} />
-                ))}
-              </tr>
-            ))}
-          </tbody>
-        </table>
+    <li class="admin-block__change">
+      <h3 class="admin-block__title">
+        Change {position}: {CHANGE_KIND_LABELS[changeKind(item.change)]}
+      </h3>
+      <p class="admin-meta">
+        <SentBy change={item.change} now={props.now} />
+      </p>
+      {(item.sameSenderAs !== undefined || reason) && (
+        <p class="admin-review__flags">
+          {item.sameSenderAs !== undefined && (
+            <Flag>
+              <span>Same sender as change {item.sameSenderAs}</span>
+            </Flag>
+          )}
+          {reason && (
+            <Flag>
+              <span>{reason}</span>
+            </Flag>
+          )}
+        </p>
+      )}
+      {!readableEdit && <ChangeBody item={item} siteLink={props.siteLink} />}
+      <div class="admin-actions">
+        <Decisions item={item} props={props} accessibleName={`change ${position} to ${name}`} />
       </div>
-      <p>If you approve all of these in this order, the toilet ends as:</p>
-      <Pairs
-        pairs={rows.map((row) => ({
-          label: row.label,
-          value: <Value value={formatValue(row.key, row.result)} />,
-        }))}
-      />
-    </>
+    </li>
   );
 };
 
 /**
- * Every change waiting for one toilet, oldest first, numbered: removals, restores and anything
- * unreadable listed in order, the edits side by side in one table with what approving them all
- * in order leaves, and each change's own Approve and Reject.
+ * Every change waiting for one toilet, oldest first, numbered: the fields its edits would
+ * change, each with every edit's value under it, then what approving them all in order leaves,
+ * then each change in order with who sent it and its own Approve and Reject.
  */
 const ToiletBlock = ({ entry, props }: { entry: ReviewEntry; props: PendingViewProps }) => {
   const numbered = entry.map((item, index) => ({ position: index + 1, item }));
@@ -708,19 +783,17 @@ const ToiletBlock = ({ entry, props }: { entry: ReviewEntry; props: PendingViewP
       ? [{ position, item, fields: item.change.fields }]
       : [],
   );
-  const others = numbered.filter(({ item }) => !(item.change.type === "update" && item.change.ok));
+  const rows = current && edits.length > 0 ? blockRows(edits, current, areas) : [];
   const name = toiletName(first.item);
 
   return (
     <li class="admin-card" id={`toilet-${first.item.change.loo_id}`}>
-      <div class="admin-review__head">
-        <Tag>{entry.length} changes</Tag>
-        <ToiletTitle item={first.item} />
-        <p class="admin-meta">
-          <span>Numbered in the order they were sent.</span>
-          <SiteLinkOf item={first.item} siteLink={props.siteLink} />
-        </p>
-      </div>
+      <CardHead
+        label={`${entry.length} changes`}
+        item={first.item}
+        siteLink={props.siteLink}
+        meta={<span>Numbered in the order they were sent.</span>}
+      />
 
       {numbered.map(({ position, item }) => (
         <ChangedSince item={item} prefix={`Change ${position}: `} />
@@ -728,39 +801,21 @@ const ToiletBlock = ({ entry, props }: { entry: ReviewEntry; props: PendingViewP
 
       <div class="admin-review__body">
         {!current && <Problem>{MISSING_TOILET}</Problem>}
-        {others.length > 0 && (
-          <ul class="admin-block-list">
-            {others.map(({ position, item }) => (
-              <li>
-                <p class="admin-meta">
-                  <span>
-                    <strong>
-                      Change {position}: {CHANGE_KIND_LABELS[changeKind(item.change)]}
-                    </strong>
-                  </span>
-                  <SentBy change={item.change} now={props.now} />
-                  {item.sameSenderAs !== undefined && (
-                    <span>Same sender as change {item.sameSenderAs}</span>
-                  )}
-                </p>
-                <ChangeBody item={item} siteLink={props.siteLink} />
-              </li>
-            ))}
-          </ul>
+        {current && edits.length > 0 && rows.length === 0 && (
+          <Muted>Every field these edits set already matches the toilet.</Muted>
         )}
-        {current && edits.length > 0 && (
-          <BlockTable edits={edits} current={current} areas={areas} props={props} />
+        {rows.length > 0 && (
+          <>
+            <BlockFields edits={edits} rows={rows} siteLink={props.siteLink} />
+            <Outcome rows={rows} />
+          </>
         )}
+        <ul class="admin-block-list">
+          {numbered.map(({ position, item }) => (
+            <BlockChange position={position} item={item} name={name} props={props} />
+          ))}
+        </ul>
       </div>
-
-      <ul class="admin-block-list admin-review__actions">
-        {numbered.map(({ position, item }) => (
-          <li class="admin-actions">
-            <strong>Change {position}</strong>
-            <Decisions item={item} props={props} accessibleName={`change ${position} to ${name}`} />
-          </li>
-        ))}
-      </ul>
     </li>
   );
 };
@@ -818,6 +873,8 @@ export const PendingPageView = (props: PendingViewProps) => {
   const notice = findNotice(NOTICES, props.notice);
   return Layout({
     title: "Pending changes",
+    // A reading width: cards and their text do not stretch across a wide window.
+    mainClass: "admin-main--queue",
     children: (
       <>
         <PageHeader
@@ -840,7 +897,7 @@ export const PendingPageView = (props: PendingViewProps) => {
         ) : (
           <>
             <QueueNav page={props.page} order={props.order} label="Review queue pages" />
-            <ol class="admin-list">
+            <ol class="admin-list admin-queue">
               {props.page.entries.map((entry) =>
                 entry.length === 1 && entry[0] ? (
                   <ReviewCard item={entry[0]} props={props} />

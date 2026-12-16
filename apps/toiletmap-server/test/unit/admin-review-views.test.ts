@@ -221,12 +221,17 @@ describe("review queue view", () => {
     expect(html).toContain("Numbered in the order they were sent.");
     expect(html).toContain("Change 2: Removal");
     expect(html).toContain("Change 2: This toilet has changed since this was sent.");
-    expect(html).toContain("<span>Change 1</span>");
-    expect(html).toContain("<span>Change 3</span>");
+    // One item per field: the value now, then a line per change that sets it, under each other.
+    expect(html).toContain(
+      '<dt class="admin-field__name">Notes</dt><dd><dl class="admin-field__lines"><div class="admin-field__line admin-field__line--now"><dt>Now</dt><dd><span class="admin-pre">Old</span></dd></div><div class="admin-field__line"><dt>Change 1</dt><dd><span class="admin-pre">Mine</span>',
+    );
+    expect(html).toContain('<dt>Change 3</dt><dd><span class="admin-pre">Theirs</span>');
+    // A change that leaves a field alone has no line in it.
+    expect(html).not.toContain("<dt>Change 2</dt>");
     expect(html).toContain("<span>Same sender as change 1</span>");
     expect(html).toContain("<strong>Conflicts with changes 3 and 4</strong>");
     expect(html).toContain("<strong>Conflicts with change 1</strong>");
-    expect(html).toContain("Not in this change");
+    expect(html).not.toContain("<table");
     expect(html).toContain("If you approve all of these in this order, the toilet ends as:");
     expect(html).toContain('<dt>Name</dt><dd><span class="admin-pre">Renamed</span></dd>');
     expect(html).toContain('<dt>Notes</dt><dd><span class="admin-pre">Theirs</span></dd>');
@@ -236,6 +241,70 @@ describe("review queue view", () => {
     }
     expect(html).not.toContain("never-shown");
     expect(html).not.toContain("198.51.100.23");
+  });
+
+  it("puts each change's Approve and Reject inside that change, in a card or a block", async () => {
+    const id = (n: number) => `00000000-0000-4000-8000-00000000001${n}`;
+    const html = await queue([
+      { change: change({ id: id(0), payload: { notes: "Alone" } }), current: loo },
+      [
+        { change: change({ id: id(1), payload: { notes: "One" } }), current: loo },
+        {
+          change: change({ id: id(2), type: "remove", payload: { reason: "does_not_exist" } }),
+          current: loo,
+        },
+        { change: change({ id: id(3), payload: { notes: "Three" } }), current: loo },
+      ],
+    ]);
+    const card =
+      /<li class="admin-card" id="change-[^"]+">[\s\S]*?<\/li>(?=<li class="admin-card")/.exec(
+        html,
+      )?.[0];
+    expect(card).toContain(`action="/admin/pending/${id(0)}/approve"`);
+    expect(card).toContain(`action="/admin/pending/${id(0)}/reject"`);
+    const changes = [...html.matchAll(/<li class="admin-block__change">([\s\S]*?)<\/li>/g)].map(
+      (match) => match[1],
+    );
+    expect(changes).toHaveLength(3);
+    changes.forEach((part, index) => {
+      const n = index + 1;
+      expect(part).toMatch(new RegExp(`^<h3 class="admin-block__title">Change ${n}: `));
+      expect(part).toContain(`action="/admin/pending/${id(n)}/approve"`);
+      expect(part).toContain(`action="/admin/pending/${id(n)}/reject"`);
+      expect(part.match(/<form /g)).toHaveLength(2);
+    });
+  });
+
+  it("keeps the queue to a reading width, with no tables to scroll sideways", async () => {
+    const html = await queue([{ change: change({ payload: { notes: "x" } }), current: loo }]);
+    expect(html).toMatch(/<main class="[^"]*\badmin-main--queue\b[^"]*"/);
+    expect(html).toContain('<ol class="admin-list admin-queue">');
+    const css = readWithImports(path.join(root, "src/admin/styles/admin.css"));
+    expect(css).toMatch(
+      /\.admin-main--queue \{\s*max-inline-size: var\(--admin-queue-max-width\);/,
+    );
+    expect(css).toMatch(/\.admin-queue \{\s*grid-template-columns: minmax\(0, 1fr\);/);
+    // A single edit is a list of fields: the value now, and the proposed value under it.
+    expect(html).toContain(
+      '<dt class="admin-field__name">Notes</dt><dd><dl class="admin-field__lines"><div class="admin-field__line admin-field__line--now"><dt>Now</dt><dd><span class="admin-pre">Old</span></dd></div><div class="admin-field__line"><dt>Proposed</dt><dd><span class="admin-pre">x</span>',
+    );
+    expect(html).not.toContain("<table");
+  });
+
+  it("sets flags and problems apart from neutral facts, in words", async () => {
+    const html = await queue([
+      {
+        change: change({ payload: { location: { lat: 51.501, lng: -0.1 } } }),
+        current: loo,
+      },
+      { change: change({ payload: { notes: "x" } }) },
+    ]);
+    expect(html).toMatch(
+      /<p class="admin-review__flags"><span class="badge badge--warning admin-flag">[\s\S]*?<span>Queued as a move of more than 50 m<\/span><\/span><\/p>/,
+    );
+    expect(html).toMatch(
+      /<div class="notice notice--error notice--compact">[\s\S]*?This toilet no longer exists\. Approving rejects the change\./,
+    );
   });
 
   it("never shows a submitter's sub, even when it is their recorded name", async () => {

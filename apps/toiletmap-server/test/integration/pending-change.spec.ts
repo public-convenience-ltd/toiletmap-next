@@ -421,12 +421,12 @@ describe("Admin pending-change integrity", () => {
       const html = await response.text();
       expect(html).toContain("Old notes");
       expect(html).toContain("New notes");
-      expect(html).toContain('<th scope="col">Now</th>');
-      expect(html).toContain('<th scope="col">Proposed</th>');
-      expect(html).toContain('<th scope="row">Notes</th>');
-      // The unchanged name and RADAR key are one line, not rows.
-      expect(html).not.toContain('<th scope="row">Name</th>');
-      expect(html).not.toContain('<th scope="row">RADAR key</th>');
+      expect(html).toContain('<dt class="admin-field__name">Notes</dt>');
+      expect(html).toContain("<dt>Now</dt>");
+      expect(html).toContain("<dt>Proposed</dt>");
+      // The unchanged name and RADAR key are one line, not fields of their own.
+      expect(html).not.toContain('<dt class="admin-field__name">Name</dt>');
+      expect(html).not.toContain('<dt class="admin-field__name">RADAR key</dt>');
       expect(html).toContain("2 fields unchanged");
       expect(html).toContain(`href="/admin/loos/${existingLoo.id}">Diff Preview Loo</a>`);
     });
@@ -772,11 +772,11 @@ describe("Admin pending-change: changes to one toilet, together", () => {
       expect(block).toContain(`href="/admin/loos/${loo.id}">Block Loo</a>`);
       expect(block).toContain("Change 2: Removal");
       expect(block).toContain("Does not exist");
-      expect(block).toContain("<span>Change 1</span>");
-      expect(block).toContain("<span>Change 3</span>");
+      expect(block).toContain("<dt>Change 1</dt>");
+      expect(block).toContain("<dt>Change 3</dt>");
       expect(block).toContain("<span>Same sender as change 1</span>");
-      expect(block).toContain('<th scope="row">Notes</th>');
-      expect(block).toContain('<th scope="row">RADAR key</th>');
+      expect(block).toContain('<dt class="admin-field__name">Notes</dt>');
+      expect(block).toContain('<dt class="admin-field__name">RADAR key</dt>');
       // Both set the notes, differently; both set the same name.
       expect(block).toContain("<strong>Conflicts with change 3</strong>");
       expect(block).toContain("<strong>Conflicts with change 1</strong>");
@@ -794,7 +794,7 @@ describe("Admin pending-change: changes to one toilet, together", () => {
       expect(cardFor(html, alone.id)).toContain("Alone");
     });
 
-    it("lists an unreadable change in a block with where it failed, outside the table", async () => {
+    it("lists an unreadable change in a block with where it failed, outside the fields", async () => {
       const loo = await fixtures.loos.create({ notes: "Now" });
       await seed("update", loo.id, { notes: "Readable" }, 0);
       const unreadable = await seed("update", loo.id, { notes: "Hidden", notAField: true }, 1);
@@ -804,7 +804,7 @@ describe("Admin pending-change: changes to one toilet, together", () => {
       expect(block).toContain("This change could not be read, so it cannot be applied.");
       expect(block).toContain("Where it failed: the change (unrecognized_keys)");
       expect(block).not.toContain("Hidden");
-      expect(block).not.toContain("<span>Change 2</span>");
+      expect(block).not.toContain("<dt>Change 2</dt>");
       expect(block).toContain(`action="/admin/pending/${unreadable.id}/approve"`);
     });
 

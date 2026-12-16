@@ -2,7 +2,7 @@
  * Pure helpers for the review queue (`/admin/pending`): field labels, how values are shown,
  * removal-category labels, what a change would modify, how far and which way a move goes, the
  * toilets near a new one, whether and how the toilet changed after the change was sent, and the
- * table of several changes to one toilet with what approving them all leaves. Stored payloads are read by
+ * fields of several changes to one toilet with what approving them all leaves. Stored payloads are read by
  * services/pending-change/payloads.ts. No rendering here: see view.tsx. Unit tests:
  * test/unit/admin-pending-format.test.ts.
  */
@@ -132,7 +132,7 @@ export const formatValue = (key: FieldKey, value: unknown): DisplayValue => {
 };
 
 /**
- * Indexes of the days whose hours differ between two weeks, so the proposed column can mark
+ * Indexes of the days whose hours differ between two weeks, so a proposed value can mark
  * them. Empty unless both values are whole weeks.
  */
 export const changedDays = (before: unknown, after: unknown): number[] => {
@@ -171,7 +171,7 @@ export const CHANGE_KIND_LABELS: Record<ChangeKind, string> = {
 const shownValue = (key: FieldKey, value: unknown, areas: AreaContext): unknown =>
   key === "areaId" && typeof value === "string" ? (areas.areaNames?.get(value) ?? value) : value;
 
-/** The current value of a field on a toilet, for the "Now" column. */
+/** The current value of a field on a toilet, for its "Now" line. */
 const currentValue = (current: LooResponse, key: FieldKey): unknown => {
   // LooResponse has no areaId; show the area's name instead.
   if (key === "areaId") return current.area[0]?.name ?? null;
@@ -333,7 +333,7 @@ const sameValue = (key: FieldKey, a: unknown, b: unknown): boolean =>
   );
 
 /**
- * Several edits to one toilet side by side (`edits`: each with its position in the block, in
+ * Several edits to one toilet together (`edits`: each with its position in the block, in
  * the order they were sent): a row per field any of them would change on the toilet now, and
  * what approving all of them in this order leaves in each, worked out as approval does, by
  * applying each edit's `planUpdate` in turn to the toilet as the one before left it.
