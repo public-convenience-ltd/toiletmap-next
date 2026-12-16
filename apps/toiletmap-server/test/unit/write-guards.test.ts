@@ -13,7 +13,7 @@ import {
   checkNonAdminLocation,
   isLargeMove,
   isNullIsland,
-} from "../../src/routes/loos/write-guards";
+} from "../../src/services/loo-write/write-guards";
 
 describe("isNullIsland", () => {
   it("is true only for exactly 0,0", () => {
