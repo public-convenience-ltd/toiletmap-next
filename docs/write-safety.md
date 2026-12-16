@@ -57,9 +57,9 @@ flowchart TD
   gate -- no --> limits["Write limiters<br/>(signed in: per user and per IP)"]
   limits --> body["Body limit<br/>(413 over LOO_WRITE_BODY_MAX_BYTES)"]
   body --> valid["validate()<br/>(400)"]
-  valid --> guards["Admin-only fields and<br/>write guards (400)"]
+  valid --> guards["id and admin-only fields,<br/>location (400)"]
   guards --> decide{"decideWrite:<br/>direct?"}
-  decide -- yes --> held{"Large move, or<br/>over the daily cap?"}
+  decide -- yes --> held{"Non-admin large move,<br/>or over the daily cap?"}
   held -- no --> write["Write"]
   write --> ok["200 or 201"]
   held -- yes --> qlimit
@@ -68,10 +68,14 @@ flowchart TD
   pending --> r202["202 queued"]
 ```
 
+Not drawn: after `decideWrite`, a `PUT`, report or restore answers 404 for an unknown toilet,
+409 for a stale version (or one already removed or restored) and 200 when nothing changed, and
+a `PUT`'s 0,0 check runs then, on the diff. A repeated create skips the queued-write limiter.
+
 `/verify` has no body and is never queued. Once the queued-write limiter passes, a non-direct
 verify is applied (200).
 
-`optionalAuth` has already run on `/api/*` (see the
+`optionalAuth`, the CSRF check and the read limiter have already run on `/api/*` (see the
 [pipeline](architecture.md#server-request-pipeline)), so the user is known at the gate. The
 route runs the steps down to `validate()`; the write pipeline runs the rest, including the
 queued-write limiter, which the route supplies.
@@ -115,9 +119,9 @@ same submitter (Auth0 sub, or IP when anonymous) still pending: it returns that 
 
 ## Daily cap
 
-`ACCOUNT_DAILY_CAP` limits one account's direct removals, restores and moves, counted together, in any 24 hours
-(`src/services/write-caps.ts`; default `DEFAULT_ACCOUNT_DAILY_CAP`, set per environment in
-`wrangler.jsonc`). Past it, the change is queued with `reason: "daily_cap"`. Confirmed admins
+`ACCOUNT_DAILY_CAP` limits one account's direct removals, restores and moves, counted together,
+in any `DAILY_CAP_WINDOW_HOURS` hours (`src/services/write-caps.ts`; default
+`DEFAULT_ACCOUNT_DAILY_CAP`, set per environment in `wrangler.jsonc`). Past it, the change is queued with `reason: "daily_cap"`. Confirmed admins
 are exempt.
 
 The count comes from the audit history by Auth0 sub, so it holds across isolates. The count
@@ -129,9 +133,10 @@ If the count cannot be read, the change is queued.
 `write_mode` in the `SETTINGS` KV namespace (`src/services/write-mode.ts`):
 
 - `open` (or no key, or no binding): the rules above.
-- `queue`: every non-admin write is queued with `reason: "queue_mode"`.
+- `queue`: every non-admin write except verify is queued with `reason: "queue_mode"`.
 - `read-only`: every loo write is a 503 with `Retry-After`, admins included. Approve and
   reject in the moderation queue are refused too.
+- Any other value: `read-only` (logged).
 
 Reads, feedback and other admin actions are never affected. How to change it:
 [kill-switch runbook](runbooks/kill-switch.md).
@@ -157,7 +162,8 @@ their IP or Auth0 sub. Approve and reject are refused while `write_mode` is `rea
   Approval credits the submitter, not the moderator.
 - The contributor name comes from `extractContributor` (`src/auth/contributor.ts`): the
   `nickname` inside the claim named by `AUTH0_PROFILE_KEY`, else `nickname`, `name`, then
-  `sub`. Anonymous changes have none.
+  `sub`. An anonymous change has no name; when approved it is credited as `Anonymous`
+  (`ANONYMOUS_CONTRIBUTOR`).
 
 ## Alerts
 
