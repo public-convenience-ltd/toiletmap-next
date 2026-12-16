@@ -402,9 +402,9 @@ function FullDetails({
   const [restore, setRestore] = useState<RestoreState>({ status: "idle" });
   const [restoreOpen, setRestoreOpen] = useState(false);
   const [restoreDetails, setRestoreDetails] = useState("");
-  const [pending, setPending] = useState<PendingChange | null>(() =>
-    readPendingChange(toilet.id, pendingAccount),
-  );
+  const readPending = () =>
+    readPendingChange(toilet.id, pendingAccount, { updatedAt: toilet.updatedAt });
+  const [pending, setPending] = useState<PendingChange | null>(readPending);
   const restoreResultRef = useRef<HTMLDivElement>(null);
   const verifyButtonRef = useRef<HTMLButtonElement>(null);
   /** "Yes" shows a tick for VERIFIED_TICK_MS once sent: the timer that takes it away. */
@@ -452,6 +452,15 @@ function FullDetails({
       }
     },
     [verify.status],
+  );
+
+  // Fresher detail can arrive while the panel is open: a change written since the suggestion
+  // was sent means it is no longer waiting.
+  useEffect(
+    function rereadPendingOnUpdate() {
+      setPending(readPending());
+    },
+    [toilet.id, toilet.updatedAt],
   );
 
   // The panel is remounted for each toilet, so this also clears it when the selection changes.
@@ -508,7 +517,7 @@ function FullDetails({
       setLocal({ base: toilet, value: { ...current, ...result.loo } });
     } else if (result.kind === "queued") {
       rememberPendingChange(toilet.id, "restore", result.pendingId, pendingAccount);
-      setPending(readPendingChange(toilet.id, pendingAccount));
+      setPending(readPending());
     }
     // Done (or nothing to do): close the dialog and say so in the panel. A failure keeps it
     // open with the error, so it can be tried again.

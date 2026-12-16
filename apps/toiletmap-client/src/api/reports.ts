@@ -279,12 +279,14 @@ export function rememberPendingChange(
 
 /**
  * `account`'s pending suggestion for `looId` (null: signed out), or null: none, someone else's
- * (left in place, to expire), or malformed, without an account or older than 30 days (removed).
+ * (left in place, to expire), or malformed, without an account, older than 30 days or sent
+ * before the toilet's `updatedAt` (removed: a change written since means it is no longer
+ * waiting, whoever's it is).
  */
 export function readPendingChange(
   looId: string,
   account: string | null,
-  now: Date = new Date(),
+  { updatedAt, now = new Date() }: { updatedAt?: string | null; now?: Date } = {},
 ): PendingChange | null {
   const store = storage();
   if (!store) return null;
@@ -304,11 +306,14 @@ export function readPendingChange(
   }
   const record = isRecord(value) ? value : null;
   const at = record && typeof record.at === "string" ? Date.parse(record.at) : Number.NaN;
+  // Unknown or unparseable (NaN) clears nothing: NaN > at is false.
+  const changedSince = updatedAt ? Date.parse(updatedAt) > at : false;
   if (
     !record ||
     !PENDING_KINDS.has(record.kind as PendingKind) ||
     !Number.isFinite(at) ||
     now.getTime() - at >= PENDING_TTL_MS ||
+    changedSince ||
     // Written before entries recorded their account: nobody can tell whose it is.
     !(record.account === null || typeof record.account === "string")
   ) {

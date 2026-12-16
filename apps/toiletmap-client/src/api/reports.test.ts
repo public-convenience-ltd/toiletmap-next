@@ -365,7 +365,7 @@ describe("pending changes", () => {
       at: now.toISOString(),
       account: ALICE,
     });
-    expect(readPendingChange(ID, ALICE, now)).toEqual({
+    expect(readPendingChange(ID, ALICE, { now })).toEqual({
       kind: "remove",
       pendingId: "p1",
       at: now.toISOString(),
@@ -374,17 +374,17 @@ describe("pending changes", () => {
 
   it("shows a suggestion only to the account that made it, and keeps it for them", () => {
     rememberPendingChange(ID, "edit", "p1", ALICE, now);
-    expect(readPendingChange(ID, BOB, now)).toBeNull();
-    expect(readPendingChange(ID, null, now)).toBeNull();
+    expect(readPendingChange(ID, BOB, { now })).toBeNull();
+    expect(readPendingChange(ID, null, { now })).toBeNull();
     // Left in place for its owner, not removed.
     expect(stored()).not.toBeNull();
-    expect(readPendingChange(ID, ALICE, now)).toMatchObject({ kind: "edit", pendingId: "p1" });
+    expect(readPendingChange(ID, ALICE, { now })).toMatchObject({ kind: "edit", pendingId: "p1" });
   });
 
   it("shows a signed-out visitor's suggestion only to a signed-out visitor", () => {
     rememberPendingChange(ID, "edit", "p1", null, now);
-    expect(readPendingChange(ID, ALICE, now)).toBeNull();
-    expect(readPendingChange(ID, null, now)).toMatchObject({ kind: "edit" });
+    expect(readPendingChange(ID, ALICE, { now })).toBeNull();
+    expect(readPendingChange(ID, null, { now })).toMatchObject({ kind: "edit" });
   });
 
   it("removes a suggestion stored without an account", () => {
@@ -392,30 +392,80 @@ describe("pending changes", () => {
       `${PENDING_KEY_PREFIX}${ID}`,
       JSON.stringify({ kind: "edit", pendingId: "p1", at: now.toISOString() }),
     );
-    expect(readPendingChange(ID, null, now)).toBeNull();
+    expect(readPendingChange(ID, null, { now })).toBeNull();
     expect(stored()).toBeNull();
   });
 
   it("expires entries after 30 days, whoever reads them, and drops malformed ones", () => {
     rememberPendingChange(ID, "edit", "p1", ALICE, now);
     expect(
-      readPendingChange(ID, ALICE, new Date(now.getTime() + PENDING_TTL_MS - 1)),
+      readPendingChange(ID, ALICE, { now: new Date(now.getTime() + PENDING_TTL_MS - 1) }),
     ).not.toBeNull();
-    expect(readPendingChange(ID, BOB, new Date(now.getTime() + PENDING_TTL_MS))).toBeNull();
+    expect(
+      readPendingChange(ID, BOB, { now: new Date(now.getTime() + PENDING_TTL_MS) }),
+    ).toBeNull();
     expect(stored()).toBeNull();
 
     localStorage.setItem(`${PENDING_KEY_PREFIX}${ID}`, "{not json");
-    expect(readPendingChange(ID, null, now)).toBeNull();
+    expect(readPendingChange(ID, null, { now })).toBeNull();
     localStorage.setItem(
       `${PENDING_KEY_PREFIX}${ID}`,
       JSON.stringify({ kind: "bogus", at: now, account: null }),
     );
-    expect(readPendingChange(ID, null, now)).toBeNull();
+    expect(readPendingChange(ID, null, { now })).toBeNull();
   });
 
   it("reads a suggestion stored without a pending id", () => {
     rememberPendingChange(ID, "edit", null, null, now);
-    expect(readPendingChange(ID, null, now)).toMatchObject({ kind: "edit", pendingId: null });
+    expect(readPendingChange(ID, null, { now })).toMatchObject({ kind: "edit", pendingId: null });
+  });
+
+  describe("once the toilet has changed", () => {
+    const sentAt = new Date("2026-11-17T10:00:00.000Z");
+    const later = "2026-11-17T10:00:00.001Z";
+
+    it("removes a suggestion sent before the toilet's updatedAt", () => {
+      rememberPendingChange(ID, "edit", "p1", ALICE, sentAt);
+      expect(readPendingChange(ID, ALICE, { updatedAt: later, now })).toBeNull();
+      expect(stored()).toBeNull();
+    });
+
+    it("keeps it while the toilet's updatedAt is not later", () => {
+      rememberPendingChange(ID, "edit", "p1", ALICE, sentAt);
+      for (const updatedAt of [sentAt.toISOString(), "2026-11-17T09:59:59.999Z"]) {
+        expect(readPendingChange(ID, ALICE, { updatedAt, now })).toMatchObject({ kind: "edit" });
+      }
+      expect(stored()).not.toBeNull();
+    });
+
+    it("keeps it when the updatedAt is missing or not a date", () => {
+      rememberPendingChange(ID, "edit", "p1", ALICE, sentAt);
+      for (const updatedAt of [undefined, null, "", "not a date"]) {
+        expect(readPendingChange(ID, ALICE, { updatedAt, now })).toMatchObject({ kind: "edit" });
+      }
+      expect(stored()).not.toBeNull();
+    });
+
+    it("removes another account's suggestion too", () => {
+      rememberPendingChange(ID, "edit", "p1", ALICE, sentAt);
+      expect(readPendingChange(ID, BOB, { updatedAt: later, now })).toBeNull();
+      expect(stored()).toBeNull();
+      expect(readPendingChange(ID, ALICE, { now })).toBeNull();
+    });
+
+    it("still applies the 30-day and account rules when the toilet is unchanged", () => {
+      rememberPendingChange(ID, "edit", "p1", ALICE, sentAt);
+      const updatedAt = "2026-11-01T00:00:00.000Z";
+      expect(readPendingChange(ID, BOB, { updatedAt, now })).toBeNull();
+      expect(stored()).not.toBeNull();
+      expect(
+        readPendingChange(ID, ALICE, {
+          updatedAt,
+          now: new Date(sentAt.getTime() + PENDING_TTL_MS),
+        }),
+      ).toBeNull();
+      expect(stored()).toBeNull();
+    });
   });
 });
 

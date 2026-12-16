@@ -1216,6 +1216,26 @@ describe("ToiletDetailsPanel", () => {
         );
       });
 
+      it("drops the notice once the toilet has changed since the suggestion", () => {
+        const sentAt = Date.now();
+        localStorage.setItem(
+          `${PENDING_KEY_PREFIX}${ID}`,
+          JSON.stringify({
+            kind: "edit",
+            pendingId: "p1",
+            at: new Date(sentAt).toISOString(),
+            account: null,
+          }),
+        );
+        // Cached detail from before the suggestion, then fresher detail for the open panel.
+        const { rerender } = render(<ToiletDetailsPanel toilet={toilet} onClose={noop} />);
+        expect(screen.getByText(PENDING_MESSAGE)).toBeInTheDocument();
+        const changed = { ...toilet, updatedAt: new Date(sentAt + 60_000).toISOString() };
+        rerender(<ToiletDetailsPanel toilet={changed} onClose={noop} />);
+        expect(screen.queryByText(PENDING_MESSAGE)).not.toBeInTheDocument();
+        expect(localStorage.getItem(`${PENDING_KEY_PREFIX}${ID}`)).toBeNull();
+      });
+
       it("ignores suggestions for other toilets", () => {
         localStorage.setItem(
           `${PENDING_KEY_PREFIX}${DUP}`,

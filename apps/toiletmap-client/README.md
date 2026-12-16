@@ -131,7 +131,8 @@ CSS module into every map page. The code is in
 - **Map view**: localStorage `MAP_VIEW_STORAGE_KEY`, the last centre and zoom, kept until
   cleared (`src/components/LooMap/mapView.ts`).
 - **"You suggested a change"**: localStorage `PENDING_KEY_PREFIX` plus the toilet id, removed
-  when read after `PENDING_TTL_MS` (`src/api/reports.ts`). Each records whose it is, as
+  when read after `PENDING_TTL_MS` (`src/api/reports.ts`) or once the toilet's `updatedAt` is
+  later than the time it was sent (a change has been written since). Each records whose it is, as
   `pendingAccountKey` (`src/server/pendingAccount.ts`), and shows only to that visitor.
 - **Form drafts**: sessionStorage `draftKey()` (`loo-draft:<id>`), gone with the tab, and
   dropped after `DRAFT_MAX_AGE_MS` (`src/components/LooForm/draft.ts`).
