@@ -1,4 +1,5 @@
 import { Prisma, type PrismaClientInstance } from "../../prisma";
+import { auditRemoval, auditRestore, auditToiletUpdate } from "../loo/audit-predicates";
 import { VERIFIED_WINDOW_DAYS } from "../loo/statistics";
 
 /**
@@ -114,21 +115,15 @@ const hoursKnown = Prisma.sql`(
   )
 )`;
 
-// What the Activity rows count in the audit log: UPDATEs of toilets. An edit changes
-// updated_at (a "still here" confirmation and the erase runbook leave it alone) without
-// flipping active.
-const toiletUpdates = Prisma.sql`(
-  rv.op = 'UPDATE' AND rv.table_schema = 'public' AND rv.table_name = 'toilets'
-)`;
-const auditFlip = (from: string, to: string) =>
-  Prisma.sql`(rv.old_record ->> 'active' = ${from} AND rv.record ->> 'active' = ${to})`;
+// What the Activity rows count in the audit log: UPDATEs of toilets (auditToiletUpdate). Removals
+// and restores are defined in audit-predicates.ts. Both change `active`, so neither is an edit:
+// an edit changes updated_at (a "still here" confirmation and the erase runbook leave it alone)
+// without changing active.
 const activeFlipped = Prisma.sql`(rv.old_record ->> 'active' IS DISTINCT FROM rv.record ->> 'active')`;
 const isEdit = Prisma.sql`(
   NOT ${activeFlipped}
   AND rv.record ->> 'updated_at' IS DISTINCT FROM rv.old_record ->> 'updated_at'
 )`;
-const isRemoval = auditFlip("true", "false");
-const isRestore = auditFlip("false", "true");
 const isConfirmation = Prisma.sql`(
   rv.record ->> 'verified_at' IS NOT NULL
   AND rv.record ->> 'verified_at' IS DISTINCT FROM rv.old_record ->> 'verified_at'
@@ -216,13 +211,13 @@ export class InsightsService {
       this.prisma.$queryRaw<AuditRow[]>(Prisma.sql`
           SELECT
             ${windowCounts(ts, isEdit, w, "edits")},
-            ${windowCounts(ts, isRemoval, w, "removals")},
-            ${windowCounts(ts, isRestore, w, "restores")},
+            ${windowCounts(ts, auditRemoval, w, "removals")},
+            ${windowCounts(ts, auditRestore, w, "restores")},
             ${windowCounts(ts, isConfirmation, w, "confirmations")}
           FROM audit.record_version rv
           WHERE rv.ts >= ${w.previous}
             AND rv.ts <= ${now}
-            AND ${toiletUpdates}
+            AND ${auditToiletUpdate}
         `),
       this.prisma.$queryRaw<ReviewRow[]>(Prisma.sql`
           SELECT
@@ -308,11 +303,11 @@ export class InsightsService {
           WHERE ${within(Prisma.sql`loo.created_at`)}) AS toilet_counts,
         (SELECT
             (count(*) FILTER (WHERE ${isEdit}))::int AS edits,
-            (count(*) FILTER (WHERE ${isRemoval}))::int AS removals,
-            (count(*) FILTER (WHERE ${isRestore}))::int AS restores,
+            (count(*) FILTER (WHERE ${auditRemoval}))::int AS removals,
+            (count(*) FILTER (WHERE ${auditRestore}))::int AS restores,
             (count(*) FILTER (WHERE ${isConfirmation}))::int AS confirmations
           FROM audit.record_version rv
-          WHERE ${within(Prisma.sql`rv.ts`)} AND ${toiletUpdates}) AS audit_counts,
+          WHERE ${within(Prisma.sql`rv.ts`)} AND ${auditToiletUpdate}) AS audit_counts,
         (SELECT
             (count(*) FILTER (WHERE pc.status = 'approved'))::int AS approved,
             (count(*) FILTER (WHERE pc.status = 'rejected'))::int AS rejected

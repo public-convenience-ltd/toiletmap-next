@@ -16,6 +16,7 @@
 import { Prisma } from "../../prisma";
 import type { Env, RequestUser } from "../../types";
 import { errorForLog, logger } from "../../utils/logger";
+import { auditMove, auditRemoval, auditRestore, auditToiletUpdate } from "../loo/audit-predicates";
 import type { LooService } from "../loo/loo.service";
 
 export const DEFAULT_ACCOUNT_DAILY_CAP = 100;
@@ -59,12 +60,10 @@ class DailyCapCountError extends Error {
 /**
  * How many removals, restores and moves the account `sub` made in the last
  * `windowHours` (database clock). Counted from the audit trail: UPDATEs of
- * toilets whose new row carries this sub in `updated_by_sub` and that took
- * the toilet off the map (`active` true to false), put it back (`active` to
- * true from anything else, as a restore accepts) or changed the location of
- * a toilet that had one. This includes the account's queued changes that a
- * moderator approved (approval records the submitter's sub). Uses the
- * partial index record_version_updated_by_sub_ts.
+ * toilets whose new row carries this sub in `updated_by_sub` and that are a
+ * removal, a restore or a move (loo/audit-predicates.ts). This includes the
+ * account's queued changes that a moderator approved (approval records the
+ * submitter's sub). Uses the partial index record_version_updated_by_sub_ts.
  */
 const countRecentRemovalsRestoresAndMoves = async (
   tx: Prisma.TransactionClient,
@@ -76,19 +75,8 @@ const countRecentRemovalsRestoresAndMoves = async (
       FROM audit.record_version rv
       WHERE rv.record ->> 'updated_by_sub' = ${sub}
         AND rv.ts >= now() - make_interval(hours => ${windowHours}::int)
-        AND rv.op = 'UPDATE'
-        AND rv.table_name = 'toilets'
-        AND (
-          (rv.old_record ->> 'active' = 'true' AND rv.record ->> 'active' = 'false')
-          OR (
-            rv.old_record ->> 'active' IS DISTINCT FROM 'true'
-            AND rv.record ->> 'active' = 'true'
-          )
-          OR (
-            jsonb_typeof(rv.old_record -> 'location') = 'object'
-            AND rv.record -> 'location' IS DISTINCT FROM rv.old_record -> 'location'
-          )
-        )
+        AND ${auditToiletUpdate}
+        AND (${auditRemoval} OR ${auditRestore} OR ${auditMove})
     `);
   return row?.count ?? 0;
 };
