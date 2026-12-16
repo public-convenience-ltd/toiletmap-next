@@ -28,7 +28,6 @@ import type { Env, RequestUser } from "../../types";
 import { generateLooId } from "../loo";
 import { diffMutation, isEmptyMutation, isStaleBase } from "../loo/diff";
 import {
-  type DailyCapResult,
   type LooService,
   type StateChangeResult,
   stripAreaId,
@@ -42,8 +41,8 @@ import type {
   PendingChangeService,
   PendingChangeType,
 } from "../pending-change/pending-change.service";
-import { parseAccountDailyCap } from "../write-caps";
 import type { WriteMode } from "../write-mode";
+import { writeUnderDailyCap } from "./daily-cap";
 import { planUpdate, updateFromBase } from "./update-steps";
 
 type CreateBody = z.infer<typeof createMutationSchema>;
@@ -56,8 +55,8 @@ type RestoreBody = z.infer<typeof restoreSchema>;
  * that need the request, which the route binds to it. The pipeline calls each
  * check at its own point, so their order is the pipeline's.
  *
- * Its trust decisions (`canWriteDirectly`, `isConfirmedAdmin`, the queued-write
- * limiter and the daily-cap runner) are bound to the request by `writeRequest(c)`
+ * Its trust decisions (`canWriteDirectly`, `isConfirmedAdmin` and the
+ * queued-write limiter) are bound to the request by `writeRequest(c)`
  * in src/routes/loos/index.ts, the only place that should build one.
  */
 export type WriteRequest = {
@@ -73,11 +72,6 @@ export type WriteRequest = {
   canWriteDirectly: () => Promise<boolean>;
   /** `isConfirmedAdmin` (auth/access.ts) for the caller. Each call asks again. */
   isConfirmedAdmin: () => Promise<boolean>;
-  /** `runUnderDailyCap` (services/write-caps.ts) for this account. */
-  runUnderDailyCap: <T>(
-    user: RequestUser,
-    write: (tx: Prisma.TransactionClient) => Promise<T>,
-  ) => Promise<DailyCapResult<T>>;
   /** Spends one queued write from the caller's limit: true when they are over it. */
   queuedWriteLimited: () => Promise<boolean>;
   /** Schedules the Slack alerts (services/moderation-alert.ts). */
@@ -93,7 +87,7 @@ export type WriteRequest = {
  * 202 body's `reason`):
  * - `large_move`: a non-admin moved a toilet more than 50 m;
  * - `daily_cap`: the account reached its daily cap of removals, restores and moves
- *   (services/write-caps.ts);
+ *   (daily-cap.ts);
  * - `queue_mode`: the write kill switch is in queue mode (services/write-mode.ts).
  * Writes queued because the caller is anonymous or blocked carry no reason.
  */
@@ -167,27 +161,13 @@ export const decideWrite = async (
 };
 
 /**
- * Runs a removal, restore or move by the caller, who could write directly, under their
- * account's daily cap (services/write-caps.ts): `{ overCap: true }` means
- * nothing was written and the change must be queued. Confirmed admins are
- * exempt, and their write runs on its own.
- */
-const writeUnderDailyCap = async <T>(
-  req: WriteRequest,
-  admin: boolean,
-  write: (tx?: Prisma.TransactionClient) => Promise<T>,
-): Promise<DailyCapResult<T>> =>
-  req.user && !admin
-    ? req.runUnderDailyCap(req.user, write)
-    : { overCap: false, result: await write() };
-
-/**
  * Queues a change for moderation and alerts moderators (when configured),
  * unless the caller is over the queued-write limit: the limit is spent only on
  * a change that is actually queued, so a refused one can be fixed and resent.
  * Signed-in submitters are recorded (name and Auth0 sub) so approval credits
  * them. `reason` explains a queued write from a caller who could otherwise have
- * written directly; a `daily_cap` one also posts the daily-cap alert.
+ * written directly; a `daily_cap` one also posts the daily-cap alert, with the
+ * cap the account reached (`dailyCap`).
  */
 const queueForModeration = async <T extends PendingChangeType>(
   req: WriteRequest,
@@ -196,6 +176,7 @@ const queueForModeration = async <T extends PendingChangeType>(
   looId: string | null,
   baseUpdatedAt: string | Date | null | undefined,
   reason?: QueueReason,
+  dailyCap?: number,
 ): Promise<RateLimited | Queued> => {
   if (await req.queuedWriteLimited()) return { status: "rate_limited" };
 
@@ -209,12 +190,8 @@ const queueForModeration = async <T extends PendingChangeType>(
     submitterSub: submitter.sub,
   });
   req.alerts.queued();
-  if (reason === "daily_cap" && user && looId) {
-    req.alerts.dailyCap({
-      sub: user.sub,
-      looId,
-      cap: parseAccountDailyCap(req.env.ACCOUNT_DAILY_CAP),
-    });
+  if (reason === "daily_cap" && dailyCap !== undefined && user && looId) {
+    req.alerts.dailyCap({ sub: user.sub, looId, cap: dailyCap });
   }
   return { status: "queued", id, reason };
 };
@@ -353,6 +330,7 @@ export const updateLoo = async (
         id,
         baseUpdatedAt ?? existing.updatedAt,
         "daily_cap",
+        capped.cap,
       );
     }
     const result = capped.result;
@@ -390,6 +368,7 @@ export const reportLoo = async (
   const isAdmin = req.isConfirmedAdmin;
   const decision = await decideWrite(req, isAdmin);
   let reason = decision.direct ? undefined : decision.reason;
+  let dailyCap: number | undefined;
   if (decision.direct) {
     const actor = writeActor(user, req.env);
     const capped = await writeUnderDailyCap(req, await isAdmin(), (tx) =>
@@ -400,6 +379,7 @@ export const reportLoo = async (
       return capped.result;
     }
     reason = "daily_cap";
+    dailyCap = capped.cap;
   }
 
   const checked = await looService.checkReport(id, input, { baseUpdatedAt });
@@ -417,6 +397,7 @@ export const reportLoo = async (
     id,
     baseUpdatedAt ?? checked.base.updatedAt,
     reason,
+    dailyCap,
   );
 };
 
@@ -432,6 +413,7 @@ export const restoreLoo = async (
   const isAdmin = req.isConfirmedAdmin;
   const decision = await decideWrite(req, isAdmin);
   let reason = decision.direct ? undefined : decision.reason;
+  let dailyCap: number | undefined;
   if (decision.direct) {
     // A restore counts toward the daily cap, as a removal does.
     const actor = writeActor(user, req.env);
@@ -449,6 +431,7 @@ export const restoreLoo = async (
       return result;
     }
     reason = "daily_cap";
+    dailyCap = capped.cap;
   }
 
   const checked = await looService.checkRestore(id, { baseUpdatedAt });
@@ -461,6 +444,7 @@ export const restoreLoo = async (
     id,
     baseUpdatedAt ?? checked.base.updatedAt,
     reason,
+    dailyCap,
   );
 };
 

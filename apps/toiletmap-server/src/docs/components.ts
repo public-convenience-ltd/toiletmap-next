@@ -53,7 +53,7 @@ import {
   ReportResponseSchema,
   ReportSummaryResponseSchema,
 } from "../services/loo/types";
-import { DAILY_CAP_WINDOW_HOURS, DEFAULT_ACCOUNT_DAILY_CAP } from "../services/write-caps";
+import { DAILY_CAP_WINDOW_HOURS, DEFAULT_ACCOUNT_DAILY_CAP } from "../services/loo-write/daily-cap";
 
 /*
  * The OpenAPI component schemas generated from the Zod schemas the server validates

@@ -43,7 +43,6 @@ const writeRequest = (looService: Partial<LooService>): WriteRequest => ({
   pendingChangeService: {} as PendingChangeService,
   canWriteDirectly: async () => true,
   isConfirmedAdmin: async () => false,
-  runUnderDailyCap: () => Promise.reject(new Error("not a move")),
   queuedWriteLimited: async () => false,
   alerts: { queued: vi.fn(), dailyCap: vi.fn(), removal: vi.fn() },
 });

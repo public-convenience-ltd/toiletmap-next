@@ -49,7 +49,6 @@ import {
   scheduleModerationAlert,
   scheduleRemovalAlert,
 } from "../../services/moderation-alert";
-import { runUnderDailyCap } from "../../services/write-caps";
 import type { AppContext, AppVariables, Env } from "../../types";
 import {
   DUMP_CACHE_CONTROL,
@@ -215,7 +214,6 @@ const writeRequest = (c: AppContext): WriteRequest => {
     pendingChangeService: c.get("pendingChangeService"),
     canWriteDirectly: () => canWriteDirectly(c, user),
     isConfirmedAdmin: () => isConfirmedAdmin(c, user),
-    runUnderDailyCap: (account, write) => runUnderDailyCap(c, account, write),
     queuedWriteLimited: () => queuedWriteRateLimitExceeded(c),
     alerts: {
       queued: () => scheduleModerationAlert(c),

@@ -1,5 +1,5 @@
 /**
- * Per-account daily caps (src/services/write-caps.ts): an
+ * Per-account daily caps (src/services/loo-write/daily-cap.ts): an
  * account's removals (trusted reports), restores and moves (any location change of a
  * toilet that had one), counted together from the audit trail by Auth0 sub
  * over the last 24 hours. At the cap, the next one is queued (202, `reason:
@@ -14,8 +14,8 @@
 import { randomBytes } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { __adminRoleTestUtils } from "../../src/auth/auth0-lookups";
+import { DEFAULT_ACCOUNT_DAILY_CAP } from "../../src/services/loo-write/daily-cap";
 import { __moderationAlertTestUtils } from "../../src/services/moderation-alert";
-import { DEFAULT_ACCOUNT_DAILY_CAP } from "../../src/services/write-caps";
 import type { Env } from "../../src/types";
 import { createCapturingExecutionContext } from "../helpers/worker";
 import { getPrismaClient } from "./setup";
