@@ -3,16 +3,14 @@ import type { Prisma, PrismaClientInstance } from "../../prisma";
 import type { LooDiffBase } from "./diff";
 import {
   areaSelection,
-  buildAreaFromJoin,
   compressedLooSelect,
   compressLooRow,
   mapLoo,
-  mapNearbyLoo,
-  rawLooToToilets,
+  mapRawLooRow,
+  mapRawNearbyLooRow,
 } from "./mappers";
 import { buildProximityQuery, buildSelectByIdsQuery, type ProximityOptions } from "./sql";
 import type { CompressedLoo, LooResponse, NearbyLooResponse } from "./types";
-import { RawLooRowSchema, RawNearbyLooRowSchema } from "./types";
 
 export type DbClient = PrismaClientInstance | Prisma.TransactionClient;
 
@@ -105,17 +103,8 @@ export async function getByIds(
   if (!ids.length) return [];
 
   const query = buildSelectByIdsQuery(ids);
-  // Rows are unknown until RawLooRowSchema has parsed them.
   const rows = (await prisma.$queryRaw<unknown[]>(query)) ?? [];
-
-  return rows.map((loo) => {
-    const validated = RawLooRowSchema.parse(loo);
-    return mapLoo({
-      ...rawLooToToilets(validated),
-      areas: buildAreaFromJoin(validated.area_name, validated.area_type),
-      contributors_count: validated.contributors_count,
-    });
-  });
+  return rows.map(mapRawLooRow);
 }
 
 /**
@@ -178,13 +167,5 @@ export async function getByProximity(
   const query = buildProximityQuery(lat, lng, radius, options);
   const loos = (await prisma.$queryRaw<unknown[]>(query)) ?? [];
 
-  return loos.map((loo) => {
-    const validated = RawNearbyLooRowSchema.parse(loo);
-    return mapNearbyLoo({
-      ...rawLooToToilets(validated),
-      areas: buildAreaFromJoin(validated.area_name, validated.area_type),
-      contributors_count: validated.contributors_count,
-      distance: validated.distance,
-    });
-  });
+  return loos.map(mapRawNearbyLooRow);
 }

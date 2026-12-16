@@ -11,6 +11,7 @@ import {
 import type { RemovalCategory } from "@toiletmap/api-contract/limits";
 import { z } from "zod";
 import { jsonValueSchema, openingTimesFromDbSchema } from "../../common/schemas";
+import type { toilets } from "../../generated/prisma/client";
 import type { baseMutationSchema } from "../../routes/loos/schemas";
 
 // The response shapes both workers need live in @toiletmap/api-contract.
@@ -80,50 +81,19 @@ export const ReportResponseSchema = z
   .extend(LooCommonSchema.shape);
 export type ReportResponse = z.infer<typeof ReportResponseSchema>;
 
-// Schema for validating toilets database records from JSON audit fields
-// This matches the structure of the toilets table in Prisma
-export const ToiletsRecordSchema = z
-  .object({
-    id: z.string(),
-    created_at: z.coerce.date().nullable(),
-    // The column allows null (no NOT NULL); a snapshot with null has no contributors.
-    contributors: z
-      .array(z.string())
-      .nullable()
-      .transform((list) => list ?? []),
-    accessible: nullableBoolean,
-    active: nullableBoolean,
-    attended: nullableBoolean,
-    automatic: nullableBoolean,
-    baby_change: nullableBoolean,
-    men: nullableBoolean,
-    name: nullableString,
-    no_payment: nullableBoolean,
-    notes: nullableString,
-    payment_details: nullableString,
-    radar: nullableBoolean,
-    removal_reason: nullableString,
-    women: nullableBoolean,
-    updated_at: z.coerce.date().nullable(),
-    geography: jsonValueSchema.nullable(),
-    urinal_only: nullableBoolean,
-    all_gender: nullableBoolean,
-    children: nullableBoolean,
-    geohash: nullableString,
-    verified_at: z.coerce.date().nullable(),
-    area_id: nullableString,
-    opening_times: openingTimesFromDbSchema,
-    location: jsonValueSchema.nullable(),
-    removal_category: nullableString,
-    duplicate_of: nullableString,
-  })
-  .partial();
-
-// Schema for validating raw SQL query results (toilets with joined area fields)
-export const RawLooRowSchema = z.object({
+/**
+ * A `toilets` row, every column once. Keyed by Prisma's `toilets` type, so a column added to
+ * the Prisma schema and not here does not compile. `geography` is not in that type (Prisma
+ * cannot read it); the reads take `location`, its GeoJSON copy, instead.
+ */
+const toiletsRowShape = {
   id: z.string(),
   created_at: z.coerce.date().nullable(),
-  contributors: z.array(z.string()).optional().default([]),
+  // The column allows null (no NOT NULL); a snapshot with null has no contributors.
+  contributors: z
+    .array(z.string())
+    .nullable()
+    .transform((list) => list ?? []),
   accessible: nullableBoolean,
   active: nullableBoolean,
   attended: nullableBoolean,
@@ -146,11 +116,23 @@ export const RawLooRowSchema = z.object({
   area_id: nullableString,
   opening_times: openingTimesFromDbSchema,
   location: jsonValueSchema.nullable(),
-  removal_category: nullableString.optional(),
-  duplicate_of: nullableString.optional(),
-  area_name: nullableString.optional(),
-  area_type: nullableString.optional(),
-  contributors_count: z.coerce.number().int().nonnegative().optional().default(0),
+  removal_category: nullableString,
+  duplicate_of: nullableString,
+} satisfies Record<keyof toilets, z.ZodType>;
+
+const ToiletsRowSchema = z.object(toiletsRowShape);
+
+/** A `toilets` row as an audit snapshot (`record_version`) holds it: older ones lack columns. */
+export const ToiletsRecordSchema = ToiletsRowSchema.partial();
+
+/**
+ * A row of the raw SQL reads (`BASE_COLUMNS` in sql.ts): every column but the contributor
+ * names, which those reads leave out, plus the joined area and the contributor count.
+ */
+export const RawLooRowSchema = ToiletsRowSchema.omit({ contributors: true }).extend({
+  area_name: nullableString,
+  area_type: nullableString,
+  contributors_count: z.coerce.number().int().nonnegative(),
 });
 
 export type RawLooRow = z.infer<typeof RawLooRowSchema>;
