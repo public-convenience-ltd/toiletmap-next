@@ -137,6 +137,11 @@ newer value without asking. A queued edit stores its base in
 from the toilet as it is then, and the card warns when the base is stale
 ([moderation](#moderation)).
 
+Several queued edits to one toilet stay separate pending changes, each against the toilet as
+it was when sent; they are reviewed oldest first, and where two change the same field the one
+approved last is kept. The edit form says when the visitor already has one waiting, and that
+it shows the toilet without it.
+
 ## Daily cap
 
 `ACCOUNT_DAILY_CAP` limits one account's direct removals, restores and moves, counted together,
