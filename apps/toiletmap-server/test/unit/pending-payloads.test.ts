@@ -8,21 +8,27 @@ import {
 } from "../../src/routes/loos/schemas";
 import { clearRemovalOnReactivate, diffMutation } from "../../src/services/loo/diff";
 import type { LooResponse } from "../../src/services/loo/types";
-import {
-  parseCreatePayload,
-  parseMutationPayload,
-  parseRemovePayload,
-  parseRestorePayload,
-  pendingPayloadIssues,
-} from "../../src/services/pending-change/payloads";
+import type { PendingChange } from "../../src/services/pending-change/payloads";
+import type { PendingChangeType } from "../../src/services/pending-change/pending-change.service";
+import { pendingChange } from "../helpers/pending-change";
 
 /** What the queue stores: the value as JSONB gives it back (undefined keys gone). */
 const stored = (value: unknown): unknown => JSON.parse(JSON.stringify(value));
 
-/** Reads a stored payload and fails the test when it cannot be read. */
+/** A stored change of `type` holding `payload`, read. */
+const read = <T extends PendingChangeType>(type: T, payload: unknown) =>
+  pendingChange({ type, payload }) as Extract<PendingChange, { type: T }>;
+
+/** A read change's fields; fails the test when it cannot be read. */
 const readable = <T>(result: { ok: true; fields: T } | { ok: false; issues: unknown }): T => {
   if (!result.ok) throw new Error(`Unreadable: ${JSON.stringify(result.issues)}`);
   return result.fields;
+};
+
+/** Where a stored change of `type` fails to read, or null when it reads. */
+const issuesOf = (type: PendingChangeType, payload: unknown) => {
+  const change = read(type, payload);
+  return change.ok ? null : change.issues;
 };
 
 const loo = (fields: Partial<LooResponse> = {}): LooResponse =>
@@ -97,19 +103,16 @@ describe("stored create and edit payloads", () => {
 
     for (const payload of payloads) {
       const row = stored(payload);
-      const fields = readable(parseMutationPayload(row));
+      const fields = readable(read("update", row));
       expect(fields).toEqual(row);
-      expect(readable(parseMutationPayload(stored(fields)))).toEqual(fields);
+      expect(readable(read("update", stored(fields)))).toEqual(fields);
     }
     for (const create of creates) {
       const row = stored(create);
-      expect(readable(parseCreatePayload(row))).toEqual(row);
-      expect(pendingPayloadIssues({ type: "create", payload: row })).toBeNull();
+      expect(readable(read("create", row))).toEqual(row);
     }
-    expect(readable(parseMutationPayload(stored(payloads[0]))).areaId).toBe(
-      "abcdefabcdefabcdefabcdef",
-    );
-    expect(readable(parseMutationPayload(stored(payloads[2])))).toMatchObject({
+    expect(readable(read("update", stored(payloads[0]))).areaId).toBe("abcdefabcdefabcdefabcdef");
+    expect(readable(read("update", stored(payloads[2])))).toMatchObject({
       areaId: null,
       openingTimes: null,
     });
@@ -121,44 +124,42 @@ describe("stored create and edit payloads", () => {
       loo({ active: false, removalCategory: "other", duplicateOf: null }),
     );
     expect(changes).toEqual({ active: true, removalCategory: null });
-    expect(parseMutationPayload(stored(changes)).ok).toBe(false);
+    expect(read("update", stored(changes)).ok).toBe(false);
   });
 
   it("does not read a create without a location, which POST no longer accepts", () => {
     for (const payload of [{}, { name: "Nowhere" }, { name: "Nowhere", location: null }]) {
-      expect(parseCreatePayload(payload)).toEqual({
-        ok: false,
-        issues: [{ path: "location", code: "invalid_type" }],
-      });
-      expect(pendingPayloadIssues({ type: "create", payload })).toEqual([
-        { path: "location", code: "invalid_type" },
-      ]);
+      expect(issuesOf("create", payload)).toEqual([{ path: "location", code: "invalid_type" }]);
       // An edit may leave it out (null is for admins, checked when it is sent).
-      expect(pendingPayloadIssues({ type: "update", payload })).toBeNull();
+      expect(issuesOf("update", payload)).toBeNull();
     }
-    expect(
-      readable(parseCreatePayload({ location: { lat: 51.5, lng: -0.1 }, active: null })),
-    ).toEqual({ location: { lat: 51.5, lng: -0.1 } });
+    // The queue still names it.
+    expect(read("create", { name: " Nowhere ", location: null })).toMatchObject({
+      ok: false,
+      name: "Nowhere",
+    });
+    expect(read("create", { name: "Nowhere", notes: 5 })).toMatchObject({ ok: false, name: null });
+    expect(readable(read("create", { location: { lat: 51.5, lng: -0.1 }, active: null }))).toEqual({
+      location: { lat: 51.5, lng: -0.1 },
+    });
   });
 
   it("drops a legacy active: null, which would hide the toilet without a decision", () => {
-    expect(readable(parseMutationPayload({ name: "Old", active: null }))).toEqual({ name: "Old" });
-    expect(readable(parseMutationPayload({ active: false }))).toEqual({ active: false });
+    expect(readable(read("update", { name: "Old", active: null }))).toEqual({ name: "Old" });
+    expect(readable(read("update", { active: false }))).toEqual({ active: false });
   });
 
   // From 538c6e4 to 2bda7f2 the write schema took any 24-character areaId and any finite
   // location. Such rows are unreadable on purpose: they stay queued and are rejected by hand.
   it("does not read the looser shapes older writers could store", () => {
-    expect(parseMutationPayload({ areaId: "z".repeat(24) })).toEqual({
-      ok: false,
-      issues: [{ path: "areaId", code: "invalid_format" }],
-    });
-    expect(parseMutationPayload({ location: { lat: 91, lng: 0 } })).toEqual({
-      ok: false,
-      issues: [{ path: "location.lat", code: "too_big" }],
-    });
+    expect(issuesOf("update", { areaId: "z".repeat(24) })).toEqual([
+      { path: "areaId", code: "invalid_format" },
+    ]);
+    expect(issuesOf("update", { location: { lat: 91, lng: 0 } })).toEqual([
+      { path: "location.lat", code: "too_big" },
+    ]);
     // Upper-case hex was accepted then too; it reads, lowercased.
-    expect(readable(parseMutationPayload({ areaId: "ABCDEF".repeat(4) })).areaId).toBe(
+    expect(readable(read("update", { areaId: "ABCDEF".repeat(4) })).areaId).toBe(
       "abcdef".repeat(4),
     );
   });
@@ -171,7 +172,7 @@ describe("stored create and edit payloads", () => {
       { duplicateOf: "a".repeat(24) },
       { somethingNew: true },
     ]) {
-      expect(parseMutationPayload({ notes: "x", ...extra }).ok).toBe(false);
+      expect(read("update", { notes: "x", ...extra }).ok).toBe(false);
     }
   });
 
@@ -186,13 +187,13 @@ describe("stored create and edit payloads", () => {
       { active: "yes" },
       { openingTimes: [["09:00", "17:00"]] },
     ]) {
-      expect(parseMutationPayload(payload).ok).toBe(false);
+      expect(read("update", payload).ok).toBe(false);
     }
   });
 
   it("says where a payload failed without repeating what it holds", () => {
     const secret = "my-secret-note";
-    const result = parseMutationPayload({ notes: 5, [secret]: secret, name: secret.repeat(50) });
+    const result = read("update", { notes: 5, [secret]: secret, name: secret.repeat(50) });
     if (result.ok) throw new Error("expected unreadable");
     expect(result.issues).toEqual(
       expect.arrayContaining([
@@ -224,16 +225,16 @@ describe("stored removal and restore payloads", () => {
       details: "Same place",
       duplicateOf: "c".repeat(24),
     });
-    expect(readable(parseRemovePayload(removal))).toEqual(removal);
-    expect(readable(parseRemovePayload({ reason: "permanently_closed" }))).toEqual({
+    expect(readable(read("remove", removal))).toEqual(removal);
+    expect(readable(read("remove", { reason: "permanently_closed" }))).toEqual({
       reason: "permanently_closed",
     });
 
     const { details } = restoreSchema.parse({ details: " Reopened " });
-    expect(readable(parseRestorePayload(stored(details ? { details } : {})))).toEqual({
+    expect(readable(read("restore", stored(details ? { details } : {})))).toEqual({
       details: "Reopened",
     });
-    expect(readable(parseRestorePayload({}))).toEqual({});
+    expect(readable(read("restore", {}))).toEqual({});
   });
 
   it("reads with the report's rules and refuses keys no writer stores", () => {
@@ -247,24 +248,38 @@ describe("stored removal and restore payloads", () => {
       { reason: "not_public", baseUpdatedAt: "2026-12-01T10:00:00.000Z" },
       { reason: "not_public", details: "x".repeat(2001) },
     ]) {
-      expect(parseRemovePayload(payload).ok).toBe(false);
+      expect(read("remove", payload).ok).toBe(false);
     }
     expect(reportPayloadSchema.safeParse({ reason: "other", details: "Shop now" }).success).toBe(
       true,
     );
     for (const payload of ["nonsense", { details: 5 }, { details: "x", extra: true }]) {
-      expect(parseRestorePayload(payload).ok).toBe(false);
+      expect(read("restore", payload).ok).toBe(false);
     }
   });
 
   it("finds the issues for any change type", () => {
-    expect(pendingPayloadIssues({ type: "remove", payload: { reason: "other" } })).toEqual([
-      { path: "details", code: "custom" },
-    ]);
-    expect(pendingPayloadIssues({ type: "restore", payload: {} })).toBeNull();
-    expect(pendingPayloadIssues({ type: "create", payload: "x" })).toEqual([
-      { path: "", code: "invalid_type" },
-    ]);
-    expect(pendingPayloadIssues({ type: "update", payload: { notes: "x" } })).toBeNull();
+    expect(issuesOf("remove", { reason: "other" })).toEqual([{ path: "details", code: "custom" }]);
+    expect(issuesOf("restore", {})).toBeNull();
+    expect(issuesOf("create", "x")).toEqual([{ path: "", code: "invalid_type" }]);
+    expect(issuesOf("update", { notes: "x" })).toBeNull();
+  });
+
+  it("reads each type with its own schema and keeps the row's other columns", () => {
+    // An edit's fields are not a valid removal, nor the other way round.
+    expect(read("remove", { notes: "x" }).ok).toBe(false);
+    expect(read("update", { reason: "other", details: "Shop now" }).ok).toBe(false);
+    expect(read("restore", { reason: "other", details: "Shop now" }).ok).toBe(false);
+    expect(read("update", { notes: "x" })).toMatchObject({
+      type: "update",
+      ok: true,
+      fields: { notes: "x" },
+      payload: { notes: "x" },
+      status: "pending",
+    });
+  });
+
+  it("refuses a type the column's constraint does not allow", () => {
+    expect(() => read("other" as PendingChangeType, {})).toThrow("Unknown pending change type");
   });
 });
