@@ -1004,6 +1004,7 @@ export default function LooMap({
             onClick={() => zoomBy(-1)}
           />
         </div>
+        {/* Hidden where the header shows its own "Add a toilet" button (LooMap.css). */}
         <div className="add-toilet-here" data-map-control>
           <Button variant="primary" href={addHref}>
             Add a toilet here
