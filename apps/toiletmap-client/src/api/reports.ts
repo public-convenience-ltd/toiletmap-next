@@ -17,6 +17,7 @@ import { applyLocalMutation, isCompressedLoo } from "./mapCache";
 import { fetchNearbyLoos, type NearbyLoo } from "./nearby";
 import {
   messageFrom,
+  type QueuedReason,
   readJson,
   readWriteResponse,
   sendWrite,
@@ -64,8 +65,8 @@ export interface RestoreInput {
 export type ChangeOutcome =
   /** 200: the change is live. `loo` is the updated toilet. */
   | { kind: "applied"; loo: LooDetail }
-  /** 202: queued for a moderator. */
-  | { kind: "queued"; pendingId: string | null }
+  /** 202: queued for a moderator; `reason` as in {@link WriteOutcome}. */
+  | { kind: "queued"; pendingId: string | null; reason: QueuedReason | null }
   /** 409 `already_removed` (report) — the toilet is already off the map. */
   | { kind: "alreadyRemoved" }
   /** 409 `not_removed` (restore) — the toilet is already on the map. */
@@ -227,6 +228,10 @@ export async function verifyLoo(id: string): Promise<VerifyOutcome> {
 // ---------------------------------------------------------------------------
 // "You suggested a change" (localStorage)
 // ---------------------------------------------------------------------------
+//
+// Each entry records whose it is: the account key the page was given (`pendingAccountKey` in
+// src/server/pendingAccount.ts), or null for a signed-out visitor. Only the same visitor sees
+// it, so after switching accounts on a shared browser nobody sees another's notices.
 
 export type PendingKind = "edit" | "remove" | "restore";
 
@@ -252,15 +257,19 @@ const storage = (): Storage | null => {
   }
 };
 
-/** Records that this browser suggested a change to `looId` (after a 202). Best effort. */
+/**
+ * Records that `account` (null: signed out) suggested a change to `looId` in this browser
+ * (after a 202). Best effort.
+ */
 export function rememberPendingChange(
   looId: string,
   kind: PendingKind,
   pendingId: string | null,
+  account: string | null,
   now: Date = new Date(),
 ): void {
   // A missing pendingId is stored as ""; readPendingChange turns it back into null.
-  const entry = { kind, pendingId: pendingId ?? "", at: now.toISOString() };
+  const entry = { kind, pendingId: pendingId ?? "", at: now.toISOString(), account };
   try {
     storage()?.setItem(`${PENDING_KEY_PREFIX}${looId}`, JSON.stringify(entry));
   } catch {
@@ -268,8 +277,15 @@ export function rememberPendingChange(
   }
 }
 
-/** The pending suggestion for `looId`, or null (none, malformed or older than 30 days). */
-export function readPendingChange(looId: string, now: Date = new Date()): PendingChange | null {
+/**
+ * `account`'s pending suggestion for `looId` (null: signed out), or null: none, someone else's
+ * (left in place, to expire), or malformed, without an account or older than 30 days (removed).
+ */
+export function readPendingChange(
+  looId: string,
+  account: string | null,
+  now: Date = new Date(),
+): PendingChange | null {
   const store = storage();
   if (!store) return null;
   const key = `${PENDING_KEY_PREFIX}${looId}`;
@@ -292,7 +308,9 @@ export function readPendingChange(looId: string, now: Date = new Date()): Pendin
     !record ||
     !PENDING_KINDS.has(record.kind as PendingKind) ||
     !Number.isFinite(at) ||
-    now.getTime() - at >= PENDING_TTL_MS
+    now.getTime() - at >= PENDING_TTL_MS ||
+    // Written before entries recorded their account: nobody can tell whose it is.
+    !(record.account === null || typeof record.account === "string")
   ) {
     try {
       store.removeItem(key);
@@ -301,6 +319,7 @@ export function readPendingChange(looId: string, now: Date = new Date()): Pendin
     }
     return null;
   }
+  if (record.account !== account) return null;
   return {
     kind: record.kind as PendingKind,
     pendingId: typeof record.pendingId === "string" && record.pendingId ? record.pendingId : null,

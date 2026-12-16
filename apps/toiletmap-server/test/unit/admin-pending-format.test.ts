@@ -9,6 +9,7 @@ import {
   FIELD_LABELS,
   formatValue,
   issueSummary,
+  sameToiletText,
   unchangedLabel,
 } from "../../src/admin/pages/pending/format";
 import { formatDateTime, relativeTime } from "../../src/admin/utils/time";
@@ -191,6 +192,36 @@ describe("pending format: what a change would do", () => {
     expect(changedSinceSubmission(base, "2026-12-02T09:00:00.000Z")).toBe(true);
     expect(changedSinceSubmission(null, "2026-12-02T09:00:00.000Z")).toBe(false);
     expect(changedSinceSubmission(base, undefined)).toBe(false);
+  });
+
+  it("says what other changes to the same toilet are waiting", () => {
+    const same = { shared: [], sharedBy: 0 };
+    expect(sameToiletText({ ...same, others: 1, earlier: 0 })).toBe(
+      "1 other change to this toilet is waiting, sent after this one. Review them oldest first.",
+    );
+    expect(sameToiletText({ ...same, others: 1, earlier: 1 })).toBe(
+      "1 other change to this toilet is waiting, sent before this one. Review them oldest first.",
+    );
+    expect(sameToiletText({ ...same, others: 2, earlier: 0 })).toBe(
+      "2 other changes to this toilet are waiting, both sent after this one. Review them oldest first.",
+    );
+    expect(sameToiletText({ ...same, others: 3, earlier: 3 })).toBe(
+      "3 other changes to this toilet are waiting, all sent before this one. Review them oldest first.",
+    );
+    expect(sameToiletText({ ...same, others: 3, earlier: 1 })).toBe(
+      "3 other changes to this toilet are waiting, 1 sent before this one. Review them oldest first.",
+    );
+  });
+
+  it("names the fields an earlier change also sets, in display order", () => {
+    expect(
+      sameToiletText({ others: 1, earlier: 1, shared: ["openingTimes", "name"], sharedBy: 1 }),
+    ).toBe(
+      "1 other change to this toilet is waiting, sent before this one. Review them oldest first. An earlier change also sets: Name, Opening hours. Approving this one first means the earlier one will replace it there if approved later.",
+    );
+    expect(sameToiletText({ others: 2, earlier: 2, shared: ["notes"], sharedBy: 2 })).toBe(
+      "2 other changes to this toilet are waiting, both sent before this one. Review them oldest first. Earlier changes also set: Notes. Approving this one first means they will replace it there if approved later.",
+    );
   });
 });
 

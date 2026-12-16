@@ -106,7 +106,8 @@ export type PendingChangeRead =
 /** A `pending_change` row with its payload read once. `payload` is still the stored value. */
 export type PendingChange = Omit<pending_change, "type"> & PendingChangeRead;
 
-const readPayload = (type: string, payload: unknown): PendingChangeRead => {
+/** A stored payload read by the schema for its type (readPendingChange reads a whole row). */
+export const readPayload = (type: string, payload: unknown): PendingChangeRead => {
   switch (type) {
     case "create": {
       const create = readMutation(storedCreateSchema, payload);
@@ -126,7 +127,7 @@ const readPayload = (type: string, payload: unknown): PendingChangeRead => {
   }
 };
 
-/** Reads a stored change: the one place a `pending_change.payload` is parsed. */
+/** Reads a stored change: with readPayload, the one place a `pending_change.payload` is parsed. */
 export const readPendingChange = (row: pending_change): PendingChange => ({
   ...row,
   ...readPayload(row.type, row.payload),

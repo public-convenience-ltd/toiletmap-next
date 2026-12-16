@@ -1,7 +1,13 @@
 import { Prisma, type PrismaClientInstance } from "../../prisma";
 import { getAreaContext, getByIds } from "../loo/reads";
-import type { LooResponse } from "../loo/types";
-import { type PendingChange, type PendingPayloads, readPendingChange } from "./payloads";
+import type { LooMutationAttributes, LooResponse } from "../loo/types";
+import {
+  type PendingChange,
+  type PendingChangeRead,
+  type PendingPayloads,
+  readPayload,
+  readPendingChange,
+} from "./payloads";
 
 /** What each type stores, and how it is read back: payloads.ts. */
 export type PendingChangeType = keyof PendingPayloads;
@@ -42,6 +48,42 @@ export type ReviewItem = {
   duplicate?: LooResponse;
   /** The toilet's area id now, and area names, for a change that sets an area. */
   areas?: AreaContext;
+  /** Other changes to the same toilet awaiting review, when there are any. */
+  sameToilet?: SameToilet;
+};
+
+type FieldKey = keyof LooMutationAttributes;
+
+/**
+ * Other changes to one toilet awaiting review, on any page of the queue. Approval writes a
+ * change's fields over the toilet as it is then, so where two set a field, the one approved last
+ * is kept. Counts and field names only: nothing about who sent them.
+ */
+export type SameToilet = {
+  /** How many other changes to the toilet are waiting. */
+  others: number;
+  /** How many of them come before this one in the queue, oldest first. */
+  earlier: number;
+  /** Fields this change sets that an earlier one also sets (an unreadable one is not compared). */
+  shared: FieldKey[];
+  /** How many earlier changes set any of `shared`. */
+  sharedBy: number;
+};
+
+/** The fields a change sets (none for a removal or restore), or null when it cannot be read. */
+const fieldsSet = (change: PendingChangeRead): FieldKey[] | null => {
+  if (!change.ok) return null;
+  if (change.type !== "create" && change.type !== "update") return [];
+  const { fields } = change;
+  return (Object.keys(fields) as FieldKey[]).filter((key) => fields[key] !== undefined);
+};
+
+type QueuePosition = { id: string; submitted_at: Date };
+
+/** True when `a` comes before `b` in the queue's oldest-first order (submitted_at, then id). */
+const queuedBefore = (a: QueuePosition, b: QueuePosition): boolean => {
+  const difference = a.submitted_at.getTime() - b.submitted_at.getTime();
+  return difference < 0 || (difference === 0 && a.id < b.id);
 };
 
 export type ReviewPage = {
@@ -198,6 +240,8 @@ export class PendingChangeService {
       [...areaIds],
     );
 
+    const sameToilet = await this.sameToilet(changes);
+
     const items = changes.map((change) => {
       const duplicateOf = change.type === "remove" && change.ok ? change.fields.duplicateOf : null;
       return {
@@ -209,9 +253,51 @@ export class PendingChangeService {
             change.loo_id && looAreas.has(change.loo_id) ? looAreas.get(change.loo_id) : undefined,
           areaNames,
         },
+        sameToilet: sameToilet.get(change.id),
       };
     });
     return { items, total, page, pageSize, pageCount };
+  }
+
+  /**
+   * For each change on a page that names a toilet, the other changes to that toilet still
+   * waiting, wherever they are in the queue: one read for the whole page.
+   */
+  private async sameToilet(changes: PendingChange[]): Promise<Map<string, SameToilet>> {
+    const looIds = [...new Set(changes.flatMap(({ loo_id }) => (loo_id ? [loo_id] : [])))];
+    if (looIds.length === 0) return new Map();
+    const rows = await this.prisma.pending_change.findMany({
+      where: { status: "pending", loo_id: { in: looIds } },
+      // No submitter columns: the card says nothing about who sent the others.
+      select: { id: true, loo_id: true, type: true, payload: true, submitted_at: true },
+    });
+    const fieldsById = new Map(
+      rows.map((row) => [row.id, fieldsSet(readPayload(row.type, row.payload))]),
+    );
+
+    const result = new Map<string, SameToilet>();
+    for (const change of changes) {
+      if (!change.loo_id) continue;
+      const others = rows.filter((row) => row.loo_id === change.loo_id && row.id !== change.id);
+      if (others.length === 0) continue;
+      const own = fieldsSet(change);
+      const earlier = others.filter((row) => queuedBefore(row, change));
+      const shared = new Set<FieldKey>();
+      let sharedBy = 0;
+      for (const row of earlier) {
+        const common = (fieldsById.get(row.id) ?? []).filter((key) => own?.includes(key));
+        if (common.length === 0) continue;
+        sharedBy += 1;
+        for (const key of common) shared.add(key);
+      }
+      result.set(change.id, {
+        others: others.length,
+        earlier: earlier.length,
+        shared: [...shared],
+        sharedBy,
+      });
+    }
+    return result;
   }
 
   /**

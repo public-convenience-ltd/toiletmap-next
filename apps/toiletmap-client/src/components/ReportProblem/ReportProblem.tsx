@@ -13,7 +13,7 @@ import {
   reportLoo,
   restoreLoo,
 } from "../../api/reports";
-import { WRITE_MESSAGES } from "../../api/writes";
+import { queuedExplanation, WRITE_MESSAGES } from "../../api/writes";
 import { currentPath, loginHref } from "../../utils/returnTo";
 import { formatDistance, NEARBY_LIST_DISTANCE } from "../LooForm/geometry";
 import { compassDirection } from "../ReviewChanges/describeChanges";
@@ -57,11 +57,16 @@ export interface ReportProblemProps {
   loo: LooDetail;
   isAuthenticated: boolean;
   /**
-   * The user's reports go live straight away (signed in with an unexpired session), so the
-   * confirm step says it will be removed at once. Only used for the copy: the server decides,
-   * and a blocked user's report is queued and shown as such.
+   * The user's reports go live straight away, as the server answered when the page loaded
+   * (src/server/writeAccess.ts), so the confirm step says it will be removed at once. Only used
+   * for the copy: the server decides, and a report it queues instead says why on the result
+   * screen.
    */
   canWriteDirectly?: boolean;
+  /** Moderators are checking every change (queue mode): the confirm step says so. */
+  queueMode?: boolean;
+  /** The viewer's account key from the page, or null: whose pending notice a queued report is. */
+  pendingAccount?: string | null;
 }
 
 type Step = "choose" | "confirm" | "result";
@@ -126,6 +131,8 @@ export default function ReportProblem({
   loo,
   isAuthenticated,
   canWriteDirectly = false,
+  queueMode = false,
+  pendingAccount = null,
 }: ReportProblemProps) {
   const trusted = isAuthenticated && canWriteDirectly;
   /** The check step's button says what it does: a trusted report removes the toilet at once. */
@@ -260,7 +267,9 @@ export default function ReportProblem({
       setSubmitError(result);
       return;
     }
-    if (result.kind === "queued") rememberPendingChange(loo.id, "remove", result.pendingId);
+    if (result.kind === "queued") {
+      rememberPendingChange(loo.id, "remove", result.pendingId, pendingAccount);
+    }
     setOutcome(result);
     setStep("result");
   };
@@ -273,7 +282,9 @@ export default function ReportProblem({
       baseUpdatedAt: outcome.loo.updatedAt,
       signedInAtLoad: isAuthenticated,
     });
-    if (result.kind === "queued") rememberPendingChange(loo.id, "restore", result.pendingId);
+    if (result.kind === "queued") {
+      rememberPendingChange(loo.id, "restore", result.pendingId, pendingAccount);
+    }
     setUndo({ status: "done", outcome: result });
   };
 
@@ -319,7 +330,7 @@ export default function ReportProblem({
     if (undo.status !== "done") return null;
     const r = undo.outcome;
     let message: ComponentChildren;
-    let variant: "success" | "error" = "success";
+    let variant: "success" | "info" | "error" = "success";
     if (r.kind === "applied" || r.kind === "notRemoved") {
       message = (
         <>
@@ -327,7 +338,9 @@ export default function ReportProblem({
         </>
       );
     } else if (r.kind === "queued") {
-      message = "A moderator will review your request to put it back.";
+      // Undo follows a report that went live and said it could be undone: say why it wasn't.
+      variant = "info";
+      message = queuedExplanation(r.reason, "restore");
     } else if (r.kind === "paused") {
       variant = "error";
       message = `${WRITE_MESSAGES.pausedTitle}, so we couldn't undo that yet. Please try again later.`;
@@ -397,9 +410,16 @@ export default function ReportProblem({
           <>
             {resultHeading("Thanks — a moderator will review your report")}
             <div className={styles.outcomeNotice}>
-              <Notice tone="success" announce="off">
-                {Name} stays on the map until they've checked it.
-              </Notice>
+              {/* Told it would be removed at once: say why a moderator checks it instead. */}
+              {trusted ? (
+                <Notice tone="info" announce="off">
+                  {queuedExplanation(outcome.reason, "report")}
+                </Notice>
+              ) : (
+                <Notice tone="success" announce="off">
+                  {Name} stays on the map until they've checked it.
+                </Notice>
+              )}
             </div>
             <div className={styles.actions}>
               <Button variant="primary" href={looHref}>
@@ -511,7 +531,9 @@ export default function ReportProblem({
           <Notice tone={trusted ? "warning" : "info"} announce="off">
             {trusted
               ? `${Name} will be removed from the map straight away. You can undo this on the next screen.`
-              : `A moderator will check your report before ${name} is removed from the map.`}
+              : isAuthenticated && queueMode
+                ? queuedExplanation("queue_mode", "report")
+                : `A moderator will check your report before ${name} is removed from the map.`}
           </Notice>
         </div>
         {submitError && (

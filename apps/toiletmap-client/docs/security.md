@@ -146,6 +146,10 @@ browser never calls toiletmap-server directly.
 - **Writes**: any method other than GET, HEAD and OPTIONS must send an `Origin` equal to the
   site (else 403). The proxy then attaches `Authorization: Bearer <access_token>` from the
   httpOnly cookie. The token never reaches the page.
+- **Server-side reads with the token**: a page that says whether changes go live asks
+  `GET /api/loos/write-access` straight upstream, not through the proxy, with the cookie's
+  token as a bearer token (`src/server/writeAccess.ts`). Only `direct` and the queue-mode flag
+  reach the page.
 - **Exception, feedback**: `POST /api/feedback` may come with no `Origin` (the Flutter app
   sends none) and never gets the token.
 - **Place search** (`SITE_ONLY_PATHS`) is forwarded only for requests the browser marks as
@@ -198,6 +202,9 @@ such as `/api/auth/me` and legacy-only static files are 404s.
 - `/auth/callback` writes the session cookies only after every step that can fail.
   `access_token` and `id_token` are httpOnly. The only readable cookie is the value-less
   `signed_in=1` flag (`src/utils/session.ts`), so page scripts never see a name, email or sub.
+  Pages that show "You suggested a change" notices get only `pendingAccountKey`
+  (`src/server/pendingAccount.ts`), a truncated hash of a fixed prefix and the sub, to match
+  those notices on this device.
   The old `user_info` cookie is deleted at sign-in and sign-out. All three expire with the
   access token, with no refresh. When the flag has gone since the page loaded, the contribution
   forms send nothing and ask the visitor to sign in again (`sessionEndedSinceLoad` in

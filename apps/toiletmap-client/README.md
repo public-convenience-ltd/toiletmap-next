@@ -100,7 +100,8 @@ and the map stays usable, so you can pan and zoom with it open. On a phone it co
 It shows:
 
 - **Environment**: `ENVIRONMENT`, the build and commit, the server, whether you are signed in,
-  and whether your edits would go live. Never tokens or personal data.
+  and whether your edits would go live (the server's answer when the page loaded). Never
+  tokens or personal data.
 - **Data and cache**: toilets loaded, sync status and time, the `/updates` cursor, what is in
   IndexedDB. Refresh, Re-sync now, and Clear cache and reload (asks first).
 - **Map**: zoom, centre, bounds, cluster radius and what is in view, updated as the map
@@ -129,7 +130,8 @@ CSS module into every map page. The code is in
 - **Map view**: localStorage `MAP_VIEW_STORAGE_KEY`, the last centre and zoom, kept until
   cleared (`src/components/LooMap/mapView.ts`).
 - **"You suggested a change"**: localStorage `PENDING_KEY_PREFIX` plus the toilet id, removed
-  when read after `PENDING_TTL_MS` (`src/api/reports.ts`).
+  when read after `PENDING_TTL_MS` (`src/api/reports.ts`). Each records whose it is, as
+  `pendingAccountKey` (`src/server/pendingAccount.ts`), and shows only to that visitor.
 - **Form drafts**: sessionStorage `draftKey()` (`loo-draft:<id>`), gone with the tab, and
   dropped after `DRAFT_MAX_AGE_MS` (`src/components/LooForm/draft.ts`).
 

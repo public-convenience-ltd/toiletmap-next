@@ -221,7 +221,7 @@ them.
 | `GET /api/loos/statistics` | `STATISTICS_CACHE_SECONDS` | Yes | None |
 | `GET /api/graphql?query=` | 60 s on success | Yes, keyed by the parsed operation | None |
 | `GET /api/geocode` | `GEOCODE_CACHE_CONTROL` | Yes | None |
-| `/admin/*` and `GET /api/loos/:id/reports` with contributor names | `PERSONAL_CACHE_CONTROL` | No | None |
+| `/admin/*`, `GET /api/loos/:id/reports` with contributor names, `GET /api/loos/write-access` | `PERSONAL_CACHE_CONTROL` | No | None |
 | `GET /`, `GET /health/ready` | `no-store` | No | None |
 
 Constants are in `src/utils/http-cache.ts`, `src/routes/loos/index.ts` and
@@ -378,7 +378,7 @@ sides enforce, the map's filter bitmask and the postcode patterns are in
 workers deploy separately; the server's integration tests check that the REST read
 endpoints and the 202 body send exactly the contract (`readContract`); `/dump`, `/updates`
 and place search are not checked. The
-site's worker parses with them (`src/server/loadLoo.ts`,
+site's worker parses with them (`src/server/loadLoo.ts`, `src/server/writeAccess.ts`,
 `src/server/dataset.ts`). Browser code takes only their types and the Zod-free
 `@toiletmap/api-contract/limits` and `/geohash` (the geohash coding the legacy GraphQL
 strings and the map share), so no Zod ships to the browser (`src/apiContract.test.ts`

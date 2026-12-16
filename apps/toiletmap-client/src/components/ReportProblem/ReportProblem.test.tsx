@@ -385,6 +385,19 @@ describe("ReportProblem — confirm and submit", () => {
     expect(screen.getByLabelText(/anything else/i)).toHaveValue("Knocked down last week");
   });
 
+  it("tells a signed-in user in queue mode that moderators are checking every change", async () => {
+    const user = setup({ isAuthenticated: true, canWriteDirectly: false, queueMode: true });
+    await choose(user, /permanently closed/);
+    await continueToConfirm(user);
+    expect(
+      screen.getByText(
+        "Moderators are checking every change at the moment, so they'll check your report before the toilet comes off the map.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/straight away/)).toBeNull();
+    expect(submitButton()).toHaveTextContent("Report it");
+  });
+
   it.each([
     ["anonymous users", { isAuthenticated: false }],
     [
@@ -470,7 +483,12 @@ describe("ReportProblem — confirm and submit", () => {
     expect(JSON.parse(localStorage.getItem(`${PENDING_KEY_PREFIX}${ID}`) ?? "null")).toMatchObject({
       kind: "remove",
       pendingId: "pending-7",
+      account: null,
     });
+    // Told beforehand a moderator checks it: the same wording as ever, no reason.
+    expect(
+      screen.getByText("High Street toilets stays on the map until they've checked it."),
+    ).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Back to the toilet" })).toHaveAttribute(
       "href",
       `/loos/${ID}`,
@@ -484,31 +502,40 @@ describe("ReportProblem — confirm and submit", () => {
     expect(screen.queryByText(/go live/)).toBeNull();
   });
 
-  it("shows the queued result when the server queues a report it was expected to apply", async () => {
-    // A user blocked in Auth0 looks signed in to the client; the API queues their report.
-    onReport(202, { queued: true, id: "pending-blocked" });
-    const user = setup({ isAuthenticated: true, canWriteDirectly: true });
+  it("says why when the server queues a report it was expected to apply", async () => {
+    onReport(202, { queued: true, id: "pending-mode", reason: "queue_mode" });
+    const user = setup({ isAuthenticated: true, canWriteDirectly: true, pendingAccount: "a1" });
     await choose(user, /permanently closed/);
     await continueToConfirm(user);
     await user.click(submitButton());
     expect(
       await screen.findByText("Thanks — a moderator will review your report"),
     ).toBeInTheDocument();
+    const explanation = screen.getByText(
+      "Moderators are checking every change at the moment, so they'll check your report before the toilet comes off the map.",
+    );
+    expect(explanation.closest(".notice")?.classList).toContain("notice--info");
+    expect(screen.queryByText(/stays on the map until/)).toBeNull();
     expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
     expect(screen.queryByText(/straight away/)).toBeNull();
+    expect(JSON.parse(localStorage.getItem(`${PENDING_KEY_PREFIX}${ID}`) ?? "null")).toMatchObject({
+      kind: "remove",
+      account: "a1",
+    });
   });
 
-  it("says 'Undo requested' when the undo is queued", async () => {
+  it("says 'Undo requested', and why a moderator checks it, when the undo is queued", async () => {
     onReport(200, { ...loo, active: false, compressed: null });
-    onRestore(202, { queued: true, id: "pending-undo" });
+    onRestore(202, { queued: true, id: "pending-undo", reason: "daily_cap" });
     const user = setup({ isAuthenticated: true, canWriteDirectly: true });
     await choose(user, /permanently closed/);
     await continueToConfirm(user);
     await user.click(submitButton());
     await user.click(await screen.findByRole("button", { name: "Undo" }));
-    expect(
-      await screen.findByText("A moderator will review your request to put it back."),
-    ).toBeInTheDocument();
+    const explanation = await screen.findByText(
+      "You've removed, restored or moved a lot of toilets recently, so a moderator will check your request before the toilet goes back on the map.",
+    );
+    expect(explanation.closest(".notice")?.classList).toContain("notice--info");
     expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Undo requested");
   });
 

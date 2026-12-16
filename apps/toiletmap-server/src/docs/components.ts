@@ -17,6 +17,7 @@ import {
   SearchLooResponseSchema,
   StatisticsResponseSchema,
   ToiletCountsSchema,
+  WriteAccessResponseSchema,
 } from "@toiletmap/api-contract";
 import type { ParameterObject, SchemaObject } from "openapi3-ts/oas31";
 import { z } from "zod";
@@ -125,6 +126,7 @@ export const responseComponents = {
   ReadinessResponse: ReadinessResponseSchema,
   VerifyResponse: VerifyResponseSchema,
   QueuedChangeResponse: QueuedChangeDocsSchema,
+  WriteAccessResponse: WriteAccessResponseSchema,
   AreaListResponse: AreaListResponseSchema,
   LooListResponse: LooListResponseSchema,
   LooSearchResponse: LooSearchResponseSchema,

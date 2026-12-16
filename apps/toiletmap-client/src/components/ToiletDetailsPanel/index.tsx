@@ -20,7 +20,7 @@ import {
   restoreLoo,
   verifyLoo,
 } from "../../api/reports";
-import { WRITE_MESSAGES } from "../../api/writes";
+import { queuedExplanation, WRITE_MESSAGES } from "../../api/writes";
 import { useMediaQuery } from "../../hooks/useMediaQuery";
 import { loginHref } from "../../utils/returnTo";
 import type { LatLng } from "../LooForm/geometry";
@@ -129,11 +129,16 @@ export interface ToiletDetailsPanelProps {
    */
   removed?: boolean;
   /**
-   * The viewer's changes go live straight away (signed in with an unexpired session): the
+   * The viewer's changes go live straight away (the server's answer when the page loaded): the
    * restore prompt then says it will be put back at once, and otherwise that a moderator will
    * check first.
    */
   canWriteDirectly?: boolean;
+  /**
+   * The viewer's account key from the page (`pendingAccountKey`), or null when signed out: the
+   * "You suggested a change" notice shows only for the account that made the change.
+   */
+  pendingAccount?: string | null;
   /** The viewer's location, for the distance beside the name. */
   userLocation?: LatLng | null;
   /** Where focus returns when the panel closes; the map's search input otherwise. */
@@ -177,6 +182,7 @@ export default function ToiletDetailsPanel({
   retrying = false,
   removed = false,
   canWriteDirectly = false,
+  pendingAccount = null,
   userLocation = null,
   returnFocusTo,
   onLayoutChange,
@@ -352,6 +358,7 @@ export default function ToiletDetailsPanel({
           notice={notice}
           removed={removed}
           canWriteDirectly={canWriteDirectly}
+          pendingAccount={pendingAccount}
           userLocation={userLocation}
         />
       )}
@@ -365,6 +372,7 @@ interface FullDetailsProps {
   notice?: string;
   removed: boolean;
   canWriteDirectly: boolean;
+  pendingAccount: string | null;
   userLocation: LatLng | null;
 }
 
@@ -375,6 +383,7 @@ function FullDetails({
   notice,
   removed,
   canWriteDirectly,
+  pendingAccount,
   userLocation,
 }: FullDetailsProps) {
   const uid = useId();
@@ -387,7 +396,9 @@ function FullDetails({
   const [restore, setRestore] = useState<RestoreState>({ status: "idle" });
   const [restoreOpen, setRestoreOpen] = useState(false);
   const [restoreDetails, setRestoreDetails] = useState("");
-  const [pending, setPending] = useState<PendingChange | null>(() => readPendingChange(toilet.id));
+  const [pending, setPending] = useState<PendingChange | null>(() =>
+    readPendingChange(toilet.id, pendingAccount),
+  );
   const restoreResultRef = useRef<HTMLDivElement>(null);
   const verifyStatusRef = useRef<HTMLDivElement>(null);
   const restoreActionRef = useRef<HTMLDivElement>(null);
@@ -470,8 +481,8 @@ function FullDetails({
     if (result.kind === "applied") {
       setLocal({ base: toilet, value: { ...current, ...result.loo } });
     } else if (result.kind === "queued") {
-      rememberPendingChange(toilet.id, "restore", result.pendingId);
-      setPending(readPendingChange(toilet.id));
+      rememberPendingChange(toilet.id, "restore", result.pendingId, pendingAccount);
+      setPending(readPendingChange(toilet.id, pendingAccount));
     }
     // Done (or nothing to do): close the dialog and say so in the panel. A failure keeps it
     // open with the error, so it can be tried again.
@@ -509,7 +520,10 @@ function FullDetails({
       case "applied":
         return line("success", RESTORED_MESSAGE);
       case "queued":
-        return line("success", RESTORE_QUEUED_MESSAGE);
+        // Told it would go back at once: say why a moderator checks it instead.
+        return canWriteDirectly
+          ? line("info", queuedExplanation(r.reason, "restore"))
+          : line("success", RESTORE_QUEUED_MESSAGE);
       case "notRemoved":
         return line("info", "It's already back on the map.");
       case "conflict":
@@ -684,8 +698,8 @@ function FullDetails({
           )}
           {/* A signed-in user's restore is applied straight away and the server ignores its
               details. Known trade-off: a blocked user (or a session that expired after render)
-              looks signed in here, so their restore is queued with no note; the server's 202
-              still shows the queued message. */}
+              looks signed in here, so their restore is queued with no note; the result then
+              says why a moderator checks it. */}
           {!canWriteDirectly && (
             <div className={styles.restoreField}>
               <label htmlFor={`${uid}-restore-details`} className={styles.restoreLabel}>

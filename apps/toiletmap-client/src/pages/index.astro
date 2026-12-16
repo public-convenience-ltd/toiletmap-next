@@ -2,15 +2,24 @@
 import { env } from "cloudflare:workers";
 import LooMap from "../components/LooMap";
 import MapLayout from "../layouts/MapLayout.astro";
-
+import { pendingAccountKey } from "../server/pendingAccount";
 import { getUpstreamApiUrl } from "../server/proxy";
+import { loadWriteAccess } from "../server/writeAccess";
 import { developerInfo } from "../utils/developerControls";
-import { sessionCanWriteDirectly } from "../utils/permissions";
 import { siteJsonLd } from "../utils/seo";
 import { hasSignedInFlag } from "../utils/session";
 
-// Only for the copy ("goes live straight away" vs "a moderator will check"): the API decides.
-const canWriteDirectly = sessionCanWriteDirectly(Astro.cookies);
+// Only for the copy ("goes live straight away" vs "a moderator will check"): the API decides
+// on every write. Asked of the server alongside the page's other loads.
+const writeAccess = await loadWriteAccess({
+  env,
+  url: Astro.url,
+  cookies: Astro.cookies,
+  clientIp: Astro.request.headers.get("cf-connecting-ip"),
+});
+// Whose "You suggested a change" notices this visitor sees. Per visitor, like the write access:
+// the page is rendered for each request and never stored in a shared cache.
+const pendingAccount = await pendingAccountKey(Astro.cookies);
 // For the developer tools; null (and left off the page) in production.
 const developer = developerInfo({
   environment: env.ENVIRONMENT,
@@ -24,7 +33,9 @@ const developer = developerInfo({
   <h1 class="visually-hidden">Toilet Map</h1>
   <LooMap
     client:only="preact"
-    canWriteDirectly={canWriteDirectly}
+    canWriteDirectly={writeAccess.direct}
+    queueMode={writeAccess.queueMode}
+    pendingAccount={pendingAccount}
     developer={developer ?? undefined}
   />
 </MapLayout>

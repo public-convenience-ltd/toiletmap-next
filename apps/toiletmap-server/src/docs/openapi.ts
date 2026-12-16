@@ -665,6 +665,32 @@ export const buildOpenApiDocument = (): OpenAPIObject => {
           },
         },
       },
+      "/api/loos/write-access": {
+        get: {
+          tags: ["Loos"],
+          summary: "Whether the caller's writes go live straight away",
+          description:
+            "Whether a loo write from this caller would be applied straight away now (`direct: true`) or queued for moderation, decided as a write decides it. Leaves out what depends on the change (a large move, the daily cap), so a write may still be queued with a `reason`. Takes no parameters. Never cached.",
+          security: [{ bearerAuth: [] }, { cookieAuth: [] }, {}],
+          responses: {
+            200: {
+              description: "The caller's write access.",
+              headers: { "Cache-Control": cacheControlHeader("no-store") },
+              content: jsonContent("WriteAccessResponse"),
+            },
+            400: {
+              description: "Any query parameter.",
+              content: jsonContent("ValidationErrorResponse"),
+            },
+            401: {
+              description:
+                "A bearer token was sent and failed to verify. Send none to get the anonymous answer.",
+              content: jsonContent("ErrorResponse"),
+            },
+            429: rateLimited,
+          },
+        },
+      },
       "/api/loos/{id}/reports": {
         get: {
           tags: ["Loos"],
