@@ -169,8 +169,9 @@ export const ADD_MODERATOR_WILL_CHECK =
  * pending change against the live toilet, and the form loads the live toilet.
  */
 const PENDING_SUGGESTION_TITLE = "You have a change to this toilet waiting for review";
-const PENDING_SUGGESTION_BODY =
-  "This form shows the toilet as it is on the map now. Anything you send is reviewed separately.";
+const PENDING_SUGGESTION_BODY = "This form shows the toilet as it is on the map now.";
+/** Added to PENDING_SUGGESTION_BODY only when this save is checked by a moderator too. */
+const PENDING_SUGGESTION_REVIEWED = "Anything you send is reviewed separately.";
 /** Added to the queued screen when an earlier change of theirs to this toilet is still waiting. */
 export const EARLIER_CHANGE_WAITING =
   "Your earlier change to this toilet is still waiting too; a moderator will check each one.";
@@ -1128,7 +1129,10 @@ export default function LooForm({
       {pendingSuggestion && (
         <div class={styles.restored}>
           <Notice tone="info" title={PENDING_SUGGESTION_TITLE} headingLevel={2} announce="off">
-            {PENDING_SUGGESTION_BODY}
+            {/* `trusted` also picks LIVE_STRAIGHT_AWAY over MODERATOR_WILL_CHECK by Save. */}
+            {trusted
+              ? PENDING_SUGGESTION_BODY
+              : `${PENDING_SUGGESTION_BODY} ${PENDING_SUGGESTION_REVIEWED}`}
           </Notice>
         </div>
       )}
