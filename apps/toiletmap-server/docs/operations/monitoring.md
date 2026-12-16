@@ -50,6 +50,11 @@ Lines worth searching for:
 | "Auth0 Management API is not configured outside development" | Missing Management secrets: every signed-in write is queued and admin access is denied. |
 | "Failed to check whether user is blocked" | An Auth0 lookup failed; that user's writes are queued. |
 | "Could not read write_mode from SETTINGS" | KV is unreadable; the last known mode is used. |
+| "Auth0 signing keys unavailable; treating the request as anonymous" | Auth0's JWKS could not be fetched: signed-in callers are anonymous, so their writes are queued. |
+| "Blocked a cookie-authenticated request from another origin" | A CSRF 403. |
+| "SITE_PROXY_SECRET is not set: place search answers any caller" | Once per isolate in a public environment: `/api/geocode` answers callers other than the site. |
+| "Nominatim budget used up" | The shared Nominatim budget is spent: place searches that need Nominatim answer 503 `geocoder_busy`. |
+| "Retention failed" | The cron's retention step failed, so old IPs were not cleared. The cron run shows as failed. |
 | "Dataset export refused" / "Dataset export failed" | See [dataset export](dataset-export.md#monitoring-and-failures). |
 | "Slack alert failed" / "Slack alert skipped" | A Slack message was not delivered, or not sent because building it failed (a count query, say). Has the alert and the HTTP status or error name. See [alerts](../../../../docs/write-safety.md#alerts). |
 | "Legacy GraphQL request" | One per GraphQL call, with the operation name. |
@@ -60,7 +65,15 @@ The client worker logs CSP reports as `[csp] ...` lines
 
 ## Incidents
 
-Runbooks are in `docs/runbooks/` at the repository root: the
-[kill switch](../../../../docs/runbooks/kill-switch.md),
-[revert one account](../../../../docs/runbooks/revert-by-account.md) and
-[erase a contributor](../../../../docs/runbooks/erase-contributor.md).
+First checks:
+
+1. `GET /health/ready` on the server and the site's home page, as the deploy's `smoke` job
+   does.
+2. Workers Logs for "Unhandled error" and the lines above.
+3. If a deploy just ran, [roll back](../../../../docs/deployment.md#rolling-back).
+4. If Auth0 is down, reads go on, signed-in writes are queued and `/admin` closes after
+   `PERMISSION_GRACE_MS` ([admin access](../../../../docs/auth.md#admin-access)).
+5. If bad data is arriving, use the [kill switch](../../../../docs/runbooks/kill-switch.md),
+   then [revert one account](../../../../docs/runbooks/revert-by-account.md).
+
+The other runbook is [erase a contributor](../../../../docs/runbooks/erase-contributor.md).

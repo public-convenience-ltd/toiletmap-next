@@ -8,24 +8,29 @@ check there when in doubt.
 The Toilet Map is two Cloudflare Workers and one Postgres database.
 
 - **`toiletmap-client`** (Astro and Preact, `apps/toiletmap-client`) is the website. It renders
-  the pages, signs people in, and forwards every `/api/*` request to the server through a
+  the pages, signs people in, and forwards the API calls the site needs (`/api/loos…`,
+  `/api/feedback`, `/api/geocode`, and `/api` as legacy GraphQL) to the server through a
   same-origin proxy. It also serves the downloadable dataset and the CMS.
 - **`toiletmap-server`** (Hono, `apps/toiletmap-server`) owns the data. It is the REST API,
-  the frozen legacy GraphQL endpoint, the `/admin` pages and the daily dataset export.
+  the frozen legacy GraphQL endpoint, the `/admin` pages, and the daily dataset export and
+  retention step.
 - **Postgres with PostGIS** (hosted by Supabase) holds the toilets, their edit history and
-  the changes waiting for review. Only the server connects to it, through Hyperdrive
-  (Cloudflare's connection pool).
+  the changes waiting for review. The server connects to it through Hyperdrive
+  (Cloudflare's connection pool). Until the cutover the legacy site does too.
 - **Auth0** signs people in. Each worker has its own sign-in and its own session cookies.
 
 ```mermaid
 flowchart LR
-  B["Browser"] --> C
-  F["Flutter app and<br/>legacy API callers"] --> C
+  B["Browser<br/>(map data in IndexedDB)"] --> C
+  F["Flutter app and<br/>legacy API callers"] -- "after cutover" --> C
+  F -. "until cutover" .-> L["Legacy site<br/>www.toiletmap.org.uk"]
   A["Admin browser"] --> S
+  Cron["Daily cron<br/>(production)"] --> S
   C["toiletmap-client worker<br/>pages, /api proxy, sign-in, /dataset, /cms"]
-  S["toiletmap-server worker<br/>REST API, legacy GraphQL, /admin, daily export"]
-  C -- "service binding" --> S
+  S["toiletmap-server worker<br/>REST API, legacy GraphQL, /admin,<br/>daily export and retention"]
+  C -- "service binding in production<br/>(elsewhere HTTP)" --> S
   S --> H["Hyperdrive"] --> DB[("Postgres + PostGIS<br/>(Supabase)")]
+  L -. "until cutover" .-> DB
   S -- "writes" --> R2[("R2: dataset files")]
   C -- "reads" --> R2
   S -- "reads" --> KV[("KV: write_mode")]
@@ -41,40 +46,80 @@ Other services, none of them on the main path:
 | Slack webhook (optional) | server | Moderation alerts and a daily summary, counts only ([alerts](write-safety.md#alerts)) |
 | GitHub OAuth | client (`/api/cms-oauth/*`) | Signing editors in to the CMS |
 | Plausible (optional, off unless `PLAUSIBLE_DOMAIN` is set) | client | Page-view analytics |
+| OpenStreetMap tiles | browser (map, location picker) | Map images |
+| Cloudflare Turnstile (optional, off unless `TURNSTILE_SECRET_KEY` is set) | server (`POST /api/feedback`) | Bot check on feedback |
 
-Words used below: an **island** is a Preact component that runs in the browser on an
-otherwise server-rendered page. An **isolate** is one running copy of a worker; its memory
-is not shared with other copies and can vanish at any time. The **edge cache** is
-Cloudflare's shared HTTP cache (`caches.default`). The **kill switch** is the `write_mode`
-value in KV, which can hold or stop writes ([write safety](write-safety.md#kill-switch)).
+Words used below:
+
+- An **island** is a Preact component that runs in the browser on an otherwise
+  server-rendered page.
+- An **isolate** is one running copy of a worker. Its memory is not shared with other copies
+  and can vanish at any time.
+- The **edge cache** is Cloudflare's shared HTTP cache (`caches.default`).
+- A **service binding** lets the client worker call the server worker inside Cloudflare,
+  without a public request.
+- A **direct** write changes `toilets` at once; a **queued** one becomes a `pending_change`
+  row for a moderator. The **kill switch** is the `write_mode` value in KV, which can hold or
+  stop writes ([write safety](write-safety.md#kill-switch)).
+- A **geohash** is a base32 name for a grid cell. Each extra character names a smaller cell
+  inside it, so a prefix matches every toilet in a larger cell.
+- A **map tuple** is `[id, geohash, filterMask]`. The mask has one bit for each filter feature
+  that is true (`FILTER_BITS` in `packages/api-contract/src/limits.ts`).
+- The **legacy site** is the earlier Next.js site at www.toiletmap.org.uk, in another
+  repository. It shares the production database until the **cutover** moves its domain here.
+- A **machine-to-machine token** is one an Auth0 application gets with its own client secret,
+  with no user behind it.
 
 ## How a request flows
 
 ### Opening the map
 
-1. The client worker renders the page. The map is an island.
-2. The island shows the dataset it saved in IndexedDB on the last visit, if any. Otherwise it
-   fetches `GET /api/loos/dump` through the proxy: every active toilet as a small
-   `[id, geohash, filterMask]` tuple. The response has an ETag and is cached at the edge.
-3. It then asks `GET /api/loos/updates?since=<cursor>` for what changed, every
-   `POLL_INTERVAL_MS` and whenever the tab becomes visible again. The cursor always comes
-   from the server, which rewinds it by `SYNC_CURSOR_OVERLAP_SECONDS` so a slow transaction
-   is never missed. A request that fails, or outlasts `SYNC_TIMEOUT_MS`, leaves the saved
-   dataset on screen and backs off. With nothing saved, the map says the toilets couldn't be
-   loaded, offers Retry, and tries again after `FIRST_LOAD_RETRY_MS`.
-4. The whole dataset stays in the browser, so panning, clustering and filtering need no
-   requests. Tabs share updates over a `BroadcastChannel`.
-5. Clicking a toilet fetches `GET /api/loos/:id`, revalidated with its ETag. A `/loos/:id`
-   page hands the island the toilet its server-side load found, which opens at once and is
-   then checked with the API. Only a 404 counts as "not found": any other failure keeps the
-   address and opens what step 6 allows, else offers Retry.
-6. Offline (or after a failure, or `LOO_DETAIL_TIMEOUT_MS`), a toilet opened before opens from
-   the details saved in IndexedDB, saying when they were saved. Any other toilet opens a basic
-   panel from its map tuple (features from the filter mask, directions from the geohash), which
-   the details replace once they load.
+```mermaid
+sequenceDiagram
+  participant M as Map island
+  participant I as IndexedDB
+  participant S as Server, via the /api proxy
+  participant T as Other tabs
+  M->>I: Read the saved dataset and cursor
+  alt Nothing saved
+    M->>S: GET /api/loos/dump
+    S-->>M: Every active toilet as a tuple, and a cursor
+    M->>I: Save them
+  end
+  loop At once, then every POLL_INTERVAL_MS, when the tab is shown and when back online
+    M->>S: GET /api/loos/updates?since=cursor
+    S-->>M: Changed tuples, removed ids, next cursor
+    M->>I: Merge and save
+    M-->>T: The change, over a BroadcastChannel
+  end
+  M->>S: GET /api/loos/:id on a click, with If-None-Match
+  S-->>M: The details, or 304
+  M->>I: Save the details
+  Note over M,I: Offline or failed: the saved details, else a basic panel from the tuple
+```
 
-Code: `apps/toiletmap-client/src/api/mapCache.ts` and `src/components/LooMap/useMapData.ts`;
-the server side is `getAllCompressed` and `getUpdates` in
+1. The client worker renders the page. The map is an island.
+2. The island shows the dataset it saved on the last visit, if any. Otherwise it fetches the
+   dump: every active toilet as a `[id, geohash, filterMask]` tuple, with an ETag and cached at
+   the edge. Because the dump may come from a cache, `/updates` corrects it at once.
+3. The cursor always comes from the server, which rewinds it by
+   `SYNC_CURSOR_OVERLAP_SECONDS` so a slow transaction is never missed. A request that fails,
+   or outlasts `SYNC_TIMEOUT_MS`, leaves the saved dataset on screen and backs off. With
+   nothing saved, the map says the toilets couldn't be loaded, offers Retry, and tries again
+   after `FIRST_LOAD_RETRY_MS`.
+4. The whole dataset stays in the browser, so panning, clustering and filtering need no
+   requests.
+5. A `/loos/:id` page hands the island the toilet its server-side load found, which opens at
+   once and is then checked with the API. Only a 404 counts as "not found". After any other
+   failure, offline, or past `LOO_DETAIL_TIMEOUT_MS`, a toilet opened before opens from its
+   saved details, saying when they were saved (up to `SAVED_LOO_DETAILS_LIMIT` are kept). Any
+   other toilet opens a basic panel from its map tuple (features from the filter mask,
+   directions from the geohash), which the details replace once they load. Without either, the
+   map offers Retry.
+
+Code: `apps/toiletmap-client/src/api/mapCache.ts` and `src/components/LooMap/useMapData.ts`,
+and `src/api/loos.ts` and `src/api/savedLooDetails.ts` for step 5; the server side is
+`getAllCompressed` and `getUpdates` in
 `apps/toiletmap-server/src/services/loo/sync.ts`.
 
 ### Saving a change
@@ -105,7 +150,7 @@ The server has no `/auth/*` routes. Website sign-in lives in the client.
 
 | | Development | Preview | Production |
 | --- | --- | --- | --- |
-| Runs | `pnpm dev` on your machine | Every pushed branch | `main` |
+| Runs | `pnpm dev` on your machine | Every pushed branch except `main`, `postgres-staging` and dependency updates | `main` |
 | Site | `http://localhost:4321` | `<branch>-toiletmap-client.gbtoiletmap.workers.dev` | `toiletmap-client.gbtoiletmap.workers.dev` |
 | Server | `http://localhost:8787` | `<branch>-toiletmap-server.gbtoiletmap.workers.dev` | `toiletmap-server.gbtoiletmap.workers.dev` |
 | Database | Local Supabase | Staging | Production |
@@ -154,7 +199,8 @@ Order of `app.use` and `app.route` in `apps/toiletmap-server/src/app.ts`:
 11. `/api/loos`, `/api/areas`, `/api/feedback`, `/api/geocode`. Geocode first refuses
     callers other than the site's worker when `SITE_PROXY_SECRET` is set, then applies its
     per-IP limit, the edge cache and the Nominatim budget.
-12. `notFound` (404 JSON) and `onError`.
+12. `notFound` (404 JSON) and `onError`. `/admin` has its own pages for both
+    (`src/admin/index.tsx`).
 
 Inside a route: `validate()` for params, query and body, then the service call. Loo writes
 add the kill-switch gate, write limiters and guards: see [write safety](write-safety.md).
@@ -214,8 +260,13 @@ Facts that matter when you change them:
   first (`geohashParamSchema`); legacy GraphQL passes it through unchanged. The shortest REST
   prefix is `MIN_GEOHASH_PREFIX_LENGTH`.
 - **Proximity** uses `ST_DistanceSphere` (`src/services/loo/sql.ts`). There is no GIST index.
+- **Features** (`accessible`, `radar`, `baby_change` and the rest) are nullable booleans:
+  `null` means unknown.
 - **Removal** is a soft delete: `active = false`, with `removal_category`, `removal_reason` and
-  `duplicate_of`. Most queries filter on `active`.
+  `duplicate_of` (a foreign key to another toilet). Most queries filter on `active`.
+- **Pending changes**: `type` is `create`, `update`, `remove` or `restore`, and `status` is
+  `pending`, `approved` or `rejected` (both checked in the database). `loo_id` is null for a
+  new toilet and has no foreign key; `payload` holds the change.
 - **Opening times**: 7 entries, Monday first. `null` means unknown and `[]` closed. An equal
   pair, or `00:00`–`24:00`, means 24 hours. Overnight ranges are allowed.
   Rules: `packages/opening-hours`.
@@ -233,7 +284,8 @@ Facts that matter when you change them:
 ## Database connection
 
 - `src/middleware/services.ts` takes `HYPERDRIVE ?? TEST_HYPERDRIVE` and builds a new Prisma
-  client per request. `src/routes/areas/index.ts` builds its own.
+  client per request. `/api/areas`, legacy GraphQL, the readiness check and the cron steps
+  build their own (`src/with-prisma.ts` or `createPrismaClient`).
 - Local `wrangler dev` connects as `toiletmap_web`, the least-privilege role the deployed
   workers use. `test/integration/db-grants.spec.ts` checks its grants. Tests connect as
   `postgres` (`test/integration/utils/env.ts`).
@@ -281,13 +333,15 @@ are built, styled and linked to the site is in the
 - **Cross-site requests.** The proxy requires a same-origin `Origin` on writes
   ([client security](../apps/toiletmap-client/docs/security.md#api-proxy)). The server
   requires the same of any cookie-authenticated write (`src/middleware/csrf.ts`), and sends
-  CORS headers only to `ALLOWED_ORIGINS`, never with credentials.
+  CORS headers only to `ALLOWED_ORIGINS` (legacy GraphQL: to any origin), never with
+  credentials.
 - **Who can write** and what is queued: [write safety](write-safety.md).
 - **Database role.** The workers connect as `toiletmap_web`, which can read and write
   toilets but not delete them. `test/integration/db-grants.spec.ts` pins its grants.
 - **Personal data** lives in `toilets.contributors` and `updated_by_sub`, the snapshots in
-  `audit.record_version`, `pending_change` (`ip`, `submitted_by`, `submitter_sub`) and
-  `feedback.email`. Logs and Slack never carry it (`PERSONAL_DATA_KEYS` in
+  `audit.record_version`, `pending_change` (`ip`, `submitted_by`, `submitter_sub`,
+  `reviewed_by` and the text typed into `payload`) and `feedback` (`email`, and its text).
+  Logs and Slack never carry it (`PERSONAL_DATA_KEYS` in
   `src/utils/logger.ts`). To remove a person's data, use the
   [erase runbook](runbooks/erase-contributor.md).
 - **Headers and CSP**: [client security](../apps/toiletmap-client/docs/security.md) for the
@@ -302,7 +356,7 @@ are built, styled and linked to the site is in the
   place, `apps/toiletmap-client/src/api/issues.ts`, which maps them onto form fields: change
   it with the shape. `validate("json", …)` answers 415 to a body sent with another content
   type (Hono would read it as `{}`); no body at all is still validated as `{}`.
-- Anything thrown reaches `app.onError`: a 500 with a generic body, unless
+- Anything thrown outside `/admin` reaches `app.onError`: a 500 with a generic body, unless
   `ENVIRONMENT=development` (`src/utils/environment.ts`; unset counts as public). It logs
   "Unhandled error" with method, path, the error and `signedIn`. A Hono `HTTPException` under
   500 (a body that is not valid JSON, from the validator) keeps its status, answers
@@ -321,8 +375,9 @@ The REST response shapes the site reads (a toilet, the lists, search, statistics
 search and queued-write bodies, the dataset manifest and its file table), the limits both
 sides enforce, the map's filter bitmask and the postcode patterns are in
 `packages/api-contract`. Its schemas drop fields they do not know, because the two
-workers deploy separately; the server's integration tests check that `GET /api/loos/:id`
-and the proximity search send exactly the contract (other endpoints are not checked). The
+workers deploy separately; the server's integration tests check that the REST read
+endpoints and the 202 body send exactly the contract (`readContract`); `/dump`, `/updates`
+and place search are not checked. The
 site's worker parses with them (`src/server/loadLoo.ts`,
 `src/server/dataset.ts`). Browser code takes only their types and the Zod-free
 `@toiletmap/api-contract/limits` and `/geohash` (the geohash coding the legacy GraphQL
@@ -344,7 +399,7 @@ Server (`apps/toiletmap-server`):
 | `src/common/`, `src/utils/` | Constants, schemas, validator, logger, helpers |
 | `src/docs/` | OpenAPI document and Swagger UI |
 | `test/unit/`, `test/admin/`, `test/integration/` | Tests; see [testing](testing.md) |
-| `test/fixtures/` | Legacy GraphQL and dataset export fixtures (do not edit) |
+| `test/fixtures/` | Pinned outputs: legacy GraphQL and dataset export (do not edit), the stable API surface (rewritten only by the server's `api:baseline` script) and a legacy dataset sample |
 
 Client (`apps/toiletmap-client/src`): see the folder map in the
 [client README](../apps/toiletmap-client/README.md#folders).

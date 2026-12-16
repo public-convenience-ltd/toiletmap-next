@@ -1,41 +1,46 @@
 import type { LooSearchSort } from "@toiletmap/api-contract/limits";
 import { Prisma } from "../../prisma";
 import type { SearchQuery } from "../../routes/loos/schemas";
+import type { RawLooRow } from "./types";
 
 // Centralised SQL fragments for read-heavy loo operations.
 
-const BASE_COLUMNS: readonly Prisma.Sql[] = [
-  Prisma.sql`loo.id`,
-  Prisma.sql`loo.name`,
-  Prisma.sql`loo.created_at`,
-  Prisma.sql`loo.updated_at`,
-  Prisma.sql`loo.verified_at`,
-  Prisma.sql`loo.geohash`,
-  Prisma.sql`loo.accessible`,
-  Prisma.sql`loo.active`,
-  Prisma.sql`loo.all_gender`,
-  Prisma.sql`loo.attended`,
-  Prisma.sql`loo.automatic`,
-  Prisma.sql`loo.baby_change`,
-  Prisma.sql`loo.children`,
-  Prisma.sql`loo.men`,
-  Prisma.sql`loo.women`,
-  Prisma.sql`loo.urinal_only`,
-  Prisma.sql`loo.notes`,
-  Prisma.sql`loo.no_payment`,
-  Prisma.sql`loo.payment_details`,
-  Prisma.sql`loo.removal_reason`,
-  Prisma.sql`loo.removal_category`,
-  Prisma.sql`loo.duplicate_of`,
-  Prisma.sql`loo.opening_times`,
-  Prisma.sql`loo.radar`,
-  Prisma.sql`loo.location`,
-  Prisma.sql`loo.area_id`,
-  Prisma.sql`area.name AS area_name`,
-  Prisma.sql`area.type AS area_type`,
+/**
+ * The columns of the raw SQL reads, keyed by the field of `RawLooRowSchema` each one fills, so
+ * that a field the schema needs and the query leaves out does not compile.
+ */
+const BASE_COLUMNS: readonly Prisma.Sql[] = Object.values({
+  id: Prisma.sql`loo.id`,
+  name: Prisma.sql`loo.name`,
+  created_at: Prisma.sql`loo.created_at`,
+  updated_at: Prisma.sql`loo.updated_at`,
+  verified_at: Prisma.sql`loo.verified_at`,
+  geohash: Prisma.sql`loo.geohash`,
+  accessible: Prisma.sql`loo.accessible`,
+  active: Prisma.sql`loo.active`,
+  all_gender: Prisma.sql`loo.all_gender`,
+  attended: Prisma.sql`loo.attended`,
+  automatic: Prisma.sql`loo.automatic`,
+  baby_change: Prisma.sql`loo.baby_change`,
+  children: Prisma.sql`loo.children`,
+  men: Prisma.sql`loo.men`,
+  women: Prisma.sql`loo.women`,
+  urinal_only: Prisma.sql`loo.urinal_only`,
+  notes: Prisma.sql`loo.notes`,
+  no_payment: Prisma.sql`loo.no_payment`,
+  payment_details: Prisma.sql`loo.payment_details`,
+  removal_reason: Prisma.sql`loo.removal_reason`,
+  removal_category: Prisma.sql`loo.removal_category`,
+  duplicate_of: Prisma.sql`loo.duplicate_of`,
+  opening_times: Prisma.sql`loo.opening_times`,
+  radar: Prisma.sql`loo.radar`,
+  location: Prisma.sql`loo.location`,
+  area_id: Prisma.sql`loo.area_id`,
+  area_name: Prisma.sql`area.name AS area_name`,
+  area_type: Prisma.sql`area.type AS area_type`,
   // The count only: contributor names stay out of these reads.
-  Prisma.sql`COALESCE(cardinality(loo.contributors), 0)::int AS contributors_count`,
-];
+  contributors_count: Prisma.sql`COALESCE(cardinality(loo.contributors), 0)::int AS contributors_count`,
+} satisfies Record<keyof RawLooRow, Prisma.Sql>);
 
 const joinColumns = (columns: readonly Prisma.Sql[]) => Prisma.join(columns, ",\n      ");
 

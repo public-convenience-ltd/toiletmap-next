@@ -28,10 +28,11 @@ so also after a client-only deploy, and after a failed client deploy.
 client's `public/sprites/solid.svg` and `src/assets/logo.svg` (the admin build copies them).
 Client: anything under `apps/toiletmap-client/`, including Markdown content under its `src/`
 and `public/`. `packages/`, `apps/toiletmap-design-system/`, the root `package.json`,
-`pnpm-lock.yaml`, `pnpm-workspace.yaml` and the workflow itself deploy both. These deploy
-nothing (the migrate job still runs): `docs/`, `apps/*/docs/`, other Markdown,
-`apps/toiletmap-server/test/`, `apps/toiletmap-client/e2e/` and `*.test.ts(x)`. A manual run,
-a re-run, or a push that cannot be compared deploys both workers.
+`pnpm-lock.yaml`, `pnpm-workspace.yaml` and the workflow itself deploy both. Anything else
+deploys nothing (the migrate job still runs), including, inside the trees above, `docs/`,
+`apps/*/docs/`, other Markdown, `apps/toiletmap-server/test/`, `apps/toiletmap-client/e2e/`
+and `*.test.ts(x)`. A manual run, a re-run, or a push that cannot be compared deploys both
+workers.
 
 `migrate`, `deploy-server` and `deploy-client` also require `refs/heads/main`, so "Run
 workflow" from another branch deploys nothing. The `production` environment's main-only
@@ -65,8 +66,9 @@ pnpm --filter toiletmap-client run deploy   # build:production, then deploy
 
 `run` is required, because pnpm has a built-in `deploy` command. The server deploy assumes
 `pnpm prisma:generate` and `pnpm build:client` have run in `apps/toiletmap-server`, and it
-skips the secrets check. Neither runs migrations: run the workflow, or `supabase db push`,
-first. Always deploy the client with `pnpm run deploy`: a plain `pnpm build` has no `API`
+skips the secrets check. Neither runs migrations: run the workflow first, or from
+`apps/toiletmap-server` run `supabase db push --db-url` with the production connection string,
+as the `migrate` job does. Always deploy the client with `pnpm run deploy`: a plain `pnpm build` has no `API`
 binding (see the [client README](../apps/toiletmap-client/README.md#deploy)). It skips the
 built-asset check (`pnpm check:assets`) that CI and the workflow run after the build.
 
@@ -75,6 +77,20 @@ built-asset check (`pnpm check:assets`) that CI and the workflow run after the b
 Write migrations as described in [AGENTS.md](../AGENTS.md#hard-rules). Production applies them
 in the `migrate` job above. Staging: `supabase-migrations-stage.yml` pushes them to the staging
 project on every push to `postgres-staging`, or by hand from any branch.
+
+To add one, in `apps/toiletmap-server`:
+
+1. Add `YYYYMMDDHHMMSS_description.sql` to `supabase/migrations/`, with a `-- Rollback:`
+   comment (`test/unit/migration-rules.test.ts` checks both).
+2. Grant `toiletmap_web` what the workers need. `test/integration/db-grants.spec.ts` pins its
+   table privileges; extend it for a new table or privilege.
+3. Edit `prisma/schema.prisma` by hand to match: no script pulls it from the database. A
+   private column can stay unmapped, as `updated_by_sub` does.
+4. Until the cutover the legacy site writes to the same tables, as `toiletmap_web`, so a new
+   column must be nullable or have a default, and no new constraint or trigger may reject its
+   writes.
+5. Apply it locally with `pnpm exec supabase migration up --local`, and run the integration
+   tests.
 
 ## After a deploy
 
@@ -177,7 +193,9 @@ For data loss, use Supabase backups or point-in-time recovery.
 
 ## Switching to manual deploys
 
-Delete the `push:` trigger from `deploy-production.yml`, leaving `workflow_dispatch`. Then
+Delete the `push:` trigger from `deploy-production.yml`, leaving `workflow_dispatch`, and
+change the trigger test in `apps/toiletmap-server/test/unit/deploy-workflows.test.ts` in the
+same pull request. Then
 deploy from Actions, Deploy Production, Run workflow, with `main` selected. A manual run
 deploys both workers.
 

@@ -100,13 +100,32 @@ running the old site code. So add the new shape, switch the site to it, and remo
 in a later pull request. If the `/dump` tuple changes, bump `MAP_CACHE_SCHEMA_VERSION`
 (`apps/toiletmap-client/src/api/mapCache.ts`).
 
+### Adding an operation
+
+1. Zod schemas for the input in `src/routes/<area>/schemas.ts`, and for the response in
+   `@toiletmap/api-contract` if the site reads it.
+2. A thin route: `validate()`, one service call, return its result. A new router is mounted
+   in `src/app.ts`.
+3. The operation in `src/docs/openapi.ts` and its stability in `operationStability`, then
+   `pnpm docs:generate`. A stable one also needs `pnpm api:baseline`
+   ([above](#compatibility)).
+4. A write goes through the [write pipeline](../../docs/write-safety.md).
+   `test/unit/write-routes.test.ts` fails until the new route is reviewed and listed.
+5. If the browser calls it outside `/api/loos`, allow its path in the site's proxy
+   (`apps/toiletmap-client/src/server/proxy.ts`,
+   [API proxy](../toiletmap-client/docs/security.md#api-proxy)).
+6. Integration tests in `test/integration/<area>.spec.ts` (`readContract` checks a body
+   against its schema), and a row in [read caching](../../docs/architecture.md#read-caching)
+   for a GET.
+
 ### API input limits
 
 These apply to every caller. Constants are in `src/common/constants.ts`, or in
 `packages/api-contract/src/limits.ts` when the site uses them too (`MAX_SEARCH_OFFSET`).
 
 - Unknown query parameters on `GET /api/loos*` are a 400, so a cache-buster such as `?_=123`
-  is refused. An unknown body field on `POST /api/feedback` is a 400 too.
+  is refused; `GET /api/loos/:id` does not check its query yet. An unknown body field on a loo
+  write or `POST /api/feedback` is a 400 too.
 - An empty query value (or only whitespace) counts as absent for the `/search` filters, the
   `true`/`false` flags and the numbers: it takes the default, and a blank `lat` or `lng` is a
   400. Numbers are written in decimal, with an optional sign, fraction and exponent
@@ -125,10 +144,14 @@ These apply to every caller. Constants are in `src/common/constants.ts`, or in
 - `/proximity`: `radius` at most `MAX_PROXIMITY_RADIUS`. Coordinates are rounded to
   `PROXIMITY_COORDINATE_DECIMALS` places (about 1 m) first.
 - **Heavy reads** take a stricter per-IP limit on top of the read limit: `/search` with
-  `limit` over `HEAVY_SEARCH_LIMIT` or starting past row `HEAVY_SEARCH_OFFSET`, the shortest geohash prefixes and `/proximity` beyond
+  `limit` over `HEAVY_SEARCH_LIMIT` or skipping more than `HEAVY_SEARCH_OFFSET` rows, the
+  shortest geohash prefixes and `/proximity` beyond
   `HEAVY_PROXIMITY_RADIUS`. Wide legacy GraphQL queries share it. Confirmed admins skip it on
   REST routes.
 - Loo write bodies are capped at `LOO_WRITE_BODY_MAX_BYTES` (`src/routes/loos/index.ts`).
+- Text lengths: `LOO_NAME_MAX_LENGTH`, `LOO_TEXT_MAX_LENGTH`, `REPORT_DETAILS_MAX_LENGTH`,
+  `SEARCH_TEXT_MAX_LENGTH`, `GEOCODE_QUERY_MIN_LENGTH` and `GEOCODE_QUERY_MAX_LENGTH`, and the
+  `FEEDBACK_*` lengths.
 
 ### Geocoding
 
@@ -145,8 +168,8 @@ sets these rules:
 - The query is never logged.
 - Results are not for other applications. With `SITE_PROXY_SECRET` set (both workers;
   [deployment](../../docs/deployment.md#where-secrets-live)) the server answers only the site's
-  worker, and refuses anyone else (403 `forbidden`) before the cache, the limits and Nominatim
-  (`src/middleware/require-site-proxy.ts`). The site's proxy forwards a search only from its
+  worker, and refuses anyone else (403 `forbidden`) before the cache, the `geocode` limit and
+  Nominatim; only the shared read limit comes first (`src/middleware/require-site-proxy.ts`). The site's proxy forwards a search only from its
   own pages.
 
 ### Legacy GraphQL compatibility endpoint

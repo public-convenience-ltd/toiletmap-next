@@ -1,3 +1,4 @@
+import { type ColumnField, MUTATION_COLUMNS } from "./mutation";
 import type { Coordinates, LooMutationAttributes, LooResponse, OpeningTimes } from "./types";
 
 /**
@@ -42,28 +43,15 @@ const openingTimesEqual = (a: OpeningTimes, b: OpeningTimes): boolean => {
  */
 export type LooDiffBase = LooResponse & { areaId?: string | null };
 
-type ScalarKey = Exclude<keyof LooMutationAttributes, "openingTimes" | "location" | "areaId">;
+/**
+ * The fields compared value by value: every column field but `areaId`, which is compared below
+ * because the base may not know it.
+ */
+type ScalarKey = Exclude<ColumnField, "areaId">;
 
-const SCALAR_KEYS = [
-  "name",
-  "accessible",
-  "active",
-  "allGender",
-  "attended",
-  "automatic",
-  "babyChange",
-  "children",
-  "men",
-  "women",
-  "urinalOnly",
-  "radar",
-  "notes",
-  "noPayment",
-  "paymentDetails",
-  "removalReason",
-  "removalCategory",
-  "duplicateOf",
-] as const satisfies readonly ScalarKey[];
+const SCALAR_KEYS = (Object.keys(MUTATION_COLUMNS) as ColumnField[]).filter(
+  (key): key is ScalarKey => key !== "areaId",
+);
 
 /**
  * Returns only the fields of `mutation` that would actually change `existing`, typed as the
