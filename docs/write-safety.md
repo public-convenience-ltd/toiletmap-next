@@ -179,13 +179,19 @@ Reads, feedback and other admin actions are never affected. How to change it:
 ## Moderation
 
 Queued changes are reviewed at `/admin/pending`, oldest first: approve applies the change,
-reject closes it. Each card shows only what would change, and warns when the toilet changed
-after the change was sent. Approval is bound to the version the moderator saw
-(`reviewedUpdatedAt`): if the toilet changes in between, nothing is applied. A stored change is
-read with the current schemas (`src/services/pending-change/payloads.ts`); one they refuse is
-shown as unreadable and cannot be approved, so it stays in the queue until it is rejected or the
-reader is fixed. A new toilet queued without a location is one of these; its card says to reject
-it. The page shows the submitter's contributor name or "Anonymous", never
+reject closes it. Each card shows only what would change. A move says how far and which way
+it goes; a new toilet lists the toilets already on the map within
+`REVIEW_NEARBY_RADIUS_METRES` (`src/common/constants.ts`); both link to the spot on the site's
+map when `PUBLIC_SITE_URL` is set. A signed-in sender's move of more than
+`MAX_DIRECT_MOVE_METRES` is named as why it was queued; no other reason is stored, so none
+is shown. When the toilet was saved after the change was sent, the card names the fields that
+differ from the toilet as it was then (its audit snapshot), marking those the change also sets,
+or only warns when the audit trail has no snapshot of that version. Approval is bound to the
+version the moderator saw (`reviewedUpdatedAt`): if the toilet changes in between, nothing is
+applied. A stored change is read with the current schemas
+(`src/services/pending-change/payloads.ts`); one they refuse is shown as unreadable and cannot
+be approved, so it stays in the queue until it is rejected or the reader is fixed. A new toilet queued without a location is one of these; its card says to reject
+it. The page shows the submitter's contributor name or "Not signed in", never
 their IP or Auth0 sub. Approve and reject are refused while `write_mode` is `read-only`.
 Changes to one toilet are not merged: where two set the same field, the one approved last is
 kept. So a card says how many other changes to its toilet are waiting, whether any was sent
