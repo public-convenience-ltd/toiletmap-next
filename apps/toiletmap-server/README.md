@@ -100,6 +100,24 @@ running the old site code. So add the new shape, switch the site to it, and remo
 in a later pull request. If the `/dump` tuple changes, bump `MAP_CACHE_SCHEMA_VERSION`
 (`apps/toiletmap-client/src/api/mapCache.ts`).
 
+### Adding an operation
+
+1. Zod schemas for the input in `src/routes/<area>/schemas.ts`, and for the response in
+   `@toiletmap/api-contract` if the site reads it.
+2. A thin route: `validate()`, one service call, return its result. A new router is mounted
+   in `src/app.ts`.
+3. The operation in `src/docs/openapi.ts` and its stability in `operationStability`, then
+   `pnpm docs:generate`. A stable one also needs `pnpm api:baseline`
+   ([above](#compatibility)).
+4. A write goes through the [write pipeline](../../docs/write-safety.md).
+   `test/unit/write-routes.test.ts` fails until the new route is reviewed and listed.
+5. If the browser calls it outside `/api/loos`, allow its path in the site's proxy
+   (`apps/toiletmap-client/src/server/proxy.ts`,
+   [API proxy](../toiletmap-client/docs/security.md#api-proxy)).
+6. Integration tests in `test/integration/<area>.spec.ts` (`readContract` checks a body
+   against its schema), and a row in [read caching](../../docs/architecture.md#read-caching)
+   for a GET.
+
 ### API input limits
 
 These apply to every caller. Constants are in `src/common/constants.ts`, or in

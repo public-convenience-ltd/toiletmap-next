@@ -49,39 +49,76 @@ Other services, none of them on the main path:
 | OpenStreetMap tiles | browser (map, location picker) | Map images |
 | Cloudflare Turnstile (optional, off unless `TURNSTILE_SECRET_KEY` is set) | server (`POST /api/feedback`) | Bot check on feedback |
 
-Words used below: an **island** is a Preact component that runs in the browser on an
-otherwise server-rendered page. An **isolate** is one running copy of a worker; its memory
-is not shared with other copies and can vanish at any time. The **edge cache** is
-Cloudflare's shared HTTP cache (`caches.default`). The **kill switch** is the `write_mode`
-value in KV, which can hold or stop writes ([write safety](write-safety.md#kill-switch)).
+Words used below:
+
+- An **island** is a Preact component that runs in the browser on an otherwise
+  server-rendered page.
+- An **isolate** is one running copy of a worker. Its memory is not shared with other copies
+  and can vanish at any time.
+- The **edge cache** is Cloudflare's shared HTTP cache (`caches.default`).
+- A **service binding** lets the client worker call the server worker inside Cloudflare,
+  without a public request.
+- A **direct** write changes `toilets` at once; a **queued** one becomes a `pending_change`
+  row for a moderator. The **kill switch** is the `write_mode` value in KV, which can hold or
+  stop writes ([write safety](write-safety.md#kill-switch)).
+- A **geohash** is a base32 name for a grid cell. Each extra character names a smaller cell
+  inside it, so a prefix matches every toilet in a larger cell.
+- A **map tuple** is `[id, geohash, filterMask]`. The mask has one bit for each filter feature
+  that is true (`FILTER_BITS` in `packages/api-contract/src/limits.ts`).
+- The **legacy site** is the earlier Next.js site at www.toiletmap.org.uk, in another
+  repository. It shares the production database until the **cutover** moves its domain here.
+- A **machine-to-machine token** is one an Auth0 application gets with its own client secret,
+  with no user behind it.
 
 ## How a request flows
 
 ### Opening the map
 
+```mermaid
+sequenceDiagram
+  participant M as Map island
+  participant I as IndexedDB
+  participant S as Server, via the /api proxy
+  participant T as Other tabs
+  M->>I: Read the saved dataset and cursor
+  alt Nothing saved
+    M->>S: GET /api/loos/dump
+    S-->>M: Every active toilet as a tuple, and a cursor
+    M->>I: Save them
+  end
+  loop At once, then every POLL_INTERVAL_MS, when the tab is shown and when back online
+    M->>S: GET /api/loos/updates?since=cursor
+    S-->>M: Changed tuples, removed ids, next cursor
+    M->>I: Merge and save
+    M-->>T: The change, over a BroadcastChannel
+  end
+  M->>S: GET /api/loos/:id on a click, with If-None-Match
+  S-->>M: The details, or 304
+  M->>I: Save the details
+  Note over M,I: Offline or failed: the saved details, else a basic panel from the tuple
+```
+
 1. The client worker renders the page. The map is an island.
-2. The island shows the dataset it saved in IndexedDB on the last visit, if any. Otherwise it
-   fetches `GET /api/loos/dump` through the proxy: every active toilet as a small
-   `[id, geohash, filterMask]` tuple. The response has an ETag and is cached at the edge.
-3. It then asks `GET /api/loos/updates?since=<cursor>` for what changed, every
-   `POLL_INTERVAL_MS`, whenever the tab becomes visible again and when the browser comes back
-   online. The cursor always comes from the server, which rewinds it by `SYNC_CURSOR_OVERLAP_SECONDS` so a slow transaction
-   is never missed. A request that fails, or outlasts `SYNC_TIMEOUT_MS`, leaves the saved
-   dataset on screen and backs off. With nothing saved, the map says the toilets couldn't be
-   loaded, offers Retry, and tries again after `FIRST_LOAD_RETRY_MS`.
+2. The island shows the dataset it saved on the last visit, if any. Otherwise it fetches the
+   dump: every active toilet as a `[id, geohash, filterMask]` tuple, with an ETag and cached at
+   the edge. Because the dump may come from a cache, `/updates` corrects it at once.
+3. The cursor always comes from the server, which rewinds it by
+   `SYNC_CURSOR_OVERLAP_SECONDS` so a slow transaction is never missed. A request that fails,
+   or outlasts `SYNC_TIMEOUT_MS`, leaves the saved dataset on screen and backs off. With
+   nothing saved, the map says the toilets couldn't be loaded, offers Retry, and tries again
+   after `FIRST_LOAD_RETRY_MS`.
 4. The whole dataset stays in the browser, so panning, clustering and filtering need no
-   requests. Tabs share updates over a `BroadcastChannel`.
-5. Clicking a toilet fetches `GET /api/loos/:id`, revalidated with its ETag. A `/loos/:id`
-   page hands the island the toilet its server-side load found, which opens at once and is
-   then checked with the API. Only a 404 counts as "not found": any other failure keeps the
-   address and opens what step 6 allows, else offers Retry.
-6. Offline (or after a failure, or `LOO_DETAIL_TIMEOUT_MS`), a toilet opened before opens from
-   the details saved in IndexedDB, saying when they were saved. Any other toilet opens a basic
-   panel from its map tuple (features from the filter mask, directions from the geohash), which
-   the details replace once they load.
+   requests.
+5. A `/loos/:id` page hands the island the toilet its server-side load found, which opens at
+   once and is then checked with the API. Only a 404 counts as "not found". After any other
+   failure, offline, or past `LOO_DETAIL_TIMEOUT_MS`, a toilet opened before opens from its
+   saved details, saying when they were saved (up to `SAVED_LOO_DETAILS_LIMIT` are kept). Any
+   other toilet opens a basic panel from its map tuple (features from the filter mask,
+   directions from the geohash), which the details replace once they load. Without either, the
+   map offers Retry.
 
 Code: `apps/toiletmap-client/src/api/mapCache.ts` and `src/components/LooMap/useMapData.ts`,
-and `src/api/loos.ts` and `src/api/savedLooDetails.ts` for steps 5 and 6; the server side is
+and `src/api/loos.ts` and `src/api/savedLooDetails.ts` for step 5; the server side is
 `getAllCompressed` and `getUpdates` in
 `apps/toiletmap-server/src/services/loo/sync.ts`.
 
@@ -223,8 +260,13 @@ Facts that matter when you change them:
   first (`geohashParamSchema`); legacy GraphQL passes it through unchanged. The shortest REST
   prefix is `MIN_GEOHASH_PREFIX_LENGTH`.
 - **Proximity** uses `ST_DistanceSphere` (`src/services/loo/sql.ts`). There is no GIST index.
+- **Features** (`accessible`, `radar`, `baby_change` and the rest) are nullable booleans:
+  `null` means unknown.
 - **Removal** is a soft delete: `active = false`, with `removal_category`, `removal_reason` and
-  `duplicate_of`. Most queries filter on `active`.
+  `duplicate_of` (a foreign key to another toilet). Most queries filter on `active`.
+- **Pending changes**: `type` is `create`, `update`, `remove` or `restore`, and `status` is
+  `pending`, `approved` or `rejected` (both checked in the database). `loo_id` is null for a
+  new toilet and has no foreign key; `payload` holds the change.
 - **Opening times**: 7 entries, Monday first. `null` means unknown and `[]` closed. An equal
   pair, or `00:00`–`24:00`, means 24 hours. Overnight ranges are allowed.
   Rules: `packages/opening-hours`.

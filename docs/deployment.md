@@ -78,6 +78,20 @@ Write migrations as described in [AGENTS.md](../AGENTS.md#hard-rules). Productio
 in the `migrate` job above. Staging: `supabase-migrations-stage.yml` pushes them to the staging
 project on every push to `postgres-staging`, or by hand from any branch.
 
+To add one, in `apps/toiletmap-server`:
+
+1. Add `YYYYMMDDHHMMSS_description.sql` to `supabase/migrations/`, with a `-- Rollback:`
+   comment (`test/unit/migration-rules.test.ts` checks both).
+2. Grant `toiletmap_web` what the workers need. `test/integration/db-grants.spec.ts` pins its
+   table privileges; extend it for a new table or privilege.
+3. Edit `prisma/schema.prisma` by hand to match: no script pulls it from the database. A
+   private column can stay unmapped, as `updated_by_sub` does.
+4. Until the cutover the legacy site writes to the same tables, as `toiletmap_web`, so a new
+   column must be nullable or have a default, and no new constraint or trigger may reject its
+   writes.
+5. Apply it locally with `pnpm exec supabase migration up --local`, and run the integration
+   tests.
+
 ## After a deploy
 
 The `smoke` job covers the basics. To check more by hand:

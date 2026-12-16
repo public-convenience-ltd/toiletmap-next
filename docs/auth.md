@@ -60,16 +60,19 @@ requests are not affected.
 ## Admin access
 
 Every `/admin` page needs `access:admin` in the token **and** confirmed now by the Auth0
-Management API (`checkAdminAccess`, applied by `requireAdminRole`). The user must also not be
+Management API (`checkAdminAccess`, applied by `requireAdminRole`), and the user must not be
 blocked. Answers are cached per user for `MANAGEMENT_CACHE_TTL_MS` (60 s,
-`src/auth/auth0-lookups.ts`), and during an Auth0 outage the last good answer
-is used for `PERMISSION_GRACE_MS`. Otherwise the page is a 403. When Auth0
-confirms the user is not an admin, or is blocked, the page says "Admin access required" and
-the session is cleared. When Auth0 could not be asked (no Management credentials) or did not
-answer, the page says admin access could not be checked and what to do, and the session is
-kept. Without a custom page the JSON message is "Forbidden: Admin access could not be
-confirmed". Previews get their Management credentials from GitHub secrets
-([deployment](deployment.md#previews)).
+`src/auth/auth0-lookups.ts`).
+
+| Auth0 says | Page | Session |
+| --- | --- | --- |
+| Admin, not blocked | Opens | Kept |
+| Not an admin, or blocked | 403 "Admin access required" | Cleared |
+| Nothing: no Management credentials, or no answer | 403 saying access could not be checked, and what to do. In an outage the last good answer counts for `PERMISSION_GRACE_MS` first. | Kept |
+
+Without a custom page the JSON message is "Forbidden: Admin role required" or "Forbidden:
+Admin access could not be confirmed". Previews get their Management credentials from GitHub
+secrets ([deployment](deployment.md#previews)).
 
 Two exceptions trust the token's claim alone. One is local development
 (`ENVIRONMENT=development` without Management credentials). The other is a machine-to-machine
@@ -101,11 +104,33 @@ read-only. It calls only `GET /api/v2/users/{id}` (block status) and
 
 ## Website sign-in
 
-The client worker runs its own authorization-code flow with the client secret, `state` and
-`nonce` (`apps/toiletmap-client/src/pages/auth/`): `/auth/login?returnTo=<path>`,
-`/auth/callback`, `/auth/logout`. It sets httpOnly `access_token` and `id_token` cookies and
-a readable `signed_in=1` flag. The proxy attaches the access token to API writes. Error pages
-and `returnTo` rules: [client security](../apps/toiletmap-client/docs/security.md#sign-in-returnto-and-error-pages).
+The client worker runs its own authorization-code flow with the client secret
+(`apps/toiletmap-client/src/pages/auth/`), and its proxy turns the session cookie into a bearer
+token for writes. Reads go without one.
+
+```mermaid
+sequenceDiagram
+  participant B as Browser
+  participant C as Site worker
+  participant A as Auth0
+  participant S as Server worker
+  B->>C: GET /auth/login?returnTo=path
+  C-->>B: Redirect to Auth0, with state and nonce cookies
+  B->>A: Sign in
+  A-->>B: Redirect to /auth/callback with a code
+  B->>C: GET /auth/callback
+  C->>A: Exchange the code, with the client secret
+  C-->>B: httpOnly access_token and id_token cookies, readable signed_in=1
+  B->>C: PUT /api/loos/:id with cookies, from the same origin
+  C->>S: The same request with a Bearer token, and no cookies
+  S->>A: Signing keys, and whether the user is blocked (both cached)
+  S-->>C: 200 written, or 202 queued
+  C-->>B: The response
+```
+
+`/admin` signs in the same way on the server itself ([admin sign-in](#admin-sign-in)), with its
+own cookies, which the server reads directly. `/auth/logout` clears the site's cookies and
+the Auth0 session. Error pages and `returnTo` rules: [client security](../apps/toiletmap-client/docs/security.md#sign-in-returnto-and-error-pages).
 
 ## Environment variables
 

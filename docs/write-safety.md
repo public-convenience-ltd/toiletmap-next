@@ -117,6 +117,20 @@ at one spot differ in some field and are both kept. Queued, a repeat is the same
 same submitter (Auth0 sub, or IP when anonymous) still pending: it returns that change's id,
 202, without spending the queued-write limit.
 
+## Edits and conflicts
+
+An edit sends only the fields the user changed, with `baseUpdatedAt`, the `updatedAt` the form
+loaded (`buildLooPatch` in `apps/toiletmap-client/src/components/LooForm/payload.ts`). Report
+and restore accept it too. If the toilet has changed since, the answer is 409 `conflict` with
+`current`, and nothing is written or queued. The form then names the fields both people
+changed and offers "Load latest and keep my changes", which re-bases the form on `current`.
+Unsaved forms are kept in sessionStorage with the version they started from (`draft.ts`
+beside it), so an edit survives a reload or a sign-in; a restored draft never overwrites a
+newer value without asking. A queued edit stores its base in
+`pending_change.base_updated_at`. Approval writes only the stored fields that still differ
+from the toilet as it is then, and the card warns when the base is stale
+([moderation](#moderation)).
+
 ## Daily cap
 
 `ACCOUNT_DAILY_CAP` limits one account's direct removals, restores and moves, counted together,

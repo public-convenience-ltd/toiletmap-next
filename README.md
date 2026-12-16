@@ -21,6 +21,9 @@ by Public Convenience Ltd. This monorepo holds:
 | `packages/opening-hours` | `@toiletmap/opening-hours`: opening-times validation, formatting and open-now |
 | `packages/api-contract` | `@toiletmap/api-contract`: REST response schemas (Zod) and shared limits, used by both workers |
 
+The three packages export their TypeScript source (`exports` in each `package.json`), so they
+have no build step.
+
 ## Run it locally
 
 1. Install Docker. Run `nvm use` (Node version from `.nvmrc`) and `corepack enable` (the pnpm
@@ -62,6 +65,7 @@ server's typechecks and a Wrangler dry-run deploy. More in [docs/testing.md](doc
 | Topic | Where |
 | --- | --- |
 | How the system fits together | [docs/architecture.md](docs/architecture.md) |
+| Rules for any change, migrations | [AGENTS.md](AGENTS.md#hard-rules); [migrations](docs/deployment.md#migrations) |
 | Who can write, queueing, caps, kill switch | [docs/write-safety.md](docs/write-safety.md) |
 | Sign-in, tokens, admin access | [docs/auth.md](docs/auth.md) |
 | Running tests | [docs/testing.md](docs/testing.md); Playwright: [apps/toiletmap-client/e2e/README.md](apps/toiletmap-client/e2e/README.md) |
@@ -82,7 +86,8 @@ server's typechecks and a Wrangler dry-run deploy. More in [docs/testing.md](doc
 
 ## Contributing
 
-Open a pull request; the template lists the checks. `pnpm check:fix` runs Biome with fixes,
+Open a pull request; the template lists the checks. Every change follows the
+[hard rules](AGENTS.md#hard-rules), whoever writes it. `pnpm check:fix` runs Biome with fixes,
 and a pre-commit hook (`.husky/pre-commit`, turned on by `pnpm bootstrap`) runs it on staged
 files. Merging to `main` deploys to production (see
 [docs/deployment.md](docs/deployment.md)). AI agents: read [AGENTS.md](AGENTS.md).

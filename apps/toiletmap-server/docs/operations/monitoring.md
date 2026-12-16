@@ -63,7 +63,15 @@ The client worker logs CSP reports as `[csp] ...` lines
 
 ## Incidents
 
-Runbooks are in `docs/runbooks/` at the repository root: the
-[kill switch](../../../../docs/runbooks/kill-switch.md),
-[revert one account](../../../../docs/runbooks/revert-by-account.md) and
-[erase a contributor](../../../../docs/runbooks/erase-contributor.md).
+First checks:
+
+1. `GET /health/ready` on the server and the site's home page, as the deploy's `smoke` job
+   does.
+2. Workers Logs for "Unhandled error" and the lines above.
+3. If a deploy just ran, [roll back](../../../../docs/deployment.md#rolling-back).
+4. If Auth0 is down, reads go on, signed-in writes are queued and `/admin` closes after
+   `PERMISSION_GRACE_MS` ([admin access](../../../../docs/auth.md#admin-access)).
+5. If bad data is arriving, use the [kill switch](../../../../docs/runbooks/kill-switch.md),
+   then [revert one account](../../../../docs/runbooks/revert-by-account.md).
+
+The other runbook is [erase a contributor](../../../../docs/runbooks/erase-contributor.md).
