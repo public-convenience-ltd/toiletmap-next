@@ -11,8 +11,14 @@ import {
   auth0ErrorKind,
   cleanAuthErrorDescription,
 } from "../../utils/authError";
+import { hasAdminPermission } from "../../utils/permissions";
 import { RETURN_TO_COOKIE, safeReturnTo, sessionMaxAge } from "../../utils/returnTo";
-import { LEGACY_USER_INFO_COOKIE, SIGNED_IN_COOKIE, SIGNED_IN_VALUE } from "../../utils/session";
+import {
+  ADMIN_LINK_COOKIE,
+  LEGACY_USER_INFO_COOKIE,
+  SIGNED_IN_COOKIE,
+  SIGNED_IN_VALUE,
+} from "../../utils/session";
 
 const SESSION_COOKIE_OPTS = {
   httpOnly: true,
@@ -115,7 +121,15 @@ export const GET: APIRoute = async (context) => {
     cookies.set("id_token", tokenData.id_token, sessionCookieOpts);
     cookies.set("access_token", tokenData.access_token, sessionCookieOpts);
     // A value-less flag for "Sign out" in the header; the profile is never in a readable cookie.
-    cookies.set(SIGNED_IN_COOKIE, SIGNED_IN_VALUE, { ...sessionCookieOpts, httpOnly: false });
+    const flagCookieOpts = { ...sessionCookieOpts, httpOnly: false };
+    cookies.set(SIGNED_IN_COOKIE, SIGNED_IN_VALUE, flagCookieOpts);
+    // Shows "Admin" in the menu; the admin tool checks access itself. A flag left by an earlier
+    // session in this browser goes when this token has no admin permission.
+    if (hasAdminPermission(tokenData.access_token)) {
+      cookies.set(ADMIN_LINK_COOKIE, SIGNED_IN_VALUE, flagCookieOpts);
+    } else {
+      cookies.delete(ADMIN_LINK_COOKIE, { ...SESSION_COOKIE_OPTS, httpOnly: false });
+    }
     cookies.delete(LEGACY_USER_INFO_COOKIE, { path: "/" });
 
     return redirect(returnTo);

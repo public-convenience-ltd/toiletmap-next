@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { canWriteDirectlyFromToken } from "./permissions";
+import { canWriteDirectlyFromToken, hasAdminPermission } from "./permissions";
 
 const b64url = (value: unknown) =>
   btoa(JSON.stringify(value)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
@@ -37,5 +37,27 @@ describe("canWriteDirectlyFromToken", () => {
     const inAnHour = Math.floor(Date.now() / 1000) + 3600;
     expect(canWriteDirectlyFromToken(token({ exp: inAnHour }))).toBe(true);
     expect(canWriteDirectlyFromToken(token({ exp: 1 }))).toBe(false);
+  });
+});
+
+describe("hasAdminPermission", () => {
+  it("is true when the permissions claim lists access:admin", () => {
+    expect(hasAdminPermission(token({ permissions: ["access:admin"] }))).toBe(true);
+    expect(hasAdminPermission(token({ permissions: ["read:loos", "access:admin"] }))).toBe(true);
+  });
+
+  it("is false without it, or for a claim that isn't a list", () => {
+    expect(hasAdminPermission(token({ permissions: [] }))).toBe(false);
+    expect(hasAdminPermission(token({ permissions: ["access:admin:x"] }))).toBe(false);
+    expect(hasAdminPermission(token({ sub: "auth0|1" }))).toBe(false);
+    expect(hasAdminPermission(token({ permissions: "access:admin" }))).toBe(false);
+    expect(hasAdminPermission(token({ permissions: { 0: "access:admin" } }))).toBe(false);
+  });
+
+  it("is false for a token that isn't a readable JWT", () => {
+    expect(hasAdminPermission("not-a-jwt")).toBe(false);
+    expect(hasAdminPermission("a.b!!.c")).toBe(false);
+    expect(hasAdminPermission("")).toBe(false);
+    expect(hasAdminPermission(undefined)).toBe(false);
   });
 });

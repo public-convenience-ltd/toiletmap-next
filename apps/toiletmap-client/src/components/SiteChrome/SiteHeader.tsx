@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { type FooterLink, Header } from "toiletmap-design-system";
 import { currentPath, loginHref, returnToOf } from "../../utils/returnTo";
-import { hasSessionCookie, siteNavLinks } from "../../utils/siteNav";
+import { hasAdminLinkCookie, hasSessionCookie, siteNavLinks } from "../../utils/siteNav";
 
 export interface SiteHeaderProps {
   logoSrc: string;
@@ -10,6 +10,11 @@ export interface SiteHeaderProps {
    * request to read cookies from): the header then reads the session cookie in the browser.
    */
   isAuthenticated?: boolean;
+  /**
+   * Has the admin-link flag, as the server saw it (an "Admin" link when signed in). Left out
+   * with isAuthenticated on prerendered pages, where the header reads the cookie too.
+   */
+  isAdmin?: boolean;
   /** "Sign in" link (see loginHref), as rendered on the server. */
   signInHref: string;
   /**
@@ -26,11 +31,13 @@ export interface SiteHeaderProps {
 export default function SiteHeader({
   logoSrc,
   isAuthenticated,
+  isAdmin,
   signInHref,
   signInFollowsPage = false,
   drawerLinks,
 }: SiteHeaderProps) {
   const [signedIn, setSignedIn] = useState(isAuthenticated ?? false);
+  const [admin, setAdmin] = useState(isAdmin ?? false);
   const [href, setHref] = useState(signInHref);
   const hrefRef = useRef(href);
   hrefRef.current = href;
@@ -38,14 +45,17 @@ export default function SiteHeader({
   useEffect(() => {
     if (isAuthenticated !== undefined) {
       setSignedIn(isAuthenticated);
+      setAdmin(isAdmin ?? false);
       return;
     }
     try {
       setSignedIn(hasSessionCookie(document.cookie));
+      setAdmin(hasAdminLinkCookie(document.cookie));
     } catch {
       setSignedIn(false);
+      setAdmin(false);
     }
-  }, [isAuthenticated]);
+  }, [isAuthenticated, isAdmin]);
 
   useEffect(() => {
     if (!signInFollowsPage) {
@@ -77,7 +87,7 @@ export default function SiteHeader({
   return (
     <Header
       logoSrc={logoSrc}
-      navLinks={siteNavLinks({ isAuthenticated: signedIn, signInHref: href })}
+      navLinks={siteNavLinks({ isAuthenticated: signedIn, isAdmin: admin, signInHref: href })}
       drawerLinks={drawerLinks}
     />
   );

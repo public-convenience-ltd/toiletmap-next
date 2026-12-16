@@ -34,7 +34,7 @@ import { formStateFromLoo } from "./payload";
 
 const pendingKey = (looId: string) => `toiletmap-pending:${looId}`;
 /** The edit form's notice that this visitor already has a change to the toilet waiting. */
-const WAITING = /^You already have a change to this toilet waiting for review/;
+const WAITING = "You have a change to this toilet waiting for review";
 
 // The real cache module runs (against fake-indexeddb); this spy wraps it so tests can
 // assert the read-your-writes call and simulate a cache failure.
@@ -312,7 +312,12 @@ afterEach(async () => {
 const renderEdit = (
   loo: LooDetail = makeLoo(),
   isAuthenticated = true,
-  extra: { skipReview?: boolean; canWriteDirectly?: boolean; queueMode?: boolean } = {},
+  extra: {
+    skipReview?: boolean;
+    canWriteDirectly?: boolean;
+    queueMode?: boolean;
+    largeMovesDirect?: boolean;
+  } = {},
 ) =>
   render(
     <LooForm
@@ -583,12 +588,17 @@ describe("LooForm (edit)", () => {
     expect(screen.queryByRole("textbox", { name: /latitude|longitude/i })).toBeNull();
   });
 
-  it("tells the picker whether the user's changes go live (for the big-move sentence)", () => {
+  it("tells the picker whether a moderator checks a big move on its own (for its sentence)", () => {
     renderEdit(makeLoo(), true, { canWriteDirectly: true });
-    expect(pickerProps.last).toMatchObject({ canWriteDirectly: true });
+    expect(pickerProps.last).toMatchObject({ moderatorChecksBigMove: true });
     cleanup();
+    // Every change is checked: the save line says so, the picker only gives the distance.
     renderEdit(makeLoo(), false);
-    expect(pickerProps.last).toMatchObject({ canWriteDirectly: false });
+    expect(pickerProps.last).toMatchObject({ moderatorChecksBigMove: false });
+    cleanup();
+    // Big moves go live too: nothing for a moderator to check.
+    renderEdit(makeLoo(), true, { canWriteDirectly: true, largeMovesDirect: true });
+    expect(pickerProps.last).toMatchObject({ moderatorChecksBigMove: false });
   });
 
   it("opens the other toilet's edit page or restore flow from the picker's prompts", async () => {
@@ -882,12 +892,37 @@ describe("LooForm (edit)", () => {
         pendingAccount="a1"
       />,
     );
-    const notice = screen.getByText(WAITING);
-    // All three facts: one is waiting, the form doesn't include it, a new one is separate.
+    // Short: a title, then that the form is the live toilet and anything sent is separate.
+    const title = screen.getByRole("heading", { level: 2, name: WAITING });
+    const notice = title.closest(".notice") as HTMLElement;
+    expect(notice.classList).toContain("notice--info");
+    expect(notice.classList).not.toContain("notice--compact");
     expect(notice).toHaveTextContent(
-      /^You already have a change to this toilet waiting for review, sent on \d+ \w+\. This form shows the toilet as it is on the map now, without that change\. Anything you send now is reviewed as a separate change, and a moderator will see both\.$/,
+      /^You have a change to this toilet waiting for review\s*This form shows the toilet as it is on the map now\. Anything you send is reviewed separately\.$/,
     );
-    expect(notice.closest(".notice")?.classList).toContain("notice--info");
+  });
+
+  it("puts what needs acting on before what is only information", async () => {
+    const user = userEvent.setup();
+    localStorage.setItem(
+      pendingKey(LOO_ID),
+      JSON.stringify({
+        kind: "edit",
+        pendingId: "p1",
+        at: new Date().toISOString(),
+        account: null,
+      }),
+    );
+    renderEdit(makeLoo(), false);
+    await user.clear(nameInput());
+    await user.click(saveButton());
+    const summary = (await screen.findByText("There's a problem")).closest(".notice") as Element;
+    const waiting = screen.getByRole("heading", { name: WAITING });
+    expect(
+      summary.compareDocumentPosition(waiting) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    // The focus target for problems is still the summary.
+    await waitFor(() => expect(document.activeElement).toBe(summary.closest("[tabindex]")));
   });
 
   it("says on the queued screen that the earlier change is still waiting too", async () => {
@@ -1393,6 +1428,38 @@ describe("LooForm: the review sheet is the one confirmation for a move", () => {
     expect(within(sheet).queryByRole("button", { name: "Confirm and save" })).toBeNull();
   });
 
+  it("a move over 50 m by someone whose big moves go live: the sheet, button and save line say so", async () => {
+    const user = userEvent.setup();
+    fetchMock.mockResolvedValue(jsonResponse(200, makeLoo({ name: "Renamed" })));
+    renderEdit(makeLoo(), true, { canWriteDirectly: true, largeMovesDirect: true });
+    await changeName(user, "Renamed");
+    await user.click(screen.getByRole("button", { name: "Stub: move pin far" }));
+    // The save line still says it goes live, and is the Save button's description.
+    expect(screen.getAllByText(LIVE_STRAIGHT_AWAY)).toHaveLength(1);
+    expect(saveButton()).toHaveAccessibleDescription(LIVE_STRAIGHT_AWAY);
+    await user.click(saveButton());
+
+    const sheet = await screen.findByRole("dialog", { name: "Check your changes" });
+    expect(reviewLines()).toContainEqual(expect.stringMatching(/^Location: Moved \d+(\.\d)? km/));
+    expect(within(sheet).getByText(LIVE_STRAIGHT_AWAY)).toBeInTheDocument();
+    expect(within(sheet).queryByText(/moderator/)).toBeNull();
+    expect(within(sheet).getByRole("button", { name: "Confirm and save" })).toBeInTheDocument();
+    expect(within(sheet).queryByRole("button", { name: "Send for review" })).toBeNull();
+  });
+
+  it("a big move goes live but the server queues it anyway: the result says why", async () => {
+    // Told it would go live (an answer from before something changed): the queued screen
+    // gives the server's reason rather than pretend it was expected.
+    const user = userEvent.setup();
+    fetchMock.mockResolvedValue(
+      jsonResponse(202, { queued: true, id: "pending-move", reason: "large_move" }),
+    );
+    renderEdit(makeLoo(), true, { canWriteDirectly: true, largeMovesDirect: true });
+    await user.click(screen.getByRole("button", { name: "Stub: move pin far" }));
+    await saveAndConfirm(user);
+    expect(await screen.findByText(/^Because the toilet moved more than 50 m/)).toBeInTheDocument();
+  });
+
   it("a signed-in user's queued move over 50 m: the result says what they were told", async () => {
     const user = userEvent.setup();
     fetchMock.mockResolvedValue(
@@ -1572,7 +1639,7 @@ describe("LooForm review sheet", () => {
   it("tells a signed-in user in queue mode that moderators are checking every change", async () => {
     const user = userEvent.setup();
     const QUEUE_MODE =
-      "Moderators are checking every change at the moment, so they'll check your change before it appears on the map.";
+      "Moderators are checking every change at the moment, so your change will appear on the map if a moderator approves it.";
     fetchMock.mockResolvedValue(
       jsonResponse(202, { queued: true, id: "pending-q", reason: "queue_mode" }),
     );
@@ -1596,7 +1663,7 @@ describe("LooForm review sheet", () => {
     render(<LooForm mode="add" initialData={null} isAuthenticated queueMode />);
     expect(
       screen.getByText(
-        "Moderators are checking every change at the moment, so they'll check the new toilet before it appears on the map.",
+        "Moderators are checking every change at the moment, so the new toilet will appear on the map if a moderator approves it.",
       ),
     ).toBeInTheDocument();
     expect(screen.queryByText(ADD_MODERATOR_WILL_CHECK)).toBeNull();
@@ -1617,20 +1684,20 @@ describe("LooForm review sheet", () => {
   it.each([
     [
       "large_move",
-      "Because the toilet moved more than 50 m, a moderator will check your change before it appears on the map.",
+      "Because the toilet moved more than 50 m, your change will appear on the map if a moderator approves it.",
     ],
     [
       "daily_cap",
-      "You've removed, restored or moved a lot of toilets recently, so a moderator will check your change before it appears on the map.",
+      "You've removed, restored or moved a lot of toilets recently, so your change will appear on the map if a moderator approves it.",
     ],
     [
       "queue_mode",
-      "Moderators are checking every change at the moment, so they'll check your change before it appears on the map.",
+      "Moderators are checking every change at the moment, so your change will appear on the map if a moderator approves it.",
     ],
     // No reason: an account the server couldn't confirm (or won't say more about).
     [
       undefined,
-      "We couldn't confirm your account just now, so a moderator will check your change before it appears on the map.",
+      "We couldn't confirm your account just now, so your change will appear on the map if a moderator approves it.",
     ],
   ])(
     "says why when the server queues (%s) a save it was expected to apply",
@@ -1688,30 +1755,37 @@ describe("LooForm review sheet", () => {
 
 /** The sticky bar with Cancel and Save. */
 const actionBar = () => saveButton().closest("[data-action-bar]") as HTMLElement;
-/** The "goes live / a moderator will check" notice above the questions. */
+/** The "goes live / a moderator will check" line beside the Save button. */
 const saveNotice = () => {
   const text = screen.getByText(
     /^(Your change will go live|A moderator will check|The toilet will go on the map)/,
   );
-  return text.closest(".notice") as HTMLElement;
+  return text.closest("p") as HTMLElement;
 };
+const SIGN_IN_TO_TRACK = "Sign in to keep track of your changes";
 
 describe("LooForm save notice", () => {
-  it("tells a signed-in user once, above the questions, that their change goes live", () => {
+  it("tells a signed-in user once, as plain text by the Save button, that their change goes live", () => {
     renderEdit(makeLoo(), true, { canWriteDirectly: true });
     expect(screen.getAllByText(LIVE_STRAIGHT_AWAY)).toHaveLength(1);
     expect(screen.queryByText(MODERATOR_WILL_CHECK)).toBeNull();
-    const notice = saveNotice();
-    // Under the heading, before the first question, and not in the action bar.
+    const line = saveNotice();
+    // Not a banner: plain text after the questions, just before the bar that holds Save.
+    expect(line.closest(".notice")).toBeNull();
     expect(
-      screen.getByRole("heading", { level: 1 }).compareDocumentPosition(notice) &
-        Node.DOCUMENT_POSITION_FOLLOWING,
+      nameInput().compareDocumentPosition(line) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
     expect(
-      notice.compareDocumentPosition(nameInput()) & Node.DOCUMENT_POSITION_FOLLOWING,
+      line.compareDocumentPosition(actionBar()) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
-    expect(actionBar()).not.toContainElement(notice);
-    expect(within(notice).queryByRole("link")).toBeNull();
+    expect(actionBar()).not.toContainElement(line);
+    expect(within(line).queryByRole("link")).toBeNull();
+    // It is the Save button's description, with the hint for why Save is disabled.
+    expect(saveButton().getAttribute("aria-describedby")?.split(" ")).toEqual([
+      line.id,
+      "save-hint",
+    ]);
+    expect(saveButton()).toHaveAccessibleDescription(`${LIVE_STRAIGHT_AWAY} ${NO_CHANGES_HINT}`);
   });
 
   it("tells a signed-in user whose session has expired a moderator will check, without a sign-in link", () => {
@@ -1728,13 +1802,56 @@ describe("LooForm save notice", () => {
     // A new toilet, not "your change".
     expect(screen.getAllByText(ADD_MODERATOR_WILL_CHECK)).toHaveLength(1);
     expect(screen.queryByText(MODERATOR_WILL_CHECK)).toBeNull();
-    const notice = saveNotice();
-    expect(within(notice).getByRole("link", { name: "Sign in" })).toHaveAttribute(
+    const line = saveNotice();
+    expect(line.closest(".notice")).toBeNull();
+    // It promises tracking, not that signing in publishes the change.
+    expect(line).toHaveTextContent(`${ADD_MODERATOR_WILL_CHECK} ${SIGN_IN_TO_TRACK}.`);
+    expect(within(line).getByRole("link", { name: SIGN_IN_TO_TRACK })).toHaveAttribute(
       "href",
       `/auth/login?returnTo=${encodeURIComponent("/loos/add?lat=51.5&lng=-0.1&zoom=17")}`,
     );
-    // Only the one link (the bar has no status line of its own any more).
-    expect(screen.getAllByRole("link", { name: "Sign in" })).toHaveLength(1);
+    expect(screen.getAllByRole("link", { name: /^Sign in/ })).toHaveLength(1);
+    // (jsdom's description puts a space after the link, before the full stop.)
+    expect(saveButton().getAttribute("aria-describedby")).toBe(line.id);
+    expect(saveButton()).toHaveAccessibleDescription(
+      new RegExp(`^${ADD_MODERATOR_WILL_CHECK} ${SIGN_IN_TO_TRACK} ?\\.$`),
+    );
+  });
+
+  it("is not said again while the review sheet says it", async () => {
+    const user = userEvent.setup();
+    renderEdit(makeLoo(), true, { canWriteDirectly: true });
+    await changeName(user, "Renamed");
+    await user.click(saveButton());
+    expect(within(reviewSheet()).getByText(LIVE_STRAIGHT_AWAY)).toBeInTheDocument();
+    expect(screen.getAllByText(LIVE_STRAIGHT_AWAY)).toHaveLength(1);
+    expect(saveButton()).not.toHaveAttribute("aria-describedby");
+  });
+
+  it("keeps the notices at the top of the form one size: none is compact", async () => {
+    const user = userEvent.setup();
+    localStorage.setItem(
+      pendingKey(LOO_ID),
+      JSON.stringify({
+        kind: "edit",
+        pendingId: "p1",
+        at: new Date().toISOString(),
+        account: null,
+      }),
+    );
+    renderEdit(makeLoo(), false);
+    await user.clear(nameInput());
+    await user.click(saveButton());
+    const summary = (await screen.findByText("There's a problem")).closest(".notice");
+    const waiting = screen.getByRole("heading", { name: WAITING }).closest(".notice");
+    // The banners above the questions (error summary, alerts, draft conflict, waiting change,
+    // restored draft), not the location picker's own notices inside its question card.
+    const firstQuestion = nameInput().closest("section") as HTMLElement;
+    const top = Array.from(document.querySelectorAll(".notice")).filter(
+      (el) => el.compareDocumentPosition(firstQuestion) & Node.DOCUMENT_POSITION_FOLLOWING,
+    );
+    expect(top).toEqual(expect.arrayContaining([summary, waiting]));
+    for (const notice of top) expect(notice.classList).not.toContain("notice--compact");
   });
 
   it("tells a signed-in user adding a toilet it goes on the map straight away", () => {
@@ -1756,7 +1873,30 @@ describe("LooForm save notice", () => {
     await user.click(screen.getByRole("button", { name: "Stub: move pin far" }));
     expect(screen.queryByText(LIVE_STRAIGHT_AWAY)).toBeNull();
     expect(screen.queryByText(MODERATOR_WILL_CHECK)).toBeNull();
+    expect(saveButton()).not.toHaveAttribute("aria-describedby");
   });
+
+  it("still says a big move goes live when the user's big moves do", async () => {
+    const user = userEvent.setup();
+    renderEdit(makeLoo(), true, { canWriteDirectly: true, largeMovesDirect: true });
+    await user.click(screen.getByRole("button", { name: "Stub: move pin far" }));
+    expect(screen.getAllByText(LIVE_STRAIGHT_AWAY)).toHaveLength(1);
+  });
+
+  it.each([
+    ["signed out", false],
+    ["signed in, changes checked", true],
+  ] as const)(
+    "never promises a big move goes live when nothing else does (%s)",
+    async (_, isAuthenticated) => {
+      // The flag only matters for someone whose changes go live at all.
+      const user = userEvent.setup();
+      renderEdit(makeLoo(), isAuthenticated, { canWriteDirectly: false, largeMovesDirect: true });
+      await user.click(screen.getByRole("button", { name: "Stub: move pin far" }));
+      expect(screen.getAllByText(MODERATOR_WILL_CHECK)).toHaveLength(1);
+      expect(screen.queryByText(LIVE_STRAIGHT_AWAY)).toBeNull();
+    },
+  );
 });
 
 describe("LooForm sticky action bar", () => {
@@ -1776,14 +1916,14 @@ describe("LooForm sticky action bar", () => {
     renderEdit(makeLoo(), true, { canWriteDirectly: true });
     expect(saveButton()).toBeDisabled();
     expect(saveButton()).toHaveAccessibleName("No changes to save");
-    // The hint is the disabled button's description, not a line of its own.
-    expect(saveButton()).toHaveAccessibleDescription(NO_CHANGES_HINT);
+    // The hint is the disabled button's description (after what Save does), not a line of its own.
+    expect(saveButton()).toHaveAccessibleDescription(`${LIVE_STRAIGHT_AWAY} ${NO_CHANGES_HINT}`);
 
     await changeName(user, "Renamed");
     await user.click(facility("Men").getByLabelText("No"));
     expect(saveButton()).toHaveTextContent("Save 2 changes");
     expect(saveButton()).toBeEnabled();
-    expect(saveButton()).not.toHaveAttribute("aria-describedby");
+    expect(saveButton()).toHaveAccessibleDescription(LIVE_STRAIGHT_AWAY);
     expect(screen.queryByText(NO_CHANGES_HINT)).toBeNull();
 
     await changeName(user, "High Street toilets");
@@ -1795,7 +1935,8 @@ describe("LooForm sticky action bar", () => {
     renderAdd();
     expect(saveButton()).toHaveTextContent("Add toilet");
     expect(saveButton()).toBeDisabled();
-    expect(saveButton()).not.toHaveAttribute("aria-describedby");
+    // No "change any answer" hint on the add form: only what Save will do.
+    expect(saveButton()).toHaveAccessibleDescription(ADD_MODERATOR_WILL_CHECK);
     await user.type(nameInput(), "X");
     expect(saveButton()).toBeEnabled();
   });

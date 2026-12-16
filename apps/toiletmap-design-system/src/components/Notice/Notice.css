@@ -12,12 +12,15 @@
   --notice-on-accent: var(--notice-info-on-accent);
   --notice-disc-ring: transparent;
   --notice-disc-size: 1.5rem;
+  --notice-padding-block: var(--space-xs);
+  /* The first line's height (the font size × the line height below). */
+  --notice-line: calc(var(--text-0) * 1.5);
 
   display: flex;
   align-items: flex-start;
   gap: var(--space-xs);
   box-sizing: border-box;
-  padding: var(--space-xs) var(--space-s);
+  padding: var(--notice-padding-block) var(--space-s);
   border: 1.5px solid var(--notice-edge);
   border-radius: var(--radius-lg);
   background: var(--notice-surface);
@@ -163,14 +166,27 @@
   margin-block-start: var(--space-xs);
 }
 
+/*
+ * The dismiss (×) button: a tap-sized circle, centred on the first line of text in both sizes,
+ * reaching into the padding above and below it by the same amount so it adds no height to a
+ * one-line notice. Its glyph sits as far in from the end edge as the disc's centre is from the
+ * start edge.
+ */
 .notice__dismiss {
   flex: none;
+  box-sizing: border-box;
   min-width: var(--tap-min);
   min-height: var(--tap-min);
-  /* Pull the button into the padding so it doesn't add height to a one-line notice. */
-  margin-block: calc(-1 * var(--space-2xs));
-  margin-inline-end: calc(-1 * var(--space-2xs));
+  margin-block: calc((var(--notice-line) - var(--tap-min)) / 2);
+  margin-inline-end: calc((var(--notice-disc-size) - var(--tap-min)) / 2);
+  padding: 0;
+  border-radius: var(--radius-pill);
   color: var(--color-text);
+}
+
+/* Where the button is taller than the first line and the padding together, the plate grows. */
+.notice:has(> .notice__dismiss) {
+  padding-block: max(var(--notice-padding-block), calc((var(--tap-min) - var(--notice-line)) / 2));
 }
 
 /*
@@ -181,8 +197,10 @@
  */
 .notice--compact {
   --notice-disc-size: 1.25rem;
+  --notice-padding-block: var(--space-2xs);
+  --notice-line: calc(var(--text--1) * 1.5);
   gap: var(--space-2xs);
-  padding: var(--space-2xs) var(--space-xs);
+  padding: var(--notice-padding-block) var(--space-xs);
   border-radius: 12px;
   font-size: var(--text--1);
 }
@@ -198,17 +216,6 @@
 
 .notice--compact .notice__actions {
   margin-block-start: var(--space-2xs);
-}
-
-/*
- * The tap-sized button is centred on the first line (1.5 × the compact text size), as far as
- * the notice's top padding allows, and pulled into the padding below so a one-line notice
- * isn't made much taller by it.
- */
-.notice--compact .notice__dismiss {
-  margin-block: max(calc((var(--text--1) * 1.5 - var(--tap-min)) / 2), calc(-1 * var(--space-2xs)))
-    calc(-1 * var(--space-3xs) - 2px);
-  margin-inline-end: calc(-1 * var(--space-3xs));
 }
 
 /* Forced colours drop backgrounds: keep the disc as an outlined circle. */

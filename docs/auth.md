@@ -19,7 +19,8 @@ and their caches are in `src/auth/auth0-lookups.ts`.
   (`packages/auth/src/fetch-timeout.ts`), reading the body included. A timeout counts as
   Auth0 not answering: the fallbacks on this page run, and a callback shows its sign-in error.
 - **Permissions** come from the token's `permissions` claim. The only one the code checks is
-  `access:admin` (`src/common/permissions.ts`).
+  `access:admin` (`src/common/permissions.ts`). The site reads it, unverified, only to show its
+  menu's "Admin" link.
 
 ## Server middleware
 
@@ -120,7 +121,7 @@ sequenceDiagram
   A-->>B: Redirect to /auth/callback with a code
   B->>C: GET /auth/callback
   C->>A: Exchange the code, with the client secret
-  C-->>B: httpOnly access_token and id_token cookies, readable signed_in=1
+  C-->>B: httpOnly access_token and id_token cookies, readable signed_in=1 (and admin_link=1 with access:admin)
   B->>C: PUT /api/loos/:id with cookies, from the same origin
   C->>S: The same request with a Bearer token, and no cookies
   S->>A: Signing keys, and whether the user is blocked (both cached)
@@ -129,7 +130,8 @@ sequenceDiagram
 ```
 
 `/admin` signs in the same way on the server itself ([admin sign-in](#admin-sign-in)), with its
-own cookies, which the server reads directly. `/auth/logout` clears the site's cookies and
+own cookies, which the server reads directly. The site's menu links admins to it through the
+site's `/admin`, which redirects to the server's. `/auth/logout` clears the site's cookies and
 the Auth0 session. Error pages and `returnTo` rules: [client security](../apps/toiletmap-client/docs/security.md#sign-in-returnto-and-error-pages).
 
 ## Environment variables
@@ -160,15 +162,15 @@ values in `apps/toiletmap-client/wrangler.jsonc`. Secrets are set with `wrangler
   `CLOUDFLARE_ENV=development` when nothing else chose one. A client `.dev.vars` copied from the
   old `.dev.vars.example` is no longer needed: delete it.
 - Sign in at http://localhost:4321/auth/login (site) or http://localhost:8787/admin.
-  "Continue as Test User" is an admin (`access:admin`), "Sign in as Test Contributor" has no
-  permissions, and "Someone else" signs in any name and email (the subject comes from the
+  "Continue as Test User" is an admin (`access:admin`, so the site's menu has "Admin"),
+  "Sign in as Test Contributor" has no permissions, and "Someone else" signs in any name and email (the subject comes from the
   email), with `access:admin` if ticked. Locally the development config trusts the
   token's permissions (see [admin access](#admin-access)); a blocked user cannot be tried.
 - The workers share cookies on `localhost` (cookies ignore the port) and use the same client
   id there, so signing in on the site signs you in to `/admin` too, and signing out of the
   site signs you out of both. `/admin`'s own sign-in and sign-out, and the 403 that clears a
-  non-admin's session there, do not touch the site's `signed_in` flag, so the site's header
-  can say "Sign out" with no session until you sign in or out on the site.
+  non-admin's session there, do not touch the site's `signed_in` and `admin_link` flags, so the
+  site's header can say "Sign out" with no session until you sign in or out on the site.
 - The mock keeps its signing key in the server's node_modules/.cache/mock-auth folder (never
   committed), so restarts keep sessions. Delete it and restart `pnpm dev` to sign everyone out.
 - A bearer token for curl: `pnpm -s --filter toiletmap-server token:issue`. It is the mock

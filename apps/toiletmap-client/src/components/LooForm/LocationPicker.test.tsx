@@ -844,7 +844,7 @@ describe("LocationPicker: edit mode", () => {
         location={ORIGINAL}
         originalLocation={ORIGINAL}
         onChange={vi.fn()}
-        canWriteDirectly
+        moderatorChecksBigMove
       />,
     );
     await user.click(button("Change location"));
@@ -2150,7 +2150,7 @@ describe("LocationPicker: a small move is kept when you carry on with the form",
 
   it("announces the move as the map stops, once per settle", async () => {
     const user = userEvent.setup();
-    renderEdit({ canWriteDirectly: true });
+    renderEdit({ moderatorChecksBigMove: true });
     await user.click(button("Change location"));
     // Change location itself announces nothing: focus goes to the map, described by the line.
     expect(announced()).toBe("");
@@ -2167,9 +2167,11 @@ describe("LocationPicker: a small move is kept when you carry on with the form",
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
-  it("anonymous: a big move gives only the distance (every change of theirs is checked)", async () => {
+  it("anonymous, or big moves go live: a big move gives only the distance", async () => {
+    // LooForm passes false both for someone every change of theirs is checked for (the save
+    // line says so) and for someone whose big moves go live (nothing to check).
     const user = userEvent.setup();
-    renderEdit({ canWriteDirectly: false });
+    renderEdit({ moderatorChecksBigMove: false });
     await user.click(button("Change location"));
     pan(offset(ORIGINAL, 70, 0));
     expect(lineText()).toBe("Moved 70 m north.");
@@ -2180,7 +2182,7 @@ describe("LocationPicker: a small move is kept when you carry on with the form",
 
   it("reads out the big-move sentence when typed coordinates jump over 50 m", async () => {
     const user = userEvent.setup();
-    renderEdit({ canWriteDirectly: true });
+    renderEdit({ moderatorChecksBigMove: true });
     await user.click(screen.getByText("Enter coordinates"));
     const field = screen.getByRole("textbox", { name: "Latitude, longitude" });
     await user.clear(field);
@@ -2211,7 +2213,7 @@ describe("LocationPicker: a small move is kept when you carry on with the form",
       },
     });
     try {
-      renderEdit({ canWriteDirectly: true });
+      renderEdit({ moderatorChecksBigMove: true });
       await user.click(button("Change location"));
       await user.click(button("Use my location"));
       expect(announced()).toBe(`Map moved to your location. ${big("Moved 300 m east")}`);
@@ -2236,7 +2238,7 @@ describe("LocationPicker: a small move is kept when you carry on with the form",
       }
       return Promise.resolve(jsonResponse(200, { data: [] }));
     });
-    renderEdit({ canWriteDirectly: true });
+    renderEdit({ moderatorChecksBigMove: true });
     await user.click(button("Change location"));
     await user.type(screen.getByRole("searchbox", { name: "Search for a place" }), "Hyde{Enter}");
     await user.click(await screen.findByRole("button", { name: "Hyde Park" }));
@@ -2247,7 +2249,7 @@ describe("LocationPicker: a small move is kept when you carry on with the form",
 
   it("a jump within 50 m says the distance and to check the pin, in one message", async () => {
     const user = userEvent.setup();
-    renderEdit({ canWriteDirectly: true });
+    renderEdit({ moderatorChecksBigMove: true });
     await user.click(screen.getByText("Enter coordinates"));
     const field = screen.getByRole("textbox", { name: "Latitude, longitude" });
     await user.clear(field);
@@ -2901,7 +2903,7 @@ describe("LocationPicker: what the strip and buttons look like", () => {
         initial={ORIGINAL}
         originalLocation={ORIGINAL}
         onChange={vi.fn()}
-        canWriteDirectly
+        moderatorChecksBigMove
       />,
     );
     await user.click(button("Change location"));
@@ -3002,7 +3004,7 @@ describe("LocationPicker: one line, said once", () => {
         initial={ORIGINAL}
         originalLocation={ORIGINAL}
         onChange={vi.fn()}
-        canWriteDirectly
+        moderatorChecksBigMove
       />,
     );
     await user.click(button("Change location"));
@@ -3063,7 +3065,7 @@ describe("LocationPicker: one line, said once", () => {
         initial={ORIGINAL}
         originalLocation={ORIGINAL}
         onChange={vi.fn()}
-        canWriteDirectly
+        moderatorChecksBigMove
       />,
     );
     await user.click(button("Change location"));
@@ -3087,7 +3089,7 @@ describe("LocationPicker: one line, said once", () => {
           initial={ORIGINAL}
           originalLocation={ORIGINAL}
           onChange={vi.fn()}
-          canWriteDirectly
+          moderatorChecksBigMove
         />,
       );
       await user.click(button("Change location"));
@@ -3097,7 +3099,7 @@ describe("LocationPicker: one line, said once", () => {
           initial={ORIGINAL}
           originalLocation={ORIGINAL}
           onChange={vi.fn()}
-          canWriteDirectly
+          moderatorChecksBigMove
           blockedIssue="bigMove"
         />,
       );

@@ -167,11 +167,10 @@ export interface LocationPickerProps {
   /** Filled with the picker's handle, so the form can ask it to settle before saving. */
   controllerRef?: RefObject<LocationPickerHandle | null>;
   /**
-   * The user's changes go live (signed in, not blocked): a move over 50 m is then the one thing
-   * a moderator checks, and the line under the map says so. Anyone else's changes are all
-   * checked, which the form's own notice already says.
+   * The user's changes go live but a move over 50 m is checked by a moderator (LooForm decides
+   * it), and the line under the map says so. Otherwise it gives only the distance.
    */
-  canWriteDirectly?: boolean;
+  moderatorChecksBigMove?: boolean;
   /** What blocked the last Save (the form's error summary lists it): the line is its inline error. */
   blockedIssue?: PickerIssue | null;
 }
@@ -224,7 +223,7 @@ export default function LocationPicker({
   onPendingChange,
   onIssueChange,
   controllerRef,
-  canWriteDirectly = false,
+  moderatorChecksBigMove = false,
   blockedIssue = null,
 }: LocationPickerProps) {
   const uid = useId();
@@ -252,7 +251,7 @@ export default function LocationPicker({
     onChange,
     excludeId,
     mode,
-    canWriteDirectly,
+    moderatorChecksBigMove,
   });
   latest.current = {
     location,
@@ -260,7 +259,7 @@ export default function LocationPicker({
     onChange,
     excludeId,
     mode,
-    canWriteDirectly,
+    moderatorChecksBigMove,
   };
   /** A location kept since the last render (the prop catches up on the next one). */
   const committedRef = useRef<LatLng | null | undefined>(undefined);
@@ -586,7 +585,7 @@ export default function LocationPicker({
       jump: jumpRef.current,
       approximate: approximateRef.current,
       geoError: geoNow.kind === "error" ? geoNow.message : null,
-      canWriteDirectly: latest.current.canWriteDirectly,
+      moderatorChecksBigMove: latest.current.moderatorChecksBigMove,
       blocked: false,
       promptOpen: false,
     });
@@ -649,7 +648,7 @@ export default function LocationPicker({
     if (move) {
       if (source === "user" && panned && !move.unmoved) {
         message = crossedBig
-          ? bigMoveText(move, latest.current.canWriteDirectly)
+          ? bigMoveText(move, latest.current.moderatorChecksBigMove)
           : `${move.label}.`;
       }
     } else if (movedByUserRef.current && z >= MIN_CONFIRM_ZOOM) {
@@ -1560,7 +1559,7 @@ export default function LocationPicker({
     jump,
     approximate,
     geoError: geo.kind === "error" ? geo.message : null,
-    canWriteDirectly,
+    moderatorChecksBigMove,
     blocked: blocked && (liveIssue === "bigMove" || liveIssue === "jump"),
     promptOpen: prompt !== null,
   };

@@ -31,7 +31,7 @@ const edit = (over: Partial<LineState> = {}): LineState => ({
   jump: null,
   approximate: null,
   geoError: null,
-  canWriteDirectly: true,
+  moderatorChecksBigMove: true,
   blocked: false,
   promptOpen: false,
   ...over,
@@ -57,8 +57,8 @@ describe("lineFor: editing", () => {
       { text: BIG_TRUSTED, tone: "plain" },
     ],
     [
-      "11 a big move (anonymous): only the distance (every change of theirs is checked), plain",
-      edit({ move: moved(-128), canWriteDirectly: false }),
+      "11 a big move with no moderator sentence (anonymous, or big moves go live): the distance",
+      edit({ move: moved(-128), moderatorChecksBigMove: false }),
       { text: "Moved 128 m south.", tone: "plain" },
     ],
     [
@@ -68,7 +68,7 @@ describe("lineFor: editing", () => {
     ],
     [
       "12 Save blocked by a big move (anonymous): the same error",
-      edit({ move: moved(-128), blocked: true, canWriteDirectly: false }),
+      edit({ move: moved(-128), blocked: true, moderatorChecksBigMove: false }),
       { text: `Moved 128 m south. ${BIG_MOVE_ACTION}`, tone: "error" },
     ],
     [
@@ -130,7 +130,7 @@ describe("lineFor: editing", () => {
 
   it("uses the picker's distance format (under 1 m, km)", () => {
     expect(lineFor(edit({ move: moved(0.8) }))?.text).toBe("Moved under 1 m north.");
-    expect(lineFor(edit({ move: moved(1000), canWriteDirectly: false }))?.text).toBe(
+    expect(lineFor(edit({ move: moved(1000), moderatorChecksBigMove: false }))?.text).toBe(
       "Moved 1 km north.",
     );
   });

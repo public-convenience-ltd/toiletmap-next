@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 import { e2eName, getLoo, randomFixtureLocation } from "./support/api";
-import { expect, authedTest as test } from "./support/fixtures";
+import { contributorTest, expect, authedTest as test } from "./support/fixtures";
 import {
   box,
   jsonBody,
@@ -120,54 +120,60 @@ test.describe("location picker guard rails", () => {
     expect(after.location?.lat).toBeGreaterThan(origin.lat);
   });
 
-  test("edit: a move over 50 m warns and offers to add a new toilet", async ({ page, loos }) => {
-    const loo = await loos.create({}, "picker big move");
-    const origin = loo.location ?? { lat: 0, lng: 0 };
-    const form = await openEditForm(page, loo.id);
+  // A contributor (no permissions), whose big moves a moderator checks; the default e2e user is
+  // an admin, whose big moves go live (review.spec.ts).
+  contributorTest(
+    "edit: a move over 50 m warns and offers to add a new toilet",
+    async ({ page, loos }) => {
+      const loo = await loos.create({}, "picker big move");
+      const origin = loo.location ?? { lat: 0, lng: 0 };
+      const form = await openEditForm(page, loo.id);
 
-    await showOnMap(page, north(origin, 0.001));
-    // One sentence (the e2e user's changes go live): the distance and what happens to it.
-    await expect(form.picker.bigMoveLine).toBeVisible();
-    await expect(form.picker.line).toHaveText(
-      /^Moved 1\d\d m north, so a moderator will check it before it goes live\.$/,
-    );
-    await expect(form.picker.addInstead).toHaveAttribute(
-      "href",
-      /^\/loos\/add\?lat=[-\d.]+&lng=[-\d.]+&zoom=\d+$/,
-    );
+      await showOnMap(page, north(origin, 0.001));
+      // One sentence (the contributor's changes go live, the big move is checked): the distance
+      // and what happens to it.
+      await expect(form.picker.bigMoveLine).toBeVisible();
+      await expect(form.picker.line).toHaveText(
+        /^Moved 1\d\d m north, so a moderator will check it before it goes live\.$/,
+      );
+      await expect(form.picker.addInstead).toHaveAttribute(
+        "href",
+        /^\/loos\/add\?lat=[-\d.]+&lng=[-\d.]+&zoom=\d+$/,
+      );
 
-    // One message: no chip, no second notice, no question.
-    await expect(
-      page.getByText(/^Moved 1\d\d m/).and(page.locator(":not([role=status], [role=status] *)")),
-    ).toHaveCount(1);
-    await expect(page.getByText(/saved spot|same toilet/)).toHaveCount(0);
-    // Nothing kept yet: Reset would do what Cancel move does.
-    await expect(form.picker.reset).toHaveCount(0);
+      // One message: no chip, no second notice, no question.
+      await expect(
+        page.getByText(/^Moved 1\d\d m/).and(page.locator(":not([role=status], [role=status] *)")),
+      ).toHaveCount(1);
+      await expect(page.getByText(/saved spot|same toilet/)).toHaveCount(0);
+      // Nothing kept yet: Reset would do what Cancel move does.
+      await expect(form.picker.reset).toHaveCount(0);
 
-    // A big move is never kept by itself: Save says how to answer it in the summary, and the
-    // line turns into the inline error: the distance and the summary's words (no second field
-    // error).
-    await form.save.click();
-    const summaryLink = page.getByRole("link", {
-      name: "Choose “Use this location” to keep the move, or “Cancel move”.",
-    });
-    await expect(summaryLink).toBeVisible();
-    await expect(page.locator("#error-location")).toHaveText(
-      /^Moved 1\d\d m north\. Choose “Use this location” to keep the move, or “Cancel move”\.$/,
-    );
-    await expect(page.locator("#error-location")).toHaveCount(1);
-    await expect(form.review).toBeHidden();
-    // The summary link takes focus into the picker: to Use this location.
-    await summaryLink.click();
-    await expect(form.picker.useLocation).toBeFocused();
+      // A big move is never kept by itself: Save says how to answer it in the summary, and the
+      // line turns into the inline error: the distance and the summary's words (no second field
+      // error).
+      await form.save.click();
+      const summaryLink = page.getByRole("link", {
+        name: "Choose “Use this location” to keep the move, or “Cancel move”.",
+      });
+      await expect(summaryLink).toBeVisible();
+      await expect(page.locator("#error-location")).toHaveText(
+        /^Moved 1\d\d m north\. Choose “Use this location” to keep the move, or “Cancel move”\.$/,
+      );
+      await expect(page.locator("#error-location")).toHaveCount(1);
+      await expect(form.review).toBeHidden();
+      // The summary link takes focus into the picker: to Use this location.
+      await summaryLink.click();
+      await expect(form.picker.useLocation).toBeFocused();
 
-    // Cancel move goes back to where it was and ends the move.
-    await form.picker.cancel.click();
-    await expect(form.picker.line).toHaveCount(0);
-    await expect(form.picker.useLocation).toHaveCount(0);
-    await expect(form.picker.changeLocation).toBeFocused();
-    await expect(form.save).toBeDisabled();
-  });
+      // Cancel move goes back to where it was and ends the move.
+      await form.picker.cancel.click();
+      await expect(form.picker.line).toHaveCount(0);
+      await expect(form.picker.useLocation).toHaveCount(0);
+      await expect(form.picker.changeLocation).toBeFocused();
+      await expect(form.save).toBeDisabled();
+    },
+  );
 
   test("add: below zoom 17 the button is 'Zoom in to place the pin', never a disabled button", async ({
     page,

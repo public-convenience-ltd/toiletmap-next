@@ -3,10 +3,15 @@
  * Safe to import from both the worker and browser islands.
  */
 import { defaultFooterLinks, type FooterLink, type NavLink } from "toiletmap-design-system";
-import { SIGNED_IN_COOKIE } from "./session";
+import { ADMIN_LINK_COOKIE, SIGNED_IN_COOKIE } from "./session";
 
 export interface SiteNavOptions {
   isAuthenticated: boolean;
+  /**
+   * The visitor has the admin-link flag (ADMIN_LINK_COOKIE): adds "Admin" when signed in. It
+   * only shows the link; the admin tool checks access itself.
+   */
+  isAdmin?: boolean;
   /** Where "Sign in" goes: `/auth/login`, with a returnTo when the page wants one (loginHref). */
   signInHref: string;
 }
@@ -14,22 +19,30 @@ export interface SiteNavOptions {
 /** The signed-in visitor's private contributions page (src/pages/contributions.astro). */
 export const CONTRIBUTIONS_PATH = "/contributions";
 
+/** The site's way into the admin tool: a redirect to the server's /admin (src/pages/admin.ts). */
+export const ADMIN_PATH = "/admin";
+
 /** The blog lives at /posts; "Blog" is the label people know. */
 export const BLOG_PATH = "/posts";
 
-export function siteNavLinks({ isAuthenticated, signInHref }: SiteNavOptions): NavLink[] {
+export function siteNavLinks({
+  isAuthenticated,
+  isAdmin = false,
+  signInHref,
+}: SiteNavOptions): NavLink[] {
   return [
     { href: "/about", label: "About" },
     { href: BLOG_PATH, label: "Blog" },
     { href: "/contact", label: "Contact" },
     { href: "/feedback", label: "Feedback" },
+    // Signed in: their own contributions, with the plain links rather than beside the button.
+    ...(isAuthenticated ? [{ href: CONTRIBUTIONS_PATH, label: "Contributions" }] : []),
+    // Signed-in admins: the admin tool, next to it. The flag alone, signed out, shows nothing.
+    ...(isAuthenticated && isAdmin ? [{ href: ADMIN_PATH, label: "Admin" }] : []),
     { href: "/loos/add", label: "Add a toilet", button: true },
-    ...(isAuthenticated
-      ? [
-          { href: CONTRIBUTIONS_PATH, label: "Your contributions" },
-          { href: "/auth/logout", label: "Sign out" },
-        ]
-      : [{ href: signInHref, label: "Sign in" }]),
+    isAuthenticated
+      ? { href: "/auth/logout", label: "Sign out" }
+      : { href: signInHref, label: "Sign in" },
   ];
 }
 
@@ -48,17 +61,29 @@ export function siteFooterLinks(): FooterLink[] {
 }
 
 /**
- * Whether a `document.cookie` string holds a signed-in session: the value-less, non-httpOnly
- * `signed_in` flag set at sign-in (see src/utils/session.ts). For the header's Sign in /
- * Sign out link on prerendered pages, and {@link sessionEndedSinceLoad}; it decides nothing
- * about access.
+ * Whether a `document.cookie` string holds the cookie `name` with a non-empty value. For the
+ * value-less, non-httpOnly flags set at sign-in (see src/utils/session.ts), which the header
+ * reads on prerendered pages; they decide nothing about access.
  */
-export function hasSessionCookie(cookieString: string | null | undefined): boolean {
+function hasFlagCookie(cookieString: string | null | undefined, name: string): boolean {
   if (!cookieString) return false;
   return cookieString.split(";").some((part) => {
-    const [name, ...rest] = part.trim().split("=");
-    return name === SIGNED_IN_COOKIE && rest.join("=").trim().length > 0;
+    const [cookieName, ...rest] = part.trim().split("=");
+    return cookieName === name && rest.join("=").trim().length > 0;
   });
+}
+
+/**
+ * Whether a `document.cookie` string holds a signed-in session: the `signed_in` flag. For the
+ * header's Sign in / Sign out link on prerendered pages, and {@link sessionEndedSinceLoad}.
+ */
+export function hasSessionCookie(cookieString: string | null | undefined): boolean {
+  return hasFlagCookie(cookieString, SIGNED_IN_COOKIE);
+}
+
+/** Whether a `document.cookie` string holds the admin-link flag, for the header's "Admin" link. */
+export function hasAdminLinkCookie(cookieString: string | null | undefined): boolean {
+  return hasFlagCookie(cookieString, ADMIN_LINK_COOKIE);
 }
 
 /**
