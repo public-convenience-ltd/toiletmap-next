@@ -295,17 +295,19 @@ test.describe("banner screenshots @screenshots", () => {
     await page.goto(`/loos/${loo.id}`);
     await expect(detailsPanelHeading(page)).toHaveText(loo.name ?? "");
     await expectDetailsExpanded(page);
-    await page.getByRole("button", { name: "Yes, this information is correct" }).click();
+    const yesButton = page.getByRole("button", { name: "Yes, this information is correct" });
+    await yesButton.click();
     const notice = detailsPanel(page).locator(".notice--error");
     await expect(notice).toBeVisible();
     await page.mouse.move(...(await offThePanel(page)));
-    await notice.scrollIntoViewIfNeeded();
+    // Yes in view brings the error above it (a short panel scrolls).
+    await yesButton.scrollIntoViewIfNeeded();
     await waitForMapToSettle(page.locator("#map"));
     // The question, the error under it, then Yes (to try again) and No? Edit.
     const [q, m, yes] = await Promise.all([
       box(detailsPanel(page).getByText("Is this information correct?")),
       box(notice),
-      box(page.getByRole("button", { name: "Yes, this information is correct" })),
+      box(yesButton),
     ]);
     expect(m.y, "the error is below the question").toBeGreaterThanOrEqual(q.y + q.height);
     expect(yes.y, "Yes is below the error").toBeGreaterThanOrEqual(m.y + m.height);
