@@ -201,7 +201,18 @@ column per edit (when it was sent, the sender, and whether that is the same send
 earlier change: the same account, or not signed in from the same IP, never the value). Cells
 where two edits set a field differently say so, and under the table is what the toilet ends as
 if every edit is approved in order, worked out with `planUpdate` as approval does. Each change
-keeps its own Approve and Reject.
+keeps its own Reject; removals, restores and new toilets keep their own Approve and are
+approved whole.
+
+An edit's fields can be approved one by one (`approveChosenFields`,
+`src/services/loo-write/approval.ts`, from `POST /admin/pending/approve-fields`). Each field
+of an edit has a box, ticked by default, so approving with every box ticked is the same as
+approving the whole change. In a block, a field two or more edits set is a choice between them
+or neither, and Approve selected applies each edit's chosen fields oldest first, each as its
+own submitter, in one transaction: if the toilet changed since the page was shown, a change
+was already reviewed, or a field is named that the change does not set, nothing is applied.
+An edit with some fields applied is closed as approved and the rest of it is dropped; one
+with none chosen stays pending. Nothing new is stored: the audit trail holds what was written.
 
 ## Attribution
 

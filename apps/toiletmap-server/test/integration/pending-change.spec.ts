@@ -892,8 +892,8 @@ describe("Admin pending-change: approving chosen fields", () => {
   });
 
   const seed = async (
-    type: "update" | "remove",
-    looId: string,
+    type: "create" | "update" | "remove",
+    looId: string | null,
     payload: Prisma.InputJsonObject,
     minute: number,
     sender: { submitter_sub?: string; submitted_by?: string } = {},
@@ -1055,14 +1055,21 @@ describe("Admin pending-change: approving chosen fields", () => {
     const loo = await fixtures.loos.create({ notes: "Untouched", accessible: false });
     const change = await seed("update", loo.id, { notes: "Proposed" }, 0);
     const removal = await seed("remove", loo.id, { reason: "does_not_exist" }, 1);
+    const create = await seed(
+      "create",
+      null,
+      { name: "Whole or nothing", location: uniqueLocation() },
+      2,
+    );
     const before = await stored(loo.id);
     const reviewedUpdatedAt = loo.updatedAt ?? "";
 
     for (const fields of <Record<string, string>[]>[
       // The stored change does not set it, whatever else is chosen with it.
       { reviewedUpdatedAt, "take-notes": change.id, "take-accessible": change.id },
-      // A removal has no fields to choose.
+      // A removal, or a new toilet, is approved whole: none of its fields can be chosen.
       { reviewedUpdatedAt, "take-notes": removal.id },
+      { reviewedUpdatedAt, "take-name": create.id },
     ]) {
       const response = await postFields(fields);
       expect(response.headers.get("location")).toBe("/admin/pending?notice=choice-refused");
@@ -1070,6 +1077,7 @@ describe("Admin pending-change: approving chosen fields", () => {
     expect(await stored(loo.id)).toEqual(before);
     expect(await statusOf(change.id)).toBe("pending");
     expect(await statusOf(removal.id)).toBe("pending");
+    expect(await statusOf(create.id)).toBe("pending");
   });
 
   it("refuses an unknown field, two changes for one field, or a bad id, with a 400", async () => {
