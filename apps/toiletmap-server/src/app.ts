@@ -16,6 +16,7 @@ import {
 } from "./middleware/security-headers";
 import { services } from "./middleware/services";
 import { areasRouter } from "./routes/areas";
+import { contributionsRouter } from "./routes/contributions";
 import { feedbackRouter } from "./routes/feedback";
 import { geocodeRouter } from "./routes/geocode";
 import { type HealthResponse, healthRouter } from "./routes/health";
@@ -162,6 +163,8 @@ export const createApp = (env: Env) => {
 
   app.route("/api/loos", loosRouter);
   app.route("/api/areas", areasRouter);
+  // The signed-in caller's own contributions, for the site's private page.
+  app.route("/api/contributions", contributionsRouter);
   // Public, unauthenticated feedback (also the legacy Flutter app endpoint).
   app.route("/api/feedback", feedbackRouter);
   // Public GB place/postcode search for the website (postcodes.io, then Nominatim).

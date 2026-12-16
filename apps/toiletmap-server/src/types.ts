@@ -131,6 +131,7 @@ interface RateLimiter {
 }
 
 import type { Context } from "hono";
+import type { ContributionsService } from "./services/contributions.service";
 import type { FeedbackService } from "./services/feedback/feedback.service";
 import type { InsightsService } from "./services/insights/insights.service";
 import type { LooService } from "./services/loo";
@@ -148,6 +149,7 @@ export type AppVariables = {
   pendingChangeService: PendingChangeService;
   feedbackService: FeedbackService;
   insightsService: InsightsService;
+  contributionsService: ContributionsService;
   resultCount?: number;
   /** Admin pages only: pending-change count for the nav badge. */
   pendingCount?: number;

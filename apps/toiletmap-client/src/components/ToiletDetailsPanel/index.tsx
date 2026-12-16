@@ -23,6 +23,7 @@ import {
 import { queuedExplanation, WRITE_MESSAGES } from "../../api/writes";
 import { useMediaQuery } from "../../hooks/useMediaQuery";
 import { loginHref } from "../../utils/returnTo";
+import { CONTRIBUTIONS_PATH } from "../../utils/siteNav";
 import type { LatLng } from "../LooForm/geometry";
 import { type BasicToilet, isBasicToilet } from "../LooMap/selection";
 import type { PanelLayout } from "../LooMap/viewport";
@@ -44,6 +45,8 @@ import styles from "./ToiletDetailsPanel.module.css";
 export { REMOVED_MESSAGE, removalSummary, UNNAMED_TOILET } from "./format";
 
 export const PENDING_MESSAGE = "You suggested a change to this toilet — it's awaiting review.";
+/** After {@link PENDING_MESSAGE}, for a signed-in visitor. */
+export const SEE_CONTRIBUTIONS_LABEL = "See your contributions";
 export const RESTORED_MESSAGE = "Thanks — it's back on the map.";
 export const RESTORE_QUEUED_MESSAGE = "Thanks — a moderator will review your request.";
 /** The restore button, for someone whose restore a moderator checks first. */
@@ -578,6 +581,13 @@ function FullDetails({
         {showPending && (
           <Notice tone="info" size="compact">
             {PENDING_MESSAGE}
+            {/* Signed in: the change is listed on their contributions page. */}
+            {pendingAccount && (
+              <>
+                {" "}
+                <a href={CONTRIBUTIONS_PATH}>{SEE_CONTRIBUTIONS_LABEL}</a>
+              </>
+            )}
           </Notice>
         )}
         {notice && (

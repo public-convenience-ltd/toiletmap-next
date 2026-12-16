@@ -34,10 +34,11 @@ describe("siteNavLinks", () => {
       { href: "/loos/add", label: "Add a toilet", button: true },
       { href: "/auth/login", label: "Sign in" },
     ]);
-    expect(siteNavLinks({ isAuthenticated: true, signInHref: "/auth/login" }).at(-1)).toEqual({
-      href: "/auth/logout",
-      label: "Sign out",
-    });
+    // Signed in: their own contributions, beside Sign out.
+    expect(siteNavLinks({ isAuthenticated: true, signInHref: "/auth/login" }).slice(-2)).toEqual([
+      { href: "/contributions", label: "Your contributions" },
+      { href: "/auth/logout", label: "Sign out" },
+    ]);
   });
 });
 
@@ -64,6 +65,7 @@ describe("SiteHeader", () => {
     );
     expect(navHrefs()).toContain("/auth/login?returnTo=%2F");
     expect(navHrefs()).not.toContain("/auth/logout");
+    expect(navHrefs()).not.toContain("/contributions");
   });
 
   it("reads the session cookie itself on prerendered pages (no server state)", async () => {
@@ -71,6 +73,7 @@ describe("SiteHeader", () => {
     render(<SiteHeader logoSrc="/logo.svg" signInHref="/auth/login" />);
     expect(await screen.findAllByRole("link", { name: "Sign out" })).not.toHaveLength(0);
     expect(navHrefs()).toContain("/auth/logout");
+    expect(navHrefs()).toContain("/contributions");
   });
 
   it("shows Sign in when there is no session", () => {

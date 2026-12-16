@@ -49,7 +49,7 @@ documented body and parameters against the schemas it validates with.
 | Health | `GET /health/live`, `GET /health/ready` (503 `degraded` when the database fails), `GET /` |
 | Loos, read | `GET /api/loos/:id`, `?ids=`, `/dump`, `/updates`, `/geohash/:prefix`, `/proximity`, `/search`, `/statistics`, `/:id/reports` |
 | Loos, write | `POST /api/loos`, `PUT /api/loos/:id`, `POST /api/loos/:id/report`, `/restore`, `/verify` |
-| Other | `GET /api/areas`, `POST /api/feedback`, `GET /api/geocode` |
+| Other | `GET /api/areas`, `POST /api/feedback`, `GET /api/geocode`, `GET /api/contributions` (the signed-in caller's own; [attribution](../../docs/write-safety.md#attribution)) |
 | Legacy | `GET`/`POST /api/graphql` (below) |
 | Admin | `/admin/*`, server-rendered; routes in `src/admin/index.tsx` ([below](#admin)) |
 
@@ -66,8 +66,8 @@ carries `x-stability`, set in `operationStability` (`src/docs/config.ts`):
 - **stable**: the public reads (`GET /api/loos/{id}`, `?ids=`, `/geohash/{geohash}`,
   `/proximity`, `/search`, `/statistics`, and `GET /api/areas`). Anyone may rely on them.
 - **internal**: the site's own. Every write, `/dump`, `/updates`, `/{id}/reports`,
-  `/api/geocode` (it relays to Nominatim, whose usage policy does not let us offer it on) and
-  the health checks. They may change in any release.
+  `/api/contributions`, `/api/geocode` (it relays to Nominatim, whose usage policy does not
+  let us offer it on) and the health checks. They may change in any release.
 - **frozen**: kept as they are for the installed app: `POST /api/feedback` and the
   [legacy GraphQL endpoint](#legacy-graphql-compatibility-endpoint).
 

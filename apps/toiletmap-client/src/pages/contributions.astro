@@ -1,0 +1,40 @@
+---
+/**
+ * /contributions: the signed-in visitor's own changes, waiting and on the map. Private: the
+ * server answers only for the session's account (`GET /api/contributions`). Never cached,
+ * never indexed, not in the sitemap. Signed out, or a session the server no longer accepts:
+ * sign in, then back here.
+ */
+import { env } from "cloudflare:workers";
+import Contributions from "../components/Contributions/Contributions";
+import ContentLayout from "../layouts/ContentLayout.astro";
+import { loadContributions } from "../server/contributions";
+import { loginHref } from "../utils/returnTo";
+import { pageTitle } from "../utils/seo";
+import { CONTRIBUTIONS_PATH } from "../utils/siteNav";
+
+const load = await loadContributions({
+  env,
+  url: Astro.url,
+  cookies: Astro.cookies,
+  clientIp: Astro.request.headers.get("cf-connecting-ip"),
+});
+if (load.kind === "sign-in") {
+  return new Response(null, {
+    status: 302,
+    headers: { Location: loginHref(CONTRIBUTIONS_PATH), "Cache-Control": "no-store" },
+  });
+}
+// The server is down: the site's error page (500.astro), as on the edit page.
+if (load.kind === "unavailable") return new Response(null, { status: 500 });
+Astro.response.headers.set("Cache-Control", "no-store");
+---
+
+<ContentLayout
+  title={pageTitle("Your contributions")}
+  heading="Your contributions"
+  signInReturnTo={CONTRIBUTIONS_PATH}
+  noindex
+>
+  <Contributions contributions={load.contributions} paged={load.paged} />
+</ContentLayout>

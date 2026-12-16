@@ -144,3 +144,69 @@ export const WriteAccessResponseSchema = z.object({
     ),
 });
 export type WriteAccessResponse = z.infer<typeof WriteAccessResponseSchema>;
+
+/** What an account did on the map, one kind for each row of the audit trail. */
+export const CONTRIBUTION_KINDS = ["added", "edited", "removed", "restored", "confirmed"] as const;
+export type ContributionKind = (typeof CONTRIBUTION_KINDS)[number];
+
+/** A queued change's type, as the moderation queue names it. */
+export const PENDING_CHANGE_TYPES = ["create", "update", "remove", "restore"] as const;
+export type PendingChangeType = (typeof PENDING_CHANGE_TYPES)[number];
+
+const contributionCount = (description: string) =>
+  z.number().int().meta({ description, example: 3 });
+
+/**
+ * `GET /api/contributions`: the caller's own contributions, never anyone else's. Only what
+ * reached the map is counted or listed, and only changes still waiting are in `awaiting`.
+ */
+export const ContributionsResponseSchema = z.object({
+  summary: z
+    .object({
+      added: contributionCount("Toilets the account added."),
+      edited: contributionCount("Edits to toilets."),
+      removed: contributionCount("Toilets taken off the map."),
+      restored: contributionCount("Toilets put back on the map."),
+      confirmed: contributionCount('"Still here" confirmations.'),
+    })
+    .describe("How many of each change the account made on the map, from the audit trail."),
+  awaiting: z
+    .array(
+      z.object({
+        id: z.string().meta({ format: "uuid" }).describe("Pending change id."),
+        // Plain strings, as `removalCategory` is (./loo.ts), so a reader survives a value
+        // added later.
+        type: z.string().meta({ enum: [...PENDING_CHANGE_TYPES] }),
+        looId: z
+          .string()
+          .nullable()
+          .describe("The toilet's id; null for a new toilet, which has none yet."),
+        name: z
+          .string()
+          .nullable()
+          .describe("The toilet's name now, or for a new toilet the name it was sent with."),
+        submittedAt: dateTime,
+        fields: z
+          .array(z.string())
+          .describe(
+            "For a `create` or an `update`, the names of the fields it sets (no values); empty otherwise.",
+          ),
+      }),
+    )
+    .describe("The account's changes waiting for a moderator, oldest first."),
+  changes: z
+    .array(
+      z.object({
+        looId: z.string().describe("The toilet's id."),
+        name: z.string().nullable().describe("The toilet's name now."),
+        kind: z.string().meta({ enum: [...CONTRIBUTION_KINDS] }),
+        at: dateTime,
+      }),
+    )
+    .describe("One page of the account's changes on the map, newest first."),
+  nextBefore: z
+    .string()
+    .nullable()
+    .describe("Pass as `before` for the next page of `changes`; null on the last page."),
+});
+export type ContributionsResponse = z.infer<typeof ContributionsResponseSchema>;

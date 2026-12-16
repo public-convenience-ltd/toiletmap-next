@@ -73,6 +73,28 @@ export function fetchApi(
   return fetch(request);
 }
 
+/**
+ * A page's own read upstream as the signed-in visitor: their access token as a bearer token
+ * (never the cookie) and their IP, so the API's rate limits see them, not the worker. For the
+ * pages that ask what only the visitor's account can see (`loadWriteAccess`,
+ * `loadContributions`).
+ */
+export function fetchApiAsVisitor(
+  env: ApiEnv,
+  requestUrl: URL,
+  pathAndQuery: string,
+  { token, clientIp, signal }: { token: string; clientIp?: string | null; signal?: AbortSignal },
+): Promise<Response> {
+  return fetchApi(env, requestUrl, pathAndQuery, {
+    headers: {
+      accept: "application/json",
+      authorization: `Bearer ${token}`,
+      ...(clientIp ? { "cf-connecting-ip": clientIp, "x-forwarded-for": clientIp } : {}),
+    },
+    signal,
+  });
+}
+
 /** Methods that cannot change state; these skip the CSRF origin check. */
 const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
 
