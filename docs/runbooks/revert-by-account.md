@@ -68,7 +68,8 @@ sub either.
    is computed again at that moment.
 6. **Check.** Open a few reverted toilets on the site and in `/admin/loos/<id>`; fix the
    `edited_by_others` rows by hand; set `write_mode` back to `open` if you changed it.
-7. **Record** what happened (sub, `T`, counts, who ran it) in the incident notes.
+7. **Record** what happened (sub, `T`, counts, who ran it) in the
+   [incident log](incident.md#4-keep-a-log), never in Slack.
 
 ## Undo a revert
 

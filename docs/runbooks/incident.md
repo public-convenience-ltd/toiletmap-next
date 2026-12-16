@@ -28,21 +28,24 @@ GitHub and Vercel accounts, and a backup for each.
 
 ## 3. Contain first
 
+Find out what is wrong with the [first checks](../../apps/toiletmap-server/docs/operations/monitoring.md#incidents)
+(health, logs, a recent deploy, Auth0), then:
+
 | Problem | First move |
 | --- | --- |
 | Map data being damaged | `write_mode` `queue` or `read-only` ([kill switch](kill-switch.md)); block the account in Auth0 (User Management, Users, the user, Block) |
-| A bad deploy | Roll the worker back ([deployment](../deployment.md#rolling-back)) |
+| A bad deploy | Roll the worker back ([deployment](../deployment.md#rolling-back)). Migrations stay: they are additive, so the previous code still works |
 | A secret leaked | Revoke it now, accepting downtime ([credential rotation](credential-rotation.md)) |
 | Personal data exposed | Roll back or take the leaking route offline; then [step 5](#5-personal-data-breach-72-hours) |
-| An admin account misused | Remove its `access:admin` **and** block it in Auth0: blocking alone does not end an admin session |
+| An admin account misused | Block it in Auth0: it loses `/admin` and its writes are queued within `MANAGEMENT_CACHE_TTL_MS` ([admin access](../auth.md#admin-access)). Then remove its `access:admin` |
 | Site down after the cutover | [Cutover rollback](cutover-checklist.md#rollback) |
 | Supabase, Cloudflare or Auth0 down | Check status.supabase.com, cloudflarestatus.com, status.auth0.com; post a notice and wait |
 
 ## 4. Keep a log
 
-From the first minute, in one private place (`TODO(owner)`: a private Slack channel or doc,
-never a public issue or this repository): UTC times, what you saw, what you did, who you
-told. It feeds the review and any ICO report.
+From the first minute, in one private document (`TODO(owner)`: where): UTC times, what you
+saw, what you did, who you told. It may name people and accounts, so never keep it in Slack,
+a public issue or this repository. It feeds the review and any ICO report.
 
 ## 5. Personal data breach: 72 hours
 
@@ -65,8 +68,9 @@ queued changes, and the same in backups and logs.
 
 ## 6. Fix and recover
 
-- Undo data damage: [revert one account](revert-by-account.md); single toilets from their
-  history in `/admin/loos/<id>`; as a last resort, [restore](restore.md).
+- Undo data damage: [revert one account](revert-by-account.md); fix single toilets with
+  "Edit on the site", using their history in `/admin/loos/<id>`; as a last resort,
+  [restore](restore.md).
 - Fix the code with a normal PR; the pipeline deploys it on merge.
 - Lift containment last: `write_mode` back to `open` once the fix is live and checked.
 
@@ -77,7 +81,7 @@ queued changes, and the same in backups and logs.
 - Partners and API users: `TODO(owner)`: the contact list.
 - Moderators: tell them when writes are paused or queued.
 
-Keep it factual: no personal data, and no detail that helps an attacker.
+Keep it factual: no personal data (in Slack too), and no detail that helps an attacker.
 
 ## 8. Review
 
