@@ -548,7 +548,13 @@ test.describe("details panel", () => {
     // "your changes are live" toast (?saved=1), which is outside the panel.
     await page.addInitScript(({ key, entry }) => localStorage.setItem(key, entry), {
       key: `toiletmap-pending:${loo.id}`,
-      entry: JSON.stringify({ kind: "edit", pendingId: "", at: new Date().toISOString() }),
+      // `account: null`: made signed out, as this visitor is.
+      entry: JSON.stringify({
+        kind: "edit",
+        pendingId: "",
+        at: new Date().toISOString(),
+        account: null,
+      }),
     });
     await page.goto(`/loos/${loo.id}?saved=1`);
     await waitForMap(page);

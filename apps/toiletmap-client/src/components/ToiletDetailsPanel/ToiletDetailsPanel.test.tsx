@@ -944,17 +944,31 @@ describe("ToiletDetailsPanel", () => {
         expect(screen.queryByRole("button", { name: /ask to restore/i })).not.toBeInTheDocument();
       });
 
-      it("says a moderator will review when a restore expected to apply is queued", async () => {
-        // A user blocked in Auth0 looks signed in to the client (their session cookie is still
-        // there); the API queues their restore.
+      it("says why a moderator checks a restore expected to apply that is queued", async () => {
+        // The API queues a restore from an account it can't confirm, with no reason.
         const user = userEvent.setup();
         fetchMock.mockResolvedValue(jsonResponse(202, { queued: true, id: "pending-blocked" }));
-        render(<ToiletDetailsPanel toilet={removedToilet} onClose={noop} canWriteDirectly />);
+        render(
+          <ToiletDetailsPanel
+            toilet={removedToilet}
+            onClose={noop}
+            canWriteDirectly
+            pendingAccount="a1"
+          />,
+        );
 
         await openPrompt(user);
         await user.click(screen.getByRole("button", { name: "Restore it" }));
 
-        expect(await screen.findByText(RESTORE_QUEUED_MESSAGE)).toBeInTheDocument();
+        const explanation = await screen.findByText(
+          "We couldn't confirm your account just now, so a moderator will check your request before the toilet goes back on the map.",
+        );
+        // Not a success: it is not what the visitor was told.
+        expect(explanation.closest(".notice")?.classList).toContain("notice--info");
+        expect(screen.queryByText(RESTORE_QUEUED_MESSAGE)).not.toBeInTheDocument();
+        expect(
+          JSON.parse(localStorage.getItem(`${PENDING_KEY_PREFIX}${ID}`) ?? "null"),
+        ).toMatchObject({ kind: "restore", account: "a1" });
         expect(screen.getByText(/Removed from the map/)).toBeInTheDocument();
         // No second restore button, under either label.
         expect(
@@ -1060,7 +1074,12 @@ describe("ToiletDetailsPanel", () => {
       it("shows the awaiting-review notice for a recent suggestion", () => {
         localStorage.setItem(
           `${PENDING_KEY_PREFIX}${ID}`,
-          JSON.stringify({ kind: "edit", pendingId: "p1", at: new Date().toISOString() }),
+          JSON.stringify({
+            kind: "edit",
+            pendingId: "p1",
+            at: new Date().toISOString(),
+            account: null,
+          }),
         );
         render(<ToiletDetailsPanel toilet={toilet} onClose={noop} />);
         expect(screen.getByText(PENDING_MESSAGE).closest('[role="status"]')).not.toBeNull();
@@ -1073,16 +1092,44 @@ describe("ToiletDetailsPanel", () => {
             kind: "edit",
             pendingId: "p1",
             at: new Date(Date.now() - PENDING_TTL_MS - 1000).toISOString(),
+            account: null,
           }),
         );
         render(<ToiletDetailsPanel toilet={toilet} onClose={noop} />);
         expect(screen.queryByText(PENDING_MESSAGE)).not.toBeInTheDocument();
       });
 
+      it("shows a suggestion only to the account that made it", () => {
+        localStorage.setItem(
+          `${PENDING_KEY_PREFIX}${ID}`,
+          JSON.stringify({
+            kind: "edit",
+            pendingId: "p1",
+            at: new Date().toISOString(),
+            account: "a1",
+          }),
+        );
+        const { unmount } = render(
+          <ToiletDetailsPanel toilet={toilet} onClose={noop} pendingAccount="b2" />,
+        );
+        expect(screen.queryByText(PENDING_MESSAGE)).not.toBeInTheDocument();
+        unmount();
+        const signedOut = render(<ToiletDetailsPanel toilet={toilet} onClose={noop} />);
+        expect(screen.queryByText(PENDING_MESSAGE)).not.toBeInTheDocument();
+        signedOut.unmount();
+        render(<ToiletDetailsPanel toilet={toilet} onClose={noop} pendingAccount="a1" />);
+        expect(screen.getByText(PENDING_MESSAGE)).toBeInTheDocument();
+      });
+
       it("ignores suggestions for other toilets", () => {
         localStorage.setItem(
           `${PENDING_KEY_PREFIX}${DUP}`,
-          JSON.stringify({ kind: "edit", pendingId: "p1", at: new Date().toISOString() }),
+          JSON.stringify({
+            kind: "edit",
+            pendingId: "p1",
+            at: new Date().toISOString(),
+            account: null,
+          }),
         );
         render(<ToiletDetailsPanel toilet={toilet} onClose={noop} />);
         expect(screen.queryByText(PENDING_MESSAGE)).not.toBeInTheDocument();

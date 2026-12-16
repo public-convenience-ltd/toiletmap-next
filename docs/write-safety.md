@@ -49,6 +49,11 @@ it adds `reason`:
 | `daily_cap` | The account reached its daily cap (below). |
 | `queue_mode` | The kill switch is in `queue` mode. |
 
+The site's result screens show the reason (or, without one, only that the account could not be
+confirmed) when the visitor had been told the change would go live (`queuedExplanation` in
+`apps/toiletmap-client/src/api/writes.ts`). The "awaiting review" notice it keeps for a queued
+change is shown only to the account that made it ([client README](../apps/toiletmap-client/README.md#what-the-browser-keeps)).
+
 ## Order of checks
 
 ```mermaid
@@ -131,6 +136,11 @@ newer value without asking. A queued edit stores its base in
 `pending_change.base_updated_at`. Approval writes only the stored fields that still differ
 from the toilet as it is then, and the card warns when the base is stale
 ([moderation](#moderation)).
+
+Several queued edits to one toilet stay separate pending changes, each against the toilet as
+it was when sent; the review queue lists them oldest first, and where two change the same
+field the one approved last is kept. The edit form says when the visitor already has one
+waiting, and that it shows the toilet without it.
 
 ## Daily cap
 

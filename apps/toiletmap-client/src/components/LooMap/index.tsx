@@ -131,6 +131,8 @@ interface LooMapProps {
   initialToilet?: LooDetail;
   /** Passed to the details panel for its restore copy (see ToiletDetailsPanel). */
   canWriteDirectly?: boolean;
+  /** Passed to the details panel: whose pending notices it shows (see ToiletDetailsPanel). */
+  pendingAccount?: string | null;
   /**
    * For the developer tools: from the page (developerInfo), absent in production. The tools
    * show only when it is set.
@@ -142,6 +144,7 @@ export default function LooMap({
   initialToiletId,
   initialToilet,
   canWriteDirectly = false,
+  pendingAccount = null,
   developer,
 }: LooMapProps) {
   const rootRef = useRef<HTMLDivElement>(null);
@@ -1026,6 +1029,7 @@ export default function LooMap({
             onClose={() => selectToilet(null)}
             removed={selection.removed}
             canWriteDirectly={canWriteDirectly}
+            pendingAccount={pendingAccount}
             onLayoutChange={handlePanelLayout}
             controlRef={panelControlRef}
             notice={panelNotice ?? undefined}

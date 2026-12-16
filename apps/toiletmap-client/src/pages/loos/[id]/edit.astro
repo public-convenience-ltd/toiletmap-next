@@ -7,6 +7,7 @@ import BaseLayout from "../../../layouts/BaseLayout.astro";
 const { id } = Astro.params;
 
 import { EDIT_PAGE_EXACT, loadLoo } from "../../../server/loadLoo";
+import { pendingAccountKey } from "../../../server/pendingAccount";
 import { notFoundResponse } from "../../../utils/looPage";
 import { looDisplayName } from "../../../utils/looSeo";
 import { sessionCanWriteDirectly } from "../../../utils/permissions";
@@ -18,6 +19,9 @@ import { hasSignedInFlag } from "../../../utils/session";
 const isAuthenticated = hasSignedInFlag(Astro.cookies);
 // Only for the copy ("goes live straight away" vs "a moderator will check"): the API decides.
 const canWriteDirectly = sessionCanWriteDirectly(Astro.cookies);
+// Whose "You suggested a change" notices this visitor sees. Per visitor, like the line above:
+// the page is rendered for each request and never stored in a shared cache.
+const pendingAccount = await pendingAccountKey(Astro.cookies);
 
 // SSR fetch goes straight upstream (service binding or PUBLIC_API_URL), not via
 // the /api proxy (which is for browser requests only).
@@ -47,6 +51,7 @@ const looId = id ?? toilet.id;
         looId={looId}
         isAuthenticated={isAuthenticated}
         canWriteDirectly={canWriteDirectly}
+        pendingAccount={pendingAccount}
       />
     </main>
   </SiteChrome>

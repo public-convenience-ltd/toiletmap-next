@@ -163,6 +163,12 @@ export function jwtExpiry(token: string | null | undefined): number | null {
   return typeof exp === "number" && Number.isFinite(exp) ? exp : null;
 }
 
+/** The `sub` claim of a JWT, or null when it can't be read or is blank. */
+export function jwtSubject(token: string | null | undefined): string | null {
+  const sub = jwtPayload(token)?.sub;
+  return typeof sub === "string" && sub ? sub : null;
+}
+
 /**
  * Cookie `maxAge` (seconds) matching the token's remaining lifetime: `exp - now`, or
  * DEFAULT_SESSION_MAX_AGE_SECONDS when the token has no readable `exp`. An already-expired
