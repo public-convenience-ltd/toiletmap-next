@@ -1,4 +1,10 @@
-import { jwtExpiry } from "./returnTo";
+import { jwtExpiry, jwtPermissions } from "./returnTo";
+
+/**
+ * The permission that opens the admin tool. Mirrors `ADMIN_PERMISSION` in the server's
+ * src/common/permissions.ts (client code never imports server code).
+ */
+const ADMIN_PERMISSION = "access:admin";
 
 /**
  * Whether an access token's holder can expect their changes to go live straight away, when the
@@ -18,4 +24,14 @@ export function canWriteDirectlyFromToken(
 ): boolean {
   const exp = jwtExpiry(accessToken);
   return exp !== null && exp * 1000 > nowMs;
+}
+
+/**
+ * Whether an access token carries the admin permission, for the admin-link flag set at sign-in
+ * (ADMIN_LINK_COOKIE, src/utils/session.ts). Decoded WITHOUT verifying it, and false for a token
+ * that can't be read: this only shows a link in the menu, never opens the admin tool, which
+ * checks every request itself with Auth0.
+ */
+export function hasAdminPermission(accessToken: string | null | undefined): boolean {
+  return jwtPermissions(accessToken).includes(ADMIN_PERMISSION);
 }

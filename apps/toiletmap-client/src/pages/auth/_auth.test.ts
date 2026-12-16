@@ -102,10 +102,12 @@ describe("GET /auth/login", () => {
 describe("GET /auth/callback", () => {
   const NOW = 1_800_000_000_000;
 
-  const callbackWith = async (jarInit: Record<string, string>) => {
+  const callbackWith = async (
+    jarInit: Record<string, string>,
+    accessToken = jwt({ exp: NOW / 1000 + 5400 }),
+  ) => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(NOW);
-    const accessToken = jwt({ exp: NOW / 1000 + 5400 });
     vi.stubGlobal(
       "fetch",
       vi.fn(
@@ -155,6 +157,39 @@ describe("GET /auth/callback", () => {
     expect(tokenOpts).toMatchObject({ httpOnly: true });
   });
 
+  it("sets the admin-link flag, with the signed-in flag's options, for an admin's token", async () => {
+    const { cookies } = await callbackWith(
+      {},
+      jwt({ exp: NOW / 1000 + 5400, permissions: ["access:admin"] }),
+    );
+    expect(cookies.jar.get("admin_link")).toBe("1");
+    const opts = (name: string) => cookies.set.mock.calls.find(([n]) => n === name)?.[2];
+    expect(opts("admin_link")).toEqual(opts("signed_in"));
+    expect(opts("admin_link")).toMatchObject({ httpOnly: false, maxAge: 5400 });
+    expect(cookies.delete.mock.calls.map(([name]) => name)).not.toContain("admin_link");
+  });
+
+  it("sets no admin-link flag without the admin permission, and deletes an old one", async () => {
+    const { res, cookies } = await callbackWith(
+      { admin_link: "1" },
+      jwt({ exp: NOW / 1000 + 5400, permissions: [] }),
+    );
+    expect(res.status).toBe(302);
+    expect(cookies.jar.has("admin_link")).toBe(false);
+    expect(cookies.set.mock.calls.map(([name]) => name)).not.toContain("admin_link");
+    const deleteOpts = cookies.delete.mock.calls.find(([n]) => n === "admin_link")?.[1];
+    expect(deleteOpts).toEqual({ httpOnly: false, secure: true, sameSite: "lax", path: "/" });
+  });
+
+  it("still signs in with an access token that isn't a readable JWT, with no admin-link flag", async () => {
+    const { res, cookies } = await callbackWith({ admin_link: "1" }, "opaque-token");
+    expect(res.status).toBe(302);
+    expect(res.headers.get("Location")).toBe("/");
+    expect(cookies.jar.get("access_token")).toBe("opaque-token");
+    expect(cookies.jar.get("signed_in")).toBe("1");
+    expect(cookies.jar.has("admin_link")).toBe(false);
+  });
+
   it("signs in a user whose name is outside Latin-1 (Łukasz Ŵyn)", async () => {
     const { res, cookies } = await callbackWith({});
     expect(res.status).toBe(302);
@@ -174,7 +209,7 @@ describe("GET /auth/callback", () => {
 });
 
 describe("GET /auth/logout", () => {
-  const SESSION = ["id_token", "access_token", "signed_in", "user_info"];
+  const SESSION = ["id_token", "access_token", "signed_in", "admin_link", "user_info"];
   const logoutWith = async () => {
     const cookies = makeCookies(Object.fromEntries(SESSION.map((name) => [name, "x"])));
     const res = (await call(logout, {
@@ -198,7 +233,7 @@ describe("GET /auth/logout", () => {
         path: "/",
       });
     }
-    for (const name of ["signed_in", "user_info"]) {
+    for (const name of ["signed_in", "admin_link", "user_info"]) {
       expect(opts(name), name).toEqual({
         httpOnly: false,
         secure: true,
@@ -230,7 +265,7 @@ describe("GET /auth/logout", () => {
 /** No session cookie was written. */
 const expectNoSession = (cookies: ReturnType<typeof makeCookies>) => {
   const written = cookies.set.mock.calls.map(([name]) => name);
-  for (const name of ["access_token", "id_token", "signed_in", "user_info"]) {
+  for (const name of ["access_token", "id_token", "signed_in", "admin_link", "user_info"]) {
     expect(written, name).not.toContain(name);
   }
 };
