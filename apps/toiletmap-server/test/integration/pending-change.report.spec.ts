@@ -318,12 +318,13 @@ describe("moderating restore requests", () => {
 });
 
 describe("pending queue pagination and count", () => {
+  // Each on a toilet of its own: changes to one toilet are one entry of the queue.
   const seedMany = async (count: number) => {
-    const loo = await fixtures.loos.create();
     // Recent but in the past, so other tests' rows are never pushed off page 1.
     const base = Date.now() - (count + 1) * 1000;
     const rows = [];
     for (let i = 0; i < count; i++) {
+      const loo = await fixtures.loos.create();
       rows.push(
         await seedPending(
           "update",
@@ -336,23 +337,25 @@ describe("pending queue pagination and count", () => {
     return rows;
   };
 
-  const rowsOnPage = (html: string) =>
-    (html.match(/action="\/admin\/pending\/[^"]+\/approve"/g) ?? []).length;
+  /** Entries on a page: a card, or a block of changes to one toilet. */
+  const entriesOnPage = (html: string) => (html.match(/<li class="admin-card"/g) ?? []).length;
 
-  it("pages the queue 25 at a time, oldest first by default", async () => {
+  it("pages the queue 25 entries at a time, oldest first by default", async () => {
     const seeded = await seedMany(30);
     const newest = seeded.at(-1);
-    const total = await new PendingChangeService(getPrismaClient()).countPending();
-    const pageCount = Math.ceil(total / 25);
+    const service = new PendingChangeService(getPrismaClient());
+    const total = await service.countPending();
+    const { pageCount } = await service.listForReview();
+    expect(pageCount).toBeGreaterThan(1);
 
     const first = await pendingPage();
-    expect(rowsOnPage(first)).toBe(25);
+    expect(entriesOnPage(first)).toBe(25);
     expect(first).toContain(`${total} pending changes · Page 1 of ${pageCount}`);
-    expect(first).not.toContain(`/admin/pending/${newest?.id}/approve`);
+    expect(first).not.toContain(`/admin/pending/${newest?.id}/reject`);
     expect(first).toContain('rel="next" href="/admin/pending?page=2"');
 
     const newestFirst = await pendingPage("?order=newest");
-    expect(newestFirst).toContain(`/admin/pending/${newest?.id}/approve`);
+    expect(newestFirst).toContain(`/admin/pending/${newest?.id}/reject`);
     expect(newestFirst).toContain('rel="next" href="/admin/pending?page=2&amp;order=newest"');
     // A decision on this page comes back to it.
     expect(newestFirst).toContain('<input type="hidden" name="order" value="newest"/>');
@@ -380,10 +383,10 @@ describe("pending queue pagination and count", () => {
     await seedMany(3);
     const service = new PendingChangeService(getPrismaClient());
     const page = await service.listForReview({ pageSize: 2, order: "newest" });
-    expect(page.items).toHaveLength(2);
+    expect(page.entries).toHaveLength(2);
     expect(page.pageSize).toBe(2);
     expect(page.total).toBe(await service.countPending());
-    const [a, b] = page.items.map((item) => item.change);
+    const [a, b] = page.entries.map(([item]) => item?.change);
     expect(a && b && a.submitted_at.getTime() >= b.submitted_at.getTime()).toBe(true);
   });
 

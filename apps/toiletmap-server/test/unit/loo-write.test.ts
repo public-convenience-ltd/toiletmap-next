@@ -7,7 +7,7 @@
  */
 import { describe, expect, it, vi } from "vitest";
 import type { LooMutationBase, LooService } from "../../src/services/loo/loo.service";
-import { approvePendingChange } from "../../src/services/loo-write/approval";
+import { approveChosenFields, approvePendingChange } from "../../src/services/loo-write/approval";
 import {
   decideWrite,
   updateLoo,
@@ -288,5 +288,74 @@ describe("approvePendingChange", () => {
       getMutationBase: vi.fn(() => Promise.reject(new Error("database unavailable"))),
     };
     await expect(approve(row({}), looService)).rejects.toThrow("database unavailable");
+  });
+});
+
+describe("approveChosenFields", () => {
+  const REVIEWED = "2026-01-01T00:00:00.000Z";
+
+  it("locks the toilet before the first edit reads it, so a no-op first edit still guards the rest", async () => {
+    const calls: string[] = [];
+    // The transaction: records the lock, and the reads and writes in order.
+    const tx = {
+      $queryRaw: vi.fn((strings: TemplateStringsArray) => {
+        calls.push(strings.join("?").replace(/\s+/g, " ").trim());
+        return Promise.resolve([]);
+      }),
+    };
+    const first = pendingChange({
+      id: "00000000-0000-4000-8000-000000000001",
+      loo_id: LOO_ID,
+      payload: { name: "Old name" },
+    });
+    const second = pendingChange({
+      id: "00000000-0000-4000-8000-000000000002",
+      loo_id: LOO_ID,
+      payload: { notes: "Edited" },
+    });
+    const pendingChangeService = {
+      approveAll: async (
+        _ids: string[],
+        _by: string,
+        apply: (
+          tx: unknown,
+          row: PendingChange,
+        ) => Promise<{ status: "approved"; detail: unknown }>,
+      ) => {
+        const results = [];
+        for (const row of [first, second]) results.push({ id: row.id, ...(await apply(tx, row)) });
+        return { status: "reviewed", results };
+      },
+    } as unknown as PendingChangeService;
+    const looService = {
+      getMutationBase: vi.fn(() => {
+        calls.push("read");
+        return Promise.resolve(base(REVIEWED));
+      }),
+      updateExisting: vi.fn(() => {
+        calls.push("write");
+        return Promise.resolve({ status: "updated" as const, loo: null });
+      }),
+    };
+
+    const result = await approveChosenFields(
+      { looService: looService as unknown as LooService, pendingChangeService },
+      [
+        { changeId: first.id, field: "name" },
+        { changeId: second.id, field: "notes" },
+      ],
+      "auth0|moderator",
+      REVIEWED,
+    );
+
+    expect(result).toEqual({ status: "approved", detail: "approved" });
+    // The first edit sets the name the toilet already has: no write, yet the row is locked
+    // before anything is read, for the whole transaction.
+    expect(calls).toEqual([
+      "SELECT id FROM toilets WHERE id = ? FOR UPDATE",
+      "read",
+      "read",
+      "write",
+    ]);
   });
 });

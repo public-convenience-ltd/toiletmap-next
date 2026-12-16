@@ -1,5 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { mapViewPath } from "../../src/admin/pages/pending/format";
 import { __adminRoleTestUtils } from "../../src/auth/auth0-lookups";
 import type { Prisma } from "../../src/prisma";
 import { readPendingChange } from "../../src/services/pending-change/payloads";
@@ -57,6 +58,15 @@ const cardFor = (html: string, changeId: string): string => {
   ).exec(html)?.[0];
   if (!card) throw new Error(`No card rendered for change ${changeId}`);
   return card;
+};
+
+/** The block of every change waiting for one toilet, from the queue's HTML. */
+const blockFor = (html: string, looId: string): string => {
+  const block = new RegExp(
+    `<li class="admin-card" id="toilet-${looId}">[\\s\\S]*?</li>(?=<li class="admin-card"|</ol>)`,
+  ).exec(html)?.[0];
+  if (!block) throw new Error(`No block rendered for toilet ${looId}`);
+  return block;
 };
 
 describe("Admin pending-change review", () => {
@@ -318,13 +328,16 @@ describe("Admin pending-change integrity", () => {
   });
 
   describe("approval is bound to the version the moderator reviewed", () => {
-    /** Reads the reviewed-version token rendered into a change's approve form. */
+    /**
+     * Reads the reviewed-version token rendered into a change's approve form: an edit's
+     * approve-fields form, or another change's approve form.
+     */
     const renderedReviewedVersion = async (changeId: string): Promise<string> => {
       __adminRoleTestUtils.clearPermissionCache();
       const response = await callApi("/admin/pending", { headers: adminHeaders() });
       const html = await response.text();
       const form = new RegExp(
-        `action="/admin/pending/${changeId}/approve">[\\s\\S]*?name="reviewedUpdatedAt"[\\s\\S]*?value="([^"]*)"`,
+        `(?:action="/admin/pending/${changeId}/approve"|id="approve-fields-${changeId}")>[\\s\\S]*?name="reviewedUpdatedAt"[\\s\\S]*?value="([^"]*)"`,
       ).exec(html);
       if (!form) throw new Error(`No reviewed version rendered for change ${changeId}`);
       return form[1] ?? "";
@@ -408,7 +421,7 @@ describe("Admin pending-change integrity", () => {
         notes: "Old notes",
         radar: false,
       });
-      await seedPendingUpdate(existingLoo.id, {
+      const change = await seedPendingUpdate(existingLoo.id, {
         notes: "New notes",
         radar: false,
         name: "Diff Preview Loo",
@@ -416,17 +429,19 @@ describe("Admin pending-change integrity", () => {
 
       __adminRoleTestUtils.clearPermissionCache();
       const response = await callApi("/admin/pending", { headers: adminHeaders() });
-      const html = await response.text();
-      expect(html).toContain("Old notes");
-      expect(html).toContain("New notes");
-      expect(html).toContain('<th scope="col">Now</th>');
-      expect(html).toContain('<th scope="col">Proposed</th>');
-      expect(html).toContain('<th scope="row">Notes</th>');
-      // The unchanged name and RADAR key are one line, not rows.
-      expect(html).not.toContain('<th scope="row">Name</th>');
-      expect(html).not.toContain('<th scope="row">RADAR key</th>');
-      expect(html).toContain("2 fields unchanged");
-      expect(html).toContain(`href="/admin/loos/${existingLoo.id}">Diff Preview Loo</a>`);
+      const card = cardFor(await response.text(), change.id);
+      expect(card).toContain("Old notes");
+      expect(card).toContain("New notes");
+      expect(card).toContain("<dt>Now</dt>");
+      expect(card).toContain("<dt>Proposed</dt>");
+      expect(card).toMatch(
+        /<dt class="admin-field__name"><label class="admin-take"><input [^>]*name="take-notes"[^>]*\/> Notes<span class="visually-hidden">: approve this field<\/span><\/label><\/dt>/,
+      );
+      // The unchanged name and RADAR key are one line, not fields of their own.
+      expect(card).not.toContain('name="take-name"');
+      expect(card).not.toContain('name="take-radar"');
+      expect(card).toContain("2 fields unchanged");
+      expect(card).toContain(`href="/admin/loos/${existingLoo.id}">Diff Preview Loo</a>`);
     });
 
     it("labels deactivation as a removal request", async () => {
@@ -484,7 +499,9 @@ describe("Admin pending-change integrity", () => {
         notes: "Area check",
         areaId: currentAreaId,
       });
-      const moved = await seedPendingUpdate(existingLoo.id, {
+      // Another toilet's, so each is a card of its own rather than one block.
+      const otherLoo = await fixtures.loos.create({ notes: "Area check" });
+      const moved = await seedPendingUpdate(otherLoo.id, {
         notes: "Area check",
         areaId: area.id,
       });
@@ -550,12 +567,14 @@ describe("Admin pending-change integrity", () => {
 
       __adminRoleTestUtils.clearPermissionCache();
       const html = await (await callApi("/admin/pending", { headers: adminHeaders() })).text();
-      expect(html).toContain("visible-contributor");
-      expect(html).toContain("Anonymous");
+      // What is shown, in this toilet's block; what is never shown, nowhere on the page.
+      const block = blockFor(html, existingLoo.id);
+      expect(block).toContain("visible-contributor");
+      expect(block).toContain("Not signed in");
+      expect(block).toContain("Signed-in user (no name)");
       expect(html).not.toContain("203.0.113.77");
       expect(html).not.toContain("127.0.0.1");
       expect(html).not.toContain("private-submitter-sub");
-      expect(html).toContain("Signed-in user (no name)");
       expect(html).not.toContain("unnamed-submitter-sub");
       expect(html).not.toContain(">IP<");
       // The moderator's own sub is not shown either.
@@ -592,10 +611,11 @@ describe("Admin pending-change integrity", () => {
 });
 
 /**
- * Several changes to one toilet waiting at once: approval keeps the one approved last where they
- * set the same field, so each card says what else is waiting (listForReview).
+ * Several changes to one toilet waiting at once are one entry of the queue, where the oldest of
+ * them sits, in the order they were sent: a row per change, then their fields (listForReview,
+ * blockRows in src/admin/pages/pending/format.ts).
  */
-describe("Admin pending-change: other changes to the same toilet", () => {
+describe("Admin pending-change: changes to one toilet, together", () => {
   const seeded: string[] = [];
 
   // Deleted after each test, so later tests' cards stay on the queue's first page.
@@ -609,153 +629,955 @@ describe("Admin pending-change: other changes to the same toilet", () => {
     looId: string | null,
     payload: Prisma.InputJsonObject,
     minute: number,
+    sender: { ip?: string | null; submitter_sub?: string; submitted_by?: string } = {},
   ) => {
     const record = await fixtures.pendingChanges.create({
       type,
       loo_id: looId,
       payload,
       ip: "127.0.0.1",
+      ...sender,
       submitted_at: new Date(Date.UTC(2000, 0, 1, 0, minute)),
     });
     seeded.push(record.id);
     return record;
   };
 
-  const listForReview = (options: { page?: number; pageSize?: number } = {}) =>
+  const listForReview = (
+    options: { page?: number; pageSize?: number; order?: "oldest" | "newest" } = {},
+  ) =>
     new PendingChangeService(getPrismaClient()).listForReview({
       order: "oldest",
       pageSize: 200,
       ...options,
     });
 
-  const sameToiletOf = (page: ReviewPage, id: string) => {
-    const item = page.items.find(({ change }) => change.id === id);
-    if (!item) throw new Error(`Change ${id} is not on this page`);
-    return item.sameToilet;
+  /** The page's entries as change ids, keeping only the changes this test seeded. */
+  const ownEntries = (page: ReviewPage) =>
+    page.entries
+      .map((entry) => entry.map(({ change }) => change.id).filter((id) => seeded.includes(id)))
+      .filter((entry) => entry.length > 0);
+
+  /** A toilet's block in the queue's HTML. */
+  const queuePage = async () => {
+    __adminRoleTestUtils.clearPermissionCache();
+    return (await callApi("/admin/pending", { headers: adminHeaders() })).text();
   };
 
   describe("listForReview", () => {
-    it("names the fields an earlier edit also sets, and only those", async () => {
+    it("puts every change to a toilet where its oldest sits, in sent order, never a new toilet", async () => {
       const loo = await fixtures.loos.create();
-      const older = await seed("update", loo.id, { name: "Older name", notes: "Older" }, 0);
-      const newer = await seed("update", loo.id, { name: "Newer name", radar: true }, 1);
+      const other = await fixtures.loos.create();
+      const first = await seed("update", loo.id, { notes: "First" }, 0);
+      const create = await seed("create", null, { name: "New", location: uniqueLocation() }, 1);
+      const alone = await seed("update", other.id, { notes: "Alone" }, 2);
+      const second = await seed("update", loo.id, { notes: "Second" }, 3);
+      const sameCreate = await seed("create", null, { name: "New", location: uniqueLocation() }, 4);
+      const removal = await seed("remove", loo.id, { reason: "does_not_exist" }, 5);
 
-      const page = await listForReview();
-      expect(sameToiletOf(page, older.id)).toEqual({
-        others: 1,
-        earlier: 0,
-        shared: [],
-        sharedBy: 0,
-      });
-      expect(sameToiletOf(page, newer.id)).toEqual({
-        others: 1,
-        earlier: 1,
-        shared: ["name"],
-        sharedBy: 1,
-      });
+      const together = [first.id, second.id, removal.id];
+      expect(ownEntries(await listForReview())).toEqual([
+        together,
+        [create.id],
+        [alone.id],
+        [sameCreate.id],
+      ]);
+      // Newest first places the block by its oldest change too, and keeps it in sent order.
+      expect(ownEntries(await listForReview({ order: "newest" }))).toEqual([
+        [sameCreate.id],
+        [alone.id],
+        [create.id],
+        together,
+      ]);
     });
 
-    it("counts a removal or a restore beside an edit, sharing no fields", async () => {
+    it("counts entries for paging, so a toilet's changes are never split across pages", async () => {
       const loo = await fixtures.loos.create();
-      const removal = await seed("remove", loo.id, { reason: "does_not_exist" }, 0);
-      const restore = await seed("restore", loo.id, {}, 1);
-      const edit = await seed("update", loo.id, { notes: "Still here" }, 2);
+      const first = await seed("update", loo.id, { notes: "First" }, 0);
+      const create = await seed("create", null, { name: "New", location: uniqueLocation() }, 1);
+      const second = await seed("update", loo.id, { notes: "Second" }, 2);
+      const third = await seed("update", loo.id, { notes: "Third" }, 3);
+      const lastCreate = await seed(
+        "create",
+        null,
+        { name: "Later", location: uniqueLocation() },
+        4,
+      );
+      const service = new PendingChangeService(getPrismaClient());
 
-      const page = await listForReview();
-      expect(sameToiletOf(page, removal.id)).toEqual({
-        others: 2,
-        earlier: 0,
-        shared: [],
-        sharedBy: 0,
-      });
-      expect(sameToiletOf(page, restore.id)).toMatchObject({ others: 2, earlier: 1, shared: [] });
-      expect(sameToiletOf(page, edit.id)).toEqual({
-        others: 2,
-        earlier: 2,
-        shared: [],
-        sharedBy: 0,
-      });
+      const one = await listForReview({ page: 1, pageSize: 1 });
+      expect(one.entries.map((entry) => entry.map(({ change }) => change.id))).toEqual([
+        [first.id, second.id, third.id],
+      ]);
+      expect((await listForReview({ page: 2, pageSize: 1 })).entries).toEqual([
+        [expect.objectContaining({ change: expect.objectContaining({ id: create.id }) })],
+      ]);
+      expect(
+        (await listForReview({ page: 3, pageSize: 1 })).entries.map((entry) =>
+          entry.map(({ change }) => change.id),
+        ),
+      ).toEqual([[lastCreate.id]]);
+
+      // The count says changes; the pages count entries.
+      const total = await service.countPending();
+      expect(one.total).toBe(total);
+      const twoPerPage = await listForReview({ page: 1, pageSize: 2 });
+      expect(twoPerPage.entries).toHaveLength(2);
+      expect(twoPerPage.pageCount).toBe(Math.ceil(one.pageCount / 2));
+      expect(one.pageCount).toBeLessThan(total);
     });
 
-    it("says nothing for changes to different toilets, or for a new toilet", async () => {
-      const first = await fixtures.loos.create();
-      const second = await seed("update", (await fixtures.loos.create()).id, { notes: "B" }, 1);
-      const one = await seed("update", first.id, { notes: "A" }, 0);
-      const create = await seed("create", null, { name: "New", location: uniqueLocation() }, 2);
-
-      const page = await listForReview();
-      expect(sameToiletOf(page, one.id)).toBeUndefined();
-      expect(sameToiletOf(page, second.id)).toBeUndefined();
-      expect(sameToiletOf(page, create.id)).toBeUndefined();
-    });
-
-    it("counts an unreadable change without comparing its fields", async () => {
+    it("says which changes come from the same sender, as a position only", async () => {
       const loo = await fixtures.loos.create();
-      const unreadable = await seed("update", loo.id, { notes: "Old", notAField: true }, 0);
-      const readable = await seed("update", loo.id, { notes: "New" }, 1);
+      const account = { submitter_sub: "auth0|same-sender", submitted_by: "same-sender" };
+      const address = { ip: "203.0.113.5" };
+      await seed("update", loo.id, { notes: "1" }, 0, account);
+      await seed("update", loo.id, { notes: "2" }, 1, address);
+      await seed("update", loo.id, { notes: "3" }, 2, account);
+      await seed("update", loo.id, { notes: "4" }, 3, address);
+      // Not signed in and no IP: never the same as anyone.
+      await seed("update", loo.id, { notes: "5" }, 4, { ip: null });
+      await seed("update", loo.id, { notes: "6" }, 5, { ip: null });
+      // Signed in from the same IP as 2 is not 2's sender.
+      await seed("update", loo.id, { notes: "7" }, 6, { ...address, submitter_sub: "auth0|other" });
 
-      const page = await listForReview();
-      expect(sameToiletOf(page, readable.id)).toEqual({
-        others: 1,
-        earlier: 1,
-        shared: [],
-        sharedBy: 0,
-      });
-      expect(sameToiletOf(page, unreadable.id)).toEqual({
-        others: 1,
-        earlier: 0,
-        shared: [],
-        sharedBy: 0,
-      });
-    });
+      const entry = (await listForReview()).entries.find((items) =>
+        items.some(({ change }) => change.loo_id === loo.id),
+      );
+      expect(entry?.map(({ sameSenderAs }) => sameSenderAs)).toEqual([
+        undefined,
+        undefined,
+        { position: 1, by: "account" },
+        { position: 2, by: "address" },
+        undefined,
+        undefined,
+        undefined,
+      ]);
 
-    it("counts changes on other pages of the queue", async () => {
-      const loo = await fixtures.loos.create();
-      const older = await seed("update", loo.id, { notes: "First" }, 0);
-      const newer = await seed("update", loo.id, { notes: "Second" }, 1);
-
-      const first = await listForReview({ page: 1, pageSize: 1 });
-      expect(first.items.map(({ change }) => change.id)).toEqual([older.id]);
-      expect(sameToiletOf(first, older.id)).toMatchObject({ others: 1, earlier: 0 });
-
-      const second = await listForReview({ page: 2, pageSize: 1 });
-      expect(second.items.map(({ change }) => change.id)).toEqual([newer.id]);
-      expect(sameToiletOf(second, newer.id)).toEqual({
-        others: 1,
-        earlier: 1,
-        shared: ["notes"],
-        sharedBy: 1,
-      });
+      // The page states one account as fact and one address only as a possibility.
+      const block = blockFor(await queuePage(), loo.id);
+      expect(block).toContain("<span>Same account as change 1</span>");
+      expect(block).toContain("<span>Possibly the same sender as change 2</span>");
+      expect(block).not.toContain("203.0.113.5");
     });
   });
 
   describe("GET /admin/pending", () => {
-    it("says on each card what else is waiting for its toilet", async () => {
-      const loo = await fixtures.loos.create();
+    it("shows one block per toilet: each change's row, then the fields, conflicts and each decision", async () => {
+      const loo = await fixtures.loos.create({ name: "Block Loo", notes: "Now notes" });
       const older = await seed(
         "update",
         loo.id,
         { name: "Older name", notes: "Older notes", radar: true },
         0,
+        { submitter_sub: "auth0|block-sender", submitted_by: "block-sender" },
       );
-      const newer = await seed("update", loo.id, { notes: "Newer notes", name: "Newer name" }, 1);
-      const alone = await seed("update", (await fixtures.loos.create()).id, { notes: "Alone" }, 2);
+      const removal = await seed("remove", loo.id, { reason: "does_not_exist" }, 1);
+      const newer = await seed("update", loo.id, { notes: "Newer notes", name: "Older name" }, 2, {
+        submitter_sub: "auth0|block-sender",
+        submitted_by: "block-sender",
+      });
+      const alone = await seed("update", (await fixtures.loos.create()).id, { notes: "Alone" }, 3);
 
-      __adminRoleTestUtils.clearPermissionCache();
-      const html = await (await callApi("/admin/pending", { headers: adminHeaders() })).text();
-
-      const olderCard = cardFor(html, older.id);
-      expect(olderCard).toContain(
-        "1 other change to this toilet is waiting, sent after this one. Review them oldest first.",
+      const html = await queuePage();
+      const block = blockFor(html, loo.id);
+      expect(block).toContain('<span class="tag">3 changes</span>');
+      expect(block).toContain(`href="/admin/loos/${loo.id}">Block Loo</a>`);
+      expect(block).toContain('<h3 class="admin-block__title">Change 2 · Removal</h3>');
+      expect(block).toContain("Does not exist");
+      expect(block).toContain("<dt>Change 1</dt>");
+      expect(block).toContain("<dt>Change 3</dt>");
+      expect(block).toContain("<span>Same account as change 1</span>");
+      // The changes' rows come before the fields.
+      expect(block.indexOf('<ul class="admin-block-list">')).toBeLessThan(
+        block.indexOf('<dl class="admin-fields">'),
       );
-      expect(olderCard).not.toContain("also sets");
-
-      expect(cardFor(html, newer.id)).toContain(
-        "1 other change to this toilet is waiting, sent before this one. Review them oldest first. An earlier change also sets: Name, Notes. Approving this one first means the earlier one will replace it there if approved later.",
+      expect(block).toContain('<dt class="admin-field__name">RADAR key</dt>');
+      // Both set the notes, differently, which the field says once; both set the same name.
+      expect(block).toMatch(
+        /<dt class="admin-field__name">Notes<span class="admin-field__note">[\s\S]*?<strong>Changes 1 and 3 differ\. Choose one\.<\/strong>/,
       );
-
-      expect(cardFor(html, alone.id)).not.toContain("other change");
+      expect(block.match(/differ\. Choose one\./g)).toHaveLength(1);
+      expect(block).toContain('<dt class="admin-field__name">Name</dt>');
+      expect(block).not.toContain("ends as");
+      // Edits in the fields are approved through the block's one form; each keeps Reject.
+      expect(block).toContain(`id="approve-fields-toilet-${loo.id}"`);
+      expect(block).toContain("Approve selected");
+      expect(block).toContain(`action="/admin/pending/${removal.id}/approve"`);
+      for (const change of [older, newer]) {
+        expect(block).not.toContain(`action="/admin/pending/${change.id}/approve"`);
+      }
+      for (const change of [older, removal, newer]) {
+        expect(block).toContain(`action="/admin/pending/${change.id}/reject"`);
+      }
+      expect(block).not.toContain("block-sender-sub");
+      expect(block).not.toContain("auth0|");
+      expect(block).not.toContain("127.0.0.1");
+      expect(html).not.toContain(`id="change-${older.id}"`);
+      expect(cardFor(html, alone.id)).toContain("Alone");
     });
+
+    it("lists an unreadable change in a block with where it failed, outside the fields", async () => {
+      const loo = await fixtures.loos.create({ notes: "Now" });
+      await seed("update", loo.id, { notes: "Readable" }, 0);
+      const unreadable = await seed("update", loo.id, { notes: "Hidden", notAField: true }, 1);
+
+      const block = blockFor(await queuePage(), loo.id);
+      expect(block).toContain('<h3 class="admin-block__title">Change 2 · Edit</h3>');
+      expect(block).toContain("This change could not be read, so it cannot be applied.");
+      expect(block).toContain("Where it failed: the change (unrecognized_keys)");
+      expect(block).not.toContain("Hidden");
+      expect(block).not.toContain("<dt>Change 2</dt>");
+      expect(block).toContain(`action="/admin/pending/${unreadable.id}/approve"`);
+    });
+  });
+});
+
+/**
+ * Approving chosen fields (POST /admin/pending/approve-fields, approveChosenFields): only the
+ * ticked fields are written, each as its change's submitter, in one transaction.
+ */
+describe("Admin pending-change: approving chosen fields", () => {
+  const seeded: string[] = [];
+
+  afterEach(async () => {
+    await getPrismaClient().pending_change.deleteMany({ where: { id: { in: seeded.splice(0) } } });
+  });
+
+  const seed = async (
+    type: "create" | "update" | "remove",
+    looId: string | null,
+    payload: Prisma.InputJsonObject,
+    minute: number,
+    sender: { submitter_sub?: string; submitted_by?: string } = {},
+  ) => {
+    const record = await fixtures.pendingChanges.create({
+      type,
+      loo_id: looId,
+      payload,
+      ip: "127.0.0.1",
+      ...sender,
+      submitted_at: new Date(Date.UTC(2000, 0, 1, 0, minute)),
+    });
+    seeded.push(record.id);
+    return record;
+  };
+
+  const postFields = (fields: Record<string, string | string[]>) => {
+    const body = new URLSearchParams();
+    for (const [key, value] of Object.entries(fields)) {
+      for (const one of [value].flat()) body.append(key, one);
+    }
+    __adminRoleTestUtils.clearPermissionCache();
+    return callApi("/admin/pending/approve-fields", {
+      method: "POST",
+      headers: { ...adminHeaders(), "content-type": "application/x-www-form-urlencoded" },
+      body: body.toString(),
+    });
+  };
+
+  const statusOf = async (id: string) =>
+    (await getPrismaClient().pending_change.findUniqueOrThrow({ where: { id } })).status;
+
+  /** The toilet's columns a test compares, as stored. */
+  const stored = async (id: string) => {
+    const row = await getPrismaClient().toilets.findUniqueOrThrow({ where: { id } });
+    return {
+      name: row.name,
+      notes: row.notes,
+      radar: row.radar,
+      accessible: row.accessible,
+      contributors: row.contributors,
+      updated_at: row.updated_at?.toISOString(),
+    };
+  };
+
+  /** Who each audit snapshot of a toilet credits, oldest first: the sub and the last contributor. */
+  const snapshots = async (id: string) =>
+    getPrismaClient().$queryRaw<Array<{ sub: string | null; contributor: string | null }>>`
+      SELECT record ->> 'updated_by_sub' AS sub, record -> 'contributors' ->> -1 AS contributor
+      FROM audit.record_version
+      WHERE record ->> 'id' = ${id}
+      ORDER BY ts, id
+    `;
+
+  it("writes only the ticked fields of an edit, as its submitter, and closes it", async () => {
+    const loo = await fixtures.loos.create({ name: "Picked", notes: "Kept notes", radar: false });
+    const change = await seed(
+      "update",
+      loo.id,
+      { name: "Renamed", notes: "Unticked notes", radar: true },
+      0,
+      { submitter_sub: "auth0|field-picker", submitted_by: "field-picker" },
+    );
+    const before = await snapshots(loo.id);
+
+    // The card offers a ticked box per field, and the toilet's version, on one form.
+    __adminRoleTestUtils.clearPermissionCache();
+    const card = cardFor(
+      await (await callApi("/admin/pending", { headers: adminHeaders() })).text(),
+      change.id,
+    );
+    const form = `form="approve-fields-${change.id}"`;
+    for (const field of ["name", "notes", "radar"]) {
+      expect(card).toContain(
+        `<input type="checkbox" ${form} name="take-${field}" value="${change.id}" checked=""/>`,
+      );
+    }
+    const reviewed = /name="reviewedUpdatedAt" value="([^"]*)"/.exec(card)?.[1] ?? "";
+    expect(Date.parse(reviewed)).toBe(Date.parse(loo.updatedAt ?? ""));
+
+    const response = await postFields({
+      reviewedUpdatedAt: reviewed,
+      "take-name": change.id,
+      "take-radar": change.id,
+    });
+    expect(response.headers.get("location")).toBe("/admin/pending?notice=approved-fields");
+    expect(await stored(loo.id)).toMatchObject({
+      name: "Renamed",
+      radar: true,
+      notes: "Kept notes",
+    });
+    expect(await statusOf(change.id)).toBe("approved");
+    const after = await snapshots(loo.id);
+    expect(after.slice(before.length)).toEqual([
+      { sub: "auth0|field-picker", contributor: "field-picker" },
+    ]);
+  });
+
+  it("with every field ticked, writes what approving the whole change writes", async () => {
+    const make = async () => {
+      const loo = await fixtures.loos.create({ name: "Same", notes: "Same notes", radar: false });
+      const change = await seed(
+        "update",
+        loo.id,
+        { name: "Both ways", notes: "Same notes", radar: true },
+        seeded.length,
+        { submitter_sub: "auth0|whole-or-fields", submitted_by: "whole-or-fields" },
+      );
+      return { loo, change };
+    };
+    const whole = await make();
+    const fields = await make();
+
+    __adminRoleTestUtils.clearPermissionCache();
+    const wholeResponse = await callApi(`/admin/pending/${whole.change.id}/approve`, {
+      method: "POST",
+      headers: { ...adminHeaders(), "content-type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({ reviewedUpdatedAt: whole.loo.updatedAt ?? "" }).toString(),
+    });
+    const fieldsResponse = await postFields({
+      reviewedUpdatedAt: fields.loo.updatedAt ?? "",
+      "take-name": fields.change.id,
+      "take-notes": fields.change.id,
+      "take-radar": fields.change.id,
+    });
+    expect(wholeResponse.headers.get("location")).toBe("/admin/pending?notice=approved");
+    expect(fieldsResponse.headers.get("location")).toBe("/admin/pending?notice=approved-fields");
+    const { updated_at: _a, ...wholeRow } = await stored(whole.loo.id);
+    const { updated_at: _b, ...fieldsRow } = await stored(fields.loo.id);
+    expect(fieldsRow).toEqual(wholeRow);
+    expect(await statusOf(fields.change.id)).toBe(await statusOf(whole.change.id));
+    expect((await snapshots(fields.loo.id)).at(-1)).toEqual((await snapshots(whole.loo.id)).at(-1));
+  });
+
+  it("applies nothing and says so when no field is ticked", async () => {
+    const loo = await fixtures.loos.create({ notes: "Untouched" });
+    const change = await seed("update", loo.id, { notes: "Not taken" }, 0);
+    const before = await stored(loo.id);
+
+    for (const fields of <Record<string, string>[]>[
+      { reviewedUpdatedAt: loo.updatedAt ?? "" },
+      { reviewedUpdatedAt: loo.updatedAt ?? "", "take-notes": "" },
+    ]) {
+      const response = await postFields(fields);
+      expect(response.headers.get("location")).toBe("/admin/pending?notice=nothing-chosen");
+    }
+    expect(await stored(loo.id)).toEqual(before);
+    expect(await statusOf(change.id)).toBe("pending");
+
+    __adminRoleTestUtils.clearPermissionCache();
+    const notice = await callApi("/admin/pending?notice=nothing-chosen", {
+      headers: adminHeaders(),
+    });
+    expect(await notice.text()).toContain(
+      "Nothing was applied. Tick at least one field, or reject.",
+    );
+  });
+
+  it("refuses a field the change does not set, or a change that is not an edit", async () => {
+    const loo = await fixtures.loos.create({ notes: "Untouched", accessible: false });
+    const change = await seed("update", loo.id, { notes: "Proposed" }, 0);
+    const removal = await seed("remove", loo.id, { reason: "does_not_exist" }, 1);
+    const create = await seed(
+      "create",
+      null,
+      { name: "Whole or nothing", location: uniqueLocation() },
+      2,
+    );
+    const before = await stored(loo.id);
+    const reviewedUpdatedAt = loo.updatedAt ?? "";
+
+    for (const fields of <Record<string, string>[]>[
+      // The stored change does not set it, whatever else is chosen with it.
+      { reviewedUpdatedAt, "take-notes": change.id, "take-accessible": change.id },
+      // A removal, or a new toilet, is approved whole: none of its fields can be chosen.
+      { reviewedUpdatedAt, "take-notes": removal.id },
+      { reviewedUpdatedAt, "take-name": create.id },
+    ]) {
+      const response = await postFields(fields);
+      expect(response.headers.get("location")).toBe("/admin/pending?notice=choice-refused");
+    }
+    expect(await stored(loo.id)).toEqual(before);
+    expect(await statusOf(change.id)).toBe("pending");
+    expect(await statusOf(removal.id)).toBe("pending");
+    expect(await statusOf(create.id)).toBe("pending");
+  });
+
+  it("refuses an unknown field, two changes for one field, or a bad id, with a 400", async () => {
+    const loo = await fixtures.loos.create({ notes: "Untouched" });
+    const change = await seed("update", loo.id, { notes: "Proposed" }, 0);
+    const other = await seed("update", loo.id, { notes: "Other" }, 1);
+    const before = await stored(loo.id);
+    const reviewedUpdatedAt = loo.updatedAt ?? "";
+
+    for (const fields of <Record<string, string | string[]>[]>[
+      { reviewedUpdatedAt, "take-notes": change.id, "take-contributors": change.id },
+      { reviewedUpdatedAt, "take-notes": [change.id, other.id] },
+      { reviewedUpdatedAt, "take-notes": "not-a-change" },
+      // No reviewed version: never applied unchecked.
+      { "take-notes": change.id },
+    ]) {
+      const response = await postFields(fields);
+      expect(response.status).toBe(400);
+    }
+    expect(await stored(loo.id)).toEqual(before);
+    expect(await statusOf(change.id)).toBe("pending");
+    expect(await statusOf(other.id)).toBe("pending");
+  });
+
+  it("takes fields from several changes oldest first, each as its submitter; leaves the unpicked one waiting", async () => {
+    const loo = await fixtures.loos.create({ name: "Block", notes: "Now", radar: false });
+    const first = await seed("update", loo.id, { name: "From first", notes: "First notes" }, 0, {
+      submitter_sub: "auth0|first-sender",
+      submitted_by: "first-sender",
+    });
+    const second = await seed("update", loo.id, { notes: "Second notes", radar: true }, 1, {
+      submitter_sub: "auth0|second-sender",
+      submitted_by: "second-sender",
+    });
+    const third = await seed("update", loo.id, { name: "From third" }, 2);
+    const before = await snapshots(loo.id);
+
+    // The block's form: name and notes are set by two changes each, so they are radio buttons.
+    __adminRoleTestUtils.clearPermissionCache();
+    const html = await (await callApi("/admin/pending", { headers: adminHeaders() })).text();
+    const form = `form="approve-fields-toilet-${loo.id}"`;
+    expect(html).toContain(
+      `<input type="radio" ${form} name="take-name" value="${third.id}" checked=""/>`,
+    );
+    expect(html).toContain(`<input type="radio" ${form} name="take-name" value="${first.id}"/>`);
+    expect(html).toContain(
+      `<input type="radio" ${form} name="take-notes" value="${second.id}" checked=""/>`,
+    );
+    expect(html).toContain(
+      `<input type="checkbox" ${form} name="take-radar" value="${second.id}" checked=""/>`,
+    );
+
+    const response = await postFields({
+      reviewedUpdatedAt: loo.updatedAt ?? "",
+      "take-name": first.id,
+      "take-notes": second.id,
+      "take-radar": "",
+    });
+    expect(response.headers.get("location")).toBe("/admin/pending?notice=approved-fields");
+    __adminRoleTestUtils.clearPermissionCache();
+    const notice = await callApi("/admin/pending?notice=approved-fields", {
+      headers: adminHeaders(),
+    });
+    expect(await notice.text()).toContain("Approved. The ticked fields are live.");
+    expect(await stored(loo.id)).toMatchObject({
+      name: "From first",
+      notes: "Second notes",
+      radar: false,
+    });
+    expect(await statusOf(first.id)).toBe("approved");
+    expect(await statusOf(second.id)).toBe("approved");
+    expect(await statusOf(third.id)).toBe("pending");
+    expect((await snapshots(loo.id)).slice(before.length)).toEqual([
+      { sub: "auth0|first-sender", contributor: "first-sender" },
+      { sub: "auth0|second-sender", contributor: "second-sender" },
+    ]);
+  });
+
+  it("applies nothing when the toilet changed since the page was shown", async () => {
+    const loo = await fixtures.loos.create({ notes: "Reviewed", radar: false });
+    const first = await seed("update", loo.id, { notes: "First" }, 0);
+    const second = await seed("update", loo.id, { radar: true }, 1);
+    await fixtures.loos.update(loo.id, { name: "Edited meanwhile" }, "someone");
+    const before = await stored(loo.id);
+
+    const response = await postFields({
+      reviewedUpdatedAt: loo.updatedAt ?? "",
+      "take-notes": first.id,
+      "take-radar": second.id,
+    });
+    expect(response.headers.get("location")).toBe("/admin/pending?notice=conflict");
+    expect(await stored(loo.id)).toEqual(before);
+    expect(await statusOf(first.id)).toBe("pending");
+    expect(await statusOf(second.id)).toBe("pending");
+  });
+
+  it("applies nothing when the toilet changed since the page was shown, even after a no-op edit", async () => {
+    const loo = await fixtures.loos.create({ name: "Same name", notes: "Reviewed" });
+    // The first chosen edit sets the name the toilet already has: it writes nothing.
+    const noop = await seed("update", loo.id, { name: "Same name" }, 0);
+    const edit = await seed("update", loo.id, { notes: "Edit" }, 1);
+    await fixtures.loos.update(loo.id, { radar: true }, "someone");
+    const before = await stored(loo.id);
+
+    const response = await postFields({
+      reviewedUpdatedAt: loo.updatedAt ?? "",
+      "take-name": noop.id,
+      "take-notes": edit.id,
+    });
+    expect(response.headers.get("location")).toBe("/admin/pending?notice=conflict");
+    expect(await stored(loo.id)).toEqual(before);
+    expect(await statusOf(noop.id)).toBe("pending");
+    expect(await statusOf(edit.id)).toBe("pending");
+  });
+
+  it("posts what the block ticks by default, and writes each ticked value", async () => {
+    const loo = await fixtures.loos.create({ name: "Default Loo", notes: "Now", radar: false });
+    // Both set the notes: the later is chosen, so nothing of the first is ticked.
+    const first = await seed("update", loo.id, { notes: "First" }, 0);
+    const second = await seed("update", loo.id, { notes: "Second", radar: true }, 1);
+    const third = await seed("update", loo.id, { name: "Renamed" }, 2);
+    const changes = [first, second, third];
+
+    // Exactly what the browser sends: the form's hidden fields, and every checked box and
+    // radio button that names the form.
+    __adminRoleTestUtils.clearPermissionCache();
+    const block = blockFor(
+      await (await callApi("/admin/pending", { headers: adminHeaders() })).text(),
+      loo.id,
+    );
+    const formId = `approve-fields-toilet-${loo.id}`;
+    const form = new RegExp(`<form [^>]*id="${formId}">([\\s\\S]*?)</form>`).exec(block)?.[1] ?? "";
+    const attribute = (input: string, name: string) =>
+      new RegExp(`${name}="([^"]*)"`).exec(input)?.[1] ?? "";
+    const body: Record<string, string | string[]> = {};
+    const add = (input: string) => {
+      const name = attribute(input, "name");
+      const value = attribute(input, "value");
+      const had = body[name];
+      body[name] = had === undefined ? value : [had, value].flat();
+    };
+    for (const [input] of form.matchAll(/<input [^>]*type="hidden"[^>]*>/g)) add(input);
+    for (const [input] of block.matchAll(/<input [^>]*>/g)) {
+      if (input.includes(`form="${formId}"`) && input.includes('checked=""')) add(input);
+    }
+    expect(body).toEqual({
+      reviewedUpdatedAt: expect.any(String),
+      // Every edit in the fields, so the one with nothing ticked is decided too.
+      edit: [first.id, second.id, third.id],
+      "take-name": third.id,
+      "take-notes": second.id,
+      "take-radar": second.id,
+    });
+
+    const response = await postFields(body);
+    expect(response.headers.get("location")).toBe("/admin/pending?notice=approved-fields");
+    const after = await stored(loo.id);
+    for (const [key, changeId] of Object.entries(body)) {
+      if (!key.startsWith("take-") || typeof changeId !== "string") continue;
+      const field = key.slice("take-".length) as "name" | "notes" | "radar";
+      const change = changes.find(({ id }) => id === changeId);
+      if (!change) throw new Error(`No change ${changeId} in the block`);
+      expect(after[field], field).toEqual((change.payload as Record<string, unknown>)[field]);
+    }
+    // The first lost the notes to the second and had nothing else: the block rejects it.
+    expect(await statusOf(first.id)).toBe("rejected");
+    expect(await statusOf(second.id)).toBe("approved");
+    expect(await statusOf(third.id)).toBe("approved");
+  });
+
+  it("rejects every edit a block decides when nothing is taken, and writes nothing", async () => {
+    const from = uniqueLocation();
+    const loo = await fixtures.loos.create({ location: from });
+    // Two edits moving the toilet to different places; "Keep as it is" posts no take-location.
+    const one = await seed(
+      "update",
+      loo.id,
+      { location: { lat: from.lat + 0.001, lng: from.lng } },
+      0,
+    );
+    const two = await seed(
+      "update",
+      loo.id,
+      { location: { lat: from.lat, lng: from.lng + 0.001 } },
+      1,
+    );
+    const before = await stored(loo.id);
+    const location = async () =>
+      (await getPrismaClient().toilets.findUniqueOrThrow({ where: { id: loo.id } })).location;
+    const whereBefore = await location();
+
+    const response = await postFields({
+      reviewedUpdatedAt: loo.updatedAt ?? "",
+      edit: [one.id, two.id],
+    });
+    expect(response.headers.get("location")).toBe("/admin/pending?notice=rejected");
+    expect(await stored(loo.id)).toEqual(before);
+    expect(await location()).toEqual(whereBefore);
+    for (const change of [one, two]) {
+      // As the change's own Reject records it.
+      expect(
+        await getPrismaClient().pending_change.findUniqueOrThrow({ where: { id: change.id } }),
+      ).toMatchObject({
+        status: "rejected",
+        reviewed_by: "auth0|test-admin",
+        reviewed_at: expect.any(Date),
+      });
+    }
+  });
+
+  it("refuses a listed change that is another toilet's or not an edit, or a taken one not listed", async () => {
+    const loo = await fixtures.loos.create({ notes: "Untouched" });
+    const other = await fixtures.loos.create({ notes: "Other" });
+    const edit = await seed("update", loo.id, { notes: "Proposed" }, 0);
+    const elsewhere = await seed("update", other.id, { notes: "Elsewhere" }, 1);
+    const removal = await seed("remove", loo.id, { reason: "does_not_exist" }, 2);
+    const unlisted = await seed("update", loo.id, { radar: true }, 3);
+    const before = await stored(loo.id);
+    const reviewedUpdatedAt = loo.updatedAt ?? "";
+
+    for (const fields of [
+      { reviewedUpdatedAt, edit: [edit.id, elsewhere.id] },
+      { reviewedUpdatedAt, edit: [edit.id, removal.id] },
+    ]) {
+      const response = await postFields(fields);
+      expect(response.headers.get("location")).toBe("/admin/pending?notice=choice-refused");
+    }
+    // A taken change must be one the form lists.
+    const response = await postFields({
+      reviewedUpdatedAt,
+      edit: [edit.id],
+      "take-radar": unlisted.id,
+    });
+    expect(response.status).toBe(400);
+    expect(await stored(loo.id)).toEqual(before);
+    for (const change of [edit, elsewhere, removal, unlisted]) {
+      expect(await statusOf(change.id)).toBe("pending");
+    }
+  });
+
+  it("rejects nothing when the toilet changed since the page was shown", async () => {
+    const loo = await fixtures.loos.create({ notes: "Reviewed" });
+    const one = await seed("update", loo.id, { notes: "One" }, 0);
+    const two = await seed("update", loo.id, { notes: "Two" }, 1);
+    await fixtures.loos.update(loo.id, { name: "Edited meanwhile" }, "someone");
+    const before = await stored(loo.id);
+
+    const response = await postFields({
+      reviewedUpdatedAt: loo.updatedAt ?? "",
+      edit: [one.id, two.id],
+    });
+    expect(response.headers.get("location")).toBe("/admin/pending?notice=conflict");
+    expect(await stored(loo.id)).toEqual(before);
+    expect(await statusOf(one.id)).toBe("pending");
+    expect(await statusOf(two.id)).toBe("pending");
+  });
+
+  it("decides nothing when a listed edit was already reviewed, as with a taken one", async () => {
+    const loo = await fixtures.loos.create({ notes: "Now" });
+    const one = await seed("update", loo.id, { notes: "One" }, 0);
+    const two = await seed("update", loo.id, { notes: "Two" }, 1);
+    __adminRoleTestUtils.clearPermissionCache();
+    await callApi(`/admin/pending/${one.id}/reject`, { method: "POST", headers: adminHeaders() });
+    const before = await stored(loo.id);
+
+    const response = await postFields({
+      reviewedUpdatedAt: loo.updatedAt ?? "",
+      edit: [one.id, two.id],
+      "take-notes": two.id,
+    });
+    expect(response.headers.get("location")).toBe("/admin/pending?notice=already-reviewed");
+    expect(await stored(loo.id)).toEqual(before);
+    expect(await statusOf(two.id)).toBe("pending");
+  });
+
+  it("returns to the same page and order after approving fields", async () => {
+    const loo = await fixtures.loos.create({ notes: "Now" });
+    const change = await seed("update", loo.id, { notes: "Later" }, 0);
+    const response = await postFields({
+      reviewedUpdatedAt: loo.updatedAt ?? "",
+      "take-notes": change.id,
+      page: "2",
+      order: "newest",
+    });
+    expect(response.headers.get("location")).toBe(
+      "/admin/pending?page=2&order=newest&notice=approved-fields",
+    );
+  });
+
+  it("rejects a chosen edit whose toilet no longer exists", async () => {
+    const change = await seed("update", randomBytes(12).toString("hex"), { notes: "Nowhere" }, 0);
+    const response = await postFields({ reviewedUpdatedAt: "", "take-notes": change.id });
+    expect(response.headers.get("location")).toBe("/admin/pending?notice=loo-missing");
+    expect(await statusOf(change.id)).toBe("rejected");
+  });
+
+  it("applies nothing when a chosen change cannot be read", async () => {
+    const loo = await fixtures.loos.create({ notes: "Now" });
+    const readable = await seed("update", loo.id, { notes: "Readable" }, 0);
+    const unreadable = await seed("update", loo.id, { notes: 5 }, 1);
+    const before = await stored(loo.id);
+    const response = await postFields({
+      reviewedUpdatedAt: loo.updatedAt ?? "",
+      "take-notes": readable.id,
+      "take-radar": unreadable.id,
+    });
+    expect(response.headers.get("location")).toBe("/admin/pending?notice=unreadable");
+    expect(await stored(loo.id)).toEqual(before);
+    expect(await statusOf(readable.id)).toBe("pending");
+    expect(await statusOf(unreadable.id)).toBe("pending");
+  });
+
+  it("applies nothing when one of the chosen changes was already reviewed", async () => {
+    const loo = await fixtures.loos.create({ notes: "Now", radar: false });
+    const first = await seed("update", loo.id, { notes: "First" }, 0);
+    const second = await seed("update", loo.id, { radar: true }, 1);
+    __adminRoleTestUtils.clearPermissionCache();
+    await callApi(`/admin/pending/${second.id}/reject`, {
+      method: "POST",
+      headers: adminHeaders(),
+    });
+    const before = await stored(loo.id);
+
+    const response = await postFields({
+      reviewedUpdatedAt: loo.updatedAt ?? "",
+      "take-notes": first.id,
+      "take-radar": second.id,
+    });
+    expect(response.headers.get("location")).toBe("/admin/pending?notice=already-reviewed");
+    expect(await stored(loo.id)).toEqual(before);
+    expect(await statusOf(first.id)).toBe("pending");
+  });
+
+  it("refuses changes to different toilets in one approval", async () => {
+    const one = await fixtures.loos.create({ notes: "One" });
+    const two = await fixtures.loos.create({ notes: "Two" });
+    const first = await seed("update", one.id, { notes: "First" }, 0);
+    const second = await seed("update", two.id, { radar: true }, 1);
+    const before = [await stored(one.id), await stored(two.id)];
+
+    const response = await postFields({
+      reviewedUpdatedAt: one.updatedAt ?? "",
+      "take-notes": first.id,
+      "take-radar": second.id,
+    });
+    expect(response.headers.get("location")).toBe("/admin/pending?notice=choice-refused");
+    expect([await stored(one.id), await stored(two.id)]).toEqual(before);
+    expect(await statusOf(first.id)).toBe("pending");
+    expect(await statusOf(second.id)).toBe("pending");
+  });
+});
+
+/** What a card says about its change beyond the fields: a move, the toilets near a new one, who sent it, and what changed on the toilet since. */
+describe("Admin pending-change: what a card says", () => {
+  const seeded: string[] = [];
+  const SITE = "http://localhost:4321";
+
+  // Deleted after each test, so later tests' cards stay on the queue's first page.
+  afterEach(async () => {
+    await getPrismaClient().pending_change.deleteMany({ where: { id: { in: seeded.splice(0) } } });
+  });
+
+  /** A change sent `minute` minutes into 2000, so it comes first in the oldest-first queue. */
+  const seed = async (
+    data: Omit<Prisma.pending_changeUncheckedCreateInput, "payload"> & {
+      payload: Prisma.InputJsonObject;
+    },
+    minute: number,
+  ) => {
+    const record = await fixtures.pendingChanges.create({
+      ip: "127.0.0.1",
+      ...data,
+      submitted_at: new Date(Date.UTC(2000, 0, 1, 0, minute)),
+    });
+    seeded.push(record.id);
+    return record;
+  };
+
+  const queuePage = async (env: { PUBLIC_SITE_URL?: string } = { PUBLIC_SITE_URL: SITE }) => {
+    __adminRoleTestUtils.clearPermissionCache();
+    return (await callApi("/admin/pending", { headers: adminHeaders() }, { env })).text();
+  };
+
+  /** The site map link as it appears in an attribute. */
+  const mapHref = (point: { lat: number; lng: number }) =>
+    `href="${SITE}${mapViewPath(point).replaceAll("&", "&amp;")}"`;
+
+  /** A point `metres` north of `from`. */
+  const north = (from: { lat: number; lng: number }, metres: number) => ({
+    lat: from.lat + metres / 111_195,
+    lng: from.lng,
+  });
+
+  it("says what the queue holds, with why a change is queued collapsed under it", async () => {
+    const html = await queuePage();
+    expect(html).toContain(
+      '<p class="admin-page-header__description">Changes waiting for a moderator. Approve one to put it live.</p>',
+    );
+    for (const text of [
+      "<summary>Why a change is queued</summary>",
+      "<li>The sender is not signed in, is blocked, or their account could not be checked.</li>",
+      "<li>It moves a toilet more than 50 m and the sender is not an admin.</li>",
+      "<li>It is a removal, restore or move past the account&#39;s daily limit.</li>",
+      "<li>Every change is queued while write_mode is queue.</li>",
+    ]) {
+      expect(html).toContain(text);
+    }
+    expect(html).toContain('<details class="admin-box admin-details">');
+    expect(html).not.toContain('<details class="admin-box admin-details" open');
+  });
+
+  it("says how far and which way a move goes, and never guesses why it was queued", async () => {
+    const make = async () => {
+      const from = uniqueLocation();
+      return { from, loo: await fixtures.loos.create({ location: from }) };
+    };
+    const [a, b, c] = [await make(), await make(), await make()];
+    const signedIn = await seed(
+      {
+        type: "update",
+        loo_id: a.loo.id,
+        payload: { location: north(a.from, 111.195) },
+        submitted_by: "far-mover",
+        submitter_sub: "auth0|far-mover",
+      },
+      0,
+    );
+    const anonymous = await seed(
+      { type: "update", loo_id: b.loo.id, payload: { location: north(b.from, 111.195) } },
+      1,
+    );
+    const small = await seed(
+      {
+        type: "update",
+        loo_id: c.loo.id,
+        payload: { location: north(c.from, 22) },
+        submitted_by: "near-mover",
+        submitter_sub: "auth0|near-mover",
+      },
+      2,
+    );
+
+    const html = await queuePage();
+    const signedInCard = cardFor(html, signedIn.id);
+    expect(signedInCard).toContain("Moved 111 m north (more than 50 m)");
+    // Why it was queued is not stored: the distance is a fact of the change, not a reason.
+    expect(signedInCard).not.toContain("Queued as");
+    expect(signedInCard).toContain(mapHref(north(a.from, 111.195)));
+    expect(signedInCard).toContain("Open on the map");
+
+    const anonymousCard = cardFor(html, anonymous.id);
+    expect(anonymousCard).toContain("Moved 111 m north (more than 50 m)");
+    expect(anonymousCard).toContain("<strong>Not signed in</strong>");
+    expect(anonymousCard).not.toContain("Queued as");
+
+    const smallCard = cardFor(html, small.id);
+    expect(smallCard).toContain("Moved 22 m north");
+    expect(smallCard).not.toContain("more than 50 m");
+    expect(smallCard).not.toContain("Queued as");
+
+    // Without the site's URL there is no map link, and the rest still reads.
+    const siteless = cardFor(await queuePage({}), signedIn.id);
+    expect(siteless).toContain("Moved 111 m north (more than 50 m)");
+    expect(siteless).not.toContain("Open on the map");
+  });
+
+  it("lists the toilets on the map near a new one, nearest first, with a map link", async () => {
+    const spot = uniqueLocation();
+    const closest = await fixtures.loos.create({ name: "Closest Loo", location: north(spot, 10) });
+    const second = await fixtures.loos.create({ name: "Second Loo", location: north(spot, 25) });
+    await fixtures.loos.create({ name: "Too Far Loo", location: north(spot, 100) });
+    await fixtures.loos.create({ name: "Removed Loo", location: north(spot, 5), active: false });
+    const create = await seed(
+      { type: "create", loo_id: null, payload: { name: "Proposed Loo", location: spot } },
+      0,
+    );
+    const lonely = await seed(
+      { type: "create", loo_id: null, payload: { name: "Lonely Loo", location: uniqueLocation() } },
+      1,
+    );
+
+    const html = await queuePage();
+    const card = cardFor(html, create.id);
+    expect(card).toContain("2 toilets on the map within 30 m:");
+    expect(card).toContain(`<a href="/admin/loos/${closest.id}">Closest Loo</a>, 10 m away`);
+    expect(card).toContain(`<a href="/admin/loos/${second.id}">Second Loo</a>, 25 m away`);
+    expect(card.indexOf("Closest Loo")).toBeLessThan(card.indexOf("Second Loo"));
+    expect(card).not.toContain("Too Far Loo");
+    expect(card).not.toContain("Removed Loo");
+    expect(card).toContain(mapHref(spot));
+    expect(cardFor(html, lonely.id)).toContain("No toilets on the map within 30 m.");
+  });
+
+  it("lists the nearest five toilets and counts the rest", async () => {
+    const spot = uniqueLocation();
+    for (const metres of [2, 4, 6, 8, 10, 12]) {
+      await fixtures.loos.create({ name: `Crowded ${metres}`, location: north(spot, metres) });
+    }
+    const create = await seed(
+      { type: "create", loo_id: null, payload: { name: "Crowded Loo", location: spot } },
+      0,
+    );
+
+    const card = cardFor(await queuePage(), create.id);
+    expect(card).toContain("6 toilets on the map within 30 m:");
+    expect(card).toContain("Crowded 10</a>");
+    expect(card).not.toContain("Crowded 12</a>");
+    expect(card).toContain("<li>and 1 more</li>");
+  });
+
+  it("names the fields that changed on the toilet since a change was sent", async () => {
+    const loo = await fixtures.loos.create({ name: "Before Name", notes: "Before notes" });
+    const base = new Date(loo.updatedAt ?? "");
+    await fixtures.loos.update(loo.id, { name: "Renamed", notes: "Edited notes" }, "editor");
+    const change = await seed(
+      {
+        type: "update",
+        loo_id: loo.id,
+        payload: { name: "Proposed Name", radar: true },
+        base_updated_at: base,
+      },
+      0,
+    );
+
+    // Saved again since, but put back as it was.
+    const reverted = await fixtures.loos.create({ notes: "Kept notes" });
+    const revertedBase = new Date(reverted.updatedAt ?? "");
+    await fixtures.loos.update(reverted.id, { notes: "Briefly different" }, "editor");
+    await fixtures.loos.update(reverted.id, { notes: "Kept notes" }, "editor");
+    const unchanged = await seed(
+      {
+        type: "update",
+        loo_id: reverted.id,
+        payload: { notes: "Proposed notes" },
+        base_updated_at: revertedBase,
+      },
+      1,
+    );
+
+    const html = await queuePage();
+    expect(cardFor(html, change.id)).toContain(
+      "Changed on the toilet since this was sent: Name (this change sets it too), Notes. Check before approving.",
+    );
+    expect(cardFor(html, unchanged.id)).toContain(
+      "This toilet was saved again since this was sent, but its details are as they were then.",
+    );
   });
 });
 
@@ -964,6 +1786,7 @@ describe("Admin pending-change stored payloads", () => {
     const prisma = getPrismaClient();
     const name = `Unreadable Loo ${randomBytes(3).toString("hex")}`;
     const loo = await fixtures.loos.create({ notes: "Untouched" });
+    const otherLoo = await fixtures.loos.create({ notes: "Untouched" });
     const before = await prisma.toilets.findUniqueOrThrow({ where: { id: loo.id } });
     const auditRows = () =>
       prisma.record_version.count({
@@ -988,7 +1811,8 @@ describe("Admin pending-change stored payloads", () => {
         ip: null,
       }),
       await seedPendingUpdate(loo.id, { notes: "Should not apply", somethingNew: true }),
-      await seedPendingUpdate(loo.id, { notes: 5 }),
+      // Another toilet's, so each is a card of its own rather than one block.
+      await seedPendingUpdate(otherLoo.id, { notes: 5 }),
     ];
 
     __adminRoleTestUtils.clearPermissionCache();

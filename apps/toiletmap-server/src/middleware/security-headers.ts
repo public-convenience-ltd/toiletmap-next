@@ -29,8 +29,9 @@ const HSTS_VALUE = "max-age=63072000; includeSubDomains";
  * `eval`, no inline styles (`style=""` included).
  *
  * What the admin loads: its stylesheet, island scripts, Open Sans font files,
- * logo and icon sprite from `/admin/*`, its API calls to `/api/*`, and an
- * OpenStreetMap embed on the toilet page.
+ * logo and icon sprite from `/admin/*`, its API calls to `/api/*`, and the
+ * OpenStreetMap embed (src/admin/utils/osm-embed.ts) on the toilet page and in
+ * the review queue's "Show on a map".
  * A page's JSON data block (`<script type="application/json">`) is not script,
  * so the policy does not affect it.
  *

@@ -1,15 +1,22 @@
 import { describe, expect, it } from "vitest";
 import {
+  blockRows,
   categoryLabel,
   changedDays,
   changedSinceSubmission,
+  changedSinceText,
   changeKind,
+  compassDirection,
+  conflictText,
   createValues,
+  distanceText,
   editChanges,
   FIELD_LABELS,
   formatValue,
   issueSummary,
-  sameToiletText,
+  mapViewPath,
+  moveText,
+  nearbyText,
   unchangedLabel,
 } from "../../src/admin/pages/pending/format";
 import { formatDateTime, relativeTime } from "../../src/admin/utils/time";
@@ -193,34 +200,136 @@ describe("pending format: what a change would do", () => {
     expect(changedSinceSubmission(null, "2026-12-02T09:00:00.000Z")).toBe(false);
     expect(changedSinceSubmission(base, undefined)).toBe(false);
   });
+});
 
-  it("says what other changes to the same toilet are waiting", () => {
-    const same = { shared: [], sharedBy: 0 };
-    expect(sameToiletText({ ...same, others: 1, earlier: 0 })).toBe(
-      "1 other change to this toilet is waiting, sent after this one. Review them oldest first.",
+describe("pending format: several changes to one toilet", () => {
+  it("has a row per field any edit would change, and a cell per edit", () => {
+    const rows = blockRows(
+      [
+        { position: 1, fields: { name: "First name", notes: "Old notes" } },
+        { position: 3, fields: { radar: true } },
+      ],
+      loo(),
     );
-    expect(sameToiletText({ ...same, others: 1, earlier: 1 })).toBe(
-      "1 other change to this toilet is waiting, sent before this one. Review them oldest first.",
+    expect(rows.map(({ label }) => label)).toEqual(["Name", "RADAR key"]);
+    const [name, radar] = rows;
+    expect(name?.now).toBe("Park loo");
+    expect(name?.cells).toEqual([
+      { sets: true, value: "First name", unchanged: false, conflictsWith: [] },
+      { sets: false },
+    ]);
+    expect(radar?.cells).toEqual([
+      { sets: false },
+      { sets: true, value: true, unchanged: false, conflictsWith: [] },
+    ]);
+  });
+
+  it("marks cells where two edits set a field differently, and a value already there", () => {
+    const rows = blockRows(
+      [
+        { position: 1, fields: { notes: "Mine" } },
+        { position: 2, fields: { notes: "Old notes", name: "Same" } },
+        { position: 3, fields: { notes: "Theirs", name: "Same" } },
+      ],
+      loo(),
     );
-    expect(sameToiletText({ ...same, others: 2, earlier: 0 })).toBe(
-      "2 other changes to this toilet are waiting, both sent after this one. Review them oldest first.",
+    const notes = rows.find(({ key }) => key === "notes");
+    expect(notes?.cells).toEqual([
+      { sets: true, value: "Mine", unchanged: false, conflictsWith: [2, 3] },
+      { sets: true, value: "Old notes", unchanged: true, conflictsWith: [1, 3] },
+      { sets: true, value: "Theirs", unchanged: false, conflictsWith: [1, 2] },
+    ]);
+    // Two edits that agree do not conflict.
+    const name = rows.find(({ key }) => key === "name");
+    expect(name?.cells.map((cell) => cell.sets && cell.conflictsWith)).toEqual([false, [], []]);
+    // Locations within approval's tolerance, and the same week in other words, agree too.
+    const near = blockRows(
+      [
+        { position: 1, fields: { location: { lat: 51.6, lng: -0.1 } } },
+        { position: 2, fields: { location: { lat: 51.6000001, lng: -0.1 } } },
+      ],
+      loo(),
     );
-    expect(sameToiletText({ ...same, others: 3, earlier: 3 })).toBe(
-      "3 other changes to this toilet are waiting, all sent before this one. Review them oldest first.",
+    expect(near[0]?.cells.map((cell) => cell.sets && cell.conflictsWith)).toEqual([[], []]);
+  });
+
+  it("shows areas by name", () => {
+    const camden = "c".repeat(24);
+    const islington = "d".repeat(24);
+    const areas = {
+      currentAreaId: camden,
+      areaNames: new Map([
+        [camden, "Camden"],
+        [islington, "Islington"],
+      ]),
+    };
+    const moved = blockRows([{ position: 1, fields: { areaId: islington } }], loo(), areas);
+    expect(moved.map(({ now, cells }) => [now, cells[0]?.sets && cells[0].value])).toEqual([
+      ["Camden", "Islington"],
+    ]);
+    const back = blockRows(
+      [
+        { position: 1, fields: { areaId: islington } },
+        { position: 2, fields: { areaId: camden } },
+      ],
+      loo(),
+      areas,
     );
-    expect(sameToiletText({ ...same, others: 3, earlier: 1 })).toBe(
-      "3 other changes to this toilet are waiting, 1 sent before this one. Review them oldest first.",
+    expect(back[0]?.cells.map((cell) => cell.sets && cell.value)).toEqual(["Islington", "Camden"]);
+  });
+
+  it("says once which changes set a field differently", () => {
+    expect(conflictText([1, 3])).toBe("Changes 1 and 3 differ. Choose one.");
+    expect(conflictText([1, 2, 4])).toBe("Changes 1, 2 and 4 differ. Choose one.");
+  });
+});
+
+describe("pending format: moves, nearby toilets and changes since", () => {
+  const here = { lat: 51.5, lng: -0.1 };
+
+  it("writes distances as the site's location picker does", () => {
+    expect(distanceText(0.6)).toBe("under 1 m");
+    expect(distanceText(23.4)).toBe("23 m");
+    expect(distanceText(1000)).toBe("1 km");
+    expect(distanceText(1200)).toBe("1.2 km");
+    expect(distanceText(12_400)).toBe("12 km");
+  });
+
+  it("names the nearest of eight compass points", () => {
+    expect(compassDirection(here, { lat: 51.501, lng: -0.1 })).toBe("north");
+    expect(compassDirection(here, { lat: 51.5002, lng: -0.0997 })).toBe("north-east");
+    expect(compassDirection(here, { lat: 51.5, lng: -0.099 })).toBe("east");
+    expect(compassDirection(here, { lat: 51.4995, lng: -0.1008 })).toBe("south-west");
+    expect(compassDirection(here, { lat: 51.5, lng: -0.1001 })).toBe("west");
+    expect(compassDirection(here, { lat: 51.499, lng: -0.1 })).toBe("south");
+  });
+
+  it("says how far and which way a move goes", () => {
+    expect(moveText(here, { lat: 51.5002, lng: -0.0997 })).toBe("Moved 30 m north-east");
+    expect(moveText(here, { lat: 51.51, lng: -0.1 })).toBe("Moved 1.1 km north");
+  });
+
+  it("counts the toilets near a new one", () => {
+    expect(nearbyText(0)).toBe("No toilets on the map within 30 m.");
+    expect(nearbyText(1)).toBe("1 toilet on the map within 30 m:");
+    expect(nearbyText(3)).toBe("3 toilets on the map within 30 m:");
+  });
+
+  it("names what changed on the toilet since a change was sent, marking what it sets too", () => {
+    expect(changedSinceText(undefined, ["name"])).toBe(
+      "This toilet has changed since this was sent. Check before approving.",
+    );
+    expect(changedSinceText([], [])).toBe(
+      "This toilet was saved again since this was sent, but its details are as they were then.",
+    );
+    expect(changedSinceText(["notes", "name"], ["name", "radar"])).toBe(
+      "Changed on the toilet since this was sent: Name (this change sets it too), Notes. Check before approving.",
     );
   });
 
-  it("names the fields an earlier change also sets, in display order", () => {
-    expect(
-      sameToiletText({ others: 1, earlier: 1, shared: ["openingTimes", "name"], sharedBy: 1 }),
-    ).toBe(
-      "1 other change to this toilet is waiting, sent before this one. Review them oldest first. An earlier change also sets: Name, Opening hours. Approving this one first means the earlier one will replace it there if approved later.",
-    );
-    expect(sameToiletText({ others: 2, earlier: 2, shared: ["notes"], sharedBy: 2 })).toBe(
-      "2 other changes to this toilet are waiting, both sent before this one. Review them oldest first. Earlier changes also set: Notes. Approving this one first means they will replace it there if approved later.",
+  it("links to the site's map centred on a point", () => {
+    expect(mapViewPath({ lat: 51.50735123, lng: -0.12775834 })).toBe(
+      "/?lat=51.507351&lng=-0.127758&zoom=18",
     );
   });
 });

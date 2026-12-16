@@ -150,8 +150,8 @@ from the toilet as it is then, and the card warns when the base is stale
 ([moderation](#moderation)).
 
 Several queued edits to one toilet stay separate pending changes, each against the toilet as
-it was when sent; the review queue lists them oldest first, and where two change the same
-field the one approved last is kept. The edit form says when the visitor already has one
+it was when sent; the review queue shows them together, oldest first, and where two change the
+same field the one approved last is kept. The edit form says when the visitor already has one
 waiting, and that it shows the toilet without it.
 
 ## Daily cap
@@ -181,17 +181,51 @@ Reads, feedback and other admin actions are never affected. How to change it:
 ## Moderation
 
 Queued changes are reviewed at `/admin/pending`, oldest first: approve applies the change,
-reject closes it. Each card shows only what would change, and warns when the toilet changed
-after the change was sent. Approval is bound to the version the moderator saw
-(`reviewedUpdatedAt`): if the toilet changes in between, nothing is applied. A stored change is
-read with the current schemas (`src/services/pending-change/payloads.ts`); one they refuse is
-shown as unreadable and cannot be approved, so it stays in the queue until it is rejected or the
-reader is fixed. A new toilet queued without a location is one of these; its card says to reject
-it. The page shows the submitter's contributor name or "Anonymous", never
+reject closes it. Each card shows only what would change. A move says how far and which way
+it goes, and when that is more than `MAX_DIRECT_MOVE_METRES`; a new toilet lists the toilets
+already on the map within `REVIEW_NEARBY_RADIUS_METRES` (`src/common/constants.ts`); both link
+to the spot on the site's map when `PUBLIC_SITE_URL` is set. Under "Show on a map", collapsed,
+are OpenStreetMap embeds like the toilet page's: for a move, where it is now and where it would
+go, side by side with the same bounds; for a new toilet, where it would be. The browser defers
+them (`loading="lazy"` in a closed `<details>`); one with scripting off loads them with the
+page. Why a change was queued is not stored, so the card does not say. When the toilet was
+saved after the change was sent, the card names the fields that
+differ from the toilet as it was then (its audit snapshot), marking those the change also sets,
+or only warns when the audit trail has no snapshot of that version. Approval is bound to the
+version the moderator saw (`reviewedUpdatedAt`): if the toilet changes in between, nothing is
+applied. A stored change is read with the current schemas
+(`src/services/pending-change/payloads.ts`); one they refuse is shown as unreadable and cannot
+be approved, so it stays in the queue until it is rejected or the reader is fixed. A new toilet queued without a location is one of these; its card says to reject
+it. The page shows the submitter's contributor name or "Not signed in", never
 their IP or Auth0 sub. Approve and reject are refused while `write_mode` is `read-only`.
 Changes to one toilet are not merged: where two set the same field, the one approved last is
-kept. So a card says how many other changes to its toilet are waiting, whether any was sent
-earlier, and which of its fields an earlier one also sets (`listForReview`).
+kept. So every change waiting for one toilet is shown as one block, where the oldest of them
+sits in the queue and in the order they were sent (the page size counts blocks;
+`listForReview`). A block first lists its changes, one row each: its number, kind, when it was
+sent and by whom, whether an earlier change may share the sender ("same account", or, when
+neither was signed in and they came from one IP, only "possibly the same sender", as people
+on one network share an address: a position only, never the value), what changed on the
+toilet since, and its own Reject. Removals, restores, new toilets and edits whose every field
+already matches the toilet keep their own Approve and are approved whole. A card and a block
+then show an edit the same way: each field it would change, with the value now and under it
+the proposed value, or in a block one line per edit that sets the field ("Change 2"); where
+those differ the field says so once ("Changes 1 and 2 differ").
+
+An edit's fields can be approved one by one (`approveChosenFields`,
+`src/services/loo-write/approval.ts`, from `POST /admin/pending/approve-fields`). Each field
+of an edit has a box, ticked by default, so approving with every box ticked is the same as
+approving the whole change. In a block, a field two or more edits set is a choice between them
+or keeping it as it is, and Approve selected applies each edit's chosen fields oldest first,
+each as its own submitter, in one transaction that locks the toilet's row before it checks the
+version. A block's form also lists every edit in its fields, and Approve selected decides each
+of them: an edit with some fields applied is closed as approved and the rest of it is dropped,
+and one with none chosen is rejected as its own Reject would reject it, as the line beside the
+button says. With nothing ticked, every listed edit is rejected and the toilet is not written.
+A single card lists nothing, so its edit with nothing ticked stays pending. If the toilet
+changed since the page was shown, a change was already reviewed or cannot be read, or the
+choice does not fit (a field the change does not set, a listed change that is not an edit of
+this toilet, or a chosen change the form did not list), nothing is applied or rejected.
+Nothing new is stored: the audit trail holds what was written.
 
 ## Attribution
 

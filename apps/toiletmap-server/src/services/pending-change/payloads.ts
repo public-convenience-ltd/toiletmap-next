@@ -107,7 +107,7 @@ export type PendingChangeRead =
 export type PendingChange = Omit<pending_change, "type"> & PendingChangeRead;
 
 /** A stored payload read by the schema for its type (readPendingChange reads a whole row). */
-export const readPayload = (type: string, payload: unknown): PendingChangeRead => {
+const readPayload = (type: string, payload: unknown): PendingChangeRead => {
   switch (type) {
     case "create": {
       const create = readMutation(storedCreateSchema, payload);

@@ -1,22 +1,28 @@
 /**
  * Pure helpers for the review queue (`/admin/pending`): field labels, how values are shown,
- * removal-category labels, what a change would modify, whether the toilet changed after the
- * change was sent, and what other changes to it are waiting. Stored payloads are read by
+ * removal-category labels, what a change would modify, how far and which way a move goes, the
+ * toilets near a new one, whether and how the toilet changed after the change was sent, and the
+ * fields of several changes to one toilet. Stored payloads are read by
  * services/pending-change/payloads.ts. No rendering here: see view.tsx. Unit tests:
  * test/unit/admin-pending-format.test.ts.
  */
 import { formatRange, SHORT_DAYS, sameDay } from "@toiletmap/opening-hours";
-import { diffMutation, isStaleBase } from "../../../services/loo/diff";
+import { REVIEW_NEARBY_RADIUS_METRES } from "../../../common/constants";
+import {
+  diffMutation,
+  haversineDistanceMetres,
+  isEmptyMutation,
+  isStaleBase,
+  type LooDiffBase,
+} from "../../../services/loo/diff";
 import type {
+  Coordinates,
   LooMutationAttributes,
   LooResponse,
   RemovalCategory,
 } from "../../../services/loo/types";
 import type { PayloadIssue, PendingChangeRead } from "../../../services/pending-change/payloads";
-import type {
-  AreaContext,
-  SameToilet,
-} from "../../../services/pending-change/pending-change.service";
+import type { AreaContext } from "../../../services/pending-change/pending-change.service";
 
 export type FieldKey = keyof LooMutationAttributes;
 
@@ -124,7 +130,7 @@ export const formatValue = (key: FieldKey, value: unknown): DisplayValue => {
 };
 
 /**
- * Indexes of the days whose hours differ between two weeks, so the proposed column can mark
+ * Indexes of the days whose hours differ between two weeks, so a proposed value can mark
  * them. Empty unless both values are whole weeks.
  */
 export const changedDays = (before: unknown, after: unknown): number[] => {
@@ -163,7 +169,7 @@ export const CHANGE_KIND_LABELS: Record<ChangeKind, string> = {
 const shownValue = (key: FieldKey, value: unknown, areas: AreaContext): unknown =>
   key === "areaId" && typeof value === "string" ? (areas.areaNames?.get(value) ?? value) : value;
 
-/** The current value of a field on a toilet, for the "Now" column. */
+/** The current value of a field on a toilet, for its "Now" line. */
 const currentValue = (current: LooResponse, key: FieldKey): unknown => {
   // LooResponse has no areaId; show the area's name instead.
   if (key === "areaId") return current.area[0]?.name ?? null;
@@ -213,32 +219,6 @@ export const unchangedLabel = (count: number): string | null =>
   count > 0 ? `${count} ${count === 1 ? "field" : "fields"} unchanged` : null;
 
 /**
- * What a card says when other changes to its toilet are waiting: how many, whether they come
- * before it, and the fields an earlier one also sets, which it would replace if approved after.
- */
-export const sameToiletText = ({ others, earlier, shared, sharedBy }: SameToilet): string => {
-  const waiting =
-    others === 1
-      ? "1 other change to this toilet is waiting"
-      : `${others} other changes to this toilet are waiting`;
-  const all = others === 1 ? "" : others === 2 ? "both " : "all ";
-  const when =
-    earlier === 0
-      ? `${all}sent after this one`
-      : earlier === others
-        ? `${all}sent before this one`
-        : `${earlier} sent before this one`;
-  const text = `${waiting}, ${when}. Review them oldest first.`;
-  if (shared.length === 0) return text;
-  const labels = FIELD_ORDER.filter((key) => shared.includes(key))
-    .map((key) => FIELD_LABELS[key])
-    .join(", ");
-  return sharedBy === 1
-    ? `${text} An earlier change also sets: ${labels}. Approving this one first means the earlier one will replace it there if approved later.`
-    : `${text} Earlier changes also set: ${labels}. Approving this one first means they will replace it there if approved later.`;
-};
-
-/**
  * True when the toilet was saved again after the change was sent: its `updated_at` now differs
  * from the one the change was based on. Unknown either side (a new toilet, an old row) is false.
  */
@@ -246,3 +226,147 @@ export const changedSinceSubmission = (
   baseUpdatedAt: Date | null | undefined,
   currentUpdatedAt: string | null | undefined,
 ): boolean => isStaleBase(baseUpdatedAt ?? null, currentUpdatedAt ?? null);
+
+/** A distance in words: "under 1 m", "23 m", "1.2 km", "12 km" (as the site's location picker). */
+export const distanceText = (metres: number): string => {
+  if (metres < 1) return "under 1 m";
+  if (metres < 1000) return `${Math.round(metres)} m`;
+  const km = metres / 1000;
+  return km < 10 ? `${km.toFixed(1).replace(/\.0$/, "")} km` : `${Math.round(km)} km`;
+};
+
+const COMPASS_POINTS = [
+  "north",
+  "north-east",
+  "east",
+  "south-east",
+  "south",
+  "south-west",
+  "west",
+  "north-west",
+] as const;
+
+const toRadians = (degrees: number) => (degrees * Math.PI) / 180;
+
+/** The nearest of the eight compass points to the direction from `from` to `to`. */
+export const compassDirection = (from: Coordinates, to: Coordinates): string => {
+  const lat1 = toRadians(from.lat);
+  const lat2 = toRadians(to.lat);
+  const dLng = toRadians(to.lng - from.lng);
+  const y = Math.sin(dLng) * Math.cos(lat2);
+  const x = Math.cos(lat1) * Math.sin(lat2) - Math.sin(lat1) * Math.cos(lat2) * Math.cos(dLng);
+  // Initial great-circle bearing, degrees clockwise from north.
+  const bearing = ((((Math.atan2(y, x) * 180) / Math.PI) % 360) + 360) % 360;
+  return COMPASS_POINTS[Math.round(bearing / 45) % 8] ?? "north";
+};
+
+/** "Moved 23 m north-east": how far and which way a move takes the toilet. */
+export const moveText = (from: Coordinates, to: Coordinates): string =>
+  `Moved ${distanceText(haversineDistanceMetres(from, to))} ${compassDirection(from, to)}`;
+
+/** "2 toilets on the map within 30 m", or that there are none. */
+export const nearbyText = (count: number): string => {
+  const within = `within ${REVIEW_NEARBY_RADIUS_METRES} m`;
+  if (count === 0) return `No toilets on the map ${within}.`;
+  return `${count} ${count === 1 ? "toilet" : "toilets"} on the map ${within}:`;
+};
+
+/**
+ * What a card says when its toilet was saved after the change was sent: the fields that differ
+ * from then (marking those this change also sets), or, when that is not known, only that it
+ * changed.
+ */
+export const changedSinceText = (
+  changed: FieldKey[] | undefined,
+  own: readonly FieldKey[],
+): string => {
+  if (!changed) return "This toilet has changed since this was sent. Check before approving.";
+  if (changed.length === 0) {
+    return "This toilet was saved again since this was sent, but its details are as they were then.";
+  }
+  const fields = FIELD_ORDER.filter((key) => changed.includes(key)).map((key) =>
+    own.includes(key) ? `${FIELD_LABELS[key]} (this change sets it too)` : FIELD_LABELS[key],
+  );
+  return `Changed on the toilet since this was sent: ${fields.join(", ")}. Check before approving.`;
+};
+
+/** How close the site's map opens on a link from the queue. */
+const MAP_LINK_ZOOM = 18;
+
+/** The site's map centred on a point: `/?lat=…&lng=…&zoom=…`, as its map reads a link. */
+export const mapViewPath = ({ lat, lng }: Coordinates): string =>
+  `/?${new URLSearchParams({
+    lat: String(Number(lat.toFixed(6))),
+    lng: String(Number(lng.toFixed(6))),
+    zoom: String(MAP_LINK_ZOOM),
+  })}`;
+
+/** A proposal's cell in a toilet's block: what it sets the field to, if anything. */
+type BlockCell =
+  /** The proposal does not set this field. */
+  | { sets: false }
+  | {
+      sets: true;
+      value: unknown;
+      /** The toilet already has this value now. */
+      unchanged: boolean;
+      /** Positions of the other proposals that set this field to a different value. */
+      conflictsWith: number[];
+    };
+
+/** One row of a toilet's block: a field, its value now and each proposal's cell. */
+export type BlockRow = {
+  key: FieldKey;
+  label: string;
+  now: unknown;
+  cells: BlockCell[];
+};
+
+/** True when two values of `key` are equal as approval compares them (diffMutation). */
+const sameValue = (key: FieldKey, a: unknown, b: unknown): boolean =>
+  isEmptyMutation(
+    diffMutation({ [key]: a } as LooMutationAttributes, { [key]: b } as unknown as LooDiffBase),
+  );
+
+/**
+ * Several edits to one toilet together (`edits`: each with its position in the block, in
+ * the order they were sent): a row per field any of them would change on the toilet now, with
+ * a cell per edit.
+ */
+export const blockRows = (
+  edits: Array<{ position: number; fields: LooMutationAttributes }>,
+  current: LooResponse,
+  areas: AreaContext = {},
+): BlockRow[] => {
+  const changing = new Set(
+    edits.flatMap(({ fields }) =>
+      editChanges(fields, current, areas).changes.map(({ key }) => key),
+    ),
+  );
+  return FIELD_ORDER.filter((key) => changing.has(key)).map((key) => ({
+    key,
+    label: FIELD_LABELS[key],
+    now: currentValue(current, key),
+    cells: edits.map(({ position, fields }): BlockCell => {
+      const value = fields[key];
+      if (value === undefined) return { sets: false };
+      return {
+        sets: true,
+        value: shownValue(key, value, areas),
+        unchanged: editChanges({ [key]: value }, current, areas).changes.length === 0,
+        conflictsWith: edits
+          .filter(
+            (other) =>
+              other.position !== position &&
+              other.fields[key] !== undefined &&
+              !sameValue(key, value, other.fields[key]),
+          )
+          .map((other) => other.position),
+      };
+    }),
+  }));
+};
+
+/** Under a field the edits in `positions` set differently: "Changes 1 and 3 differ. Choose one." */
+export const conflictText = (positions: number[]): string =>
+  `Changes ${positions.slice(0, -1).join(", ")} and ${positions.at(-1)} differ. Choose one.`;

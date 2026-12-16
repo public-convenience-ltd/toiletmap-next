@@ -276,8 +276,9 @@ open it: [admin access](../../docs/auth.md#admin-access).
   the ones the admin uses. `test/unit/admin-ds.test.ts` fails on a class the stylesheets do
   not define. Icons and the logo are copied from the client at build time, so a change to
   either redeploys the server. Pages have no `<style>` blocks or icon fonts. The only
-  third-party load is the OpenStreetMap embed on a toilet's page
-  (`src/admin/pages/loos/detail.tsx`).
+  third-party load is the OpenStreetMap embed (`src/admin/utils/osm-embed.ts`): on a toilet's
+  page, and in the review queue under "Show on a map", where the browser defers it
+  (`loading="lazy"` in a closed `<details>`); with scripting off it loads with the page.
 - **Links to the site.** The admin has no forms for toilets. `siteUrl()`
   (`src/admin/utils/site-url.ts`) builds links to the site's add, edit, remove and restore
   pages from the var `PUBLIC_SITE_URL`: `http://localhost:4321` in development, the branch's
