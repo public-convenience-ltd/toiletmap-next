@@ -12,6 +12,7 @@ import {
   peekLooDetail,
   primeLooDetail,
 } from "../../api/loos";
+import { useStateRef } from "../../hooks/useStateRef";
 import { type ActiveFilters, DEFAULT_FILTERS, type FilterKey } from "../../types/filters";
 import MapControlsPanel from "../MapControlsPanel";
 import ToiletDetailsPanel, { type PanelControl } from "../ToiletDetailsPanel";
@@ -43,19 +44,19 @@ import {
 import {
   basicToilet,
   consumeSavedParam,
+  type DetailsOutcome,
   detailsNotice,
+  detailsOutcome,
   freshnessNotice,
   historyOpFor,
   idFromPath,
-  initialLoadOutcome,
-  interpretRefetch,
   isBasicToilet,
   isGoneFromMap,
   looPath,
   type SelectedToilet,
+  type Selection,
   selectionNeedsRefresh,
-  type UnconfirmedDetails,
-  unconfirmedFrom,
+  selectionOf,
 } from "./selection";
 import UserLocationMarker from "./UserLocationMarker";
 import { type CompressedLoo, type MapDataState, useMapData } from "./useMapData";
@@ -115,6 +116,12 @@ type Reveal = "centre" | "inside";
  */
 type PendingReveal = Reveal | "keep";
 
+/**
+ * Why a toilet's details are asked for: a /loos/{id} link, Back/Forward, the map data
+ * changing under the open panel, or Retry (see requestDetails).
+ */
+type DetailsCause = "link" | "history" | "refresh" | "retry";
+
 interface LooMapProps {
   initialToiletId?: string;
   /**
@@ -170,18 +177,14 @@ export default function LooMap({
   /** The map data as of the last render, for callbacks that build a basic toilet. */
   const dataRef = useRef(data);
   dataRef.current = data;
-  const [selectedToilet, setSelectedToilet] = useState<SelectedToilet | null>(null);
-  const selectedRef = useRef<SelectedToilet | null>(null);
-  selectedRef.current = selectedToilet;
-  /** The open panel's details weren't confirmed by the server (null: they were, or none). */
-  const [unconfirmed, setUnconfirmed] = useState<UnconfirmedDetails | null>(null);
-  const unconfirmedRef = useRef(unconfirmed);
-  unconfirmedRef.current = unconfirmed;
+  /**
+   * The open panel (null: none). Its ref follows the setter at once, so code that runs before
+   * the next render (Escape, Back/Forward) sees the selection as it is now.
+   */
+  const [selection, setSelection, selectionRef] = useStateRef<Selection | null>(null);
+  const selectedToilet = selection?.toilet ?? null;
   /** The toilet whose details confirmSelection is asking for, while it asks. */
-  const [confirmingId, setConfirmingId] = useState<string | null>(null);
-  const confirmingRef = useRef<string | null>(null);
-  /** Id of the selected toilet once we know it has left the map (deleted or inactive). */
-  const [removedId, setRemovedId] = useState<string | null>(null);
+  const [confirmingId, setConfirmingId, confirmingRef] = useStateRef<string | null>(null);
   /**
    * The "your changes are live" toast to show once the saved toilet is on screen (from
    * `?saved=1`, or `?saved=added` for a new toilet), read once on mount.
@@ -293,51 +296,64 @@ export default function LooMap({
     if (cleanUrl) history.replaceState(history.state, "", cleanUrl);
   }, []);
 
-  /** True once the user has selected or closed anything (marker, Back/Forward, Escape). */
-  const selectionMadeRef = useRef(false);
+  /**
+   * Bumped by every selection and every Back/Forward: an answer to a request for a toilet's
+   * details made before then is dropped (see requestDetails).
+   */
+  const generationRef = useRef(0);
 
-  /**
-   * Id of the toilet being shown, updated as soon as the selection changes (selectedRef
-   * only catches up on the next render).
-   */
-  const shownIdRef = useRef<string | null>(null);
-  /**
-   * Bumped by every selection and every Back/Forward, so a Back/Forward fetch that
-   * resolves after the user has moved on is dropped.
-   */
-  const navigationRef = useRef(0);
-
-  /**
-   * Show a toilet (or nothing), resetting per-toilet notices. `unconfirmed`: the server didn't
-   * confirm these details (see UnconfirmedDetails).
-   */
-  const showToilet = (
-    toilet: SelectedToilet | null,
-    unconfirmedDetails: UnconfirmedDetails | null = null,
-  ) => {
+  /** Shows a selection (or nothing), resetting per-toilet notices. */
+  const show = (next: Selection | null) => {
     // The selection has moved on: an earlier "couldn't load" (and its Retry) no longer applies.
     toast.dismiss(LOAD_FAILED_TOAST_ID);
-    const prevId = shownIdRef.current;
-    if (prevId !== null && toilet === null) closedIdRef.current = prevId;
-    if (toilet) closedIdRef.current = null;
-    if (!toilet) {
+    const prevId = selectionRef.current?.toilet.id ?? null;
+    if (prevId !== null && next === null) closedIdRef.current = prevId;
+    if (next) closedIdRef.current = null;
+    if (!next) {
       panelLayoutRef.current = null;
       pendingRevealRef.current = null;
       setPanelCover(0);
     }
-    shownIdRef.current = toilet?.id ?? null;
-    setSelectedToilet(toilet);
-    setUnconfirmed(toilet ? unconfirmedDetails : null);
-    setRemovedId(toilet && !isBasicToilet(toilet) && toilet.active === false ? toilet.id : null);
+    setSelection(next);
   };
 
-  /** A selection change that takes over from the initial /loos/{id} load, if still pending. */
-  const takeOverSelection = (
-    toilet: SelectedToilet | null,
-    unconfirmedDetails: UnconfirmedDetails | null = null,
-  ) => {
-    selectionMadeRef.current = true;
-    showToilet(toilet, unconfirmedDetails);
+  /**
+   * Opens a toilet's panel from nothing, with what its cause adds:
+   * - "link" (/loos/{id}): confirms a save that just landed here in a toast, and moves the map
+   *   to the toilet;
+   * - "history" (Back/Forward): reveals the toilet once the panel is up, centring it if it is
+   *   off screen.
+   */
+  const open = (next: Selection, cause: DetailsCause) => {
+    show(next);
+    const { toilet } = next;
+    if (cause === "link") {
+      const saved = savedToastRef.current;
+      savedToastRef.current = null;
+      // The toast region was rendered on mount, so screen readers announce it.
+      if (saved && !isBasicToilet(toilet) && toilet.active !== false) {
+        toast.show({
+          id: "saved",
+          tone: "success",
+          message: saved,
+          dismissLabel: "Dismiss message",
+        });
+      }
+      if (toilet.location && map.current) {
+        // Jump there now; once the panel is up, centre it in the part of the map left free.
+        map.current.setView(
+          [toilet.location.lat, toilet.location.lng],
+          Math.max(map.current.getZoom(), SELECTED_MIN_ZOOM),
+          { animate: false },
+        );
+        pendingRevealRef.current = "centre";
+      }
+    } else if (cause === "history") {
+      const m = map.current;
+      if (toilet.location && m) {
+        pendingRevealRef.current = m.getBounds().contains(toilet.location) ? "inside" : "centre";
+      }
+    }
   };
 
   /** The basic toilet for an id, if the map data has it (see BasicToilet). */
@@ -360,9 +376,8 @@ export default function LooMap({
   };
 
   /**
-   * A selection made by the user (marker, close, Escape). If the initial /loos/{id} toilet
-   * is still loading, it wins over that load and the late initial result is dropped (see
-   * initialLoadOutcome).
+   * A selection made by the user (marker, close, Escape). It wins over any request for details
+   * still under way (see requestDetails), so a late answer can't override it.
    *
    * The address bar follows at once, against the URL as it is now: push only when opening
    * the panel from nothing, replace when switching toilets, and step back over our own
@@ -372,12 +387,12 @@ export default function LooMap({
    */
   const selectToilet = (
     toilet: SelectedToilet | null,
-    { keepView = false, unconfirmed: unconfirmedDetails }: ToiletSelectOptions = {},
+    { keepView = false, unconfirmed }: ToiletSelectOptions = {},
   ) => {
-    const prevId = shownIdRef.current;
+    const prevId = selectionRef.current?.toilet.id ?? null;
     const nextId = toilet?.id ?? null;
-    navigationRef.current++;
-    takeOverSelection(toilet, unconfirmedDetails ?? null);
+    generationRef.current++;
+    show(toilet ? selectionOf(toilet, unconfirmed ?? null) : null);
     // A newly tapped toilet: once the panel is up, nudge the map so it isn't hidden under it,
     // unless the visitor has moved the map since tapping it.
     if (nextId !== null && nextId !== prevId)
@@ -397,34 +412,52 @@ export default function LooMap({
   };
 
   /**
-   * Applies a refetch of the open toilet (see interpretRefetch) to its panel, in place: the
-   * map doesn't move. `gone`: the map data says it has left the map.
+   * Asks for a toilet's details (or takes `request`, an answer already in hand) and applies the
+   * answer (see detailsOutcome), unless the visitor has selected something or gone Back or
+   * Forward since. Details for the toilet on screen replace what it shows in place, without
+   * moving the map; with nothing on screen they open it (see open). Resolves with the outcome,
+   * or null when the answer came too late.
    */
-  const applyRefetch = (id: string, result: LooDetailResult, gone: boolean) => {
-    const shown = selectedRef.current;
-    if (shown && isBasicToilet(shown)) {
-      if (result.loo) {
-        // The details have come: they take the basic panel's place, as an update would.
-        setSelectedToilet(result.loo);
-        setUnconfirmed(unconfirmedFrom(result));
-        setRemovedId(result.loo.active === false ? id : null);
-      } else if (result.fresh) {
-        // A 404: as for a tapped marker, say the toilet wasn't found.
+  const requestDetails = async (
+    id: string,
+    cause: DetailsCause,
+    {
+      request,
+      goneFromMap = false,
+    }: { request?: Promise<LooDetailResult>; goneFromMap?: boolean } = {},
+  ): Promise<DetailsOutcome | null> => {
+    const generation = generationRef.current;
+    const result = await (request ?? getLooDetail(id));
+    if (!mountedRef.current || generationRef.current !== generation) return null;
+    const current = selectionRef.current;
+    const shown = current?.toilet.id === id ? current : null;
+    const outcome = detailsOutcome(result, shown, goneFromMap);
+    if (outcome.kind === "notFound") {
+      if (shown) {
+        // Its basic panel: as for a tapped marker, close it and say the toilet wasn't found.
         selectToilet(null);
         toast.show({ id: LOAD_FAILED_TOAST_ID, tone: "warning", message: NOT_FOUND_MESSAGE });
+      } else {
+        // Don't leave the address bar on a page we don't show, and say why the map has
+        // opened without it.
+        history.replaceState(history.state, "", looPath(null));
+        toast.show({ id: "loo-not-found", tone: "warning", message: NOT_FOUND_MESSAGE });
       }
-      return;
+    } else if (outcome.kind === "failed") {
+      // Not the server saying it's gone: keep the address. With the toilet in the map data,
+      // open its basic panel (which tries again itself); else offer to try again.
+      const basic = basicFromMapData(id);
+      if (basic) open(selectionOf(basic), cause);
+      else
+        showLoadFailed(() => {
+          if (generationRef.current === generation) requestDetails(id, cause);
+        });
+    } else if (shown) {
+      setSelection(outcome.selection);
+    } else {
+      open(outcome.selection, cause);
     }
-    const outcome = interpretRefetch(result, gone);
-    // Not checked: the panel says its details may be out of date, unless it already does.
-    if (!result.fresh) setUnconfirmed((prev) => prev ?? { savedAt: null });
-    if (outcome.kind === "update") {
-      setSelectedToilet(outcome.toilet);
-      setUnconfirmed(null);
-      setRemovedId(null);
-    } else if (outcome.kind === "removed") {
-      setRemovedId(id);
-    }
+    return outcome;
   };
 
   /**
@@ -433,19 +466,13 @@ export default function LooMap({
    * online and when the map syncs again. The answer replaces the panel's content in place.
    */
   const confirmSelection = () => {
-    const shown = selectedRef.current;
-    if (!shown || confirmingRef.current === shown.id) return;
-    if (!isBasicToilet(shown) && !unconfirmedRef.current) return;
-    const id = shown.id;
-    confirmingRef.current = id;
+    const shown = selectionRef.current;
+    if (!shown || confirmingRef.current === shown.toilet.id) return;
+    if (!isBasicToilet(shown.toilet) && !shown.unconfirmed) return;
+    const id = shown.toilet.id;
     setConfirmingId(id);
-    getLooDetail(id).then((result) => {
-      if (confirmingRef.current === id) confirmingRef.current = null;
-      if (!mountedRef.current) return;
-      setConfirmingId((current) => (current === id ? null : current));
-      if (shownIdRef.current !== id) return;
-      // Not gone from the map as far as we know: a failed request leaves the panel as it is.
-      applyRefetch(id, result, false);
+    requestDetails(id, "retry").then(() => {
+      if (mountedRef.current && confirmingRef.current === id) setConfirmingId(null);
     });
   };
   const confirmSelectionRef = useRef(confirmSelection);
@@ -456,80 +483,20 @@ export default function LooMap({
     function openInitialToilet() {
       if (!initialToiletId) return;
       const id = initialToiletId;
-      const select = (
-        toilet: SelectedToilet,
-        unconfirmedDetails: UnconfirmedDetails | null = null,
-      ) => {
-        showToilet(toilet, unconfirmedDetails);
-        const saved = savedToastRef.current;
-        savedToastRef.current = null;
-        // A save just landed here: confirm it in a toast, clear of the panel (the toast region
-        // was rendered on mount, so screen readers announce it).
-        if (saved && !isBasicToilet(toilet) && toilet.active !== false) {
-          toast.show({
-            id: "saved",
-            tone: "success",
-            message: saved,
-            dismissLabel: "Dismiss message",
-          });
-        }
-        if (toilet.location && map.current) {
-          // Jump there now; once the panel is up, centre it in the part of the map left free.
-          map.current.setView(
-            [toilet.location.lat, toilet.location.lng],
-            Math.max(map.current.getZoom(), SELECTED_MIN_ZOOM),
-            { animate: false },
-          );
-          pendingRevealRef.current = "centre";
-        }
-      };
-      const load = (request: Promise<LooDetailResult>) =>
-        request.then((result) => {
-          if (!mountedRef.current) return;
-          const outcome = initialLoadOutcome(
-            id,
-            result,
-            selectionMadeRef.current,
-            window.location.pathname,
-          );
-          if (outcome.kind === "ignore") return;
-          if (outcome.kind === "failed") {
-            // Not the server saying it's gone: keep the address. With the toilet in the map
-            // data, open its basic panel (which tries again itself); else offer to try again.
-            const basic = basicFromMapData(id);
-            if (basic) select(basic);
-            else showLoadFailed(() => load(getLooDetail(id)));
-            return;
-          }
-          if (outcome.kind === "reset") {
-            // No such toilet: don't leave the address bar on a page we don't show, and say why
-            // the map opened without it.
-            history.replaceState(history.state, "", outcome.url);
-            savedToastRef.current = null;
-            toast.show({ id: "loo-not-found", tone: "warning", message: NOT_FOUND_MESSAGE });
-            return;
-          }
-          select(outcome.toilet, outcome.unconfirmed);
-        });
       // The page's server-side load hands over the toilet it found: open it at once.
       const handed = initialToilet?.id === id ? initialToilet : null;
       if (!handed) {
-        load(getLooDetail(id));
+        requestDetails(id, "link");
         return;
       }
       primeLooDetail(handed);
-      load(Promise.resolve({ loo: handed, fresh: true })).then(() => {
-        // The page may be a stored copy (Back/Forward, the HTTP cache): check the toilet with the
-        // server, as a tap on a cached toilet does, unless the visitor has moved on meanwhile.
-        if (!mountedRef.current || shownIdRef.current !== id) return;
-        const navigation = navigationRef.current;
-        getLooDetail(id).then((result) => {
-          if (!mountedRef.current || navigationRef.current !== navigation) return;
-          if (shownIdRef.current !== id) return;
-          // Not gone from the map as far as we know: a failed check leaves the copy as it is.
-          applyRefetch(id, result, false);
-        });
-      });
+      requestDetails(id, "link", { request: Promise.resolve({ loo: handed, fresh: true }) }).then(
+        (outcome) => {
+          // The page may be a stored copy (Back/Forward, the HTTP cache): check the toilet with
+          // the server, as a tap on a cached toilet does, unless the visitor has moved on.
+          if (outcome) requestDetails(id, "link");
+        },
+      );
     },
     [initialToiletId],
   );
@@ -537,58 +504,17 @@ export default function LooMap({
   // Back/Forward: make the selection follow the address bar. This never writes to history
   // (the browser already has); a cached copy shows at once, then the server's answer.
   useEffect(function followBackAndForward() {
-    const panTo = (detail: SelectedToilet) => {
-      const m = map.current;
-      if (!detail.location || !m) return;
-      pendingRevealRef.current = m.getBounds().contains(detail.location) ? "inside" : "centre";
-    };
     const onPopState = () => {
-      const navigation = ++navigationRef.current;
+      generationRef.current++;
       const id = idFromPath(window.location.pathname);
-      if (id === shownIdRef.current) return;
+      if (id === (selectionRef.current?.toilet.id ?? null)) return;
       if (id === null) {
-        takeOverSelection(null);
+        show(null);
         return;
       }
       const cached = peekLooDetail(id);
-      if (cached) {
-        takeOverSelection(cached);
-        panTo(cached);
-      }
-      getLooDetail(id).then((result) => {
-        const { loo: detail, fresh } = result;
-        // Ignore if unmounted, or the user has selected or navigated again since.
-        if (!mountedRef.current || navigationRef.current !== navigation) return;
-        if (idFromPath(window.location.pathname) !== id) return;
-        if (!detail && !fresh) {
-          // The request failed with no copy to show: keep the address (as for the initial
-          // /loos/{id} load). Open the basic panel if the map data has the toilet, else offer
-          // to try again while the address still names it.
-          const basic = basicFromMapData(id);
-          if (basic) {
-            takeOverSelection(basic);
-            panTo(basic);
-            return;
-          }
-          showLoadFailed(() => {
-            if (idFromPath(window.location.pathname) === id) onPopState();
-          });
-          return;
-        }
-        if (!detail) {
-          // A 404: the toilet is gone. With nothing to show, don't leave the address bar on a
-          // toilet that isn't open (as for the initial /loos/{id} load).
-          if (cached) setRemovedId(id);
-          else history.replaceState(history.state, "", looPath(null));
-          return;
-        }
-        if (detail === cached) {
-          if (!fresh) setUnconfirmed({ savedAt: null });
-          return;
-        }
-        takeOverSelection(detail, unconfirmedFrom(result));
-        if (!cached) panTo(detail);
-      });
+      if (cached) open(selectionOf(cached), "history");
+      requestDetails(id, "history");
     };
     window.addEventListener("popstate", onPopState);
     return () => window.removeEventListener("popstate", onPopState);
@@ -597,21 +523,18 @@ export default function LooMap({
   // When the map data changes (a delta, another tab, our own save) or a server delta names
   // the open toilet (a name-only edit leaves its row unchanged), refresh the open panel
   // if its toilet was touched. A refetch that 404s or comes back inactive shows the removed
-  // state. Results for a toilet that is no longer selected are dropped.
+  // state.
   const prevDataRef = useRef<CompressedLoo[]>(data);
   useEffect(
     function refreshChangedSelection() {
       const prevData = prevDataRef.current;
       prevDataRef.current = data;
-      const selected = selectedRef.current;
+      const selected = selectionRef.current?.toilet;
       if (!selected) return;
       const change = mapData.lastChange;
       if (!selectionNeedsRefresh(selected.id, prevData, data, change)) return;
-      const id = selected.id;
-      const gone = isGoneFromMap(id, data, change);
-      getLooDetail(id).then((result) => {
-        if (!mountedRef.current || selectedRef.current?.id !== id) return;
-        applyRefetch(id, result, gone);
+      requestDetails(selected.id, "refresh", {
+        goneFromMap: isGoneFromMap(selected.id, data, change),
       });
     },
     [data, mapData.lastChange],
@@ -654,8 +577,8 @@ export default function LooMap({
    * The open panel's notice: its own when it has one (a basic panel, unconfirmed details),
    * else the map's. While a toilet is open, the map's live region carries it.
    */
-  const panelNotice = selectedToilet
-    ? (detailsNotice(selectedToilet, unconfirmed, offline) ?? notice)
+  const panelNotice = selection
+    ? (detailsNotice(selection.toilet, selection.unconfirmed, offline) ?? notice)
     : null;
   const liveNotice = selectedToilet ? panelNotice : notice;
 
@@ -698,7 +621,7 @@ export default function LooMap({
     const next = toastLayout({
       mode: panelModeRef.current,
       container: container.getBoundingClientRect(),
-      occludes: shownIdRef.current === null ? null : (panelLayoutRef.current?.occludes ?? null),
+      occludes: selectionRef.current === null ? null : (panelLayoutRef.current?.occludes ?? null),
       searchBottom: chromeTopRef.current?.getBoundingClientRect().bottom ?? null,
       rightControlsLeft: rightControlsLeft(),
       viewportWidth: document.documentElement.clientWidth || window.innerWidth,
@@ -724,7 +647,7 @@ export default function LooMap({
   const revealSelected = (reveal: Reveal) => {
     const m = map.current;
     const root = rootRef.current;
-    const location = selectedRef.current?.location;
+    const location = selectionRef.current?.toilet.location;
     if (!m || !root || !mapContainer.current || !location) return;
     const containerRect = mapContainer.current.getBoundingClientRect();
     const size = { width: containerRect.width, height: containerRect.height };
@@ -764,7 +687,7 @@ export default function LooMap({
 
   /** The selected toilet is in the area the map shows, under the panel or not. */
   const selectedOnMap = () => {
-    const location = selectedRef.current?.location;
+    const location = selectionRef.current?.toilet.location;
     return !!location && !!map.current?.getBounds().contains(location);
   };
 
@@ -791,7 +714,7 @@ export default function LooMap({
     const container = mapContainer.current;
     if (!root || !container) return;
     let crowded = false;
-    if (shownIdRef.current !== null && root.style.getPropertyValue(PANEL_COVER_VAR) !== "") {
+    if (selectionRef.current !== null && root.style.getPropertyValue(PANEL_COVER_VAR) !== "") {
       const above = Array.from(
         chromeTopRef.current?.querySelectorAll("search, .map-chrome-utilities") ?? [],
         (el) => el.getBoundingClientRect(),
@@ -807,7 +730,7 @@ export default function LooMap({
 
   /** The panel's onLayoutChange: it reports its size and position whenever they change. */
   const handlePanelLayout = (layout: PanelLayout) => {
-    if (shownIdRef.current === null) return;
+    if (selectionRef.current === null) return;
     const prev = panelLayoutRef.current;
     panelLayoutRef.current = layout;
     setPanelCover(layout.occludes.bottom);
@@ -881,7 +804,7 @@ export default function LooMap({
   // developer tools), not the panel.
   useEffect(function closePanelOnEscape() {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "Escape" || e.defaultPrevented || shownIdRef.current === null) return;
+      if (e.key !== "Escape" || e.defaultPrevented || selectionRef.current === null) return;
       const target = e.target instanceof Element ? e.target : null;
       const unfocused = !target || target === document.body || target === document.documentElement;
       if (!unfocused && !rootRef.current?.contains(target)) return;
@@ -927,7 +850,7 @@ export default function LooMap({
     let count = region.querySelectorAll(".toast").length;
     const observer = new MutationObserver(() => {
       const next = region.querySelectorAll(".toast").length;
-      if (next < count && shownIdRef.current !== null && !movedSinceRevealRef.current) {
+      if (next < count && selectionRef.current !== null && !movedSinceRevealRef.current) {
         revealSelected("inside");
       }
       count = next;
@@ -1095,19 +1018,19 @@ export default function LooMap({
         <ToastRegion class="map-toast-region" placement="top" offset={toastPosition.offset} />
       </div>
 
-      {selectedToilet && (
+      {selection && (
         <div className="toilet-panel-layer" ref={panelRef}>
           <ToiletDetailsPanel
-            key={selectedToilet.id}
-            toilet={selectedToilet}
+            key={selection.toilet.id}
+            toilet={selection.toilet}
             onClose={() => selectToilet(null)}
-            removed={removedId === selectedToilet.id}
+            removed={selection.removed}
             canWriteDirectly={canWriteDirectly}
             onLayoutChange={handlePanelLayout}
             controlRef={panelControlRef}
             notice={panelNotice ?? undefined}
             onRetry={confirmSelection}
-            retrying={confirmingId === selectedToilet.id}
+            retrying={confirmingId === selection.toilet.id}
             returnFocusTo={mapContainer.current}
             userLocation={userLocation.location ?? undefined}
           />

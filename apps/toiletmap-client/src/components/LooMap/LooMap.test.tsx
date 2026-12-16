@@ -472,6 +472,38 @@ describe("LooMap Back/Forward races", () => {
     expect(screen.queryByRole("heading")).not.toBeInTheDocument();
   });
 
+  it("says the toilet Forward lands on wasn't found (404), as a link to it does", async () => {
+    const user = userEvent.setup();
+    render(<LooMap />);
+    await user.click(screen.getByRole("button", { name: "Marker aaa" }));
+    await panelHeading("Toilet aaa");
+    const { go } = fakeTwoEntryHistory("aaa");
+    act(() => go("/"));
+
+    getLooDetail.mockResolvedValueOnce({ loo: null, fresh: true });
+    act(() => go("toilet"));
+    expect(screen.getByRole("list", { name: "Notifications" })).toContainElement(
+      await screen.findByText(NOT_FOUND_MESSAGE),
+    );
+  });
+
+  it("shows the removed state when the toilet Forward reopened from its cached copy 404s", async () => {
+    const user = userEvent.setup();
+    render(<LooMap />);
+    await user.click(screen.getByRole("button", { name: "Marker aaa" }));
+    await panelHeading("Toilet aaa");
+    const { go } = fakeTwoEntryHistory("aaa");
+    act(() => go("/"));
+
+    peekLooDetail.mockReturnValue(looFor("aaa"));
+    getLooDetail.mockResolvedValueOnce({ loo: null, fresh: true });
+    act(() => go("toilet"));
+    expect(await screen.findByText(new RegExp(REMOVED_MESSAGE))).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Toilet aaa" })).toBeInTheDocument();
+    expect(window.location.pathname).toBe("/loos/aaa");
+    expect(screen.queryByText(NOT_FOUND_MESSAGE)).not.toBeInTheDocument();
+  });
+
   it("keeps the address when Forward's request fails (and the map hasn't the toilet), and offers Retry", async () => {
     const user = userEvent.setup();
     const { rerender } = render(<LooMap />);
@@ -860,6 +892,33 @@ describe("LooMap freshness", () => {
     rerender(<LooMap />);
 
     expect(await screen.findByText(new RegExp(REMOVED_MESSAGE))).toBeInTheDocument();
+  });
+
+  it("shows why the open toilet was removed, and offers to restore it, from the record it came back with", async () => {
+    const user = userEvent.setup();
+    const { rerender } = render(<LooMap />);
+    await user.click(screen.getByRole("button", { name: "Marker aaa" }));
+    await panelHeading("Toilet aaa");
+
+    getLooDetail.mockResolvedValueOnce({
+      loo: looFor("aaa", {
+        active: false,
+        removalCategory: "permanently_closed",
+        removalReason: "Demolished in October",
+      }),
+      fresh: true,
+    });
+    setMapData({ data: [ROWS[1]], version: 2 });
+    rerender(<LooMap />);
+
+    expect(
+      await screen.findByText(
+        "Removed from the map: Permanently closed or demolished — Demolished in October",
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: /it's still here — ask to restore/i }),
+    ).toBeInTheDocument();
   });
 
   it("does not refetch when nothing is selected", async () => {
