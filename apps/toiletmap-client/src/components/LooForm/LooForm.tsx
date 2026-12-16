@@ -18,7 +18,7 @@ import { applyWriteLocally, readPendingChange, rememberPendingChange } from "../
 import { queuedExplanation, readJson, sendWrite, WRITE_MESSAGES } from "../../api/writes";
 import { useSoftKeyboardOpen } from "../../hooks/useSoftKeyboardOpen";
 import { currentPath, loginHref } from "../../utils/returnTo";
-import { sessionEndedSinceLoad } from "../../utils/siteNav";
+import { CONTRIBUTIONS_PATH, sessionEndedSinceLoad } from "../../utils/siteNav";
 import { type MapView, mapViewFromSearch } from "../LooMap/mapView";
 import { describeChanges } from "../ReviewChanges/describeChanges";
 import ReviewChanges from "../ReviewChanges/ReviewChanges";
@@ -878,6 +878,11 @@ export default function LooForm({
         {outcome === "queued" && !isAuthenticated && (
           <p class={styles.signInPrompt}>
             <a href={loginHref(toiletHref ?? "/")}>Sign in to keep track of your contributions</a>
+          </p>
+        )}
+        {outcome === "queued" && isAuthenticated && (
+          <p class={styles.signInPrompt}>
+            You can follow this in <a href={CONTRIBUTIONS_PATH}>your contributions</a>.
           </p>
         )}
       </div>

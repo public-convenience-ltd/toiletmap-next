@@ -11,6 +11,9 @@ export interface SiteNavOptions {
   signInHref: string;
 }
 
+/** The signed-in visitor's private contributions page (src/pages/contributions.astro). */
+export const CONTRIBUTIONS_PATH = "/contributions";
+
 /** The blog lives at /posts; "Blog" is the label people know. */
 export const BLOG_PATH = "/posts";
 
@@ -21,9 +24,12 @@ export function siteNavLinks({ isAuthenticated, signInHref }: SiteNavOptions): N
     { href: "/contact", label: "Contact" },
     { href: "/feedback", label: "Feedback" },
     { href: "/loos/add", label: "Add a toilet", button: true },
-    isAuthenticated
-      ? { href: "/auth/logout", label: "Sign out" }
-      : { href: signInHref, label: "Sign in" },
+    ...(isAuthenticated
+      ? [
+          { href: CONTRIBUTIONS_PATH, label: "Your contributions" },
+          { href: "/auth/logout", label: "Sign out" },
+        ]
+      : [{ href: signInHref, label: "Sign in" }]),
   ];
 }
 

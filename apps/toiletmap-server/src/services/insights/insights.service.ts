@@ -1,5 +1,11 @@
 import { Prisma, type PrismaClientInstance } from "../../prisma";
-import { auditRemoval, auditRestore, auditToiletUpdate } from "../loo/audit-predicates";
+import {
+  auditConfirmation,
+  auditEdit,
+  auditRemoval,
+  auditRestore,
+  auditToiletUpdate,
+} from "../loo/audit-predicates";
 import { VERIFIED_WINDOW_DAYS } from "../loo/statistics";
 
 /**
@@ -115,19 +121,9 @@ const hoursKnown = Prisma.sql`(
   )
 )`;
 
-// What the Activity rows count in the audit log: UPDATEs of toilets (auditToiletUpdate). Removals
-// and restores are defined in audit-predicates.ts. Both change `active`, so neither is an edit:
-// an edit changes updated_at (a "still here" confirmation and the erase runbook leave it alone)
-// without changing active.
-const activeFlipped = Prisma.sql`(rv.old_record ->> 'active' IS DISTINCT FROM rv.record ->> 'active')`;
-const isEdit = Prisma.sql`(
-  NOT ${activeFlipped}
-  AND rv.record ->> 'updated_at' IS DISTINCT FROM rv.old_record ->> 'updated_at'
-)`;
-const isConfirmation = Prisma.sql`(
-  rv.record ->> 'verified_at' IS NOT NULL
-  AND rv.record ->> 'verified_at' IS DISTINCT FROM rv.old_record ->> 'verified_at'
-)`;
+// What the Activity rows count in the audit log: UPDATEs of toilets (auditToiletUpdate) that are
+// an edit, a removal, a restore or a confirmation (audit-predicates.ts). A row may be both an edit
+// and a confirmation, and counts in each.
 
 type TodoRow = { waiting: number; oldest_waiting_at: Date | null; feedback: number };
 
@@ -210,10 +206,10 @@ export class InsightsService {
         `),
       this.prisma.$queryRaw<AuditRow[]>(Prisma.sql`
           SELECT
-            ${windowCounts(ts, isEdit, w, "edits")},
+            ${windowCounts(ts, auditEdit, w, "edits")},
             ${windowCounts(ts, auditRemoval, w, "removals")},
             ${windowCounts(ts, auditRestore, w, "restores")},
-            ${windowCounts(ts, isConfirmation, w, "confirmations")}
+            ${windowCounts(ts, auditConfirmation, w, "confirmations")}
           FROM audit.record_version rv
           WHERE rv.ts >= ${w.previous}
             AND rv.ts <= ${now}
@@ -302,10 +298,10 @@ export class InsightsService {
         (SELECT count(*)::int AS added FROM toilets loo
           WHERE ${within(Prisma.sql`loo.created_at`)}) AS toilet_counts,
         (SELECT
-            (count(*) FILTER (WHERE ${isEdit}))::int AS edits,
+            (count(*) FILTER (WHERE ${auditEdit}))::int AS edits,
             (count(*) FILTER (WHERE ${auditRemoval}))::int AS removals,
             (count(*) FILTER (WHERE ${auditRestore}))::int AS restores,
-            (count(*) FILTER (WHERE ${isConfirmation}))::int AS confirmations
+            (count(*) FILTER (WHERE ${auditConfirmation}))::int AS confirmations
           FROM audit.record_version rv
           WHERE ${within(Prisma.sql`rv.ts`)} AND ${auditToiletUpdate}) AS audit_counts,
         (SELECT

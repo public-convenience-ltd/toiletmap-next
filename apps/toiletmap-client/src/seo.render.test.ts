@@ -25,6 +25,7 @@ const built = hasBuild({
     "/loos/[id]",
     "/loos/[id]/edit",
     "/loos/[id]/remove",
+    "/contributions",
     "/robots.txt",
     "/sitemap.xml",
   ],
@@ -99,10 +100,16 @@ const assets = {
 };
 
 const apiCalls: string[] = [];
+/** The Authorization header of each API call, in order. */
+const apiAuthorizations: Array<string | null> = [];
 
 const fetchBuilt = async (
   path: string,
-  { environment = "production", api = defaultApi }: { environment?: string; api?: ApiHandler } = {},
+  {
+    environment = "production",
+    api = defaultApi,
+    headers,
+  }: { environment?: string; api?: ApiHandler; headers?: Record<string, string> } = {},
 ) => {
   const bindings = {
     ASSET: assets,
@@ -112,14 +119,19 @@ const fetchBuilt = async (
     API: {
       fetch: (request: Request) => {
         apiCalls.push(new URL(request.url).pathname);
+        apiAuthorizations.push(request.headers.get("authorization"));
         return Promise.resolve(api(request));
       },
     },
   };
   Object.assign(workerEnv, bindings);
-  return (await builtWorker()).fetch(new Request(`http://localhost:4321${path}`), bindings, {
-    waitUntil: () => undefined,
-  });
+  return (await builtWorker()).fetch(
+    new Request(`http://localhost:4321${path}`, { headers }),
+    bindings,
+    {
+      waitUntil: () => undefined,
+    },
+  );
 };
 
 /** The parsed JSON-LD blocks of a page. */
@@ -133,6 +145,7 @@ const islandHandsOverToilet = (html: string) => /initialToilet&quot;:\[0,\{/.tes
 
 afterEach(() => {
   apiCalls.length = 0;
+  apiAuthorizations.length = 0;
   vi.restoreAllMocks();
 });
 
@@ -364,6 +377,8 @@ describe("robots.txt, sitemap and RSS in the built worker (needs dist/; skipped 
     expect(xml).toContain(`<url><loc>${SITE}/dataset</loc></url>`);
     expect(xml).toContain(`<url><loc>${SITE}/dataset/reference</loc></url>`);
     expect(xml).toContain(`<url><loc>${SITE}/loos/${ID}</loc></url>`);
+    // Private and per visitor.
+    expect(xml).not.toContain("/contributions");
     expect(apiCalls).toEqual(["/api/loos/dump"]);
   });
 
@@ -380,4 +395,87 @@ describe("robots.txt, sitemap and RSS in the built worker (needs dist/; skipped 
     expect(xml).toContain("<channel>");
     expect(xml).toContain(`<atom:link href="${SITE}/posts/rss.xml"`);
   });
+});
+
+describe("/contributions in the built worker (needs dist/; skipped without it)", () => {
+  const b64url = (value: unknown) => Buffer.from(JSON.stringify(value)).toString("base64url");
+  const token = (exp: number) =>
+    `${b64url({ alg: "RS256" })}.${b64url({ sub: "auth0|someone", exp })}.signature`;
+  const LIVE = token(Math.floor(Date.now() / 1000) + 3600);
+  const signedIn = (accessToken = LIVE) => ({
+    cookie: `signed_in=1; access_token=${accessToken}`,
+  });
+  const SIGN_IN = `/auth/login?returnTo=${encodeURIComponent("/contributions")}`;
+
+  const answer =
+    (body: unknown, status = 200): ApiHandler =>
+    (request) =>
+      new URL(request.url).pathname === "/api/contributions"
+        ? jsonResponse(status, body)
+        : defaultApi(request);
+  const CONTRIBUTIONS = {
+    summary: { added: 0, edited: 1, removed: 0, restored: 0, confirmed: 0 },
+    awaiting: [],
+    changes: [{ looId: ID, name: "Victoria Park", kind: "edited", at: "2026-12-01T10:00:00.000Z" }],
+    nextBefore: null,
+  };
+
+  it.skipIf(!built).each([
+    ["signed out", {}],
+    ["with an expired session", signedIn(token(1))],
+  ])("%s, sends the visitor to sign in and back, without asking the API", async (_, headers) => {
+    const response = await fetchBuilt("/contributions", { headers });
+    expect(response.status).toBe(302);
+    expect(response.headers.get("location")).toBe(SIGN_IN);
+    expect(response.headers.get("cache-control")).toBe("no-store");
+    expect(apiCalls).toEqual([]);
+  });
+
+  it.skipIf(!built)(
+    "sends the visitor to sign in when the API no longer accepts the session",
+    async () => {
+      const response = await fetchBuilt("/contributions", {
+        headers: signedIn(),
+        api: answer({ message: "Unauthorized" }, 401),
+      });
+      expect(response.status).toBe(302);
+      expect(response.headers.get("location")).toBe(SIGN_IN);
+    },
+  );
+
+  it.skipIf(!built)(
+    "answers 500 with the site's error page when the API fails, as the edit page does",
+    async () => {
+      vi.spyOn(console, "error").mockImplementation(() => undefined);
+      const response = await fetchBuilt("/contributions", {
+        headers: signedIn(),
+        api: answer({}, 500),
+      });
+      expect(response.status).toBe(500);
+      expect(await response.text()).toContain("Something went wrong");
+    },
+  );
+
+  it.skipIf(!built)(
+    "lists the visitor's contributions: noindex, never cached, one h1",
+    async () => {
+      const response = await fetchBuilt("/contributions", {
+        headers: signedIn(),
+        api: answer(CONTRIBUTIONS),
+      });
+      expect(response.status).toBe(200);
+      expect(response.headers.get("cache-control")).toBe("no-store");
+      const html = await response.text();
+      expect(html).toContain("<title>Your contributions – Toilet Map</title>");
+      expect(html).toContain('<meta name="robots" content="noindex, follow">');
+      expect(html.match(/<h1[\s>]/g)).toHaveLength(1);
+      expect(html).toMatch(/<h1[^>]*>Your contributions<\/h1>/);
+      expect(html).toContain("Waiting for review");
+      expect(html).toContain(`<a href="/loos/${ID}">Victoria Park</a>`);
+      // Asked with the session's token; the header links to the page for a signed-in visitor.
+      expect(apiCalls).toEqual(["/api/contributions"]);
+      expect(apiAuthorizations).toEqual([`Bearer ${LIVE}`]);
+      expect(html).toContain('href="/contributions"');
+    },
+  );
 });

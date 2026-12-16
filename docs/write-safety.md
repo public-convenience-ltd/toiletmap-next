@@ -195,6 +195,11 @@ their IP or Auth0 sub. Approve and reject are refused while `write_mode` is `rea
   `toilets.contributors`.
 - A queued change keeps the submitter in `pending_change.submitted_by` and `submitter_sub`.
   Approval credits the submitter, not the moderator.
+- `GET /api/contributions` (`ContributionsService`, `src/services/contributions.service.ts`)
+  shows a signed-in account only its own changes, for the site's private `/contributions`
+  page: its `pending` changes by `submitter_sub`, and its audit rows by `updated_by_sub`, each
+  as one kind (`audit-predicates.ts`). A rejected change is in neither, and nothing says it
+  existed. Writes from before `updated_by_sub` existed are not listed.
 - The contributor name comes from `extractContributor` (`src/auth/contributor.ts`): the
   `nickname` inside the claim named by `AUTH0_PROFILE_KEY`, else `nickname`, `name`, then
   `sub`. An anonymous change has no name; when approved it is credited as `Anonymous`

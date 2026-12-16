@@ -1255,6 +1255,158 @@
           "direct"
         ]
       },
+      "ContributionsResponse": {
+        "type": "object",
+        "properties": {
+          "summary": {
+            "type": "object",
+            "properties": {
+              "added": {
+                "type": "integer",
+                "description": "Toilets the account added.",
+                "example": 3
+              },
+              "edited": {
+                "type": "integer",
+                "description": "Edits to toilets.",
+                "example": 3
+              },
+              "removed": {
+                "type": "integer",
+                "description": "Toilets taken off the map.",
+                "example": 3
+              },
+              "restored": {
+                "type": "integer",
+                "description": "Toilets put back on the map.",
+                "example": 3
+              },
+              "confirmed": {
+                "type": "integer",
+                "description": "\"Still here\" confirmations.",
+                "example": 3
+              }
+            },
+            "required": [
+              "added",
+              "edited",
+              "removed",
+              "restored",
+              "confirmed"
+            ],
+            "description": "How many of each change the account made on the map, from the audit trail."
+          },
+          "awaiting": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "format": "uuid",
+                  "description": "Pending change id."
+                },
+                "type": {
+                  "type": "string",
+                  "enum": [
+                    "create",
+                    "update",
+                    "remove",
+                    "restore"
+                  ]
+                },
+                "looId": {
+                  "description": "The toilet's id; null for a new toilet, which has none yet.",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "name": {
+                  "description": "The toilet's name now, or for a new toilet the name it was sent with.",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "submittedAt": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "fields": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "description": "For a `create` or an `update`, the names of the fields it sets (no values); empty otherwise."
+                }
+              },
+              "required": [
+                "id",
+                "type",
+                "looId",
+                "name",
+                "submittedAt",
+                "fields"
+              ]
+            },
+            "description": "The account's changes waiting for a moderator, oldest first."
+          },
+          "changes": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "looId": {
+                  "type": "string",
+                  "description": "The toilet's id."
+                },
+                "name": {
+                  "description": "The toilet's name now.",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "added",
+                    "edited",
+                    "removed",
+                    "restored",
+                    "confirmed"
+                  ]
+                },
+                "at": {
+                  "type": "string",
+                  "format": "date-time"
+                }
+              },
+              "required": [
+                "looId",
+                "name",
+                "kind",
+                "at"
+              ]
+            },
+            "description": "One page of the account's changes on the map, newest first."
+          },
+          "nextBefore": {
+            "description": "Pass as `before` for the next page of `changes`; null on the last page.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "summary",
+          "awaiting",
+          "changes",
+          "nextBefore"
+        ]
+      },
       "AreaListResponse": {
         "type": "object",
         "properties": {
@@ -2634,6 +2786,99 @@
           }
         },
         "x-stability": "stable"
+      }
+    },
+    "/api/contributions": {
+      "get": {
+        "tags": [
+          "Loos"
+        ],
+        "summary": "The caller's own contributions",
+        "description": "Internal: serves the Toilet Map site and may change without notice. The signed-in caller's changes waiting for a moderator and their changes on the map, with counts: only the verified token's own account, and only what reached the map or still waits. Never cached.",
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "cookieAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "before",
+            "in": "query",
+            "required": false,
+            "description": "The `nextBefore` of the previous page, for the next page of `changes`.",
+            "schema": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]{0,17}$"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "description": "How many `changes` a page lists (1–50, default 20). A whole number, written in decimal; a fraction or exponent is allowed if the value is whole (`25`, `25.0`, `2.5e1`); surrounding whitespace is ignored, and hexadecimal, binary and octal forms are refused. Empty counts as absent.",
+            "schema": {
+              "default": 20,
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 50
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The caller's contributions.",
+            "headers": {
+              "Cache-Control": {
+                "description": "`no-store`",
+                "schema": {
+                  "type": "string",
+                  "example": "no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContributionsResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "An unknown query parameter, or a `before` or `limit` out of range.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No credentials, or a bearer token that failed to verify.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited (`error: rate_limit_exceeded`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "x-stability": "internal"
       }
     },
     "/api/graphql": {

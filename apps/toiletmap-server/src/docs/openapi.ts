@@ -13,6 +13,7 @@ import {
   MAX_IDS_PER_REQUEST,
   SEARCH_CACHE_SECONDS,
 } from "../common/constants";
+import { contributionsQuerySchema } from "../routes/contributions";
 import { geocodeQuerySchema } from "../routes/geocode";
 import { LEGACY_GRAPHQL_LIMITS } from "../routes/legacy-graphql/limits";
 import {
@@ -322,6 +323,32 @@ export const buildOpenApiDocument = (): OpenAPIObject => {
             200: {
               description: "Areas available for association with loos.",
               content: jsonContent("AreaListResponse"),
+            },
+            429: rateLimited,
+          },
+        },
+      },
+      "/api/contributions": {
+        get: {
+          tags: ["Loos"],
+          summary: "The caller's own contributions",
+          description:
+            "The signed-in caller's changes waiting for a moderator and their changes on the map, with counts: only the verified token's own account, and only what reached the map or still waits. Never cached.",
+          security: [{ bearerAuth: [] }, { cookieAuth: [] }],
+          parameters: parametersFrom(contributionsQuerySchema, "query"),
+          responses: {
+            200: {
+              description: "The caller's contributions.",
+              headers: { "Cache-Control": cacheControlHeader("no-store") },
+              content: jsonContent("ContributionsResponse"),
+            },
+            400: {
+              description: "An unknown query parameter, or a `before` or `limit` out of range.",
+              content: jsonContent("ValidationErrorResponse"),
+            },
+            401: {
+              description: "No credentials, or a bearer token that failed to verify.",
+              content: jsonContent("ErrorResponse"),
             },
             429: rateLimited,
           },
