@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { readWriteResponse, unexpectedStatus } from "./writes";
+import { queuedExplanation, readWriteResponse, unexpectedStatus } from "./writes";
 
 const loo = { id: "abc123", name: "High Street", updatedAt: "2026-01-01T00:00:00.000Z" };
 
@@ -8,12 +8,33 @@ describe("readWriteResponse", () => {
     expect(readWriteResponse(202, { queued: true, id: "pending-1" })).toStrictEqual({
       kind: "queued",
       pendingId: "pending-1",
+      reason: null,
     });
-    expect(readWriteResponse(202, null)).toStrictEqual({ kind: "queued", pendingId: null });
+    expect(readWriteResponse(202, null)).toStrictEqual({
+      kind: "queued",
+      pendingId: null,
+      reason: null,
+    });
     expect(readWriteResponse(202, { queued: true, id: "  " })).toStrictEqual({
       kind: "queued",
       pendingId: null,
+      reason: null,
     });
+  });
+
+  it("202 → queued with the server's reason when it is one we know, else null", () => {
+    for (const reason of ["large_move", "daily_cap", "queue_mode"] as const) {
+      expect(readWriteResponse(202, { queued: true, id: "p", reason })).toStrictEqual({
+        kind: "queued",
+        pendingId: "p",
+        reason,
+      });
+    }
+    for (const reason of [undefined, null, "", "blocked", "toString", 42, { large_move: 1 }]) {
+      expect(readWriteResponse(202, { queued: true, id: "p", reason })).toMatchObject({
+        reason: null,
+      });
+    }
   });
 
   it("200 or 201 with a record → applied, with its id and body", () => {
@@ -127,5 +148,22 @@ describe("unexpectedStatus", () => {
       kind: "error",
       message: "Error 409. Please try again.",
     });
+  });
+});
+
+describe("queuedExplanation", () => {
+  it("says why for each reason, fitting the write", () => {
+    expect(queuedExplanation("large_move", "edit")).toBe(
+      "Because the toilet moved more than 50 m, a moderator will check your change before it appears on the map.",
+    );
+    expect(queuedExplanation("daily_cap", "report")).toBe(
+      "You've removed, restored or moved a lot of toilets recently, so a moderator will check your report before the toilet comes off the map.",
+    );
+    expect(queuedExplanation("queue_mode", "add")).toBe(
+      "Moderators are checking every change at the moment, so they'll check the new toilet before it appears on the map.",
+    );
+    expect(queuedExplanation(null, "restore")).toBe(
+      "We couldn't confirm your account just now, so a moderator will check your request before the toilet goes back on the map.",
+    );
   });
 });

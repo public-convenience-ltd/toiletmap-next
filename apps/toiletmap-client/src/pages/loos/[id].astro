@@ -15,6 +15,7 @@ import { env } from "cloudflare:workers";
 import LooMap from "../../components/LooMap";
 import MapLayout from "../../layouts/MapLayout.astro";
 import { loadLoo } from "../../server/loadLoo";
+import { pendingAccountKey } from "../../server/pendingAccount";
 import { getUpstreamApiUrl } from "../../server/proxy";
 import { developerInfo } from "../../utils/developerControls";
 import { LOO_PAGE_TIMEOUT_MS, notFoundResponse } from "../../utils/looPage";
@@ -26,6 +27,9 @@ const { id } = Astro.params;
 
 // Only for the copy ("goes live straight away" vs "a moderator will check"): the API decides.
 const canWriteDirectly = sessionCanWriteDirectly(Astro.cookies);
+// Whose "You suggested a change" notices this visitor sees. Per visitor, like the line above:
+// the page is rendered for each request and never stored in a shared cache.
+const pendingAccount = await pendingAccountKey(Astro.cookies);
 // For the developer tools; null (and left off the page) in production.
 const developer = developerInfo({
   environment: env.ENVIRONMENT,
@@ -66,6 +70,7 @@ const initialToilet = load.kind === "found" && load.degraded.length === 0 ? load
     initialToiletId={id}
     initialToilet={initialToilet}
     canWriteDirectly={canWriteDirectly}
+    pendingAccount={pendingAccount}
     developer={developer ?? undefined}
   />
 </MapLayout>

@@ -4,7 +4,8 @@
  * and the wording its outcomes share. Requests go to the same-origin `/api/*` proxy, which
  * attaches the session's access token server-side.
  */
-import type { LooResponse } from "@toiletmap/api-contract";
+import type { LooResponse, QueuedChangeResponse } from "@toiletmap/api-contract";
+import { BIG_MOVE_METERS } from "../components/LooForm/LocationPicker/move";
 import { isRecord } from "../lib/guards";
 import { describeIssues } from "./issues";
 
@@ -65,14 +66,60 @@ export const WRITE_MESSAGES = {
     "The server sent an unexpected response, so we couldn't confirm your change was saved. Please check the toilet's page before trying again.",
 } as const;
 
+/** Why the server queued a write from someone who could otherwise write directly (a 202's `reason`). */
+export type QueuedReason = NonNullable<QueuedChangeResponse["reason"]>;
+
+/**
+ * What a queued write was, for {@link queuedExplanation}: what the moderator checks, and what
+ * waits for them.
+ */
+type QueuedWrite = "edit" | "add" | "report" | "restore";
+
+const CHECKED_BEFORE: Record<QueuedWrite, string> = {
+  edit: "your change before it appears on the map",
+  add: "the new toilet before it appears on the map",
+  report: "your report before the toilet comes off the map",
+  restore: "your request before the toilet goes back on the map",
+};
+
+/** Why a moderator checks it, by the 202's `reason`. */
+const QUEUED_BECAUSE: Record<QueuedReason, (checked: string) => string> = {
+  large_move: (checked) =>
+    `Because the toilet moved more than ${BIG_MOVE_METERS} m, a moderator will check ${checked}.`,
+  daily_cap: (checked) =>
+    `You've removed, restored or moved a lot of toilets recently, so a moderator will check ${checked}.`,
+  queue_mode: (checked) =>
+    `Moderators are checking every change at the moment, so they'll check ${checked}.`,
+};
+
+/**
+ * Said when a write the visitor was told would go live straight away was queued instead. A 202
+ * without a `reason` gives none on purpose (docs/write-safety.md), so neither does this.
+ */
+export function queuedExplanation(reason: QueuedReason | null, write: QueuedWrite): string {
+  const checked = CHECKED_BEFORE[write];
+  return reason
+    ? QUEUED_BECAUSE[reason](checked)
+    : `We couldn't confirm your account just now, so a moderator will check ${checked}.`;
+}
+
+/** A 202 body's `reason` when it is one we know, else null. */
+const queuedReason = (body: unknown): QueuedReason | null =>
+  isRecord(body) && typeof body.reason === "string" && Object.hasOwn(QUEUED_BECAUSE, body.reason)
+    ? (body.reason as QueuedReason)
+    : null;
+
 type WriteError = { kind: "error"; message: string };
 
 /** What a toilet write's response says happened. Callers add only the cases that are theirs. */
 export type WriteOutcome =
   /** 2xx: the change is live. `id` is the body's `id` unless blank; the caller checks it. */
   | { kind: "applied"; id: string | null; body: unknown }
-  /** 202: queued for a moderator. `pendingId` is the pending change's id, unless blank. */
-  | { kind: "queued"; pendingId: string | null }
+  /**
+   * 202: queued for a moderator. `pendingId` is the pending change's id, unless blank; `reason`
+   * is why a write that could have gone live was queued, when the server says.
+   */
+  | { kind: "queued"; pendingId: string | null; reason: QueuedReason | null }
   /** 200 `{ unchanged: true }`: the stored record already matched (an anonymous edit). */
   | { kind: "unchanged" }
   /**
@@ -99,7 +146,9 @@ const nonBlankId = (value: unknown): string | null =>
 
 /** Read a toilet write's response. */
 export function readWriteResponse(status: number, body: unknown): WriteOutcome {
-  if (status === 202) return { kind: "queued", pendingId: nonBlankId(body) };
+  if (status === 202) {
+    return { kind: "queued", pendingId: nonBlankId(body), reason: queuedReason(body) };
+  }
   if (status >= 200 && status < 300) {
     if (isRecord(body) && body.unchanged === true) return { kind: "unchanged" };
     return { kind: "applied", id: nonBlankId(body), body };

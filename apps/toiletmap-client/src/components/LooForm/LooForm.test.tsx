@@ -791,7 +791,10 @@ describe("LooForm (edit)", () => {
   it("on 202 shows the queued screen and remembers the suggestion in localStorage", async () => {
     const user = userEvent.setup();
     vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-11-17T09:00:00.000Z") });
-    fetchMock.mockResolvedValue(jsonResponse(202, { queued: true, id: "pending-42" }));
+    // A reason changes nothing for someone told a moderator checks it.
+    fetchMock.mockResolvedValue(
+      jsonResponse(202, { queued: true, id: "pending-42", reason: "queue_mode" }),
+    );
     renderEdit(makeLoo(), false);
 
     expect(screen.getByText(MODERATOR_WILL_CHECK)).toBeInTheDocument();
@@ -801,7 +804,10 @@ describe("LooForm (edit)", () => {
     expect(
       await screen.findByText("Thanks — a moderator will review your suggestion"),
     ).toBeInTheDocument();
-    expect(screen.getByText(/awaiting review by a moderator/)).toBeInTheDocument();
+    // Told beforehand a moderator checks it: no reason, whatever the server says.
+    expect(
+      screen.getByText(/awaiting review by a moderator/).closest(".notice")?.classList,
+    ).toContain("notice--success");
     // Focus moves to the confirmation so screen readers announce it.
     await waitFor(() =>
       expect(document.activeElement).toBe(
@@ -826,6 +832,8 @@ describe("LooForm (edit)", () => {
       kind: "edit",
       pendingId: "pending-42",
       at: "2026-11-17T09:00:00.000Z",
+      // Signed out: only a signed-out visitor sees it.
+      account: null,
     });
     // The draft is done with.
     expect(sessionStorage.getItem(draftKey(LOO_ID))).toBeNull();
@@ -846,21 +854,71 @@ describe("LooForm (edit)", () => {
     expect(screen.queryByRole("link", { name: /Sign in/ })).toBeNull();
   });
 
-  it("says the user already suggested changes when a recent marker exists", () => {
+  it("says the user already suggested changes when a recent marker of theirs exists", () => {
     localStorage.setItem(
       pendingKey(LOO_ID),
-      JSON.stringify({ kind: "edit", pendingId: "p1", at: new Date().toISOString() }),
+      JSON.stringify({
+        kind: "edit",
+        pendingId: "p1",
+        at: new Date().toISOString(),
+        account: "a1",
+      }),
     );
-    renderEdit();
+    render(
+      <LooForm
+        mode="edit"
+        initialData={makeLoo()}
+        looId={LOO_ID}
+        isAuthenticated
+        pendingAccount="a1"
+      />,
+    );
     expect(
       screen.getByText(/You suggested changes to this toilet .* awaiting review by a moderator/),
     ).toBeInTheDocument();
   });
 
+  it("doesn't show another account's suggestion, and remembers a new one as this account's", async () => {
+    const user = userEvent.setup();
+    localStorage.setItem(
+      pendingKey(LOO_ID),
+      JSON.stringify({
+        kind: "edit",
+        pendingId: "p1",
+        at: new Date().toISOString(),
+        account: "a1",
+      }),
+    );
+    fetchMock.mockResolvedValue(jsonResponse(202, { queued: true, id: "pending-b2" }));
+    render(
+      <LooForm
+        mode="edit"
+        initialData={makeLoo()}
+        looId={LOO_ID}
+        isAuthenticated
+        pendingAccount="b2"
+      />,
+    );
+    expect(screen.queryByText(/You suggested changes/)).toBeNull();
+
+    await changeName(user, "Queued name");
+    await saveAndConfirm(user);
+    await screen.findByText("Thanks — a moderator will review your suggestion");
+    expect(JSON.parse(localStorage.getItem(pendingKey(LOO_ID)) ?? "null")).toMatchObject({
+      pendingId: "pending-b2",
+      account: "b2",
+    });
+  });
+
   it("ignores an expired suggestion marker", () => {
     localStorage.setItem(
       pendingKey(LOO_ID),
-      JSON.stringify({ kind: "edit", pendingId: "p1", at: "2020-01-01T00:00:00.000Z" }),
+      JSON.stringify({
+        kind: "edit",
+        pendingId: "p1",
+        at: "2020-01-01T00:00:00.000Z",
+        account: null,
+      }),
     );
     renderEdit();
     expect(screen.queryByText(/You suggested changes/)).toBeNull();
@@ -1264,6 +1322,20 @@ describe("LooForm: the review sheet is the one confirmation for a move", () => {
     expect(within(sheet).queryByRole("button", { name: "Confirm and save" })).toBeNull();
   });
 
+  it("a signed-in user's queued move over 50 m: the result says what they were told", async () => {
+    const user = userEvent.setup();
+    fetchMock.mockResolvedValue(
+      jsonResponse(202, { queued: true, id: "pending-move", reason: "large_move" }),
+    );
+    renderTrusted();
+    await user.click(screen.getByRole("button", { name: "Stub: move pin far" }));
+    await saveAndConfirm(user);
+    expect(
+      (await screen.findByText(/awaiting review by a moderator/)).closest(".notice")?.classList,
+    ).toContain("notice--success");
+    expect(screen.queryByText(/Because the toilet moved/)).toBeNull();
+  });
+
   it("isn't different for anonymous users: the review sheet lists the move", async () => {
     const user = userEvent.setup();
     renderEdit(makeLoo(), false);
@@ -1438,26 +1510,48 @@ describe("LooForm review sheet", () => {
     expect(screen.queryByText(/moderator/)).toBeNull();
   });
 
-  it("shows the queued screen when the server queues a save it was expected to apply", async () => {
-    // A user blocked in Auth0 looks signed in to the client (their session cookie is still
-    // there); the API queues their change. An ended session is not sent at all: see the
-    // "session ended" tests.
-    const user = userEvent.setup();
-    fetchMock.mockResolvedValue(jsonResponse(202, { queued: true, id: "pending-blocked" }));
-    renderEdit(makeLoo(), true, { canWriteDirectly: true });
-    await changeName(user, "Renamed");
-    expect(screen.getByText(LIVE_STRAIGHT_AWAY)).toBeInTheDocument();
-    await saveAndConfirm(user);
+  it.each([
+    [
+      "large_move",
+      "Because the toilet moved more than 50 m, a moderator will check your change before it appears on the map.",
+    ],
+    [
+      "daily_cap",
+      "You've removed, restored or moved a lot of toilets recently, so a moderator will check your change before it appears on the map.",
+    ],
+    [
+      "queue_mode",
+      "Moderators are checking every change at the moment, so they'll check your change before it appears on the map.",
+    ],
+    // No reason: an account the server couldn't confirm (or won't say more about).
+    [
+      undefined,
+      "We couldn't confirm your account just now, so a moderator will check your change before it appears on the map.",
+    ],
+  ])(
+    "says why when the server queues (%s) a save it was expected to apply",
+    async (reason, why) => {
+      // An ended session is not sent at all: see the "session ended" tests.
+      const user = userEvent.setup();
+      fetchMock.mockResolvedValue(jsonResponse(202, { queued: true, id: "pending-1", reason }));
+      renderEdit(makeLoo(), true, { canWriteDirectly: true });
+      await changeName(user, "Renamed");
+      expect(screen.getByText(LIVE_STRAIGHT_AWAY)).toBeInTheDocument();
+      await saveAndConfirm(user);
 
-    expect(
-      await screen.findByText("Thanks — a moderator will review your suggestion"),
-    ).toBeInTheDocument();
-    expect(screen.queryByText(/go live/)).toBeNull();
-    // Already signed in: no sign-in prompt.
-    expect(screen.queryByRole("link", { name: /Sign in/ })).toBeNull();
-    expect(locationStub.href).toBe(START_HREF);
-    expect(applyLocalMutation).not.toHaveBeenCalled();
-  });
+      expect(
+        await screen.findByText("Thanks — a moderator will review your suggestion"),
+      ).toBeInTheDocument();
+      // In place of the usual line, and not as a success: it isn't what they were told.
+      expect(screen.getByText(why).closest(".notice")?.classList).toContain("notice--info");
+      expect(screen.queryByText(/awaiting review/)).toBeNull();
+      expect(screen.queryByText(/go live/)).toBeNull();
+      // Already signed in: no sign-in prompt.
+      expect(screen.queryByRole("link", { name: /Sign in/ })).toBeNull();
+      expect(locationStub.href).toBe(START_HREF);
+      expect(applyLocalMutation).not.toHaveBeenCalled();
+    },
+  );
 
   it("can be skipped for signed-in users", async () => {
     const user = userEvent.setup();

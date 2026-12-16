@@ -15,7 +15,7 @@ import {
 import { fieldErrorsFromIssues } from "../../api/issues";
 import type { LooDetail } from "../../api/loos";
 import { applyWriteLocally, readPendingChange, rememberPendingChange } from "../../api/reports";
-import { readJson, sendWrite, WRITE_MESSAGES } from "../../api/writes";
+import { queuedExplanation, readJson, sendWrite, WRITE_MESSAGES } from "../../api/writes";
 import { useSoftKeyboardOpen } from "../../hooks/useSoftKeyboardOpen";
 import { currentPath, loginHref } from "../../utils/returnTo";
 import { sessionEndedSinceLoad } from "../../utils/siteNav";
@@ -63,9 +63,14 @@ export interface LooFormProps {
   /**
    * The user is signed in with an unexpired session, so their saves go live straight away
    * (anonymous suggestions are checked by a moderator). Only used for the copy: the server
-   * decides, and queues a blocked user's save, which then shows the queued screen.
+   * decides, and a save it queues instead says why on the queued screen.
    */
   canWriteDirectly?: boolean;
+  /**
+   * The viewer's account key from the page (`pendingAccountKey`), or null when signed out: the
+   * "You suggested changes" notice shows only for the account that made them.
+   */
+  pendingAccount?: string | null;
   /** Where the add picker opens (from `?lat&lng&zoom`). The picker falls back to the URL itself. */
   initialView?: MapView | null;
   /**
@@ -102,8 +107,11 @@ type SaveStatus =
   | { kind: "submitting" }
   /** The save succeeded and the page is navigating away. */
   | { kind: "saved" }
-  /** Terminal outcome that replaces the form: queued for moderation, or nothing needed changing. */
-  | { kind: "done"; outcome: "queued" | "unchanged" };
+  /**
+   * Terminal outcome that replaces the form: queued for moderation, or nothing needed changing.
+   * `explanation`: why a save the form said would go live was queued (null otherwise).
+   */
+  | { kind: "done"; outcome: "queued" | "unchanged"; explanation: string | null };
 
 const EDITING: SaveStatus = { kind: "editing" };
 
@@ -260,6 +268,7 @@ export default function LooForm({
   looId,
   isAuthenticated,
   canWriteDirectly = false,
+  pendingAccount = null,
   initialView,
   skipReview = false,
 }: LooFormProps) {
@@ -343,7 +352,7 @@ export default function LooForm({
   // Remounts the controlled opening-hours widget when the baseline is replaced.
   const [baseVersion, setBaseVersion] = useState(0);
   const [pendingSuggestion] = useState(() =>
-    mode === "edit" && looId ? readPendingChange(looId) : null,
+    mode === "edit" && looId ? readPendingChange(looId, pendingAccount) : null,
   );
 
   const formRef = useRef<HTMLFormElement>(null);
@@ -448,6 +457,7 @@ export default function LooForm({
   );
 
   const outcome = status.kind === "done" ? status.outcome : null;
+  const explanation = status.kind === "done" ? status.explanation : null;
   useEffect(
     function focusOutcome() {
       if (outcome) outcomeRef.current?.focus();
@@ -555,6 +565,17 @@ export default function LooForm({
     focusLater(focus);
   };
 
+  /**
+   * Editing: `f` moves the toilet further than `BIG_MOVE_METERS` from its saved spot, which a
+   * moderator checks even when the rest would go live (the server queues it).
+   */
+  const movesFar = (f: LooFormState) => {
+    const saved = base.initialForm.location;
+    return mode === "edit" && !!saved && !!f.location && describeMove(saved, f.location).big;
+  };
+  /** What the form says a save will do: go live straight away (see `saveNotice`). */
+  const promisesLive = (f: LooFormState) => trusted && !movesFar(f);
+
   const save = async (toSave: LooFormState = form) => {
     if (sending) return;
     const requestBody =
@@ -591,13 +612,20 @@ export default function LooForm({
           // The toilet's "You suggested a change" notice (ToiletDetailsPanel reads it). A new
           // toilet has no page yet, so nothing is stored for it.
           if (mode === "edit" && looId) {
-            rememberPendingChange(looId, "edit", action.pendingId);
+            rememberPendingChange(looId, "edit", action.pendingId, pendingAccount);
           }
-          setStatus({ kind: "done", outcome: "queued" });
+          setStatus({
+            kind: "done",
+            outcome: "queued",
+            // Told it would go live: say why a moderator checks it instead.
+            explanation: promisesLive(toSave)
+              ? queuedExplanation(action.reason, mode === "add" ? "add" : "edit")
+              : null,
+          });
           return;
         case "unchanged":
           clearDraft(storageKey);
-          setStatus({ kind: "done", outcome: "unchanged" });
+          setStatus({ kind: "done", outcome: "unchanged", explanation: null });
           return;
         case "saved":
           clearDraft(storageKey);
@@ -800,7 +828,11 @@ export default function LooForm({
               ? "Thanks — a moderator will review your suggestion"
               : "No changes needed"}
           </h1>
-          {outcome === "queued" ? (
+          {outcome === "queued" && explanation ? (
+            <Notice tone="info" announce="off">
+              {explanation}
+            </Notice>
+          ) : outcome === "queued" ? (
             <Notice tone="success" announce="off">
               {mode === "edit"
                 ? "Your changes are awaiting review by a moderator, and will appear on the map once they've been checked."
@@ -875,15 +907,10 @@ export default function LooForm({
 
   // A move over 50 m is checked by a moderator even when the rest goes live (the server queues
   // it): the review sheet says so instead of "Your change will go live straight away".
-  const savedLocation = base.initialForm.location;
-  const bigMoveToReview =
-    mode === "edit" &&
-    !!savedLocation &&
-    !!form.location &&
-    describeMove(savedLocation, form.location).big;
+  const bigMoveToReview = movesFar(form);
   // Says what a save will do: signed-in users' changes go live straight away (the server may
-  // still queue one, e.g. from a user blocked in Auth0, and the queued screen then says so).
-  // After a kept big move it says nothing: the line under the map says a moderator checks it.
+  // still queue one, and the queued screen then says why). After a kept big move it says
+  // nothing: the line under the map says a moderator checks it.
   const saveNotice =
     mode === "add"
       ? trusted
