@@ -4,7 +4,7 @@ import { decodeGeohash } from "@toiletmap/api-contract/geohash";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { clearLooDetailCache, type LooDetail } from "../../api/loos";
 import { blankLoo } from "../../api/loos.testutil";
-import { PENDING_KEY_PREFIX, PENDING_TTL_MS } from "../../api/reports";
+import { PENDING_KEY_PREFIX, PENDING_TTL_MS } from "../../api/pendingChanges";
 import {
   jsonResponse,
   setSignedInCookie,
@@ -14,8 +14,10 @@ import {
 import { BASIC_OFFLINE_MESSAGE } from "../LooMap/messages";
 import { basicToilet } from "../LooMap/selection";
 import ToiletDetailsPanel, {
+  acceptedMessage,
   type PanelControl,
   PENDING_MESSAGE,
+  pendingMessage,
   REMOVED_MESSAGE,
   RESTORE_BUTTON_LABEL,
   RESTORE_NOW_BUTTON_LABEL,
@@ -939,7 +941,7 @@ describe("ToiletDetailsPanel", () => {
 
         expect(await screen.findByText(RESTORE_QUEUED_MESSAGE)).toBeInTheDocument();
         const stored = JSON.parse(localStorage.getItem(`${PENDING_KEY_PREFIX}${ID}`) ?? "null");
-        expect(stored).toMatchObject({ kind: "restore", pendingId: "pending-9" });
+        expect(stored).toMatchObject([{ kind: "restore", pendingId: "pending-9" }]);
         // Still removed until a moderator acts; no second restore button.
         expect(screen.getByText(/Removed from the map/)).toBeInTheDocument();
         expect(screen.queryByRole("button", { name: /ask to restore/i })).not.toBeInTheDocument();
@@ -962,14 +964,14 @@ describe("ToiletDetailsPanel", () => {
         await user.click(screen.getByRole("button", { name: "Restore it" }));
 
         const explanation = await screen.findByText(
-          "We couldn't confirm your account just now, so a moderator will check your request before the toilet goes back on the map.",
+          "We couldn't confirm your account just now, so the toilet will go back on the map if a moderator approves your request.",
         );
         // Not a success: it is not what the visitor was told.
         expect(explanation.closest(".notice")?.classList).toContain("notice--info");
         expect(screen.queryByText(RESTORE_QUEUED_MESSAGE)).not.toBeInTheDocument();
         expect(
           JSON.parse(localStorage.getItem(`${PENDING_KEY_PREFIX}${ID}`) ?? "null"),
-        ).toMatchObject({ kind: "restore", account: "a1" });
+        ).toMatchObject([{ kind: "restore", account: "a1" }]);
         expect(screen.getByText(/Removed from the map/)).toBeInTheDocument();
         // No second restore button, under either label.
         expect(
@@ -1127,6 +1129,115 @@ describe("ToiletDetailsPanel", () => {
           "href",
           "/contributions",
         );
+      });
+
+      describe("checked with the server", () => {
+        const P1 = "11111111-1111-4111-8111-111111111111";
+        const P2 = "22222222-2222-4222-8222-222222222222";
+        const P3 = "33333333-3333-4333-8333-333333333333";
+        const seed = (ids: string[], account: string | null = "a1") =>
+          localStorage.setItem(
+            `${PENDING_KEY_PREFIX}${ID}`,
+            JSON.stringify(
+              ids.map((pendingId) => ({
+                kind: "edit",
+                pendingId,
+                at: new Date().toISOString(),
+                account,
+              })),
+            ),
+          );
+        const answer = (statuses: Record<string, string>) =>
+          fetchMock.mockImplementation(async () =>
+            jsonResponse(200, {
+              data: Object.entries(statuses).map(([id, status]) => ({ id, status })),
+            }),
+          );
+        /** Every word the panel's notices say. */
+        const noticesText = () =>
+          Array.from(document.querySelectorAll(".notice"), (el) => el.textContent ?? "").join(" ");
+
+        it("counts the changes still waiting", async () => {
+          seed([P1, P2]);
+          answer({ [P1]: "waiting", [P2]: "waiting" });
+          render(<ToiletDetailsPanel toilet={toilet} onClose={noop} pendingAccount="a1" />);
+          expect(screen.getByText(pendingMessage(2))).toBeInTheDocument();
+          expect(pendingMessage(2)).toBe("You have 2 changes to this toilet awaiting review.");
+          await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+          expect(String(fetchMock.mock.calls[0]?.[0])).toBe(
+            `/api/pending-changes/status?ids=${P1},${P2}`,
+          );
+          expect(screen.getByText(pendingMessage(2))).toBeInTheDocument();
+        });
+
+        it("says once that an accepted change is on the map, with the contributions link", async () => {
+          seed([P1, P2]);
+          answer({ [P1]: "accepted", [P2]: "waiting" });
+          const { unmount } = render(
+            <ToiletDetailsPanel toilet={toilet} onClose={noop} pendingAccount="a1" />,
+          );
+          const line = await screen.findByText("Your change to this toilet is now on the map.");
+          expect(line.closest(".notice")?.classList).toContain("notice--success");
+          expect(
+            within(line.closest(".notice") as HTMLElement).getByRole("link", {
+              name: SEE_CONTRIBUTIONS_LABEL,
+            }),
+          ).toHaveAttribute("href", "/contributions");
+          expect(screen.getByText(PENDING_MESSAGE)).toBeInTheDocument();
+          unmount();
+
+          // Opened again: only the one still waiting.
+          answer({ [P2]: "waiting" });
+          render(<ToiletDetailsPanel toilet={toilet} onClose={noop} pendingAccount="a1" />);
+          await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+          expect(screen.queryByText(acceptedMessage(1))).not.toBeInTheDocument();
+          expect(screen.getByText(PENDING_MESSAGE)).toBeInTheDocument();
+        });
+
+        it("says so in the plural when several were accepted, and signed out without the link", async () => {
+          seed([P1, P2], null);
+          answer({ [P1]: "accepted", [P2]: "accepted" });
+          render(<ToiletDetailsPanel toilet={toilet} onClose={noop} />);
+          expect(
+            await screen.findByText("Your changes to this toilet are now on the map."),
+          ).toBeInTheDocument();
+          expect(screen.queryByText(PENDING_MESSAGE)).not.toBeInTheDocument();
+          expect(screen.queryByRole("link", { name: SEE_CONTRIBUTIONS_LABEL })).toBeNull();
+        });
+
+        it("drops a change left out of the answer without a word about it", async () => {
+          // Rejected (or deleted): the server leaves it out, and so does the panel.
+          seed([P1, P2, P3]);
+          answer({ [P2]: "waiting" });
+          const { unmount } = render(
+            <ToiletDetailsPanel toilet={toilet} onClose={noop} pendingAccount="a1" />,
+          );
+          expect(screen.getByText(pendingMessage(3))).toBeInTheDocument();
+          await waitFor(() => expect(screen.getByText(PENDING_MESSAGE)).toBeInTheDocument());
+          expect(noticesText()).toBe(`${PENDING_MESSAGE} ${SEE_CONTRIBUTIONS_LABEL}`);
+          unmount();
+
+          // Every one left out: the notice simply goes, and nothing takes its place.
+          seed([P1]);
+          answer({});
+          render(<ToiletDetailsPanel toilet={toilet} onClose={noop} pendingAccount="a1" />);
+          expect(screen.getByText(PENDING_MESSAGE)).toBeInTheDocument();
+          await waitFor(() => expect(screen.queryByText(PENDING_MESSAGE)).toBeNull());
+          expect(document.querySelectorAll(".notice")).toHaveLength(0);
+          expect(document.body.textContent).not.toMatch(
+            /reject|declin|not accepted|refused|denied|now on the map/i,
+          );
+          expect(localStorage.getItem(`${PENDING_KEY_PREFIX}${ID}`)).toBeNull();
+        });
+
+        it("keeps the notice as it was when the request fails", async () => {
+          seed([P1]);
+          fetchMock.mockImplementation(async () => jsonResponse(503, {}));
+          render(<ToiletDetailsPanel toilet={toilet} onClose={noop} pendingAccount="a1" />);
+          await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+          expect(screen.getByText(PENDING_MESSAGE)).toBeInTheDocument();
+          expect(localStorage.getItem(`${PENDING_KEY_PREFIX}${ID}`)).not.toBeNull();
+        });
       });
 
       it("ignores suggestions for other toilets", () => {

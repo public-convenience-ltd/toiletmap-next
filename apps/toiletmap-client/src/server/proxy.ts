@@ -176,9 +176,11 @@ const PUBLIC_POST_PATHS = new Set(["/api/feedback"]);
 /**
  * Exact paths of public read-only endpoints: GET and HEAD only, anything else
  * gets a 405 without contacting upstream. `/api/geocode` is the place search
- * (postcodes.io, then Nominatim, run server-side).
+ * (postcodes.io, then Nominatim, run server-side); `/api/pending-changes/status`
+ * says whether the visitor's queued changes still wait or were accepted
+ * (src/api/pendingChanges.ts).
  */
-const PUBLIC_GET_PATHS = new Set(["/api/geocode"]);
+const PUBLIC_GET_PATHS = new Set(["/api/geocode", "/api/pending-changes/status"]);
 
 /**
  * Paths forwarded only for this site's own pages ({@link isFromOwnPage}), with

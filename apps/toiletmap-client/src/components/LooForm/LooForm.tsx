@@ -14,7 +14,13 @@ import {
 } from "toiletmap-design-system";
 import { fieldErrorsFromIssues } from "../../api/issues";
 import type { LooDetail } from "../../api/loos";
-import { applyWriteLocally, readPendingChange, rememberPendingChange } from "../../api/reports";
+import {
+  type PendingChange,
+  readPendingChanges,
+  reconcilePendingChanges,
+  rememberPendingChange,
+} from "../../api/pendingChanges";
+import { applyWriteLocally } from "../../api/reports";
 import { queuedExplanation, readJson, sendWrite, WRITE_MESSAGES } from "../../api/writes";
 import { useSoftKeyboardOpen } from "../../hooks/useSoftKeyboardOpen";
 import { currentPath, loginHref } from "../../utils/returnTo";
@@ -75,7 +81,8 @@ export interface LooFormProps {
   queueMode?: boolean;
   /**
    * The viewer's account key from the page (`pendingAccountKey`), or null when signed out: the
-   * "You already have a change … waiting" notice shows only for the account that made it.
+   * "You already have a change … waiting" notice shows only for the account that made it, and
+   * a change queued here is kept as theirs.
    */
   pendingAccount?: string | null;
   /** Where the add picker opens (from `?lat&lng&zoom`). The picker falls back to the URL itself. */
@@ -159,14 +166,21 @@ export const ADDED_STRAIGHT_AWAY = "The toilet will go on the map straight away.
 export const ADD_MODERATOR_WILL_CHECK =
   "A moderator will check the new toilet before it appears on the map.";
 /**
- * Editing a toilet this visitor already has a change waiting on: each queued edit is its own
- * pending change against the live toilet, and the form loads the live toilet.
+ * Editing a toilet this visitor already has changes waiting on (oldest first): each queued edit
+ * is its own pending change against the live toilet, and the form loads the live toilet.
  */
-const pendingSuggestionNotice = (at: string) =>
-  `You already have a change to this toilet waiting for review, sent ${formatSuggestedOn(at)}. This form shows the toilet as it is on the map now, without that change. Anything you send now is reviewed as a separate change, and a moderator will see both.`;
+const pendingSuggestionNotice = (waiting: PendingChange[]) => {
+  const latest = formatSuggestedOn(waiting.at(-1)?.at ?? "");
+  return waiting.length > 1
+    ? `You already have ${waiting.length} changes to this toilet waiting for review, the latest sent ${latest}. This form shows the toilet as it is on the map now, without them. Anything you send now is reviewed as a separate change, and a moderator will see them all.`
+    : `You already have a change to this toilet waiting for review, sent ${latest}. This form shows the toilet as it is on the map now, without that change. Anything you send now is reviewed as a separate change, and a moderator will see both.`;
+};
 /** Added to the queued screen when an earlier change of theirs to this toilet is still waiting. */
 export const EARLIER_CHANGE_WAITING =
   "Your earlier change to this toilet is still waiting too; a moderator will check each one.";
+/** {@link EARLIER_CHANGE_WAITING} when more than one is. */
+export const EARLIER_CHANGES_WAITING =
+  "Your earlier changes to this toilet are still waiting too; a moderator will check each one.";
 /** Read out with the disabled "No changes to save" button on the edit form. */
 export const NO_CHANGES_HINT = "Change any answer to save.";
 
@@ -368,8 +382,25 @@ export default function LooForm({
   const [locationIssue, setLocationIssue] = useState<PickerIssue | null>(null);
   // Remounts the controlled opening-hours widget when the baseline is replaced.
   const [baseVersion, setBaseVersion] = useState(0);
-  const [pendingSuggestion] = useState(() =>
-    mode === "edit" && looId ? readPendingChange(looId, pendingAccount) : null,
+  /** This visitor's earlier changes to this toilet still waiting, as the server last said. */
+  const [pendingSuggestions, setPendingSuggestions] = useState<PendingChange[]>(() =>
+    mode === "edit" && looId ? readPendingChanges(looId, pendingAccount) : [],
+  );
+
+  // Asks the server whether those changes still wait, so the form never says one is waiting
+  // once it was accepted or has gone. Accepted ones stay for the toilet's panel to mention.
+  useEffect(
+    function reconcilePending() {
+      if (mode !== "edit" || !looId) return;
+      let live = true;
+      reconcilePendingChanges(pendingAccount, { looIds: [looId] }).then(() => {
+        if (live) setPendingSuggestions(readPendingChanges(looId, pendingAccount));
+      });
+      return () => {
+        live = false;
+      };
+    },
+    [mode, looId, pendingAccount],
   );
 
   const formRef = useRef<HTMLFormElement>(null);
@@ -627,9 +658,11 @@ export default function LooForm({
         case "queued":
           clearDraft(storageKey);
           // The toilet's "You suggested a change" notice (ToiletDetailsPanel reads it). A new
-          // toilet has no page yet, so nothing is stored for it.
+          // toilet has no page yet: it is kept apart, for the "Contributions" link's dot.
           if (mode === "edit" && looId) {
             rememberPendingChange(looId, "edit", action.pendingId, pendingAccount);
+          } else if (mode === "add") {
+            rememberPendingChange(null, "add", action.pendingId, pendingAccount);
           }
           setStatus({
             kind: "done",
@@ -834,8 +867,13 @@ export default function LooForm({
           };
 
   if (outcome) {
-    // This visitor already had a change to this toilet waiting (read when the form opened).
-    const earlierWaiting = pendingSuggestion ? ` ${EARLIER_CHANGE_WAITING}` : null;
+    // This visitor already had changes to this toilet waiting (as the form last knew).
+    const earlierWaiting =
+      pendingSuggestions.length > 1
+        ? ` ${EARLIER_CHANGES_WAITING}`
+        : pendingSuggestions.length === 1
+          ? ` ${EARLIER_CHANGE_WAITING}`
+          : null;
     const toiletHref = mode === "edit" && looId ? `/loos/${encodeURIComponent(looId)}` : null;
     // One outcome pattern (shared with the report flow): a heading, a Notice saying what
     // happens next, then the next step as the primary button.
@@ -855,8 +893,8 @@ export default function LooForm({
           ) : outcome === "queued" ? (
             <Notice tone="success" announce="off">
               {mode === "edit"
-                ? "Your changes are awaiting review by a moderator, and will appear on the map once they've been checked."
-                : "The new toilet is awaiting review by a moderator, and will appear on the map once it's been checked."}
+                ? "Your changes are awaiting review by a moderator, and will appear on the map if a moderator approves them."
+                : "The new toilet is awaiting review by a moderator, and will appear on the map if a moderator approves it."}
               {earlierWaiting}
             </Notice>
           ) : (
@@ -988,10 +1026,10 @@ export default function LooForm({
         </div>
       )}
 
-      {pendingSuggestion && (
+      {pendingSuggestions.length > 0 && (
         <div class={styles.restored}>
           <Notice tone="info" announce="off">
-            {pendingSuggestionNotice(pendingSuggestion.at)}
+            {pendingSuggestionNotice(pendingSuggestions)}
           </Notice>
         </div>
       )}

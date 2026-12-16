@@ -12,10 +12,6 @@ import { blankLoo } from "./loos.testutil";
 import { type CompressedLoo, loadMapCache, resetMapCacheForTests, saveSnapshot } from "./mapCache";
 import {
   fetchDuplicateCandidates,
-  PENDING_KEY_PREFIX,
-  PENDING_TTL_MS,
-  readPendingChange,
-  rememberPendingChange,
   removalCategoryLabel,
   reportLoo,
   restoreLoo,
@@ -348,74 +344,6 @@ describe("the requests on the wire", () => {
     fetchMock.mockImplementation(async () => jsonResponse(202, { queued: true, id: "p1" }));
     await verifyLoo("a/b c");
     expect(onTheWire(fetchMock.mock.calls[0]).url).toBe("/api/loos/a%2Fb%20c/verify");
-  });
-});
-
-describe("pending changes", () => {
-  const now = new Date("2026-11-17T12:00:00.000Z");
-  const ALICE = "a1a1a1a1a1a1a1a1";
-  const BOB = "b2b2b2b2b2b2b2b2";
-  const stored = () => localStorage.getItem(`${PENDING_KEY_PREFIX}${ID}`);
-
-  it("stores a suggestion with its account and reads it back", () => {
-    rememberPendingChange(ID, "remove", "p1", ALICE, now);
-    expect(JSON.parse(stored() ?? "null")).toEqual({
-      kind: "remove",
-      pendingId: "p1",
-      at: now.toISOString(),
-      account: ALICE,
-    });
-    expect(readPendingChange(ID, ALICE, now)).toEqual({
-      kind: "remove",
-      pendingId: "p1",
-      at: now.toISOString(),
-    });
-  });
-
-  it("shows a suggestion only to the account that made it, and keeps it for them", () => {
-    rememberPendingChange(ID, "edit", "p1", ALICE, now);
-    expect(readPendingChange(ID, BOB, now)).toBeNull();
-    expect(readPendingChange(ID, null, now)).toBeNull();
-    // Left in place for its owner, not removed.
-    expect(stored()).not.toBeNull();
-    expect(readPendingChange(ID, ALICE, now)).toMatchObject({ kind: "edit", pendingId: "p1" });
-  });
-
-  it("shows a signed-out visitor's suggestion only to a signed-out visitor", () => {
-    rememberPendingChange(ID, "edit", "p1", null, now);
-    expect(readPendingChange(ID, ALICE, now)).toBeNull();
-    expect(readPendingChange(ID, null, now)).toMatchObject({ kind: "edit" });
-  });
-
-  it("removes a suggestion stored without an account", () => {
-    localStorage.setItem(
-      `${PENDING_KEY_PREFIX}${ID}`,
-      JSON.stringify({ kind: "edit", pendingId: "p1", at: now.toISOString() }),
-    );
-    expect(readPendingChange(ID, null, now)).toBeNull();
-    expect(stored()).toBeNull();
-  });
-
-  it("expires entries after 30 days, whoever reads them, and drops malformed ones", () => {
-    rememberPendingChange(ID, "edit", "p1", ALICE, now);
-    expect(
-      readPendingChange(ID, ALICE, new Date(now.getTime() + PENDING_TTL_MS - 1)),
-    ).not.toBeNull();
-    expect(readPendingChange(ID, BOB, new Date(now.getTime() + PENDING_TTL_MS))).toBeNull();
-    expect(stored()).toBeNull();
-
-    localStorage.setItem(`${PENDING_KEY_PREFIX}${ID}`, "{not json");
-    expect(readPendingChange(ID, null, now)).toBeNull();
-    localStorage.setItem(
-      `${PENDING_KEY_PREFIX}${ID}`,
-      JSON.stringify({ kind: "bogus", at: now, account: null }),
-    );
-    expect(readPendingChange(ID, null, now)).toBeNull();
-  });
-
-  it("reads a suggestion stored without a pending id", () => {
-    rememberPendingChange(ID, "edit", null, null, now);
-    expect(readPendingChange(ID, null, now)).toMatchObject({ kind: "edit", pendingId: null });
   });
 });
 

@@ -5,6 +5,7 @@ import { mapViewFromSearch } from "../../components/LooMap/mapView";
 import SiteChrome from "../../components/SiteChrome/SiteChrome.astro";
 import BaseLayout from "../../layouts/BaseLayout.astro";
 
+import { pendingAccountKey } from "../../server/pendingAccount";
 import { loadWriteAccess } from "../../server/writeAccess";
 import { pageTitle } from "../../utils/seo";
 import { hasSignedInFlag } from "../../utils/session";
@@ -20,6 +21,9 @@ const writeAccess = await loadWriteAccess({
   cookies: Astro.cookies,
   clientIp: Astro.request.headers.get("cf-connecting-ip"),
 });
+
+// Whose queued new toilets this browser keeps (for the "Contributions" link's dot).
+const pendingAccount = await pendingAccountKey(Astro.cookies);
 
 // "Add a toilet here" on the map links to /loos/add?lat&lng&zoom; the picker opens there.
 const initialView = mapViewFromSearch(Astro.url.search);
@@ -39,6 +43,7 @@ const initialView = mapViewFromSearch(Astro.url.search);
         isAuthenticated={isAuthenticated}
         canWriteDirectly={writeAccess.direct}
         queueMode={writeAccess.queueMode}
+        pendingAccount={pendingAccount}
       />
     </main>
   </SiteChrome>

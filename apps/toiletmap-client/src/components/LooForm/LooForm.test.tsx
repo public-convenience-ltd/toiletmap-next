@@ -25,6 +25,7 @@ import LooForm, {
   ADD_MODERATOR_WILL_CHECK,
   ADDED_STRAIGHT_AWAY,
   EARLIER_CHANGE_WAITING,
+  EARLIER_CHANGES_WAITING,
   LIVE_STRAIGHT_AWAY,
   MESSAGES,
   MODERATOR_WILL_CHECK,
@@ -833,13 +834,18 @@ describe("LooForm (edit)", () => {
     // Nothing is live yet, so the map cache is not touched.
     expect(applyLocalMutation).not.toHaveBeenCalled();
 
-    expect(JSON.parse(localStorage.getItem(`toiletmap-pending:${LOO_ID}`) ?? "null")).toEqual({
-      kind: "edit",
-      pendingId: "pending-42",
-      at: "2026-11-17T09:00:00.000Z",
-      // Signed out: only a signed-out visitor sees it.
-      account: null,
-    });
+    expect(screen.getByText(/awaiting review by a moderator/)).toHaveTextContent(
+      "Your changes are awaiting review by a moderator, and will appear on the map if a moderator approves them.",
+    );
+    expect(JSON.parse(localStorage.getItem(`toiletmap-pending:${LOO_ID}`) ?? "null")).toEqual([
+      {
+        kind: "edit",
+        pendingId: "pending-42",
+        at: "2026-11-17T09:00:00.000Z",
+        // Signed out: only a signed-out visitor sees it.
+        account: null,
+      },
+    ]);
     // The draft is done with.
     expect(sessionStorage.getItem(draftKey(LOO_ID))).toBeNull();
     vi.useRealTimers();
@@ -910,6 +916,87 @@ describe("LooForm (edit)", () => {
     );
   });
 
+  it("counts several earlier changes still waiting, on the form and the queued screen", async () => {
+    const user = userEvent.setup();
+    const at = (daysAgo: number) => new Date(Date.now() - daysAgo * 86_400_000).toISOString();
+    localStorage.setItem(
+      pendingKey(LOO_ID),
+      JSON.stringify([
+        { kind: "edit", pendingId: "", at: at(3), account: null },
+        { kind: "remove", pendingId: "", at: at(1), account: null },
+      ]),
+    );
+    fetchMock.mockResolvedValue(jsonResponse(202, { queued: true, id: "pending-3" }));
+    renderEdit(makeLoo(), false);
+    expect(
+      screen.getByText(/^You already have 2 changes to this toilet waiting for review/),
+    ).toHaveTextContent(
+      /^You already have 2 changes to this toilet waiting for review, the latest sent on \d+ \w+\. This form shows the toilet as it is on the map now, without them\. Anything you send now is reviewed as a separate change, and a moderator will see them all\.$/,
+    );
+    await changeName(user, "Third try");
+    await saveAndConfirm(user);
+    expect(await screen.findByText(/awaiting review by a moderator/)).toHaveTextContent(
+      EARLIER_CHANGES_WAITING,
+    );
+  });
+
+  it("stops saying an earlier change is waiting once the server says it is not", async () => {
+    const user = userEvent.setup();
+    const P1 = "11111111-1111-4111-8111-111111111111";
+    const P2 = "22222222-2222-4222-8222-222222222222";
+    localStorage.setItem(
+      pendingKey(LOO_ID),
+      JSON.stringify([
+        { kind: "edit", pendingId: P1, at: new Date().toISOString(), account: "a1" },
+        { kind: "edit", pendingId: P2, at: new Date().toISOString(), account: "a1" },
+      ]),
+    );
+    // One accepted, one left out of the answer (rejected or gone): neither is waiting.
+    fetchMock.mockResolvedValueOnce(jsonResponse(200, { data: [{ id: P1, status: "accepted" }] }));
+    render(
+      <LooForm
+        mode="edit"
+        initialData={makeLoo()}
+        looId={LOO_ID}
+        isAuthenticated
+        pendingAccount="a1"
+      />,
+    );
+    expect(screen.getByText(/^You already have 2 changes/)).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByText(/^You already have/)).toBeNull());
+    expect(String(fetchMock.mock.calls[0]?.[0])).toBe(
+      `/api/pending-changes/status?ids=${P1},${P2}`,
+    );
+    // The accepted one is kept for the toilet's panel to say once; the other is gone.
+    expect(JSON.parse(localStorage.getItem(pendingKey(LOO_ID)) ?? "null")).toMatchObject([
+      { pendingId: P1, accepted: true },
+    ]);
+
+    fetchMock.mockResolvedValue(jsonResponse(202, { queued: true, id: "pending-3" }));
+    await changeName(user, "Another");
+    await saveAndConfirm(user);
+    expect(await screen.findByText(/awaiting review by a moderator/)).not.toHaveTextContent(
+      /earlier change/,
+    );
+  });
+
+  it("remembers a queued new toilet under a key of its own, and promises nothing", async () => {
+    const user = userEvent.setup();
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-11-17T09:00:00.000Z") });
+    fetchMock.mockResolvedValue(jsonResponse(202, { queued: true, id: "pending-new" }));
+    render(<LooForm mode="add" initialData={null} isAuthenticated={false} />);
+    await user.type(nameInput(), "Brand new toilet");
+    await user.click(screen.getByRole("button", { name: "Stub: place pin" }));
+    await saveAndConfirm(user);
+    expect(await screen.findByText(/awaiting review by a moderator/)).toHaveTextContent(
+      "The new toilet is awaiting review by a moderator, and will appear on the map if a moderator approves it.",
+    );
+    expect(JSON.parse(localStorage.getItem("toiletmap-pending:new") ?? "null")).toEqual([
+      { kind: "add", pendingId: "pending-new", at: "2026-11-17T09:00:00.000Z", account: null },
+    ]);
+    vi.useRealTimers();
+  });
+
   it("says nothing of an earlier change when there is none", async () => {
     const user = userEvent.setup();
     fetchMock.mockResolvedValue(jsonResponse(202, { queued: true, id: "pending-1" }));
@@ -975,10 +1062,11 @@ describe("LooForm (edit)", () => {
     await changeName(user, "Queued name");
     await saveAndConfirm(user);
     await screen.findByText("Thanks — a moderator will review your suggestion");
-    expect(JSON.parse(localStorage.getItem(pendingKey(LOO_ID)) ?? "null")).toMatchObject({
-      pendingId: "pending-b2",
-      account: "b2",
-    });
+    // Kept beside the other account's, which stays theirs.
+    expect(JSON.parse(localStorage.getItem(pendingKey(LOO_ID)) ?? "null")).toMatchObject([
+      { pendingId: "p1", account: "a1" },
+      { pendingId: "pending-b2", account: "b2" },
+    ]);
   });
 
   it("ignores an expired suggestion marker", () => {
@@ -1572,7 +1660,7 @@ describe("LooForm review sheet", () => {
   it("tells a signed-in user in queue mode that moderators are checking every change", async () => {
     const user = userEvent.setup();
     const QUEUE_MODE =
-      "Moderators are checking every change at the moment, so they'll check your change before it appears on the map.";
+      "Moderators are checking every change at the moment, so your change will appear on the map if a moderator approves it.";
     fetchMock.mockResolvedValue(
       jsonResponse(202, { queued: true, id: "pending-q", reason: "queue_mode" }),
     );
@@ -1596,7 +1684,7 @@ describe("LooForm review sheet", () => {
     render(<LooForm mode="add" initialData={null} isAuthenticated queueMode />);
     expect(
       screen.getByText(
-        "Moderators are checking every change at the moment, so they'll check the new toilet before it appears on the map.",
+        "Moderators are checking every change at the moment, so the new toilet will appear on the map if a moderator approves it.",
       ),
     ).toBeInTheDocument();
     expect(screen.queryByText(ADD_MODERATOR_WILL_CHECK)).toBeNull();
@@ -1617,20 +1705,20 @@ describe("LooForm review sheet", () => {
   it.each([
     [
       "large_move",
-      "Because the toilet moved more than 50 m, a moderator will check your change before it appears on the map.",
+      "Because the toilet moved more than 50 m, your change will appear on the map if a moderator approves it.",
     ],
     [
       "daily_cap",
-      "You've removed, restored or moved a lot of toilets recently, so a moderator will check your change before it appears on the map.",
+      "You've removed, restored or moved a lot of toilets recently, so your change will appear on the map if a moderator approves it.",
     ],
     [
       "queue_mode",
-      "Moderators are checking every change at the moment, so they'll check your change before it appears on the map.",
+      "Moderators are checking every change at the moment, so your change will appear on the map if a moderator approves it.",
     ],
     // No reason: an account the server couldn't confirm (or won't say more about).
     [
       undefined,
-      "We couldn't confirm your account just now, so a moderator will check your change before it appears on the map.",
+      "We couldn't confirm your account just now, so your change will appear on the map if a moderator approves it.",
     ],
   ])(
     "says why when the server queues (%s) a save it was expected to apply",

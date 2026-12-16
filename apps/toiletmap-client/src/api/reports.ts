@@ -1,7 +1,7 @@
 /**
  * Browser helpers for the "report a problem", "restore" and "it's still here"
- * actions (`POST /api/loos/:id/report|restore|verify`), plus the localStorage
- * record of changes this browser suggested that are awaiting moderation.
+ * actions (`POST /api/loos/:id/report|restore|verify`). What this browser queued for a
+ * moderator is kept by ./pendingChanges.ts.
  *
  * Requests go to the same-origin `/api/*` proxy (which attaches the session's
  * access token server-side).
@@ -223,108 +223,6 @@ export async function verifyLoo(id: string): Promise<VerifyOutcome> {
         message: messageFrom(body, "We couldn't record that just now. Please try again."),
       };
   }
-}
-
-// ---------------------------------------------------------------------------
-// "You suggested a change" (localStorage)
-// ---------------------------------------------------------------------------
-//
-// Each entry records whose it is: the account key the page was given (`pendingAccountKey` in
-// src/server/pendingAccount.ts), or null for a signed-out visitor. Only the same visitor sees
-// it, so after switching accounts on a shared browser nobody sees another's notices.
-
-export type PendingKind = "edit" | "remove" | "restore";
-
-export interface PendingChange {
-  kind: PendingKind;
-  pendingId: string | null;
-  /** ISO time the suggestion was sent. */
-  at: string;
-}
-
-export const PENDING_KEY_PREFIX = "toiletmap-pending:";
-/** Pending notices are forgotten after 30 days. */
-export const PENDING_TTL_MS = 30 * 24 * 60 * 60 * 1000;
-
-const PENDING_KINDS = new Set<PendingKind>(["edit", "remove", "restore"]);
-
-const storage = (): Storage | null => {
-  try {
-    const store = typeof localStorage === "undefined" ? null : localStorage;
-    return store && typeof store.getItem === "function" ? store : null;
-  } catch {
-    return null;
-  }
-};
-
-/**
- * Records that `account` (null: signed out) suggested a change to `looId` in this browser
- * (after a 202). Best effort.
- */
-export function rememberPendingChange(
-  looId: string,
-  kind: PendingKind,
-  pendingId: string | null,
-  account: string | null,
-  now: Date = new Date(),
-): void {
-  // A missing pendingId is stored as ""; readPendingChange turns it back into null.
-  const entry = { kind, pendingId: pendingId ?? "", at: now.toISOString(), account };
-  try {
-    storage()?.setItem(`${PENDING_KEY_PREFIX}${looId}`, JSON.stringify(entry));
-  } catch {
-    // Storage full or blocked: the notice is a nicety.
-  }
-}
-
-/**
- * `account`'s pending suggestion for `looId` (null: signed out), or null: none, someone else's
- * (left in place, to expire), or malformed, without an account or older than 30 days (removed).
- */
-export function readPendingChange(
-  looId: string,
-  account: string | null,
-  now: Date = new Date(),
-): PendingChange | null {
-  const store = storage();
-  if (!store) return null;
-  const key = `${PENDING_KEY_PREFIX}${looId}`;
-  let raw: string | null;
-  try {
-    raw = store.getItem(key);
-  } catch {
-    return null;
-  }
-  if (!raw) return null;
-  let value: unknown;
-  try {
-    value = JSON.parse(raw);
-  } catch {
-    value = null;
-  }
-  const record = isRecord(value) ? value : null;
-  const at = record && typeof record.at === "string" ? Date.parse(record.at) : Number.NaN;
-  if (
-    !record ||
-    !PENDING_KINDS.has(record.kind as PendingKind) ||
-    !Number.isFinite(at) ||
-    now.getTime() - at >= PENDING_TTL_MS ||
-    // Written before entries recorded their account: nobody can tell whose it is.
-    !(record.account === null || typeof record.account === "string")
-  ) {
-    try {
-      store.removeItem(key);
-    } catch {
-      // ignore
-    }
-    return null;
-  }
-  if (record.account !== account) return null;
-  return {
-    kind: record.kind as PendingKind,
-    pendingId: typeof record.pendingId === "string" && record.pendingId ? record.pendingId : null,
-    at: record.at as string,
-  };
 }
 
 // ---------------------------------------------------------------------------

@@ -5,8 +5,8 @@ import type { CookieReader } from "../utils/session";
 const KEY_PREFIX = "toiletmap-pending-notice:";
 
 /**
- * Whose "You suggested a change" notices the visitor sees (`readPendingChange` in
- * src/api/reports.ts): the first 16 hex characters of SHA-256 over a fixed prefix and the
+ * Whose "You suggested a change" notices, and "Contributions" dot, the visitor sees
+ * (src/api/pendingChanges.ts): the first 16 hex characters of SHA-256 over a fixed prefix and the
  * access token's `sub`, or null when there is no token or it has no `sub` (signed out). The
  * token is decoded WITHOUT verifying it, as `jwtExpiry` does: the key only matches notices
  * on one device. It is not a credential, and is never sent to the API or logged.

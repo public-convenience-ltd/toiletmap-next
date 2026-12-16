@@ -5,11 +5,11 @@ import { Button, Icon, Notice, TextArea } from "toiletmap-design-system";
 import { feedbackHref } from "../../api/feedback";
 import type { LooDetail } from "../../api/loos";
 import type { NearbyLoo } from "../../api/nearby";
+import { rememberPendingChange } from "../../api/pendingChanges";
 import {
   type ChangeOutcome,
   fetchDuplicateCandidates,
   type ReportReason,
-  rememberPendingChange,
   reportLoo,
   restoreLoo,
 } from "../../api/reports";
@@ -418,7 +418,7 @@ export default function ReportProblem({
                 </Notice>
               ) : (
                 <Notice tone="success" announce="off">
-                  {Name} stays on the map until they've checked it.
+                  {Name} stays on the map unless a moderator approves your report.
                 </Notice>
               )}
             </div>

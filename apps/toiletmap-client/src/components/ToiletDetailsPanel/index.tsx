@@ -13,13 +13,13 @@ import {
 } from "toiletmap-design-system";
 import type { LooDetail } from "../../api/loos";
 import {
-  type ChangeOutcome,
   type PendingChange,
-  readPendingChange,
+  readPendingChanges,
+  reconcilePendingChanges,
   rememberPendingChange,
-  restoreLoo,
-  verifyLoo,
-} from "../../api/reports";
+  takeAcceptedChanges,
+} from "../../api/pendingChanges";
+import { type ChangeOutcome, restoreLoo, verifyLoo } from "../../api/reports";
 import { queuedExplanation, WRITE_MESSAGES } from "../../api/writes";
 import { useMediaQuery } from "../../hooks/useMediaQuery";
 import { loginHref } from "../../utils/returnTo";
@@ -45,7 +45,18 @@ import styles from "./ToiletDetailsPanel.module.css";
 export { REMOVED_MESSAGE, removalSummary, UNNAMED_TOILET } from "./format";
 
 export const PENDING_MESSAGE = "You suggested a change to this toilet — it's awaiting review.";
-/** After {@link PENDING_MESSAGE}, for a signed-in visitor. */
+/** {@link PENDING_MESSAGE} for more than one change waiting. */
+export const pendingMessage = (count: number) =>
+  count > 1 ? `You have ${count} changes to this toilet awaiting review.` : PENDING_MESSAGE;
+/**
+ * Said once, when the server says a moderator accepted the visitor's change. A change that was
+ * not accepted is never mentioned: its notice simply goes.
+ */
+export const acceptedMessage = (count: number) =>
+  count > 1
+    ? "Your changes to this toilet are now on the map."
+    : "Your change to this toilet is now on the map.";
+/** After {@link PENDING_MESSAGE} and {@link acceptedMessage}, for a signed-in visitor. */
 export const SEE_CONTRIBUTIONS_LABEL = "See your contributions";
 export const RESTORED_MESSAGE = "Thanks — it's back on the map.";
 export const RESTORE_QUEUED_MESSAGE = "Thanks — a moderator will review your request.";
@@ -399,9 +410,11 @@ function FullDetails({
   const [restore, setRestore] = useState<RestoreState>({ status: "idle" });
   const [restoreOpen, setRestoreOpen] = useState(false);
   const [restoreDetails, setRestoreDetails] = useState("");
-  const [pending, setPending] = useState<PendingChange | null>(() =>
-    readPendingChange(toilet.id, pendingAccount),
+  const [pending, setPending] = useState<PendingChange[]>(() =>
+    readPendingChanges(toilet.id, pendingAccount),
   );
+  /** How many of the visitor's changes here the server has said were accepted, while open. */
+  const [accepted, setAccepted] = useState(0);
   const restoreResultRef = useRef<HTMLDivElement>(null);
   const verifyStatusRef = useRef<HTMLDivElement>(null);
   const restoreActionRef = useRef<HTMLDivElement>(null);
@@ -420,6 +433,24 @@ function FullDetails({
   const looHref = `/loos/${encodeURIComponent(toilet.id)}`;
   const editHref = `${looHref}/edit`;
   const directionsHref = current.location && !isRemoved ? directionsUrl(current.location) : null;
+
+  // Asks the server what became of the visitor's changes here: still waiting, accepted (said
+  // once, then forgotten) or gone (forgotten without a word). A failed request changes nothing.
+  useEffect(
+    function reconcilePending() {
+      let live = true;
+      reconcilePendingChanges(pendingAccount, { looIds: [toilet.id] }).then(() => {
+        if (!live) return;
+        const taken = takeAcceptedChanges(toilet.id, pendingAccount);
+        if (taken > 0) setAccepted((count) => count + taken);
+        setPending(readPendingChanges(toilet.id, pendingAccount));
+      });
+      return () => {
+        live = false;
+      };
+    },
+    [toilet.id, pendingAccount],
+  );
 
   // `?restore=1` (e.g. from the add form's "Is it back? Restore it") opens the restore prompt.
   useEffect(function openRestorePromptFromLink() {
@@ -485,7 +516,7 @@ function FullDetails({
       setLocal({ base: toilet, value: { ...current, ...result.loo } });
     } else if (result.kind === "queued") {
       rememberPendingChange(toilet.id, "restore", result.pendingId, pendingAccount);
-      setPending(readPendingChange(toilet.id, pendingAccount));
+      setPending(readPendingChanges(toilet.id, pendingAccount));
     }
     // Done (or nothing to do): close the dialog and say so in the panel. A failure keeps it
     // open with the error, so it can be tried again.
@@ -509,7 +540,14 @@ function FullDetails({
     (restore.outcome.kind === "applied" || restore.outcome.kind === "queued");
 
   const showPending =
-    !!pending && !(restore.status === "done" && restore.outcome.kind === "queued");
+    pending.length > 0 && !(restore.status === "done" && restore.outcome.kind === "queued");
+  /** Signed in: their changes are listed on their contributions page. */
+  const contributionsLink = pendingAccount && (
+    <>
+      {" "}
+      <a href={CONTRIBUTIONS_PATH}>{SEE_CONTRIBUTIONS_LABEL}</a>
+    </>
+  );
 
   const restoreResult = (() => {
     if (restore.status !== "done") return null;
@@ -570,7 +608,7 @@ function FullDetails({
 
   /** Messages for this toilet, where the legacy panel showed its success banner. */
   const notices =
-    notice || showPending || panelRestoreResult ? (
+    notice || showPending || accepted > 0 || panelRestoreResult ? (
       <div className={styles.notices}>
         {panelRestoreResult && (
           // The focus target after a restore, and the live region that announces its result.
@@ -578,16 +616,16 @@ function FullDetails({
             {panelRestoreResult}
           </div>
         )}
+        {accepted > 0 && (
+          <Notice tone="success" size="compact">
+            {acceptedMessage(accepted)}
+            {contributionsLink}
+          </Notice>
+        )}
         {showPending && (
           <Notice tone="info" size="compact">
-            {PENDING_MESSAGE}
-            {/* Signed in: the change is listed on their contributions page. */}
-            {pendingAccount && (
-              <>
-                {" "}
-                <a href={CONTRIBUTIONS_PATH}>{SEE_CONTRIBUTIONS_LABEL}</a>
-              </>
-            )}
+            {pendingMessage(pending.length)}
+            {contributionsLink}
           </Notice>
         )}
         {notice && (

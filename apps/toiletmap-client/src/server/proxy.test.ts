@@ -861,6 +861,50 @@ describe("public place search (/api/geocode)", () => {
   );
 });
 
+describe("queued-change status (/api/pending-changes/status)", () => {
+  const STATUS_PATH = "/api/pending-changes/status";
+
+  it("is allow-listed as an exact path only", () => {
+    expect(isAllowedApiPath(STATUS_PATH)).toBe(true);
+    for (const path of [`${STATUS_PATH}/`, "/api/pending-changes", "/api/pending-changes/x"]) {
+      expect(isAllowedApiPath(path), path).toBe(false);
+    }
+  });
+
+  it("forwards a GET with its ids and passes no-store back, never the token", async () => {
+    const { binding, calls } = makeBinding(
+      () =>
+        new Response('{"data":[]}', {
+          status: 200,
+          headers: { "content-type": "application/json", "cache-control": "no-store" },
+        }),
+    );
+    const res = await proxyApiRequest({
+      request: new Request(`${ORIGIN}${STATUS_PATH}?ids=a,b`),
+      env: envWith(binding),
+      accessToken: "secret",
+    });
+    expect(res.status).toBe(200);
+    expect(res.headers.get("cache-control")).toBe("no-store");
+    expect(calls[0]?.url).toBe(`https://toiletmap-server.example.dev${STATUS_PATH}?ids=a,b`);
+    expect(calls[0]?.headers.get("authorization")).toBeNull();
+  });
+
+  it("refuses a POST with 405 without contacting upstream", async () => {
+    const { binding, calls } = makeBinding();
+    const res = await proxyApiRequest({
+      request: new Request(`${ORIGIN}${STATUS_PATH}`, {
+        method: "POST",
+        headers: { origin: ORIGIN },
+        body: "{}",
+      }),
+      env: envWith(binding),
+    });
+    expect(res.status).toBe(405);
+    expect(calls).toHaveLength(0);
+  });
+});
+
 describe("place search only for this site's pages (/api/geocode)", () => {
   const GEOCODE_URL = `${ORIGIN}/api/geocode?q=Leeds`;
   const SECRET = "test-site-proxy-secret";
