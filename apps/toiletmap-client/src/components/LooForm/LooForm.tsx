@@ -378,7 +378,9 @@ export default function LooForm({
   // Remounts the controlled opening-hours widget when the baseline is replaced.
   const [baseVersion, setBaseVersion] = useState(0);
   const [pendingSuggestion] = useState(() =>
-    mode === "edit" && looId ? readPendingChange(looId, pendingAccount) : null,
+    mode === "edit" && looId
+      ? readPendingChange(looId, pendingAccount, { updatedAt: initialData?.updatedAt })
+      : null,
   );
 
   const formRef = useRef<HTMLFormElement>(null);

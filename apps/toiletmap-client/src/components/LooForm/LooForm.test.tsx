@@ -945,6 +945,22 @@ describe("LooForm (edit)", () => {
     );
   });
 
+  it("says nothing of an earlier change once the toilet has changed since it", () => {
+    const sentAt = Date.now();
+    localStorage.setItem(
+      pendingKey(LOO_ID),
+      JSON.stringify({
+        kind: "edit",
+        pendingId: "p1",
+        at: new Date(sentAt).toISOString(),
+        account: null,
+      }),
+    );
+    renderEdit(makeLoo({ updatedAt: new Date(sentAt + 60_000).toISOString() }), false);
+    expect(screen.queryByText(WAITING)).toBeNull();
+    expect(localStorage.getItem(pendingKey(LOO_ID))).toBeNull();
+  });
+
   it("says nothing of an earlier change when there is none", async () => {
     const user = userEvent.setup();
     fetchMock.mockResolvedValue(jsonResponse(202, { queued: true, id: "pending-1" }));
