@@ -20,12 +20,26 @@ const { PrismaClient } = clientModule as {
 };
 
 /**
+ * How long, in ms, an idle connection stays open in Node tests. With node-postgres's default
+ * (10 s), every request's client keeps its connection that long, and a spec file makes more
+ * requests than CI's database has connection slots. Workers closes a request's sockets itself,
+ * so production keeps the default. Never 0: node-postgres reads 0 as "never close".
+ */
+export const TEST_IDLE_TIMEOUT_MS = 100;
+
+/** The `PrismaPg` options: the connection string, plus {@link TEST_IDLE_TIMEOUT_MS} in tests. */
+export const adapterOptions = (databaseUrl: string, testEnv: boolean) =>
+  testEnv
+    ? { connectionString: databaseUrl, idleTimeoutMillis: TEST_IDLE_TIMEOUT_MS }
+    : { connectionString: databaseUrl };
+
+/**
  * Create a Prisma client with connection pooling. Each invocation returns a
  * fresh client so Cloudflare Workers do not keep open TCP connections when an
  * isolate is suspended.
  */
 export const createPrismaClient = (databaseUrl: string): PrismaClientType => {
-  const adapter = new PrismaPg({ connectionString: databaseUrl });
+  const adapter = new PrismaPg(adapterOptions(databaseUrl, isTestEnv));
 
   const prisma = new PrismaClient({
     adapter,

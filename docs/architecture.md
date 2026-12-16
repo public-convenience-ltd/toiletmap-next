@@ -285,7 +285,10 @@ Facts that matter when you change them:
 
 - `src/middleware/services.ts` takes `HYPERDRIVE ?? TEST_HYPERDRIVE` and builds a new Prisma
   client per request. `/api/areas`, legacy GraphQL, the readiness check and the cron steps
-  build their own (`src/with-prisma.ts` or `createPrismaClient`).
+  build their own (`src/with-prisma.ts` or `createPrismaClient`). The request's client is
+  not disconnected, because work run after the response uses it. Workers closes the request's
+  sockets itself. In Node tests, `createPrismaClient` closes idle connections after
+  `TEST_IDLE_TIMEOUT_MS` instead, so a spec file stays within the database's connection slots.
 - Local `wrangler dev` connects as `toiletmap_web`, the least-privilege role the deployed
   workers use. `test/integration/db-grants.spec.ts` checks its grants. Tests connect as
   `postgres` (`test/integration/utils/env.ts`).
