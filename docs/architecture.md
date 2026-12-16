@@ -49,21 +49,26 @@ Other services, none of them on the main path:
 | OpenStreetMap tiles | browser (map, location picker) | Map images |
 | Cloudflare Turnstile (optional, off unless `TURNSTILE_SECRET_KEY` is set) | server (`POST /api/feedback`) | Bot check on feedback |
 
-Words used below: an **island** is a Preact component that runs in the browser on an
-otherwise server-rendered page. An **isolate** is one running copy of a worker; its memory
-is not shared with other copies and can vanish at any time. The **edge cache** is
-Cloudflare's shared HTTP cache (`caches.default`). The **kill switch** is the `write_mode`
-value in KV, which can hold or stop writes ([write safety](write-safety.md#kill-switch)).
-A **direct** write changes `toilets` at once; a **queued** one becomes a `pending_change` row
-for a moderator. A **geohash** is a base32 name for a grid cell; each extra character names a
-smaller cell inside it, so a prefix matches every toilet in a larger cell. A **map tuple** is
-`[id, geohash, filterMask]`, where the mask has one bit per filter feature that is true
-(`FILTER_BITS` in `packages/api-contract/src/limits.ts`). The **legacy site** is the earlier
-Next.js site at www.toiletmap.org.uk, in another repository; it shares the production
-database until the **cutover** moves its domain here. A **service binding** lets the client
-worker call the server worker inside Cloudflare, without a public request. A
-**machine-to-machine token** is one an Auth0 application gets with its own client secret,
-with no user behind it.
+Words used below:
+
+- An **island** is a Preact component that runs in the browser on an otherwise
+  server-rendered page.
+- An **isolate** is one running copy of a worker. Its memory is not shared with other copies
+  and can vanish at any time.
+- The **edge cache** is Cloudflare's shared HTTP cache (`caches.default`).
+- A **service binding** lets the client worker call the server worker inside Cloudflare,
+  without a public request.
+- A **direct** write changes `toilets` at once; a **queued** one becomes a `pending_change`
+  row for a moderator. The **kill switch** is the `write_mode` value in KV, which can hold or
+  stop writes ([write safety](write-safety.md#kill-switch)).
+- A **geohash** is a base32 name for a grid cell. Each extra character names a smaller cell
+  inside it, so a prefix matches every toilet in a larger cell.
+- A **map tuple** is `[id, geohash, filterMask]`. The mask has one bit for each filter feature
+  that is true (`FILTER_BITS` in `packages/api-contract/src/limits.ts`).
+- The **legacy site** is the earlier Next.js site at www.toiletmap.org.uk, in another
+  repository. It shares the production database until the **cutover** moves its domain here.
+- A **machine-to-machine token** is one an Auth0 application gets with its own client secret,
+  with no user behind it.
 
 ## How a request flows
 

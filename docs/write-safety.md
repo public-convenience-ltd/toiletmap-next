@@ -126,9 +126,10 @@ and restore accept it too. If the toilet has changed since, the answer is 409 `c
 changed and offers "Load latest and keep my changes", which re-bases the form on `current`.
 Unsaved forms are kept in sessionStorage with the version they started from (`draft.ts`
 beside it), so an edit survives a reload or a sign-in; a restored draft never overwrites a
-newer value without asking. A queued edit stores its base in `pending_change.base_updated_at`. Approval
-writes only the stored fields that still differ from the toilet as it is then, and the card
-warns when the base is stale ([moderation](#moderation)).
+newer value without asking. A queued edit stores its base in
+`pending_change.base_updated_at`. Approval writes only the stored fields that still differ
+from the toilet as it is then, and the card warns when the base is stale
+([moderation](#moderation)).
 
 ## Daily cap
 
