@@ -117,7 +117,8 @@ const readEntries = (store: Storage, key: string, now: Date): StoredEntry[] => {
 
 /**
  * Records that `account` (null: signed out) queued a change to `looId` (null: a new toilet) in
- * this browser, after a 202. Kept beside any earlier ones. Best effort.
+ * this browser, after a 202. Kept beside any earlier ones. Best effort. A signed-out visitor's
+ * new toilet is not kept: only the signed-in header's dot ever reads that key.
  */
 export function rememberPendingChange(
   looId: string | null,
@@ -127,7 +128,7 @@ export function rememberPendingChange(
   now: Date = new Date(),
 ): void {
   const store = storage();
-  if (!store) return;
+  if (!store || (looId === null && account === null)) return;
   const key = keyFor(looId);
   const entry: StoredEntry = { kind, pendingId: pendingId ?? "", at: now.toISOString(), account };
   writeEntries(store, key, [...readEntries(store, key, now), entry]);

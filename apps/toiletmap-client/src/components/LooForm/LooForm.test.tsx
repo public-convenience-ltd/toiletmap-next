@@ -980,20 +980,32 @@ describe("LooForm (edit)", () => {
     );
   });
 
-  it("remembers a queued new toilet under a key of its own, and promises nothing", async () => {
+  it.each([
+    ["a signed-in visitor's, under a key of its own", "a1"],
+    ["nothing for a signed-out visitor (nothing would read it)", null],
+  ] as const)("remembers a queued new toilet: %s, and promises nothing", async (_, account) => {
     const user = userEvent.setup();
     vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-11-17T09:00:00.000Z") });
     fetchMock.mockResolvedValue(jsonResponse(202, { queued: true, id: "pending-new" }));
-    render(<LooForm mode="add" initialData={null} isAuthenticated={false} />);
+    render(
+      <LooForm
+        mode="add"
+        initialData={null}
+        isAuthenticated={account !== null}
+        pendingAccount={account}
+      />,
+    );
     await user.type(nameInput(), "Brand new toilet");
     await user.click(screen.getByRole("button", { name: "Stub: place pin" }));
     await saveAndConfirm(user);
     expect(await screen.findByText(/awaiting review by a moderator/)).toHaveTextContent(
       "The new toilet is awaiting review by a moderator, and will appear on the map if a moderator approves it.",
     );
-    expect(JSON.parse(localStorage.getItem("toiletmap-pending:new") ?? "null")).toEqual([
-      { kind: "add", pendingId: "pending-new", at: "2026-11-17T09:00:00.000Z", account: null },
-    ]);
+    expect(JSON.parse(localStorage.getItem("toiletmap-pending:new") ?? "null")).toEqual(
+      account === null
+        ? null
+        : [{ kind: "add", pendingId: "pending-new", at: "2026-11-17T09:00:00.000Z", account }],
+    );
     vi.useRealTimers();
   });
 

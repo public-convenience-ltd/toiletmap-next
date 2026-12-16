@@ -132,9 +132,9 @@ CSS module into every map page. The code is in
   cleared (`src/components/LooMap/mapView.ts`).
 - **"You suggested a change"**: localStorage `PENDING_KEY_PREFIX` plus the toilet id (a list:
   each queued change's kind, pending id and time), or `NEW_TOILET_PENDING_KEY` for a new
-  toilet, removed when read after `PENDING_TTL_MS` (`src/api/pendingChanges.ts`). Each records
-  whose it is, as `pendingAccountKey` (`src/server/pendingAccount.ts`), and shows only to that
-  visitor. The toilet's panel and edit form ask `GET /api/pending-changes/status` about their
+  toilet (kept only for a signed-in visitor), removed when read after `PENDING_TTL_MS`
+  (`src/api/pendingChanges.ts`). Each records whose it is, as `pendingAccountKey`
+  (`src/server/pendingAccount.ts`), and shows only to that visitor. The toilet's panel and edit form ask `GET /api/pending-changes/status` about their
   ids: an accepted change is said once and removed, one left out of the answer is removed
   without a word.
 - **"Contributions" dot**: localStorage `CONTRIBUTIONS_DOT_KEY_PREFIX` plus the account key,

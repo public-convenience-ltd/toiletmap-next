@@ -1205,6 +1205,29 @@ describe("ToiletDetailsPanel", () => {
           expect(screen.queryByRole("link", { name: SEE_CONTRIBUTIONS_LABEL })).toBeNull();
         });
 
+        it.each([
+          [[P1], "A moderator approved your change to this toilet."],
+          [[P1, P2], "A moderator approved your changes to this toilet."],
+        ])(
+          "on a removed toilet says a moderator approved it, not that it is on the map (%j)",
+          async (ids, text) => {
+            // An accepted removal report: the toilet is gone, so nothing is "on the map".
+            seed(ids);
+            answer(Object.fromEntries(ids.map((id) => [id, "accepted"])));
+            render(
+              <ToiletDetailsPanel toilet={removedToilet} onClose={noop} pendingAccount="a1" />,
+            );
+            const line = await screen.findByText(text);
+            expect(line.closest(".notice")?.classList).toContain("notice--success");
+            expect(
+              within(line.closest(".notice") as HTMLElement).getByRole("link", {
+                name: SEE_CONTRIBUTIONS_LABEL,
+              }),
+            ).toHaveAttribute("href", "/contributions");
+            expect(noticesText()).not.toMatch(/on the map/);
+          },
+        );
+
         it("drops a change left out of the answer without a word about it", async () => {
           // Rejected (or deleted): the server leaves it out, and so does the panel.
           seed([P1, P2, P3]);

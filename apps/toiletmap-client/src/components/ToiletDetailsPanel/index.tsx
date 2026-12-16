@@ -50,12 +50,17 @@ export const pendingMessage = (count: number) =>
   count > 1 ? `You have ${count} changes to this toilet awaiting review.` : PENDING_MESSAGE;
 /**
  * Said once, when the server says a moderator accepted the visitor's change. A change that was
- * not accepted is never mentioned: its notice simply goes.
+ * not accepted is never mentioned: its notice simply goes. On a removed toilet (an accepted
+ * removal report) nothing is "on the map", so it only says a moderator approved it.
  */
-export const acceptedMessage = (count: number) =>
-  count > 1
-    ? "Your changes to this toilet are now on the map."
-    : "Your change to this toilet is now on the map.";
+export const acceptedMessage = (count: number, removed = false) =>
+  removed
+    ? count > 1
+      ? "A moderator approved your changes to this toilet."
+      : "A moderator approved your change to this toilet."
+    : count > 1
+      ? "Your changes to this toilet are now on the map."
+      : "Your change to this toilet is now on the map.";
 /** After {@link PENDING_MESSAGE} and {@link acceptedMessage}, for a signed-in visitor. */
 export const SEE_CONTRIBUTIONS_LABEL = "See your contributions";
 export const RESTORED_MESSAGE = "Thanks — it's back on the map.";
@@ -618,7 +623,7 @@ function FullDetails({
         )}
         {accepted > 0 && (
           <Notice tone="success" size="compact">
-            {acceptedMessage(accepted)}
+            {acceptedMessage(accepted, isRemoved)}
             {contributionsLink}
           </Notice>
         )}

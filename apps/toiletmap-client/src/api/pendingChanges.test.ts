@@ -137,6 +137,11 @@ describe("the list of queued changes", () => {
       { kind: "add", pendingId: P1, at: now.toISOString(), account: ALICE },
     ]);
   });
+
+  it("keeps no new toilet for a signed-out visitor: nothing would read it", () => {
+    rememberPendingChange(null, "add", P1, null, now);
+    expect(localStorage.getItem(NEW_TOILET_PENDING_KEY)).toBeNull();
+  });
 });
 
 describe("reconcilePendingChanges", () => {

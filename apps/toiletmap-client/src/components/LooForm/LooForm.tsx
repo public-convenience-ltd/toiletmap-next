@@ -658,7 +658,8 @@ export default function LooForm({
         case "queued":
           clearDraft(storageKey);
           // The toilet's "You suggested a change" notice (ToiletDetailsPanel reads it). A new
-          // toilet has no page yet: it is kept apart, for the "Contributions" link's dot.
+          // toilet has no page yet: it is kept apart, for the "Contributions" link's dot, and
+          // only for a signed-in visitor (rememberPendingChange keeps nothing otherwise).
           if (mode === "edit" && looId) {
             rememberPendingChange(looId, "edit", action.pendingId, pendingAccount);
           } else if (mode === "add") {
