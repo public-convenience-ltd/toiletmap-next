@@ -14,11 +14,10 @@ import {
   verifyLoo,
   type WriteRequest,
 } from "../../src/services/loo-write/write-pipeline";
-import type {
-  PendingChangeRow,
-  PendingChangeService,
-} from "../../src/services/pending-change/pending-change.service";
+import type { PendingChange } from "../../src/services/pending-change/payloads";
+import type { PendingChangeService } from "../../src/services/pending-change/pending-change.service";
 import type { RequestUser } from "../../src/types";
+import { pendingChange } from "../helpers/pending-change";
 
 const LOO_ID = "0123456789abcdef01234567";
 
@@ -184,32 +183,24 @@ describe("updateLoo (direct)", () => {
 });
 
 describe("approvePendingChange", () => {
-  const row = (fields: Partial<PendingChangeRow>): PendingChangeRow =>
-    ({
-      id: "00000000-0000-4000-8000-000000000000",
-      type: "update",
-      loo_id: LOO_ID,
-      payload: { notes: "Edited" },
-      submitted_by: null,
-      submitter_sub: null,
-      ...fields,
-    }) as PendingChangeRow;
+  const row = (fields: Parameters<typeof pendingChange>[0]): PendingChange =>
+    pendingChange({ loo_id: LOO_ID, payload: { notes: "Edited" }, ...fields });
 
   /** A review that claims `change` and runs `apply` on it, as the real one does in its transaction. */
-  const reviewing = (change: PendingChangeRow) =>
+  const reviewing = (change: PendingChange) =>
     ({
       review: async (
         _id: string,
         _decision: string,
         _by: string,
-        apply: (tx: unknown, row: PendingChangeRow) => Promise<{ status: string; detail: unknown }>,
+        apply: (tx: unknown, row: PendingChange) => Promise<{ status: string; detail: unknown }>,
       ) => {
         const outcome = await apply({}, change);
         return { status: outcome.status, detail: outcome.detail };
       },
     }) as unknown as PendingChangeService;
 
-  const approve = (change: PendingChangeRow, looService: Partial<LooService>) =>
+  const approve = (change: PendingChange, looService: Partial<LooService>) =>
     approvePendingChange(
       { looService: looService as LooService, pendingChangeService: reviewing(change) },
       change.id,

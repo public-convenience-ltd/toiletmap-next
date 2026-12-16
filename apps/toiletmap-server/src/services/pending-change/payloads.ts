@@ -10,6 +10,7 @@
  * failed is reported (path and Zod code), never what it holds.
  */
 import { z } from "zod";
+import type { pending_change } from "../../generated/prisma/client";
 import {
   baseMutationSchema,
   newLooSchema,
@@ -59,7 +60,7 @@ const storedCreateSchema = newLooSchema.extend(legacyActive);
 /** Where and how a stored payload failed: never its values, unknown key names or Zod's message. */
 export type PayloadIssue = { path: string; code: string };
 
-export type ReadPayload<T> = { ok: true; fields: T } | { ok: false; issues: PayloadIssue[] };
+type ReadPayload<T> = { ok: true; fields: T } | { ok: false; issues: PayloadIssue[] };
 
 const read = <T>(
   result: { success: true; data: T } | { success: false; error: z.ZodError },
@@ -88,34 +89,45 @@ const readMutation = (
   };
 };
 
-/** A queued edit's fields. A legacy `active: null` is dropped. */
-export const parseMutationPayload = (payload: unknown): ReadPayload<LooMutationAttributes> =>
-  readMutation(storedMutationSchema, payload);
+/**
+ * A queued change's payload, read by the schema for its type: its fields, or where it failed.
+ * A create the create schema refuses also carries the name it was sent with when the edit schema
+ * reads it (one queued before a location was required), so the queue can still name it.
+ */
+export type PendingChangeRead =
+  | ({ type: "create" } & (
+      | { ok: true; fields: LooMutationAttributes }
+      | { ok: false; issues: PayloadIssue[]; name: string | null }
+    ))
+  | ({ type: "update" } & ReadPayload<LooMutationAttributes>)
+  | ({ type: "remove" } & ReadPayload<RemovePendingPayload>)
+  | ({ type: "restore" } & ReadPayload<RestorePendingPayload>);
 
-/** A queued create's fields, which must include a location. A legacy `active: null` is dropped. */
-export const parseCreatePayload = (payload: unknown): ReadPayload<LooMutationAttributes> =>
-  readMutation(storedCreateSchema, payload);
+/** A `pending_change` row with its payload read once. `payload` is still the stored value. */
+export type PendingChange = Omit<pending_change, "type"> & PendingChangeRead;
 
-/** A queued removal's report fields, read with the report schema's rules. */
-export const parseRemovePayload = (payload: unknown): ReadPayload<RemovePendingPayload> =>
-  read(reportPayloadSchema.safeParse(payload));
-
-/** A queued restore's note. */
-export const parseRestorePayload = (payload: unknown): ReadPayload<RestorePendingPayload> =>
-  read(restorePayloadSchema.safeParse(payload));
-
-/** Where a stored change of any type fails to read, or null when it reads. */
-export const pendingPayloadIssues = (change: {
-  type: keyof PendingPayloads;
-  payload: unknown;
-}): PayloadIssue[] | null => {
-  const result =
-    change.type === "remove"
-      ? parseRemovePayload(change.payload)
-      : change.type === "restore"
-        ? parseRestorePayload(change.payload)
-        : change.type === "create"
-          ? parseCreatePayload(change.payload)
-          : parseMutationPayload(change.payload);
-  return result.ok ? null : result.issues;
+const readPayload = (type: string, payload: unknown): PendingChangeRead => {
+  switch (type) {
+    case "create": {
+      const create = readMutation(storedCreateSchema, payload);
+      if (create.ok) return { type, ...create };
+      const edit = readMutation(storedMutationSchema, payload);
+      return { type, ...create, name: (edit.ok && edit.fields.name) || null };
+    }
+    case "update":
+      return { type, ...readMutation(storedMutationSchema, payload) };
+    case "remove":
+      return { type, ...read(reportPayloadSchema.safeParse(payload)) };
+    case "restore":
+      return { type, ...read(restorePayloadSchema.safeParse(payload)) };
+    default:
+      // The column's CHECK constraint allows only the four types above.
+      throw new Error("Unknown pending change type");
+  }
 };
+
+/** Reads a stored change: the one place a `pending_change.payload` is parsed. */
+export const readPendingChange = (row: pending_change): PendingChange => ({
+  ...row,
+  ...readPayload(row.type, row.payload),
+});

@@ -1,11 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { __adminRoleTestUtils } from "../../src/auth/auth0-lookups";
-import {
-  parseMutationPayload,
-  parseRemovePayload,
-  parseRestorePayload,
-} from "../../src/services/pending-change/payloads";
+import { readPendingChange } from "../../src/services/pending-change/payloads";
 import { logger } from "../../src/utils/logger";
 import { getPrismaClient, getTestContext } from "./setup";
 import { cleanupManager } from "./utils/cleanup";
@@ -617,6 +613,12 @@ describe("Admin pending-change stored payloads", () => {
     return callApi(`/admin/pending/${id}/approve`, { method: "POST", headers: adminHeaders() });
   };
 
+  /** A stored row's fields as the reader gives them back, or null when it cannot read them. */
+  const fieldsOf = (row: Parameters<typeof readPendingChange>[0]) => {
+    const change = readPendingChange(row);
+    return change.ok ? change.fields : null;
+  };
+
   const expectApproved = async (id: string) => {
     const response = await approve(id);
     expect(response.headers.get("location")).toBe("/admin/pending?notice=approved");
@@ -709,7 +711,7 @@ describe("Admin pending-change stored payloads", () => {
     expect(clear.payload).toEqual({ openingTimes: null });
 
     for (const row of [create, edit, move, blank, clear]) {
-      expect(parseMutationPayload(row.payload)).toEqual({ ok: true, fields: row.payload });
+      expect(fieldsOf(row)).toEqual(row.payload);
       await expectApproved(row.id);
     }
 
@@ -758,7 +760,7 @@ describe("Admin pending-change stored payloads", () => {
       details: "Same place",
       duplicateOf: survivor.id,
     });
-    expect(parseRemovePayload(removal.payload)).toEqual({ ok: true, fields: removal.payload });
+    expect(fieldsOf(removal)).toEqual(removal.payload);
 
     const removed = await fixtures.loos.create();
     const report = await callApi(
@@ -773,7 +775,7 @@ describe("Admin pending-change stored payloads", () => {
       ),
     );
     expect(restore.payload).toEqual({ details: "Still there" });
-    expect(parseRestorePayload(restore.payload)).toEqual({ ok: true, fields: restore.payload });
+    expect(fieldsOf(restore)).toEqual(restore.payload);
 
     await expectApproved(removal.id);
     await expectApproved(restore.id);

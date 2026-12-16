@@ -1,5 +1,7 @@
 import { Prisma, type PrismaClientInstance } from "../../prisma";
-import type { PendingPayloads } from "./payloads";
+import { getAreaContext, getByIds } from "../loo/reads";
+import type { LooResponse } from "../loo/types";
+import { type PendingChange, type PendingPayloads, readPendingChange } from "./payloads";
 
 /** What each type stores, and how it is read back: payloads.ts. */
 export type PendingChangeType = keyof PendingPayloads;
@@ -20,39 +22,38 @@ const PENDING_PAGE_SIZE = 25;
 
 export type PendingOrder = "newest" | "oldest";
 
-export type PendingPage = {
-  rows: PendingChangeRow[];
+/**
+ * What the queue knows about areas, which LooResponse leaves out. Without `currentAreaId` a
+ * submitted area always counts as a change.
+ */
+export type AreaContext = {
+  /** The toilet's area id now (null for none), when known. */
+  currentAreaId?: string | null;
+  /** Area names by id, to show a proposed area by name rather than by id. */
+  areaNames?: ReadonlyMap<string, string | null>;
+};
+
+/** A change in the review queue, with what its card shows beside it. */
+export type ReviewItem = {
+  change: PendingChange;
+  /** The toilet as it is now (absent for a new toilet, or one that no longer exists). */
+  current?: LooResponse;
+  /** For a duplicate removal, the toilet it duplicates. */
+  duplicate?: LooResponse;
+  /** The toilet's area id now, and area names, for a change that sets an area. */
+  areas?: AreaContext;
+};
+
+export type ReviewPage = {
+  items: ReviewItem[];
   total: number;
   page: number;
   pageSize: number;
   pageCount: number;
 };
-type PendingChangeStatus = "pending" | "approved" | "rejected";
 
 /** `oldestAgeSeconds` is null when nothing is waiting. */
 export type PendingQueueSummary = { count: number; oldestAgeSeconds: number | null };
-
-export interface PendingChangeRow {
-  id: string;
-  type: PendingChangeType;
-  loo_id: string | null;
-  payload: unknown;
-  ip: string | null;
-  submitted_at: Date;
-  status: PendingChangeStatus;
-  reviewed_by: string | null;
-  reviewed_at: Date | null;
-  /** updated_at of the toilet the change was computed against (not set for creates). */
-  base_updated_at: Date | null;
-  /** Contributor name of a signed-in submitter; null when anonymous. */
-  submitted_by: string | null;
-  /**
-   * Auth0 sub of a signed-in submitter; null when anonymous or queued before
-   * it was recorded. Approval stores it in `toilets.updated_by_sub`. Private:
-   * never rendered.
-   */
-  submitter_sub: string | null;
-}
 
 /**
  * What the review callback decided to do with a claimed change. `rejected`
@@ -63,7 +64,7 @@ export type ReviewApplyOutcome<T> = { status: "approved" | "rejected"; detail: T
 
 export type ReviewResult<T> =
   | { status: "not_found" }
-  | { status: "already_reviewed"; current: PendingChangeStatus }
+  | { status: "already_reviewed" }
   | { status: "approved" | "rejected"; detail: T | null };
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -149,12 +150,12 @@ export class PendingChangeService {
   }
 
   /**
-   * One page of the moderation queue. `page` is clamped to the available
-   * range, so a stale link past the end shows the last page.
+   * One page of the moderation queue, each change with the toilets and areas its card shows.
+   * `page` is clamped to the available range, so a stale link past the end shows the last page.
    */
-  async listPending(
+  async listForReview(
     options: { page?: number; pageSize?: number; order?: PendingOrder } = {},
-  ): Promise<PendingPage> {
+  ): Promise<ReviewPage> {
     const pageSize = Math.max(1, Math.min(options.pageSize ?? PENDING_PAGE_SIZE, 200));
     const total = await this.countPending();
     const pageCount = Math.max(1, Math.ceil(total / pageSize));
@@ -168,7 +169,49 @@ export class PendingChangeService {
       skip: (page - 1) * pageSize,
       take: pageSize,
     });
-    return { rows: rows as PendingChangeRow[], total, page, pageSize, pageCount };
+    const changes = rows.map(readPendingChange);
+
+    // One read for every toilet on the page, and for the toilets removals say they duplicate.
+    const ids = new Set<string>();
+    for (const change of changes) {
+      if (change.loo_id) ids.add(change.loo_id);
+      if (change.type === "remove" && change.ok && change.fields.duplicateOf) {
+        ids.add(change.fields.duplicateOf);
+      }
+    }
+    const loos = new Map((await getByIds(this.prisma, [...ids])).map((loo) => [loo.id, loo]));
+
+    // The public response has no area id, so changes that set an area need it read separately:
+    // the toilet's area now (to skip an unchanged area) and the proposed area's name.
+    const areaLooIds = new Set<string>();
+    const areaIds = new Set<string>();
+    for (const change of changes) {
+      if ((change.type !== "update" && change.type !== "create") || !change.ok) continue;
+      const { areaId } = change.fields;
+      if (areaId === undefined) continue;
+      if (change.loo_id) areaLooIds.add(change.loo_id);
+      if (typeof areaId === "string") areaIds.add(areaId);
+    }
+    const { looAreas, areaNames } = await getAreaContext(
+      this.prisma,
+      [...areaLooIds],
+      [...areaIds],
+    );
+
+    const items = changes.map((change) => {
+      const duplicateOf = change.type === "remove" && change.ok ? change.fields.duplicateOf : null;
+      return {
+        change,
+        current: change.loo_id ? loos.get(change.loo_id) : undefined,
+        duplicate: duplicateOf ? loos.get(duplicateOf) : undefined,
+        areas: {
+          currentAreaId:
+            change.loo_id && looAreas.has(change.loo_id) ? looAreas.get(change.loo_id) : undefined,
+          areaNames,
+        },
+      };
+    });
+    return { items, total, page, pageSize, pageCount };
   }
 
   /**
@@ -181,7 +224,7 @@ export class PendingChangeService {
    * back and the change stays pending.
    *
    * @param decision - The intended status. For `rejected`, `apply` is optional.
-   * @param apply - Runs inside the transaction with the claimed row. Its
+   * @param apply - Runs inside the transaction with the claimed change, read. Its
    *   returned status is what gets recorded, so an approval can turn itself
    *   into a rejection when it cannot be applied safely.
    */
@@ -189,10 +232,7 @@ export class PendingChangeService {
     id: string,
     decision: "approved" | "rejected",
     reviewedBy: string,
-    apply?: (
-      tx: Prisma.TransactionClient,
-      change: PendingChangeRow,
-    ) => Promise<ReviewApplyOutcome<T>>,
+    apply?: (tx: Prisma.TransactionClient, change: PendingChange) => Promise<ReviewApplyOutcome<T>>,
   ): Promise<ReviewResult<T>> {
     if (!isPendingChangeId(id)) return Promise.resolve({ status: "not_found" });
 
@@ -206,17 +246,15 @@ export class PendingChangeService {
       if (claimed.count === 0) {
         const existing = await tx.pending_change.findUnique({
           where: { id },
-          select: { status: true },
+          select: { id: true },
         });
-        return existing
-          ? { status: "already_reviewed", current: existing.status as PendingChangeStatus }
-          : { status: "not_found" };
+        return existing ? { status: "already_reviewed" } : { status: "not_found" };
       }
 
       if (!apply) return { status: decision, detail: null };
 
-      const change = (await tx.pending_change.findUnique({ where: { id } })) as PendingChangeRow;
-      const outcome = await apply(tx, change);
+      const claimedRow = await tx.pending_change.findUniqueOrThrow({ where: { id } });
+      const outcome = await apply(tx, readPendingChange(claimedRow));
 
       if (outcome.status !== decision) {
         await tx.pending_change.update({
