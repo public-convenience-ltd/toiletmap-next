@@ -136,4 +136,16 @@ describe("loadContributions", () => {
     expect(error).toHaveBeenCalledTimes(3);
     expect(JSON.stringify(error.mock.calls)).not.toContain(LIVE);
   });
+
+  it("gives up after timeoutMs and is unavailable", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const hung = envWith(() => new Promise<Response>(() => undefined));
+    const started = Date.now();
+    expect(
+      await loadContributions({ env: hung.env, url: PAGE_URL, cookies: signedIn(), timeoutMs: 30 }),
+    ).toEqual({ kind: "unavailable" });
+    expect(Date.now() - started).toBeLessThan(2000);
+    expect(hung.requests[0]?.signal.aborted).toBe(true);
+    expect(String(error.mock.calls[0]?.[0])).toContain("timed out after 30 ms");
+  });
 });
