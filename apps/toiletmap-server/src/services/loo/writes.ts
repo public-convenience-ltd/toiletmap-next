@@ -1,4 +1,5 @@
 import { Prisma, type PrismaClientInstance } from "../../prisma";
+import { auditToiletInsert } from "./audit-predicates";
 import { matchesCreate } from "./diff";
 import type { LooService } from "./loo.service";
 import { mapMutationToPrismaData } from "./mutation";
@@ -50,8 +51,7 @@ async function findRepeatCreate(
     JOIN public.toilets t ON t.id = rv.record ->> 'id'
     WHERE rv.record ->> 'updated_by_sub' = ${sub}
       AND rv.ts >= now() - make_interval(mins => ${REPEAT_CREATE_WINDOW_MINUTES}::int)
-      AND rv.op = 'INSERT'
-      AND rv.table_name = 'toilets'
+      AND ${auditToiletInsert}
       AND ST_DWithin(
         t.geography,
         ST_SetSRID(ST_MakePoint(${location.lng}, ${location.lat}), 4326)::geography,

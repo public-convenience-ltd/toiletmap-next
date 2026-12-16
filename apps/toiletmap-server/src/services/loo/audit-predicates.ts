@@ -2,7 +2,7 @@
  * What a row of the audit trail (`audit.record_version`, aliased `rv`) records, as SQL
  * conditions: one definition of an addition, a removal, a restore, a move, an edit and a
  * confirmation for every count or list that needs one (the daily cap, the removal alert, the
- * admin Overview, the daily summary and an account's contributions).
+ * admin Overview, the daily summary, an account's contributions and the repeated-create check).
  */
 import { Prisma } from "../../prisma";
 
