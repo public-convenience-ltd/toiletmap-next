@@ -120,8 +120,12 @@ paths.
   data to it (names, emails, IPs, subs, removal reasons, pending payloads). The toilet list is
   `/admin/loos`.
 - `/admin/pending` (oldest first) and `/admin/feedback` are lists of cards. Never render a
-  submitter's IP, Auth0 sub or `reviewed_by` there. Feedback is deleted from the list (a
+  submitter's IP, Auth0 sub or `reviewed_by` there (the queue compares them to say "possibly
+  the same sender", and shows only that). Feedback is deleted from the list (a
   `<details>` form posting `confirm=delete` to `POST /admin/feedback/:id/delete`).
+- `/contributions` (`GET /api/contributions`, `ContributionsService`) lists only the verified
+  caller's own changes. Never list a rejected change or say one existed, and never add a
+  parameter that names an account.
 - Local dev needs no `.dev.vars`: both workers use `env.development` of their `wrangler.jsonc`
   (local server, mock Auth0 on :44555), and the client's `astro.config.ts` sets
   `CLOUDFLARE_ENV=development` for `astro dev`. Sign-in: [docs/auth.md](docs/auth.md#local-development).

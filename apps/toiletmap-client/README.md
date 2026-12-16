@@ -35,7 +35,7 @@ Auth0 and `astro dev` on http://localhost:4321, with `env.development` of `wrang
 | `src/components/` | Preact islands and Astro components, one folder per feature |
 | `src/layouts/` | `BaseLayout` (document and meta), `MapLayout`, `ContentLayout` |
 | `src/api/` | Browser data layer: API calls, the IndexedDB map cache and saved toilet details |
-| `src/server/` | Worker-only code: the `/api/*` proxy, CSP and security headers, CMS OAuth, dataset, sitemap, Plausible, `constantTimeEquals`. Never import it from an island (`boundary.test.ts` checks) |
+| `src/server/` | Worker-only code: the `/api/*` proxy and the pages' own API reads (`loadLoo`, `loadWriteAccess`, `loadContributions`), CSP and security headers, CMS OAuth, dataset, sitemap, Plausible, `constantTimeEquals`. Never import it from an island (`boundary.test.ts` checks) |
 | `src/lib/` | Small helpers safe in the browser and the worker (`guards.ts`) |
 | `src/utils/` | Other page and worker helpers: sign-in, SEO, content, redirects |
 | `src/hooks/` | Preact hooks |
@@ -134,7 +134,8 @@ CSS module into every map page. The code is in
 - **"You suggested a change"**: localStorage `PENDING_KEY_PREFIX` plus the toilet id, removed
   when read after `PENDING_TTL_MS` (`src/api/reports.ts`) or once the toilet's `updatedAt` is
   later than the time it was sent (a change has been written since). Each records whose it is, as
-  `pendingAccountKey` (`src/server/pendingAccount.ts`), and shows only to that visitor.
+  `pendingAccountKey` (`src/server/pendingAccount.ts`), and shows only to that account; one
+  sent signed out shows to anyone signed out in that browser.
 - **Form drafts**: sessionStorage `draftKey()` (`loo-draft:<id>`), gone with the tab, and
   dropped after `DRAFT_MAX_AGE_MS` (`src/components/LooForm/draft.ts`).
 

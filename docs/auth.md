@@ -80,7 +80,8 @@ Two exceptions trust the token's claim alone. One is local development
 token.
 
 `isConfirmedAdmin` makes the same check for admin extras on public routes (contributor names
-in reports, skipping the heavy-read limit, admin-only write fields).
+in reports, skipping the heavy-read limit, admin-only write fields, and the large-move,
+daily-cap and queue-mode exemptions of [write safety](write-safety.md)).
 
 There is no user administration page. Admin access and blocking are managed in the Auth0
 dashboard, and the server only reads them:
@@ -107,7 +108,9 @@ read-only. It calls only `GET /api/v2/users/{id}` (block status) and
 
 The client worker runs its own authorization-code flow with the client secret
 (`apps/toiletmap-client/src/pages/auth/`), and its proxy turns the session cookie into a bearer
-token for writes. Reads go without one.
+token for writes. Reads through the proxy go without one; the worker itself sends it on
+`GET /api/loos/write-access` and `GET /api/contributions`
+([client security](../apps/toiletmap-client/docs/security.md#api-proxy)).
 
 ```mermaid
 sequenceDiagram
