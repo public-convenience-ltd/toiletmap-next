@@ -11,6 +11,7 @@ import { approvePendingChange } from "../../src/services/loo-write/approval";
 import {
   decideWrite,
   updateLoo,
+  verifyLoo,
   type WriteRequest,
 } from "../../src/services/loo-write/write-pipeline";
 import type {
@@ -49,7 +50,7 @@ const writeRequest = (looService: Partial<LooService>): WriteRequest => ({
 
 describe("decideWrite", () => {
   // Every input it reads. In queue mode only a confirmed admin writes directly, and the trust
-  // rule is not asked; otherwise the trust rule decides, and admin status is not asked. (A
+  // rule is not asked; otherwise the trust rule decides, whatever admin status is. (A
   // read-only write never gets here: writeModeGate answers 503 first.)
   it.each([
     [undefined, true, false, { direct: true }],
@@ -72,13 +73,28 @@ describe("decideWrite", () => {
     "write mode %s, may write directly %s, confirmed admin %s: %j",
     async (writeMode, trusted, admin, expected) => {
       const canWriteDirectly = vi.fn(async () => trusted);
-      const isAdmin = vi.fn(async () => admin);
-      const req = { ...writeRequest({}), writeMode, canWriteDirectly };
 
-      expect(await decideWrite(req, isAdmin)).toEqual(expected);
-      const queueMode = writeMode === "queue";
-      expect(isAdmin).toHaveBeenCalledTimes(queueMode ? 1 : 0);
-      expect(canWriteDirectly).toHaveBeenCalledTimes(queueMode ? 0 : 1);
+      expect(await decideWrite({ writeMode, canWriteDirectly }, admin)).toEqual(expected);
+      expect(canWriteDirectly).toHaveBeenCalledTimes(writeMode === "queue" ? 0 : 1);
+    },
+  );
+});
+
+describe("verifyLoo", () => {
+  // A verify has no admin-only rule, so it asks whether the caller is an admin only in
+  // queue mode, where that decides whether the queued-write limit applies.
+  it.each([
+    ["open", 0],
+    ["queue", 1],
+  ] as const)(
+    "in %s mode asks whether the caller is an admin %i times",
+    async (writeMode, asks) => {
+      const isConfirmedAdmin = vi.fn(async () => true);
+      const looService = { verify: vi.fn(async () => ({ status: "not_found" as const })) };
+      const req = { ...writeRequest(looService), writeMode, isConfirmedAdmin };
+
+      expect(await verifyLoo(req, LOO_ID)).toEqual({ status: "not_found" });
+      expect(isConfirmedAdmin).toHaveBeenCalledTimes(asks);
     },
   );
 });

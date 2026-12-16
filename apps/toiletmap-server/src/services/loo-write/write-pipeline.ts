@@ -16,17 +16,9 @@ import type {
   restoreSchema,
   updateMutationSchema,
 } from "../../routes/loos/schemas";
-import {
-  checkNonAdminFields,
-  checkNonAdminLocation,
-  idNotAllowedRefusal,
-  isLargeMove,
-  isMove,
-  type WriteRefusal,
-} from "../../routes/loos/write-guards";
 import type { Env, RequestUser } from "../../types";
 import { generateLooId } from "../loo";
-import { diffMutation, isEmptyMutation, isStaleBase } from "../loo/diff";
+import { isEmptyMutation, isStaleBase } from "../loo/diff";
 import {
   type LooService,
   type StateChangeResult,
@@ -44,6 +36,14 @@ import type {
 import type { WriteMode } from "../write-mode";
 import { writeUnderDailyCap } from "./daily-cap";
 import { planUpdate, updateFromBase } from "./update-steps";
+import {
+  checkNonAdminFields,
+  checkNonAdminLocation,
+  idNotAllowedRefusal,
+  isLargeMove,
+  isMove,
+  type WriteRefusal,
+} from "./write-guards";
 
 type CreateBody = z.infer<typeof createMutationSchema>;
 type UpdateBody = z.infer<typeof updateMutationSchema>;
@@ -147,15 +147,16 @@ const refused = (refusal: WriteRefusal): Refused => ({ status: "refused", refusa
 
 /**
  * Whether a write goes straight to the map. In queue mode only confirmed
- * admins write directly (`isAdmin` is only called then); otherwise the trust
- * rule decides (canWriteDirectly). Exported for its unit test (loo-write.test.ts).
+ * admins (`admin`) write directly, and the trust rule is not asked; otherwise
+ * the trust rule decides (canWriteDirectly). Exported for its unit test
+ * (loo-write.test.ts).
  */
 export const decideWrite = async (
-  req: WriteRequest,
-  isAdmin: () => Promise<boolean>,
+  req: Pick<WriteRequest, "writeMode" | "canWriteDirectly">,
+  admin: boolean,
 ): Promise<{ direct: true } | { direct: false; reason?: QueueReason }> => {
   if (req.writeMode === "queue") {
-    return (await isAdmin()) ? { direct: true } : { direct: false, reason: "queue_mode" };
+    return admin ? { direct: true } : { direct: false, reason: "queue_mode" };
   }
   return (await req.canWriteDirectly()) ? { direct: true } : { direct: false };
 };
@@ -213,7 +214,7 @@ export const createLoo = async (req: WriteRequest, body: CreateBody): Promise<Cr
     if (refusal) return refused(refusal);
   }
 
-  const decision = await decideWrite(req, async () => admin);
+  const decision = await decideWrite(req, admin);
   if (!decision.direct) {
     // Anonymous, blocked, block status unknown, or queue mode: queue for
     // approval. Approval generates the id. The same create queued moments ago
@@ -251,37 +252,11 @@ export const updateLoo = async (
     if (refusal) return refused(refusal);
   }
 
-  const decision = await decideWrite(req, async () => admin);
-  if (!decision.direct) {
-    // Anonymous, blocked, block status unknown, or queue mode: queue the
-    // diff for approval.
-    const existing = await looService.getMutationBase(id);
-    // PUT never creates: an unknown id is a 404.
-    if (!existing) return { status: "not_found" };
-    if (isStaleBase(baseUpdatedAt, existing.updatedAt)) {
-      return { status: "conflict", current: stripAreaId(existing) };
-    }
-
-    const changes = diffMutation(mutation, existing);
-    if (!admin) {
-      const refusal = checkNonAdminLocation(changes.location);
-      if (refusal) return refused(refusal);
-    }
-    if (isEmptyMutation(changes)) return { status: "unchanged" };
-
-    return queueForModeration(
-      req,
-      "update",
-      changes,
-      id,
-      baseUpdatedAt ?? existing.updatedAt,
-      decision.reason,
-    );
-  }
-
-  // Signed in and not blocked: direct write
+  const decision = await decideWrite(req, admin);
   const actor = writeActor(user, req.env);
 
+  // A direct edit retries when a concurrent write lands between its read and
+  // its update. A queued one is answered on the first pass: it writes nothing.
   for (let attempt = 1; attempt <= MAX_UPDATE_ATTEMPTS; attempt++) {
     const existing = await looService.getMutationBase(id);
     // PUT never creates, for admins too: an unknown id, or a toilet that went
@@ -292,24 +267,42 @@ export const updateLoo = async (
       return { status: "conflict", current: stripAreaId(existing) };
     }
 
+    // `diff` is what the caller changed; `changes` is what would be written. They
+    // differ only when an admin puts a toilet back on the map (planUpdate).
     const { diff, changes } = planUpdate(mutation, existing);
 
-    // Only non-admins are queued below. They cannot send `active`, so `changes` is `diff`.
     if (!admin) {
       // Checked on the diff, so an unchanged location never blocks other edits.
       const refusal = checkNonAdminLocation(changes.location);
       if (refusal) return refused(refusal);
-      if (isLargeMove(existing.location, changes.location)) {
-        // A big move goes to a moderator even from a trusted contributor.
-        return queueForModeration(
-          req,
-          "update",
-          diff,
-          id,
-          baseUpdatedAt ?? existing.updatedAt,
-          "large_move",
-        );
-      }
+    }
+
+    if (!decision.direct) {
+      // Anonymous, blocked, block status unknown, or queue mode: queue the
+      // diff for approval.
+      if (isEmptyMutation(diff)) return { status: "unchanged" };
+      return queueForModeration(
+        req,
+        "update",
+        diff,
+        id,
+        baseUpdatedAt ?? existing.updatedAt,
+        decision.reason,
+      );
+    }
+
+    // Signed in and not blocked: direct write. Only non-admins are queued
+    // below. They cannot send `active`, so `changes` is `diff`.
+    if (!admin && isLargeMove(existing.location, changes.location)) {
+      // A big move goes to a moderator even from a trusted contributor.
+      return queueForModeration(
+        req,
+        "update",
+        diff,
+        id,
+        baseUpdatedAt ?? existing.updatedAt,
+        "large_move",
+      );
     }
 
     if (isEmptyMutation(changes)) return { status: "saved", loo: stripAreaId(existing) };
@@ -365,13 +358,13 @@ export const reportLoo = async (
   const { user, looService } = req;
   const { baseUpdatedAt, ...input } = body;
 
-  const isAdmin = req.isConfirmedAdmin;
-  const decision = await decideWrite(req, isAdmin);
+  const admin = await req.isConfirmedAdmin();
+  const decision = await decideWrite(req, admin);
   let reason = decision.direct ? undefined : decision.reason;
   let dailyCap: number | undefined;
   if (decision.direct) {
     const actor = writeActor(user, req.env);
-    const capped = await writeUnderDailyCap(req, await isAdmin(), (tx) =>
+    const capped = await writeUnderDailyCap(req, admin, (tx) =>
       looService.report(id, input, actor, { baseUpdatedAt, tx }),
     );
     if (!capped.overCap) {
@@ -410,14 +403,14 @@ export const restoreLoo = async (
   const { user, looService } = req;
   const { baseUpdatedAt, details } = body;
 
-  const isAdmin = req.isConfirmedAdmin;
-  const decision = await decideWrite(req, isAdmin);
+  const admin = await req.isConfirmedAdmin();
+  const decision = await decideWrite(req, admin);
   let reason = decision.direct ? undefined : decision.reason;
   let dailyCap: number | undefined;
   if (decision.direct) {
     // A restore counts toward the daily cap, as a removal does.
     const actor = writeActor(user, req.env);
-    const capped = await writeUnderDailyCap(req, await isAdmin(), (tx) =>
+    const capped = await writeUnderDailyCap(req, admin, (tx) =>
       looService.restore(id, actor, { baseUpdatedAt, tx }),
     );
     if (!capped.overCap) {
@@ -453,8 +446,12 @@ export const verifyLoo = async (
   req: WriteRequest,
   id: string,
 ): Promise<RateLimited | VerifyResult> => {
+  // A verify has no admin-only rule: whether the caller is an admin matters
+  // only in queue mode, so only then is it asked.
+  const admin = req.writeMode === "queue" && (await req.isConfirmedAdmin());
+
   // In queue mode a non-admin still verifies, but under the queued-write limit.
-  if (!(await decideWrite(req, req.isConfirmedAdmin)).direct) {
+  if (!(await decideWrite(req, admin)).direct) {
     if (await req.queuedWriteLimited()) return { status: "rate_limited" };
   }
 

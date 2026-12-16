@@ -1,12 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { Prisma } from "../../src/prisma";
-import { isMove } from "../../src/routes/loos/write-guards";
 import { LooService } from "../../src/services/loo/loo.service";
 import {
   DEFAULT_ACCOUNT_DAILY_CAP,
   parseAccountDailyCap,
   writeUnderDailyCap,
 } from "../../src/services/loo-write/daily-cap";
+import { isMove } from "../../src/services/loo-write/write-guards";
 import { dailyCapAlertText, removalAlertText } from "../../src/services/moderation-alert";
 import {
   __writeModeTestUtils,

@@ -2,10 +2,11 @@
 
 Who can change toilet data, what happens to their change, and the limits around it.
 
-Code: `canWriteDirectly` in `apps/toiletmap-server/src/auth/access.ts`, `decideWrite` and
-the write pipeline in `src/services/loo-write/write-pipeline.ts`, approval in
-`src/services/loo-write/approval.ts`, and `src/routes/loos/write-guards.ts`. The routes in
-`src/routes/loos/index.ts` call the pipeline. Paths below are under `apps/toiletmap-server/`.
+Code: `canWriteDirectly` in `apps/toiletmap-server/src/auth/access.ts`, and in
+`src/services/loo-write/`: `decideWrite` and the write pipeline in `write-pipeline.ts`, the
+write guards in `write-guards.ts`, the daily cap in `daily-cap.ts` and approval in
+`approval.ts`. The routes in `src/routes/loos/index.ts` call the pipeline. Paths below are
+under `apps/toiletmap-server/`.
 
 ## Who writes directly
 
@@ -91,7 +92,7 @@ Numbers and namespaces: [rate limiting](../apps/toiletmap-server/docs/operations
 ## Write guards
 
 Writes are refused with 400 and one of these `error` codes
-(`src/routes/loos/write-guards.ts`). All but `id_not_allowed` apply to non-admins only.
+(`src/services/loo-write/write-guards.ts`). All but `id_not_allowed` apply to non-admins only.
 
 | Code | When |
 | --- | --- |
