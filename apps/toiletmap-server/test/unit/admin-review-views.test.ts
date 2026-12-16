@@ -48,14 +48,17 @@ const loo = {
 const change = (fields: Parameters<typeof pendingChange>[0]) =>
   pendingChange({ ip: "198.51.100.23", submitter_sub: "auth0|never-shown", ...fields });
 
-const queue = (items: ReviewItem[], extra: { readOnly?: boolean } = {}) =>
+const queue = (
+  items: ReviewItem[],
+  extra: { readOnly?: boolean; siteLink?: (p: string) => string | null } = {},
+) =>
   render(
     PendingPageView({
       page: { items, total: items.length, page: 1, pageSize: 25, pageCount: 1 },
       order: "oldest",
       readOnly: extra.readOnly ?? false,
       now,
-      siteLink,
+      siteLink: extra.siteLink ?? siteLink,
     }),
   );
 
@@ -63,6 +66,9 @@ describe("review queue view", () => {
   it("says when there is nothing to review", async () => {
     const html = await queue([]);
     expect(html).toContain("Nothing to review.");
+    expect(html).toContain(
+      "<p>Changes waiting for a moderator: from people who are not signed in, are blocked, or whose account could not be checked;",
+    );
     expect(html).not.toContain("/approve");
   });
 
@@ -101,13 +107,63 @@ describe("review queue view", () => {
     expect(html).toContain("New &lt;b&gt;notes&lt;/b&gt;");
     expect(html).toContain("This toilet has changed since this was sent. Check before approving.");
     expect(html).toContain("sam_k");
-    expect(html).toContain("Anonymous");
+    expect(html).toContain("<strong>Not signed in</strong>");
     expect(html).toContain("3 hours ago");
     expect(html).toContain(`href="https://site.example/loos/${loo.id}"`);
     expect(html).toContain(`href="/admin/loos/${"b".repeat(24)}">The other loo</a>`);
     expect(html).toContain("<span>Mon</span>");
     expect(html).not.toContain("198.51.100.23");
     expect(html).not.toContain("never-shown");
+  });
+
+  it("renders a move, the toilets near a new one and what changed since, with defined classes", async () => {
+    const html = await queue([
+      {
+        change: change({
+          submitted_by: "sam_k",
+          payload: { location: { lat: 51.501, lng: -0.1 }, notes: "New" },
+          base_updated_at: new Date("2026-12-06T10:00:00.000Z"),
+        }),
+        current: loo,
+        changedSince: ["notes", "radar"],
+      },
+      {
+        change: change({
+          type: "create",
+          loo_id: null,
+          payload: { name: "New loo", location: { lat: 51.5, lng: -0.1 } },
+        }),
+        nearby: {
+          count: 7,
+          nearest: [
+            { id: "c".repeat(24), name: "Close <loo>", distance: 4.2 },
+            { id: "d".repeat(24), name: null, distance: 12 },
+          ],
+        },
+      },
+    ]);
+    expect(classesOf(html).filter((name) => !definedClasses.has(name))).toEqual([]);
+    expect(html).toContain("<li>Moved 111 m north (more than 50 m)</li>");
+    expect(html).toContain("<span>Queued as a move of more than 50 m</span>");
+    expect(html).toContain('href="https://site.example/?lat=51.501&amp;lng=-0.1&amp;zoom=18"');
+    expect(html).toContain(
+      "Changed on the toilet since this was sent: RADAR key, Notes (this change sets it too). Check before approving.",
+    );
+    expect(html).toContain("<p>7 toilets on the map within 30 m:</p>");
+    expect(html).toContain(
+      `<a href="/admin/loos/${"c".repeat(24)}">Close &lt;loo&gt;</a>, 4 m away`,
+    );
+    expect(html).toContain(`<a href="/admin/loos/${"d".repeat(24)}">Unnamed toilet</a>, 12 m away`);
+    expect(html).toContain("<li>and 5 more</li>");
+    expect(html).toContain('href="https://site.example/?lat=51.5&amp;lng=-0.1&amp;zoom=18"');
+
+    // Without the site's URL, no map links.
+    const siteless = await queue(
+      [{ change: change({ payload: { location: { lat: 51.501, lng: -0.1 } } }), current: loo }],
+      { siteLink: () => null },
+    );
+    expect(siteless).toContain("<li>Moved 111 m north (more than 50 m)</li>");
+    expect(siteless).not.toContain("Open the proposed location on the map");
   });
 
   it("never shows a submitter's sub, even when it is their recorded name", async () => {
