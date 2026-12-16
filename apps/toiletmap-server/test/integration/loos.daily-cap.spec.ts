@@ -14,6 +14,7 @@
 import { randomBytes } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { __adminRoleTestUtils } from "../../src/auth/auth0-lookups";
+import { InsightsService } from "../../src/services/insights/insights.service";
 import { DEFAULT_ACCOUNT_DAILY_CAP } from "../../src/services/loo-write/daily-cap";
 import { __moderationAlertTestUtils } from "../../src/services/moderation-alert";
 import type { Env } from "../../src/types";
@@ -124,6 +125,37 @@ describe("per-account daily cap on removals, restores and moves", () => {
     for (const { response } of results) {
       if (response.status === 202) await expectCapped(response, "restore");
     }
+  });
+
+  it("counts a restore from active unknown (null), as the Overview and daily summary do", async () => {
+    // restore() accepts a toilet whose `active` is null: it is off the map either way.
+    const headers = bearerFor(freshSub());
+    const options = { env: { ACCOUNT_DAILY_CAP: "1" } };
+    const loo = await fixtures.loos.create();
+    await getPrismaClient().toilets.update({ where: { id: loo.id }, data: { active: null } });
+
+    const insights = new InsightsService(getPrismaClient());
+    // A minute ahead, so both readings cover the restore whatever the clocks' skew.
+    const now = new Date(Date.now() + 60_000);
+    const overview = () => insights.getOverview(now);
+    const daily = () => insights.getDailyActivity({ now });
+    const before = { overview: await overview(), daily: await daily() };
+
+    const response = await callApi(
+      `/api/loos/${loo.id}/restore`,
+      jsonRequest("POST", {}, headers),
+      options,
+    );
+    expect(response.status).toBe(200);
+
+    const after = { overview: await overview(), daily: await daily() };
+    const { restores, edits } = after.overview.activity;
+    expect(restores.current - before.overview.activity.restores.current).toBe(1);
+    expect(edits.current - before.overview.activity.edits.current).toBe(0);
+    expect(after.daily.restores - before.daily.restores).toBe(1);
+    expect(after.daily.edits - before.daily.edits).toBe(0);
+    // The cap counted it too: at a cap of 1 the account's next removal is queued.
+    await expectCapped((await report(headers, options)).response, "remove");
   });
 
   it("still applies edits that neither remove nor move a toilet", async () => {

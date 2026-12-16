@@ -292,6 +292,29 @@ describe("moderating restore requests", () => {
     expect(noticeOf(noop)).toBe("/admin/pending?notice=approved-noop");
     expect(await statusOf(change.id)).toBe("approved");
   });
+
+  it("leaves a restore request it cannot read pending, and a moderator can reject it", async () => {
+    const loo = await fixtures.loos.create();
+    await removeLoo(loo);
+    const change = await seedPending("restore", loo.id, { details: 5 });
+
+    const html = await pendingPage();
+    expect(html).toContain("This change could not be read, so it cannot be applied.");
+    expect(html).toContain("Where it failed: details (invalid_type)");
+
+    const response = await approve(change.id);
+    expect(noticeOf(response)).toBe("/admin/pending?notice=unreadable");
+    expect(await statusOf(change.id)).toBe("pending");
+    expect((await looRow(loo.id))?.active).toBe(false);
+
+    const rejected = await callApi(`/admin/pending/${change.id}/reject`, {
+      method: "POST",
+      headers: adminHeaders(),
+    });
+    expect(noticeOf(rejected)).toBe("/admin/pending?notice=rejected");
+    expect(await statusOf(change.id)).toBe("rejected");
+    expect((await looRow(loo.id))?.active).toBe(false);
+  });
 });
 
 describe("pending queue pagination and count", () => {
@@ -356,11 +379,11 @@ describe("pending queue pagination and count", () => {
   it("lists pages through the service with stable ordering", async () => {
     await seedMany(3);
     const service = new PendingChangeService(getPrismaClient());
-    const page = await service.listPending({ pageSize: 2, order: "newest" });
-    expect(page.rows).toHaveLength(2);
+    const page = await service.listForReview({ pageSize: 2, order: "newest" });
+    expect(page.items).toHaveLength(2);
     expect(page.pageSize).toBe(2);
     expect(page.total).toBe(await service.countPending());
-    const [a, b] = page.rows;
+    const [a, b] = page.items.map((item) => item.change);
     expect(a && b && a.submitted_at.getTime() >= b.submitted_at.getTime()).toBe(true);
   });
 

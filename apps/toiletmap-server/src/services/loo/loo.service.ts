@@ -46,10 +46,6 @@ export class LooService {
     return reads.getById(this.prisma, id);
   }
 
-  getAreaContext(looIds: string[], areaIds: string[]) {
-    return reads.getAreaContext(this.prisma, looIds, areaIds);
-  }
-
   getMutationBase(id: string, db: reads.DbClient = this.prisma) {
     return reads.getMutationBase(db, id);
   }

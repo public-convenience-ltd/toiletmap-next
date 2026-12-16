@@ -120,13 +120,14 @@ export const proximitySchema = z
  * The request bodies below. Their `.describe()` and `.meta()` only feed the OpenAPI
  * document (src/docs/), which is generated from these schemas; parsing ignores them.
  * They document what JSON Schema cannot say: the transforms (trimming, empty to null)
- * and the rules checked in code (here and in write-guards.ts).
+ * and the rules checked in code (here and in services/loo-write/write-guards.ts).
  */
 
 /**
  * A location in a write: finite WGS84 degrees, anywhere in the world. The
- * route refuses exactly 0,0 from non-admins (see write-guards.ts). `params`
- * are the object's own Zod options (a new toilet's message for a missing one).
+ * write pipeline refuses exactly 0,0 from non-admins (see
+ * services/loo-write/write-guards.ts). `params` are the object's own Zod
+ * options (a new toilet's message for a missing one).
  */
 const coordinatesSchema = (params?: Parameters<typeof z.object>[1]) =>
   z
@@ -187,9 +188,10 @@ const DETAILS_TRIMMED = "Surrounding spaces are trimmed; an empty string counts 
 
 /**
  * Fields every caller may send in POST/PUT bodies. Non-admins may not send
- * `active` or `removalReason`, nor `location: null` (see write-guards.ts):
- * they report and restore instead. `removalCategory` and `duplicateOf` are
- * set only by report/restore, so no body may carry them.
+ * `active` or `removalReason`, nor `location: null` (see
+ * services/loo-write/write-guards.ts): they report and restore instead.
+ * `removalCategory` and `duplicateOf` are set only by report/restore, so no
+ * body may carry them.
  */
 export const baseMutationSchema = z
   .object({
@@ -243,8 +245,8 @@ export const newLooSchema = baseMutationSchema.extend({
 
 /**
  * POST body. The id is always generated: `id` is accepted here only so that a body
- * carrying one gets 400 `id_not_allowed` (write-guards.ts) rather than a toilet with
- * a different id.
+ * carrying one gets 400 `id_not_allowed` (services/loo-write/write-guards.ts) rather
+ * than a toilet with a different id.
  */
 export const createMutationSchema = newLooSchema
   .extend({

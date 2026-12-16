@@ -12,8 +12,8 @@ import type {
   LooResponse,
   RemovalCategory,
 } from "../../../services/loo/types";
-import { type PayloadIssue, parseMutationPayload } from "../../../services/pending-change/payloads";
-import type { PendingChangeRow } from "../../../services/pending-change/pending-change.service";
+import type { PayloadIssue, PendingChangeRead } from "../../../services/pending-change/payloads";
+import type { AreaContext } from "../../../services/pending-change/pending-change.service";
 
 export type FieldKey = keyof LooMutationAttributes;
 
@@ -142,12 +142,11 @@ export const issueSummary = (issues: PayloadIssue[]): string =>
 export type ChangeKind = "create" | "edit" | "removal" | "restore";
 
 /** What a queued change does. An edit that takes a toilet off the map counts as a removal. */
-export const changeKind = (row: Pick<PendingChangeRow, "type" | "payload">): ChangeKind => {
-  if (row.type === "create") return "create";
-  if (row.type === "remove") return "removal";
-  if (row.type === "restore") return "restore";
-  const payload = parseMutationPayload(row.payload);
-  return payload.ok && payload.fields.active === false ? "removal" : "edit";
+export const changeKind = (change: PendingChangeRead): ChangeKind => {
+  if (change.type === "create") return "create";
+  if (change.type === "remove") return "removal";
+  if (change.type === "restore") return "restore";
+  return change.ok && change.fields.active === false ? "removal" : "edit";
 };
 
 export const CHANGE_KIND_LABELS: Record<ChangeKind, string> = {
@@ -155,17 +154,6 @@ export const CHANGE_KIND_LABELS: Record<ChangeKind, string> = {
   edit: "Edit",
   removal: "Removal",
   restore: "Restore",
-};
-
-/**
- * What the queue knows about areas, which LooResponse leaves out. Without `currentAreaId` a
- * submitted area always counts as a change.
- */
-export type AreaContext = {
-  /** The toilet's area id now (null for none), when known. */
-  currentAreaId?: string | null;
-  /** Area names by id, to show a proposed area by name rather than by id. */
-  areaNames?: ReadonlyMap<string, string | null>;
 };
 
 /** A proposed value for display: an area id becomes the area's name when it is known. */

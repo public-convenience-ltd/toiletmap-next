@@ -1,6 +1,6 @@
 import { MAX_DIRECT_MOVE_METRES } from "../../common/constants";
-import { haversineDistanceMetres } from "../../services/loo/diff";
-import type { Coordinates, LooMutationAttributes } from "../../services/loo/types";
+import { haversineDistanceMetres } from "../loo/diff";
+import type { Coordinates, LooMutationAttributes } from "../loo/types";
 
 /**
  * Write guards for callers who are not confirmed admins. They keep removals,
@@ -120,7 +120,7 @@ export const isLargeMove = (
 /**
  * Whether changing a toilet's location from `from` to `to` is a move, by any
  * distance: what the per-account daily cap counts alongside removals (see
- * services/loo-write/daily-cap.ts). Placing a toilet that had no location is not.
+ * daily-cap.ts). Placing a toilet that had no location is not.
  */
 export const isMove = (
   from: Coordinates | null | undefined,

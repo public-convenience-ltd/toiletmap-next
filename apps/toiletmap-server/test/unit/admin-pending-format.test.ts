@@ -13,6 +13,8 @@ import {
 } from "../../src/admin/pages/pending/format";
 import { formatDateTime, relativeTime } from "../../src/admin/utils/time";
 import type { LooResponse } from "../../src/services/loo/types";
+import type { PendingChangeType } from "../../src/services/pending-change/pending-change.service";
+import { pendingChange } from "../helpers/pending-change";
 
 const nineToFive = Array.from({ length: 7 }, () => ["09:00", "17:00"]);
 
@@ -113,13 +115,15 @@ describe("pending format: labels and kinds", () => {
   });
 
   it("tells new toilets, edits, removals and restores apart", () => {
-    expect(changeKind({ type: "create", payload: { name: "New" } })).toBe("create");
-    expect(changeKind({ type: "update", payload: { notes: "x" } })).toBe("edit");
-    expect(changeKind({ type: "update", payload: { active: false } })).toBe("removal");
-    expect(changeKind({ type: "remove", payload: { reason: "other" } })).toBe("removal");
-    expect(changeKind({ type: "restore", payload: {} })).toBe("restore");
+    const kind = (type: PendingChangeType, payload: unknown) =>
+      changeKind(pendingChange({ type, payload }));
+    expect(kind("create", { name: "New" })).toBe("create");
+    expect(kind("update", { notes: "x" })).toBe("edit");
+    expect(kind("update", { active: false })).toBe("removal");
+    expect(kind("remove", { reason: "other" })).toBe("removal");
+    expect(kind("restore", {})).toBe("restore");
     // An unreadable edit is listed as an edit, not as the removal it might be.
-    expect(changeKind({ type: "update", payload: { active: false, extra: 1 } })).toBe("edit");
+    expect(kind("update", { active: false, extra: 1 })).toBe("edit");
   });
 
   it("counts unchanged fields in words", () => {

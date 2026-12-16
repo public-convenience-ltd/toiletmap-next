@@ -10,16 +10,8 @@ import { generateLooId } from "../loo";
 import { isEmptyMutation, isStaleBase } from "../loo/diff";
 import type { LooService, StateChangeResult } from "../loo/loo.service";
 import { ANONYMOUS_CONTRIBUTOR, type WriteActor } from "../loo/persistence";
-import {
-  type PayloadIssue,
-  parseCreatePayload,
-  parseMutationPayload,
-  parseRemovePayload,
-  pendingPayloadIssues,
-  type ReadPayload,
-} from "../pending-change/payloads";
+import type { PayloadIssue, PendingChange } from "../pending-change/payloads";
 import type {
-  PendingChangeRow,
   PendingChangeService,
   ReviewApplyOutcome,
   ReviewResult,
@@ -50,18 +42,12 @@ class DuplicateInvalidError extends Error {}
  */
 class UnreadablePayloadError extends Error {
   constructor(
-    readonly change: Pick<PendingChangeRow, "id" | "type">,
+    readonly change: Pick<PendingChange, "id" | "type">,
     readonly issues: PayloadIssue[],
   ) {
     super("Unreadable pending change payload");
   }
 }
-
-/** A stored payload's fields, or {@link UnreadablePayloadError} to roll the approval back. */
-const readOrRollBack = <T>(change: PendingChangeRow, read: ReadPayload<T>): T => {
-  if (!read.ok) throw new UnreadablePayloadError(change, read.issues);
-  return read.fields;
-};
 
 /**
  * Maps a report/restore applied during approval to the recorded outcome. Conflicts and invalid
@@ -128,13 +114,11 @@ export const approvePendingChange = async (
 
         // A change the current schema cannot read is never applied or closed here, whatever
         // else is true of it: it stays pending for a moderator to reject.
-        const issues = pendingPayloadIssues(change);
-        if (issues) throw new UnreadablePayloadError(change, issues);
+        if (!change.ok) throw new UnreadablePayloadError(change, change.issues);
 
         if (change.type === "create") {
           // Never a toilet without a location: one queued before POST required it is unreadable.
-          const payload = readOrRollBack(change, parseCreatePayload(change.payload));
-          await looService.createInTransaction(tx, generateLooId(), payload, actor);
+          await looService.createInTransaction(tx, generateLooId(), change.fields, actor);
           return { status: "approved", detail: "approved" };
         }
 
@@ -154,9 +138,10 @@ export const approvePendingChange = async (
         }
 
         if (change.type === "remove") {
-          const removal = readOrRollBack(change, parseRemovePayload(change.payload));
           if (current.active !== true) return { status: "approved", detail: "approved-noop" };
-          return stateChangeOutcome(await looService.report(change.loo_id, removal, actor, { tx }));
+          return stateChangeOutcome(
+            await looService.report(change.loo_id, change.fields, actor, { tx }),
+          );
         }
 
         if (change.type === "restore") {
@@ -164,11 +149,9 @@ export const approvePendingChange = async (
           return stateChangeOutcome(await looService.restore(change.loo_id, actor, { tx }));
         }
 
-        const payload = readOrRollBack(change, parseMutationPayload(change.payload));
-
         // Re-diff the stored payload against the current record, so fields
         // that already match (e.g. after an intervening edit) are not rewritten.
-        const { changes } = planUpdate(payload, current);
+        const { changes } = planUpdate(change.fields, current);
         if (isEmptyMutation(changes)) return { status: "approved", detail: "approved-noop" };
 
         // Strict update: never inserts, and only applies to the version we diffed.

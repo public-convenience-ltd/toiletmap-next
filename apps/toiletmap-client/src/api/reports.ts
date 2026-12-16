@@ -7,23 +7,21 @@
  * access token server-side).
  *
  * On a 200 from report/restore the change is already live: the map cache is
- * patched (read-your-writes) and the in-memory detail is evicted so the next
- * open of the toilet fetches the new version.
+ * patched and the in-memory detail evicted ({@link applyWriteLocally}).
  */
 import type { RemovalCategory } from "@toiletmap/api-contract/limits";
 import { isRecord } from "../lib/guards";
+import { sessionEndedSinceLoad } from "../utils/siteNav";
 import { evictLooDetail, type LooDetail } from "./loos";
-import { applyLocalMutation, type CompressedLoo, isCompressedLoo } from "./mapCache";
+import { applyLocalMutation, isCompressedLoo } from "./mapCache";
 import { fetchNearbyLoos, type NearbyLoo } from "./nearby";
-import { isEditingPaused } from "./writeMode";
 import {
-  conflictCurrent,
-  idOf,
-  invalidWrite,
   messageFrom,
   readJson,
+  readWriteResponse,
   sendWrite,
-  serverErrorMessage,
+  UNEXPECTED_RESPONSE,
+  unexpectedStatus,
 } from "./writes";
 
 /** A report's `reason`: one of the API's `REMOVAL_CATEGORIES`. */
@@ -51,11 +49,15 @@ export interface ReportInput {
   duplicateOf?: string;
   /** The `updatedAt` the user saw, so the server can refuse a stale report (409). */
   baseUpdatedAt?: string | null;
+  /** The visitor was signed in when the page loaded (see {@link sessionEndedSinceLoad}). */
+  signedInAtLoad: boolean;
 }
 
 export interface RestoreInput {
   details?: string;
   baseUpdatedAt?: string | null;
+  /** The visitor was signed in when the page loaded (see {@link sessionEndedSinceLoad}). */
+  signedInAtLoad: boolean;
 }
 
 /** Outcome of a report or restore request. */
@@ -71,7 +73,7 @@ export type ChangeOutcome =
   /** 409 `conflict`: someone changed the toilet since it was loaded. */
   | { kind: "conflict"; current: LooDetail | null }
   | { kind: "notFound" }
-  /** 401: the session expired. */
+  /** 401: the session expired, or it ended since the page loaded and nothing was sent. */
   | { kind: "auth" }
   | { kind: "rateLimited" }
   /** 503 `read_only`: editing is paused by the server's write kill switch. */
@@ -106,62 +108,28 @@ async function post(
 }
 
 /**
- * Read-your-writes after a live report/restore: patch the cached map row (a report
- * removes it, a restore adds it back) and drop the stale in-memory detail. Best effort.
+ * Read-your-writes after a write that went live (a save, report or restore): patch the cached
+ * map row (IndexedDB, so it survives a full navigation) and mark it with the write's
+ * `updatedAt`, so an in-flight delta read before the write can't undo it; and drop the stale
+ * in-memory detail. Best effort: the write has succeeded, and the next delta re-delivers it
+ * anyway (its cursor overlaps).
+ *
+ * `body.compressed` is the toilet's new map row, or null when it has left the map. A row that
+ * is missing, malformed or another toilet's leaves the map to the next delta, rather than
+ * deleting a toilet that is still on it; `removes` (a report) takes it off whatever the body says.
  */
-async function applyLocally(id: string, body: Record<string, unknown>, removal: boolean) {
+export async function applyWriteLocally(id: string, body: unknown, { removes = false } = {}) {
   evictLooDetail(id);
-  let compressed: CompressedLoo | null | undefined;
-  if (isCompressedLoo(body.compressed) && body.compressed[0] === id) {
-    compressed = body.compressed;
-  } else if (removal) {
-    // A removal always takes the toilet off the map, whatever `compressed` says.
-    compressed = null;
-  } else {
-    // A restore without a usable row: leave the map to the next delta.
-    compressed = undefined;
-  }
+  const sent = isRecord(body) ? body.compressed : undefined;
+  const row = sent === null ? null : isCompressedLoo(sent) && sent[0] === id ? sent : undefined;
+  const compressed = removes ? (row ?? null) : row;
   if (compressed === undefined) return;
-  const updatedAt = typeof body.updatedAt === "string" ? body.updatedAt : null;
+  const updatedAt = isRecord(body) && typeof body.updatedAt === "string" ? body.updatedAt : null;
   try {
     await applyLocalMutation(id, compressed, updatedAt);
   } catch (error) {
     console.error("Couldn't update the cached map data:", error);
   }
-}
-
-function interpretChange(
-  id: string,
-  status: number,
-  body: unknown,
-):
-  | Exclude<ChangeOutcome, { kind: "applied" }>
-  | { kind: "applied-raw"; body: Record<string, unknown> } {
-  if (status === 202) return { kind: "queued", pendingId: idOf(body) };
-  if (status >= 200 && status < 300) {
-    if (isRecord(body) && idOf(body) === id) return { kind: "applied-raw", body };
-    return {
-      kind: "error",
-      message:
-        "The server sent an unexpected response. Please check the toilet's page before trying again.",
-    };
-  }
-  if (status === 409 && isRecord(body)) {
-    if (body.error === "already_removed") return { kind: "alreadyRemoved" };
-    if (body.error === "not_removed") return { kind: "notRemoved" };
-    if (body.error === "conflict") return { kind: "conflict", current: conflictCurrent(body) };
-  }
-  if (status === 404) return { kind: "notFound" };
-  if (status === 401) return { kind: "auth" };
-  if (status === 429) return { kind: "rateLimited" };
-  if (isEditingPaused(status, body)) return { kind: "paused" };
-  if (status === 400) {
-    // The raw `issues` stay out: nothing here maps them onto fields.
-    const { message, details } = invalidWrite(body);
-    return { kind: "error", message, ...(details.length > 0 ? { details } : {}) };
-  }
-  if (status >= 500) return { kind: "error", message: serverErrorMessage(status, body) };
-  return { kind: "error", message: messageFrom(body, `Error ${status}. Please try again.`) };
 }
 
 const trimmedOrUndefined = (text: string | undefined) => {
@@ -173,13 +141,35 @@ async function sendChange(
   id: string,
   action: "report" | "restore",
   payload: Record<string, unknown>,
+  signedInAtLoad: boolean,
 ): Promise<ChangeOutcome> {
+  // Signed in at page load, but the session has ended since: sent now, the change would be
+  // queued as anonymous. Not sent: every caller asks the visitor to sign in again, as for a 401.
+  if (sessionEndedSinceLoad(signedInAtLoad)) return { kind: "auth" };
   const result = await post(looPath(id, action), payload);
   if (!result) return { kind: "error", message: NETWORK_MESSAGE };
-  const outcome = interpretChange(id, result.status, result.body);
-  if (outcome.kind !== "applied-raw") return outcome;
-  await applyLocally(id, outcome.body, action === "report");
-  return { kind: "applied", loo: outcome.body as LooDetail };
+  const outcome = readWriteResponse(result.status, result.body);
+  switch (outcome.kind) {
+    case "applied":
+      if (outcome.id !== id) return UNEXPECTED_RESPONSE;
+      await applyWriteLocally(id, outcome.body, { removes: action === "report" });
+      return { kind: "applied", loo: outcome.body as LooDetail };
+    case "unchanged":
+      // Only an anonymous edit answers this: a report or restore never does.
+      return UNEXPECTED_RESPONSE;
+    case "conflict":
+      if (outcome.code === "already_removed") return { kind: "alreadyRemoved" };
+      if (outcome.code === "not_removed") return { kind: "notRemoved" };
+      if (outcome.code === "conflict") return { kind: "conflict", current: outcome.current };
+      return unexpectedStatus(result.status, result.body);
+    case "invalid": {
+      // The raw `issues` stay out: nothing here maps them onto fields.
+      const { message, details } = outcome;
+      return { kind: "error", message, ...(details.length > 0 ? { details } : {}) };
+    }
+    default:
+      return outcome;
+  }
 }
 
 /** `POST /api/loos/:id/report` — remove a toilet from the map (or queue the report). */
@@ -189,16 +179,16 @@ export function reportLoo(id: string, input: ReportInput): Promise<ChangeOutcome
   if (details) payload.details = details;
   if (input.reason === "duplicate" && input.duplicateOf) payload.duplicateOf = input.duplicateOf;
   if (input.baseUpdatedAt) payload.baseUpdatedAt = input.baseUpdatedAt;
-  return sendChange(id, "report", payload);
+  return sendChange(id, "report", payload, input.signedInAtLoad);
 }
 
 /** `POST /api/loos/:id/restore` — put a removed toilet back on the map (or queue the request). */
-export function restoreLoo(id: string, input: RestoreInput = {}): Promise<ChangeOutcome> {
+export function restoreLoo(id: string, input: RestoreInput): Promise<ChangeOutcome> {
   const details = trimmedOrUndefined(input.details);
   const payload: Record<string, unknown> = {};
   if (details) payload.details = details;
   if (input.baseUpdatedAt) payload.baseUpdatedAt = input.baseUpdatedAt;
-  return sendChange(id, "restore", payload);
+  return sendChange(id, "restore", payload, input.signedInAtLoad);
 }
 
 /**
@@ -210,20 +200,28 @@ export async function verifyLoo(id: string): Promise<VerifyOutcome> {
   const result = await post(looPath(id, "verify"));
   if (!result) return { kind: "error", message: NETWORK_MESSAGE };
   const { status, body } = result;
-  if (status >= 200 && status < 300) {
-    evictLooDetail(id);
-    const verifiedAt =
-      isRecord(body) && typeof body.verifiedAt === "string" ? body.verifiedAt : null;
-    return { kind: "verified", verifiedAt };
+  const outcome = readWriteResponse(status, body);
+  switch (outcome.kind) {
+    case "applied":
+    case "queued":
+    case "unchanged": {
+      evictLooDetail(id);
+      const verifiedAt =
+        isRecord(body) && typeof body.verifiedAt === "string" ? body.verifiedAt : null;
+      return { kind: "verified", verifiedAt };
+    }
+    case "conflict":
+      return { kind: "removed" };
+    case "notFound":
+    case "rateLimited":
+    case "paused":
+      return outcome;
+    default:
+      return {
+        kind: "error",
+        message: messageFrom(body, "We couldn't record that just now. Please try again."),
+      };
   }
-  if (status === 409) return { kind: "removed" };
-  if (status === 404) return { kind: "notFound" };
-  if (status === 429) return { kind: "rateLimited" };
-  if (isEditingPaused(status, body)) return { kind: "paused" };
-  return {
-    kind: "error",
-    message: messageFrom(body, "We couldn't record that just now. Please try again."),
-  };
 }
 
 // ---------------------------------------------------------------------------

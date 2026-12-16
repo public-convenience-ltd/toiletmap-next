@@ -1,6 +1,6 @@
 /**
  * Write guards for non-admin POST/PUT /api/loos (see
- * src/routes/loos/write-guards.ts):
+ * src/services/loo-write/write-guards.ts):
  * - `active`, `removalReason` and `location: null` are 400s (report/restore
  *   instead), whether the write would go live or be queued;
  * - a new or changed location may be anywhere in the world (the map is

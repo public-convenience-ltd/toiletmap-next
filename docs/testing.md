@@ -54,7 +54,8 @@ Both projects share `test/helpers/`, which never imports the worker: `captureLog
 (`logs.ts`) records console lines for log checks; `worker.ts` has the no-op and capturing
 `ExecutionContext`s, an in-memory `caches.default` (`installEdgeCache()`), `appWith(path,
 router, variables)` for a router with injected services, and `offlineEnv()` for `createApp`
-with no database.
+with no database; `pendingChange()` (`pending-change.ts`) builds a queued change as the review
+queue and approval get it.
 
 Rules:
 

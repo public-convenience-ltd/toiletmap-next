@@ -6,10 +6,11 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { classesIn, readWithImports } from "../../../toiletmap-design-system/src/css.testutil";
 import { FeedbackPageView, mailtoHref } from "../../src/admin/pages/feedback/view";
-import { PendingPageView, type QueueItem } from "../../src/admin/pages/pending/view";
+import { PendingPageView } from "../../src/admin/pages/pending/view";
 import type { FeedbackRow } from "../../src/services/feedback/feedback.service";
 import type { LooResponse } from "../../src/services/loo/types";
-import type { PendingChangeRow } from "../../src/services/pending-change/pending-change.service";
+import type { ReviewItem } from "../../src/services/pending-change/pending-change.service";
+import { pendingChange } from "../helpers/pending-change";
 
 const root = path.resolve(import.meta.dirname, "../..");
 const definedClasses = new Set([
@@ -27,7 +28,6 @@ const render = async (node: unknown) => String(await (node as { toString(): unkn
 
 const now = new Date("2026-12-07T12:00:00.000Z");
 const siteLink = (p: string) => `https://site.example${p}`;
-const page = (total: number) => ({ rows: [], total, page: 1, pageSize: 25, pageCount: 1 });
 
 const week = Array.from({ length: 7 }, () => ["09:00", "17:00"]);
 const loo = {
@@ -44,28 +44,15 @@ const loo = {
   updatedAt: "2026-12-07T10:00:00.000Z",
 } as unknown as LooResponse;
 
-const row = (fields: Partial<PendingChangeRow>): PendingChangeRow => ({
-  id: "00000000-0000-4000-8000-000000000001",
-  type: "update",
-  loo_id: loo.id,
-  payload: {},
-  ip: "198.51.100.23",
-  submitted_at: new Date("2026-12-07T09:00:00.000Z"),
-  status: "pending",
-  reviewed_by: null,
-  reviewed_at: null,
-  base_updated_at: null,
-  submitted_by: null,
-  submitter_sub: "auth0|never-shown",
-  ...fields,
-});
+/** A queued change with an IP and sub, which the page must never show. */
+const change = (fields: Parameters<typeof pendingChange>[0]) =>
+  pendingChange({ ip: "198.51.100.23", submitter_sub: "auth0|never-shown", ...fields });
 
-const queue = (items: QueueItem[], extra: { readOnly?: boolean } = {}) =>
+const queue = (items: ReviewItem[], extra: { readOnly?: boolean } = {}) =>
   render(
     PendingPageView({
-      page: page(items.length),
+      page: { items, total: items.length, page: 1, pageSize: 25, pageCount: 1 },
       order: "oldest",
-      items,
       readOnly: extra.readOnly ?? false,
       now,
       siteLink,
@@ -82,7 +69,7 @@ describe("review queue view", () => {
   it("renders every kind of change with defined classes only, and no IP or sub", async () => {
     const html = await queue([
       {
-        row: row({
+        change: change({
           payload: { notes: "New <b>notes</b>", openingTimes: week.map((d, i) => (i ? d : [])) },
           base_updated_at: new Date("2026-12-06T10:00:00.000Z"),
           submitted_by: "sam_k",
@@ -90,18 +77,21 @@ describe("review queue view", () => {
         current: loo,
       },
       {
-        row: row({
+        change: change({
           type: "create",
           loo_id: null,
           payload: { name: "New loo", radar: true, location: { lat: 51.5, lng: -0.1 } },
         }),
       },
       {
-        row: row({ type: "remove", payload: { reason: "duplicate", duplicateOf: "b".repeat(24) } }),
+        change: change({
+          type: "remove",
+          payload: { reason: "duplicate", duplicateOf: "b".repeat(24) },
+        }),
         current: loo,
         duplicate: { ...loo, id: "b".repeat(24), name: "The other loo" },
       },
-      { row: row({ type: "restore", payload: { details: "Open again" } }), current: loo },
+      { change: change({ type: "restore", payload: { details: "Open again" } }), current: loo },
     ]);
     expect(classesOf(html).filter((name) => !definedClasses.has(name))).toEqual([]);
     for (const tag of ["Edit", "New toilet", "Removal", "Restore"]) {
@@ -123,7 +113,7 @@ describe("review queue view", () => {
   it("never shows a submitter's sub, even when it is their recorded name", async () => {
     const html = await queue([
       {
-        row: row({ submitted_by: "auth0|never-shown", payload: { notes: "x" } }),
+        change: change({ submitted_by: "auth0|never-shown", payload: { notes: "x" } }),
         current: loo,
       },
     ]);
@@ -132,7 +122,7 @@ describe("review queue view", () => {
   });
 
   it("does not link a toilet that no longer exists", async () => {
-    const html = await queue([{ row: row({ payload: { notes: "x" } }) }]);
+    const html = await queue([{ change: change({ payload: { notes: "x" } }) }]);
     expect(html).toContain("Deleted toilet");
     expect(html).toContain("This toilet no longer exists.");
     expect(html).not.toContain(`/loos/${loo.id}`);
@@ -140,7 +130,7 @@ describe("review queue view", () => {
 
   it("tells the moderator to reject a new toilet that has no location", async () => {
     const html = await queue([
-      { row: row({ type: "create", loo_id: null, payload: { name: "Nowhere loo" } }) },
+      { change: change({ type: "create", loo_id: null, payload: { name: "Nowhere loo" } }) },
     ]);
     expect(html).toContain("Nowhere loo");
     expect(html).toContain(
@@ -152,7 +142,7 @@ describe("review queue view", () => {
   it("shows why a toilet was removed on a restore", async () => {
     const html = await queue([
       {
-        row: row({ type: "restore", payload: {} }),
+        change: change({ type: "restore", payload: {} }),
         current: {
           ...loo,
           active: false,
@@ -168,13 +158,13 @@ describe("review queue view", () => {
   });
 
   it("names the two page navs differently", async () => {
-    const html = await queue([{ row: row({ payload: { notes: "x" } }), current: loo }]);
+    const html = await queue([{ change: change({ payload: { notes: "x" } }), current: loo }]);
     expect(html).toContain('aria-label="Review queue pages"');
     expect(html).toContain('aria-label="Review queue pages, bottom"');
   });
 
   it("disables the actions while editing is paused", async () => {
-    const html = await queue([{ row: row({ payload: { notes: "x" } }), current: loo }], {
+    const html = await queue([{ change: change({ payload: { notes: "x" } }), current: loo }], {
       readOnly: true,
     });
     expect(html).toContain("Editing is paused");

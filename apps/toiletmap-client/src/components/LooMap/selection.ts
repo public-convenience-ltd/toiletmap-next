@@ -48,6 +48,25 @@ export interface UnconfirmedDetails {
 export const unconfirmedFrom = (result: LooDetailResult): UnconfirmedDetails | null =>
   result.fresh ? null : { savedAt: result.savedAt ?? null };
 
+/** The open panel: the toilet it shows, and what is known about those details. */
+export interface Selection {
+  toilet: SelectedToilet;
+  /** The server didn't confirm these details (null: it did, or it's a basic panel). */
+  unconfirmed: UnconfirmedDetails | null;
+  /** The toilet has left the map (deleted, or inactive), though the panel stays open. */
+  removed: boolean;
+}
+
+/** The selection for a toilet just opened: removed when its details say it is inactive. */
+export const selectionOf = (
+  toilet: SelectedToilet,
+  unconfirmed: UnconfirmedDetails | null = null,
+): Selection => ({
+  toilet,
+  unconfirmed,
+  removed: !isBasicToilet(toilet) && toilet.active === false,
+});
+
 let dayFormatter: Intl.DateTimeFormat | null = null;
 
 /** "3 December 2026", in Europe/London; null for an invalid time. */
@@ -131,36 +150,6 @@ export function historyOpFor(
   return { kind: "replace", url };
 }
 
-export type InitialLoadOutcome =
-  /** Select the toilet the page was opened for. */
-  | { kind: "select"; toilet: LooDetail; unconfirmed: UnconfirmedDetails | null }
-  /** The server says there is no such toilet: point the address bar at the plain map instead. */
-  | { kind: "reset"; url: string }
-  /** The request failed (offline, a 5xx): keep the address, so a retry or reload can open it. */
-  | { kind: "failed" }
-  /** The user picked something (or navigated) meanwhile: leave the selection and URL alone. */
-  | { kind: "ignore" };
-
-/**
- * What to do with the result of the initial `/loos/<id>` fetch (getLooDetail's). It only
- * applies when the user hasn't selected anything since the page loaded and the address bar
- * still names that toilet; otherwise a slow response would override a marker tapped
- * meanwhile. Only the server's own answer (a 404) means the toilet isn't there.
- */
-export function initialLoadOutcome(
-  initialId: string,
-  result: LooDetailResult,
-  selectionMade: boolean,
-  currentPath: string,
-): InitialLoadOutcome {
-  if (selectionMade || idFromPath(currentPath) !== initialId) return { kind: "ignore" };
-  if (result.loo) {
-    return { kind: "select", toilet: result.loo, unconfirmed: unconfirmedFrom(result) };
-  }
-  if (result.fresh) return { kind: "reset", url: looPath(null) };
-  return { kind: "failed" };
-}
-
 // ── `?saved=1` toast ────────────────────────────────────────────────────────
 
 /**
@@ -221,25 +210,55 @@ export function isGoneFromMap(
   return nextData.length > 0 && !rowFor(nextData, id);
 }
 
-export type RefetchOutcome =
-  | { kind: "update"; toilet: LooDetail }
-  | { kind: "removed" }
-  /** Couldn't tell (e.g. a network error): leave the panel as it is. */
-  | { kind: "keep" };
+// ── Asking for a toilet's details ───────────────────────────────────────────
+
+export type DetailsOutcome =
+  /** Show these details, in place of what the panel shows for the toilet (if anything). */
+  | { kind: "show"; selection: Selection }
+  /** The toilet has gone: the panel stays open, showing it as removed. */
+  | { kind: "removed"; selection: Selection }
+  /** A 404 with no details on screen: there is nothing to show. */
+  | { kind: "notFound" }
+  /** The request failed with nothing on screen and no copy to show (offline, a 5xx). */
+  | { kind: "failed" }
+  /** Couldn't tell (the request failed): the panel stays, perhaps saying it wasn't checked. */
+  | { kind: "keep"; selection: Selection };
 
 /**
- * Interpret a refetch of the selected toilet (getLooDetail's result).
- * - Fresh (the server answered): an active record updates the panel; an inactive one or a
- *   404 (`loo: null`) shows the removed state.
- * - Not fresh (the request failed; `loo` may be a stale cached copy): the result says
- *   nothing, so trust the map data — removed if the toilet left it, otherwise keep.
+ * What getLooDetail's answer for a toilet means, given what the panel shows for that toilet
+ * (`shown`; null when it shows nothing for it). Only the server's own answer (`fresh`) says a
+ * toilet is gone.
+ * - Nothing shown, or its basic panel: details show; a 404 is "not found"; a failure with no
+ *   copy at all is "failed" (nothing shown) or "keep" (the basic panel stays).
+ * - Details shown: an active record replaces them; an inactive one, or a 404, shows the
+ *   removed state (with the inactive record, for its removal reason). A failure says nothing
+ *   about the toilet, so the map data decides (`goneFromMap`: removed, otherwise keep), and
+ *   the details on screen say they couldn't be checked.
  */
-export function interpretRefetch(result: LooDetailResult, goneFromMap: boolean): RefetchOutcome {
+export function detailsOutcome(
+  result: LooDetailResult,
+  shown: Selection | null,
+  goneFromMap = false,
+): DetailsOutcome {
   const { loo, fresh } = result;
-  if (!fresh) return goneFromMap ? { kind: "removed" } : { kind: "keep" };
-  if (!loo || loo.active === false) return { kind: "removed" };
-  return { kind: "update", toilet: loo };
+  if (!shown || isBasicToilet(shown.toilet)) {
+    if (loo) return { kind: "show", selection: selectionOf(loo, unconfirmedFrom(result)) };
+    if (fresh) return { kind: "notFound" };
+    return shown ? { kind: "keep", selection: shown } : { kind: "failed" };
+  }
+  if (!fresh) {
+    const unchecked = shown.unconfirmed ? shown : { ...shown, unconfirmed: { savedAt: null } };
+    return goneFromMap ? removedOutcome(unchecked, loo) : { kind: "keep", selection: unchecked };
+  }
+  if (loo && loo.active !== false) return { kind: "show", selection: selectionOf(loo) };
+  return removedOutcome(shown, loo);
 }
+
+/** The removed state, with the toilet's removed (inactive) record when the answer has it. */
+const removedOutcome = (shown: Selection, loo: LooDetail | null): DetailsOutcome => ({
+  kind: "removed",
+  selection: { ...shown, toilet: loo?.active === false ? loo : shown.toilet, removed: true },
+});
 
 // ── Stale / offline notice ──────────────────────────────────────────────────
 

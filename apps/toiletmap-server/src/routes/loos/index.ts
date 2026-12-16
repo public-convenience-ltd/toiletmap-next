@@ -35,6 +35,7 @@ import { writeModeGate } from "../../middleware/write-mode";
 import type { StateChangeResult } from "../../services/loo/loo.service";
 import { toCompressedLoo, toSearchLoo } from "../../services/loo/mappers";
 import type { LooResponse } from "../../services/loo/types";
+import type { WriteRefusal } from "../../services/loo-write/write-guards";
 import {
   createLoo,
   type QueueReason,
@@ -90,7 +91,6 @@ import {
   updateMutationSchema,
   updatesQuerySchema,
 } from "./schemas";
-import type { WriteRefusal } from "./write-guards";
 
 // Mounted under app.ts's `/api/*` optionalAuth, so `c.get("user")` is already
 // set for a signed-in caller.
@@ -234,7 +234,7 @@ const conflictResponse = (c: AppContext, current: LooResponse) =>
 const savedLooResponse = (c: AppContext, loo: LooResponse, status: 200 | 201) =>
   c.json({ ...loo, compressed: toCompressedLoo(loo) } satisfies SavedLooResponse, status);
 
-/** A non-admin write refused by a write guard (see write-guards.ts). */
+/** A non-admin write refused by a write guard (see services/loo-write/write-guards.ts). */
 const refuseWrite = (c: AppContext, refusal: WriteRefusal) =>
   c.json(refusal satisfies ValidationErrorResponse, 400);
 
@@ -552,7 +552,7 @@ loosRouter.post(
  * PUT never creates: an unknown id is a 404 for every caller, admins included
  * (new toilets are POSTed). Only confirmed admins may use the admin-only
  * fields; a non-admin move of more than 50 m is queued even for a trusted
- * caller (202, `reason: "large_move"`). See write-guards.ts.
+ * caller (202, `reason: "large_move"`). See services/loo-write/write-guards.ts.
  */
 loosRouter.put(
   "/:id",

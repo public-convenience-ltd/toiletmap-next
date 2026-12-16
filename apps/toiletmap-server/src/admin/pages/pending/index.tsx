@@ -3,11 +3,6 @@
  * value formatting are format.ts.
  */
 import { approvePendingChange } from "../../../services/loo-write/approval";
-import {
-  parseMutationPayload,
-  parseRemovePayload,
-  pendingPayloadIssues,
-} from "../../../services/pending-change/payloads";
 import type { PendingOrder } from "../../../services/pending-change/pending-change.service";
 import { getWriteMode } from "../../../services/write-mode";
 import type { AppContext } from "../../../types";
@@ -48,63 +43,14 @@ export const pendingReadOnly = async (c: AppContext) =>
 
 export const pendingList = async (c: AppContext) => {
   const order = parseOrder(c.req.query("order"));
-  const page = await c.get("pendingChangeService").listPending({
+  const page = await c.get("pendingChangeService").listForReview({
     page: pageNumber.parse(c.req.query("page")),
     order,
   });
-
-  // One read for every toilet on the page, and for the toilets removals say they duplicate.
-  const ids = new Set<string>();
-  for (const row of page.rows) {
-    if (row.loo_id) ids.add(row.loo_id);
-    if (row.type === "remove") {
-      const removal = parseRemovePayload(row.payload);
-      if (removal.ok && removal.fields.duplicateOf) ids.add(removal.fields.duplicateOf);
-    }
-  }
-  const looService = c.get("looService");
-  const loos = new Map(
-    (ids.size ? await looService.getByIds([...ids]) : []).map((loo) => [loo.id, loo]),
-  );
-
-  // The public response has no area id, so changes that set an area need it read separately:
-  // the toilet's area now (to skip an unchanged area) and the proposed area's name.
-  const areaLooIds = new Set<string>();
-  const areaIds = new Set<string>();
-  for (const row of page.rows) {
-    if (row.type !== "update" && row.type !== "create") continue;
-    const payload = parseMutationPayload(row.payload);
-    if (!payload.ok) continue;
-    const { areaId } = payload.fields;
-    if (areaId === undefined) continue;
-    if (row.loo_id) areaLooIds.add(row.loo_id);
-    if (typeof areaId === "string") areaIds.add(areaId);
-  }
-  const { looAreas, areaNames } =
-    areaLooIds.size || areaIds.size
-      ? await looService.getAreaContext([...areaLooIds], [...areaIds])
-      : { looAreas: new Map<string, string | null>(), areaNames: new Map<string, string | null>() };
-
-  const items = page.rows.map((row) => {
-    const removal = row.type === "remove" ? parseRemovePayload(row.payload) : null;
-    const duplicateOf = removal?.ok ? removal.fields.duplicateOf : null;
-    return {
-      row,
-      current: row.loo_id ? loos.get(row.loo_id) : undefined,
-      duplicate: duplicateOf ? loos.get(duplicateOf) : undefined,
-      areas: {
-        currentAreaId:
-          row.loo_id && looAreas.has(row.loo_id) ? looAreas.get(row.loo_id) : undefined,
-        areaNames,
-      },
-    };
-  });
-
   return c.html(
     PendingPageView({
       page,
       order,
-      items,
       notice: c.req.query("notice"),
       readOnly: (await getWriteMode(c.env)) === "read-only",
       now: new Date(),
@@ -162,13 +108,12 @@ export const pendingReject = async (c: AppContext) => {
   // Note where an unreadable change failed, so a rejected one leaves a trace in the logs.
   const result = await c
     .get("pendingChangeService")
-    .review(id, "rejected", user?.sub ?? "admin", (_tx, change) => {
-      const issues = pendingPayloadIssues(change);
-      return Promise.resolve({
+    .review(id, "rejected", user?.sub ?? "admin", (_tx, change) =>
+      Promise.resolve({
         status: "rejected" as const,
-        detail: issues && { type: change.type, issues },
-      });
-    });
+        detail: change.ok ? null : { type: change.type, issues: change.issues },
+      }),
+    );
 
   if (result.status === "not_found") return redirectWithNotice(c, "not-found", back);
   if (result.status === "already_reviewed") {
