@@ -17,7 +17,8 @@ import {
  * shows them, for reviewing their look and placement. Saved to
  * test-results/screenshots/<project>/banners-*.png (CI's "ui-screenshots" artifact): the whole
  * viewport, and a close-up of the banner with a margin round it ("-zoom"). Not compared pixel
- * by pixel (see screenshots.spec.ts).
+ * by pixel (see screenshots.spec.ts); what can be said without pixels is asserted instead: a
+ * dismiss button's size and line, a map toast's place, the verify answer's spacing and width.
  */
 
 const dir = (testInfo: TestInfo) => `test-results/screenshots/${testInfo.project.name}`;
