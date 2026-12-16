@@ -1304,7 +1304,7 @@ describe("Admin pending-change: what a card says", () => {
     expect(signedInCard).toContain("Moved 111 m north (more than 50 m)");
     expect(signedInCard).toContain("<span>Queued as a move of more than 50 m</span>");
     expect(signedInCard).toContain(mapHref(north(a.from, 111.195)));
-    expect(signedInCard).toContain("Open the proposed location on the map");
+    expect(signedInCard).toContain("Open on the map");
 
     // Not signed in: queued for that, so no reason is given for the move.
     const anonymousCard = cardFor(html, anonymous.id);
@@ -1321,7 +1321,7 @@ describe("Admin pending-change: what a card says", () => {
     // Without the site's URL there is no map link, and the rest still reads.
     const siteless = cardFor(await queuePage({}), signedIn.id);
     expect(siteless).toContain("Moved 111 m north (more than 50 m)");
-    expect(siteless).not.toContain("Open the proposed location on the map");
+    expect(siteless).not.toContain("Open on the map");
   });
 
   it("lists the toilets on the map near a new one, nearest first, with a map link", async () => {

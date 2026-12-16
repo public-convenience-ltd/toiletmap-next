@@ -24,6 +24,7 @@ import { Layout } from "../../components/Layout";
 import { Pager } from "../../components/Pager";
 import { TimeAgo } from "../../components/TimeAgo";
 import { findNotice, type NoticeTable } from "../../utils/notices";
+import { boundsAround, type MapBounds, osmEmbedUrl } from "../../utils/osm-embed";
 import {
   type BlockCell,
   type BlockRow,
@@ -164,14 +165,57 @@ const mapLink = (point: Coordinates, siteLink: SiteLink) => {
   const href = siteLink(mapViewPath(point));
   return href ? (
     <a href={href} target="_blank" rel="noopener">
-      Open the proposed location on the map<VisuallyHidden> (opens in a new tab)</VisuallyHidden>
+      Open on the map<VisuallyHidden> (opens in a new tab)</VisuallyHidden>
     </a>
   ) : null;
 };
 
+/** One OpenStreetMap frame of a location map, captioned. */
+const MapFrame = ({
+  bounds,
+  marker,
+  caption,
+  title,
+}: {
+  bounds: MapBounds;
+  marker: Coordinates;
+  caption: string;
+  title: string;
+}) => (
+  <figure class="admin-map-figure">
+    <iframe
+      class="admin-map admin-map--review"
+      src={osmEmbedUrl(bounds, marker)}
+      title={title}
+      loading="lazy"
+    />
+    <figcaption>{caption}</figcaption>
+  </figure>
+);
+
+/**
+ * A collapsed map of the proposed location: for a move, where it is now and where it would go,
+ * side by side with the same bounds; for a new toilet, where it would be. The frames load from
+ * openstreetmap.org only once opened.
+ */
+const LocationMap = ({ from, to }: { from: Coordinates | null; to: Coordinates }) => {
+  const bounds = boundsAround(from ? [from, to] : [to]);
+  return (
+    <details>
+      <summary>Show on a map</summary>
+      <div class="admin-map-pair">
+        {from && (
+          <MapFrame bounds={bounds} marker={from} caption="Now" title="Current location map" />
+        )}
+        <MapFrame bounds={bounds} marker={to} caption="Proposed" title="Proposed location map" />
+      </div>
+    </details>
+  );
+};
+
 /**
  * Under a proposed location: for a move, how far and which way, and whether that is over the
- * limit for a direct move; and a link to the spot on the map.
+ * limit for a direct move; a map of it, collapsed; and a link to the spot on the site's map.
  */
 const LocationDetails = ({
   before,
@@ -186,7 +230,6 @@ const LocationDetails = ({
   const to = asPoint(after);
   if (!to) return null;
   const link = mapLink(to, siteLink);
-  if (!from && !link) return null;
   return (
     <ul class="admin-sublist">
       {from && (
@@ -195,6 +238,9 @@ const LocationDetails = ({
           {isLargeMove(from, to) && ` (more than ${MAX_DIRECT_MOVE_METRES} m)`}
         </li>
       )}
+      <li>
+        <LocationMap from={from} to={to} />
+      </li>
       {link && <li>{link}</li>}
     </ul>
   );

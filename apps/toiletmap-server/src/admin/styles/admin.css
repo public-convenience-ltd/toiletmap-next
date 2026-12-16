@@ -51,6 +51,9 @@
 
   /* The OpenStreetMap frame on the toilet page. */
   --admin-map-height: 18rem;
+  /* The review queue's location maps: their height, and the narrowest before they stack. */
+  --admin-review-map-height: 14rem;
+  --admin-review-map-min: 14rem;
 
   /* Room for the search field's icon. */
   --admin-search-icon-room: 1.5em;
@@ -1013,6 +1016,22 @@ select.input {
   inline-size: 100%;
   block-size: var(--admin-map-height);
   border: 0;
+}
+
+/* "Show on a map" in the review queue: now and proposed side by side, stacked when narrow. */
+.admin-map-pair {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--admin-review-map-min)), 1fr));
+  gap: var(--space-s);
+  margin-block-start: var(--space-2xs);
+}
+
+.admin-map-figure {
+  margin: 0;
+}
+
+.admin-map--review {
+  block-size: var(--admin-review-map-height);
 }
 
 .admin-history {

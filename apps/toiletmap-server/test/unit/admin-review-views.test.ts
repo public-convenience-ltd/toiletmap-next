@@ -192,7 +192,64 @@ describe("review queue view", () => {
       { siteLink: () => null },
     );
     expect(siteless).toContain("<li>Moved 111 m north (more than 50 m)</li>");
-    expect(siteless).not.toContain("Open the proposed location on the map");
+    expect(siteless).not.toContain("Open on the map");
+  });
+
+  it("shows a location on a collapsed OpenStreetMap: both points of a move, one for a new toilet", async () => {
+    const frames = (html: string) =>
+      [...html.matchAll(/<iframe ([^>]*)><\/iframe>/g)].map(([, attributes]) => {
+        const src = /src="([^"]*)"/.exec(attributes)?.[1]?.replaceAll("&amp;", "&") ?? "";
+        const url = new URL(src);
+        return {
+          attributes,
+          origin: url.origin,
+          bbox: url.searchParams.get("bbox"),
+          marker: url.searchParams.get("marker"),
+          title: /title="([^"]*)"/.exec(attributes)?.[1],
+        };
+      });
+
+    const move = await queue([
+      { change: change({ payload: { location: { lat: 51.501, lng: -0.1 } } }), current: loo },
+    ]);
+    expect(move).toContain("<details><summary>Show on a map</summary>");
+    expect(move).not.toMatch(/<details open[^>]*><summary>Show on a map/);
+    const [now, proposed, ...rest] = frames(move);
+    expect(rest).toEqual([]);
+    expect(now.title).toBe("Current location map");
+    expect(proposed.title).toBe("Proposed location map");
+    expect(now.origin).toBe("https://www.openstreetmap.org");
+    expect(now.bbox).toBe(proposed.bbox);
+    expect(now.marker).toBe("51.5,-0.1");
+    expect(proposed.marker).toBe("51.501,-0.1");
+    for (const frame of [now, proposed]) expect(frame.attributes).toContain('loading="lazy"');
+    expect(move).toContain("<figcaption>Now</figcaption>");
+    expect(move).toContain("<figcaption>Proposed</figcaption>");
+    expect(move).toContain(
+      'Open on the map<span class="visually-hidden"> (opens in a new tab)</span></a>',
+    );
+    expect(classesOf(move).filter((name) => !definedClasses.has(name))).toEqual([]);
+
+    const create = await queue([
+      {
+        change: change({
+          type: "create",
+          loo_id: null,
+          payload: { name: "New loo", location: { lat: 51.5, lng: -0.1 } },
+        }),
+      },
+    ]);
+    const [only, ...others] = frames(create);
+    expect(others).toEqual([]);
+    expect(only.title).toBe("Proposed location map");
+    expect(only.marker).toBe("51.5,-0.1");
+    expect(create).not.toContain("<figcaption>Now</figcaption>");
+
+    const nowhere = await queue([
+      { change: change({ payload: { notes: "No location here" } }), current: loo },
+    ]);
+    expect(frames(nowhere)).toEqual([]);
+    expect(nowhere).not.toContain("Show on a map");
   });
 
   it("shows several changes to one toilet as one block, with defined classes", async () => {

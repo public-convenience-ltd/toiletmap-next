@@ -16,6 +16,7 @@ import {
 import { Layout } from "../../components/Layout";
 import { OpeningHours } from "../../components/OpeningHours";
 import { formatDiffLabel, formatDiffValue } from "../../utils/diff-format";
+import { boundsAround, osmEmbedUrl } from "../../utils/osm-embed";
 import { siteUrl } from "../../utils/site-url";
 import { formatDateTime } from "../../utils/time";
 
@@ -132,9 +133,7 @@ export const looDetail = async (c: AppContext) => {
     return loadError(c, 500);
   }
 
-  const mapUrl = loo.location
-    ? `https://www.openstreetmap.org/export/embed.html?bbox=${loo.location.lng - 0.002}%2C${loo.location.lat - 0.002}%2C${loo.location.lng + 0.002}%2C${loo.location.lat + 0.002}&layer=mapnik&marker=${loo.location.lat}%2C${loo.location.lng}`
-    : null;
+  const mapUrl = loo.location ? osmEmbedUrl(boundsAround([loo.location]), loo.location) : null;
 
   // Toilets are changed on the public site, with the same flow as everyone
   // else. Each link is null (and hidden) when PUBLIC_SITE_URL is not set.

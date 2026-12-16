@@ -182,7 +182,10 @@ Queued changes are reviewed at `/admin/pending`, oldest first: approve applies t
 reject closes it. Each card shows only what would change. A move says how far and which way
 it goes; a new toilet lists the toilets already on the map within
 `REVIEW_NEARBY_RADIUS_METRES` (`src/common/constants.ts`); both link to the spot on the site's
-map when `PUBLIC_SITE_URL` is set. A signed-in sender's move of more than
+map when `PUBLIC_SITE_URL` is set. Under "Show on a map", collapsed, are OpenStreetMap embeds
+like the toilet page's: for a move, where it is now and where it would go, side by side with the
+same bounds; for a new toilet, where it would be. They load from openstreetmap.org only when
+opened. A signed-in sender's move of more than
 `MAX_DIRECT_MOVE_METRES` is named as why it was queued; no other reason is stored, so none
 is shown. When the toilet was saved after the change was sent, the card names the fields that
 differ from the toilet as it was then (its audit snapshot), marking those the change also sets,
