@@ -345,8 +345,8 @@
 
 /*
  * The one line under the map (see LocationPicker/line.ts). Plain: navy text, no box. A warning
- * or an error is a compact DS Notice inside it. This wrapper carries its id (the map's
- * description) and its state.
+ * or an error is a DS Notice inside it. This wrapper carries its id (the map's description)
+ * and its state.
  */
 .line {
   margin: 0;

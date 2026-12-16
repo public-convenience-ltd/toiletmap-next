@@ -41,6 +41,8 @@ describe("DuplicatePrompt", () => {
       "There's already a toilet 12 m away: Station toilets. Is it the same one?",
     );
     expect(group.querySelector(".notice")?.classList).toContain("notice--info");
+    // The form's one notice size.
+    expect(group.querySelector(".notice")?.classList).not.toContain("notice--compact");
     expect(group.querySelector(".notice")?.hasAttribute("role")).toBe(false);
     expect(view.getByRole("link", { name: "Edit that toilet" }).getAttribute("href")).toBe(
       "/loos/abc%2F1/edit",

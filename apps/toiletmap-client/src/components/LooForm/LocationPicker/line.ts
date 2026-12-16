@@ -41,8 +41,8 @@ export type JumpKind = "search" | "gps" | "coords";
 
 /**
  * - plain: navy text, no box (a big move too: the box would add nothing to the words);
- * - warning: a compact amber Notice (a rough "Use my location" fix);
- * - error: a compact error Notice (a geolocation error, or Save blocked by this line).
+ * - warning: an amber Notice (a rough "Use my location" fix);
+ * - error: an error Notice (a geolocation error, or Save blocked by this line).
  */
 type LineTone = "plain" | "warning" | "error";
 
@@ -83,8 +83,8 @@ export interface LineState {
 
 /**
  * "Moved 128 m south, so a moderator will check it before it goes live." for someone whose
- * changes go live; just the distance for anyone else (the notice above the form already says a
- * moderator checks every change of theirs).
+ * changes go live; just the distance for anyone else (the line beside the Save button already
+ * says a moderator checks every change of theirs).
  */
 export const bigMoveText = (move: MoveSummary, canWriteDirectly: boolean) =>
   canWriteDirectly

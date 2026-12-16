@@ -162,13 +162,16 @@ export const ADD_MODERATOR_WILL_CHECK =
  * Editing a toilet this visitor already has a change waiting on: each queued edit is its own
  * pending change against the live toilet, and the form loads the live toilet.
  */
-const pendingSuggestionNotice = (at: string) =>
-  `You already have a change to this toilet waiting for review, sent ${formatSuggestedOn(at)}. This form shows the toilet as it is on the map now, without that change. Anything you send now is reviewed as a separate change, and a moderator will see both.`;
+const PENDING_SUGGESTION_TITLE = "You have a change to this toilet waiting for review";
+const PENDING_SUGGESTION_BODY =
+  "This form shows the toilet as it is on the map now. Anything you send is reviewed separately.";
 /** Added to the queued screen when an earlier change of theirs to this toilet is still waiting. */
 export const EARLIER_CHANGE_WAITING =
   "Your earlier change to this toilet is still waiting too; a moderator will check each one.";
 /** Read out with the disabled "No changes to save" button on the edit form. */
 export const NO_CHANGES_HINT = "Change any answer to save.";
+/** The id of the line beside the Save button that says what saving will do. */
+const SAVE_NOTICE_ID = "save-notice";
 
 /**
  * Two `?lat&lng` spots (or a pin and a spot) closer than this are the same place: a restored
@@ -237,13 +240,6 @@ const focusField = (id: string, scroll = true) => {
         ));
   (focusable ?? target).focus(scroll ? undefined : { preventScroll: true });
   if (scroll) target.scrollIntoView?.({ block: "center" });
-};
-
-const formatSuggestedOn = (iso: string): string => {
-  const date = new Date(iso);
-  return Number.isNaN(date.getTime())
-    ? "recently"
-    : `on ${date.toLocaleDateString("en-GB", { day: "numeric", month: "long" })}`;
 };
 
 interface QuestionProps {
@@ -939,10 +935,10 @@ export default function LooForm({
     isAuthenticated && queueMode && !canWriteDirectly
       ? queuedExplanation("queue_mode", mode === "add" ? "add" : "edit")
       : null;
-  // Says what a save will do: as the server answered when the page loaded, signed-in users'
-  // changes go live straight away (the server may still queue one, and the queued screen then
-  // says why). After a kept big move it says nothing: the line under the map says a moderator
-  // checks it.
+  // Says what a save will do, as plain text by the Save button: as the server answered when the
+  // page loaded, signed-in users' changes go live straight away (the server may still queue one,
+  // and the queued screen then says why). After a kept big move it says nothing: the line under
+  // the map says a moderator checks it.
   const saveNotice =
     queueModeNote ??
     (mode === "add"
@@ -956,6 +952,11 @@ export default function LooForm({
         : MODERATOR_WILL_CHECK);
   // Why Save is disabled, for screen readers (the label already says "No changes to save").
   const saveHint = mode === "edit" && changeCount === 0 && !sending ? NO_CHANGES_HINT : null;
+  // The review sheet says the same thing while it is open.
+  const showSaveNotice = saveNotice !== null && !reviewOpen;
+  const saveDescribedBy =
+    [showSaveNotice && SAVE_NOTICE_ID, saveHint && "save-hint"].filter(Boolean).join(" ") ||
+    undefined;
 
   return (
     <form ref={formRef} class={styles.page} onSubmit={handleSubmit} noValidate>
@@ -964,80 +965,8 @@ export default function LooForm({
         Answer what you know. Anything you're not sure about can stay as “Don't know”.
       </p>
 
-      {saveNotice && (
-        <div class={styles.saveNotice}>
-          <Notice tone="info" size="compact" announce="off">
-            <p>
-              {saveNotice}
-              {!isAuthenticated && (
-                <>
-                  {" "}
-                  <a
-                    href={loginHref(currentPath(fallbackPath))}
-                    onClick={() => {
-                      // Changes so far are kept as a draft and restored after signing in.
-                      allowUnloadRef.current = true;
-                    }}
-                  >
-                    Sign in
-                  </a>
-                </>
-              )}
-            </p>
-          </Notice>
-        </div>
-      )}
-
-      {pendingSuggestion && (
-        <div class={styles.restored}>
-          <Notice tone="info" announce="off">
-            {pendingSuggestionNotice(pendingSuggestion.at)}
-          </Notice>
-        </div>
-      )}
-
-      {draftRestored && (
-        <div class={styles.restored}>
-          <Notice
-            tone="info"
-            announce="off"
-            action={{ label: "Discard", onClick: discardRestoredDraft }}
-          >
-            Restored your unsaved changes.
-            {start.pinSkipped && " The map is where you asked, not where your earlier pin was."}
-          </Notice>
-        </div>
-      )}
-
-      {draftConflicts && (
-        <div class={styles.restored}>
-          <Notice
-            tone="warning"
-            title={CONFLICT_MESSAGE}
-            headingLevel={2}
-            announce="assertive"
-            actions={
-              <>
-                <Button type="button" variant="primary" onClick={() => setDraftConflicts(null)}>
-                  Keep their version
-                </Button>
-                <Button type="button" variant="secondary" onClick={restoreMyDraftValues}>
-                  Use my changes instead
-                </Button>
-              </>
-            }
-          >
-            <p>You'd also changed these, so we're showing their newer version instead of yours:</p>
-            <ul class={styles.errorList}>
-              {draftConflicts.fields.map((field) => (
-                <li key={field}>{FIELD_LABELS[field]}</li>
-              ))}
-            </ul>
-            <p>Check them before you save, or put your own back.</p>
-          </Notice>
-        </div>
-      )}
-
+      {/* What needs acting on first (errors, then a draft conflict), then what is only
+          information (a change already waiting, a restored draft). */}
       {errorEntries.length > 0 && (
         <div ref={errorSummaryRef} tabIndex={-1} class={styles.errorSummary}>
           <Notice tone="error" title="There's a problem" headingLevel={2}>
@@ -1144,6 +1073,56 @@ export default function LooForm({
           </Notice>
         )}
       </div>
+
+      {draftConflicts && (
+        <div class={styles.restored}>
+          <Notice
+            tone="warning"
+            title={CONFLICT_MESSAGE}
+            headingLevel={2}
+            announce="assertive"
+            actions={
+              <>
+                <Button type="button" variant="primary" onClick={() => setDraftConflicts(null)}>
+                  Keep their version
+                </Button>
+                <Button type="button" variant="secondary" onClick={restoreMyDraftValues}>
+                  Use my changes instead
+                </Button>
+              </>
+            }
+          >
+            <p>You'd also changed these, so we're showing their newer version instead of yours:</p>
+            <ul class={styles.errorList}>
+              {draftConflicts.fields.map((field) => (
+                <li key={field}>{FIELD_LABELS[field]}</li>
+              ))}
+            </ul>
+            <p>Check them before you save, or put your own back.</p>
+          </Notice>
+        </div>
+      )}
+
+      {pendingSuggestion && (
+        <div class={styles.restored}>
+          <Notice tone="info" title={PENDING_SUGGESTION_TITLE} headingLevel={2} announce="off">
+            {PENDING_SUGGESTION_BODY}
+          </Notice>
+        </div>
+      )}
+
+      {draftRestored && (
+        <div class={styles.restored}>
+          <Notice
+            tone="info"
+            announce="off"
+            action={{ label: "Discard", onClick: discardRestoredDraft }}
+          >
+            Restored your unsaved changes.
+            {start.pinSkipped && " The map is where you asked, not where your earlier pin was."}
+          </Notice>
+        </div>
+      )}
 
       <div class={styles.questions}>
         <Question
@@ -1305,6 +1284,28 @@ export default function LooForm({
         </p>
       )}
 
+      {/* What Save will do, beside the bar that holds it (the Save button's description). */}
+      {showSaveNotice && (
+        <p id={SAVE_NOTICE_ID} class={styles.saveLine}>
+          <span>{saveNotice}</span>
+          {!isAuthenticated && (
+            <>
+              {" "}
+              <a
+                href={loginHref(currentPath(fallbackPath))}
+                onClick={() => {
+                  // Changes so far are kept as a draft and restored after signing in.
+                  allowUnloadRef.current = true;
+                }}
+              >
+                Sign in to keep track of your changes
+              </a>
+              .
+            </>
+          )}
+        </p>
+      )}
+
       <div
         class={[styles.actionBar, actionBarHidden && styles.actionBarHidden]
           .filter(Boolean)
@@ -1329,7 +1330,7 @@ export default function LooForm({
             variant="primary"
             class={styles.saveButton}
             disabled={sending || !canSave}
-            aria-describedby={saveHint ? "save-hint" : undefined}
+            aria-describedby={saveDescribedBy}
           >
             {saveLabel}
           </Button>

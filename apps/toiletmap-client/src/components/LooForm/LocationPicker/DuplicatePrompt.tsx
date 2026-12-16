@@ -44,7 +44,6 @@ export default function DuplicatePrompt({
     >
       <Notice
         tone={promptBlocked ? "error" : "info"}
-        size="compact"
         announce="off"
         title={
           <span id={labelId}>
