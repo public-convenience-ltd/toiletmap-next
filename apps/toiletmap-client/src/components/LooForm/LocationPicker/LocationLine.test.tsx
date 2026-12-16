@@ -20,11 +20,11 @@ describe("LocationLine", () => {
     expect(show({ text: INSTRUCTION, tone: "plain" }, true).dataset.busy).toBe("true");
   });
 
-  it("is a default-size warning Notice that is not announced", () => {
+  it("is a compact warning Notice that is not announced", () => {
     const line = show({ text: "Moved 30 m north. Check the pin.", tone: "warning" });
     const notice = line.querySelector(".notice");
     expect(notice?.classList).toContain("notice--warning");
-    expect(notice?.classList).not.toContain("notice--compact");
+    expect(notice?.classList).toContain("notice--compact");
     expect(notice?.hasAttribute("role")).toBe(false);
     expect(notice?.textContent).toBe("Moved 30 m north. Check the pin.");
     expect(line.querySelector(`#${LOCATION_ERROR_ID}`)).toBeNull();

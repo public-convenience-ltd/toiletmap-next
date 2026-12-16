@@ -41,8 +41,8 @@ export type JumpKind = "search" | "gps" | "coords";
 
 /**
  * - plain: navy text, no box (a big move too: the box would add nothing to the words);
- * - warning: an amber Notice (a rough "Use my location" fix);
- * - error: an error Notice (a geolocation error, or Save blocked by this line).
+ * - warning: a compact amber Notice (a rough "Use my location" fix);
+ * - error: a compact error Notice (a geolocation error, or Save blocked by this line).
  */
 type LineTone = "plain" | "warning" | "error";
 

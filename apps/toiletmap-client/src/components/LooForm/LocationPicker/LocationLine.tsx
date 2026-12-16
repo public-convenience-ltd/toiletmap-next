@@ -9,7 +9,7 @@ export interface LocationLineProps {
   busy: boolean;
 }
 
-/** The one line under the map: plain text, or a warning / error Notice. */
+/** The one line under the map: plain text, or a compact warning / error Notice. */
 export default function LocationLine({ line, busy }: LocationLineProps) {
   // The inline error for a blocked Save carries the error id; a geolocation error is an alert.
   const text =
@@ -34,6 +34,7 @@ export default function LocationLine({ line, busy }: LocationLineProps) {
           // reliably read out.
           key={line.alert ? "alert" : line.tone}
           tone={line.tone}
+          size="compact"
           announce={line.alert ? "assertive" : "off"}
         >
           {text}

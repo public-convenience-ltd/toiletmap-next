@@ -1786,7 +1786,7 @@ describe("LooForm save notice", () => {
     expect(saveButton()).not.toHaveAttribute("aria-describedby");
   });
 
-  it("has no compact notices: every banner on the form is the one size", async () => {
+  it("keeps the notices at the top of the form one size: none is compact", async () => {
     const user = userEvent.setup();
     localStorage.setItem(
       pendingKey(LOO_ID),
@@ -1800,9 +1800,16 @@ describe("LooForm save notice", () => {
     renderEdit(makeLoo(), false);
     await user.clear(nameInput());
     await user.click(saveButton());
-    await screen.findByText("There's a problem");
-    expect(document.querySelectorAll(".notice").length).toBeGreaterThanOrEqual(2);
-    expect(document.querySelector(".notice--compact")).toBeNull();
+    const summary = (await screen.findByText("There's a problem")).closest(".notice");
+    const waiting = screen.getByRole("heading", { name: WAITING }).closest(".notice");
+    // The banners above the questions (error summary, alerts, draft conflict, waiting change,
+    // restored draft), not the location picker's own notices inside its question card.
+    const firstQuestion = nameInput().closest("section") as HTMLElement;
+    const top = Array.from(document.querySelectorAll(".notice")).filter(
+      (el) => el.compareDocumentPosition(firstQuestion) & Node.DOCUMENT_POSITION_FOLLOWING,
+    );
+    expect(top).toEqual(expect.arrayContaining([summary, waiting]));
+    for (const notice of top) expect(notice.classList).not.toContain("notice--compact");
   });
 
   it("tells a signed-in user adding a toilet it goes on the map straight away", () => {
