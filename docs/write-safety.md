@@ -61,10 +61,11 @@ change is shown only to the account that made it ([client README](../apps/toilet
 `{direct: false, reason: "read_only"}`. `largeMovesDirect` says whether a move of more than
 `MAX_DIRECT_MOVE_METRES` would be applied too: `direct` and a confirmed admin, the same `admin`
 that `updateLoo` reads before queueing a `large_move`. It leaves out the daily cap. It is per
-caller and never cached. The site asks it for a signed-in visitor before showing a form
-(`loadWriteAccess` in `apps/toiletmap-client/src/server/writeAccess.ts`), so what it promises
-before a save is the server's answer; if the server can't answer, or answers `read_only`, it
-goes by the access token as before, and promises no large move goes live.
+caller and never cached. The site asks it, for a signed-in visitor whose token is unexpired,
+on every page that says whether a change goes live (`loadWriteAccess` in
+`apps/toiletmap-client/src/server/writeAccess.ts`), so what it promises before a save is the
+server's answer; if the server can't answer, or answers `read_only`, it goes by the access
+token alone (`canWriteDirectlyFromToken`), and promises no large move goes live.
 
 ## Order of checks
 
@@ -150,8 +151,7 @@ from the toilet as it is then, and the card warns when the base is stale
 ([moderation](#moderation)).
 
 Several queued edits to one toilet stay separate pending changes, each against the toilet as
-it was when sent; the review queue shows them together, oldest first, and where two change the
-same field the one approved last is kept. The edit form says when the visitor already has one
+it was when sent ([moderation](#moderation)). The edit form says when the visitor already has one
 waiting, and that it shows the toilet without it.
 
 ## Daily cap
@@ -186,14 +186,13 @@ it goes, and when that is more than `MAX_DIRECT_MOVE_METRES`; a new toilet lists
 already on the map within `REVIEW_NEARBY_RADIUS_METRES` (`src/common/constants.ts`); both link
 to the spot on the site's map when `PUBLIC_SITE_URL` is set. Under "Show on a map", collapsed,
 are OpenStreetMap embeds like the toilet page's: for a move, where it is now and where it would
-go, side by side with the same bounds; for a new toilet, where it would be. The browser defers
-them (`loading="lazy"` in a closed `<details>`); one with scripting off loads them with the
-page. Why a change was queued is not stored, so the card does not say. When the toilet was
-saved after the change was sent, the card names the fields that
-differ from the toilet as it was then (its audit snapshot), marking those the change also sets,
-or only warns when the audit trail has no snapshot of that version. Approval is bound to the
-version the moderator saw (`reviewedUpdatedAt`): if the toilet changes in between, nothing is
-applied. A stored change is read with the current schemas
+go, side by side with the same bounds; for a new toilet, where it would be. Why a change was
+queued is not stored, so the card does not say. When the toilet was saved after the change was
+sent, the card names the fields that differ from the toilet as it was then (its audit
+snapshot), marking those the change also sets, or only warns when the audit trail has no
+snapshot of that version. Approval is bound to the version the moderator saw
+(`reviewedUpdatedAt`): if the toilet changes in between, nothing is applied. A stored change
+is read with the current schemas
 (`src/services/pending-change/payloads.ts`); one they refuse is shown as unreadable and cannot
 be approved, so it stays in the queue until it is rejected or the reader is fixed. A new toilet queued without a location is one of these; its card says to reject
 it. The page shows the submitter's contributor name or "Not signed in", never
@@ -267,7 +266,8 @@ anything a person typed.
 ## Tests
 
 `test/integration/loos.trust.spec.ts`, `loos.write-guards.spec.ts`, `loos.daily-cap.spec.ts`,
-`loos.write-mode.spec.ts`, `write-attribution.spec.ts` and the `pending-change.*` specs.
+`loos.write-mode.spec.ts`, `loos.write-access.spec.ts`, `write-attribution.spec.ts` and the
+`pending-change.*` specs.
 `test/unit/write-routes.test.ts` lists every route of the app that is not a GET, so a new one
 fails until it is reviewed against this page.
 Tests set the daily cap very high (`test/integration/utils/env.ts`) and fake KV with

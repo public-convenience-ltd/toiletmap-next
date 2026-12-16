@@ -47,7 +47,7 @@ documented body and parameters against the schemas it validates with.
 | Group | Routes |
 | --- | --- |
 | Health | `GET /health/live`, `GET /health/ready` (503 `degraded` when the database fails), `GET /` |
-| Loos, read | `GET /api/loos/:id`, `?ids=`, `/dump`, `/updates`, `/geohash/:prefix`, `/proximity`, `/search`, `/statistics`, `/:id/reports` |
+| Loos, read | `GET /api/loos/:id`, `?ids=`, `/dump`, `/updates`, `/geohash/:prefix`, `/proximity`, `/search`, `/statistics`, `/:id/reports`, `/write-access` |
 | Loos, write | `POST /api/loos`, `PUT /api/loos/:id`, `POST /api/loos/:id/report`, `/restore`, `/verify` |
 | Other | `GET /api/areas`, `POST /api/feedback`, `GET /api/geocode`, `GET /api/contributions` (the signed-in caller's own; [attribution](../../docs/write-safety.md#attribution)) |
 | Legacy | `GET`/`POST /api/graphql` (below) |
@@ -281,8 +281,9 @@ open it: [admin access](../../docs/auth.md#admin-access).
   (`loading="lazy"` in a closed `<details>`); with scripting off it loads with the page.
 - **Links to the site.** The admin has no forms for toilets. `siteUrl()`
   (`src/admin/utils/site-url.ts`) builds links to the site's add, edit, remove and restore
-  pages from the var `PUBLIC_SITE_URL`: `http://localhost:4321` in development, the branch's
-  own client in a preview (set by `deploy-preview.yml`) and the production client otherwise.
+  pages, and the review queue's links to a spot on the map, from the var `PUBLIC_SITE_URL`:
+  `http://localhost:4321` in development, the branch's own client in a preview (set by
+  `deploy-preview.yml`) and the production client otherwise.
   Without a valid value the links are hidden. The two workers keep separate sessions, so an
   admin may need to sign in on the site too.
 - **Overview.** `/admin` opens on aggregate figures from `InsightsService`

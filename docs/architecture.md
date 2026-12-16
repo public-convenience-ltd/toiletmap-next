@@ -196,9 +196,9 @@ Order of `app.use` and `app.route` in `apps/toiletmap-server/src/app.ts`:
 8. Read rate limit on `/api/*`.
 9. Legacy GraphQL router. It is mounted before auth, so it never sees the caller.
 10. `optionalAuth` on `/api/*`.
-11. `/api/loos`, `/api/areas`, `/api/feedback`, `/api/geocode`. Geocode first refuses
-    callers other than the site's worker when `SITE_PROXY_SECRET` is set, then applies its
-    per-IP limit, the edge cache and the Nominatim budget.
+11. `/api/loos`, `/api/areas`, `/api/contributions`, `/api/feedback`, `/api/geocode`. Geocode
+    first refuses callers other than the site's worker when `SITE_PROXY_SECRET` is set, then
+    applies its per-IP limit, the edge cache and the Nominatim budget.
 12. `notFound` (404 JSON) and `onError`. `/admin` has its own pages for both
     (`src/admin/index.tsx`).
 
@@ -259,7 +259,9 @@ Facts that matter when you change them:
 - **Geohash queries** are case-sensitive prefix matches. The REST route lower-cases the prefix
   first (`geohashParamSchema`); legacy GraphQL passes it through unchanged. The shortest REST
   prefix is `MIN_GEOHASH_PREFIX_LENGTH`.
-- **Proximity** uses `ST_DistanceSphere` (`src/services/loo/sql.ts`). There is no GIST index.
+- **Proximity** uses `ST_DistanceSphere` (`src/services/loo/sql.ts`), which no index serves.
+  `ST_DWithin` queries (the review queue's nearby toilets, a repeated new-toilet save) use the
+  GiST index `idx_toilets_geography`.
 - **Features** (`accessible`, `radar`, `baby_change` and the rest) are nullable booleans:
   `null` means unknown.
 - **Removal** is a soft delete: `active = false`, with `removal_category`, `removal_reason` and
@@ -375,7 +377,8 @@ Islands get no env: the worker reads env server-side through `cloudflare:workers
 [client README](../apps/toiletmap-client/README.md).
 
 The REST response shapes the site reads (a toilet, the lists, search, statistics, place
-search and queued-write bodies, the dataset manifest and its file table), the limits both
+search, queued-write, write-access and contributions bodies, the dataset manifest and its
+file table), the limits both
 sides enforce, the map's filter bitmask and the postcode patterns are in
 `packages/api-contract`. Its schemas drop fields they do not know, because the two
 workers deploy separately; the server's integration tests check that the REST read
