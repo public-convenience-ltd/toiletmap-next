@@ -150,6 +150,6 @@ values in `apps/toiletmap-client/wrangler.jsonc`. Secrets are set with `wrangler
   "Test User" token, which carries `access:admin`.
 - Real Auth0 locally: put its values in `.dev.vars` (server or client); `.dev.vars` overrides
   `env.development`. With a server `.dev.vars`, Wrangler ignores the server's `.env`.
-- Vitest starts its own mock on a random port with a new key and issues tokens with
-  `getTestContext().issueToken()` (see [testing](testing.md)). Playwright runs
+- The server's integration tests start their own mock on a random port with a new key and
+  issue tokens with `getTestContext().issueToken()` (see [testing](testing.md)). Playwright runs
   `pnpm auth:server`, so locally it keeps the key too.

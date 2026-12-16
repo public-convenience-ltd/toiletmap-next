@@ -158,6 +158,8 @@ time), and `serverFetch`'s retry while the server restarts (`support/api.ts`).
 **Map freshness.** `freshness.spec.ts` triggers a sync with a `visibilitychange` event
 (`triggerMapSync`) instead of waiting for the poll, and reads the IndexedDB cache directly
 (`readMapCache`). After a signed-in save, use `waitForSaved` (`support/form.ts`).
+`offline.spec.ts` covers toilets opened with no connection and reads the saved details from
+IndexedDB.
 
 **Details panel.** The panel is a strip along the bottom of the map, as on the original site.
 Expanded, its Close collapses it; collapsed, its Close closes it. `panel.spec.ts` covers
