@@ -39,7 +39,7 @@ const envWith = (respond: (request: Request) => Response | Promise<Response>) =>
     API: {
       fetch: async (request: Request) => {
         requests.push(request);
-        return respond(request);
+        return await respond(request);
       },
     },
   };
