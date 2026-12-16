@@ -34,9 +34,14 @@ describe("siteNavLinks", () => {
       { href: "/loos/add", label: "Add a toilet", button: true },
       { href: "/auth/login", label: "Sign in" },
     ]);
-    // Signed in: their own contributions, beside Sign out.
-    expect(siteNavLinks({ isAuthenticated: true, signInHref: "/auth/login" }).slice(-2)).toEqual([
-      { href: "/contributions", label: "Your contributions" },
+    // Signed in: their own contributions with the plain links, before the button; Sign out last.
+    expect(siteNavLinks({ isAuthenticated: true, signInHref: "/auth/login" })).toEqual([
+      { href: "/about", label: "About" },
+      { href: "/posts", label: "Blog" },
+      { href: "/contact", label: "Contact" },
+      { href: "/feedback", label: "Feedback" },
+      { href: "/contributions", label: "Contributions" },
+      { href: "/loos/add", label: "Add a toilet", button: true },
       { href: "/auth/logout", label: "Sign out" },
     ]);
   });

@@ -33,6 +33,8 @@ const admin = () => bearer({ sub: "auth0|write-access-admin", permissions: ["acc
 const blocked = () => bearer({ sub: BLOCKED_SUB });
 const unconfirmed = () => bearer({ sub: LOOKUP_FAILS_SUB });
 
+const LONDON = { lat: 51.5072, lng: -0.1276 };
+
 const withMode = (mode: string): Partial<Env> => ({ SETTINGS: settingsWithWriteMode(mode) });
 
 const askWriteAccess = (headers: Headers, env?: Partial<Env>) =>
@@ -47,40 +49,36 @@ const expectAnswer = async (response: Response, expected: object) => {
 
 describe("GET /api/loos/write-access", () => {
   it.each([
-    ["anonymous", anonymous, undefined, { direct: false }],
-    ["signed in", contributor, undefined, { direct: true }],
-    ["blocked in Auth0", blocked, undefined, { direct: false }],
-    ["block status unknown", unconfirmed, undefined, { direct: false }],
-    ["an admin", admin, undefined, { direct: true }],
+    ["anonymous", anonymous, undefined, { direct: false, largeMovesDirect: false }],
+    ["signed in", contributor, undefined, { direct: true, largeMovesDirect: false }],
+    ["blocked in Auth0", blocked, undefined, { direct: false, largeMovesDirect: false }],
+    ["block status unknown", unconfirmed, undefined, { direct: false, largeMovesDirect: false }],
+    ["an admin", admin, undefined, { direct: true, largeMovesDirect: true }],
     [
       "signed in, queue mode",
       contributor,
       withMode("queue"),
-      {
-        direct: false,
-        reason: "queue_mode",
-      },
+      { direct: false, reason: "queue_mode", largeMovesDirect: false },
     ],
-    ["an admin, queue mode", admin, withMode("queue"), { direct: true }],
+    ["an admin, queue mode", admin, withMode("queue"), { direct: true, largeMovesDirect: true }],
     [
       "anonymous, queue mode",
       anonymous,
       withMode("queue"),
-      {
-        direct: false,
-        reason: "queue_mode",
-      },
+      { direct: false, reason: "queue_mode", largeMovesDirect: false },
     ],
     [
       "signed in, read-only",
       contributor,
       withMode("read-only"),
-      {
-        direct: false,
-        reason: "read_only",
-      },
+      { direct: false, reason: "read_only", largeMovesDirect: false },
     ],
-    ["an admin, read-only", admin, withMode("read-only"), { direct: false, reason: "read_only" }],
+    [
+      "an admin, read-only",
+      admin,
+      withMode("read-only"),
+      { direct: false, reason: "read_only", largeMovesDirect: false },
+    ],
   ] as const)(
     "%s: %j, which a write by the same caller then gets",
     async (_caller, headers, env, expected) => {
@@ -109,11 +107,45 @@ describe("GET /api/loos/write-access", () => {
 
   it("never gives one caller another's answer", async () => {
     // The same URL, one caller after the other: an edge or shared cache would replay the first.
-    await expectAnswer(await askWriteAccess(admin()), { direct: true });
-    await expectAnswer(await askWriteAccess(anonymous()), { direct: false });
-    await expectAnswer(await askWriteAccess(contributor()), { direct: true });
-    await expectAnswer(await askWriteAccess(blocked()), { direct: false });
+    await expectAnswer(await askWriteAccess(admin()), { direct: true, largeMovesDirect: true });
+    await expectAnswer(await askWriteAccess(anonymous()), {
+      direct: false,
+      largeMovesDirect: false,
+    });
+    await expectAnswer(await askWriteAccess(contributor()), {
+      direct: true,
+      largeMovesDirect: false,
+    });
+    await expectAnswer(await askWriteAccess(blocked()), { direct: false, largeMovesDirect: false });
   });
+
+  it.each([
+    ["an admin", admin, undefined],
+    ["signed in", contributor, undefined],
+    ["an admin, queue mode", admin, withMode("queue")],
+    ["signed in, queue mode", contributor, withMode("queue")],
+  ] as const)(
+    "%s: largeMovesDirect is whether a move of more than 50 m is then applied",
+    async (_caller, headers, env) => {
+      const response = await askWriteAccess(headers(), env);
+      const { largeMovesDirect } = await readContract(response, WriteAccessResponseSchema);
+
+      // MAX_DIRECT_MOVE_METRES is 50: 100 m north is well past it.
+      const loo = await fixtures.loos.create({ location: LONDON });
+      const write = await callApi(
+        `/api/loos/${loo.id}`,
+        jsonRequest(
+          "PUT",
+          { location: { lat: LONDON.lat + 100 / 111_320, lng: LONDON.lng } },
+          headers(),
+        ),
+        { env },
+      );
+      expect(write.status).toBe(largeMovesDirect ? 200 : 202);
+      if (write.status === 202)
+        cleanupManager.trackPendingChange((await readJson<QueuedBody>(write)).id);
+    },
+  );
 
   it("is not taken for a loo id, and refuses query parameters", async () => {
     const response = await callApi("/api/loos/write-access?x=1");

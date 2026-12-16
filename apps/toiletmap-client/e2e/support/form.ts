@@ -25,7 +25,10 @@ export function locationPicker(page: Page) {
       .locator('[aria-roledescription="map"]')
       .locator("..")
       .getByText("Choose Change location to move the pin."),
-    /** A move over 50 m, for someone whose changes go live: the line's one sentence. */
+    /**
+     * A move over 50 m, for someone whose changes go live but whose big moves a moderator
+     * checks: the line's one sentence.
+     */
     bigMoveLine: page
       .locator("#location-line")
       .getByText(/^Moved [\d.]+ k?m [a-z-]+, so a moderator will check it before it goes live\.$/),

@@ -120,7 +120,7 @@ export default function Contributions({ contributions, paged }: ContributionsPro
         <p>No older changes.</p>
       ) : (
         <p>
-          You haven't changed anything on the map yet. <a href="/loos/add">Add a toilet</a>
+          No changes listed yet. <a href="/loos/add">Add a toilet</a>
         </p>
       )}
       {nextBefore && (
@@ -131,7 +131,11 @@ export default function Contributions({ contributions, paged }: ContributionsPro
         </p>
       )}
 
-      <p>This lists changes you made while signed in. Older changes may not appear.</p>
+      {/* Changes from before launch carry no account, so a long-time contributor sees none. */}
+      <p>
+        This page lists changes you make on this version of the Toilet Map while signed in. Changes
+        you made before it launched are still on the map, but aren't listed here.
+      </p>
     </>
   );
 }

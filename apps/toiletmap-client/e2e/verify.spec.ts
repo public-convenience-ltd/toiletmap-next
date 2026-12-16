@@ -1,5 +1,6 @@
 import { getLoo } from "./support/api";
 import { expect, test } from "./support/fixtures";
+import { toasts } from "./support/form";
 import { detailsPanelHeading, expectDetailsExpanded } from "./support/map";
 
 /**
@@ -36,9 +37,10 @@ test.describe("verify", () => {
     await expect(page.getByText("Is this information correct?")).toBeVisible();
     await page.getByRole("button", { name: VERIFY_LABEL }).click();
     expect((await sent).status()).toBe(200);
-    await expect(page.locator(".toilet-panel").getByRole("status")).toContainText("Thanks!");
+    // The thanks is a toast; the question and "Yes" stay (banners.spec.ts checks where).
+    await expect(toasts(page)).toContainText("Thanks!");
     await expect(page.getByText(`Last verified: ${formatDate(new Date())}, `)).toBeVisible();
-    await expect(page.getByRole("button", { name: VERIFY_LABEL })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: VERIFY_LABEL })).toBeVisible();
 
     const after = await getLoo(loo.id);
     expect(Date.now() - Date.parse(String(after.verifiedAt))).toBeLessThan(5 * 60_000);

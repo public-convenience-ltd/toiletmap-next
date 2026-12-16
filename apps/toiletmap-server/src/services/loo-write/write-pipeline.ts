@@ -164,15 +164,21 @@ export const decideWrite = async (
 /**
  * GET /loos/write-access: what {@link decideWrite} decides for this caller now,
  * asked as a write asks it (`isConfirmedAdmin`, then `decideWrite`), so the
- * site's promise before a save cannot drift from the write. What depends on
- * the change itself (a large move, the daily cap) is left out. In read-only
- * mode every write is refused, so that is the answer.
+ * site's promise before a save cannot drift from the write. The daily cap,
+ * which depends on what the account has already done, is left out. In
+ * read-only mode every write is refused, so that is the answer.
  */
 export const writeAccess = async (
   req: Pick<WriteRequest, "writeMode" | "canWriteDirectly" | "isConfirmedAdmin">,
 ): Promise<WriteAccessResponse> => {
-  if (req.writeMode === "read-only") return { direct: false, reason: "read_only" };
-  return decideWrite(req, await req.isConfirmedAdmin());
+  if (req.writeMode === "read-only") {
+    return { direct: false, reason: "read_only", largeMovesDirect: false };
+  }
+  const admin = await req.isConfirmedAdmin();
+  const decision = await decideWrite(req, admin);
+  // The same fact updateLoo reads to queue a big move
+  // (`if (!admin && isLargeMove(...))`), so the promise and the write agree.
+  return { ...decision, largeMovesDirect: decision.direct && admin };
 };
 
 /**

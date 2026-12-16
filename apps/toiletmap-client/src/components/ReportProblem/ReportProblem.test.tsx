@@ -391,7 +391,7 @@ describe("ReportProblem — confirm and submit", () => {
     await continueToConfirm(user);
     expect(
       screen.getByText(
-        "Moderators are checking every change at the moment, so they'll check your report before the toilet comes off the map.",
+        "Moderators are checking every change at the moment, so the toilet will come off the map if a moderator approves your report.",
       ),
     ).toBeInTheDocument();
     expect(screen.queryByText(/straight away/)).toBeNull();
@@ -487,7 +487,9 @@ describe("ReportProblem — confirm and submit", () => {
     });
     // Told beforehand a moderator checks it: the same wording as ever, no reason.
     expect(
-      screen.getByText("High Street toilets stays on the map until they've checked it."),
+      screen.getByText(
+        "High Street toilets stays on the map unless a moderator approves your report.",
+      ),
     ).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Back to the toilet" })).toHaveAttribute(
       "href",
@@ -514,10 +516,10 @@ describe("ReportProblem — confirm and submit", () => {
       await screen.findByText("Thanks — a moderator will review your report"),
     ).toBeInTheDocument();
     const explanation = screen.getByText(
-      "Moderators are checking every change at the moment, so they'll check your report before the toilet comes off the map.",
+      "Moderators are checking every change at the moment, so the toilet will come off the map if a moderator approves your report.",
     );
     expect(explanation.closest(".notice")?.classList).toContain("notice--info");
-    expect(screen.queryByText(/stays on the map until/)).toBeNull();
+    expect(screen.queryByText(/stays on the map unless/)).toBeNull();
     expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
     expect(screen.queryByText(/straight away/)).toBeNull();
     // Signed in: the report waits on their contributions page, and no sign-in is offered.
@@ -540,7 +542,7 @@ describe("ReportProblem — confirm and submit", () => {
     await user.click(submitButton());
     await user.click(await screen.findByRole("button", { name: "Undo" }));
     const explanation = await screen.findByText(
-      "You've removed, restored or moved a lot of toilets recently, so a moderator will check your request before the toilet goes back on the map.",
+      "You've removed, restored or moved a lot of toilets recently, so the toilet will go back on the map if a moderator approves your request.",
     );
     expect(explanation.closest(".notice")?.classList).toContain("notice--info");
     expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Undo requested");

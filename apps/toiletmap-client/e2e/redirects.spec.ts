@@ -1,5 +1,5 @@
 import { expect, test } from "./support/fixtures";
-import { waitForMap } from "./support/map";
+import { remembersViewAt, waitForMap } from "./support/map";
 
 /**
  * Legacy URLs (src/utils/legacyRedirects.ts; the full table is unit-tested in
@@ -34,14 +34,15 @@ test.describe("legacy URLs", () => {
       "?lat=53.8008&lng=-1.5491&zoom=15&utm_source=old",
     );
     await waitForMap(page);
-    // The link's view is where the map opened, not the remembered or default view.
-    const add = page.getByRole("link", { name: /add a toilet here/i }).first();
-    await expect(add).toHaveAttribute("href", /lat=53\.8008&lng=-1\.5491/);
+    // The link's view is where the map opened, not the remembered or default view: the map
+    // remembers it (where "Add a toilet", here or in the header, opens the add form).
+    const spot = { lat: 53.8008, lng: -1.5491 };
+    await expect.poll(() => remembersViewAt(page, spot)).toBe(true);
     // Once open, the view leaves the address bar (other parameters stay), and a reload
     // opens where the map is: here, as it hasn't moved.
     await expect.poll(() => new URL(page.url()).search).toBe("?utm_source=old");
     await page.reload();
     await waitForMap(page);
-    await expect(add).toHaveAttribute("href", /lat=53\.8008&lng=-1\.5491/);
+    await expect.poll(() => remembersViewAt(page, spot)).toBe(true);
   });
 });

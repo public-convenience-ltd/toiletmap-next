@@ -23,10 +23,15 @@ test.describe("anonymous edits", () => {
 
     const form = await openEditForm(page, loo.id);
     expect((await context.cookies()).map((c) => c.name)).not.toContain("access_token");
-    // Says the change will be checked, with a way to sign in.
-    const status = page.getByText("A moderator will check your change before it appears.");
+    // Says the change will be checked, with a way to sign in, as the Save button's description.
+    const status = page
+      .locator("p")
+      .filter({ hasText: "A moderator will check your change before it appears." });
     await expect(status).toBeVisible();
-    await expect(status.getByRole("link", { name: "Sign in", exact: true })).toBeVisible();
+    await expect(
+      status.getByRole("link", { name: "Sign in to keep track of your changes" }),
+    ).toBeVisible();
+    await expect(form.save).toHaveAccessibleDescription(/^A moderator will check your change/);
 
     await form.notes.fill("Suggested by a passer-by");
     const put = nextSave(page, "PUT");

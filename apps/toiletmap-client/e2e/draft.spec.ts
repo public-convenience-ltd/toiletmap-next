@@ -22,7 +22,8 @@ test.describe("drafts across sign-in", () => {
     await form.name.fill(newName);
     await form.notes.fill("Typed before signing in");
 
-    const signIn = page.getByRole("link", { name: "Sign in", exact: true }).last();
+    // The form's own link, beside Save (the header's "Sign in" is another).
+    const signIn = page.getByRole("link", { name: "Sign in to keep track of your changes" });
     const href = (await signIn.getAttribute("href")) ?? "";
     const loginUrl = new URL(href, CLIENT_URL);
     expect(loginUrl.pathname).toBe("/auth/login");

@@ -57,7 +57,8 @@ const FILLED: ContributionsResponse = {
   nextBefore: "1234",
 };
 
-const FOOTNOTE = "This lists changes you made while signed in. Older changes may not appear.";
+const FOOTNOTE =
+  "This page lists changes you make on this version of the Toilet Map while signed in. Changes you made before it launched are still on the map, but aren't listed here.";
 
 const section = (name: string) => {
   const heading = screen.getByRole("heading", { level: 2, name });
@@ -127,9 +128,7 @@ describe("Contributions", () => {
     const { container } = render(<Contributions contributions={NONE} paged={false} />);
     expect(container.querySelector("ul")).toBeNull();
     expect(section("Waiting for review")).toHaveTextContent("Nothing is waiting for review.");
-    expect(section("On the map")).toHaveTextContent(
-      "You haven't changed anything on the map yet. Add a toilet",
-    );
+    expect(section("On the map")).toHaveTextContent("No changes listed yet. Add a toilet");
     expect(screen.getByRole("link", { name: "Add a toilet" })).toHaveAttribute("href", "/loos/add");
     expect(screen.queryByRole("link", { name: "Older changes" })).toBeNull();
     expect(container.lastElementChild).toHaveTextContent(FOOTNOTE);
@@ -138,7 +137,7 @@ describe("Contributions", () => {
   it("past the last change of a later page, says there are no older ones", () => {
     render(<Contributions contributions={NONE} paged />);
     expect(section("On the map")).toHaveTextContent("No older changes.");
-    expect(screen.queryByText(/haven't changed anything/)).toBeNull();
+    expect(screen.queryByText(/No changes listed yet/)).toBeNull();
   });
 
   it("names a kind or type a newer server adds without failing", () => {

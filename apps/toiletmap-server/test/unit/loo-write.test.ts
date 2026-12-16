@@ -82,12 +82,19 @@ describe("decideWrite", () => {
 
 describe("writeAccess", () => {
   // decideWrite with the admin check a write makes, plus read-only, where nothing is asked.
+  // A large move is direct only for an admin who writes directly, as updateLoo decides it.
   it.each([
-    ["open", true, false, { direct: true }],
-    ["open", false, true, { direct: false }],
-    ["queue", false, true, { direct: true }],
-    ["queue", true, false, { direct: false, reason: "queue_mode" }],
-    ["read-only", true, true, { direct: false, reason: "read_only" }],
+    // Signed-in non-admin.
+    ["open", true, false, { direct: true, largeMovesDirect: false }],
+    // Admin.
+    ["open", true, true, { direct: true, largeMovesDirect: true }],
+    // Blocked, block status unknown, or anonymous: the trust rule says no.
+    ["open", false, false, { direct: false, largeMovesDirect: false }],
+    ["open", false, true, { direct: false, largeMovesDirect: false }],
+    // Queue mode: only an admin writes directly, big moves included.
+    ["queue", false, true, { direct: true, largeMovesDirect: true }],
+    ["queue", true, false, { direct: false, reason: "queue_mode", largeMovesDirect: false }],
+    ["read-only", true, true, { direct: false, reason: "read_only", largeMovesDirect: false }],
   ] as const)(
     "write mode %s, may write directly %s, confirmed admin %s: %j",
     async (writeMode, trusted, admin, expected) => {
