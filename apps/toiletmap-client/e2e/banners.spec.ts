@@ -18,7 +18,7 @@ import {
  * test-results/screenshots/<project>/banners-*.png (CI's "ui-screenshots" artifact): the whole
  * viewport, and a close-up of the banner with a margin round it ("-zoom"). Not compared pixel
  * by pixel (see screenshots.spec.ts); what can be said without pixels is asserted instead: a
- * dismiss button's size and line, a map toast's place, the verify answer's spacing and width.
+ * dismiss button's size and line, a map toast's place, the verify answer's place and width.
  */
 
 const dir = (testInfo: TestInfo) => `test-results/screenshots/${testInfo.project.name}`;
@@ -228,25 +228,18 @@ test.describe("banner screenshots @screenshots", () => {
     await page.getByRole("button", { name: "Yes, this information is correct" }).click();
     const notice = detailsPanel(page).locator(".notice--success");
     await expect(notice).toContainText("Thanks!");
-    // The verify block: the question, "No? Edit", then the message, spaced as the question
-    // and its buttons are, and as wide as the column (not a button-sized box beside "No?").
-    const question = detailsPanel(page).getByText("Is this information correct?");
-    const buttons = detailsPanel(page).locator("p", { hasText: /^No\?/ }).locator("..");
+    // Answered: the thanks takes the question's place, as wide as the column, and Edit follows
+    // on its own (no question left above it, no "No?").
+    const panel = detailsPanel(page);
+    await expect(panel.getByText("Is this information correct?")).toHaveCount(0);
+    await expect(panel.getByText(/No\?/)).toHaveCount(0);
+    const edit = panel.getByRole("link", { name: "Edit", exact: true });
     const status = notice.locator("..");
     await notice.scrollIntoViewIfNeeded();
     await waitForMapToSettle(page.locator("#map"));
-    const [q, b, m, column] = await Promise.all([
-      box(question),
-      box(buttons),
-      box(status),
-      box(question.locator("..")),
-    ]);
-    expect(m.y, "the message is below No? Edit").toBeGreaterThanOrEqual(b.y + b.height);
-    expect(
-      Math.abs(m.y - (b.y + b.height) - (b.y - (q.y + q.height))),
-      "the message is as far below No? Edit as they are below the question",
-    ).toBeLessThanOrEqual(1);
-    expect(Math.abs(m.width - column.width), "the message spans the column").toBeLessThanOrEqual(1);
+    const [m, e, column] = await Promise.all([box(status), box(edit), box(status.locator(".."))]);
+    expect(e.y, "Edit is below the thanks").toBeGreaterThanOrEqual(m.y + m.height);
+    expect(Math.abs(m.width - column.width), "the thanks spans the column").toBeLessThanOrEqual(1);
     await shot(page, testInfo, "06-panel-verified", notice.locator("xpath=../.."));
   });
 
@@ -263,6 +256,14 @@ test.describe("banner screenshots @screenshots", () => {
     await expect(notice).toBeVisible();
     await notice.scrollIntoViewIfNeeded();
     await waitForMapToSettle(page.locator("#map"));
+    // The question, the error under it, then Yes (to try again) and No? Edit.
+    const [q, m, yes] = await Promise.all([
+      box(detailsPanel(page).getByText("Is this information correct?")),
+      box(notice),
+      box(page.getByRole("button", { name: "Yes, this information is correct" })),
+    ]);
+    expect(m.y, "the error is below the question").toBeGreaterThanOrEqual(q.y + q.height);
+    expect(yes.y, "Yes is below the error").toBeGreaterThanOrEqual(m.y + m.height);
     await shot(page, testInfo, "07-panel-verify-error", notice.locator("xpath=../.."));
   });
 

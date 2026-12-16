@@ -757,6 +757,41 @@ describe("ToiletDetailsPanel", () => {
         expect(init.method).toBe("POST");
       });
 
+      it("puts the thanks in the question's place, then Edit on its own", async () => {
+        const user = userEvent.setup();
+        fetchMock.mockResolvedValue(
+          jsonResponse(200, { id: ID, verifiedAt: "2026-11-17T09:30:00.000Z" }),
+        );
+        renderExpanded();
+        await user.click(screen.getByRole("button", { name: VERIFY_LABEL }));
+
+        const status = (await screen.findByText(VERIFIED_MESSAGE)).closest('[role="status"]');
+        // Answered: the question and "No?" have gone.
+        expect(screen.queryByText(VERIFY_QUESTION)).not.toBeInTheDocument();
+        expect(screen.queryByText(/No\?/)).not.toBeInTheDocument();
+        const edit = screen.getByRole("link", { name: "Edit" });
+        expect(edit).toHaveAttribute("href", `/loos/${ID}/edit`);
+        expect(status?.compareDocumentPosition(edit)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+      });
+
+      it("shows an error under the question, above Yes and No? Edit", async () => {
+        const user = userEvent.setup();
+        fetchMock.mockResolvedValue(jsonResponse(429, { message: "Too many requests" }));
+        renderExpanded();
+        await user.click(screen.getByRole("button", { name: VERIFY_LABEL }));
+
+        const status = (await screen.findByText(/a lot in a short time/)).closest(
+          '[role="status"]',
+        );
+        const question = screen.getByText(VERIFY_QUESTION);
+        const yes = screen.getByRole("button", { name: VERIFY_LABEL });
+        expect(question.compareDocumentPosition(status as Node)).toBe(
+          Node.DOCUMENT_POSITION_FOLLOWING,
+        );
+        expect(status?.compareDocumentPosition(yes)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+        expect(screen.getByRole("link", { name: "Edit" }).parentElement).toHaveTextContent(/^No\?/);
+      });
+
       it("keeps the verification across collapsing and expanding", async () => {
         const user = userEvent.setup();
         fetchMock.mockResolvedValue(

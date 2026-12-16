@@ -642,11 +642,38 @@ function FullDetails({
     </p>
   );
 
+  const editButton = (
+    <Button href={editHref} variant="secondary">
+      <Icon icon="pen-to-square" size="small" />
+      <span>Edit</span>
+    </Button>
+  );
+  const verified = verify.status === "done";
   const verifyFragment = isRemoved ? null : (
     <>
-      <p>{VERIFY_QUESTION}</p>
+      {/* Once answered, the question (and "No?") give way to the thanks. */}
+      {!verified && <p>{VERIFY_QUESTION}</p>}
+      {/* The live region stays on the page, under the question it answers; the result is a
+          compact DS Notice in it. */}
+      <div
+        ref={verifyStatusRef}
+        role="status"
+        tabIndex={-1}
+        className={`${styles.verifyStatus} ${styles.focusTarget}`}
+      >
+        {verified && (
+          <Notice tone="success" size="compact" announce="off">
+            {VERIFIED_MESSAGE}
+          </Notice>
+        )}
+        {verify.status === "error" && (
+          <Notice tone="error" size="compact" announce="off">
+            {verify.message}
+          </Notice>
+        )}
+      </div>
       <div className={styles.verifyButtons}>
-        {verify.status !== "done" && (
+        {!verified && (
           <Button
             type="button"
             variant="primary"
@@ -659,30 +686,13 @@ function FullDetails({
             {verify.status === "sending" && <Icon icon="spinner" spin />}
           </Button>
         )}
-        <p className={styles.no}>
-          No?
-          <Button href={editHref} variant="secondary">
-            <Icon icon="pen-to-square" size="small" />
-            <span>Edit</span>
-          </Button>
-        </p>
-      </div>
-      {/* The live region stays on the page; the result is a compact DS Notice in it. */}
-      <div
-        ref={verifyStatusRef}
-        role="status"
-        tabIndex={-1}
-        className={`${styles.verifyStatus} ${styles.focusTarget}`}
-      >
-        {verify.status === "done" && (
-          <Notice tone="success" size="compact" announce="off">
-            {VERIFIED_MESSAGE}
-          </Notice>
-        )}
-        {verify.status === "error" && (
-          <Notice tone="error" size="compact" announce="off">
-            {verify.message}
-          </Notice>
+        {verified ? (
+          editButton
+        ) : (
+          <p className={styles.no}>
+            No?
+            {editButton}
+          </p>
         )}
       </div>
     </>
