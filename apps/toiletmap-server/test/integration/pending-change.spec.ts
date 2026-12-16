@@ -801,11 +801,22 @@ describe("Admin pending-change: what a card says", () => {
     lng: from.lng,
   });
 
-  it("says what the queue holds", async () => {
+  it("says what the queue holds, with why a change is queued collapsed under it", async () => {
     const html = await queuePage();
     expect(html).toContain(
-      "Changes waiting for a moderator: from people who are not signed in, are blocked, or whose account could not be checked; moves of more than 50 m by anyone but an admin;",
+      '<p class="admin-page-header__description">Changes waiting for a moderator. Approve one to put it live.</p>',
     );
+    for (const text of [
+      "<summary>Why a change is queued</summary>",
+      "<li>The sender is not signed in, is blocked, or their account could not be checked.</li>",
+      "<li>It moves a toilet more than 50 m and the sender is not an admin.</li>",
+      "<li>It is a removal, restore or move past the account&#39;s daily limit.</li>",
+      "<li>Every change is queued while write_mode is queue.</li>",
+    ]) {
+      expect(html).toContain(text);
+    }
+    expect(html).toContain('<details class="admin-box admin-details">');
+    expect(html).not.toContain('<details class="admin-box admin-details" open');
   });
 
   it("says how far and which way a move goes, and when that is why it was queued", async () => {

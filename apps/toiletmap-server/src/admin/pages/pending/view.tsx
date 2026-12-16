@@ -539,8 +539,20 @@ const ReviewCard = ({ item, props }: { item: ReviewItem; props: PendingViewProps
 
 /* ------------------------------------------------------------------ Page */
 
-/** What the queue holds (docs/write-safety.md): the page's description and its empty state. */
-const QUEUE_HOLDS = `Changes waiting for a moderator: from people who are not signed in, are blocked, or whose account could not be checked; moves of more than ${MAX_DIRECT_MOVE_METRES} m by anyone but an admin; removals, restores and moves past an account's daily limit; and every change while write_mode is queue.`;
+/** Why a change is in the queue rather than live (docs/write-safety.md), collapsed. */
+const QueueReasons = () => (
+  <details class="admin-box admin-details">
+    <summary>Why a change is queued</summary>
+    <ul>
+      <li>The sender is not signed in, is blocked, or their account could not be checked.</li>
+      <li>
+        It moves a toilet more than {MAX_DIRECT_MOVE_METRES} m and the sender is not an admin.
+      </li>
+      <li>It is a removal, restore or move past the account's daily limit.</li>
+      <li>Every change is queued while write_mode is queue.</li>
+    </ul>
+  </details>
+);
 
 const QueueNav = ({
   page,
@@ -583,8 +595,9 @@ export const PendingPageView = (props: PendingViewProps) => {
         <PageHeader
           eyebrow="Review queue"
           title="Pending changes"
-          description={`${QUEUE_HOLDS} Approve to put a change live.`}
+          description="Changes waiting for a moderator. Approve one to put it live."
         />
+        <QueueReasons />
         {notice && <Notice tone={notice.tone}>{notice.text}</Notice>}
         {props.readOnly && (
           <Notice tone="warning" announce="off">
@@ -595,7 +608,6 @@ export const PendingPageView = (props: PendingViewProps) => {
         {props.page.items.length === 0 ? (
           <div class="admin-empty">
             <p class="admin-empty__title">Nothing to review.</p>
-            <p>{QUEUE_HOLDS}</p>
           </div>
         ) : (
           <>

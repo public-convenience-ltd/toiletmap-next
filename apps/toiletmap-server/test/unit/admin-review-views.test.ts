@@ -66,9 +66,24 @@ describe("review queue view", () => {
   it("says when there is nothing to review", async () => {
     const html = await queue([]);
     expect(html).toContain("Nothing to review.");
+    // Why changes are queued is in the collapsed list above; the empty state says no more.
     expect(html).toContain(
-      "<p>Changes waiting for a moderator: from people who are not signed in, are blocked, or whose account could not be checked;",
+      '<div class="admin-empty"><p class="admin-empty__title">Nothing to review.</p></div>',
     );
+    expect(html).toContain(
+      '<details class="admin-box admin-details"><summary>Why a change is queued</summary>',
+    );
+    expect(html).toContain(
+      '<p class="admin-page-header__description">Changes waiting for a moderator. Approve one to put it live.</p>',
+    );
+    for (const reason of [
+      "The sender is not signed in, is blocked, or their account could not be checked.",
+      "It moves a toilet more than 50 m and the sender is not an admin.",
+      "It is a removal, restore or move past the account&#39;s daily limit.",
+      "Every change is queued while write_mode is queue.",
+    ]) {
+      expect(html).toContain(`<li>${reason}</li>`);
+    }
     expect(html).not.toContain("/approve");
   });
 
