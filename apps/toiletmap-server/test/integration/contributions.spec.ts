@@ -233,6 +233,46 @@ describe("GET /api/contributions", () => {
     expect(seen).toEqual(all.changes.map((change) => change.at));
   });
 
+  it("reads a cursor naming another account's change as an unknown one", async () => {
+    const me = newAccount();
+    const someoneElse = newAccount();
+    const loo = await fixtures.loos.create();
+    expect((await write(`/api/loos/${loo.id}`, "PUT", { notes: "Mine" }, me)).status).toBe(200);
+    // Theirs come after mine, so a cursor placed at theirs would reach back to mine.
+    for (let i = 0; i < 2; i++) {
+      expect(
+        (await write(`/api/loos/${loo.id}`, "PUT", { notes: `Theirs ${i}` }, someoneElse)).status,
+      ).toBe(200);
+    }
+    const theirId = (await contributions(someoneElse, "?limit=1")).nextBefore;
+    expect(theirId).not.toBeNull();
+
+    const unknown = await contributions(me, "?before=999999999999999999");
+    expect(unknown.changes).toEqual([]);
+    expect(unknown.nextBefore).toBeNull();
+    expect(await contributions(me, `?before=${theirId}`)).toEqual(unknown);
+  });
+
+  it("never lists another account's waiting changes", async () => {
+    const me = newAccount();
+    const someoneElse = newAccount();
+    const loo = await fixtures.loos.create({ name: "Station" });
+
+    const mineId = await queue(`/api/loos/${loo.id}`, "PUT", { notes: "Mine" }, me);
+    const theirEditId = await queue(`/api/loos/${loo.id}`, "PUT", { notes: "Theirs" }, someoneElse);
+    const theirCreateId = await queue(
+      "/api/loos",
+      "POST",
+      { name: "Theirs", location: LONDON },
+      someoneElse,
+    );
+
+    expect((await contributions(me)).awaiting.map((change) => change.id)).toEqual([mineId]);
+    expect((await contributions(someoneElse)).awaiting.map((change) => change.id).sort()).toEqual(
+      [theirEditId, theirCreateId].sort(),
+    );
+  });
+
   it("never gives one caller another's answer", async () => {
     // The same URL, one caller after the other: an edge or shared cache would replay the first.
     const first = newAccount();

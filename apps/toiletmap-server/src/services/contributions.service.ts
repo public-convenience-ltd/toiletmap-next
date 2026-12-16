@@ -156,9 +156,15 @@ export class ContributionsService {
     before: string | undefined,
     limit: number,
   ): Promise<Pick<ContributionsResponse, "changes" | "nextBefore">> {
+    // Only the caller's own rows place the cursor: another account's id reads as an unknown one,
+    // so a forged cursor cannot show whether that row exists or when it was written. Each
+    // subquery's own `rv`, as `byAccount` expects, shadows the outer one.
+    const cursor = before
+      ? Prisma.sql`FROM audit.record_version rv WHERE rv.id = ${before}::bigint AND ${byAccount(sub)}`
+      : Prisma.empty;
     const after = before
-      ? Prisma.sql`AND rv.ts <= (SELECT ts FROM audit.record_version WHERE id = ${before}::bigint)
-          AND (rv.ts, rv.id) < (SELECT ts, id FROM audit.record_version WHERE id = ${before}::bigint)`
+      ? Prisma.sql`AND rv.ts <= (SELECT rv.ts ${cursor})
+          AND (rv.ts, rv.id) < (SELECT rv.ts, rv.id ${cursor})`
       : Prisma.empty;
     const rows = await this.prisma.$queryRaw<ChangeRow[]>(Prisma.sql`
       SELECT rv.id::text AS id, rv.record ->> 'id' AS loo_id, loo.name, rv.ts AS at, k.kind
