@@ -15,8 +15,10 @@ export interface DeveloperToolsProps {
   mapData: MapDataSummary;
   /** From the server-rendered page (developerInfo). */
   developer: DeveloperInfo;
-  /** The page's guess at whether this person's changes go live (see utils/permissions). */
+  /** Whether this person's changes go live, as the server answered (src/server/writeAccess.ts). */
   canWriteDirectly: boolean;
+  /** …and when not, whether it is because of queue mode. */
+  queueMode?: boolean;
 }
 
 /**

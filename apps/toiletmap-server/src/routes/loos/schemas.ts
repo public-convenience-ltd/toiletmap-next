@@ -418,6 +418,8 @@ export const searchQuerySchema = searchQueryShape.superRefine((value, ctx) => {
 /** GET /loos/statistics takes no parameters (so none can vary its cache key). */
 export const statisticsQuerySchema = z.object({}).strict();
 
+export const writeAccessQuerySchema = z.object({}).strict();
+
 // Path parameter validation schemas
 export const looIdParamSchema = z
   .object({

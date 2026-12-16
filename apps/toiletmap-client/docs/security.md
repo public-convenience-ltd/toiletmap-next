@@ -146,6 +146,10 @@ browser never calls toiletmap-server directly.
 - **Writes**: any method other than GET, HEAD and OPTIONS must send an `Origin` equal to the
   site (else 403). The proxy then attaches `Authorization: Bearer <access_token>` from the
   httpOnly cookie. The token never reaches the page.
+- **Server-side reads with the token**: a page that says whether changes go live asks
+  `GET /api/loos/write-access` straight upstream, not through the proxy, with the cookie's
+  token as a bearer token (`src/server/writeAccess.ts`). Only `direct` and the queue-mode flag
+  reach the page.
 - **Exception, feedback**: `POST /api/feedback` may come with no `Origin` (the Flutter app
   sends none) and never gets the token.
 - **Place search** (`SITE_ONLY_PATHS`) is forwarded only for requests the browser marks as

@@ -115,7 +115,7 @@ class LooLoadTimeout extends Error {
 }
 
 /** `promise`, or a LooLoadTimeout once `signal` aborts (mocked fetches may ignore signals). */
-function untilAborted<T>(promise: Promise<T>, signal: AbortSignal | undefined): Promise<T> {
+export function untilAborted<T>(promise: Promise<T>, signal: AbortSignal | undefined): Promise<T> {
   if (!signal) return promise;
   return new Promise<T>((resolve, reject) => {
     const onAbort = () => reject(new LooLoadTimeout());

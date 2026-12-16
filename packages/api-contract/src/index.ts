@@ -29,6 +29,8 @@ export {
   StatisticsResponseSchema,
   type ToiletCounts,
   ToiletCountsSchema,
+  type WriteAccessResponse,
+  WriteAccessResponseSchema,
 } from "./envelopes";
 export {
   type AdminArea,

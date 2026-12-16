@@ -126,3 +126,21 @@ export const QueuedChangeResponseSchema = z.object({
     .describe("Why a write from a caller who could otherwise write directly was queued."),
 });
 export type QueuedChangeResponse = z.infer<typeof QueuedChangeResponseSchema>;
+
+/**
+ * `GET /api/loos/write-access`: whether the caller's loo writes would go live straight away
+ * now (`direct`), or be queued for moderation. Leaves out what depends on the change itself
+ * (a large move, the daily cap), which only the write's 202 can say.
+ */
+export const WriteAccessResponseSchema = z.object({
+  direct: z
+    .boolean()
+    .describe("True when the caller's writes would be applied straight away, false when queued."),
+  reason: z
+    .enum(["queue_mode", "read_only"])
+    .optional()
+    .describe(
+      "Why writes are not applied straight away, when it is not about the caller: `queue_mode` while every non-admin write is queued, `read_only` while writes are paused. Absent otherwise.",
+    ),
+});
+export type WriteAccessResponse = z.infer<typeof WriteAccessResponseSchema>;

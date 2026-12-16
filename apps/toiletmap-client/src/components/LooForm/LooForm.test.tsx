@@ -312,7 +312,7 @@ afterEach(async () => {
 const renderEdit = (
   loo: LooDetail = makeLoo(),
   isAuthenticated = true,
-  extra: { skipReview?: boolean; canWriteDirectly?: boolean } = {},
+  extra: { skipReview?: boolean; canWriteDirectly?: boolean; queueMode?: boolean } = {},
 ) =>
   render(
     <LooForm
@@ -1561,6 +1561,39 @@ describe("LooForm review sheet", () => {
       ),
     ).toBeInTheDocument();
     expect(screen.queryByText(/go live/)).toBeNull();
+  });
+
+  it("tells a signed-in user in queue mode that moderators are checking every change", async () => {
+    const user = userEvent.setup();
+    const QUEUE_MODE =
+      "Moderators are checking every change at the moment, so they'll check your change before it appears on the map.";
+    fetchMock.mockResolvedValue(
+      jsonResponse(202, { queued: true, id: "pending-q", reason: "queue_mode" }),
+    );
+    renderEdit(makeLoo(), true, { canWriteDirectly: false, queueMode: true });
+    expect(screen.getByText(QUEUE_MODE)).toBeInTheDocument();
+    expect(screen.queryByText(MODERATOR_WILL_CHECK)).toBeNull();
+    await changeName(user, "Renamed");
+    await user.click(saveButton());
+    // The sheet says the same, and sends for review.
+    expect(within(reviewSheet()).getByText(QUEUE_MODE)).toBeInTheDocument();
+    expect(within(reviewSheet()).getByRole("button", { name: "Send for review" })).toBeVisible();
+    expect(screen.queryByText(/go live/)).toBeNull();
+    await user.click(confirmButton());
+    // Told beforehand: the result says what it always has, with no explanation again.
+    expect(
+      (await screen.findByText(/awaiting review by a moderator/)).closest(".notice")?.classList,
+    ).toContain("notice--success");
+  });
+
+  it("says the queue-mode sentence on the add form too", () => {
+    render(<LooForm mode="add" initialData={null} isAuthenticated queueMode />);
+    expect(
+      screen.getByText(
+        "Moderators are checking every change at the moment, so they'll check the new toilet before it appears on the map.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(ADD_MODERATOR_WILL_CHECK)).toBeNull();
   });
 
   it("tells a signed-in user their change goes live straight away", async () => {

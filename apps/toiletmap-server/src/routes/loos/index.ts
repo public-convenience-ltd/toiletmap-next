@@ -4,6 +4,7 @@ import type {
   NearbyLooListResponse,
   QueuedChangeResponse,
   StatisticsResponse,
+  WriteAccessResponse,
 } from "@toiletmap/api-contract";
 import type { Context, MiddlewareHandler } from "hono";
 import { Hono } from "hono";
@@ -44,12 +45,14 @@ import {
   updateLoo,
   verifyLoo,
   type WriteRequest,
+  writeAccess,
 } from "../../services/loo-write/write-pipeline";
 import {
   scheduleDailyCapAlert,
   scheduleModerationAlert,
   scheduleRemovalAlert,
 } from "../../services/moderation-alert";
+import { getWriteMode } from "../../services/write-mode";
 import type { AppContext, AppVariables, Env } from "../../types";
 import {
   DUMP_CACHE_CONTROL,
@@ -90,6 +93,7 @@ import {
   statisticsQuerySchema,
   updateMutationSchema,
   updatesQuerySchema,
+  writeAccessQuerySchema,
 } from "./schemas";
 
 // Mounted under app.ts's `/api/*` optionalAuth, so `c.get("user")` is already
@@ -460,6 +464,23 @@ loosRouter.get(
   async (c) => {
     const looService = c.get("looService");
     return c.json((await looService.getStatistics()) satisfies StatisticsResponse);
+  },
+);
+
+/**
+ * GET /loos/write-access: whether this caller's loo writes would go live
+ * straight away now (see writeAccess). The site asks before showing a form,
+ * so its promise is the server's. Per caller: never stored by any cache.
+ * Reads skip writeModeGate, so the mode is read here.
+ */
+loosRouter.get(
+  "/write-access",
+  validate("query", writeAccessQuerySchema, "Invalid write-access query"),
+  async (c) => {
+    const access = await writeAccess({ ...writeRequest(c), writeMode: await getWriteMode(c.env) });
+    return c.json(access satisfies WriteAccessResponse, 200, {
+      "Cache-Control": PERSONAL_CACHE_CONTROL,
+    });
   },
 );
 

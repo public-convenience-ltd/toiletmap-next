@@ -61,11 +61,18 @@ export interface LooFormProps {
   looId?: string;
   isAuthenticated: boolean;
   /**
-   * The user is signed in with an unexpired session, so their saves go live straight away
-   * (anonymous suggestions are checked by a moderator). Only used for the copy: the server
-   * decides, and a save it queues instead says why on the queued screen.
+   * The user's saves go live straight away, as the server answered when the page loaded
+   * (src/server/writeAccess.ts; anonymous suggestions are checked by a moderator). Only used
+   * for the copy: the server decides on every save, and one it queues instead says why on the
+   * queued screen.
    */
   canWriteDirectly?: boolean;
+  /**
+   * Not `canWriteDirectly` because moderators are checking every change at the moment (the
+   * server's queue mode): the form says so before saving, rather than only that a moderator
+   * will check.
+   */
+  queueMode?: boolean;
   /**
    * The viewer's account key from the page (`pendingAccountKey`), or null when signed out: the
    * "You already have a change … waiting" notice shows only for the account that made it.
@@ -277,6 +284,7 @@ export default function LooForm({
   looId,
   isAuthenticated,
   canWriteDirectly = false,
+  queueMode = false,
   pendingAccount = null,
   initialView,
   skipReview = false,
@@ -921,11 +929,18 @@ export default function LooForm({
   // A move over 50 m is checked by a moderator even when the rest goes live (the server queues
   // it): the review sheet says so instead of "Your change will go live straight away".
   const bigMoveToReview = movesFar(form);
-  // Says what a save will do: signed-in users' changes go live straight away (the server may
-  // still queue one, and the queued screen then says why). After a kept big move it says
-  // nothing: the line under the map says a moderator checks it.
+  // In queue mode, why a moderator checks a signed-in user's change, known before saving.
+  const queueModeNote =
+    isAuthenticated && queueMode && !canWriteDirectly
+      ? queuedExplanation("queue_mode", mode === "add" ? "add" : "edit")
+      : null;
+  // Says what a save will do: as the server answered when the page loaded, signed-in users'
+  // changes go live straight away (the server may still queue one, and the queued screen then
+  // says why). After a kept big move it says nothing: the line under the map says a moderator
+  // checks it.
   const saveNotice =
-    mode === "add"
+    queueModeNote ??
+    (mode === "add"
       ? trusted
         ? ADDED_STRAIGHT_AWAY
         : ADD_MODERATOR_WILL_CHECK
@@ -933,7 +948,7 @@ export default function LooForm({
         ? bigMoveToReview
           ? null
           : LIVE_STRAIGHT_AWAY
-        : MODERATOR_WILL_CHECK;
+        : MODERATOR_WILL_CHECK);
   // Why Save is disabled, for screen readers (the label already says "No changes to save").
   const saveHint = mode === "edit" && changeCount === 0 && !sending ? NO_CHANGES_HINT : null;
 
@@ -1330,6 +1345,7 @@ export default function LooForm({
         saved={status.kind === "saved"}
         canWriteDirectly={trusted}
         moderatorChecksMove={bigMoveToReview}
+        moderatorNote={queueModeNote}
         onBack={() => setStatus(EDITING)}
         onConfirm={() => save()}
       />

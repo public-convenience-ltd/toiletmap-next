@@ -6,7 +6,7 @@
  * (src/routes/loos/index.ts) turn that into a response. docs/write-safety.md is
  * the specification.
  */
-import type { QueuedChangeResponse } from "@toiletmap/api-contract";
+import type { QueuedChangeResponse, WriteAccessResponse } from "@toiletmap/api-contract";
 import type { z } from "zod";
 import { extractContributor } from "../../auth/contributor";
 import type { Prisma } from "../../prisma";
@@ -154,11 +154,25 @@ const refused = (refusal: WriteRefusal): Refused => ({ status: "refused", refusa
 export const decideWrite = async (
   req: Pick<WriteRequest, "writeMode" | "canWriteDirectly">,
   admin: boolean,
-): Promise<{ direct: true } | { direct: false; reason?: QueueReason }> => {
+): Promise<{ direct: true } | { direct: false; reason?: "queue_mode" }> => {
   if (req.writeMode === "queue") {
     return admin ? { direct: true } : { direct: false, reason: "queue_mode" };
   }
   return (await req.canWriteDirectly()) ? { direct: true } : { direct: false };
+};
+
+/**
+ * GET /loos/write-access: what {@link decideWrite} decides for this caller now,
+ * asked as a write asks it (`isConfirmedAdmin`, then `decideWrite`), so the
+ * site's promise before a save cannot drift from the write. What depends on
+ * the change itself (a large move, the daily cap) is left out. In read-only
+ * mode every write is refused, so that is the answer.
+ */
+export const writeAccess = async (
+  req: Pick<WriteRequest, "writeMode" | "canWriteDirectly" | "isConfirmedAdmin">,
+): Promise<WriteAccessResponse> => {
+  if (req.writeMode === "read-only") return { direct: false, reason: "read_only" };
+  return decideWrite(req, await req.isConfirmedAdmin());
 };
 
 /**
@@ -360,7 +374,7 @@ export const reportLoo = async (
 
   const admin = await req.isConfirmedAdmin();
   const decision = await decideWrite(req, admin);
-  let reason = decision.direct ? undefined : decision.reason;
+  let reason: QueueReason | undefined = decision.direct ? undefined : decision.reason;
   let dailyCap: number | undefined;
   if (decision.direct) {
     const actor = writeActor(user, req.env);
@@ -405,7 +419,7 @@ export const restoreLoo = async (
 
   const admin = await req.isConfirmedAdmin();
   const decision = await decideWrite(req, admin);
-  let reason = decision.direct ? undefined : decision.reason;
+  let reason: QueueReason | undefined = decision.direct ? undefined : decision.reason;
   let dailyCap: number | undefined;
   if (decision.direct) {
     // A restore counts toward the daily cap, as a removal does.

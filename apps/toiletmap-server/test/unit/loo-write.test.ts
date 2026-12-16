@@ -13,6 +13,7 @@ import {
   updateLoo,
   verifyLoo,
   type WriteRequest,
+  writeAccess,
 } from "../../src/services/loo-write/write-pipeline";
 import type { PendingChange } from "../../src/services/pending-change/payloads";
 import type { PendingChangeService } from "../../src/services/pending-change/pending-change.service";
@@ -75,6 +76,28 @@ describe("decideWrite", () => {
 
       expect(await decideWrite({ writeMode, canWriteDirectly }, admin)).toEqual(expected);
       expect(canWriteDirectly).toHaveBeenCalledTimes(writeMode === "queue" ? 0 : 1);
+    },
+  );
+});
+
+describe("writeAccess", () => {
+  // decideWrite with the admin check a write makes, plus read-only, where nothing is asked.
+  it.each([
+    ["open", true, false, { direct: true }],
+    ["open", false, true, { direct: false }],
+    ["queue", false, true, { direct: true }],
+    ["queue", true, false, { direct: false, reason: "queue_mode" }],
+    ["read-only", true, true, { direct: false, reason: "read_only" }],
+  ] as const)(
+    "write mode %s, may write directly %s, confirmed admin %s: %j",
+    async (writeMode, trusted, admin, expected) => {
+      const canWriteDirectly = vi.fn(async () => trusted);
+      const isConfirmedAdmin = vi.fn(async () => admin);
+
+      expect(await writeAccess({ writeMode, canWriteDirectly, isConfirmedAdmin })).toEqual(
+        expected,
+      );
+      expect(isConfirmedAdmin).toHaveBeenCalledTimes(writeMode === "read-only" ? 0 : 1);
     },
   );
 });
