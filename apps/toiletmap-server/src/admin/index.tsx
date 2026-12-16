@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 import { contextStorage } from "hono/context-storage";
 import { requireAdminAuth } from "../auth/middleware";
+import { validate } from "../common/validator";
 import { rateLimiters } from "../middleware/cloudflare-rate-limit";
 import { requireAdminRole } from "../middleware/require-admin-role";
 import { writeModeGate } from "../middleware/write-mode";
@@ -15,7 +16,14 @@ import { renderAdminServerError } from "./pages/errors/server-error";
 import { feedbackDelete, feedbackList } from "./pages/feedback";
 import { insightsOverview } from "./pages/insights";
 import { looDetail, loosList } from "./pages/loos";
-import { pendingApprove, pendingList, pendingReadOnly, pendingReject } from "./pages/pending";
+import {
+  approveFieldsForm,
+  pendingApprove,
+  pendingApproveFields,
+  pendingList,
+  pendingReadOnly,
+  pendingReject,
+} from "./pages/pending";
 import { signedOut } from "./pages/signed-out";
 
 const admin = new Hono<{ Bindings: Env; Variables: AppVariables }>();
@@ -83,6 +91,9 @@ admin.get("/pending", pendingList);
 // docs/runbooks/kill-switch.md).
 const pendingWriteGate = writeModeGate(pendingReadOnly);
 admin.post("/pending/:id/approve", pendingWriteGate, pendingApprove);
+admin.post("/pending/approve-fields", pendingWriteGate, validate("form", approveFieldsForm), (c) =>
+  pendingApproveFields(c, c.req.valid("form")),
+);
 admin.post("/pending/:id/reject", pendingWriteGate, pendingReject);
 admin.post("/dataset/regenerate", datasetRegenerate);
 admin.get("/feedback", feedbackList);

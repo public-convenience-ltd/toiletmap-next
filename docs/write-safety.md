@@ -182,7 +182,10 @@ Queued changes are reviewed at `/admin/pending`, oldest first: approve applies t
 reject closes it. Each card shows only what would change. A move says how far and which way
 it goes; a new toilet lists the toilets already on the map within
 `REVIEW_NEARBY_RADIUS_METRES` (`src/common/constants.ts`); both link to the spot on the site's
-map when `PUBLIC_SITE_URL` is set. A signed-in sender's move of more than
+map when `PUBLIC_SITE_URL` is set. Under "Show on a map", collapsed, are OpenStreetMap embeds
+like the toilet page's: for a move, where it is now and where it would go, side by side with the
+same bounds; for a new toilet, where it would be. They load from openstreetmap.org only when
+opened. A signed-in sender's move of more than
 `MAX_DIRECT_MOVE_METRES` is named as why it was queued; no other reason is stored, so none
 is shown. When the toilet was saved after the change was sent, the card names the fields that
 differ from the toilet as it was then (its audit snapshot), marking those the change also sets,
@@ -201,8 +204,20 @@ with the value now and under it the proposed value, or in a block one line per e
 the field ("Change 2"), so lines that set a field differently sit together and say so. Under
 the fields is what the toilet ends as if every edit is approved in order, worked out with
 `planUpdate` as approval does. Then each change in order, with when it was sent, the sender,
-and whether that is the same sender as an earlier change (the same account, or not signed in
-from the same IP, never the value), and its own Approve and Reject.
+and whether an earlier change may share the sender: "same account", or, when neither was
+signed in and they came from one IP, only "possibly the same sender", as people on one
+network share an address (a position only, never the value). Each change keeps its own
+Reject; removals, restores and new toilets keep their own Approve and are approved whole.
+
+An edit's fields can be approved one by one (`approveChosenFields`,
+`src/services/loo-write/approval.ts`, from `POST /admin/pending/approve-fields`). Each field
+of an edit has a box, ticked by default, so approving with every box ticked is the same as
+approving the whole change. In a block, a field two or more edits set is a choice between them
+or neither, and Approve selected applies each edit's chosen fields oldest first, each as its
+own submitter, in one transaction: if the toilet changed since the page was shown, a change
+was already reviewed, or a field is named that the change does not set, nothing is applied.
+An edit with some fields applied is closed as approved and the rest of it is dropped; one
+with none chosen stays pending. Nothing new is stored: the audit trail holds what was written.
 
 ## Attribution
 

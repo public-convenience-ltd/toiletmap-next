@@ -59,10 +59,12 @@ export type ReviewItem = {
   /** The toilet's area id now, and area names, for a change that sets an area. */
   areas?: AreaContext;
   /**
-   * In a toilet's block, the position (from 1) of the first earlier change in it from the same
-   * sender: the same account, or both not signed in from the same IP. Never the values.
+   * In a toilet's block, the first earlier change in it that may be from the same sender: its
+   * position (from 1), and whether it is the same account, or both not signed in from the same
+   * address (which people on one network share, so only possibly the same person). Never the
+   * values.
    */
-  sameSenderAs?: number;
+  sameSenderAs?: { position: number; by: SameSenderBy };
   /** For a new toilet with a location: the toilets already on the map near it. */
   nearby?: NearbyToilets;
   /**
@@ -84,14 +86,20 @@ const FIELD_BY_COLUMN: ReadonlyMap<string, FieldKey> = new Map<string, FieldKey>
   ["location", "location"],
 ]);
 
+/** How two changes may share a sender: one account, or one IP with neither signed in. */
+type SameSenderBy = "account" | "address";
+
 /**
- * True when two changes come from the same sender: the same account, or, when neither was
- * signed in, the same IP. Unknown (no account and no IP) is never the same.
+ * Whether two changes may come from the same sender: "account" for the same account, or, when
+ * neither was signed in, "address" for the same IP; null otherwise. Unknown (no account and no
+ * IP) is never the same.
  */
-const sameSender = (a: PendingChange, b: PendingChange): boolean =>
-  a.submitter_sub || b.submitter_sub
-    ? a.submitter_sub === b.submitter_sub
-    : a.ip !== null && a.ip === b.ip;
+const sameSender = (a: PendingChange, b: PendingChange): SameSenderBy | null => {
+  if (a.submitter_sub || b.submitter_sub) {
+    return a.submitter_sub === b.submitter_sub ? "account" : null;
+  }
+  return a.ip !== null && a.ip === b.ip ? "address" : null;
+};
 
 /**
  * One entry of the review queue: a single change, or every change waiting for one toilet, in
@@ -122,6 +130,13 @@ export type ReviewResult<T> =
   | { status: "not_found" }
   | { status: "already_reviewed" }
   | { status: "approved" | "rejected"; detail: T | null };
+
+/** Thrown inside {@link PendingChangeService.approveAll} to roll back when a change cannot be claimed. */
+class UnclaimedError extends Error {
+  constructor(readonly status: "not_found" | "already_reviewed") {
+    super("A pending change could not be claimed");
+  }
+}
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -320,8 +335,9 @@ export class PendingChangeService {
       return entry.map((item, index) => {
         const earlier = entry
           .slice(0, index)
-          .findIndex(({ change }) => sameSender(change, item.change));
-        return earlier === -1 ? item : { ...item, sameSenderAs: earlier + 1 };
+          .findIndex(({ change }) => sameSender(change, item.change) !== null);
+        const by = earlier === -1 ? null : sameSender(entry[earlier].change, item.change);
+        return by ? { ...item, sameSenderAs: { position: earlier + 1, by } } : item;
       });
     });
     return { entries, total, page, pageSize, pageCount };
@@ -437,34 +453,90 @@ export class PendingChangeService {
   ): Promise<ReviewResult<T>> {
     if (!isPendingChangeId(id)) return Promise.resolve({ status: "not_found" });
 
-    return this.prisma.$transaction(async (tx): Promise<ReviewResult<T>> => {
-      const reviewedAt = new Date();
-      const claimed = await tx.pending_change.updateMany({
-        where: { id, status: "pending" },
-        data: { status: decision, reviewed_by: reviewedBy, reviewed_at: reviewedAt },
-      });
+    return this.prisma.$transaction((tx) =>
+      this.claimAndApply(tx, id, decision, reviewedBy, apply),
+    );
+  }
 
-      if (claimed.count === 0) {
-        const existing = await tx.pending_change.findUnique({
-          where: { id },
+  /**
+   * Approves several pending changes in one transaction, oldest first, each claimed and applied
+   * as {@link review} does: all of them or none. If any cannot be claimed (already reviewed, or
+   * not found) or `apply` throws, the transaction rolls back and every change stays pending.
+   */
+  async approveAll<T>(
+    ids: string[],
+    reviewedBy: string,
+    apply: (tx: Prisma.TransactionClient, change: PendingChange) => Promise<ReviewApplyOutcome<T>>,
+  ): Promise<
+    | { status: "not_found" | "already_reviewed" }
+    | {
+        status: "reviewed";
+        results: Array<{ id: string; status: "approved" | "rejected"; detail: T | null }>;
+      }
+  > {
+    const unique = [...new Set(ids)];
+    if (unique.length === 0 || !unique.every(isPendingChangeId)) return { status: "not_found" };
+    try {
+      return await this.prisma.$transaction(async (tx) => {
+        const queued = await tx.pending_change.findMany({
+          where: { id: { in: unique } },
           select: { id: true },
+          orderBy: [{ submitted_at: "asc" }, { id: "asc" }],
         });
-        return existing ? { status: "already_reviewed" } : { status: "not_found" };
-      }
+        if (queued.length !== unique.length) throw new UnclaimedError("not_found");
+        const results = [];
+        for (const { id } of queued) {
+          const result = await this.claimAndApply(tx, id, "approved", reviewedBy, apply);
+          if (result.status === "not_found" || result.status === "already_reviewed") {
+            throw new UnclaimedError(result.status);
+          }
+          results.push({ id, ...result });
+        }
+        return { status: "reviewed" as const, results };
+      });
+    } catch (error) {
+      if (error instanceof UnclaimedError) return { status: error.status };
+      throw error;
+    }
+  }
 
-      if (!apply) return { status: decision, detail: null };
-
-      const claimedRow = await tx.pending_change.findUniqueOrThrow({ where: { id } });
-      const outcome = await apply(tx, readPendingChange(claimedRow));
-
-      if (outcome.status !== decision) {
-        await tx.pending_change.update({
-          where: { id },
-          data: { status: outcome.status },
-        });
-      }
-
-      return { status: outcome.status, detail: outcome.detail };
+  /**
+   * Claims one pending change inside `tx` (`UPDATE ... WHERE id = ? AND status = 'pending'`) and,
+   * when claimed, runs `apply` on it and records what it decided.
+   */
+  private async claimAndApply<T>(
+    tx: Prisma.TransactionClient,
+    id: string,
+    decision: "approved" | "rejected",
+    reviewedBy: string,
+    apply?: (tx: Prisma.TransactionClient, change: PendingChange) => Promise<ReviewApplyOutcome<T>>,
+  ): Promise<ReviewResult<T>> {
+    const reviewedAt = new Date();
+    const claimed = await tx.pending_change.updateMany({
+      where: { id, status: "pending" },
+      data: { status: decision, reviewed_by: reviewedBy, reviewed_at: reviewedAt },
     });
+
+    if (claimed.count === 0) {
+      const existing = await tx.pending_change.findUnique({
+        where: { id },
+        select: { id: true },
+      });
+      return existing ? { status: "already_reviewed" } : { status: "not_found" };
+    }
+
+    if (!apply) return { status: decision, detail: null };
+
+    const claimedRow = await tx.pending_change.findUniqueOrThrow({ where: { id } });
+    const outcome = await apply(tx, readPendingChange(claimedRow));
+
+    if (outcome.status !== decision) {
+      await tx.pending_change.update({
+        where: { id },
+        data: { status: outcome.status },
+      });
+    }
+
+    return { status: outcome.status, detail: outcome.detail };
   }
 }

@@ -351,11 +351,11 @@ describe("pending queue pagination and count", () => {
     const first = await pendingPage();
     expect(entriesOnPage(first)).toBe(25);
     expect(first).toContain(`${total} pending changes · Page 1 of ${pageCount}`);
-    expect(first).not.toContain(`/admin/pending/${newest?.id}/approve`);
+    expect(first).not.toContain(`/admin/pending/${newest?.id}/reject`);
     expect(first).toContain('rel="next" href="/admin/pending?page=2"');
 
     const newestFirst = await pendingPage("?order=newest");
-    expect(newestFirst).toContain(`/admin/pending/${newest?.id}/approve`);
+    expect(newestFirst).toContain(`/admin/pending/${newest?.id}/reject`);
     expect(newestFirst).toContain('rel="next" href="/admin/pending?page=2&amp;order=newest"');
     // A decision on this page comes back to it.
     expect(newestFirst).toContain('<input type="hidden" name="order" value="newest"/>');

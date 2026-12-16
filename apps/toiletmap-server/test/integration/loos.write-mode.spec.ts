@@ -197,6 +197,22 @@ describe("write_mode = read-only", () => {
       expect(response.headers.get("location")).toBe("/admin/pending?notice=read-only");
     }
 
+    // Approving chosen fields too.
+    const fields = await callApi(
+      "/admin/pending/approve-fields",
+      {
+        method: "POST",
+        headers: { ...adminSession, "content-type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams({
+          reviewedUpdatedAt: loo.updatedAt ?? "",
+          "take-notes": change.id,
+        }).toString(),
+      },
+      withMode("read-only"),
+    );
+    expect(fields.status).toBe(302);
+    expect(fields.headers.get("location")).toBe("/admin/pending?notice=read-only");
+
     expect((await prisma.pending_change.findUnique({ where: { id: change.id } }))?.status).toBe(
       "pending",
     );

@@ -7,7 +7,7 @@ import type { ErrorResponse, ValidationErrorResponse } from "./responses";
 const JSON_CONTENT_TYPE = /^application\/([a-z-.]+\+)?json(;\s*[a-zA-Z0-9-]+=([^;]+))*$/i;
 
 /** Validates one part of the request with `schema`; the route reads the result with `c.req.valid(target)`. */
-export const validate = <T extends z.ZodType, Target extends "json" | "query" | "param">(
+export const validate = <T extends z.ZodType, Target extends "json" | "query" | "param" | "form">(
   target: Target,
   schema: T,
   message: string = "Invalid request",

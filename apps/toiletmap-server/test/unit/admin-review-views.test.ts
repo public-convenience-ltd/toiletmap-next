@@ -134,6 +134,13 @@ describe("review queue view", () => {
     expect(html).toContain(`href="https://site.example/loos/${loo.id}"`);
     expect(html).toContain(`href="/admin/loos/${"b".repeat(24)}">The other loo</a>`);
     expect(html).toContain("<span>Mon</span>");
+    // An edit: a ticked box for each field it changes, posted with the card's Approve.
+    const editForm = `approve-fields-00000000-0000-4000-8000-000000000001`;
+    expect(html).toContain(
+      `<dt class="admin-field__name"><label class="admin-take"><input type="checkbox" form="${editForm}" name="take-notes" value="00000000-0000-4000-8000-000000000001" checked=""/> Notes</label></dt>`,
+    );
+    expect(html).toContain(`name="take-openingTimes"`);
+    expect(html).toContain(`action="/admin/pending/approve-fields" id="${editForm}"`);
     expect(html).not.toContain("198.51.100.23");
     expect(html).not.toContain("never-shown");
   });
@@ -185,7 +192,64 @@ describe("review queue view", () => {
       { siteLink: () => null },
     );
     expect(siteless).toContain("<li>Moved 111 m north (more than 50 m)</li>");
-    expect(siteless).not.toContain("Open the proposed location on the map");
+    expect(siteless).not.toContain("Open on the map");
+  });
+
+  it("shows a location on a collapsed OpenStreetMap: both points of a move, one for a new toilet", async () => {
+    const frames = (html: string) =>
+      [...html.matchAll(/<iframe ([^>]*)><\/iframe>/g)].map(([, attributes]) => {
+        const src = /src="([^"]*)"/.exec(attributes)?.[1]?.replaceAll("&amp;", "&") ?? "";
+        const url = new URL(src);
+        return {
+          attributes,
+          origin: url.origin,
+          bbox: url.searchParams.get("bbox"),
+          marker: url.searchParams.get("marker"),
+          title: /title="([^"]*)"/.exec(attributes)?.[1],
+        };
+      });
+
+    const move = await queue([
+      { change: change({ payload: { location: { lat: 51.501, lng: -0.1 } } }), current: loo },
+    ]);
+    expect(move).toContain("<details><summary>Show on a map</summary>");
+    expect(move).not.toMatch(/<details open[^>]*><summary>Show on a map/);
+    const [now, proposed, ...rest] = frames(move);
+    expect(rest).toEqual([]);
+    expect(now.title).toBe("Current location map");
+    expect(proposed.title).toBe("Proposed location map");
+    expect(now.origin).toBe("https://www.openstreetmap.org");
+    expect(now.bbox).toBe(proposed.bbox);
+    expect(now.marker).toBe("51.5,-0.1");
+    expect(proposed.marker).toBe("51.501,-0.1");
+    for (const frame of [now, proposed]) expect(frame.attributes).toContain('loading="lazy"');
+    expect(move).toContain("<figcaption>Now</figcaption>");
+    expect(move).toContain("<figcaption>Proposed</figcaption>");
+    expect(move).toContain(
+      'Open on the map<span class="visually-hidden"> (opens in a new tab)</span></a>',
+    );
+    expect(classesOf(move).filter((name) => !definedClasses.has(name))).toEqual([]);
+
+    const create = await queue([
+      {
+        change: change({
+          type: "create",
+          loo_id: null,
+          payload: { name: "New loo", location: { lat: 51.5, lng: -0.1 } },
+        }),
+      },
+    ]);
+    const [only, ...others] = frames(create);
+    expect(others).toEqual([]);
+    expect(only.title).toBe("Proposed location map");
+    expect(only.marker).toBe("51.5,-0.1");
+    expect(create).not.toContain("<figcaption>Now</figcaption>");
+
+    const nowhere = await queue([
+      { change: change({ payload: { notes: "No location here" } }), current: loo },
+    ]);
+    expect(frames(nowhere)).toEqual([]);
+    expect(nowhere).not.toContain("Show on a map");
   });
 
   it("shows several changes to one toilet as one block, with defined classes", async () => {
@@ -208,11 +272,12 @@ describe("review queue view", () => {
         {
           change: change({ id: id(3), submitted_by: "sam_k", payload: { notes: "Theirs" } }),
           current: loo,
-          sameSenderAs: 1,
+          sameSenderAs: { position: 1, by: "account" },
         },
         {
           change: change({ id: id(4), payload: { name: "Renamed", notes: "Theirs" } }),
           current: loo,
+          sameSenderAs: { position: 2, by: "address" },
         },
       ],
     ]);
@@ -221,24 +286,46 @@ describe("review queue view", () => {
     expect(html).toContain("Numbered in the order they were sent.");
     expect(html).toContain("Change 2: Removal");
     expect(html).toContain("Change 2: This toilet has changed since this was sent.");
-    // One item per field: the value now, then a line per change that sets it, under each other.
-    expect(html).toContain(
-      '<dt class="admin-field__name">Notes</dt><dd><dl class="admin-field__lines"><div class="admin-field__line admin-field__line--now"><dt>Now</dt><dd><span class="admin-pre">Old</span></dd></div><div class="admin-field__line"><dt>Change 1</dt><dd><span class="admin-pre">Mine</span>',
+    // One item per field: the value now, then a line per change that sets it, under each other;
+    // a field several set is a group named by the field.
+    expect(html).toMatch(
+      /<dt class="admin-field__name">Notes<\/dt><dd><fieldset class="admin-fieldset"><legend class="visually-hidden">Notes<\/legend><dl class="admin-field__lines"><div class="admin-field__line admin-field__line--now"><dt>Now<\/dt><dd><label class="admin-take">[\s\S]*?Neither[\s\S]*?<span class="admin-pre">Old<\/span><\/dd><\/div><div class="admin-field__line"><dt>Change 1<\/dt><dd><label class="admin-take">[\s\S]*?<span class="admin-pre">Mine<\/span>/,
     );
-    expect(html).toContain('<dt>Change 3</dt><dd><span class="admin-pre">Theirs</span>');
+    expect(html).toMatch(/<dt>Change 3<\/dt><dd><label class="admin-take">[\s\S]*?Theirs/);
     // A change that leaves a field alone has no line in it.
     expect(html).not.toContain("<dt>Change 2</dt>");
-    expect(html).toContain("<span>Same sender as change 1</span>");
+    // One account is a fact; one address, shared by everyone on a network, only a possibility.
+    expect(html).toContain("<span>Same account as change 1</span>");
+    expect(html).toContain("<span>Possibly the same sender as change 2</span>");
     expect(html).toContain("<strong>Conflicts with changes 3 and 4</strong>");
     expect(html).toContain("<strong>Conflicts with change 1</strong>");
     expect(html).not.toContain("<table");
     expect(html).toContain("If you approve all of these in this order, the toilet ends as:");
     expect(html).toContain('<dt>Name</dt><dd><span class="admin-pre">Renamed</span></dd>');
     expect(html).toContain('<dt>Notes</dt><dd><span class="admin-pre">Theirs</span></dd>');
+    // Each change keeps its Reject; the edits in the table are approved by their ticked fields.
     for (let n = 1; n <= 4; n++) {
-      expect(html).toContain(`action="/admin/pending/${id(n)}/approve"`);
       expect(html).toContain(`action="/admin/pending/${id(n)}/reject"`);
     }
+    expect(html).toContain(`action="/admin/pending/${id(2)}/approve"`);
+    for (const n of [1, 3, 4])
+      expect(html).not.toContain(`action="/admin/pending/${id(n)}/approve"`);
+    const form = `form="approve-fields-toilet-${loo.id}"`;
+    expect(html).toContain(
+      `<form method="post" action="/admin/pending/approve-fields" id="approve-fields-toilet-${loo.id}"><input type="hidden" name="reviewedUpdatedAt" value="${loo.updatedAt}"/>`,
+    );
+    expect(html).toContain("Approve selected");
+    // Set by one change: a box, ticked.
+    expect(html).toContain(
+      `<input type="checkbox" ${form} name="take-name" value="${id(4)}" checked=""/> Take<span class="visually-hidden"> Name from change 4</span>`,
+    );
+    // Set by several: radio buttons, the latest chosen, and Neither.
+    expect(html).toContain(`<input type="radio" ${form} name="take-notes" value=""/> Neither`);
+    expect(html).toContain(`<input type="radio" ${form} name="take-notes" value="${id(1)}"/>`);
+    expect(html).toContain(`<input type="radio" ${form} name="take-notes" value="${id(3)}"/>`);
+    expect(html).toContain(
+      `<input type="radio" ${form} name="take-notes" value="${id(4)}" checked=""/>`,
+    );
     expect(html).not.toContain("never-shown");
     expect(html).not.toContain("198.51.100.23");
   });
@@ -260,7 +347,7 @@ describe("review queue view", () => {
       /<li class="admin-card" id="change-[^"]+">[\s\S]*?<\/li>(?=<li class="admin-card")/.exec(
         html,
       )?.[0];
-    expect(card).toContain(`action="/admin/pending/${id(0)}/approve"`);
+    expect(card).toContain(`action="/admin/pending/approve-fields" id="approve-fields-${id(0)}"`);
     expect(card).toContain(`action="/admin/pending/${id(0)}/reject"`);
     const changes = [...html.matchAll(/<li class="admin-block__change">([\s\S]*?)<\/li>/g)].map(
       (match) => match[1],
@@ -269,10 +356,24 @@ describe("review queue view", () => {
     changes.forEach((part, index) => {
       const n = index + 1;
       expect(part).toMatch(new RegExp(`^<h3 class="admin-block__title">Change ${n}: `));
-      expect(part).toContain(`action="/admin/pending/${id(n)}/approve"`);
       expect(part).toContain(`action="/admin/pending/${id(n)}/reject"`);
-      expect(part.match(/<form /g)).toHaveLength(2);
+      // The removal is approved whole, in its own item; the edits by their chosen fields.
+      if (n === 2) expect(part).toContain(`action="/admin/pending/${id(n)}/approve"`);
+      else expect(part).not.toContain("/approve");
     });
+    // Each edit's radio button sits on its own line of the field, under the value now.
+    for (const n of [1, 3]) {
+      expect(html).toMatch(
+        new RegExp(
+          `<div class="admin-field__line"><dt>Change ${n}</dt><dd><label class="admin-take"><input type="radio" [^>]*value="${id(n)}"`,
+        ),
+      );
+    }
+    // "Approve selected" follows the fields and what they leave, before the changes' list.
+    expect(html.indexOf("the toilet ends as:")).toBeLessThan(html.indexOf("Approve selected"));
+    expect(html.indexOf("Approve selected")).toBeLessThan(
+      html.indexOf('<ul class="admin-block-list">'),
+    );
   });
 
   it("keeps the queue to a reading width, with no tables to scroll sideways", async () => {
@@ -285,8 +386,8 @@ describe("review queue view", () => {
     );
     expect(css).toMatch(/\.admin-queue \{\s*grid-template-columns: minmax\(0, 1fr\);/);
     // A single edit is a list of fields: the value now, and the proposed value under it.
-    expect(html).toContain(
-      '<dt class="admin-field__name">Notes</dt><dd><dl class="admin-field__lines"><div class="admin-field__line admin-field__line--now"><dt>Now</dt><dd><span class="admin-pre">Old</span></dd></div><div class="admin-field__line"><dt>Proposed</dt><dd><span class="admin-pre">x</span>',
+    expect(html).toMatch(
+      /<dt class="admin-field__name"><label class="admin-take">[\s\S]*?Notes<\/label><\/dt><dd><dl class="admin-field__lines"><div class="admin-field__line admin-field__line--now"><dt>Now<\/dt><dd><span class="admin-pre">Old<\/span><\/dd><\/div><div class="admin-field__line"><dt>Proposed<\/dt><dd><span class="admin-pre">x<\/span>/,
     );
     expect(html).not.toContain("<table");
   });

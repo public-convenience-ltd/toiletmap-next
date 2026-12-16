@@ -53,6 +53,9 @@
 
   /* The OpenStreetMap frame on the toilet page. */
   --admin-map-height: 18rem;
+  /* The review queue's location maps: their height, and the narrowest before they stack. */
+  --admin-review-map-height: 14rem;
+  --admin-review-map-min: 14rem;
 
   /* Room for the search field's icon. */
   --admin-search-icon-room: 1.5em;
@@ -70,6 +73,8 @@
   --admin-line-label-col: 4.75rem;
   /* The narrowest week of opening hours before weeks stack. */
   --admin-week-min: 10rem;
+  /* A box or radio button that takes a field in the queue. */
+  --admin-take-box: 1.1em;
   /* Approve and Reject in the queue: a finger's width high on every screen (44px). */
   --admin-decision-height: 2.75rem;
 
@@ -473,6 +478,33 @@
   margin-block-end: 0;
   padding: 0;
   list-style: none;
+}
+
+/*
+ * A box or radio button that takes a field from a change: the whole label is the target, a
+ * finger high on a touch screen (--tap-min).
+ */
+.admin-take {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2xs);
+  min-block-size: var(--tap-min);
+  font-weight: 400;
+  cursor: pointer;
+}
+
+.admin-take > input {
+  inline-size: var(--admin-take-box);
+  block-size: var(--admin-take-box);
+  margin: 0;
+}
+
+/* On a value's line the control has a line of its own, above the value it takes. */
+.admin-field__line > dd > .admin-take {
+  display: flex;
+  inline-size: fit-content;
+  color: var(--color-text);
+  font-size: var(--text--1);
 }
 
 /* One change inside its toilet's block: a panel ruled at the start, its decision at its foot. */
@@ -1110,6 +1142,22 @@ select.input {
   inline-size: 100%;
   block-size: var(--admin-map-height);
   border: 0;
+}
+
+/* "Show on a map" in the review queue: now and proposed side by side, stacked when narrow. */
+.admin-map-pair {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--admin-review-map-min)), 1fr));
+  gap: var(--space-s);
+  margin-block-start: var(--space-2xs);
+}
+
+.admin-map-figure {
+  margin: 0;
+}
+
+.admin-map--review {
+  block-size: var(--admin-review-map-height);
 }
 
 .admin-history {

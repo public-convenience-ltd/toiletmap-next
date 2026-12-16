@@ -25,6 +25,7 @@ import { Layout } from "../../components/Layout";
 import { Pager } from "../../components/Pager";
 import { TimeAgo } from "../../components/TimeAgo";
 import { findNotice, type NoticeTable } from "../../utils/notices";
+import { boundsAround, type MapBounds, osmEmbedUrl } from "../../utils/osm-embed";
 import {
   type BlockRow,
   blockRows,
@@ -56,6 +57,12 @@ import {
  */
 export const REVIEWED_VERSION_FIELD = "reviewedUpdatedAt";
 
+/**
+ * Approve-fields form fields: `take-<field>` holds the id of the change to take that field from
+ * (a ticked box or the chosen radio button), or "" for neither.
+ */
+export const TAKE_FIELD_PREFIX = "take-";
+
 /** Fixed notice codes (see utils/notices.ts). */
 const NOTICES = {
   approved: { tone: "success", text: "Approved. The change is live." },
@@ -84,6 +91,14 @@ const NOTICES = {
   unreadable: {
     tone: "warning",
     text: "The change could not be read, so nothing was applied. It has been left in the queue.",
+  },
+  "nothing-chosen": {
+    tone: "warning",
+    text: "Nothing was applied. Tick at least one field, or reject.",
+  },
+  "choice-refused": {
+    tone: "warning",
+    text: "Nothing was applied: the fields chosen do not match the changes. Check them again.",
   },
   "read-only": {
     tone: "warning",
@@ -150,14 +165,57 @@ const mapLink = (point: Coordinates, siteLink: SiteLink) => {
   const href = siteLink(mapViewPath(point));
   return href ? (
     <a href={href} target="_blank" rel="noopener">
-      Open the proposed location on the map<VisuallyHidden> (opens in a new tab)</VisuallyHidden>
+      Open on the map<VisuallyHidden> (opens in a new tab)</VisuallyHidden>
     </a>
   ) : null;
 };
 
+/** One OpenStreetMap frame of a location map, captioned. */
+const MapFrame = ({
+  bounds,
+  marker,
+  caption,
+  title,
+}: {
+  bounds: MapBounds;
+  marker: Coordinates;
+  caption: string;
+  title: string;
+}) => (
+  <figure class="admin-map-figure">
+    <iframe
+      class="admin-map admin-map--review"
+      src={osmEmbedUrl(bounds, marker)}
+      title={title}
+      loading="lazy"
+    />
+    <figcaption>{caption}</figcaption>
+  </figure>
+);
+
+/**
+ * A collapsed map of the proposed location: for a move, where it is now and where it would go,
+ * side by side with the same bounds; for a new toilet, where it would be. The frames load from
+ * openstreetmap.org only once opened.
+ */
+const LocationMap = ({ from, to }: { from: Coordinates | null; to: Coordinates }) => {
+  const bounds = boundsAround(from ? [from, to] : [to]);
+  return (
+    <details>
+      <summary>Show on a map</summary>
+      <div class="admin-map-pair">
+        {from && (
+          <MapFrame bounds={bounds} marker={from} caption="Now" title="Current location map" />
+        )}
+        <MapFrame bounds={bounds} marker={to} caption="Proposed" title="Proposed location map" />
+      </div>
+    </details>
+  );
+};
+
 /**
  * Under a proposed location: for a move, how far and which way, and whether that is over the
- * limit for a direct move; and a link to the spot on the map.
+ * limit for a direct move; a map of it, collapsed; and a link to the spot on the site's map.
  */
 const LocationDetails = ({
   before,
@@ -172,7 +230,6 @@ const LocationDetails = ({
   const to = asPoint(after);
   if (!to) return null;
   const link = mapLink(to, siteLink);
-  if (!from && !link) return null;
   return (
     <ul class="admin-sublist">
       {from && (
@@ -181,69 +238,121 @@ const LocationDetails = ({
           {isLargeMove(from, to) && ` (more than ${MAX_DIRECT_MOVE_METRES} m)`}
         </li>
       )}
+      <li>
+        <LocationMap from={from} to={to} />
+      </li>
       {link && <li>{link}</li>}
     </ul>
   );
 };
 
-/** A value someone proposes for a field: whose it is ("Proposed", "Change 2") and notes on it. */
-type ProposedLine = { label: string; value: unknown; notes?: Child };
+/**
+ * A value someone proposes for a field: whose it is ("Proposed", "Change 2"), the box or radio
+ * button that takes it when fields can be chosen, and notes on it.
+ */
+type ProposedLine = { label: string; value: unknown; control?: Child; notes?: Child };
 
 /**
  * One changed field: its name, then its value now and under it each proposed value, as a
  * description list inside the list of fields. Lines under each other, not columns, so a long
- * value keeps the card's width and two proposals for one field sit together.
+ * value keeps the card's width and two proposals for one field sit together. When the moderator
+ * picks one of several (`choice`), the lines are a group named by the field, with "Neither"
+ * on the line of the value now.
  */
 const FieldItem = ({
   field,
-  label,
+  name,
   now,
   lines,
+  choice,
   siteLink,
 }: {
   field: FieldKey;
-  label: string;
+  /** The field's label, with its box when the field can be chosen. */
+  name: Child;
   now: unknown;
   lines: ProposedLine[];
+  choice?: { legend: string; neither: Child };
   siteLink: SiteLink;
-}) => (
-  <div class="admin-field">
-    <dt class="admin-field__name">{label}</dt>
-    <dd>
-      <dl class="admin-field__lines">
-        <div class="admin-field__line admin-field__line--now">
-          <dt>Now</dt>
+}) => {
+  const values = (
+    <dl class="admin-field__lines">
+      <div class="admin-field__line admin-field__line--now">
+        <dt>Now</dt>
+        <dd>
+          {choice?.neither}
+          <Value value={formatValue(field, now)} />
+        </dd>
+      </div>
+      {lines.map((line) => (
+        <div class="admin-field__line">
+          <dt>{line.label}</dt>
           <dd>
-            <Value value={formatValue(field, now)} />
+            {line.control}
+            <Value
+              value={formatValue(field, line.value)}
+              highlight={changedDays(now, line.value)}
+            />
+            {field === "location" && (
+              <LocationDetails before={now} after={line.value} siteLink={siteLink} />
+            )}
+            {line.notes}
           </dd>
         </div>
-        {lines.map((line) => (
-          <div class="admin-field__line">
-            <dt>{line.label}</dt>
-            <dd>
-              <Value
-                value={formatValue(field, line.value)}
-                highlight={changedDays(now, line.value)}
-              />
-              {field === "location" && (
-                <LocationDetails before={now} after={line.value} siteLink={siteLink} />
-              )}
-              {line.notes}
-            </dd>
-          </div>
-        ))}
-      </dl>
-    </dd>
-  </div>
-);
+      ))}
+    </dl>
+  );
+  return (
+    <div class="admin-field">
+      <dt class="admin-field__name">{name}</dt>
+      <dd>
+        {choice ? (
+          <fieldset class="admin-fieldset">
+            <legend class="visually-hidden">{choice.legend}</legend>
+            {values}
+          </fieldset>
+        ) : (
+          values
+        )}
+      </dd>
+    </div>
+  );
+};
 
-/** An edit's changed fields, each with its value now and the proposed value under it. */
-const FieldList = ({ changes, siteLink }: { changes: FieldChange[]; siteLink: SiteLink }) => (
+/**
+ * An edit's changed fields, each with its value now and the proposed value under it; with
+ * `pick`, each field's name carries the box that takes it, for the form named there.
+ */
+const FieldList = ({
+  changes,
+  siteLink,
+  pick,
+}: {
+  changes: FieldChange[];
+  siteLink: SiteLink;
+  /** When fields can be chosen: the change they are taken from, and the form that posts them. */
+  pick?: { changeId: string; formId: string };
+}) => (
   <dl class="admin-fields">
     {changes.map((change) => (
       <FieldItem
         field={change.key}
-        label={change.label}
+        name={
+          pick ? (
+            <label class="admin-take">
+              <input
+                type="checkbox"
+                form={pick.formId}
+                name={`${TAKE_FIELD_PREFIX}${change.key}`}
+                value={pick.changeId}
+                checked
+              />{" "}
+              {change.label}
+            </label>
+          ) : (
+            change.label
+          )
+        }
         now={change.before}
         lines={[{ label: "Proposed", value: change.after }]}
         siteLink={siteLink}
@@ -315,7 +424,11 @@ const EditBody = ({ change, current, areas, siteLink }: BodyProps<"update">) => 
   const note = unchangedLabel(unchanged);
   return (
     <>
-      <FieldList changes={changes} siteLink={siteLink} />
+      <FieldList
+        changes={changes}
+        siteLink={siteLink}
+        pick={{ changeId: change.id, formId: fieldsFormId(change.id) }}
+      />
       {note && <Muted>{note}</Muted>}
     </>
   );
@@ -528,44 +641,90 @@ const ChangeBody = ({ item, siteLink }: { item: ReviewItem; siteLink: SiteLink }
   }
 };
 
-/** A change's Approve and Reject, returning to this page and order. */
-const Decisions = ({
+/** Hidden fields that bring a decision back to this page and order. */
+const ReturnFields = ({ props }: { props: PendingViewProps }) => (
+  <>
+    {props.page.page > 1 && <input type="hidden" name="page" value={String(props.page.page)} />}
+    {props.order === "newest" && <input type="hidden" name="order" value="newest" />}
+  </>
+);
+
+/** The id of the form an edit's chosen fields are posted with (the boxes name it). */
+const fieldsFormId = (id: string) => `approve-fields-${id}`;
+
+/**
+ * Whether a card approves chosen fields rather than the whole change: a readable edit to a
+ * toilet that exists, with something to change.
+ */
+const choosesFields = ({ change, current, areas }: ReviewItem): boolean =>
+  change.type === "update" &&
+  change.ok &&
+  current !== undefined &&
+  editChanges(change.fields, current, areas).changes.length > 0;
+
+/**
+ * Posts the fields ticked anywhere on the page with its id, for the toilet's version as shown.
+ * With none ticked, the server says so and applies nothing.
+ */
+const ApproveFieldsForm = ({
+  id,
+  current,
+  props,
+  children,
+}: {
+  id: string;
+  current: LooResponse;
+  props: PendingViewProps;
+  children: Child;
+}) => (
+  <form method="post" action="/admin/pending/approve-fields" id={id}>
+    <input type="hidden" name={REVIEWED_VERSION_FIELD} value={current.updatedAt ?? ""} />
+    <ReturnFields props={props} />
+    <Button type="submit" disabled={props.readOnly}>
+      {children}
+    </Button>
+  </form>
+);
+
+/** A change's Approve (of the whole change), returning to this page and order. */
+const ApproveWhole = ({
   item,
   props,
   accessibleName,
 }: {
   item: ReviewItem;
   props: PendingViewProps;
-  /** What the buttons act on, for screen readers. */
+  /** What the button acts on, for screen readers. */
   accessibleName: string;
-}) => {
-  const { change, current } = item;
-  const returnFields = (
-    <>
-      {props.page.page > 1 && <input type="hidden" name="page" value={String(props.page.page)} />}
-      {props.order === "newest" && <input type="hidden" name="order" value="newest" />}
-    </>
-  );
-  return (
-    <>
-      <form method="post" action={`/admin/pending/${change.id}/approve`}>
-        {change.type !== "create" && (
-          <input type="hidden" name={REVIEWED_VERSION_FIELD} value={current?.updatedAt ?? ""} />
-        )}
-        {returnFields}
-        <Button type="submit" disabled={props.readOnly}>
-          Approve<VisuallyHidden> {accessibleName}</VisuallyHidden>
-        </Button>
-      </form>
-      <form method="post" action={`/admin/pending/${change.id}/reject`}>
-        {returnFields}
-        <Button type="submit" variant="secondary" disabled={props.readOnly}>
-          Reject<VisuallyHidden> {accessibleName}</VisuallyHidden>
-        </Button>
-      </form>
-    </>
-  );
-};
+}) => (
+  <form method="post" action={`/admin/pending/${item.change.id}/approve`}>
+    {item.change.type !== "create" && (
+      <input type="hidden" name={REVIEWED_VERSION_FIELD} value={item.current?.updatedAt ?? ""} />
+    )}
+    <ReturnFields props={props} />
+    <Button type="submit" disabled={props.readOnly}>
+      Approve<VisuallyHidden> {accessibleName}</VisuallyHidden>
+    </Button>
+  </form>
+);
+
+/** A change's Reject, returning to this page and order. */
+const Reject = ({
+  item,
+  props,
+  accessibleName,
+}: {
+  item: ReviewItem;
+  props: PendingViewProps;
+  accessibleName: string;
+}) => (
+  <form method="post" action={`/admin/pending/${item.change.id}/reject`}>
+    <ReturnFields props={props} />
+    <Button type="submit" variant="secondary" disabled={props.readOnly}>
+      Reject<VisuallyHidden> {accessibleName}</VisuallyHidden>
+    </Button>
+  </form>
+);
 
 /** The toilet a card or block is about, linked to its admin page while it exists. */
 const ToiletTitle = ({ item }: { item: ReviewItem }) => {
@@ -627,6 +786,7 @@ const ReviewCard = ({ item, props }: { item: ReviewItem; props: PendingViewProps
   const { change } = item;
   const kindLabel = CHANGE_KIND_LABELS[changeKind(change)];
   const reason = queuedBecause(item);
+  const accessibleName = `${kindLabel.toLowerCase()}: ${toiletName(item)}`;
 
   return (
     <li class="admin-card" id={`change-${change.id}`}>
@@ -651,11 +811,14 @@ const ReviewCard = ({ item, props }: { item: ReviewItem; props: PendingViewProps
       </div>
 
       <div class="admin-actions admin-review__actions">
-        <Decisions
-          item={item}
-          props={props}
-          accessibleName={`${kindLabel.toLowerCase()}: ${toiletName(item)}`}
-        />
+        {choosesFields(item) && item.current ? (
+          <ApproveFieldsForm id={fieldsFormId(change.id)} current={item.current} props={props}>
+            Approve<VisuallyHidden> the ticked fields of the {accessibleName}</VisuallyHidden>
+          </ApproveFieldsForm>
+        ) : (
+          <ApproveWhole item={item} props={props} accessibleName={accessibleName} />
+        )}
+        <Reject item={item} props={props} accessibleName={accessibleName} />
       </div>
     </li>
   );
@@ -663,53 +826,135 @@ const ReviewCard = ({ item, props }: { item: ReviewItem; props: PendingViewProps
 
 /* ----------------------------------------------------------------- Block */
 
+/**
+ * That an earlier change in the block may share this one's sender: a fact for one account, only
+ * a possibility for one address, which people on one network share.
+ */
+const sameSenderText = ({ position, by }: NonNullable<ReviewItem["sameSenderAs"]>) =>
+  by === "account"
+    ? `Same account as change ${position}`
+    : `Possibly the same sender as change ${position}`;
+
 /** A change's place in its toilet's block, from 1 in the order they were sent. */
 type Numbered = { position: number; item: ReviewItem };
 
 /**
+ * A box or radio button that takes a field from one change. Radio buttons when several
+ * changes set the field, so at most one is taken.
+ */
+const Take = ({
+  formId,
+  row,
+  changeId,
+  radio,
+  checked,
+  children,
+}: {
+  formId: string;
+  row: BlockRow;
+  /** "" for neither. */
+  changeId: string;
+  radio: boolean;
+  checked: boolean;
+  children: Child;
+}) => (
+  <label class="admin-take">
+    <input
+      type={radio ? "radio" : "checkbox"}
+      form={formId}
+      name={`${TAKE_FIELD_PREFIX}${row.key}`}
+      value={changeId}
+      checked={checked}
+    />{" "}
+    {children}
+  </label>
+);
+
+/** For each field of a block, the indexes (in `edits`, from 0) of the edits that set it. */
+const settersOf = (row: BlockRow) =>
+  row.cells.flatMap((cell, column) => (cell.sets ? [column] : []));
+
+/**
  * The fields a block's edits would change, each with its value now and, under it, one line per
  * edit that sets it: proposals for one field sit together, with any conflict said in words.
+ * Each line has the box (or, where several set the field, the radio button) that takes it for
+ * the block's "Approve selected" form.
  */
 const BlockFields = ({
   edits,
   rows,
+  formId,
   siteLink,
 }: {
   edits: Numbered[];
   rows: BlockRow[];
+  formId: string;
   siteLink: SiteLink;
 }) => (
   <dl class="admin-fields">
-    {rows.map((row) => (
-      <FieldItem
-        field={row.key}
-        label={row.label}
-        now={row.now}
-        lines={row.cells.flatMap((cell, index) =>
-          cell.sets
-            ? [
-                {
-                  label: `Change ${edits[index]?.position}`,
-                  value: cell.value,
-                  notes: (cell.unchanged || cell.conflictsWith.length > 0) && (
-                    <ul class="admin-sublist">
-                      {cell.unchanged && <li>Same as now</li>}
-                      {cell.conflictsWith.length > 0 && (
-                        <li>
-                          <Flag>
-                            <strong>{conflictText(cell.conflictsWith)}</strong>
-                          </Flag>
-                        </li>
-                      )}
-                    </ul>
+    {rows.map((row) => {
+      const setters = settersOf(row);
+      const radio = setters.length > 1;
+      return (
+        <FieldItem
+          field={row.key}
+          name={row.label}
+          now={row.now}
+          choice={
+            radio
+              ? {
+                  legend: row.label,
+                  neither: (
+                    <Take formId={formId} row={row} changeId="" radio checked={false}>
+                      Neither
+                      <VisuallyHidden> change: keep {row.label} as it is</VisuallyHidden>
+                    </Take>
                   ),
-                },
-              ]
-            : [],
-        )}
-        siteLink={siteLink}
-      />
-    ))}
+                }
+              : undefined
+          }
+          lines={row.cells.flatMap((cell, column) => {
+            const edit = edits[column];
+            if (!cell.sets || !edit) return [];
+            return [
+              {
+                label: `Change ${edit.position}`,
+                control: (
+                  <Take
+                    formId={formId}
+                    row={row}
+                    changeId={edit.item.change.id}
+                    radio={radio}
+                    // The later change, as approving them in order would leave it.
+                    checked={setters.at(-1) === column}
+                  >
+                    Take
+                    <VisuallyHidden>
+                      {" "}
+                      {row.label} from change {edit.position}
+                    </VisuallyHidden>
+                  </Take>
+                ),
+                value: cell.value,
+                notes: (cell.unchanged || cell.conflictsWith.length > 0) && (
+                  <ul class="admin-sublist">
+                    {cell.unchanged && <li>Same as now</li>}
+                    {cell.conflictsWith.length > 0 && (
+                      <li>
+                        <Flag>
+                          <strong>{conflictText(cell.conflictsWith)}</strong>
+                        </Flag>
+                      </li>
+                    )}
+                  </ul>
+                ),
+              },
+            ];
+          })}
+          siteLink={siteLink}
+        />
+      );
+    })}
   </dl>
 );
 
@@ -734,9 +979,16 @@ const BlockChange = ({
   position,
   item,
   name,
+  inFields,
   props,
-}: Numbered & { name: string; props: PendingViewProps }) => {
+}: Numbered & {
+  name: string;
+  /** An edit in the block's fields, approved through its ticked fields. */
+  inFields: boolean;
+  props: PendingViewProps;
+}) => {
   const readableEdit = item.change.type === "update" && item.change.ok;
+  const accessibleName = `change ${position} to ${name}`;
   const reason = queuedBecause(item);
   return (
     <li class="admin-block__change">
@@ -750,7 +1002,7 @@ const BlockChange = ({
         <p class="admin-review__flags">
           {item.sameSenderAs !== undefined && (
             <Flag>
-              <span>Same sender as change {item.sameSenderAs}</span>
+              <span>{sameSenderText(item.sameSenderAs)}</span>
             </Flag>
           )}
           {reason && (
@@ -762,7 +1014,8 @@ const BlockChange = ({
       )}
       {!readableEdit && <ChangeBody item={item} siteLink={props.siteLink} />}
       <div class="admin-actions">
-        <Decisions item={item} props={props} accessibleName={`change ${position} to ${name}`} />
+        {!inFields && <ApproveWhole item={item} props={props} accessibleName={accessibleName} />}
+        <Reject item={item} props={props} accessibleName={accessibleName} />
       </div>
     </li>
   );
@@ -785,6 +1038,7 @@ const ToiletBlock = ({ entry, props }: { entry: ReviewEntry; props: PendingViewP
   );
   const rows = current && edits.length > 0 ? blockRows(edits, current, areas) : [];
   const name = toiletName(first.item);
+  const formId = fieldsFormId(`toilet-${first.item.change.loo_id}`);
 
   return (
     <li class="admin-card" id={`toilet-${first.item.change.loo_id}`}>
@@ -804,15 +1058,31 @@ const ToiletBlock = ({ entry, props }: { entry: ReviewEntry; props: PendingViewP
         {current && edits.length > 0 && rows.length === 0 && (
           <Muted>Every field these edits set already matches the toilet.</Muted>
         )}
-        {rows.length > 0 && (
+        {current && rows.length > 0 && (
           <>
-            <BlockFields edits={edits} rows={rows} siteLink={props.siteLink} />
+            <BlockFields edits={edits} rows={rows} formId={formId} siteLink={props.siteLink} />
             <Outcome rows={rows} />
+            <div class="admin-actions">
+              <ApproveFieldsForm id={formId} current={current} props={props}>
+                Approve selected<VisuallyHidden> fields of the changes to {name}</VisuallyHidden>
+              </ApproveFieldsForm>
+              <span class="admin-muted">
+                Applies each change's ticked fields, oldest first. A change with none ticked stays
+                waiting.
+              </span>
+            </div>
           </>
         )}
         <ul class="admin-block-list">
           {numbered.map(({ position, item }) => (
-            <BlockChange position={position} item={item} name={name} props={props} />
+            <BlockChange
+              position={position}
+              item={item}
+              name={name}
+              // An edit in the fields above is approved through its ticked fields.
+              inFields={rows.length > 0 && edits.some((edit) => edit.item === item)}
+              props={props}
+            />
           ))}
         </ul>
       </div>
