@@ -15,6 +15,7 @@ import {
 } from "../../api/reports";
 import { queuedExplanation, WRITE_MESSAGES } from "../../api/writes";
 import { currentPath, loginHref } from "../../utils/returnTo";
+import { CONTRIBUTIONS_PATH } from "../../utils/siteNav";
 import { formatDistance, NEARBY_LIST_DISTANCE } from "../LooForm/geometry";
 import { compassDirection } from "../ReviewChanges/describeChanges";
 import styles from "./ReportProblem.module.css";
@@ -432,6 +433,11 @@ export default function ReportProblem({
             {!isAuthenticated && (
               <p className={styles.signInPrompt}>
                 <a href={signInHref()}>Sign in</a> to keep track of your contributions.
+              </p>
+            )}
+            {isAuthenticated && (
+              <p className={styles.signInPrompt}>
+                You can follow this in <a href={CONTRIBUTIONS_PATH}>your contributions</a>.
               </p>
             )}
           </>

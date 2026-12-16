@@ -11,7 +11,7 @@ import { WriteAccessResponseSchema } from "@toiletmap/api-contract";
 import { canWriteDirectlyFromToken } from "../utils/permissions";
 import { type CookieReader, hasSignedInFlag } from "../utils/session";
 import { untilAborted } from "./loadLoo";
-import { type ApiEnv, fetchApi } from "./proxy";
+import { type ApiEnv, fetchApiAsVisitor } from "./proxy";
 
 /**
  * `direct`: the visitor's writes go live straight away (still only for the copy: the API
@@ -60,14 +60,7 @@ export async function loadWriteAccess({
   const signal = AbortSignal.timeout(timeoutMs);
   try {
     const res = await untilAborted(
-      fetchApi(env, url, "/api/loos/write-access", {
-        headers: {
-          accept: "application/json",
-          authorization: `Bearer ${token}`,
-          ...(clientIp ? { "cf-connecting-ip": clientIp, "x-forwarded-for": clientIp } : {}),
-        },
-        signal,
-      }),
+      fetchApiAsVisitor(env, url, "/api/loos/write-access", { token, clientIp, signal }),
       signal,
     );
     // A 401 is an access token the API no longer accepts: the token check is as good.

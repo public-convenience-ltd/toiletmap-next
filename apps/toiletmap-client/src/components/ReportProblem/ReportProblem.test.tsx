@@ -500,6 +500,8 @@ describe("ReportProblem — confirm and submit", () => {
     // Signing in no longer promises that reports go live.
     expect(screen.getByText(/to keep track of your contributions/)).toBeInTheDocument();
     expect(screen.queryByText(/go live/)).toBeNull();
+    // Signed out: nothing of theirs is listed on a contributions page.
+    expect(screen.queryByRole("link", { name: "your contributions" })).toBeNull();
   });
 
   it("says why when the server queues a report it was expected to apply", async () => {
@@ -518,6 +520,11 @@ describe("ReportProblem — confirm and submit", () => {
     expect(screen.queryByText(/stays on the map until/)).toBeNull();
     expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
     expect(screen.queryByText(/straight away/)).toBeNull();
+    // Signed in: the report waits on their contributions page, and no sign-in is offered.
+    const follow = screen.getByRole("link", { name: "your contributions" });
+    expect(follow).toHaveAttribute("href", "/contributions");
+    expect(follow.closest("p")).toHaveTextContent(/^You can follow this in your contributions\.$/);
+    expect(screen.queryByRole("link", { name: "Sign in" })).toBeNull();
     expect(JSON.parse(localStorage.getItem(`${PENDING_KEY_PREFIX}${ID}`) ?? "null")).toMatchObject({
       kind: "remove",
       account: "a1",

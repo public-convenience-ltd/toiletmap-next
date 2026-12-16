@@ -22,6 +22,7 @@ import ToiletDetailsPanel, {
   RESTORE_QUEUED_MESSAGE,
   RESTORED_MESSAGE,
   removalSummary,
+  SEE_CONTRIBUTIONS_LABEL,
   type ToiletDetailsPanelProps,
   UNNAMED_TOILET,
   VERIFIED_MESSAGE,
@@ -1083,6 +1084,8 @@ describe("ToiletDetailsPanel", () => {
         );
         render(<ToiletDetailsPanel toilet={toilet} onClose={noop} />);
         expect(screen.getByText(PENDING_MESSAGE).closest('[role="status"]')).not.toBeNull();
+        // Signed out: there is no contributions page to send them to.
+        expect(screen.queryByRole("link", { name: SEE_CONTRIBUTIONS_LABEL })).toBeNull();
       });
 
       it("ignores a suggestion older than 30 days", () => {
@@ -1119,6 +1122,11 @@ describe("ToiletDetailsPanel", () => {
         signedOut.unmount();
         render(<ToiletDetailsPanel toilet={toilet} onClose={noop} pendingAccount="a1" />);
         expect(screen.getByText(PENDING_MESSAGE)).toBeInTheDocument();
+        // Signed in: the notice links to where the change is listed.
+        expect(screen.getByRole("link", { name: SEE_CONTRIBUTIONS_LABEL })).toHaveAttribute(
+          "href",
+          "/contributions",
+        );
       });
 
       it("ignores suggestions for other toilets", () => {

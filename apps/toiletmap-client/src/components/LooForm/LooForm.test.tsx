@@ -826,6 +826,8 @@ describe("LooForm (edit)", () => {
     expect(
       screen.getByRole("link", { name: "Sign in to keep track of your contributions" }),
     ).toHaveAttribute("href", `/auth/login?returnTo=${encodeURIComponent(`/loos/${LOO_ID}`)}`);
+    // Signed out: nothing of theirs is listed on a contributions page.
+    expect(screen.queryByRole("link", { name: "your contributions" })).toBeNull();
     expect(screen.queryByText(/go live/)).toBeNull();
     expect(locationStub.href).toBe(START_HREF);
     // Nothing is live yet, so the map cache is not touched.
@@ -855,6 +857,10 @@ describe("LooForm (edit)", () => {
       await screen.findByText("Thanks — a moderator will review your suggestion"),
     ).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: /Sign in/ })).toBeNull();
+    // Signed in: the change waits on their contributions page.
+    const follow = screen.getByRole("link", { name: "your contributions" });
+    expect(follow).toHaveAttribute("href", "/contributions");
+    expect(follow.closest("p")).toHaveTextContent(/^You can follow this in your contributions\.$/);
   });
 
   it("says the user already suggested changes when a recent marker of theirs exists", () => {
