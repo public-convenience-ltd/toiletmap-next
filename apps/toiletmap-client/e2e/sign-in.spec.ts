@@ -1,6 +1,10 @@
+import type { Page } from "@playwright/test";
 import { CLIENT_URL } from "./support/env";
 import { expect, test } from "./support/fixtures";
 import { detailsPanelHeading, waitForMap } from "./support/map";
+
+/** The header's menu (the visible one: on desktop, the larger-devices list). */
+const mainMenu = (page: Page) => page.getByRole("navigation", { name: "Main menu" });
 
 /**
  * Signing in comes back to the page it started on (returnTo, kept through the Auth0 round
@@ -23,6 +27,43 @@ test.describe("sign-in", () => {
     await page.getByRole("button", { name: /^Continue as / }).click();
     await page.waitForURL(`${CLIENT_URL}/loos/${loo.id}`);
     await expect(page.getByRole("link", { name: "Sign out" }).first()).toBeAttached();
+  });
+
+  test("an admin gets an Admin link in the menu, server-rendered and prerendered pages alike", async ({
+    page,
+  }) => {
+    await page.goto("/auth/login");
+    // The mock's "Continue as Test User" has access:admin.
+    await page.getByRole("button", { name: /^Continue as / }).click();
+    await page.waitForURL(`${CLIENT_URL}/`);
+    await expect(page.getByRole("link", { name: "Sign out" }).first()).toBeAttached();
+    await expect(mainMenu(page).getByRole("link", { name: "Admin", exact: true })).toHaveAttribute(
+      "href",
+      "/admin",
+    );
+    // /about is prerendered: the header reads the flag in the browser.
+    await page.goto("/about");
+    await expect(mainMenu(page).getByRole("link", { name: "Admin", exact: true })).toHaveAttribute(
+      "href",
+      "/admin",
+    );
+  });
+
+  test("a contributor without access:admin gets no Admin link", async ({ page }) => {
+    await page.goto("/auth/login");
+    await page.getByRole("button", { name: /^Sign in as Test Contributor/ }).click();
+    await page.waitForURL(`${CLIENT_URL}/`);
+    await expect(mainMenu(page).getByRole("link", { name: "Sign out" })).toBeVisible();
+    await expect(mainMenu(page).getByRole("link", { name: "Admin", exact: true })).toHaveCount(0);
+    await page.goto("/about");
+    await expect(mainMenu(page).getByRole("link", { name: "Sign out" })).toBeVisible();
+    await expect(mainMenu(page).getByRole("link", { name: "Admin", exact: true })).toHaveCount(0);
+  });
+
+  test("a signed-out visitor gets no Admin link", async ({ page }) => {
+    await page.goto("/about");
+    await expect(mainMenu(page).getByRole("link", { name: "Sign in", exact: true })).toBeVisible();
+    await expect(page.getByRole("link", { name: "Admin", exact: true })).toHaveCount(0);
   });
 
   test("a callback Auth0 refused shows a friendly page, without text from the URL", async ({
