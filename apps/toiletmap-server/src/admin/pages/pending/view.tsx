@@ -9,7 +9,7 @@
 import type { Child } from "hono/jsx";
 import { MAX_DIRECT_MOVE_METRES } from "../../../common/constants";
 import { UNNAMED_CONTRIBUTOR_LABEL } from "../../../services/loo/mappers";
-import type { Coordinates, LooMutationAttributes, LooResponse } from "../../../services/loo/types";
+import type { Coordinates, LooResponse } from "../../../services/loo/types";
 import { isLargeMove } from "../../../services/loo-write/write-guards";
 import type { PayloadIssue, PendingChange } from "../../../services/pending-change/payloads";
 import type {
@@ -56,6 +56,12 @@ import {
  */
 export const REVIEWED_VERSION_FIELD = "reviewedUpdatedAt";
 
+/**
+ * Approve-fields form fields: `take-<field>` holds the id of the change to take that field from
+ * (a ticked box or the chosen radio button), or "" for neither.
+ */
+export const TAKE_FIELD_PREFIX = "take-";
+
 /** Fixed notice codes (see utils/notices.ts). */
 const NOTICES = {
   approved: { tone: "success", text: "Approved. The change is live." },
@@ -84,6 +90,14 @@ const NOTICES = {
   unreadable: {
     tone: "warning",
     text: "The change could not be read, so nothing was applied. It has been left in the queue.",
+  },
+  "nothing-chosen": {
+    tone: "warning",
+    text: "Nothing was applied. Tick at least one field, or reject.",
+  },
+  "choice-refused": {
+    tone: "warning",
+    text: "Nothing was applied: the fields chosen do not match the changes. Check them again.",
   },
   "read-only": {
     tone: "warning",
@@ -187,7 +201,16 @@ const LocationDetails = ({
 };
 
 /** "Now" and "Proposed" side by side, one row per changed field. */
-const CompareTable = ({ changes, siteLink }: { changes: FieldChange[]; siteLink: SiteLink }) => (
+const CompareTable = ({
+  changes,
+  siteLink,
+  pick,
+}: {
+  changes: FieldChange[];
+  siteLink: SiteLink;
+  /** When fields can be chosen: the change they are taken from, and the form that posts them. */
+  pick?: { changeId: string; formId: string };
+}) => (
   <table class="admin-compare">
     <thead>
       <tr>
@@ -199,7 +222,22 @@ const CompareTable = ({ changes, siteLink }: { changes: FieldChange[]; siteLink:
     <tbody>
       {changes.map((change) => (
         <tr>
-          <th scope="row">{change.label}</th>
+          <th scope="row">
+            {pick ? (
+              <label class="admin-take">
+                <input
+                  type="checkbox"
+                  form={pick.formId}
+                  name={`${TAKE_FIELD_PREFIX}${change.key}`}
+                  value={pick.changeId}
+                  checked
+                />{" "}
+                {change.label}
+              </label>
+            ) : (
+              change.label
+            )}
+          </th>
           <td class="admin-compare__now">
             <Value value={formatValue(change.key, change.before)} />
           </td>
@@ -268,7 +306,11 @@ const EditBody = ({ change, current, areas, siteLink }: BodyProps<"update">) => 
   const note = unchangedLabel(unchanged);
   return (
     <>
-      <CompareTable changes={changes} siteLink={siteLink} />
+      <CompareTable
+        changes={changes}
+        siteLink={siteLink}
+        pick={{ changeId: change.id, formId: fieldsFormId(change.id) }}
+      />
       {note && <Muted>{note}</Muted>}
     </>
   );
@@ -477,44 +519,90 @@ const ChangeBody = ({ item, siteLink }: { item: ReviewItem; siteLink: SiteLink }
   }
 };
 
-/** A change's Approve and Reject, returning to this page and order. */
-const Decisions = ({
+/** Hidden fields that bring a decision back to this page and order. */
+const ReturnFields = ({ props }: { props: PendingViewProps }) => (
+  <>
+    {props.page.page > 1 && <input type="hidden" name="page" value={String(props.page.page)} />}
+    {props.order === "newest" && <input type="hidden" name="order" value="newest" />}
+  </>
+);
+
+/** The id of the form an edit's chosen fields are posted with (the boxes name it). */
+const fieldsFormId = (id: string) => `approve-fields-${id}`;
+
+/**
+ * Whether a card approves chosen fields rather than the whole change: a readable edit to a
+ * toilet that exists, with something to change.
+ */
+const choosesFields = ({ change, current, areas }: ReviewItem): boolean =>
+  change.type === "update" &&
+  change.ok &&
+  current !== undefined &&
+  editChanges(change.fields, current, areas).changes.length > 0;
+
+/**
+ * Posts the fields ticked anywhere on the page with its id, for the toilet's version as shown.
+ * With none ticked, the server says so and applies nothing.
+ */
+const ApproveFieldsForm = ({
+  id,
+  current,
+  props,
+  children,
+}: {
+  id: string;
+  current: LooResponse;
+  props: PendingViewProps;
+  children: Child;
+}) => (
+  <form method="post" action="/admin/pending/approve-fields" id={id}>
+    <input type="hidden" name={REVIEWED_VERSION_FIELD} value={current.updatedAt ?? ""} />
+    <ReturnFields props={props} />
+    <Button type="submit" disabled={props.readOnly}>
+      {children}
+    </Button>
+  </form>
+);
+
+/** A change's Approve (of the whole change), returning to this page and order. */
+const ApproveWhole = ({
   item,
   props,
   accessibleName,
 }: {
   item: ReviewItem;
   props: PendingViewProps;
-  /** What the buttons act on, for screen readers. */
+  /** What the button acts on, for screen readers. */
   accessibleName: string;
-}) => {
-  const { change, current } = item;
-  const returnFields = (
-    <>
-      {props.page.page > 1 && <input type="hidden" name="page" value={String(props.page.page)} />}
-      {props.order === "newest" && <input type="hidden" name="order" value="newest" />}
-    </>
-  );
-  return (
-    <>
-      <form method="post" action={`/admin/pending/${change.id}/approve`}>
-        {change.type !== "create" && (
-          <input type="hidden" name={REVIEWED_VERSION_FIELD} value={current?.updatedAt ?? ""} />
-        )}
-        {returnFields}
-        <Button type="submit" disabled={props.readOnly}>
-          Approve<VisuallyHidden> {accessibleName}</VisuallyHidden>
-        </Button>
-      </form>
-      <form method="post" action={`/admin/pending/${change.id}/reject`}>
-        {returnFields}
-        <Button type="submit" variant="secondary" disabled={props.readOnly}>
-          Reject<VisuallyHidden> {accessibleName}</VisuallyHidden>
-        </Button>
-      </form>
-    </>
-  );
-};
+}) => (
+  <form method="post" action={`/admin/pending/${item.change.id}/approve`}>
+    {item.change.type !== "create" && (
+      <input type="hidden" name={REVIEWED_VERSION_FIELD} value={item.current?.updatedAt ?? ""} />
+    )}
+    <ReturnFields props={props} />
+    <Button type="submit" disabled={props.readOnly}>
+      Approve<VisuallyHidden> {accessibleName}</VisuallyHidden>
+    </Button>
+  </form>
+);
+
+/** A change's Reject, returning to this page and order. */
+const Reject = ({
+  item,
+  props,
+  accessibleName,
+}: {
+  item: ReviewItem;
+  props: PendingViewProps;
+  accessibleName: string;
+}) => (
+  <form method="post" action={`/admin/pending/${item.change.id}/reject`}>
+    <ReturnFields props={props} />
+    <Button type="submit" variant="secondary" disabled={props.readOnly}>
+      Reject<VisuallyHidden> {accessibleName}</VisuallyHidden>
+    </Button>
+  </form>
+);
 
 /** The toilet a card or block is about, linked to its admin page while it exists. */
 const ToiletTitle = ({ item }: { item: ReviewItem }) => {
@@ -551,6 +639,7 @@ const ReviewCard = ({ item, props }: { item: ReviewItem; props: PendingViewProps
   const { change } = item;
   const kindLabel = CHANGE_KIND_LABELS[changeKind(change)];
   const reason = queuedBecause(item);
+  const accessibleName = `${kindLabel.toLowerCase()}: ${toiletName(item)}`;
 
   return (
     <li class="admin-card" id={`change-${change.id}`}>
@@ -571,11 +660,14 @@ const ReviewCard = ({ item, props }: { item: ReviewItem; props: PendingViewProps
       </div>
 
       <div class="admin-actions admin-review__actions">
-        <Decisions
-          item={item}
-          props={props}
-          accessibleName={`${kindLabel.toLowerCase()}: ${toiletName(item)}`}
-        />
+        {choosesFields(item) && item.current ? (
+          <ApproveFieldsForm id={fieldsFormId(change.id)} current={item.current} props={props}>
+            Approve<VisuallyHidden> the ticked fields of the {accessibleName}</VisuallyHidden>
+          </ApproveFieldsForm>
+        ) : (
+          <ApproveWhole item={item} props={props} accessibleName={accessibleName} />
+        )}
+        <Reject item={item} props={props} accessibleName={accessibleName} />
       </div>
     </li>
   );
@@ -583,14 +675,56 @@ const ReviewCard = ({ item, props }: { item: ReviewItem; props: PendingViewProps
 
 /* ----------------------------------------------------------------- Block */
 
+/**
+ * A box or radio button that takes a row's field from one change. Radio buttons when several
+ * changes set the field, so at most one is taken.
+ */
+const Take = ({
+  formId,
+  row,
+  changeId,
+  radio,
+  checked,
+  children,
+}: {
+  formId: string;
+  row: BlockRow;
+  /** "" for neither. */
+  changeId: string;
+  radio: boolean;
+  checked: boolean;
+  children: Child;
+}) => (
+  <label class="admin-take">
+    <input
+      type={radio ? "radio" : "checkbox"}
+      form={formId}
+      name={`${TAKE_FIELD_PREFIX}${row.key}`}
+      value={changeId}
+      checked={checked}
+    />{" "}
+    {children}
+  </label>
+);
+
+/** For each row of a block, the positions of the edits that set it (columns, from 0). */
+const settersOf = (row: BlockRow) =>
+  row.cells.flatMap((cell, column) => (cell.sets ? [column] : []));
+
 /** A proposal's cell in a block's table: its value, or that it leaves the field alone. */
 const BlockCellView = ({
   row,
   cell,
+  column,
+  edit,
+  formId,
   siteLink,
 }: {
   row: BlockRow;
   cell: BlockCell;
+  column: number;
+  edit: { position: number; item: ReviewItem };
+  formId: string;
   siteLink: SiteLink;
 }) => {
   if (!cell.sets) {
@@ -601,8 +735,23 @@ const BlockCellView = ({
       </td>
     );
   }
+  const setters = settersOf(row);
   return (
     <td>
+      <Take
+        formId={formId}
+        row={row}
+        changeId={edit.item.change.id}
+        radio={setters.length > 1}
+        // The later change, as approving them in order would leave it.
+        checked={setters.at(-1) === column}
+      >
+        Take
+        <VisuallyHidden>
+          {" "}
+          {row.label} from change {edit.position}
+        </VisuallyHidden>
+      </Take>
       <Value
         value={formatValue(row.key, cell.value)}
         highlight={changedDays(row.now, cell.value)}
@@ -627,16 +776,15 @@ const BlockCellView = ({
 /** The edits in a block side by side, and what approving them all in order leaves. */
 const BlockTable = ({
   edits,
-  current,
-  areas,
+  rows,
+  formId,
   props,
 }: {
-  edits: Array<{ position: number; item: ReviewItem; fields: LooMutationAttributes }>;
-  current: LooResponse;
-  areas: ReviewItem["areas"];
+  edits: Array<{ position: number; item: ReviewItem }>;
+  rows: BlockRow[];
+  formId: string;
   props: PendingViewProps;
 }) => {
-  const rows = blockRows(edits, current, areas);
   if (rows.length === 0) {
     return <Muted>Every field these edits set already matches the toilet.</Muted>;
   }
@@ -672,11 +820,27 @@ const BlockTable = ({
               <tr>
                 <th scope="row">{row.label}</th>
                 <td class="admin-muted">
+                  {settersOf(row).length > 1 && (
+                    <Take formId={formId} row={row} changeId="" radio checked={false}>
+                      Neither
+                      <VisuallyHidden> change: keep {row.label} as it is</VisuallyHidden>
+                    </Take>
+                  )}
                   <Value value={formatValue(row.key, row.now)} />
                 </td>
-                {row.cells.map((cell) => (
-                  <BlockCellView row={row} cell={cell} siteLink={props.siteLink} />
-                ))}
+                {row.cells.map((cell, column) => {
+                  const edit = edits[column];
+                  return edit ? (
+                    <BlockCellView
+                      row={row}
+                      cell={cell}
+                      column={column}
+                      edit={edit}
+                      formId={formId}
+                      siteLink={props.siteLink}
+                    />
+                  ) : null;
+                })}
               </tr>
             ))}
           </tbody>
@@ -710,6 +874,8 @@ const ToiletBlock = ({ entry, props }: { entry: ReviewEntry; props: PendingViewP
   );
   const others = numbered.filter(({ item }) => !(item.change.type === "update" && item.change.ok));
   const name = toiletName(first.item);
+  const rows = current ? blockRows(edits, current, areas) : [];
+  const formId = fieldsFormId(`toilet-${first.item.change.loo_id}`);
 
   return (
     <li class="admin-card" id={`toilet-${first.item.change.loo_id}`}>
@@ -749,17 +915,36 @@ const ToiletBlock = ({ entry, props }: { entry: ReviewEntry; props: PendingViewP
           </ul>
         )}
         {current && edits.length > 0 && (
-          <BlockTable edits={edits} current={current} areas={areas} props={props} />
+          <BlockTable edits={edits} rows={rows} formId={formId} props={props} />
         )}
       </div>
 
       <ul class="admin-block-list admin-review__actions">
-        {numbered.map(({ position, item }) => (
+        {current && rows.length > 0 && (
           <li class="admin-actions">
-            <strong>Change {position}</strong>
-            <Decisions item={item} props={props} accessibleName={`change ${position} to ${name}`} />
+            <ApproveFieldsForm id={formId} current={current} props={props}>
+              Approve selected<VisuallyHidden> fields of the changes to {name}</VisuallyHidden>
+            </ApproveFieldsForm>
+            <span class="admin-muted">
+              Applies each change's ticked fields, oldest first. A change with none ticked stays
+              waiting.
+            </span>
           </li>
-        ))}
+        )}
+        {numbered.map(({ position, item }) => {
+          const accessibleName = `change ${position} to ${name}`;
+          // An edit in the table is approved through its ticked fields above.
+          const inTable = current && rows.length > 0 && edits.some((edit) => edit.item === item);
+          return (
+            <li class="admin-actions">
+              <strong>Change {position}</strong>
+              {!inTable && (
+                <ApproveWhole item={item} props={props} accessibleName={accessibleName} />
+              )}
+              <Reject item={item} props={props} accessibleName={accessibleName} />
+            </li>
+          );
+        })}
       </ul>
     </li>
   );

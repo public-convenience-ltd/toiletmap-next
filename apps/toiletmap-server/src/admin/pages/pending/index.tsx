@@ -1,8 +1,13 @@
 /**
- * Handlers for the review queue: list, approve, reject. The page is view.tsx; labels and
- * value formatting are format.ts.
+ * Handlers for the review queue: list, approve, approve chosen fields, reject. The page is
+ * view.tsx; labels and value formatting are format.ts.
  */
-import { approvePendingChange } from "../../../services/loo-write/approval";
+import { z } from "zod";
+import {
+  approveChosenFields,
+  approvePendingChange,
+  type FieldChoice,
+} from "../../../services/loo-write/approval";
 import type { PendingOrder } from "../../../services/pending-change/pending-change.service";
 import { getWriteMode } from "../../../services/write-mode";
 import type { AppContext } from "../../../types";
@@ -10,7 +15,14 @@ import { logger } from "../../../utils/logger";
 import { withNotice } from "../../utils/notices";
 import { pageNumber } from "../../utils/params";
 import { siteUrl } from "../../utils/site-url";
-import { type NoticeCode, PendingPageView, pendingHref, REVIEWED_VERSION_FIELD } from "./view";
+import { FIELD_LABELS, type FieldKey } from "./format";
+import {
+  type NoticeCode,
+  PendingPageView,
+  pendingHref,
+  REVIEWED_VERSION_FIELD,
+  TAKE_FIELD_PREFIX,
+} from "./view";
 
 /** Oldest first unless the newest are asked for: it is a queue. */
 const parseOrder = (value: unknown): PendingOrder => (value === "newest" ? "newest" : "oldest");
@@ -93,6 +105,70 @@ export const pendingApprove = async (c: AppContext) => {
     case "approved":
     case "rejected":
       return redirectWithNotice(c, result.detail ?? "approved", back);
+    default:
+      return result satisfies never;
+  }
+};
+
+const isFieldKey = (value: string): value is FieldKey => Object.hasOwn(FIELD_LABELS, value);
+
+/**
+ * The approve-fields form: the version reviewed, and for each field `take-<field>` the id of the
+ * change to take it from ("" for neither). A field that is not one, two changes for one field,
+ * or a value that is not a change id is refused (400): nothing is applied.
+ */
+export const approveFieldsForm = z
+  .looseObject({ [REVIEWED_VERSION_FIELD]: z.string() })
+  .transform((body, ctx) => {
+    const choices: FieldChoice[] = [];
+    for (const [key, value] of Object.entries(body)) {
+      if (!key.startsWith(TAKE_FIELD_PREFIX)) continue;
+      const field = key.slice(TAKE_FIELD_PREFIX.length);
+      if (!isFieldKey(field)) {
+        ctx.addIssue({ code: "custom", path: [key], message: "Not a field" });
+      } else if (typeof value !== "string") {
+        ctx.addIssue({ code: "custom", path: [key], message: "Take a field from one change" });
+      } else if (value !== "") {
+        if (z.uuid().safeParse(value).success) choices.push({ changeId: value, field });
+        else ctx.addIssue({ code: "custom", path: [key], message: "Not a change id" });
+      }
+    }
+    return {
+      reviewedUpdatedAt: body[REVIEWED_VERSION_FIELD],
+      choices,
+      back: returnToFrom(body),
+    };
+  });
+
+/** Approves the fields a moderator chose from one or more edits to a toilet. */
+export const pendingApproveFields = async (
+  c: AppContext,
+  { reviewedUpdatedAt, choices, back }: z.output<typeof approveFieldsForm>,
+) => {
+  const user = c.get("user");
+  const result = await approveChosenFields(
+    { looService: c.get("looService"), pendingChangeService: c.get("pendingChangeService") },
+    choices,
+    user?.sub ?? "admin",
+    reviewedUpdatedAt,
+  );
+  switch (result.status) {
+    case "nothing_chosen":
+      return redirectWithNotice(c, "nothing-chosen", back);
+    case "refused":
+      return redirectWithNotice(c, "choice-refused", back);
+    case "conflict":
+      return redirectWithNotice(c, "conflict", back);
+    case "duplicate_invalid":
+      return redirectWithNotice(c, "duplicate-invalid", back);
+    case "unreadable":
+      return redirectWithNotice(c, "unreadable", back);
+    case "not_found":
+      return redirectWithNotice(c, "not-found", back);
+    case "already_reviewed":
+      return redirectWithNotice(c, "already-reviewed", back);
+    case "approved":
+      return redirectWithNotice(c, result.detail, back);
     default:
       return result satisfies never;
   }

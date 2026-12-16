@@ -372,6 +372,14 @@
   list-style: none;
 }
 
+/* A box or radio button that takes a field from a change. */
+.admin-take {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-3xs);
+  font-weight: 400;
+}
+
 /* A proposal's column heading: its number, then when and by whom, on lines of their own. */
 .admin-block__head {
   display: grid;

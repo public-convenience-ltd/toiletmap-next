@@ -31,6 +31,7 @@ it("the routes that are not a GET are the reviewed ones", () => {
     "POST /admin/feedback/:id/delete", // deletes feedback, not toilet data
     "POST /admin/pending/:id/approve", // applies a queued change, behind writeModeGate
     "POST /admin/pending/:id/reject", // behind writeModeGate
+    "POST /admin/pending/approve-fields", // applies chosen fields of queued edits, behind writeModeGate
     "POST /api/feedback", // stores feedback, not toilet data
     "POST /api/graphql", // legacy GraphQL: read-only
     "POST /api/loos", // create, through the write pipeline (decideWrite)

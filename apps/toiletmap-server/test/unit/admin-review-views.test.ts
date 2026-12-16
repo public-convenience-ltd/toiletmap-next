@@ -134,6 +134,13 @@ describe("review queue view", () => {
     expect(html).toContain(`href="https://site.example/loos/${loo.id}"`);
     expect(html).toContain(`href="/admin/loos/${"b".repeat(24)}">The other loo</a>`);
     expect(html).toContain("<span>Mon</span>");
+    // An edit: a ticked box for each field it changes, posted with the card's Approve.
+    const editForm = `approve-fields-00000000-0000-4000-8000-000000000001`;
+    expect(html).toContain(
+      `<th scope="row"><label class="admin-take"><input type="checkbox" form="${editForm}" name="take-notes" value="00000000-0000-4000-8000-000000000001" checked=""/> Notes</label></th>`,
+    );
+    expect(html).toContain(`name="take-openingTimes"`);
+    expect(html).toContain(`action="/admin/pending/approve-fields" id="${editForm}"`);
     expect(html).not.toContain("198.51.100.23");
     expect(html).not.toContain("never-shown");
   });
@@ -230,10 +237,29 @@ describe("review queue view", () => {
     expect(html).toContain("If you approve all of these in this order, the toilet ends as:");
     expect(html).toContain('<dt>Name</dt><dd><span class="admin-pre">Renamed</span></dd>');
     expect(html).toContain('<dt>Notes</dt><dd><span class="admin-pre">Theirs</span></dd>');
+    // Each change keeps its Reject; the edits in the table are approved by their ticked fields.
     for (let n = 1; n <= 4; n++) {
-      expect(html).toContain(`action="/admin/pending/${id(n)}/approve"`);
       expect(html).toContain(`action="/admin/pending/${id(n)}/reject"`);
     }
+    expect(html).toContain(`action="/admin/pending/${id(2)}/approve"`);
+    for (const n of [1, 3, 4])
+      expect(html).not.toContain(`action="/admin/pending/${id(n)}/approve"`);
+    const form = `form="approve-fields-toilet-${loo.id}"`;
+    expect(html).toContain(
+      `<form method="post" action="/admin/pending/approve-fields" id="approve-fields-toilet-${loo.id}"><input type="hidden" name="reviewedUpdatedAt" value="${loo.updatedAt}"/>`,
+    );
+    expect(html).toContain("Approve selected");
+    // Set by one change: a box, ticked.
+    expect(html).toContain(
+      `<input type="checkbox" ${form} name="take-name" value="${id(4)}" checked=""/> Take<span class="visually-hidden"> Name from change 4</span>`,
+    );
+    // Set by several: radio buttons, the latest chosen, and Neither.
+    expect(html).toContain(`<input type="radio" ${form} name="take-notes" value=""/> Neither`);
+    expect(html).toContain(`<input type="radio" ${form} name="take-notes" value="${id(1)}"/>`);
+    expect(html).toContain(`<input type="radio" ${form} name="take-notes" value="${id(3)}"/>`);
+    expect(html).toContain(
+      `<input type="radio" ${form} name="take-notes" value="${id(4)}" checked=""/>`,
+    );
     expect(html).not.toContain("never-shown");
     expect(html).not.toContain("198.51.100.23");
   });
