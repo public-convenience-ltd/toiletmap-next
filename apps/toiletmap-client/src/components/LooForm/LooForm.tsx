@@ -74,6 +74,12 @@ export interface LooFormProps {
    */
   queueMode?: boolean;
   /**
+   * A move of more than `BIG_MOVE_METERS` goes live too, as the server answered when the page
+   * loaded (`largeMovesDirect` in src/server/writeAccess.ts). Otherwise the server queues such a
+   * move for a moderator even when the rest of the user's changes go live.
+   */
+  largeMovesDirect?: boolean;
+  /**
    * The viewer's account key from the page (`pendingAccountKey`), or null when signed out: the
    * "You already have a change … waiting" notice shows only for the account that made it.
    */
@@ -281,12 +287,19 @@ export default function LooForm({
   isAuthenticated,
   canWriteDirectly = false,
   queueMode = false,
+  largeMovesDirect = false,
   pendingAccount = null,
   initialView,
   skipReview = false,
 }: LooFormProps) {
   const storageKey = draftKey(mode === "edit" ? looId : null);
   const trusted = isAuthenticated && canWriteDirectly;
+  /**
+   * The user's changes go live, but a moderator checks a move over `BIG_MOVE_METERS` on its own.
+   * The one place the form decides it: the save line, the review sheet, the line under the map
+   * and the queued screen all follow it, so they cannot disagree.
+   */
+  const bigMovesChecked = trusted && !largeMovesDirect;
 
   // Restore an unsaved draft from this tab (if any) on top of the record as it is now.
   const [start] = useState(() => {
@@ -579,15 +592,21 @@ export default function LooForm({
   };
 
   /**
-   * Editing: `f` moves the toilet further than `BIG_MOVE_METERS` from its saved spot, which a
-   * moderator checks even when the rest would go live (the server queues it).
+   * Editing: `f` moves the toilet further than `BIG_MOVE_METERS` from its saved spot, and a
+   * moderator checks that even though the rest would go live (see `bigMovesChecked`).
    */
-  const movesFar = (f: LooFormState) => {
+  const moveChecked = (f: LooFormState) => {
     const saved = base.initialForm.location;
-    return mode === "edit" && !!saved && !!f.location && describeMove(saved, f.location).big;
+    return (
+      bigMovesChecked &&
+      mode === "edit" &&
+      !!saved &&
+      !!f.location &&
+      describeMove(saved, f.location).big
+    );
   };
   /** What the form says a save will do: go live straight away (see `saveNotice`). */
-  const promisesLive = (f: LooFormState) => trusted && !movesFar(f);
+  const promisesLive = (f: LooFormState) => trusted && !moveChecked(f);
 
   const save = async (toSave: LooFormState = form) => {
     if (sending) return;
@@ -927,9 +946,10 @@ export default function LooForm({
             ? "No changes to save"
             : `Save ${changeCount} change${changeCount === 1 ? "" : "s"}`;
 
-  // A move over 50 m is checked by a moderator even when the rest goes live (the server queues
-  // it): the review sheet says so instead of "Your change will go live straight away".
-  const bigMoveToReview = movesFar(form);
+  // A move over 50 m (`BIG_MOVE_METERS`) checked by a moderator even when the rest goes live
+  // (see `bigMovesChecked`): the review sheet says so instead of "Your change will go live
+  // straight away".
+  const bigMoveToReview = moveChecked(form);
   // In queue mode, why a moderator checks a signed-in user's change, known before saving.
   const queueModeNote =
     isAuthenticated && queueMode && !canWriteDirectly
@@ -1173,7 +1193,7 @@ export default function LooForm({
                 }
               }}
               controllerRef={pickerRef}
-              canWriteDirectly={trusted}
+              moderatorChecksBigMove={bigMovesChecked}
               blockedIssue={locationIssue}
               mode={mode}
               excludeId={mode === "edit" ? looId : undefined}

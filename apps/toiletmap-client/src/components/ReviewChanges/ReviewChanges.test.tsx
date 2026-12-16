@@ -119,6 +119,19 @@ describe("ReviewChanges", () => {
     expect(within(dialog).queryByRole("button", { name: "Confirm and save" })).toBeNull();
   });
 
+  it("says a big move goes live when it does (moderatorChecksMove false)", () => {
+    // A caller whose big moves the server applies directly: the same move, nothing to check.
+    renderSheet({
+      moderatorChecksMove: false,
+      items: [{ field: "location", label: "Location", to: "Moved 1.2 km north" }],
+    });
+    const dialog = screen.getByRole("dialog", { name: "Check your changes" });
+    expect(within(dialog).getByText("Your change will go live straight away.")).toBeInTheDocument();
+    expect(within(dialog).queryByText(/moderator/)).toBeNull();
+    expect(within(dialog).getByRole("button", { name: "Confirm and save" })).toBeInTheDocument();
+    expect(within(dialog).queryByRole("button", { name: "Send for review" })).toBeNull();
+  });
+
   it("says the whole change waits for a moderator when a big move comes with other changes", () => {
     // The server queues every changed field with the move, not only the location.
     renderSheet({ moderatorChecksMove: true });

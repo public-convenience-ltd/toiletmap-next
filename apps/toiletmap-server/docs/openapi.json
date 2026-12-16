@@ -1249,6 +1249,10 @@
               "queue_mode",
               "read_only"
             ]
+          },
+          "largeMovesDirect": {
+            "description": "True when a move of more than 50 m (the server's `MAX_DIRECT_MOVE_METRES`) by this caller would also be applied straight away; false when it would be queued (`reason: large_move`). Only true when `direct` is. Absent from older servers: read that as false.",
+            "type": "boolean"
           }
         },
         "required": [
@@ -3958,7 +3962,7 @@
           "Loos"
         ],
         "summary": "Whether the caller's writes go live straight away",
-        "description": "Internal: serves the Toilet Map site and may change without notice. Whether a loo write from this caller would be applied straight away now (`direct: true`) or queued for moderation, decided as a write decides it. Leaves out what depends on the change (a large move, the daily cap), so a write may still be queued with a `reason`. Takes no parameters. Never cached.",
+        "description": "Internal: serves the Toilet Map site and may change without notice. Whether a loo write from this caller would be applied straight away now (`direct: true`) or queued for moderation, decided as a write decides it, and whether a move of more than 50 m would be applied straight away too (`largeMovesDirect`). Leaves out the daily cap, so a write may still be queued with `reason: daily_cap`. Takes no parameters. Never cached.",
         "security": [
           {
             "bearerAuth": []

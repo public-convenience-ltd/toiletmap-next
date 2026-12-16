@@ -17,9 +17,10 @@ export interface ReviewChangesProps {
    */
   canWriteDirectly: boolean;
   /**
-   * Editing: the change moves the toilet more than BIG_MOVE_METERS. The server sends such a
-   * move to a moderator even from a signed-in user, so the sheet says that instead of "live
-   * straight away", and its button says "Send for review".
+   * Editing: the change moves the toilet more than BIG_MOVE_METERS and the server sends such a
+   * move to a moderator even from this signed-in user (LooForm's `bigMovesChecked`), so the
+   * sheet says that instead of "live straight away", and its button says "Send for review".
+   * False for a big move that goes live too.
    */
   moderatorChecksMove?: boolean;
   /**

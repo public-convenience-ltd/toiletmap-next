@@ -312,7 +312,12 @@ afterEach(async () => {
 const renderEdit = (
   loo: LooDetail = makeLoo(),
   isAuthenticated = true,
-  extra: { skipReview?: boolean; canWriteDirectly?: boolean; queueMode?: boolean } = {},
+  extra: {
+    skipReview?: boolean;
+    canWriteDirectly?: boolean;
+    queueMode?: boolean;
+    largeMovesDirect?: boolean;
+  } = {},
 ) =>
   render(
     <LooForm
@@ -583,12 +588,17 @@ describe("LooForm (edit)", () => {
     expect(screen.queryByRole("textbox", { name: /latitude|longitude/i })).toBeNull();
   });
 
-  it("tells the picker whether the user's changes go live (for the big-move sentence)", () => {
+  it("tells the picker whether a moderator checks a big move on its own (for its sentence)", () => {
     renderEdit(makeLoo(), true, { canWriteDirectly: true });
-    expect(pickerProps.last).toMatchObject({ canWriteDirectly: true });
+    expect(pickerProps.last).toMatchObject({ moderatorChecksBigMove: true });
     cleanup();
+    // Every change is checked: the save line says so, the picker only gives the distance.
     renderEdit(makeLoo(), false);
-    expect(pickerProps.last).toMatchObject({ canWriteDirectly: false });
+    expect(pickerProps.last).toMatchObject({ moderatorChecksBigMove: false });
+    cleanup();
+    // Big moves go live too: nothing for a moderator to check.
+    renderEdit(makeLoo(), true, { canWriteDirectly: true, largeMovesDirect: true });
+    expect(pickerProps.last).toMatchObject({ moderatorChecksBigMove: false });
   });
 
   it("opens the other toilet's edit page or restore flow from the picker's prompts", async () => {
@@ -1418,6 +1428,38 @@ describe("LooForm: the review sheet is the one confirmation for a move", () => {
     expect(within(sheet).queryByRole("button", { name: "Confirm and save" })).toBeNull();
   });
 
+  it("a move over 50 m by someone whose big moves go live: the sheet, button and save line say so", async () => {
+    const user = userEvent.setup();
+    fetchMock.mockResolvedValue(jsonResponse(200, makeLoo({ name: "Renamed" })));
+    renderEdit(makeLoo(), true, { canWriteDirectly: true, largeMovesDirect: true });
+    await changeName(user, "Renamed");
+    await user.click(screen.getByRole("button", { name: "Stub: move pin far" }));
+    // The save line still says it goes live, and is the Save button's description.
+    expect(screen.getAllByText(LIVE_STRAIGHT_AWAY)).toHaveLength(1);
+    expect(saveButton()).toHaveAccessibleDescription(LIVE_STRAIGHT_AWAY);
+    await user.click(saveButton());
+
+    const sheet = await screen.findByRole("dialog", { name: "Check your changes" });
+    expect(reviewLines()).toContainEqual(expect.stringMatching(/^Location: Moved \d+(\.\d)? km/));
+    expect(within(sheet).getByText(LIVE_STRAIGHT_AWAY)).toBeInTheDocument();
+    expect(within(sheet).queryByText(/moderator/)).toBeNull();
+    expect(within(sheet).getByRole("button", { name: "Confirm and save" })).toBeInTheDocument();
+    expect(within(sheet).queryByRole("button", { name: "Send for review" })).toBeNull();
+  });
+
+  it("a big move goes live but the server queues it anyway: the result says why", async () => {
+    // Told it would go live (an answer from before something changed): the queued screen
+    // gives the server's reason rather than pretend it was expected.
+    const user = userEvent.setup();
+    fetchMock.mockResolvedValue(
+      jsonResponse(202, { queued: true, id: "pending-move", reason: "large_move" }),
+    );
+    renderEdit(makeLoo(), true, { canWriteDirectly: true, largeMovesDirect: true });
+    await user.click(screen.getByRole("button", { name: "Stub: move pin far" }));
+    await saveAndConfirm(user);
+    expect(await screen.findByText(/^Because the toilet moved more than 50 m/)).toBeInTheDocument();
+  });
+
   it("a signed-in user's queued move over 50 m: the result says what they were told", async () => {
     const user = userEvent.setup();
     fetchMock.mockResolvedValue(
@@ -1831,7 +1873,30 @@ describe("LooForm save notice", () => {
     await user.click(screen.getByRole("button", { name: "Stub: move pin far" }));
     expect(screen.queryByText(LIVE_STRAIGHT_AWAY)).toBeNull();
     expect(screen.queryByText(MODERATOR_WILL_CHECK)).toBeNull();
+    expect(saveButton()).not.toHaveAttribute("aria-describedby");
   });
+
+  it("still says a big move goes live when the user's big moves do", async () => {
+    const user = userEvent.setup();
+    renderEdit(makeLoo(), true, { canWriteDirectly: true, largeMovesDirect: true });
+    await user.click(screen.getByRole("button", { name: "Stub: move pin far" }));
+    expect(screen.getAllByText(LIVE_STRAIGHT_AWAY)).toHaveLength(1);
+  });
+
+  it.each([
+    ["signed out", false],
+    ["signed in, changes checked", true],
+  ] as const)(
+    "never promises a big move goes live when nothing else does (%s)",
+    async (_, isAuthenticated) => {
+      // The flag only matters for someone whose changes go live at all.
+      const user = userEvent.setup();
+      renderEdit(makeLoo(), isAuthenticated, { canWriteDirectly: false, largeMovesDirect: true });
+      await user.click(screen.getByRole("button", { name: "Stub: move pin far" }));
+      expect(screen.getAllByText(MODERATOR_WILL_CHECK)).toHaveLength(1);
+      expect(screen.queryByText(LIVE_STRAIGHT_AWAY)).toBeNull();
+    },
+  );
 });
 
 describe("LooForm sticky action bar", () => {
