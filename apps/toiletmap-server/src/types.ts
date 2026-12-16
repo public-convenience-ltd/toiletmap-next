@@ -111,7 +111,7 @@ export interface Env {
    * Per-account limit on direct removals, restores and moves in any 24 hours (default
    * 100; a non-negative integer, `0` queues every one). Past it, the write is
    * queued (202, `reason: "daily_cap"`). Confirmed admins are exempt. See
-   * src/services/write-caps.ts.
+   * src/services/loo-write/daily-cap.ts.
    */
   ACCOUNT_DAILY_CAP?: string;
 

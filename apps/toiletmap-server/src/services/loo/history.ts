@@ -1,4 +1,4 @@
-import type { PrismaClientInstance } from "../../prisma";
+import { Prisma, type PrismaClientInstance } from "../../prisma";
 import { isLegacyLocationSnapshot } from "./legacy-location-report";
 import { mapAuditRecordToReport, UNNAMED_CONTRIBUTOR_LABEL } from "./mappers";
 import { buildAuditHistoryQuery } from "./sql";
@@ -88,4 +88,25 @@ export async function getAuditSnapshots(
     buildAuditHistoryQuery(id),
   );
   return rows.map((row) => ({ id: row.id.toString(), record: row.record }));
+}
+
+/**
+ * How many toilets were taken off the map (`active` true to false) in the
+ * last `windowHours`, by anyone (this app or the legacy one), for the
+ * removal alert. The `ts` range uses the BRIN index on record_version.
+ */
+export async function countRecentRemovals(
+  prisma: PrismaClientInstance,
+  windowHours: number,
+): Promise<number> {
+  const [row] = await prisma.$queryRaw<Array<{ count: number }>>(Prisma.sql`
+      SELECT count(*)::int AS count
+      FROM audit.record_version rv
+      WHERE rv.ts >= now() - make_interval(hours => ${windowHours}::int)
+        AND rv.op = 'UPDATE'
+        AND rv.table_name = 'toilets'
+        AND rv.old_record ->> 'active' = 'true'
+        AND rv.record ->> 'active' = 'false'
+    `);
+  return row?.count ?? 0;
 }

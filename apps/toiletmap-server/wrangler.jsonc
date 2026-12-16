@@ -116,7 +116,7 @@
         // The public site, where the admin's add and edit links go. The client's workers.dev
         // URL until cutover; then https://www.toiletmap.org.uk.
         "PUBLIC_SITE_URL": "https://toiletmap-client.gbtoiletmap.workers.dev",
-        // Per-account daily cap on direct removals and moves (src/services/write-caps.ts).
+        // Per-account daily cap on direct removals and moves (src/services/loo-write/daily-cap.ts).
         "ACCOUNT_DAILY_CAP": "100"
       },
       // The write kill switch (key `write_mode`; docs/runbooks/kill-switch.md).

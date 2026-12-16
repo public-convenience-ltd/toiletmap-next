@@ -28,7 +28,7 @@ import {
 } from "../routes/loos/schemas";
 import { SYNC_CURSOR_MAX_AGE_DAYS } from "../services/loo";
 import { REPEAT_CREATE_WINDOW_MINUTES } from "../services/loo/writes";
-import { DAILY_CAP_WINDOW_HOURS, DEFAULT_ACCOUNT_DAILY_CAP } from "../services/write-caps";
+import { DAILY_CAP_WINDOW_HOURS, DEFAULT_ACCOUNT_DAILY_CAP } from "../services/loo-write/daily-cap";
 import { generateComponentSchemas, parametersFrom } from "./components";
 import {
   openApiInfo,

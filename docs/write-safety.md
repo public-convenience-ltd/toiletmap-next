@@ -134,12 +134,12 @@ from the toilet as it is then, and the card warns when the base is stale
 ## Daily cap
 
 `ACCOUNT_DAILY_CAP` limits one account's direct removals, restores and moves, counted together,
-in any `DAILY_CAP_WINDOW_HOURS` hours (`src/services/write-caps.ts`; default
+in any `DAILY_CAP_WINDOW_HOURS` hours (`src/services/loo-write/daily-cap.ts`; default
 `DEFAULT_ACCOUNT_DAILY_CAP`, set per environment in `wrangler.jsonc`). Past it, the change is queued with `reason: "daily_cap"`. Confirmed admins
 are exempt.
 
 The count comes from the audit history by Auth0 sub, so it holds across isolates. The count
-and the write run in one transaction under a per-account advisory lock (`runUnderDailyCap`).
+and the write run in one transaction under a per-account advisory lock (`writeUnderDailyCap`).
 If the count cannot be read, the change is queued.
 
 ## Kill switch

@@ -2,12 +2,12 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { Prisma } from "../../src/prisma";
 import { isMove } from "../../src/routes/loos/write-guards";
 import { LooService } from "../../src/services/loo/loo.service";
-import { dailyCapAlertText, removalAlertText } from "../../src/services/moderation-alert";
 import {
   DEFAULT_ACCOUNT_DAILY_CAP,
   parseAccountDailyCap,
-  runUnderDailyCap,
-} from "../../src/services/write-caps";
+  writeUnderDailyCap,
+} from "../../src/services/loo-write/daily-cap";
+import { dailyCapAlertText, removalAlertText } from "../../src/services/moderation-alert";
 import {
   __writeModeTestUtils,
   getWriteMode,
@@ -132,14 +132,13 @@ describe("alert texts", () => {
   });
 });
 
-describe("runUnderDailyCap", () => {
+describe("writeUnderDailyCap", () => {
   const user = { sub: "auth0|capped" } as RequestUser;
 
-  /** A LooService over a fake Prisma whose transaction runs `tx` as given. */
-  const contextWith = (tx: Record<string, unknown>, env: Record<string, string> = {}) => {
+  /** A caller whose LooService is over a fake Prisma whose transaction runs `tx` as given. */
+  const callerWith = (tx: Record<string, unknown>, env: Record<string, string> = {}) => {
     const prisma = { $transaction: async (fn: (t: unknown) => unknown) => fn(tx) };
-    const looService = new LooService(prisma as never);
-    return { env, get: () => looService } as never;
+    return { user, env, looService: new LooService(prisma as never) };
   };
 
   it("queues the change, without writing, when the count cannot be read", async () => {
@@ -148,7 +147,10 @@ describe("runUnderDailyCap", () => {
       $queryRaw: vi.fn(() => Promise.reject(new Error("connection reset"))),
     };
     const write = vi.fn(async () => "written");
-    expect(await runUnderDailyCap(contextWith(tx), user, write)).toEqual({ overCap: true });
+    expect(await writeUnderDailyCap(callerWith(tx), false, write)).toEqual({
+      overCap: true,
+      cap: DEFAULT_ACCOUNT_DAILY_CAP,
+    });
     expect(write).not.toHaveBeenCalled();
   });
 
@@ -162,7 +164,10 @@ describe("runUnderDailyCap", () => {
       $queryRaw: vi.fn(() => Promise.reject(failure)),
     };
     const error = vi.spyOn(logger, "error").mockImplementation(() => undefined);
-    expect(await runUnderDailyCap(contextWith(tx), user, vi.fn())).toEqual({ overCap: true });
+    expect(await writeUnderDailyCap(callerWith(tx), false, vi.fn())).toEqual({
+      overCap: true,
+      cap: DEFAULT_ACCOUNT_DAILY_CAP,
+    });
     expect(error).toHaveBeenCalledWith(
       "Could not count the account's recent removals and moves; queueing",
       { error: { name: "PrismaClientKnownRequestError", code: "P1001" } },
@@ -177,7 +182,10 @@ describe("runUnderDailyCap", () => {
       $queryRaw: vi.fn(async () => [{ count: 0 }]),
     };
     const write = vi.fn(async () => "written");
-    expect(await runUnderDailyCap(contextWith(tx), user, write)).toEqual({ overCap: true });
+    expect(await writeUnderDailyCap(callerWith(tx), false, write)).toEqual({
+      overCap: true,
+      cap: DEFAULT_ACCOUNT_DAILY_CAP,
+    });
     expect(write).not.toHaveBeenCalled();
   });
 
@@ -185,7 +193,7 @@ describe("runUnderDailyCap", () => {
     const tx = { $executeRaw: vi.fn(async () => 1), $queryRaw: vi.fn(async () => [{ count: 1 }]) };
     const write = vi.fn(async (t: unknown) => (t === tx ? "written in tx" : "wrong tx"));
     expect(
-      await runUnderDailyCap(contextWith(tx, { ACCOUNT_DAILY_CAP: "2" }), user, write),
+      await writeUnderDailyCap(callerWith(tx, { ACCOUNT_DAILY_CAP: "2" }), false, write),
     ).toEqual({ overCap: false, result: "written in tx" });
     expect(tx.$executeRaw).toHaveBeenCalledBefore(tx.$queryRaw);
   });
@@ -194,14 +202,24 @@ describe("runUnderDailyCap", () => {
     const tx = { $executeRaw: vi.fn(async () => 1), $queryRaw: vi.fn(async () => [{ count: 2 }]) };
     const write = vi.fn(async () => "written");
     expect(
-      await runUnderDailyCap(contextWith(tx, { ACCOUNT_DAILY_CAP: "2" }), user, write),
-    ).toEqual({ overCap: true });
+      await writeUnderDailyCap(callerWith(tx, { ACCOUNT_DAILY_CAP: "2" }), false, write),
+    ).toEqual({ overCap: true, cap: 2 });
     expect(write).not.toHaveBeenCalled();
+  });
+
+  it("runs a confirmed admin's write on its own, without locking or counting", async () => {
+    const tx = { $executeRaw: vi.fn(async () => 1), $queryRaw: vi.fn(async () => [{ count: 2 }]) };
+    const write = vi.fn(async (t?: unknown) => (t === undefined ? "written" : "in a tx"));
+    expect(
+      await writeUnderDailyCap(callerWith(tx, { ACCOUNT_DAILY_CAP: "2" }), true, write),
+    ).toEqual({ overCap: false, result: "written" });
+    expect(tx.$executeRaw).not.toHaveBeenCalled();
+    expect(tx.$queryRaw).not.toHaveBeenCalled();
   });
 
   it("rethrows a failure of the write itself", async () => {
     const tx = { $executeRaw: vi.fn(async () => 1), $queryRaw: vi.fn(async () => [{ count: 0 }]) };
     const write = vi.fn(() => Promise.reject(new Error("write failed")));
-    await expect(runUnderDailyCap(contextWith(tx), user, write)).rejects.toThrow("write failed");
+    await expect(writeUnderDailyCap(callerWith(tx), false, write)).rejects.toThrow("write failed");
   });
 });
