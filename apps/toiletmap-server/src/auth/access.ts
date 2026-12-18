@@ -3,7 +3,7 @@
  *
  * | Caller                         | Read      | Loo writes      | /admin              |
  * | ------------------------------ | --------- | --------------- | ------------------- |
- * | Anonymous                      | Yes       | Queued          | No (sign-in page)   |
+ * | Anonymous                      | Yes       | Refused (401)*  | No (sign-in page)   |
  * | Signed in                      | Yes       | Direct          | No (403)            |
  * | Signed in, blocked in Auth0    | Yes       | Queued          | No (403)            |
  * | Signed in, unconfirmed (below) | Yes       | Queued          | No (403)            |
@@ -13,6 +13,8 @@
  *
  * - "Queued" means a pending change for a moderator (202). Verifying a loo is
  *   open to everyone and never queued. Details: docs/write-safety.md.
+ * - * Queued instead when `contributor_access` in SETTINGS is `anonymous`
+ *   (`contributorRefusal` in services/loo-write/write-pipeline.ts decides).
  * - "Unconfirmed": the Auth0 Management API lookup failed, or this is not
  *   local development and there are no Management credentials. When in doubt
  *   a change goes to a moderator, never straight to the map. That includes
@@ -25,7 +27,7 @@
  * - Local development without Management credentials trusts the token alone
  *   and counts nobody as blocked (`managementOptional`).
  * - Signing in is checked in `auth-context.ts`: a session whose access token
- *   fails to verify counts as anonymous.
+ *   fails to verify counts as anonymous (refused as `session_expired`).
  *
  * The Auth0 lookups and their caches are in `auth0-lookups.ts`.
  */
@@ -98,7 +100,8 @@ const currentPermissions = async (
  * Whether `user` may write loo data directly (create, edit, report, restore)
  * rather than having the change queued for moderation. Anyone signed in may,
  * unless they are blocked in Auth0. Queued instead:
- * - anonymous callers;
+ * - anonymous callers, when anonymous changes are allowed at all (otherwise
+ *   `decideWrite` refuses them before asking this);
  * - blocked users, and users whose block status cannot be confirmed (when in
  *   doubt the change goes to a moderator, never straight to the map). This
  *   includes admins: during an Auth0 Management outage their API edits are

@@ -21,7 +21,7 @@ import { errorForLog, logger } from "../utils/logger";
  */
 export type ContributorAccess = "account" | "anonymous";
 
-export const CONTRIBUTOR_ACCESS_KEY = "contributor_access";
+const CONTRIBUTOR_ACCESS_KEY = "contributor_access";
 
 /** The mode when nothing (or nothing readable) says otherwise. */
 export const DEFAULT_CONTRIBUTOR_ACCESS: ContributorAccess = "account";

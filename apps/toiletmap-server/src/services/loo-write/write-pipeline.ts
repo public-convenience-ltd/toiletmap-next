@@ -119,7 +119,7 @@ type Refused = { status: "refused"; refusal: WriteRefusal };
 type Conflict = { status: "conflict"; current: LooResponse };
 
 /** Not signed in, while contributing needs an account: 401 (or 503), nothing queued. */
-export type SignInRefused = { status: "sign_in"; refusal: ContributorRefusal };
+type SignInRefused = { status: "sign_in"; refusal: ContributorRefusal };
 
 export type CreateResult =
   | SignInRefused
