@@ -67,13 +67,6 @@ export const ToiletCountsSchema = z.object({
 });
 export type ToiletCounts = z.infer<typeof ToiletCountsSchema>;
 
-/** One area's counts. */
-export const AreaStatisticsSchema = z.intersection(
-  ToiletCountsSchema,
-  z.object({ name: z.string().nullable(), type: z.string().nullable() }),
-);
-export type AreaStatistics = z.infer<typeof AreaStatisticsSchema>;
-
 /** One feature's active toilets by answer: `yes + no + unknown` is `active`. */
 const answers = (yes: number, no: number) =>
   z.object({
@@ -82,7 +75,7 @@ const answers = (yes: number, no: number) =>
     unknown: count("Active, not known either way.", 11800 - yes - no),
   });
 
-/** Each feature's active toilets split by answer, for the whole dataset. */
+/** Each feature's active toilets split by answer: for the whole dataset, an area or `unassigned`. */
 export const FeatureAnswersSchema = z.object({
   accessible: answers(6200, 3100),
   noPayment: answers(9100, 1200),
@@ -91,6 +84,21 @@ export const FeatureAnswersSchema = z.object({
   allGender: answers(1400, 5300),
 });
 export type FeatureAnswers = z.infer<typeof FeatureAnswersSchema>;
+
+const groupAnswers = FeatureAnswersSchema.describe(
+  "Each feature's active toilets in this group split into yes, no and unknown. `yes` equals the feature's count beside it.",
+);
+
+/** One area's counts, and its answers. */
+export const AreaStatisticsSchema = z.intersection(
+  ToiletCountsSchema,
+  z.object({
+    name: z.string().nullable(),
+    type: z.string().nullable(),
+    featureAnswers: groupAnswers,
+  }),
+);
+export type AreaStatistics = z.infer<typeof AreaStatisticsSchema>;
 
 /** `GET /api/loos/statistics`: aggregates only. */
 export const StatisticsResponseSchema = z.object({
@@ -103,7 +111,9 @@ export const StatisticsResponseSchema = z.object({
   areas: z
     .array(AreaStatisticsSchema)
     .describe("Every area, including those with no toilets, ordered by name."),
-  unassigned: ToiletCountsSchema.describe("Toilets in no known area."),
+  unassigned: ToiletCountsSchema.extend({ featureAnswers: groupAnswers }).describe(
+    "Toilets in no known area.",
+  ),
 });
 export type StatisticsResponse = z.infer<typeof StatisticsResponseSchema>;
 

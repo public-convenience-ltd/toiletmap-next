@@ -1563,11 +1563,16 @@
                   "string",
                   "null"
                 ]
+              },
+              "featureAnswers": {
+                "description": "Each feature's active toilets in this group split into yes, no and unknown. `yes` equals the feature's count beside it.",
+                "$ref": "#/components/schemas/FeatureAnswers"
               }
             },
             "required": [
               "name",
-              "type"
+              "type",
+              "featureAnswers"
             ]
           }
         ]
@@ -1735,8 +1740,65 @@
             "description": "Every area, including those with no toilets, ordered by name."
           },
           "unassigned": {
-            "description": "Toilets in no known area.",
-            "$ref": "#/components/schemas/ToiletCounts"
+            "type": "object",
+            "properties": {
+              "active": {
+                "type": "number",
+                "description": "On the map.",
+                "example": 11800
+              },
+              "removed": {
+                "type": "number",
+                "description": "Removed from the map.",
+                "example": 3900
+              },
+              "accessible": {
+                "type": "number",
+                "description": "Active and accessible.",
+                "example": 6200
+              },
+              "noPayment": {
+                "type": "number",
+                "description": "Active and free to use.",
+                "example": 9100
+              },
+              "babyChange": {
+                "type": "number",
+                "description": "Active with baby changing.",
+                "example": 5200
+              },
+              "radar": {
+                "type": "number",
+                "description": "Active and needing a RADAR key.",
+                "example": 2900
+              },
+              "allGender": {
+                "type": "number",
+                "description": "Active with gender-neutral toilets.",
+                "example": 1400
+              },
+              "verifiedRecently": {
+                "type": "number",
+                "description": "Active and verified within `verifiedWindowDays`.",
+                "example": 2100
+              },
+              "featureAnswers": {
+                "description": "Each feature's active toilets in this group split into yes, no and unknown. `yes` equals the feature's count beside it.",
+                "$ref": "#/components/schemas/FeatureAnswers"
+              }
+            },
+            "required": [
+              "active",
+              "removed",
+              "accessible",
+              "noPayment",
+              "babyChange",
+              "radar",
+              "allGender",
+              "verifiedRecently",
+              "featureAnswers"
+            ],
+            "description": "Toilets in no known area."
           }
         },
         "required": [
@@ -4778,7 +4840,7 @@
           "Loos"
         ],
         "summary": "Dataset statistics, overall and per area",
-        "description": "Counts for the whole dataset and for every area: toilets on the map, removed, and active toilets with each feature. Aggregates only. Takes no parameters. Cached for 10 minutes.",
+        "description": "Counts for the whole dataset and for every area: toilets on the map, removed, and active toilets with each feature, with each feature's active toilets split into yes, no and unknown. Aggregates only. Takes no parameters. Cached for 10 minutes.",
         "responses": {
           "200": {
             "description": "Dataset statistics.",
