@@ -20,7 +20,7 @@
     "happy-dom": "^21.0.4",
     "preact": "^10.29.8",
     "typescript": "7.0.2",
-    "vitest": "^4.1.12"
+    "vitest": "^5.1.2"
   },
   "scripts": {
     "test": "vitest run",
