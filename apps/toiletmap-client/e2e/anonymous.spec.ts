@@ -29,7 +29,9 @@ test.describe("anonymous edits", () => {
       .filter({ hasText: "A moderator will check your change before it appears." });
     await expect(status).toBeVisible();
     await expect(
-      status.getByRole("link", { name: "Sign in to keep track of your changes" }),
+      status.getByRole("link", {
+        name: "Sign in and your changes will usually go live straight away",
+      }),
     ).toBeVisible();
     await expect(form.save).toHaveAccessibleDescription(/^A moderator will check your change/);
 

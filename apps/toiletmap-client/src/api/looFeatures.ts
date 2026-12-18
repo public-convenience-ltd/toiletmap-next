@@ -17,7 +17,7 @@ export const FEATURE_LABELS = {
   women: "Women",
   men: "Men",
   allGender: "Gender neutral",
-  children: "Children",
+  children: "Children's toilet",
   accessible: "Accessible",
   radar: "RADAR key",
   babyChange: "Baby changing",

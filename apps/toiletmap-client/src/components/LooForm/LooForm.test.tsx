@@ -29,6 +29,9 @@ import LooForm, {
   MESSAGES,
   MODERATOR_WILL_CHECK,
   NO_CHANGES_HINT,
+  SIGN_IN_NEXT_TIME,
+  SIGN_IN_TO_ADD_LIVE,
+  SIGN_IN_TO_GO_LIVE,
 } from "./LooForm";
 import { formStateFromLoo } from "./payload";
 
@@ -496,6 +499,33 @@ describe("LooForm (edit)", () => {
     expect(request().body).toEqual({ radar: true, baseUpdatedAt: BASE_UPDATED_AT });
   });
 
+  it("sends children and allGender from the Accessibility and facilities question", async () => {
+    const user = userEvent.setup();
+    fetchMock.mockResolvedValue(jsonResponse(200, makeLoo({ children: true, allGender: true })));
+    renderEdit();
+
+    const facilities = within(screen.getByRole("region", { name: "Accessibility and facilities" }));
+    await user.click(
+      within(facilities.getByRole("group", { name: "Children's toilet" })).getByLabelText("Yes"),
+    );
+    await user.click(
+      within(facilities.getByRole("group", { name: "Gender neutral" })).getByLabelText("Yes"),
+    );
+    await user.click(saveButton());
+    expect(reviewLines()).toEqual([
+      "Children's toilet: Don't know → changes to Yes",
+      "Gender neutral: No → changes to Yes",
+    ]);
+    await user.click(confirmButton());
+
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    expect(request().body).toEqual({
+      children: true,
+      allGender: true,
+      baseUpdatedAt: BASE_UPDATED_AT,
+    });
+  });
+
   it("sends urinalOnly from the Accessibility and facilities question", async () => {
     const user = userEvent.setup();
     fetchMock.mockResolvedValue(jsonResponse(200, makeLoo({ urinalOnly: true })));
@@ -832,13 +862,19 @@ describe("LooForm (edit)", () => {
       `/loos/${LOO_ID}`,
     );
     expect(screen.getByRole("link", { name: "Back to map" })).toHaveAttribute("href", "/");
-    // The prompt promises tracking, not that edits go live (a blocked account is queued too).
-    expect(
-      screen.getByRole("link", { name: "Sign in to keep track of your contributions" }),
-    ).toHaveAttribute("href", `/auth/login?returnTo=${encodeURIComponent(`/loos/${LOO_ID}`)}`);
+    // The prompt is about their next changes: this one is queued whatever they do now. It says
+    // "usually" (a blocked account, queue mode, a big move or the daily cap queue one too).
+    expect(SIGN_IN_NEXT_TIME).toBe(
+      "Sign in and your next changes will usually go live straight away",
+    );
+    expect(screen.getByRole("link", { name: SIGN_IN_NEXT_TIME })).toHaveAttribute(
+      "href",
+      `/auth/login?returnTo=${encodeURIComponent(`/loos/${LOO_ID}`)}`,
+    );
     // Signed out: nothing of theirs is listed on a contributions page.
     expect(screen.queryByRole("link", { name: "your contributions" })).toBeNull();
-    expect(screen.queryByText(/go live/)).toBeNull();
+    // Only the sign-in prompt talks about going live.
+    expect(screen.getAllByText(/go live/)).toHaveLength(1);
     expect(locationStub.href).toBe(START_HREF);
     // Nothing is live yet, so the map cache is not touched.
     expect(applyLocalMutation).not.toHaveBeenCalled();
@@ -1551,13 +1587,42 @@ describe("LooForm layout", () => {
       "Where is it?",
       "Who can use it?",
       "Accessibility and facilities",
-      "Does it cost money?",
+      "Payment",
       "When is it open?",
       "Anything else people should know?",
     ]);
     expect(
       screen.getByTestId("opening-hours").contains(document.getElementById("field-openingTimes")),
     ).toBe(true);
+  });
+
+  it("asks Gender neutral and Children's toilet with the facilities, not with who can use it", () => {
+    renderEdit();
+    const questions = (name: string) =>
+      within(screen.getByRole("region", { name }))
+        .getAllByRole("group")
+        .map((group) => group.querySelector("legend")?.textContent);
+    expect(questions("Who can use it?")).toEqual(["Women", "Men"]);
+    expect(questions("Accessibility and facilities")).toEqual([
+      "Is there a wheelchair-accessible toilet?",
+      "Does it need a RADAR key?",
+      "Baby changing",
+      "Children's toilet",
+      "Gender neutral",
+      "Urinal only",
+      "Is it an automatic (self-cleaning) toilet?",
+    ]);
+    expect(
+      within(screen.getByRole("region", { name: "Payment" })).getByRole("group", {
+        name: "Is it free to use?",
+      }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "For example: how to find it, if it's part of a community toilet scheme, if there's a Changing Places toilet, or if it's closed for repairs.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/customers only/)).toBeNull();
   });
 
   it("asks for payment details only when the toilet isn't free", async () => {
@@ -1805,7 +1870,6 @@ const saveNotice = () => {
   );
   return text.closest("p") as HTMLElement;
 };
-const SIGN_IN_TO_TRACK = "Sign in to keep track of your changes";
 
 describe("LooForm save notice", () => {
   it("tells a signed-in user once, as plain text by the Save button, that their change goes live", () => {
@@ -1847,9 +1911,13 @@ describe("LooForm save notice", () => {
     expect(screen.queryByText(MODERATOR_WILL_CHECK)).toBeNull();
     const line = saveNotice();
     expect(line.closest(".notice")).toBeNull();
-    // It promises tracking, not that signing in publishes the change.
-    expect(line).toHaveTextContent(`${ADD_MODERATOR_WILL_CHECK} ${SIGN_IN_TO_TRACK}.`);
-    expect(within(line).getByRole("link", { name: SIGN_IN_TO_TRACK })).toHaveAttribute(
+    // Signing in usually makes a save go live (never promised: queue mode, a blocked account, a
+    // big move or the daily cap still queue one), said in the add form's words.
+    expect(SIGN_IN_TO_ADD_LIVE).toBe(
+      "Sign in and the toilets you add will usually go on the map straight away",
+    );
+    expect(line).toHaveTextContent(`${ADD_MODERATOR_WILL_CHECK} ${SIGN_IN_TO_ADD_LIVE}.`);
+    expect(within(line).getByRole("link", { name: SIGN_IN_TO_ADD_LIVE })).toHaveAttribute(
       "href",
       `/auth/login?returnTo=${encodeURIComponent("/loos/add?lat=51.5&lng=-0.1&zoom=17")}`,
     );
@@ -1857,8 +1925,16 @@ describe("LooForm save notice", () => {
     // (jsdom's description puts a space after the link, before the full stop.)
     expect(saveButton().getAttribute("aria-describedby")).toBe(line.id);
     expect(saveButton()).toHaveAccessibleDescription(
-      new RegExp(`^${ADD_MODERATOR_WILL_CHECK} ${SIGN_IN_TO_TRACK} ?\\.$`),
+      new RegExp(`^${ADD_MODERATOR_WILL_CHECK} ${SIGN_IN_TO_ADD_LIVE} ?\\.$`),
     );
+  });
+
+  it("tells anonymous editors that signing in usually makes a change go live", () => {
+    renderEdit(makeLoo(), false);
+    expect(SIGN_IN_TO_GO_LIVE).toBe("Sign in and your changes will usually go live straight away");
+    const line = saveNotice();
+    expect(line).toHaveTextContent(`${MODERATOR_WILL_CHECK} ${SIGN_IN_TO_GO_LIVE}.`);
+    expect(within(line).getByRole("link", { name: SIGN_IN_TO_GO_LIVE })).toBeInTheDocument();
   });
 
   it("is not said again while the review sheet says it", async () => {
@@ -2229,7 +2305,7 @@ describe("LooForm drafts", () => {
     const user = userEvent.setup();
     const first = renderEdit();
     await changeName(user, "Draft name");
-    await user.click(facility("Children").getByLabelText("Yes"));
+    await user.click(facility("Children's toilet").getByLabelText("Yes"));
     first.unmount();
 
     const stored = JSON.parse(sessionStorage.getItem(`loo-draft:${LOO_ID}`) ?? "null");

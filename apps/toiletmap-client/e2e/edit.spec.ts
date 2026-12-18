@@ -1,6 +1,6 @@
 import { e2eName, getLoo, type OpeningTimes, stable } from "./support/api";
 import { expect, authedTest as test } from "./support/fixtures";
-import { jsonBody, looForm, nextSave, openEditForm, waitForSaved } from "./support/form";
+import { jsonBody, looForm, nextSave, openEditForm, QUESTIONS, waitForSaved } from "./support/form";
 import { detailsPanelHeading, expectDetailsExpanded } from "./support/map";
 
 /**
@@ -52,6 +52,47 @@ test.describe("edit (signed in)", () => {
     const after = await getLoo(loo.id);
     expect(after.name).toBe(newName);
     expect(stable(after, "name")).toEqual(stable(before, "name"));
+  });
+
+  test("Children's toilet and Gender neutral are asked with the facilities, and save as before", async ({
+    page,
+    loos,
+  }) => {
+    const loo = await loos.create({ children: null, allGender: false }, "edit facilities");
+    const form = await openEditForm(page, loo.id);
+    const legends = (section: string) =>
+      page.getByRole("region", { name: section }).locator("legend").allTextContents();
+    expect(await legends("Who can use it?")).toEqual(["Women", "Men"]);
+    expect(await legends("Accessibility and facilities")).toEqual([
+      "Is there a wheelchair-accessible toilet?",
+      "Does it need a RADAR key?",
+      "Baby changing",
+      "Children's toilet",
+      "Gender neutral",
+      "Urinal only",
+      "Is it an automatic (self-cleaning) toilet?",
+    ]);
+    await expect(
+      page
+        .getByRole("region", { name: "Payment" })
+        .getByRole("group", { name: "Is it free to use?" }),
+    ).toBeVisible();
+    await expect(
+      page.getByText(
+        "For example: how to find it, if it's part of a community toilet scheme, if there's a Changing Places toilet, or if it's closed for repairs.",
+      ),
+    ).toBeVisible();
+
+    await form.facility(QUESTIONS.children, "Yes").click();
+    await form.facility(QUESTIONS.allGender, "Yes").click();
+    const put = nextSave(page, "PUT");
+    await form.submit();
+    const body = jsonBody(await put);
+    expect(Object.keys(body).sort()).toEqual(["allGender", "baseUpdatedAt", "children"]);
+    expect(body).toMatchObject({ children: true, allGender: true });
+
+    await waitForSaved(page, loo.id);
+    await expect(page.getByText("Children's toilet", { exact: true })).toBeVisible();
   });
 
   test("clearing the notes clears them", async ({ page, loos }) => {

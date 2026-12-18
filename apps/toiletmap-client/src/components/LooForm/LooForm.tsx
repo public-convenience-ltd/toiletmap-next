@@ -165,6 +165,16 @@ export const ADDED_STRAIGHT_AWAY = "The toilet will go on the map straight away.
 export const ADD_MODERATOR_WILL_CHECK =
   "A moderator will check the new toilet before it appears on the map.";
 /**
+ * Offered to a signed-out visitor beside MODERATOR_WILL_CHECK (and the add form's version), and
+ * on the queued screen. "Usually": a signed-out page can't know whether a signed-in save would
+ * go live (queue mode, a blocked account, a move over 50 m or the daily cap queue it; see
+ * docs/write-safety.md), so it promises no more than LIVE_STRAIGHT_AWAY does when known.
+ */
+export const SIGN_IN_TO_GO_LIVE = "Sign in and your changes will usually go live straight away";
+export const SIGN_IN_TO_ADD_LIVE =
+  "Sign in and the toilets you add will usually go on the map straight away";
+export const SIGN_IN_NEXT_TIME = "Sign in and your next changes will usually go live straight away";
+/**
  * Editing a toilet this visitor already has a change waiting on: each queued edit is its own
  * pending change against the live toilet, and the form loads the live toilet.
  */
@@ -192,11 +202,11 @@ const FIELD_ORDER: LooFormField[] = [
   "location",
   "women",
   "men",
-  "allGender",
-  "children",
   "accessible",
   "radar",
   "babyChange",
+  "children",
+  "allGender",
   "urinalOnly",
   "automatic",
   "noPayment",
@@ -895,7 +905,7 @@ export default function LooForm({
         </div>
         {outcome === "queued" && !isAuthenticated && (
           <p class={styles.signInPrompt}>
-            <a href={loginHref(toiletHref ?? "/")}>Sign in to keep track of your contributions</a>
+            <a href={loginHref(toiletHref ?? "/")}>{SIGN_IN_NEXT_TIME}</a>.
           </p>
         )}
         {outcome === "queued" && isAuthenticated && (
@@ -1226,8 +1236,6 @@ export default function LooForm({
           <div class={styles.triGrid}>
             {tri("women", FIELD_LABELS.women)}
             {tri("men", FIELD_LABELS.men)}
-            {tri("allGender", FIELD_LABELS.allGender, "One toilet anyone can use")}
-            {tri("children", FIELD_LABELS.children)}
           </div>
         </Question>
 
@@ -1238,6 +1246,8 @@ export default function LooForm({
           </div>
           <div class={`${styles.triGrid} ${styles.triGridAfter}`}>
             {tri("babyChange", FIELD_LABELS.babyChange)}
+            {tri("children", FIELD_LABELS.children)}
+            {tri("allGender", FIELD_LABELS.allGender, "One toilet anyone can use")}
             {tri("urinalOnly", FIELD_LABELS.urinalOnly, "There are urinals but no cubicles")}
           </div>
           <div class={styles.triStack}>
@@ -1245,7 +1255,7 @@ export default function LooForm({
           </div>
         </Question>
 
-        <Question number={5} id="q-cost" title="Does it cost money?">
+        <Question number={5} id="q-cost" title="Payment">
           <div class={styles.triStack}>
             {tri("noPayment", "Is it free to use?")}
             {form.noPayment === "false" && (
@@ -1284,7 +1294,7 @@ export default function LooForm({
           anchor="notes"
           title="Anything else people should know?"
           titleFor={fieldId("notes")}
-          hint="For example: how to find it, if it's for customers only, or if it's closed for repairs."
+          hint="For example: how to find it, if it's part of a community toilet scheme, if there's a Changing Places toilet, or if it's closed for repairs."
         >
           <TextArea
             id={fieldId("notes")}
@@ -1324,7 +1334,7 @@ export default function LooForm({
                   allowUnloadRef.current = true;
                 }}
               >
-                Sign in to keep track of your changes
+                {mode === "add" ? SIGN_IN_TO_ADD_LIVE : SIGN_IN_TO_GO_LIVE}
               </a>
               .
             </>

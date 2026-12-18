@@ -60,9 +60,9 @@ describe("describeChanges (edit)", () => {
 
   it("describes yes/no answers as Yes, No or Don't know", () => {
     expect(items((f) => ({ ...f, accessible: "", radar: "true", urinalOnly: "false" }))).toEqual([
-      { field: "urinalOnly", label: "Urinal only", from: "Don't know", to: "No" },
       { field: "accessible", label: "Wheelchair accessible", from: "Yes", to: "Don't know" },
       { field: "radar", label: "Needs a RADAR key", from: "Don't know", to: "Yes" },
+      { field: "urinalOnly", label: "Urinal only", from: "Don't know", to: "No" },
     ]);
   });
 

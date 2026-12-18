@@ -41,17 +41,17 @@ const FIELD_ORDER = Object.keys({
   location: true,
   women: true,
   men: true,
-  allGender: true,
-  children: true,
-  urinalOnly: true,
-  babyChange: true,
   accessible: true,
   radar: true,
+  babyChange: true,
+  children: true,
+  allGender: true,
+  urinalOnly: true,
+  automatic: true,
   noPayment: true,
   paymentDetails: true,
   openingTimes: true,
   notes: true,
-  automatic: true,
 } satisfies Record<LooPayloadKey, true>) as LooPayloadKey[];
 
 const TRI_FIELDS = new Set<string>(TRI_STATE_FIELDS);
