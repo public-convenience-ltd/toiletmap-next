@@ -535,6 +535,9 @@ describe("the sign-in prompt in place of the add, edit and report forms (built w
       expect(html).toContain('href="/feedback"');
       expect(html).toContain('href="/contact"');
       expect(html).not.toContain("gbtoiletmap@gmail.com");
+      expect(html).toMatch(
+        /send us toilet details or tell us about a problem through our <a[^>]*>feedback form<\/a>,\s+or <a[^>]*>contact us<\/a>\.\s*<\/p>/,
+      );
       expect(hasForm(html, "LooForm")).toBe(false);
       // Asked as a signed-out visitor: no token.
       expect(apiAuthorizations).toEqual([null]);
@@ -554,6 +557,10 @@ describe("the sign-in prompt in place of the add, edit and report forms (built w
     expect(html).toContain(loginLink(path));
     expect(html).toContain(`href="/loos/${ID}"`);
     expect(html).toContain(`href="/feedback?loo=${ID}"`);
+    // Words and links keep their spaces.
+    expect(html).toMatch(
+      /tell us about a problem with this toilet through our <a[^>]*>feedback form<\/a>,\s+or <a[^>]*>contact us<\/a>\. If the details on <a[^>]*>its page<\/a> are right/,
+    );
     expect(html).toContain("“Yes”");
     expect(hasForm(html, "LooForm")).toBe(false);
   });

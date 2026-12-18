@@ -37,6 +37,10 @@ interface Props {
 }
 
 const { kind, returnTo, toilet = null } = Astro.props;
+// Astro drops the space between an expression and text on the next line: these carry their own.
+const withoutAccount = toilet
+  ? "tell us about a problem with this toilet"
+  : "send us toilet details or tell us about a problem";
 const back = toilet
   ? { href: toiletPageHref(toilet), label: `Back to ${toilet.name}` }
   : { href: "/", label: "Back to the map" };
@@ -58,13 +62,13 @@ const back = toilet
 
   <h2>Without an account</h2>
   <p>
-    You can still {toilet ? "tell us about a problem with this toilet" : "send us toilet details or tell us about a problem"}
-    through our <a href={promptFeedbackHref(toilet)}>feedback form</a>, or <a href="/contact">contact us</a>.
+    You can still {withoutAccount}{" "}through our <a href={promptFeedbackHref(toilet)}>feedback form</a>,
+    or <a href="/contact">contact us</a>.
     {
       toilet && (
         <>
-          If the details on <a href={toiletPageHref(toilet)}>its page</a> are right, you can confirm
-          them by choosing “Yes” there.
+          {" "}If the details on <a href={toiletPageHref(toilet)}>its page</a> are right, you can
+          confirm them by choosing “Yes” there.
         </>
       )
     }
