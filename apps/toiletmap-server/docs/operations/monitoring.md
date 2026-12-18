@@ -54,6 +54,7 @@ Lines worth searching for:
 | "SITE_PROXY_SECRET is not set: place search answers any caller" | Once per isolate in a public environment: `/api/geocode` answers callers other than the site. |
 | "Nominatim budget used up" | The shared Nominatim budget is spent: place searches that need Nominatim answer 503 `geocoder_busy`. |
 | "Retention failed" | The cron's retention step failed, so old IPs were not cleared. The cron run shows as failed. |
+| "Statistics snapshot failed" | The cron's statistics snapshot failed, so that day has no row in `dataset_statistics_daily` (a gap in later trend charts). The cron run shows as failed; the export and retention still ran. |
 | "Dataset export refused" / "Dataset export failed" | See [dataset export](dataset-export.md#monitoring-and-failures). |
 | "Slack alert failed" / "Slack alert skipped" | A Slack message was not delivered, or not sent because building it failed (a count query, say). Has the alert and the HTTP status or error name. See [alerts](../../../../docs/write-safety.md#alerts). |
 | "Legacy GraphQL request" | One per GraphQL call, with the operation name. |

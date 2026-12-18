@@ -297,6 +297,8 @@ open it: [admin access](../../docs/auth.md#admin-access).
 
 A production-only cron publishes every active toilet as JSON and CSV to R2, in the legacy
 export's format. See [docs/operations/dataset-export.md](docs/operations/dataset-export.md).
+The same cron records the day's headline statistics in `dataset_statistics_daily`, for trend
+charts later ([architecture](../../docs/architecture.md#data-model)).
 
 ## More
 

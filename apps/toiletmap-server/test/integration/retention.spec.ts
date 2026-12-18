@@ -11,8 +11,10 @@ import worker from "../../src/index";
 import { createPrismaClient } from "../../src/prisma";
 import { DATASET_EXPORT_CRON } from "../../src/services/export";
 import { clearExpiredIps } from "../../src/services/retention";
+import { snapshotDay } from "../../src/services/statistics-snapshot";
 import { createCapturingExecutionContext } from "../helpers/worker";
 import { getPrismaClient } from "./setup";
+import { cleanupManager } from "./utils/cleanup";
 import { buildTestEnv, getTestDatabaseUrl } from "./utils/env";
 import { createFixtureFactory } from "./utils/fixtures";
 import { FakeR2Bucket } from "./utils/r2-fake";
@@ -63,11 +65,11 @@ const seedFeedback = async (createdAt: Date) => {
 const change = (id: string) => getPrismaClient().pending_change.findUnique({ where: { id } });
 const feedback = (id: number) => getPrismaClient().feedback.findUnique({ where: { id } });
 
-const controller = (scheduledTime: number): ScheduledController => ({
-  cron: DATASET_EXPORT_CRON,
-  scheduledTime,
-  noRetry: () => undefined,
-});
+/** A cron run at `scheduledTime`. Its statistics snapshot row is deleted after the file. */
+const controller = (scheduledTime: number): ScheduledController => {
+  cleanupManager.trackStatisticsDay(snapshotDay(new Date(scheduledTime)));
+  return { cron: DATASET_EXPORT_CRON, scheduledTime, noRetry: () => undefined };
+};
 
 describe("Retention", () => {
   it("clears IPs after 30 days and keeps newer ones", async () => {
