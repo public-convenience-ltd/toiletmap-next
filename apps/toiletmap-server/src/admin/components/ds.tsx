@@ -11,7 +11,9 @@
  * explorer island (Vite's esbuild setting). Keep it free of server-only imports.
  *
  * PageHeader and StatTile are admin-only; their classes live in `src/admin/styles/admin.css`.
+ * ProportionBar copies the design system's chart kit, with its geometry from `@toiletmap/viz`.
  */
+import { PROPORTION_BAR_LAYOUT, segmentGeometry } from "@toiletmap/viz";
 import type { Child, JSX } from "hono/jsx";
 
 type Attributes<Tag extends keyof JSX.IntrinsicElements> = Omit<
@@ -341,6 +343,52 @@ export const Logo = ({ alt = "Toilet Map" }: { alt?: string }) => (
     <img src={LOGO_PATH} alt={alt} width="154" height="36" />
   </div>
 );
+
+/** What a bar segment stands for (the design system's `ProportionRole`). */
+type ProportionRole = "yes" | "no" | "part";
+
+const percent = (value: number) => `${Number(value.toFixed(3))}%`;
+
+/**
+ * The design system's ProportionBar (`src/charts/ProportionBar.tsx`): a server-rendered SVG
+ * bar whose geometry is in attributes, so it needs no inline style under the admin's
+ * Content-Security-Policy. Segments fill the bar, or with `total` leave the rest as an
+ * outlined empty track. Always `aria-hidden`: the admin writes the figure beside it.
+ */
+export const ProportionBar = ({
+  segments,
+  total,
+}: {
+  segments: ReadonlyArray<{ role: ProportionRole; value: number }>;
+  total?: number;
+}) => {
+  const layout = segmentGeometry(
+    segments.map((segment) => segment.value),
+    { ...PROPORTION_BAR_LAYOUT, total },
+  );
+  const drawn = layout.segments.filter((box) => box.width > 0).length;
+  return (
+    <svg class="chart-bar" focusable="false" aria-hidden="true">
+      {layout.remainder.width > 0 ? (
+        <rect class="chart-bar__track" width="100%" height="100%" />
+      ) : (
+        drawn > 1 && <rect class="chart-bar__gap" width="100%" height="100%" />
+      )}
+      {segments.map((segment, i) => {
+        const box = layout.segments[i];
+        if (box.width <= 0) return null;
+        return (
+          <rect
+            class={`chart-bar__segment chart-bar__segment--${segment.role}`}
+            x={percent(box.x)}
+            width={percent(box.width)}
+            height="100%"
+          />
+        );
+      })}
+    </svg>
+  );
+};
 
 /**
  * Admin-only: a page's heading row, with an optional small label above the title, a line of

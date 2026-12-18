@@ -1017,7 +1017,7 @@ select.input {
  */
 @media (max-width: 599px) {
   .admin-overview__change,
-  .admin-overview__share .admin-meter__track {
+  .admin-overview__share .chart-bar {
     display: none;
   }
 
@@ -1065,21 +1065,9 @@ select.input {
   white-space: nowrap;
 }
 
-/* An <svg> holding one <rect>, whose width attribute is the share (no inline styles). */
-.admin-meter__track {
+/* The bar: the design system's .chart-bar, an <svg> with its geometry in attributes. */
+.admin-meter > .chart-bar {
   grid-column: 1 / -1;
-  display: block;
-  inline-size: 100%;
-  height: var(--space-2xs);
-  border-radius: var(--radius-pill);
-  background: var(--admin-rule);
-  overflow: hidden;
-}
-
-.admin-meter__fill {
-  height: 100%;
-  rx: calc(var(--space-2xs) / 2);
-  fill: var(--color-primary-navy);
 }
 
 /* In a table cell: the figure, then a short bar on the same line. */
@@ -1088,7 +1076,7 @@ select.input {
   align-items: center;
 }
 
-.admin-meter--inline .admin-meter__track {
+.admin-meter--inline > .chart-bar {
   grid-column: auto;
 }
 

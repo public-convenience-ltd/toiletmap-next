@@ -12,6 +12,7 @@ import {
   Logo,
   Notice,
   PageHeader,
+  ProportionBar,
   Select,
   Stack,
   StatTile,
@@ -81,6 +82,19 @@ const designSystemCopies: [string, unknown][] = [
   ["Stack row", Stack({ direction: "row", children: "x" })],
   ["VisuallyHidden", VisuallyHidden({ children: "x" })],
   ["Logo", Logo({})],
+  ...(["yes", "no", "part"] as const).map((role): [string, unknown] => [
+    `ProportionBar ${role} meter`,
+    ProportionBar({ segments: [{ role, value: 1 }], total: 3 }),
+  ]),
+  [
+    "ProportionBar yes/no",
+    ProportionBar({
+      segments: [
+        { role: "yes", value: 2 },
+        { role: "no", value: 1 },
+      ],
+    }),
+  ],
 ];
 
 describe("admin design-system components", () => {
@@ -140,6 +154,31 @@ describe("admin design-system components", () => {
     const html = await render(Icon({ icon: "check" }));
     expect(html).toContain('href="/admin/sprites/solid.svg#check"');
     expect(html).toContain('aria-hidden="true"');
+  });
+
+  it("ProportionBar draws what the design system's does: geometry in attributes, hidden", async () => {
+    // The same figures as the design system's charts.test.tsx, with the same result.
+    const yesNo = await render(
+      ProportionBar({
+        segments: [
+          { role: "yes", value: 1896 },
+          { role: "no", value: 2268 },
+        ],
+      }),
+    );
+    expect(yesNo).toBe(
+      '<svg class="chart-bar" focusable="false" aria-hidden="true">' +
+        '<rect class="chart-bar__gap" width="100%" height="100%"></rect>' +
+        '<rect class="chart-bar__segment chart-bar__segment--yes" x="0%" width="45.26%" height="100%"></rect>' +
+        '<rect class="chart-bar__segment chart-bar__segment--no" x="45.86%" width="54.14%" height="100%"></rect>' +
+        "</svg>",
+    );
+    const meter = await render(
+      ProportionBar({ segments: [{ role: "part", value: 1467 }], total: 16176 }),
+    );
+    expect(meter).toContain('<rect class="chart-bar__track" width="100%" height="100%"></rect>');
+    expect(meter).toContain('x="0%" width="9.069%"');
+    expect(`${yesNo}${meter}`).not.toMatch(/\sstyle=/);
   });
 
   it("Button is a link when it has href, like the site's (a link takes no type)", async () => {
