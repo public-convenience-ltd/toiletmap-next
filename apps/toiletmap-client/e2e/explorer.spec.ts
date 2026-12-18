@@ -66,6 +66,34 @@ test.describe("explorer", () => {
     await expect(page).toHaveURL(new RegExp(`/loos/${loo.id}$`));
   });
 
+  test("splits each feature into yes, no and not known, and says Verified", async ({
+    page,
+  }, testInfo) => {
+    await openExplorer(page);
+    const overview = page.locator("[data-explorer-overview]");
+    const meters = overview.getByRole("list", { name: "Toilets on the map with each feature" });
+
+    // Five feature bars of three parts, each with its counts in words, then Verified.
+    await expect(meters.locator("[data-explorer-meter='known']")).toHaveCount(5);
+    const accessible = meters.getByRole("listitem").filter({ hasText: "Accessible" });
+    await expect(accessible).toContainText(/(\d+%|<1%|>99%) where known/);
+    await expect(accessible).toContainText(
+      /of all toilets\. [\d,]+ yes, [\d,]+ no, [\d,]+ not known/,
+    );
+    const verified = meters.getByRole("listitem").filter({ hasText: "Verified in the last year" });
+    await expect(verified).toContainText(/of all toilets[\d,]+ verified, [\d,]+ not verified/);
+    await expect(overview.locator("[data-explorer-overview-note]")).toContainText(
+      "Verified means someone confirmed a toilet's details in the last year.",
+    );
+    await expect(page.locator("main")).not.toContainText(/\bchecked\b/i);
+    await expect(page.getByRole("columnheader", { name: /Verified/ }).first()).toBeAttached();
+
+    // For review: the overview at desktop and phone widths (this spec runs on desktop only).
+    await overview.screenshot({ path: testInfo.outputPath("explorer-overview-desktop.png") });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await overview.screenshot({ path: testInfo.outputPath("explorer-overview-phone.png") });
+  });
+
   test("lists removed toilets on request, without their removal notes", async ({
     page,
     loos,

@@ -67,10 +67,10 @@ const initialState = (initial: ExplorerFetch<ExplorerResults> | null): ListState
 /** How the list is ordered, for its caption. */
 const SORT_CAPTIONS: Record<ExplorerSort, string> = {
   updated: "most recently updated first",
-  checked: "most recently checked first",
+  checked: "most recently verified first",
   added: "most recently added first",
   "updated-oldest": "updated longest ago first",
-  "checked-oldest": "checked longest ago first",
+  "checked-oldest": "verified longest ago first",
   name: "by name, A to Z",
 };
 
@@ -432,7 +432,7 @@ export default function ExplorerSearch({
                 <th scope="col">Features</th>
                 <th scope="col">Updated</th>
                 <th scope="col" class={styles.wideOnly}>
-                  Checked
+                  Verified
                 </th>
               </tr>
             </thead>

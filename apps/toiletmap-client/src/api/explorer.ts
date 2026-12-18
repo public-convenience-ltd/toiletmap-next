@@ -34,15 +34,18 @@ export const STATUS_LABELS: Record<ExplorerStatus, string> = {
   all: "All",
 };
 
-/** List orders, each one of the search API's `sort` values. */
+/**
+ * List orders, each one of the search API's `sort` values. The `checked` keys are the URL's
+ * `sort` values from before "Checked" became "Verified": kept so old links still work.
+ */
 export const EXPLORER_SORTS = {
   updated: { label: "Recently updated", api: "updated-desc" },
-  checked: { label: "Recently checked", api: "verified-desc" },
+  checked: { label: "Recently verified", api: "verified-desc" },
   added: { label: "Recently added", api: "created-desc" },
   // The oldest first, for spotting details that may be out of date. Toilets never
-  // checked come last (the API sorts missing dates last).
+  // verified come last (the API sorts missing dates last).
   "updated-oldest": { label: "Updated longest ago", api: "updated-asc" },
-  "checked-oldest": { label: "Checked longest ago", api: "verified-asc" },
+  "checked-oldest": { label: "Verified longest ago", api: "verified-asc" },
   name: { label: "Name (A to Z)", api: "name-asc" },
 } as const satisfies Record<string, { label: string; api: LooSearchSort }>;
 export type ExplorerSort = keyof typeof EXPLORER_SORTS;
@@ -243,10 +246,33 @@ export interface ExplorerArea extends ExplorerCounts {
   name: string;
 }
 
+/** One feature's active toilets by answer: `yes + no + unknown` is every active toilet. */
+export interface ExplorerAnswers {
+  yes: number;
+  no: number;
+  unknown: number;
+}
+
+/** The features the API splits by answer (its `featureAnswers`). */
+export const ANSWER_FEATURES = [
+  "accessible",
+  "noPayment",
+  "babyChange",
+  "radar",
+  "allGender",
+] as const satisfies ReadonlyArray<keyof ExplorerCounts>;
+export type AnswerFeature = (typeof ANSWER_FEATURES)[number];
+export type ExplorerFeatureAnswers = Record<AnswerFeature, ExplorerAnswers>;
+
 export interface ExplorerStatistics {
   generatedAt: string | null;
   verifiedWindowDays: number;
   totals: ExplorerCounts;
+  /**
+   * Each feature's yes, no and unknown counts. Null when the response has none (one from
+   * before the API added them, still in a cache): the overview then shows shares of all.
+   */
+  featureAnswers: ExplorerFeatureAnswers | null;
   /** Named areas, A to Z. */
   areas: ExplorerArea[];
   /** Toilets in no known area. */
@@ -267,6 +293,23 @@ const toCounts = (raw: unknown): ExplorerCounts => {
   };
 };
 
+const isCount = (value: unknown): value is number =>
+  typeof value === "number" && Number.isInteger(value) && value >= 0;
+
+/** Every feature's answers, or null if any is missing or broken. */
+const toFeatureAnswers = (raw: unknown): ExplorerFeatureAnswers | null => {
+  if (!isRecord(raw)) return null;
+  const answers: Partial<ExplorerFeatureAnswers> = {};
+  for (const key of ANSWER_FEATURES) {
+    const value = raw[key];
+    if (!isRecord(value) || !isCount(value.yes) || !isCount(value.no) || !isCount(value.unknown)) {
+      return null;
+    }
+    answers[key] = { yes: value.yes, no: value.no, unknown: value.unknown };
+  }
+  return answers as ExplorerFeatureAnswers;
+};
+
 /** The statistics API's body, or null when it isn't one. */
 export function parseStatistics(body: unknown): ExplorerStatistics | null {
   if (!isRecord(body) || !isRecord(body.totals) || !Array.isArray(body.areas)) return null;
@@ -280,6 +323,7 @@ export function parseStatistics(body: unknown): ExplorerStatistics | null {
     generatedAt: stringOrNull(body.generatedAt),
     verifiedWindowDays: count(body.verifiedWindowDays) || 365,
     totals: toCounts(body.totals),
+    featureAnswers: toFeatureAnswers(body.featureAnswers),
     areas,
     unassigned: toCounts(body.unassigned),
   };
@@ -337,6 +381,26 @@ export function formatShare(part: number, whole: number): string {
   if (part > 0 && share < 1) return "<1%";
   if (part < whole && share > 99) return ">99%";
   return `${Math.round(share)}%`;
+}
+
+/** One overview bar: segment widths (percent of all toilets) and its two shares. */
+export interface AnswerBar {
+  /** Each segment's width in percent of the bar; together 100, or all 0 with no toilets. */
+  widths: ExplorerAnswers;
+  /** Yes as a share of the toilets where the answer is known (yes + no); "–" when none is. */
+  shareOfKnown: string;
+  /** Yes as a share of every toilet. */
+  shareOfAll: string;
+}
+
+export function answerBar({ yes, no, unknown }: ExplorerAnswers): AnswerBar {
+  const total = yes + no + unknown;
+  const width = (part: number) => (total > 0 ? (part / total) * 100 : 0);
+  return {
+    widths: { yes: width(yes), no: width(no), unknown: width(unknown) },
+    shareOfKnown: formatShare(yes, yes + no),
+    shareOfAll: formatShare(yes, total),
+  };
 }
 
 const dateFormat = new Intl.DateTimeFormat("en-GB", {

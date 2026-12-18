@@ -177,12 +177,15 @@ describe("ExplorerSearch — first render", () => {
 });
 
 describe("ExplorerSearch — filters", () => {
-  it("orders by the oldest check first", async () => {
+  it("orders by verified longest ago, under the old URL value", async () => {
     const user = setup();
     await user.selectOptions(screen.getByRole("combobox", { name: "Order" }), "checked-oldest");
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
     expect(requested()[0]?.sort).toBe("verified-asc");
     expect(window.location.search).toBe("?sort=checked-oldest");
+    expect(screen.getByRole("option", { name: "Verified longest ago" })).toBeInTheDocument();
+    expect(screen.getByRole("option", { name: "Recently verified" })).toBeInTheDocument();
+    expect(screen.queryByRole("option", { name: /checked/i })).not.toBeInTheDocument();
   });
 
   it("filters by a feature, in place, and records it in the address bar", async () => {
