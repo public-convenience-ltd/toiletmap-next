@@ -66,22 +66,26 @@ test.describe("explorer", () => {
     await expect(page).toHaveURL(new RegExp(`/loos/${loo.id}$`));
   });
 
-  test("splits each feature into yes, no and not known, and says Verified", async ({
+  test("gives each feature's share of the toilets we have an answer for, and says Verified", async ({
     page,
   }, testInfo) => {
     await openExplorer(page);
     const overview = page.locator("[data-explorer-overview]");
     const meters = overview.getByRole("list", { name: "Toilets on the map with each feature" });
 
-    // Five feature bars of three parts, each with its counts in words, then Verified.
-    await expect(meters.locator("[data-explorer-meter='known']")).toHaveCount(5);
+    // Five features, each a share (or, with few answers, counts) and how many have an answer.
+    await expect(meters.locator("[data-explorer-meter='feature']")).toHaveCount(5);
     const accessible = meters.getByRole("listitem").filter({ hasText: "Accessible" });
-    await expect(accessible).toContainText(/(\d+%|<1%|>99%) where known/);
     await expect(accessible).toContainText(
-      /of all toilets\. [\d,]+ yes, [\d,]+ no, [\d,]+ not known/,
+      /(\d+%|under 1%|over 99%) of toilets we have an answer for|answers? says? yes|No answers yet\./,
     );
-    const verified = meters.getByRole("listitem").filter({ hasText: "Verified in the last year" });
-    await expect(verified).toContainText(/of all toilets[\d,]+ verified, [\d,]+ not verified/);
+    await expect(accessible).toContainText(
+      /We have an answer for (\d+%|under 1%|over 99%) of toilets \([\d,]+ of [\d,]+\)\./,
+    );
+    const upToDate = overview.getByRole("list", { name: "How up to date" });
+    await expect(upToDate.getByRole("listitem")).toContainText(
+      /Verified in the last year.*of all toilets[\d,]+ verified · [\d,]+ not verified/,
+    );
     await expect(overview.locator("[data-explorer-overview-note]")).toContainText(
       "Verified means someone confirmed a toilet's details in the last year.",
     );
