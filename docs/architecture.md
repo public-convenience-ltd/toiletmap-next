@@ -12,8 +12,8 @@ The Toilet Map is two Cloudflare Workers and one Postgres database.
   `/api/feedback`, `/api/geocode`, and `/api` as legacy GraphQL) to the server through a
   same-origin proxy. It also serves the downloadable dataset and the CMS.
 - **`toiletmap-server`** (Hono, `apps/toiletmap-server`) owns the data. It is the REST API,
-  the frozen legacy GraphQL endpoint, the `/admin` pages, and the daily dataset export and
-  retention step.
+  the frozen legacy GraphQL endpoint, the `/admin` pages, and the daily cron: the dataset
+  export, the retention step and the statistics snapshot.
 - **Postgres with PostGIS** (hosted by Supabase) holds the toilets, their edit history and
   the changes waiting for review. The server connects to it through Hyperdrive
   (Cloudflare's connection pool). Until the cutover the legacy site does too.
@@ -27,7 +27,7 @@ flowchart LR
   A["Admin browser"] --> S
   Cron["Daily cron<br/>(production)"] --> S
   C["toiletmap-client worker<br/>pages, /api proxy, sign-in, /dataset, /cms"]
-  S["toiletmap-server worker<br/>REST API, legacy GraphQL, /admin,<br/>daily export and retention"]
+  S["toiletmap-server worker<br/>REST API, legacy GraphQL, /admin,<br/>daily export, retention<br/>and statistics snapshot"]
   C -- "service binding in production<br/>(elsewhere HTTP)" --> S
   S --> H["Hyperdrive"] --> DB[("Postgres + PostGIS<br/>(Supabase)")]
   L -. "until cutover" .-> DB
@@ -249,6 +249,7 @@ Tables (schema in `prisma/schema.prisma`, history in `supabase/migrations/`):
 | `audit.record_version` | Every insert, update and delete on `toilets` (and `areas`). |
 | `public.pending_change` | Writes queued for moderation. |
 | `public.feedback` | Messages from the feedback form and the app. |
+| `public.dataset_statistics_daily` | One row per UTC day: the dataset's headline counts, for trend charts. |
 
 Facts that matter when you change them:
 
@@ -282,6 +283,17 @@ Facts that matter when you change them:
 - **Retention**: `scheduled()` clears `pending_change.ip` `PENDING_CHANGE_IP_DAYS` after a
   change was sent (`src/services/retention.ts`). Nothing else expires: feedback, rejected
   changes and history are kept.
+- **Statistics snapshot**: `scheduled()` records the day's headline counts in
+  `dataset_statistics_daily` (`src/services/statistics-snapshot.ts`): toilets on the map and
+  removed, verified within `VERIFIED_WINDOW_DAYS`, and every tri-state feature's yes, no and
+  unknown among toilets on the map, with the same definitions as `GET /api/loos/statistics`.
+  One aggregate query; the insert is `ON CONFLICT (day) DO NOTHING`, so the first run of a UTC
+  day wins and reruns change nothing. Only production has the cron, so only production
+  records; a day whose run failed or did not happen is a gap, never filled in by the cron.
+  `source` marks rows backfilled later (`archive`, `reconstructed`). The R2 daily archive
+  (`archive/YYYY-MM-DD/`, [dataset export](../apps/toiletmap-server/docs/operations/dataset-export.md))
+  stays the source for anything the snapshot does not hold, such as per-area history.
+  Nothing reads the table yet: there is no history endpoint or trend chart.
 
 ## Database connection
 

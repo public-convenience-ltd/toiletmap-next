@@ -233,7 +233,8 @@ GitHub secrets only affects each preview when it next deploys.
 
 What a preview lacks:
 
-- No `SETTINGS` KV (always `open`), no R2 bucket and no cron.
+- No `SETTINGS` KV (always `open`), no R2 bucket and no cron (so no dataset export and no
+  statistics snapshot).
 - No service binding: the preview client calls its server over `PUBLIC_API_URL`.
 - Its own Hyperdrive, which points at the staging database, not production
   ([database connection](architecture.md#database-connection)). Previews run no migrations:

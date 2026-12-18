@@ -349,3 +349,22 @@ describe("scheduled(): the retention step", () => {
     expect(retention?.status).toBe("rejected");
   });
 });
+
+describe("scheduled(): the statistics snapshot step", () => {
+  it("runs as a third step: failing marks the run, without stopping the export", async () => {
+    const { ctx, settle } = createCapturingExecutionContext();
+    // No database: the export skips (no bucket); retention and the snapshot cannot connect.
+    const env = buildTestEnv({ HYPERDRIVE: undefined, TEST_HYPERDRIVE: undefined });
+
+    await expect(
+      worker.scheduled({ ...controller, noRetry: () => undefined }, env, ctx),
+    ).rejects.toThrow();
+
+    const results = await settle();
+    expect(results).toHaveLength(3);
+    const [exported, , snapshot] = results;
+    expect(exported).toMatchObject({ status: "fulfilled", value: { status: "skipped" } });
+    expect(snapshot).toMatchObject({ status: "rejected" });
+    expect(String((snapshot as PromiseRejectedResult).reason)).toMatch(/statistics snapshot/);
+  });
+});

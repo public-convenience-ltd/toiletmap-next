@@ -1,5 +1,6 @@
 /**
- * Database role hardening (migration 20261124000000_harden_grants_and_functions.sql):
+ * Database role hardening (migration 20261124000000_harden_grants_and_functions.sql, and the
+ * grants of every table added since, such as dataset_statistics_daily):
  * - anon / authenticated (Supabase Data API roles, unused) hold no table or
  *   sequence privileges, so no TRUNCATE (which bypasses RLS) or DELETE;
  * - toiletmap_web (the worker's and the legacy app's role) cannot run the
@@ -21,6 +22,7 @@ const TABLES = [
   "public.areas",
   "public.feedback",
   "public.pending_change",
+  "public.dataset_statistics_daily",
   "audit.record_version",
 ] as const;
 
@@ -171,6 +173,12 @@ describe("toiletmap_web privileges", () => {
       ["public.pending_change", "INSERT", true],
       ["public.pending_change", "UPDATE", true],
       ["public.pending_change", "DELETE", false],
+      // The daily statistics snapshot: written once a day, never rewritten by the app.
+      ["public.dataset_statistics_daily", "SELECT", true],
+      ["public.dataset_statistics_daily", "INSERT", true],
+      ["public.dataset_statistics_daily", "UPDATE", false],
+      ["public.dataset_statistics_daily", "DELETE", false],
+      ["public.dataset_statistics_daily", "TRUNCATE", false],
       ["audit.record_version", "SELECT", true],
       ["audit.record_version", "DELETE", false],
       ["audit.record_version", "TRUNCATE", false],
@@ -186,6 +194,21 @@ describe("toiletmap_web privileges", () => {
         granted,
       });
     }
+  });
+});
+
+describe("row-level security", () => {
+  it("is on for the tables the worker writes that have policies", async () => {
+    const rows = await getPrismaClient().$queryRaw<{ name: string; rls: boolean }[]>`
+      SELECT c.oid::regclass::text AS name, c.relrowsecurity AS rls
+      FROM pg_class c
+      WHERE c.oid IN ('public.pending_change'::regclass, 'public.dataset_statistics_daily'::regclass)
+      ORDER BY 1
+    `;
+    expect(rows).toEqual([
+      { name: "dataset_statistics_daily", rls: true },
+      { name: "pending_change", rls: true },
+    ]);
   });
 });
 

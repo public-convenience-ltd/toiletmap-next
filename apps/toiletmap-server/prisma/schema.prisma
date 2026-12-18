@@ -139,6 +139,23 @@ model pending_change {
   @@schema("public")
 }
 
+/// One row per UTC day: the dataset's headline statistics, written once by the scheduled
+/// snapshot step (src/services/statistics-snapshot.ts). Aggregates only.
+model dataset_statistics_daily {
+  day                  DateTime @id @db.Date
+  generated_at         DateTime @default(now()) @db.Timestamptz(6)
+  /// snapshot | archive | reconstructed
+  source               String   @default("snapshot")
+  verified_window_days Int
+  active               Int
+  removed              Int
+  verified_recently    Int
+  /// Per feature, active toilets by answer: { accessible: { yes, no, unknown }, ... }
+  feature_answers      Json
+
+  @@schema("public")
+}
+
 enum operation {
   INSERT
   UPDATE
