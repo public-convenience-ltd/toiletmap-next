@@ -37,9 +37,9 @@ const statistics: ExplorerStatistics = {
     allGender: { yes: 9, no: 2, unknown: 11989 },
   },
   areas: [
-    { name: "Bath", ...counts({ active: 3 }) },
-    { name: "Leeds", ...counts({ active: 9 }) },
-    { name: "Empty", ...counts() },
+    { name: "Bath", ...counts({ active: 3 }), answered: null },
+    { name: "Leeds", ...counts({ active: 9 }), answered: null },
+    { name: "Empty", ...counts(), answered: null },
   ],
   unassigned: counts(),
 };

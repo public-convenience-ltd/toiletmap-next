@@ -239,7 +239,7 @@ describe("parseStatistics", () => {
       unassigned: counts,
     });
     expect(parsed?.areas.map((area) => area.name)).toEqual(["Bath", "York"]);
-    expect(parsed?.areas[0]).toEqual({ name: "Bath", ...counts });
+    expect(parsed?.areas[0]).toEqual({ name: "Bath", ...counts, answered: null });
     expect(parsed?.totals).toEqual(counts);
     expect(JSON.stringify(parsed)).not.toContain("Jo");
     expect(JSON.stringify(parsed)).not.toContain("secret");
@@ -263,6 +263,19 @@ describe("parseStatistics", () => {
     radar: { yes: 1, no: 1, unknown: 8 },
     allGender: { yes: 2, no: 6, unknown: 2 },
   };
+
+  it("keeps only each area's answered count for the table's features", () => {
+    const parsed = parseStatistics({
+      totals: counts,
+      areas: [
+        { name: "Bath", ...counts, featureAnswers },
+        { name: "York", ...counts, featureAnswers: { ...featureAnswers, radar: null } },
+      ],
+    });
+    expect(parsed?.areas[0].answered).toEqual({ accessible: 8, noPayment: 7, babyChange: 6 });
+    // Broken answers: as for an older response.
+    expect(parsed?.areas[1].answered).toBeNull();
+  });
 
   it("keeps each feature's yes, no and unknown counts", () => {
     const parsed = parseStatistics({

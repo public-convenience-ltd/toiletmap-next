@@ -1,12 +1,15 @@
 import { useMemo, useState } from "preact/hooks";
 import { Button, InputField } from "toiletmap-design-system";
 import {
+  type AreaFeature,
   DEFAULT_EXPLORER_QUERY,
   type ExplorerArea,
   type ExplorerCounts,
   explorerHref,
   formatCount,
   formatShare,
+  MIN_ANSWERS_FOR_SHARE,
+  summariseAnswers,
 } from "../../api/explorer";
 import { FEATURE_LABELS } from "../../api/looFeatures";
 import styles from "./Explorer.module.css";
@@ -19,8 +22,8 @@ export const AREAS_SHOWN = 20;
 type Column = {
   key: SortKey;
   label: string;
-  /** The value sorted on: a count, or a share of the area's toilets. */
-  value: (area: ExplorerArea) => number;
+  /** The value sorted on: a count or a share; null (no share to show) sorts last either way. */
+  value: (area: ExplorerArea) => number | null;
   /** The cell's text. */
   text: (area: ExplorerArea) => string;
 };
@@ -34,9 +37,35 @@ type SortKey =
   | "verified"
   | "removed";
 
-const share = (part: keyof ExplorerCounts) => ({
-  value: (area: ExplorerArea) => (area.active > 0 ? area[part] / area.active : -1),
+/** A share of all the area's toilets on the map. */
+const shareOfAll = (part: keyof ExplorerCounts) => ({
+  value: (area: ExplorerArea) => (area.active > 0 ? area[part] / area.active : null),
   text: (area: ExplorerArea) => formatShare(area[part], area.active),
+});
+
+/**
+ * A feature as the Overview gives it: yes as a share of the area's toilets we have an answer
+ * for; under {@link MIN_ANSWERS_FOR_SHARE} answers the count ("9 of 11"), and "–" for none.
+ * Without per-area answers (an older response), a share of all the area's toilets.
+ */
+const shareOfAnswered = (part: AreaFeature) => ({
+  value: (area: ExplorerArea) => {
+    if (!area.answered) return shareOfAll(part).value(area);
+    const answered = area.answered[part];
+    return answered >= MIN_ANSWERS_FOR_SHARE ? area[part] / answered : null;
+  },
+  text: (area: ExplorerArea) => {
+    if (!area.answered) return shareOfAll(part).text(area);
+    const yes = area[part];
+    const answered = area.answered[part];
+    if (answered === 0) return "–";
+    const { share } = summariseAnswers({
+      yes,
+      no: answered - yes,
+      unknown: Math.max(0, area.active - answered),
+    });
+    return share ?? `${formatCount(yes)} of ${formatCount(answered)}`;
+  },
 });
 
 const COLUMNS: Column[] = [
@@ -46,10 +75,10 @@ const COLUMNS: Column[] = [
     value: (area) => area.active,
     text: (area) => formatCount(area.active),
   },
-  { key: "accessible", label: FEATURE_LABELS.accessible, ...share("accessible") },
-  { key: "noPayment", label: FEATURE_LABELS.noPayment, ...share("noPayment") },
-  { key: "babyChange", label: FEATURE_LABELS.babyChange, ...share("babyChange") },
-  { key: "verified", label: "Verified", ...share("verifiedRecently") },
+  { key: "accessible", label: FEATURE_LABELS.accessible, ...shareOfAnswered("accessible") },
+  { key: "noPayment", label: FEATURE_LABELS.noPayment, ...shareOfAnswered("noPayment") },
+  { key: "babyChange", label: FEATURE_LABELS.babyChange, ...shareOfAnswered("babyChange") },
+  { key: "verified", label: "Verified", ...shareOfAll("verifiedRecently") },
   {
     key: "removed",
     label: "Removed",
@@ -97,14 +126,21 @@ export default function AreaCoverage({
       rows.sort((a, b) => (sort.descending ? byName(b, a) : byName(a, b)));
     } else {
       rows.sort((a, b) => {
-        const difference = sort.descending
-          ? column.value(b) - column.value(a)
-          : column.value(a) - column.value(b);
+        const first = column.value(a);
+        const second = column.value(b);
+        // Areas without a value come last, whichever way the column is sorted.
+        if (first === null || second === null) {
+          return (first === null ? 1 : 0) - (second === null ? 1 : 0) || byName(a, b);
+        }
+        const difference = sort.descending ? second - first : first - second;
         return difference || byName(a, b);
       });
     }
     return rows;
   }, [areas, sort]);
+
+  // Older responses have no per-area answers: then every share is of all the area's toilets.
+  const byAnswers = areas.length > 0 && areas.every((area) => area.answered !== null);
 
   const needle = filter.trim().toLocaleLowerCase("en-GB");
   const matching = needle
@@ -168,8 +204,10 @@ export default function AreaCoverage({
         >
           <table class={`${styles.table} ${styles.areaTable}`}>
             <caption class="visually-hidden">
-              Toilets on the map in each area, and the share of them with each feature. Column
-              headers sort the table.
+              {byAnswers
+                ? "Toilets on the map in each area, and each feature's share of the toilets we have an answer for."
+                : "Toilets on the map in each area, and the share of them with each feature."}{" "}
+              Column headers sort the table.
             </caption>
             <thead>
               <tr>
@@ -226,10 +264,10 @@ export default function AreaCoverage({
         </Button>
       )}
 
-      <p class={styles.footnote}>
-        Shares here are of all the area's toilets on the map, including those we have no answer for,
-        so they can be lower than the Overview's, which are of the toilets we have an answer for.
-        "Verified" means someone confirmed the details in {windowLabel(verifiedWindowDays)}.
+      <p class={styles.footnote} data-explorer-area-note>
+        {byAnswers
+          ? `Feature shares are of each area's toilets we have an answer for. With fewer than ${MIN_ANSWERS_FOR_SHARE} answers we give the count instead ("9 of 11" means 9 of 11 answers say yes), and "–" means no answers yet. "Verified" is a share of all the area's toilets: someone confirmed the details in ${windowLabel(verifiedWindowDays)}.`
+          : `Shares here are of all the area's toilets on the map, including those we have no answer for. "Verified" means someone confirmed the details in ${windowLabel(verifiedWindowDays)}.`}
         {unassigned.active > 0 &&
           ` ${formatCount(unassigned.active)} ${unassigned.active === 1 ? "toilet is" : "toilets are"} outside every area we know.`}
       </p>
