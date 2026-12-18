@@ -252,6 +252,11 @@ jobs:
           pnpm --filter @toiletmap/opening-hours typecheck
           pnpm --filter @toiletmap/opening-hours test
 
+      - name: Chart helpers package (type check + tests)
+        run: |
+          pnpm --filter @toiletmap/viz typecheck
+          pnpm --filter @toiletmap/viz test
+
       - name: Design system type check
         run: pnpm --filter toiletmap-design-system typecheck
 

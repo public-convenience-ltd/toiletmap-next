@@ -20,8 +20,9 @@ by Public Convenience Ltd. This monorepo holds:
 | `packages/auth` | `@toiletmap/auth`: Auth0 RS256 token verification, used by both workers |
 | `packages/opening-hours` | `@toiletmap/opening-hours`: opening-times validation, formatting and open-now |
 | `packages/api-contract` | `@toiletmap/api-contract`: REST response schemas (Zod) and shared limits, used by both workers |
+| `packages/viz` | `@toiletmap/viz`: chart helpers (counts, shares, scales, SVG geometry) for the design system's charts and the admin |
 
-The three packages export their TypeScript source (`exports` in each `package.json`), so they
+The four packages export their TypeScript source (`exports` in each `package.json`), so they
 have no build step.
 
 ## Run it locally

@@ -5,6 +5,7 @@ class CleanupManager {
   private pendingChangeIds: Set<string> = new Set();
   private feedbackIds: Set<number> = new Set();
   private areaIds: Set<string> = new Set();
+  private statisticsDays: Set<string> = new Set();
 
   trackLoo(id: string) {
     this.looIds.add(id);
@@ -22,7 +23,20 @@ class CleanupManager {
     this.areaIds.add(id);
   }
 
+  /** A `dataset_statistics_daily` day (`YYYY-MM-DD`) a scheduled() run recorded. */
+  trackStatisticsDay(day: string) {
+    this.statisticsDays.add(day);
+  }
+
   async cleanup(prisma: PrismaClientInstance) {
+    if (this.statisticsDays.size > 0) {
+      await prisma.dataset_statistics_daily.deleteMany({
+        where: {
+          day: { in: Array.from(this.statisticsDays, (day) => new Date(`${day}T00:00:00Z`)) },
+        },
+      });
+      this.statisticsDays.clear();
+    }
     if (this.feedbackIds.size > 0) {
       await prisma.feedback.deleteMany({ where: { id: { in: Array.from(this.feedbackIds) } } });
       this.feedbackIds.clear();

@@ -288,7 +288,9 @@ open it: [admin access](../../docs/auth.md#admin-access).
   admin may need to sign in on the site too.
 - **Overview.** `/admin` opens on aggregate figures from `InsightsService`
   (`src/services/insights/`): what needs doing, map health, recent activity and the areas
-  most likely to be out of date. It reads no per-person data, and
+  most likely to be out of date. Its bars are the design system's `ProportionBar` (the copy in
+  `ds.tsx`) and its counts and shares are worded by `@toiletmap/viz`, as on the site. It
+  reads no per-person data, and
   `test/integration/insights.spec.ts` checks none reaches the page. To find what one person
   did, use the SQL in the [erase](../../docs/runbooks/erase-contributor.md) and
   [revert](../../docs/runbooks/revert-by-account.md) runbooks.
@@ -297,6 +299,8 @@ open it: [admin access](../../docs/auth.md#admin-access).
 
 A production-only cron publishes every active toilet as JSON and CSV to R2, in the legacy
 export's format. See [docs/operations/dataset-export.md](docs/operations/dataset-export.md).
+The same cron records the day's headline statistics in `dataset_statistics_daily`, for trend
+charts later ([architecture](../../docs/architecture.md#data-model)).
 
 ## More
 

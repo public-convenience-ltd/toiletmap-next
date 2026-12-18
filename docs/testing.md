@@ -78,6 +78,7 @@ pnpm --filter toiletmap-design-system test
 pnpm --filter toiletmap-design-system typecheck
 pnpm --filter @toiletmap/auth test
 pnpm --filter @toiletmap/opening-hours test
+pnpm --filter @toiletmap/viz test
 pnpm --filter @toiletmap/api-contract test
 ```
 
@@ -102,7 +103,7 @@ Browser tests (Playwright) run against the full local stack:
 `.github/workflows/ci.yml` runs on every pull request. Required checks: `Biome (Lint &
 Format)`, `Type Check` and `Integration Tests` (the auth and API contract package tests and
 the server unit tests while Supabase starts in the background, then the server's integration
-tests). Opening hours, the design system and the client are tested in `Client Checks`. The
+tests). Opening hours, the chart helpers (`packages/viz`), the design system and the client are tested in `Client Checks`. The
 other jobs (client checks, Playwright, Flutter, Knip, workflow lint, Cloudflare build, docs) run too but
 are not required. Production deploys wait for the required checks, `Client Checks` and
 `Cloudflare Build Check` ([deployment](deployment.md#what-runs-on-merge-in-order)).
@@ -118,7 +119,7 @@ To reproduce a failed job locally:
 | `Biome (Lint & Format)` | `pnpm ci:check` (`pnpm check:fix` fixes most) |
 | `Type Check` | `pnpm typecheck` |
 | `Integration Tests` | `pnpm --filter toiletmap-server test`, with the database running |
-| `Client Checks` | In `apps/toiletmap-client`: `pnpm build`, `pnpm check:assets`, then `pnpm test` (the SSR render test needs the build) and `pnpm typecheck`; and `typecheck` and `test` in the design system and `packages/opening-hours` |
+| `Client Checks` | In `apps/toiletmap-client`: `pnpm build`, `pnpm check:assets`, then `pnpm test` (the SSR render test needs the build) and `pnpm typecheck`; and `typecheck` and `test` in the design system, `packages/opening-hours` and `packages/viz` |
 | `Cloudflare Build Check` | The two "Build & Dry-Run Deploy" steps in `ci.yml`, in each worker |
 | `E2E (Playwright)` | `pnpm test:e2e`; the job uploads the report, traces and server logs |
 | `Knip (unused code)`, `Docs (links and paths)` | `pnpm knip`, `pnpm docs:check` |

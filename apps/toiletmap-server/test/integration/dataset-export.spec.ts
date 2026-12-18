@@ -3,19 +3,21 @@ import worker from "../../src/index";
 import { DATASET_EXPORT_CRON, type DatasetManifest } from "../../src/services/export";
 import { EXPORT_JSON_COLUMNS, type ExportToilet } from "../../src/services/export/format";
 import { LooService } from "../../src/services/loo";
+import { snapshotDay } from "../../src/services/statistics-snapshot";
 import { createCapturingExecutionContext } from "../helpers/worker";
 import { getPrismaClient } from "./setup";
+import { cleanupManager } from "./utils/cleanup";
 import { buildTestEnv } from "./utils/env";
 import { createFixtureFactory } from "./utils/fixtures";
 import { FakeR2Bucket } from "./utils/r2-fake";
 
 const fixtures = createFixtureFactory();
 
-const controller = (scheduledTime = Date.now()): ScheduledController => ({
-  cron: DATASET_EXPORT_CRON,
-  scheduledTime,
-  noRetry: () => undefined,
-});
+/** A cron run at `scheduledTime`. Its statistics snapshot row is deleted after the file. */
+const controller = (scheduledTime = Date.now()): ScheduledController => {
+  cleanupManager.trackStatisticsDay(snapshotDay(new Date(scheduledTime)));
+  return { cron: DATASET_EXPORT_CRON, scheduledTime, noRetry: () => undefined };
+};
 
 const PRIVATE_HANDLE = "export-spec-private-handle";
 const PRIVATE_REASON = "export-spec private removal reason";
@@ -77,8 +79,9 @@ describe("Dataset export", () => {
 
       await worker.scheduled(controller(), buildTestEnv({ EXPORTS: bucket.asBinding() }), ctx);
 
-      // The export, and the retention step beside it (retention.spec.ts).
-      expect(waitUntil).toHaveBeenCalledTimes(2);
+      // The export, and the retention and statistics snapshot steps beside it
+      // (retention.spec.ts, statistics-snapshot.spec.ts).
+      expect(waitUntil).toHaveBeenCalledTimes(3);
       const [settled] = await settle();
       expect(settled?.status).toBe("fulfilled");
 

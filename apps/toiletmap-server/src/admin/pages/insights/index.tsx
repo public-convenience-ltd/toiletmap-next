@@ -3,9 +3,11 @@
  * script. Aggregates only (InsightsService): the page never shows a contributor, email, IP,
  * Auth0 sub, removal reason or pending payload.
  *
- * Numbers are tiles, tables and CSS bar meters. Every bar is decoration (aria-hidden): the
- * figure beside it is the text.
+ * Numbers are tiles, tables and bar meters (the design system's ProportionBar, copied in
+ * ../../components/ds.tsx). Every bar is decoration (aria-hidden): the figure beside it is the
+ * text. Counts and shares are worded by `@toiletmap/viz`, as on the site.
  */
+import { formatCount, formatShare } from "@toiletmap/viz";
 import type { Context } from "hono";
 import {
   ACTIVITY_WINDOW_DAYS,
@@ -15,31 +17,11 @@ import {
 } from "../../../services/insights/insights.service";
 import type { AppVariables, Env } from "../../../types";
 import { errorForLog, logger } from "../../../utils/logger";
-import { Notice, PageHeader, StatTile, VisuallyHidden } from "../../components/ds";
+import { Notice, PageHeader, ProportionBar, StatTile, VisuallyHidden } from "../../components/ds";
 import { Layout } from "../../components/Layout";
 import { TimeAgo } from "../../components/TimeAgo";
 
 type AdminContext = Context<{ Bindings: Env; Variables: AppVariables }>;
-
-const numberFormat = new Intl.NumberFormat("en-GB");
-const formatCount = (value: number) => numberFormat.format(value);
-
-/**
- * A whole-number share: "42%", "<1%" for a small non-zero share, ">99%" for nearly all but not
- * all, "0%" of nothing.
- */
-export const formatShare = (part: number, whole: number): string => {
-  if (whole <= 0 || part <= 0) return "0%";
-  if (part >= whole) return "100%";
-  const share = (part / whole) * 100;
-  if (share < 1) return "<1%";
-  const rounded = Math.round(share);
-  return rounded >= 100 ? ">99%" : `${rounded}%`;
-};
-
-/** The bar's width: the share, at least a sliver when it is not zero. */
-const barWidth = (part: number, whole: number) =>
-  whole > 0 && part > 0 ? Math.max(1, Math.min(100, (part / whole) * 100)) : 0;
 
 /** "Up 3", "Down 2" or "Same", against the window before. */
 export const formatChange = ({ current, previous }: WindowCount): string => {
@@ -80,14 +62,9 @@ const Section = ({
   </section>
 );
 
-/**
- * The bar itself. An SVG, so its width is an attribute: the admin's
- * Content-Security-Policy allows no inline styles (`style=""`).
- */
+/** A share of the toilets as a meter: the part, and the rest of the whole as an empty track. */
 const MeterBar = ({ part, whole }: { part: number; whole: number }) => (
-  <svg class="admin-meter__track" aria-hidden="true" focusable="false">
-    <rect class="admin-meter__fill" width={`${barWidth(part, whole).toFixed(1)}%`} />
-  </svg>
+  <ProportionBar segments={[{ role: "part", value: part }]} total={whole} />
 );
 
 const Meter = ({ label, part, whole }: { label: string; part: number; whole: number }) => (
