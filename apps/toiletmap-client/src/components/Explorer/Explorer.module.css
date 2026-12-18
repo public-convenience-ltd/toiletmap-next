@@ -119,21 +119,84 @@ select.select {
   white-space: nowrap;
 }
 
+/*
+ * A meter's bar: yes (navy), then no (grey), then not known (the pale track). The segments
+ * are told apart by a white gap and by order, and the counts under the bar say the same in
+ * words, so colour is never the only cue. Navy and grey are 4:1 apart, and the grey and the
+ * track's border are 4:1 on white.
+ */
 .meterTrack {
   grid-column: 1 / -1;
-  display: block;
-  height: 8px;
+  display: flex;
+  height: 12px;
+  border: 1px solid var(--color-neutral-grey);
   border-radius: var(--radius-pill);
-  background: color-mix(in srgb, var(--color-primary-navy) 12%, var(--color-base-white));
+  background: color-mix(in srgb, var(--color-primary-navy) 8%, var(--color-base-white));
   overflow: hidden;
 }
 
-.meterFill {
+.meterYes,
+.meterNo {
   display: block;
   height: 100%;
   min-width: 2px;
-  border-radius: var(--radius-pill);
+  flex: none;
+}
+
+.meterYes {
   background: var(--color-primary-navy);
+}
+
+.meterNo {
+  background: var(--color-neutral-grey);
+}
+
+.meterYes + .meterNo {
+  border-inline-start: 2px solid var(--color-base-white);
+}
+
+.meterDetail {
+  grid-column: 1 / -1;
+  font-size: var(--text--1);
+  color: var(--color-text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.meterPanel {
+  display: grid;
+  gap: var(--space-s);
+}
+
+.legend {
+  margin: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3xs) var(--space-s);
+  font-size: var(--text--1);
+}
+
+.legendItem {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-3xs);
+}
+
+.swatch {
+  display: inline-block;
+  width: 1em;
+  height: 0.75em;
+  border: 1px solid var(--color-neutral-grey);
+  border-radius: var(--radius-pill);
+}
+
+.swatchUnknown {
+  background: color-mix(in srgb, var(--color-primary-navy) 8%, var(--color-base-white));
+}
+
+.overviewNote {
+  margin: 0;
+  font-size: var(--text--1);
+  color: var(--color-text-muted);
 }
 
 @media (min-width: 768px) {

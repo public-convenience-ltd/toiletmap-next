@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { jsonResponse } from "../test/stubs.testutil";
 import {
+  answerBar,
   DEFAULT_EXPLORER_QUERY,
   EXPLORER_MAX_PAGE,
+  EXPLORER_SORTS,
   type ExplorerQuery,
   explorerHref,
   formatExplorerDate,
@@ -252,6 +254,68 @@ describe("parseStatistics", () => {
 
   it("is null for anything else", () => {
     expect(parseStatistics({ totals: counts })).toBeNull();
+  });
+
+  const featureAnswers = {
+    accessible: { yes: 5, no: 3, unknown: 2 },
+    noPayment: { yes: 7, no: 0, unknown: 3 },
+    babyChange: { yes: 3, no: 3, unknown: 4 },
+    radar: { yes: 1, no: 1, unknown: 8 },
+    allGender: { yes: 2, no: 6, unknown: 2 },
+  };
+
+  it("keeps each feature's yes, no and unknown counts", () => {
+    const parsed = parseStatistics({
+      totals: counts,
+      featureAnswers: { ...featureAnswers, secret: { yes: 1, no: 1, unknown: 1 } },
+      areas: [],
+    });
+    expect(parsed?.featureAnswers).toEqual(featureAnswers);
+  });
+
+  it("has no answers for an older response, or a broken one", () => {
+    expect(parseStatistics({ totals: counts, areas: [] })?.featureAnswers).toBeNull();
+    for (const broken of [
+      { ...featureAnswers, radar: undefined },
+      { ...featureAnswers, radar: { yes: 1, no: "1", unknown: 8 } },
+      { ...featureAnswers, radar: { yes: -1, no: 1, unknown: 8 } },
+      "answers",
+    ]) {
+      expect(
+        parseStatistics({ totals: counts, featureAnswers: broken, areas: [] })?.featureAnswers,
+      ).toBeNull();
+    }
+  });
+});
+
+describe("answerBar", () => {
+  it("leads with yes of the known, and gives yes of all beside it", () => {
+    const bar = answerBar({ yes: 1400, no: 5300, unknown: 5300 });
+    expect(bar.shareOfKnown).toBe("21%");
+    expect(bar.shareOfAll).toBe("12%");
+    expect(bar.widths.yes + bar.widths.no + bar.widths.unknown).toBeCloseTo(100);
+    expect(bar.widths.no).toBeCloseTo((5300 / 12000) * 100);
+  });
+
+  it("never divides by zero", () => {
+    expect(answerBar({ yes: 0, no: 0, unknown: 9 })).toEqual({
+      widths: { yes: 0, no: 0, unknown: 100 },
+      shareOfKnown: "–",
+      shareOfAll: "0%",
+    });
+    expect(answerBar({ yes: 0, no: 0, unknown: 0 })).toEqual({
+      widths: { yes: 0, no: 0, unknown: 0 },
+      shareOfKnown: "–",
+      shareOfAll: "–",
+    });
+  });
+});
+
+describe("list orders", () => {
+  it("say Verified, under the URL values old links use", () => {
+    expect(EXPLORER_SORTS.checked.label).toBe("Recently verified");
+    expect(EXPLORER_SORTS["checked-oldest"].label).toBe("Verified longest ago");
+    expect(parseExplorerQuery(params("sort=checked-oldest")).sort).toBe("checked-oldest");
   });
 });
 

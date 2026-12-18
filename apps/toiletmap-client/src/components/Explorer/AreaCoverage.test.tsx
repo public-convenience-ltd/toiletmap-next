@@ -65,12 +65,23 @@ describe("AreaCoverage", () => {
   it("gives counts and shares of each area's toilets", () => {
     setup();
     const row = screen.getByRole("rowheader", { name: "Area 20" }).closest("tr");
-    // Toilets, Accessible, Free, Baby changing, Checked, Removed.
+    // Toilets, Accessible, Free, Baby changing, Verified, Removed.
     expect(
       within(row as HTMLElement)
         .getAllByRole("cell")
         .map((cell) => cell.textContent),
     ).toEqual(["20", "50%", "100%", "0%", "0%", "1"]);
+  });
+
+  it("says Verified, and that its shares are of all the area's toilets", () => {
+    setup();
+    expect(screen.getByRole("columnheader", { name: /Verified/ })).toBeInTheDocument();
+    expect(screen.queryByRole("columnheader", { name: /Checked/ })).not.toBeInTheDocument();
+    expect(
+      screen.getByText(/Shares here are of all the area's toilets on the map/),
+    ).toHaveTextContent(
+      `Shares here are of all the area's toilets on the map, including those where the answer isn't known. "Verified" means someone confirmed the details in the last year.`,
+    );
   });
 
   it("sorts by any column, with aria-sort on the header", async () => {

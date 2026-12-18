@@ -49,7 +49,7 @@ const COLUMNS: Column[] = [
   { key: "accessible", label: FEATURE_LABELS.accessible, ...share("accessible") },
   { key: "noPayment", label: FEATURE_LABELS.noPayment, ...share("noPayment") },
   { key: "babyChange", label: FEATURE_LABELS.babyChange, ...share("babyChange") },
-  { key: "verified", label: "Checked", ...share("verifiedRecently") },
+  { key: "verified", label: "Verified", ...share("verifiedRecently") },
   {
     key: "removed",
     label: "Removed",
@@ -71,7 +71,7 @@ interface AreaCoverageProps {
 
 /**
  * Coverage by area: how many toilets each area has, and what share of them are accessible,
- * free, have baby changing and were checked recently. Sortable by any column and searchable
+ * free, have baby changing and were verified recently. Sortable by any column and searchable
  * by name; each area links to the list, filtered to it. The largest areas first, the rest
  * behind "Show all areas".
  */
@@ -227,8 +227,8 @@ export default function AreaCoverage({
       )}
 
       <p class={styles.footnote}>
-        Shares are of each area's toilets on the map. "Checked" means someone confirmed the details
-        in {windowLabel(verifiedWindowDays)}.
+        Shares here are of all the area's toilets on the map, including those where the answer isn't
+        known. "Verified" means someone confirmed the details in {windowLabel(verifiedWindowDays)}.
         {unassigned.active > 0 &&
           ` ${formatCount(unassigned.active)} ${unassigned.active === 1 ? "toilet is" : "toilets are"} outside every area we know.`}
       </p>
