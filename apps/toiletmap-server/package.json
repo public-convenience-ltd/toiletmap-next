@@ -34,7 +34,7 @@
     "@toiletmap/auth": "workspace:*",
     "@toiletmap/opening-hours": "workspace:*",
     "graphql": "16.10.0",
-    "hono": "^4.13.16",
+    "hono": "^4.13.23",
     "toiletmap-design-system": "workspace:*",
     "zod": "^4.6.7"
   },
@@ -45,7 +45,7 @@
     "openapi3-ts": "^4.6.2",
     "pg": "^8.23.1",
     "prisma": "^7.10.1",
-    "supabase": "^2.112.0",
+    "supabase": "^2.122.1",
     "tsx": "4.23.15",
     "vite": "^8.4.1",
     "vitest": "^4.1.12"
