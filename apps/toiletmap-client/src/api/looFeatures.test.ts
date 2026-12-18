@@ -2,6 +2,7 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
+import { FEATURE_ICONS } from "./looFeatures";
 
 /**
  * Feature labels come from FEATURE_LABELS (./looFeatures.ts), so that one feature has one name
@@ -82,5 +83,13 @@ describe("feature labels", () => {
   it("allows only sentences that are still there", () => {
     const present = new Set(found.map(key));
     expect(ALLOWED.map(key).filter((entry) => !present.has(entry))).toEqual([]);
+  });
+});
+
+describe("feature icons", () => {
+  it("draw Gender neutral as a toilet, not as Women's or Men's icon", () => {
+    expect(FEATURE_ICONS.allGender).toBe("toilet");
+    const { women, men, allGender } = FEATURE_ICONS;
+    expect(new Set([women, men, allGender]).size).toBe(3);
   });
 });

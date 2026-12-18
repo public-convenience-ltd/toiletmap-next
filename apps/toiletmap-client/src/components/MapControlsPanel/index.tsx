@@ -3,7 +3,7 @@ import type { RefObject } from "preact";
 import { useId, useRef, useState } from "preact/hooks";
 import type { IconName } from "toiletmap-design-system";
 import { Icon, IconButton, InputField, Notice, Tag } from "toiletmap-design-system";
-import { FEATURE_LABELS } from "../../api/looFeatures";
+import { FEATURE_ICONS, FEATURE_LABELS } from "../../api/looFeatures";
 import { usePlaceSearch } from "../../hooks/usePlaceSearch";
 import type { ActiveFilters, FilterKey } from "../../types/filters";
 import PlaceSearchAttribution from "../PlaceSearchAttribution";
@@ -24,12 +24,12 @@ interface MapControlsPanelProps {
 }
 
 const FILTER_OPTIONS: Array<{ key: FilterKey; label: string; icon: IconName }> = [
-  { key: "ACCESSIBLE", label: FEATURE_LABELS.accessible, icon: "wheelchair-move" },
-  { key: "BABY_CHNG", label: FEATURE_LABELS.babyChange, icon: "baby" },
-  { key: "ALL_GENDER", label: FEATURE_LABELS.allGender, icon: "person-dress" },
-  { key: "NO_PAYMENT", label: FEATURE_LABELS.noPayment, icon: "sterling-sign" },
-  { key: "RADAR", label: FEATURE_LABELS.radar, icon: "key" },
-  { key: "AUTOMATIC", label: FEATURE_LABELS.automatic, icon: "gear" },
+  { key: "ACCESSIBLE", label: FEATURE_LABELS.accessible, icon: FEATURE_ICONS.accessible },
+  { key: "BABY_CHNG", label: FEATURE_LABELS.babyChange, icon: FEATURE_ICONS.babyChange },
+  { key: "ALL_GENDER", label: FEATURE_LABELS.allGender, icon: FEATURE_ICONS.allGender },
+  { key: "NO_PAYMENT", label: FEATURE_LABELS.noPayment, icon: FEATURE_ICONS.noPayment },
+  { key: "RADAR", label: FEATURE_LABELS.radar, icon: FEATURE_ICONS.radar },
+  { key: "AUTOMATIC", label: FEATURE_LABELS.automatic, icon: FEATURE_ICONS.automatic },
 ];
 
 /** What the search box is doing, for the status line under it (empty when nothing to say). */
