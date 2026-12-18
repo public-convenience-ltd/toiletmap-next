@@ -8,6 +8,11 @@ export type LooFormMode = "edit" | "add";
 /** Location changes smaller than this are treated as map/rounding jitter. */
 const LOCATION_CHANGE_THRESHOLD_METERS = 0.5;
 
+/**
+ * The yes / no / don't know questions the form asks. `automatic` and `attended` are stored but
+ * not asked: an edit never sends them (the server keeps what is stored) and an add leaves
+ * them unset.
+ */
 export const TRI_STATE_FIELDS = [
   "accessible",
   "allGender",
@@ -17,7 +22,6 @@ export const TRI_STATE_FIELDS = [
   "urinalOnly",
   "babyChange",
   "radar",
-  "automatic",
   "noPayment",
 ] as const;
 
@@ -60,7 +64,6 @@ export const FIELD_LABELS: Record<LooFormField, string> = {
   urinalOnly: FEATURE_LABELS.urinalOnly,
   babyChange: FEATURE_LABELS.babyChange,
   radar: FEATURE_LABELS.radar,
-  automatic: FEATURE_LABELS.automatic,
   noPayment: FEATURE_LABELS.noPayment,
 };
 

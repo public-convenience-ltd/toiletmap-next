@@ -80,6 +80,13 @@ describe("looTitle / looDescription", () => {
     );
   });
 
+  it("never mentions an automatic toilet (the site does not show it)", () => {
+    expect(looDescription(loo({ allGender: true, automatic: true }))).toContain(
+      ": accessible, RADAR key, baby changing, gender-neutral, men, women, free to use.",
+    );
+    expect(looDescription(loo({ automatic: true })).toLowerCase()).not.toContain("automatic");
+  });
+
   it("says when the hours are not known", () => {
     expect(looDescription(loo({ openingTimes: null }))).toContain("Opening hours not known.");
   });

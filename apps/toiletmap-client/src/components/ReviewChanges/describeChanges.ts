@@ -29,7 +29,6 @@ const FULL_NAMES: Partial<Record<LooPayloadKey, string>> = {
   accessible: "Wheelchair accessible",
   radar: "Needs a RADAR key",
   noPayment: "Free to use",
-  automatic: "Automatic toilet",
 };
 
 /** The review sheet's name for a field. */
@@ -47,7 +46,6 @@ const FIELD_ORDER = Object.keys({
   children: true,
   allGender: true,
   urinalOnly: true,
-  automatic: true,
   noPayment: true,
   paymentDetails: true,
   openingTimes: true,

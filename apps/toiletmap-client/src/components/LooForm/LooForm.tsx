@@ -208,7 +208,6 @@ const FIELD_ORDER: LooFormField[] = [
   "children",
   "allGender",
   "urinalOnly",
-  "automatic",
   "noPayment",
   "paymentDetails",
   "openingTimes",
@@ -1249,9 +1248,6 @@ export default function LooForm({
             {tri("children", FIELD_LABELS.children)}
             {tri("allGender", FIELD_LABELS.allGender, "One toilet anyone can use")}
             {tri("urinalOnly", FIELD_LABELS.urinalOnly, "There are urinals but no cubicles")}
-          </div>
-          <div class={styles.triStack}>
-            {tri("automatic", "Is it an automatic (self-cleaning) toilet?")}
           </div>
         </Question>
 

@@ -75,6 +75,9 @@ test.describe("map", () => {
 
     // Accessible only: the other toilet (north of the place) goes.
     await page.getByRole("button", { name: "Filters", exact: true }).click();
+    // Automatic is stored but not offered as a filter.
+    await expect(page.getByRole("button", { name: "Accessible", exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Automatic", exact: true })).toHaveCount(0);
     await page.getByRole("button", { name: "Accessible", exact: true }).click();
     await expect(page.getByRole("button", { name: "Filters (1 active)" })).toBeVisible();
     await expect(markers).toHaveCount(1);

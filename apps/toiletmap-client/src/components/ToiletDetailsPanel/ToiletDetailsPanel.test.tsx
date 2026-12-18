@@ -345,7 +345,7 @@ describe("ToiletDetailsPanel", () => {
           ["Children's toilet", "child", "Unknown", "question"],
           ["Baby changing", "baby", "Unavailable", "xmark"],
           ["Urinal only", "toilet", "Unavailable", "xmark"],
-          ["Automatic", "gear", "Available", "check"],
+          // No Automatic row, though this toilet is automatic: the site does not show it.
           ["Free", "sterling-sign", "Unavailable", "xmark"],
         ]);
       });

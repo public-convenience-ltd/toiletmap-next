@@ -64,7 +64,9 @@ Words used below:
 - A **geohash** is a base32 name for a grid cell. Each extra character names a smaller cell
   inside it, so a prefix matches every toilet in a larger cell.
 - A **map tuple** is `[id, geohash, filterMask]`. The mask has one bit for each filter feature
-  that is true (`FILTER_BITS` in `packages/api-contract/src/limits.ts`).
+  that is true (`FILTER_BITS` in `packages/api-contract/src/limits.ts`). The site offers each
+  as a filter but `AUTOMATIC`, which it does not show anywhere (`FILTER_KEYS` in
+  `apps/toiletmap-client/src/types/filters.ts`).
 - The **legacy site** is the earlier Next.js site at www.toiletmap.org.uk, in another
   repository. It shares the production database until the **cutover** moves its domain here.
 - A **machine-to-machine token** is one an Auth0 application gets with its own client secret,

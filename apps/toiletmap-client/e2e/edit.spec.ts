@@ -70,7 +70,6 @@ test.describe("edit (signed in)", () => {
       "Children's toilet",
       "Gender neutral",
       "Urinal only",
-      "Is it an automatic (self-cleaning) toilet?",
     ]);
     await expect(
       page
@@ -93,6 +92,26 @@ test.describe("edit (signed in)", () => {
 
     await waitForSaved(page, loo.id);
     await expect(page.getByText("Children's toilet", { exact: true })).toBeVisible();
+  });
+
+  test("Automatic is neither asked nor shown, and an edit keeps its stored value", async ({
+    page,
+    loos,
+  }) => {
+    const loo = await loos.create({ automatic: true }, "edit automatic");
+    const form = await openEditForm(page, loo.id);
+    await expect(page.getByText(/automatic/i)).toHaveCount(0);
+
+    await form.name.fill(e2eName("edit automatic renamed"));
+    const put = nextSave(page, "PUT");
+    await form.submit();
+    expect(Object.keys(jsonBody(await put)).sort()).toEqual(["baseUpdatedAt", "name"]);
+    await waitForSaved(page, loo.id);
+
+    // The details panel lists the features, but not this one.
+    await expect(page.getByText("Baby changing", { exact: true })).toBeVisible();
+    await expect(page.getByText("Automatic", { exact: true })).toHaveCount(0);
+    expect((await getLoo(loo.id)).automatic).toBe(true);
   });
 
   test("clearing the notes clears them", async ({ page, loos }) => {

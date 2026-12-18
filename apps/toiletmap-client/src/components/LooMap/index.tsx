@@ -13,7 +13,12 @@ import {
   primeLooDetail,
 } from "../../api/loos";
 import { useStateRef } from "../../hooks/useStateRef";
-import { type ActiveFilters, DEFAULT_FILTERS, type FilterKey } from "../../types/filters";
+import {
+  type ActiveFilters,
+  activeFilterCount,
+  DEFAULT_FILTERS,
+  type FilterKey,
+} from "../../types/filters";
 import MapControlsPanel from "../MapControlsPanel";
 import ToiletDetailsPanel, { type PanelControl } from "../ToiletDetailsPanel";
 import { usePanelMode } from "../ToiletDetailsPanel/layout";
@@ -588,7 +593,7 @@ export default function LooMap({
     : null;
   const liveNotice = selectedToilet ? panelNotice : notice;
 
-  const filtersActive = Object.values(activeFilters).some(Boolean);
+  const filtersActive = activeFilterCount(activeFilters) > 0;
   /**
    * Nothing to show in view: no toilet (that passes the filters) inside the map's bounds, once
    * the data is in. Stops at the first toilet it finds.

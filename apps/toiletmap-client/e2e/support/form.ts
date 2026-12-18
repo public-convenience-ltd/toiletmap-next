@@ -103,7 +103,6 @@ export const QUESTIONS = {
   babyChange: "Baby changing",
   children: "Children's toilet",
   allGender: "Gender neutral",
-  automatic: "Is it an automatic (self-cleaning) toilet?",
   urinalOnly: "Urinal only",
 } as const;
 
