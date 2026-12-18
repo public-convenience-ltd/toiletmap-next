@@ -242,8 +242,20 @@ export interface ExplorerCounts {
   verifiedRecently: number;
 }
 
+/** The features the area table shows. */
+const AREA_FEATURES = ["accessible", "noPayment", "babyChange"] as const satisfies ReadonlyArray<
+  keyof ExplorerCounts
+>;
+export type AreaFeature = (typeof AREA_FEATURES)[number];
+
 export interface ExplorerArea extends ExplorerCounts {
   name: string;
+  /**
+   * For each of the table's features, the area's toilets with an answer (yes + no); yes is
+   * the feature's count. Only these numbers reach the page's island, to keep it small. Null
+   * when the response has no per-area answers (one from before the API added them).
+   */
+  answered: Record<AreaFeature, number> | null;
 }
 
 /** One feature's active toilets by answer: `yes + no + unknown` is every active toilet. */
@@ -311,13 +323,23 @@ const toFeatureAnswers = (raw: unknown): ExplorerFeatureAnswers | null => {
   return answers as ExplorerFeatureAnswers;
 };
 
+/** Each table feature's answered count, from an area's `featureAnswers`; null if missing or broken. */
+const toAnswered = (raw: unknown): Record<AreaFeature, number> | null => {
+  const answers = toFeatureAnswers(raw);
+  if (!answers) return null;
+  const answered = {} as Record<AreaFeature, number>;
+  for (const key of AREA_FEATURES) answered[key] = answers[key].yes + answers[key].no;
+  return answered;
+};
+
 /** The statistics API's body, or null when it isn't one. */
 export function parseStatistics(body: unknown): ExplorerStatistics | null {
   if (!isRecord(body) || !isRecord(body.totals) || !Array.isArray(body.areas)) return null;
   const areas: ExplorerArea[] = [];
   for (const raw of body.areas) {
-    const name = isRecord(raw) ? stringOrNull(raw.name)?.trim() : null;
-    if (name) areas.push({ name, ...toCounts(raw) });
+    if (!isRecord(raw)) continue;
+    const name = stringOrNull(raw.name)?.trim();
+    if (name) areas.push({ name, ...toCounts(raw), answered: toAnswered(raw.featureAnswers) });
   }
   areas.sort((a, b) => a.name.localeCompare(b.name, "en-GB"));
   return {
@@ -387,7 +409,7 @@ export function formatShare(part: number, whole: number): string {
 }
 
 /** Below this many answers (yes + no), a feature gives counts, not a percentage or a bar. */
-const MIN_ANSWERS_FOR_SHARE = 30;
+export const MIN_ANSWERS_FOR_SHARE = 30;
 
 /** One feature in the overview: yes among the toilets with an answer, and how many have one. */
 export interface AnswerSummary {
