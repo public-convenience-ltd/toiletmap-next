@@ -3,6 +3,12 @@ import { join, relative } from "node:path";
 import { type ComponentChild, render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, describe, expect, it } from "vitest";
+import ChartFigure from "./charts/ChartFigure";
+import ChartLegend from "./charts/ChartLegend";
+import ProportionBar from "./charts/ProportionBar";
+import { ProportionList, ProportionRow } from "./charts/ProportionList";
+import Sparkline from "./charts/Sparkline";
+import StatTile from "./charts/StatTile";
 import Badge, { type BadgeTone } from "./components/Badge/Badge";
 import Button from "./components/Button/Button";
 import ConfirmDialog from "./components/ConfirmDialog/ConfirmDialog";
@@ -196,6 +202,41 @@ const VARIANTS: [string, ComponentChild][] = [
   ["InputField", <InputField />],
   ["TextArea", <TextArea />],
   ["VisuallyHidden", <VisuallyHidden>V</VisuallyHidden>],
+  ...(["yes", "no", "part"] as const).map((role): [string, ComponentChild] => [
+    `ProportionBar ${role}`,
+    <ProportionBar segments={[{ role, value: 1 }]} total={2} />,
+  ]),
+  [
+    "ProportionBar yes/no",
+    <ProportionBar
+      segments={[
+        { role: "yes", value: 1 },
+        { role: "no", value: 1 },
+      ]}
+    />,
+  ],
+  [
+    "ProportionList",
+    <ProportionList>
+      <ProportionRow name="N" figure="F" segments={[{ role: "part", value: 1 }]}>
+        D
+      </ProportionRow>
+    </ProportionList>,
+  ],
+  [
+    "ChartLegend",
+    <ChartLegend
+      items={(["yes", "no", "part", "empty"] as const).map((role) => ({ role, label: role }))}
+    />,
+  ],
+  ["StatTile", <StatTile label="L" value="V" meta="M" />],
+  ["Sparkline", <Sparkline values={[1, 2]} />],
+  [
+    "ChartFigure",
+    <ChartFigure title="T" summary="S" table="t" howToRead="h" source="s" figuresFrom={new Date()}>
+      C
+    </ChartFigure>,
+  ],
 ];
 
 describe("every class a component emits is defined in the stylesheet", () => {

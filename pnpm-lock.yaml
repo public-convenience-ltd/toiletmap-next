@@ -119,6 +119,9 @@ importers:
       '@toiletmap/opening-hours':
         specifier: workspace:*
         version: link:../../packages/opening-hours
+      '@toiletmap/viz':
+        specifier: workspace:*
+        version: link:../../packages/viz
     devDependencies:
       happy-dom:
         specifier: ^21.0.4

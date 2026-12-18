@@ -8,7 +8,7 @@ into its own stylesheet and copies some components' markup in Hono JSX (`apps/to
 | Import | What |
 | --- | --- |
 | `toiletmap-design-system` | Components and their types. `src/index.ts` is the full list. |
-| `toiletmap-design-system/tokens.css` | Design tokens: colours, spacing, radius, shadows, stacking |
+| `toiletmap-design-system/tokens.css` | Design tokens: colours, chart colours, spacing, radius, shadows, stacking |
 | `toiletmap-design-system/stylesheet.css` | Base styles, including link colour and `.prose` |
 | `toiletmap-design-system/fonts.css` | Open Sans `@font-face` rules (`@fontsource/open-sans`, SIL Open Font License). Import it from a script, not with `@import` in an Astro `<style>`, so the build finds the font files. Ship its `LICENSE` with them. |
 
@@ -27,6 +27,16 @@ import { Button, Notice, OpeningHoursInput } from "toiletmap-design-system";
   group), `OpeningHoursInput` (seven days; `null` means unknown).
 - **Page**: `Header` (with its menu), `Footer`, `Logo`, and the `.prose` class for long-form
   text (CSS only: `Prose.css`).
+- **Charts** (`src/charts`): `ProportionBar` (a yes/no bar that fills the whole, or a meter
+  with an outlined empty track for the rest of a `total`), `ProportionRow` and
+  `ProportionList` (name, headline figure, bar and detail lines, all worded by the caller),
+  `ChartLegend`, `StatTile`, `Sparkline` (a line with gaps for missing days) and
+  `ChartFigure` (title, summary, "How to read this chart" and "Show as a table" disclosures,
+  and "Figures from" a date). Server-rendered SVG with geometry in attributes: no script and
+  no inline styles, so the markup passes the admin's Content-Security-Policy. Bars are
+  `aria-hidden`; the figures beside them are the text. Geometry and number formatting come
+  from `@toiletmap/viz`; colours from the `--chart-*` tokens (yes navy, no grey, never a
+  status colour), mapped to system colours in forced-colours mode.
 - **Layout and utilities**: `Stack`, `Center`, `VisuallyHidden`, `Icon`.
 
 Props and behaviour are documented in each component's JSDoc. A component that takes extra
@@ -47,4 +57,5 @@ pnpm --filter toiletmap-design-system typecheck
 
 `src/classes.test.tsx` fails when a component renders a class no stylesheet defines.
 `src/classProp.test.tsx` checks the `class` prop. `src/notifications.css.test.ts` checks the
-contrast of the status colours.
+contrast of the status colours, and `src/charts/charts.css.test.ts` that of the chart colours
+(neighbouring fills and the track's outline at least 3:1, axis text 4.5:1).

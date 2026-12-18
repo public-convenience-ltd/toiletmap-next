@@ -74,6 +74,31 @@
   --color-destructive: var(--color-text-error);
   --color-destructive-hover: #7f1229;
 
+  /*
+   * Charts (src/charts). Yes is navy, no is grey, and the empty track (outlined) means "we
+   * don't have it". Adjacent fills are at least 3:1 against each other, and the outline and
+   * the grey at least 3:1 against white (src/charts/charts.css.test.ts). Status colours
+   * (success, error, warning) never carry data. Colour never carries meaning alone: every
+   * chart says its figures in words.
+   */
+  --chart-yes: var(--color-primary-navy);
+  --chart-no: var(--color-neutral-grey);
+  --chart-track: var(--color-base-white);
+  --chart-edge: var(--color-neutral-grey);
+  /* What shows between two neighbouring segments: the page. */
+  --chart-gap: var(--color-base-white);
+  /*
+   * Gridlines: a faint navy-tinted grey (no token is between --color-light-grey, which
+   * vanishes on white, and the grey above). They only guide the eye: the figures are written.
+   */
+  --chart-grid: #d9dbe5;
+  /* Axis labels and ticks are text: AA on white. */
+  --chart-axis: var(--color-text-muted);
+  /* A single series (a trend line, a meter's counted part). */
+  --chart-series-1: var(--color-primary-navy);
+  /* In em, so a bar grows with the text around it. */
+  --chart-bar-height: 0.75em;
+
   /* The dimmed page behind a modal. */
   --color-backdrop: rgba(10, 22, 94, 0.45);
 

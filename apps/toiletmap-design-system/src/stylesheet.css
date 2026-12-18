@@ -22,6 +22,9 @@
 /* Long-form text (content pages and posts). */
 @import "./components/Prose/Prose.css";
 
+/* Charts */
+@import "./charts/charts.css";
+
 /* Layout */
 @import "./layout/Center/Center.css";
 @import "./layout/Stack/Stack.css";
