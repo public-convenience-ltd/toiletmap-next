@@ -16,6 +16,8 @@ Context for AI coding agents working in this repository. Humans should start at 
 - `packages/api-contract`: REST response schemas (Zod), shared limits and geohash encoding for
   both workers. Browser code imports only its types and the Zod-free
   `@toiletmap/api-contract/limits` and `@toiletmap/api-contract/geohash`.
+- `packages/viz`: chart helpers (formatting, scales, SVG geometry) for the design system's
+  charts and the admin. No dependencies.
 
 Paths starting with `src/` or `test/` are under `apps/toiletmap-server/` unless noted.
 
