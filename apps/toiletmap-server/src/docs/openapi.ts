@@ -879,7 +879,7 @@ export const buildOpenApiDocument = (): OpenAPIObject => {
           tags: ["Loos"],
           summary: "Dataset statistics, overall and per area",
           description:
-            "Counts for the whole dataset and for every area: toilets on the map, removed, and active toilets with each feature. Aggregates only. Takes no parameters. Cached for 10 minutes.",
+            "Counts for the whole dataset and for every area: toilets on the map, removed, and active toilets with each feature, with each feature's active toilets split into yes, no and unknown. Aggregates only. Takes no parameters. Cached for 10 minutes.",
           responses: {
             200: {
               description: "Dataset statistics.",

@@ -16,7 +16,7 @@ export const VERIFIED_WINDOW_DAYS = 365;
  * `verifiedRecently` (within {@link VERIFIED_WINDOW_DAYS}) active toilets only. `areas`
  * lists every area, including those with no toilets, ordered by name; `unassigned` is
  * the totals minus every area. `featureAnswers` splits each feature's active toilets into
- * yes, no and unknown (null), for the whole dataset only.
+ * yes, no and unknown (null): for the whole dataset, for each area and for `unassigned`.
  */
 
 const COUNT_KEYS = [
@@ -111,7 +111,7 @@ export const toFeatureAnswers = (row: Partial<RawAnswers> | undefined): FeatureA
 
 /**
  * Headline and per-area counts: two aggregate statements in one transaction (a few
- * milliseconds on the whole table).
+ * milliseconds on the whole table), each reading the toilets once.
  */
 export const getDatasetStatistics = async (
   prisma: PrismaClientInstance,
@@ -123,8 +123,10 @@ export const getDatasetStatistics = async (
       SELECT ${countColumns(since)}, ${answerColumns}
       FROM toilets loo
     `),
-    prisma.$queryRaw<Array<RawCounts & { name: string | null; type: string | null }>>(Prisma.sql`
-      SELECT area.name, area.type, ${countColumns(since)}
+    prisma.$queryRaw<
+      Array<RawCounts & RawAnswers & { name: string | null; type: string | null }>
+    >(Prisma.sql`
+      SELECT area.name, area.type, ${countColumns(since)}, ${answerColumns}
       FROM areas area
       LEFT JOIN toilets loo ON loo.area_id = area.id
       GROUP BY area.id, area.name, area.type
@@ -133,17 +135,28 @@ export const getDatasetStatistics = async (
   ]);
 
   const totals = toCounts(totalRows[0]);
-  const areas = areaRows.map((row) => ({ name: row.name, type: row.type, ...toCounts(row) }));
-  const unassigned = { ...totals };
+  const featureAnswers = toFeatureAnswers(totalRows[0]);
+  const areas = areaRows.map((row) => ({
+    name: row.name,
+    type: row.type,
+    ...toCounts(row),
+    featureAnswers: toFeatureAnswers(row),
+  }));
+  const unassigned = { ...totals, featureAnswers: structuredClone(featureAnswers) };
   for (const area of areas) {
     for (const key of COUNT_KEYS) unassigned[key] -= area[key];
+    for (const key of Object.keys(ANSWER_COLUMNS) as AnswerKey[]) {
+      for (const answer of ["yes", "no", "unknown"] as const) {
+        unassigned.featureAnswers[key][answer] -= area.featureAnswers[key][answer];
+      }
+    }
   }
 
   return {
     generatedAt: now.toISOString(),
     verifiedWindowDays: VERIFIED_WINDOW_DAYS,
     totals,
-    featureAnswers: toFeatureAnswers(totalRows[0]),
+    featureAnswers,
     areas,
     unassigned,
   };

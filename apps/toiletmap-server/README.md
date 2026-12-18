@@ -140,8 +140,8 @@ These apply to every caller. Constants are in `src/common/constants.ts`, or in
   reads keep it). Anonymous answers are cached for `SEARCH_CACHE_SECONDS`.
 - `/statistics`: counts for the whole dataset and each area, for the website's `/explorer`,
   and `featureAnswers`: each feature's active toilets split into yes, no and unknown, for the
-  whole dataset only. No parameters; aggregates only; cached for `STATISTICS_CACHE_SECONDS`
-  (`src/routes/loos/index.ts`). Not a heavy read.
+  whole dataset, each area and `unassigned`. No parameters; aggregates only; cached for
+  `STATISTICS_CACHE_SECONDS` (`src/routes/loos/index.ts`). Not a heavy read.
 - `/proximity`: `radius` at most `MAX_PROXIMITY_RADIUS`. Coordinates are rounded to
   `PROXIMITY_COORDINATE_DECIMALS` places (about 1 m) first.
 - **Heavy reads** take a stricter per-IP limit on top of the read limit: `/search` with
