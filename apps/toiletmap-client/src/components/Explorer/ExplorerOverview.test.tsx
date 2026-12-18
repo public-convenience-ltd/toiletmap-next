@@ -55,37 +55,72 @@ describe("ExplorerOverview", () => {
     );
   });
 
-  it("gives each feature's share of the answered toilets, then how many those are", () => {
+  it("gives each feature's share of the answered toilets, then its counts and coverage", () => {
     render(<ExplorerOverview statistics={statistics} />);
-    const list = screen.getByRole("list", { name: "Toilets on the map with each feature" });
+    const list = screen.getByRole("list", {
+      name: "Toilets on the map: features and verification",
+    });
     const rows = within(list)
       .getAllByRole("listitem")
       .map((item) => item.textContent);
     expect(rows).toEqual([
-      "Accessible75% of toilets we have an answer for6,000 yes · 2,000 noWe have an answer for 67% of toilets (8,000 of 12,000).",
-      "Free90% of toilets we have an answer for9,000 yes · 1,000 noWe have an answer for 83% of toilets (10,000 of 12,000).",
-      "Baby changing100% of toilets we have an answer for3,000 yes · 0 noWe have an answer for 25% of toilets (3,000 of 12,000). Know one? Find the toilet and add the answer on its page.",
-      "RADAR key17% of toilets we have an answer for1,200 yes · 6,000 noWe have an answer for 60% of toilets (7,200 of 12,000).",
-      "Gender neutral9 of 11 answers say yesWe have an answer for under 1% of toilets (11 of 12,000). Know one? Find the toilet and add the answer on its page.",
+      "Accessible75% of toilets we have an answer for6,000 yes · 2,000 no · answers for 67% of toilets (8,000 of 12,000)",
+      "Free90% of toilets we have an answer for9,000 yes · 1,000 no · answers for 83% of toilets (10,000 of 12,000)",
+      "Baby changing100% of toilets we have an answer for3,000 yes · 0 no · answers for 25% of toilets (3,000 of 12,000)",
+      "RADAR key17% of toilets we have an answer for1,200 yes · 6,000 no · answers for 60% of toilets (7,200 of 12,000)",
+      "Gender neutralToo few answers for a share9 of 11 answers say yes9 yes · 2 no · answers for under 1% of toilets (11 of 12,000)",
+      "Verified in the last year20% of all toilets2,400 verified · 9,600 not verified · share of all toilets",
     ]);
-    for (const track of list.querySelectorAll("[aria-hidden='true']")) {
+    for (const track of list.querySelectorAll("span[aria-hidden='true']")) {
       expect(track.textContent).toBe("");
     }
   });
 
-  it("weights low coverage with a bold share and a link to find the toilet", () => {
+  it("says once what the figures are of, beside the key", () => {
     render(<ExplorerOverview statistics={statistics} />);
-    const low = [...document.querySelectorAll("[data-explorer-coverage='low']")];
-    expect(low).toHaveLength(2);
-    expect(low[0].querySelector("strong")).toHaveTextContent("25%");
-    expect(
-      within(low[0] as HTMLElement).getByRole("link", { name: "Find the toilet" }),
-    ).toHaveAttribute("href", "#find");
+    expect(screen.getByText("Share of the toilets we have an answer for")).toBeInTheDocument();
+    // The words after each figure are for screen readers only.
+    const hidden = document.querySelectorAll("[data-explorer-meter='feature'] .visually-hidden");
+    expect(hidden[0]).toHaveTextContent("of toilets we have an answer for");
+  });
+
+  it("bolds low coverage, and asks once for answers", () => {
+    render(<ExplorerOverview statistics={statistics} />);
+    const [babyChange] = screen
+      .getAllByRole("listitem")
+      .filter((item) => item.textContent?.startsWith("Baby changing"));
+    expect([...babyChange.querySelectorAll("strong")].map((bold) => bold.textContent)).toEqual([
+      "100%",
+      "25%",
+    ]);
     const [accessible] = screen
       .getAllByRole("listitem")
       .filter((item) => item.textContent?.startsWith("Accessible"));
-    expect(accessible.querySelector("[data-explorer-coverage]")).toBeNull();
-    expect(within(accessible).queryByRole("link")).toBeNull();
+    expect(accessible.querySelectorAll("strong")).toHaveLength(1);
+    expect(screen.getAllByRole("link", { name: "Find the toilet" })).toHaveLength(1);
+    expect(document.querySelector("[data-explorer-contribute]")).toHaveTextContent(
+      "Know an answer we're missing? Find the toilet and add it on its page.",
+    );
+    expect(screen.getByRole("link", { name: "Find the toilet" })).toHaveAttribute("href", "#find");
+  });
+
+  it("leaves out the prompt when every feature has answers for half the toilets", () => {
+    const answers = { yes: 50, no: 50, unknown: 100 };
+    render(
+      <ExplorerOverview
+        statistics={{
+          ...statistics,
+          featureAnswers: {
+            accessible: answers,
+            noPayment: answers,
+            babyChange: answers,
+            radar: answers,
+            allGender: answers,
+          },
+        }}
+      />,
+    );
+    expect(document.querySelector("[data-explorer-contribute]")).toBeNull();
   });
 
   it("draws yes and no as two parts of the answered toilets, yes as wide as the figure", () => {
@@ -106,7 +141,7 @@ describe("ExplorerOverview", () => {
       .getAllByRole("listitem")
       .filter((item) => item.textContent?.startsWith("Gender neutral"));
     expect(allGender.querySelector("span[aria-hidden='true']")).toBeNull();
-    expect(allGender.textContent).not.toMatch(/%.*of toilets we have/);
+    expect(allGender.querySelector("strong")).toHaveTextContent("9 of 11");
   });
 
   it("says when there are no answers, without dividing by zero", () => {
@@ -125,18 +160,17 @@ describe("ExplorerOverview", () => {
       .getAllByRole("listitem")
       .filter((item) => item.textContent?.startsWith("RADAR key"));
     expect(radar).toHaveTextContent(
-      "RADAR keyNo answers yet.We have an answer for 0% of toilets (0 of 12,000). Know one? Find the toilet and add the answer on its page.",
+      "RADAR keyNo answers yet.Answers for 0% of toilets (0 of 12,000)",
     );
   });
 
-  it("shows Verified on its own, as a share of all toilets on an empty track", () => {
+  it("ends the list with Verified, a share of all toilets on an empty track", () => {
     render(<ExplorerOverview statistics={statistics} />);
-    expect(screen.getByRole("heading", { level: 3, name: "How up to date" })).toBeInTheDocument();
-    const list = screen.getByRole("list", { name: "How up to date" });
-    const [verified] = within(list).getAllByRole("listitem");
-    expect(verified).toHaveTextContent(
-      "Verified in the last year20% of all toilets2,400 verified · 9,600 not verified",
-    );
+    const rows = within(
+      screen.getByRole("list", { name: "Toilets on the map: features and verification" }),
+    ).getAllByRole("listitem");
+    const verified = rows[rows.length - 1];
+    expect(verified).toHaveAttribute("data-explorer-meter", "all");
     // Navy only: the unverified rest is the track, not the grey of No.
     const segments = verified.querySelectorAll<HTMLElement>("[aria-hidden='true'] > span");
     expect(segments).toHaveLength(1);
@@ -145,20 +179,23 @@ describe("ExplorerOverview", () => {
 
   it("explains the figures and Verified, without saying edits count", () => {
     render(<ExplorerOverview statistics={statistics} />);
+    expect(screen.getByText("How to read these figures").tagName).toBe("SUMMARY");
     const note = document.querySelector("[data-explorer-overview-note]");
     expect(note).toHaveTextContent(
-      "Each feature's figure is a share of the toilets where someone has told us the answer, not of all toilets. The line under each bar says how many that is. Verified means someone confirmed a toilet's details in the last year.",
+      "Feature shares count only toilets where someone has told us the answer. Verified means someone confirmed a toilet's details in the last year.",
     );
     expect(note?.textContent).not.toMatch(/edit|change|update/i);
   });
 
   it("falls back to shares of all toilets for a response without answers", () => {
     render(<ExplorerOverview statistics={{ ...statistics, featureAnswers: null }} />);
-    const list = screen.getByRole("list", { name: "Toilets on the map with each feature" });
+    const list = screen.getByRole("list", {
+      name: "Toilets on the map: features and verification",
+    });
     const rows = within(list)
       .getAllByRole("listitem")
       .map((item) => item.textContent);
-    expect(rows).toEqual([
+    expect(rows.slice(0, 5)).toEqual([
       "Accessible50% of all toilets6,000 toilets",
       "Free75% of all toilets9,000 toilets",
       "Baby changing25% of all toilets3,000 toilets",
@@ -169,6 +206,8 @@ describe("ExplorerOverview", () => {
     const first = within(list).getAllByRole("listitem")[0];
     expect(first.querySelectorAll("[aria-hidden='true'] > span")).toHaveLength(1);
     expect(screen.queryByText("Yes")).toBeNull();
+    expect(screen.getByText("Share of all toilets")).toBeInTheDocument();
+    expect(document.querySelector("[data-explorer-contribute]")).toBeNull();
     expect(document.querySelector("[data-explorer-overview-note]")).toHaveTextContent(
       /^Verified means someone confirmed a toilet's details in the last year\.$/,
     );
@@ -176,7 +215,9 @@ describe("ExplorerOverview", () => {
 
   it("draws each feature with its shared icon", () => {
     render(<ExplorerOverview statistics={statistics} />);
-    const list = screen.getByRole("list", { name: "Toilets on the map with each feature" });
+    const list = screen.getByRole("list", {
+      name: "Toilets on the map: features and verification",
+    });
     const icons = within(list)
       .getAllByRole("listitem")
       .map((item) => item.querySelector("use")?.getAttribute("href")?.split("#")[1]);
@@ -186,6 +227,7 @@ describe("ExplorerOverview", () => {
       FEATURE_ICONS.babyChange,
       FEATURE_ICONS.radar,
       FEATURE_ICONS.allGender,
+      "check",
     ]);
   });
 });
