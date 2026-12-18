@@ -164,7 +164,8 @@ IndexedDB.
 
 **Details panel.** The panel is a strip along the bottom of the map, as on the original site.
 Expanded, its Close collapses it; collapsed, its Close closes it. `panel.spec.ts` covers
-opening, expanding, collapsing, closing, focus and the marker staying clear on every project.
+opening, expanding, collapsing, closing, focus, the marker staying clear on every project, and
+the feature groups ("These toilets are for…", "Features", "Know more? Add details").
 Every open is expanded: assert it with `expectDetailsExpanded` (`support/map.ts`).
 `expandDetails` and `collapseDetails` click only when the panel is in the other state;
 `closeDetails` clicks Close twice and `closeDetailsWithEscape` presses Escape twice. The spec

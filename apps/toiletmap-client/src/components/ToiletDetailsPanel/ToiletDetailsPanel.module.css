@@ -261,6 +261,11 @@
   list-style: none;
 }
 
+/* "Features" under "These toilets are for…": a gap between the groups. */
+.whoFor + .sectionHeading {
+  margin-block-start: var(--space-m);
+}
+
 .listItem {
   display: flex;
   align-items: center;
@@ -284,9 +289,8 @@
   flex: none;
 }
 
-/* Unavailable and unknown in the brand pink, as on the original site (3.7:1 on white). */
-.featureValue[data-value="no"],
-.featureValue[data-value="unknown"] {
+/* Unavailable in the brand pink, as on the original site (3.7:1 on white). */
+.featureValue[data-value="no"] {
   color: var(--color-accent-pink);
 }
 

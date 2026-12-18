@@ -1,20 +1,24 @@
 import { Icon } from "toiletmap-design-system";
 import type { LooDetail } from "../../api/loos";
-import { type Feature, type FeatureValue, timeRangeLabel, WEEKDAYS } from "./format";
+import {
+  ADD_DETAILS_LABEL,
+  FEATURES_HEADING,
+  type FeatureGroups,
+  KNOW_MORE_TEXT,
+  timeRangeLabel,
+  WEEKDAYS,
+  WHO_FOR_HEADING,
+} from "./format";
 import styles from "./ToiletDetailsPanel.module.css";
 
 const VALUE_ICONS = {
   yes: { icon: "check", label: "Available" },
   no: { icon: "xmark", label: "Unavailable" },
-  unknown: { icon: "question", label: "Unknown" },
 } as const;
 
-const valueKey = (value: FeatureValue) =>
-  value === true ? "yes" : value === false ? "no" : "unknown";
-
-/** A feature's answer: a tick, a (pink) cross or a (pink) question mark, each named. */
-function FeatureValueIcon({ value }: { value: FeatureValue }) {
-  const key = valueKey(value);
+/** A known answer: a tick or a (pink) cross, each named. */
+function FeatureValueIcon({ value }: { value: boolean }) {
+  const key = value ? "yes" : "no";
   const { icon, label } = VALUE_ICONS[key];
   return (
     <span className={styles.featureValue} data-value={key} title={label}>
@@ -23,25 +27,49 @@ function FeatureValueIcon({ value }: { value: FeatureValue }) {
   );
 }
 
+export interface FeaturesProps {
+  groups: Omit<FeatureGroups, "incomplete">;
+  /** The edit page, for "Know more? Add details" when an answer is missing. */
+  addDetailsHref?: string | null;
+}
+
 /**
- * "Features": one row per feature, its icon and label on the left, the answer on the right
- * (a toilet's: getFeatures; a basic panel's: maskFeatures).
+ * "These toilets are for…" (one phrase), then "Features": one row per known answer, its icon
+ * and label on the left, a tick or cross on the right (a toilet's: getFeatureGroups; a basic
+ * panel's: maskFeatureGroups). A group with nothing to say is left out, and unknown answers
+ * get no row: "Know more? Add details" asks for them instead.
  */
-export function Features({ features }: { features: Feature[] }) {
+export function Features({ groups, addDetailsHref }: FeaturesProps) {
+  const { whoFor, features } = groups;
   return (
     <div className={styles.column}>
-      <h3 className={styles.sectionHeading}>Features</h3>
-      <ul className={styles.list}>
-        {features.map((feature) => (
-          <li className={styles.listItem} key={feature.label}>
-            <span className={styles.featureLabel}>
-              <Icon icon={feature.icon} size="medium" />
-              {feature.label}
-            </span>
-            <FeatureValueIcon value={feature.value} />
-          </li>
-        ))}
-      </ul>
+      {whoFor && (
+        <>
+          <h3 className={styles.sectionHeading}>{WHO_FOR_HEADING}</h3>
+          <p className={styles.whoFor}>{whoFor}</p>
+        </>
+      )}
+      {features.length > 0 && (
+        <>
+          <h3 className={styles.sectionHeading}>{FEATURES_HEADING}</h3>
+          <ul className={styles.list}>
+            {features.map((feature) => (
+              <li className={styles.listItem} key={feature.label}>
+                <span className={styles.featureLabel}>
+                  <Icon icon={feature.icon} size="medium" />
+                  {feature.label}
+                </span>
+                <FeatureValueIcon value={feature.value} />
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+      {addDetailsHref && (
+        <p>
+          {KNOW_MORE_TEXT} <a href={addDetailsHref}>{ADD_DETAILS_LABEL}</a>
+        </p>
+      )}
     </div>
   );
 }
