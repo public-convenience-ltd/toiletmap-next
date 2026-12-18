@@ -209,7 +209,7 @@ export default function MapControlsPanel({
                     class={styles.filterTag}
                     onClick={() => onFilterChange(key, !active)}
                   >
-                    <Icon icon={icon} size="small" aria-hidden="true" />
+                    <Icon icon={icon} size="medium" aria-hidden="true" />
                     <span>{label}</span>
                     {active && <Icon icon="check" size="small" aria-hidden="true" />}
                   </Tag>

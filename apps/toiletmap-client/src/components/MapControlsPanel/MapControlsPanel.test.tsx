@@ -253,6 +253,19 @@ describe("MapControlsPanel", () => {
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
+  it("draws each filter's feature icon at the medium size", async () => {
+    const user = userEvent.setup();
+    setup();
+    const button = screen.getByRole("button", { name: "Filters" });
+    await user.click(button);
+    const panel = document.getElementById(button.getAttribute("aria-controls") ?? "");
+    const chips = within(panel as HTMLElement).getAllByRole("button");
+    expect(chips.length).toBeGreaterThan(0);
+    for (const chip of chips) {
+      expect(chip.querySelector("svg"), chip.textContent ?? "").toHaveClass("medium");
+    }
+  });
+
   it("toggles the filters, which the button controls", async () => {
     const user = userEvent.setup();
     const props = setup();
