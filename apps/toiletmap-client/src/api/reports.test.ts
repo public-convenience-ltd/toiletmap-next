@@ -73,7 +73,6 @@ describe("reportLoo", () => {
     fetchMock.mockResolvedValue(jsonResponse(202, { queued: true, id: "p1" }));
     await reportLoo(ID, {
       reason: "permanently_closed",
-      details: "   ",
       duplicateOf: OTHER,
       baseUpdatedAt: UPDATED_AT,
       signedInAtLoad: false,
@@ -83,23 +82,14 @@ describe("reportLoo", () => {
     expect(init.method).toBe("POST");
     expect(init.credentials).toBe("same-origin");
     expect((init.headers as Record<string, string>)["content-type"]).toBe("application/json");
-    // Blank details and a duplicateOf for a non-duplicate reason are dropped.
+    // A duplicateOf for a non-duplicate reason is dropped.
     expect(body).toEqual({ reason: "permanently_closed", baseUpdatedAt: UPDATED_AT });
   });
 
-  it("sends duplicateOf and trimmed details for a duplicate", async () => {
+  it("sends duplicateOf for a duplicate", async () => {
     fetchMock.mockResolvedValue(jsonResponse(202, { queued: true, id: "p1" }));
-    await reportLoo(ID, {
-      reason: "duplicate",
-      duplicateOf: OTHER,
-      details: "  same one ",
-      signedInAtLoad: false,
-    });
-    expect(lastCall().body).toEqual({
-      reason: "duplicate",
-      duplicateOf: OTHER,
-      details: "same one",
-    });
+    await reportLoo(ID, { reason: "duplicate", duplicateOf: OTHER, signedInAtLoad: false });
+    expect(lastCall().body).toEqual({ reason: "duplicate", duplicateOf: OTHER });
   });
 
   it("on 200 removes the toilet from the cached map and evicts its detail", async () => {
@@ -150,9 +140,7 @@ describe("reportLoo", () => {
     [503, { error: "read_only", message: "Paused" }, { kind: "paused" }],
   ])("maps HTTP %i %j", async (status, body, expected) => {
     fetchMock.mockResolvedValue(jsonResponse(status, body));
-    expect(await reportLoo(ID, { reason: "other", details: "x", signedInAtLoad: false })).toEqual(
-      expected,
-    );
+    expect(await reportLoo(ID, { reason: "other", signedInAtLoad: false })).toEqual(expected);
   });
 
   it("maps a 400 with issues to readable details", async () => {
@@ -172,20 +160,14 @@ describe("reportLoo", () => {
   it("maps server errors, unexpected bodies and network failures to errors", async () => {
     vi.spyOn(console, "error").mockImplementation(() => undefined);
     fetchMock.mockResolvedValueOnce(jsonResponse(500, {}));
-    expect(
-      await reportLoo(ID, { reason: "other", details: "x", signedInAtLoad: false }),
-    ).toMatchObject({
+    expect(await reportLoo(ID, { reason: "other", signedInAtLoad: false })).toMatchObject({
       kind: "error",
       message: expect.stringContaining("error 500"),
     });
     fetchMock.mockResolvedValueOnce(jsonResponse(200, { id: "someone-else" }));
-    expect(
-      (await reportLoo(ID, { reason: "other", details: "x", signedInAtLoad: false })).kind,
-    ).toBe("error");
+    expect((await reportLoo(ID, { reason: "other", signedInAtLoad: false })).kind).toBe("error");
     fetchMock.mockRejectedValueOnce(new TypeError("offline"));
-    expect(
-      await reportLoo(ID, { reason: "other", details: "x", signedInAtLoad: false }),
-    ).toMatchObject({
+    expect(await reportLoo(ID, { reason: "other", signedInAtLoad: false })).toMatchObject({
       kind: "error",
       message: expect.stringContaining("connection"),
     });
@@ -238,7 +220,7 @@ describe("a session that ended since the page loaded", () => {
 
   it("report and restore send nothing and answer auth", async () => {
     setSignedInCookie(false);
-    expect(await reportLoo(ID, { reason: "other", details: "x", signedInAtLoad: true })).toEqual({
+    expect(await reportLoo(ID, { reason: "other", signedInAtLoad: true })).toEqual({
       kind: "auth",
     });
     expect(await restoreLoo(ID, { signedInAtLoad: true })).toEqual({ kind: "auth" });
@@ -291,7 +273,6 @@ describe("the requests on the wire", () => {
     await reportLoo(ID, {
       reason: "duplicate",
       duplicateOf: OTHER,
-      details: " x ",
       baseUpdatedAt: UPDATED_AT,
       signedInAtLoad: false,
     });
@@ -304,7 +285,7 @@ describe("the requests on the wire", () => {
         method: "POST",
         credentials: "same-origin",
         headers: json,
-        body: `{"reason":"duplicate","details":"x","duplicateOf":"${OTHER}","baseUpdatedAt":"${UPDATED_AT}"}`,
+        body: `{"reason":"duplicate","duplicateOf":"${OTHER}","baseUpdatedAt":"${UPDATED_AT}"}`,
         signal: false,
         otherOptions: [],
       },
