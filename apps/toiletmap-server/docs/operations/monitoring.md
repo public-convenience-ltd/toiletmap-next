@@ -49,7 +49,9 @@ Lines worth searching for:
 | "Auth0 Management API is not configured outside development" | Missing Management secrets: every signed-in write is queued and admin access is denied. |
 | "Failed to check whether user is blocked" | An Auth0 lookup failed; that user's writes are queued. |
 | "Could not read write_mode from SETTINGS" | KV is unreadable; the last known mode is used. |
-| "Auth0 signing keys unavailable; treating the request as anonymous" | Auth0's JWKS could not be fetched: signed-in callers are anonymous, so their writes are queued. |
+| "Could not read contributor_access from SETTINGS; treating it as account" | KV is unreadable; people who are not signed in are refused until it can be read. |
+| "Unrecognised contributor_access in SETTINGS; treating it as account" | The key holds a value other than `account` or `anonymous` ([kill-switch runbook](../../../../docs/runbooks/kill-switch.md#contributor-access)). |
+| "Auth0 signing keys unavailable; treating the request as anonymous" | Auth0's JWKS could not be fetched: signed-in callers' adds, edits, reports and restores get 503 `sign_in_unavailable` (queued as anonymous when `contributor_access` is `anonymous`). |
 | "Blocked a cookie-authenticated request from another origin" | A CSRF 403. |
 | "SITE_PROXY_SECRET is not set: place search answers any caller" | Once per isolate in a public environment: `/api/geocode` answers callers other than the site. |
 | "Nominatim budget used up" | The shared Nominatim budget is spent: place searches that need Nominatim answer 503 `geocoder_busy`. |

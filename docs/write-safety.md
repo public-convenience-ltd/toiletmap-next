@@ -12,19 +12,21 @@ under `apps/toiletmap-server/`.
 
 Loo writes are `POST /api/loos`, `PUT /api/loos/:id`, and `POST /api/loos/:id/report`,
 `/restore` and `/verify`. No permission is needed to write. Anyone signed in writes directly
-unless Auth0 says they are blocked.
+unless Auth0 says they are blocked. Whether someone who is not signed in may add, edit, report
+or restore depends on [`contributor_access`](#contributing-without-an-account): by default they
+may not. Anyone may verify.
 
 | Caller | Add, edit, report, restore | Verify |
 | --- | --- | --- |
 | Signed in, not blocked | Applied (200 or 201) | Applied |
 | Signed in, blocked in Auth0 | Queued (202) | Applied, under the queued-write limit |
 | Signed in, block status unknown (Management API lookup failed) | Queued | Same as blocked |
-| Server cookie session (the admin browser) whose access token fails to verify | Session cleared; treated as anonymous | Same as anonymous |
+| Server cookie session (the admin browser) whose access token fails to verify | Session cleared; then as anonymous, but refused with 401 `session_expired` | Same as anonymous |
 | Bearer token that fails to verify (expired, wrong audience) | 401 | 401 |
 | Machine-to-machine token with `access:admin` | Applied | Applied |
 | Machine-to-machine token without `access:admin` | Queued | Applied, under the queued-write limit |
-| Anonymous | Queued | Applied, under the queued-write limit |
-| Anyone, when Auth0 signing keys cannot be fetched | Treated as anonymous | Same as anonymous |
+| Anonymous | 401 `sign_in_required`; queued when `contributor_access` is `anonymous` | Applied, under the queued-write limit |
+| Anyone who sent credentials, when Auth0 signing keys cannot be fetched | 503 `sign_in_unavailable` with `Retry-After`; as anonymous when `contributor_access` is `anonymous` | Same as anonymous |
 
 - The `id_token` cookie is never a credential. It only supplies the profile name.
 - **Environment.** With `ENVIRONMENT=development` and no Management credentials, nobody counts
@@ -56,16 +58,54 @@ change is shown only to the account that made it ([client README](../apps/toilet
 
 `GET /api/loos/write-access` (`writeAccess` in `write-pipeline.ts`) answers what
 `decideWrite` would decide for the caller now, asked as a write asks it: `{direct: true}`,
-`{direct: false}` (anonymous, blocked or unknown, with no reason, as for a 202),
-`{direct: false, reason: "queue_mode"}`, or in read-only mode
-`{direct: false, reason: "read_only"}`. `largeMovesDirect` says whether a move of more than
-`MAX_DIRECT_MOVE_METRES` would be applied too: `direct` and a confirmed admin, the same `admin`
-that `updateLoo` reads before queueing a `large_move`. It leaves out the daily cap. It is per
-caller and never cached. The site asks it, for a signed-in visitor whose token is unexpired,
-on every page that says whether a change goes live (`loadWriteAccess` in
-`apps/toiletmap-client/src/server/writeAccess.ts`), so what it promises before a save is the
-server's answer; if the server can't answer, or answers `read_only`, it goes by the access
-token alone (`canWriteDirectlyFromToken`), and promises no large move goes live.
+`{direct: false}` (queued: anonymous while `contributor_access` is `anonymous`, blocked or
+unknown, with no reason, as for a 202), `{direct: false, reason: "queue_mode"}`,
+`{direct: false, reason: "sign_in_required"}` (an add, edit, report or restore would be refused
+for want of an account; a cookie session that has just ended answers this too),
+`{direct: false, reason: "sign_in_unavailable"}` (signing-in can't be checked just now), or in
+read-only mode `{direct: false, reason: "read_only"}`. `largeMovesDirect` says whether a move of
+more than `MAX_DIRECT_MOVE_METRES` would be applied too: `direct` and a confirmed admin, the
+same `admin` that `updateLoo` reads before queueing a `large_move`. It leaves out the daily
+cap. It is per caller and never cached by the server. The site asks it on every page that
+starts or describes a change (`loadWriteAccess` in
+`apps/toiletmap-client/src/server/writeAccess.ts`). For a signed-in visitor whose token is
+unexpired, it asks with that token, so what it promises before a save is the server's answer;
+if the server can't answer, or answers `read_only` or `sign_in_unavailable`, it goes by the
+access token alone (`canWriteDirectlyFromToken`), and promises no large move goes live. For
+anyone else it asks with no token and reuses the answer for `SIGNED_OUT_ANSWER_CACHE_MS`; only
+`{direct: false}` or `queue_mode` opens the add, edit and report forms, and anything else
+(including no answer) shows the sign-in prompt in their place.
+
+## Contributing without an account
+
+`contributor_access` in the `SETTINGS` KV namespace, beside `write_mode`, and read the same way
+(`src/services/contributor-access.ts`, cached per isolate for `CONTRIBUTOR_ACCESS_CACHE_MS`):
+
+- `account`: an add, edit, report or restore from someone not signed in is refused with 401.
+  Nothing is queued, the queued-write limiter is not spent and no alert is sent.
+- `anonymous`: it is queued for a moderator, as the table above says (202).
+- No key, no binding, a read error or any other value: `account`. An unknown value and a read
+  error are logged, without the caller.
+
+It is independent of `write_mode`: read-only still answers 503 first, and queue mode still
+queues signed-in writes. `/verify` is open to everyone in both modes. Changes queued while
+anonymous changes were allowed stay in the queue and can be approved as before. Feedback
+(`POST /api/feedback`) never needs an account. How to change it:
+[kill-switch runbook](runbooks/kill-switch.md#contributor-access).
+
+`decideWrite` checks it first (`contributorRefusal` in `write-pipeline.ts`), and
+`refuseWithoutAccount` (`src/middleware/contributor-access.ts`) runs the same check on each of
+the four routes before the write limiters and before the body is read. The refusal's `error`
+code says why:
+
+| `error` | Status | When |
+| --- | --- | --- |
+| `sign_in_required` | 401 | No credentials. |
+| `session_expired` | 401 | A server cookie session whose access token failed to verify (the session cookies are cleared). |
+| `sign_in_unavailable` | 503, `Retry-After: SIGN_IN_UNAVAILABLE_RETRY_AFTER_SECONDS` | Credentials sent while Auth0's signing keys could not be fetched. |
+
+A bearer token that fails to verify still gets the plain 401 from the auth middleware, as
+before. Legacy GraphQL has no mutations, so it has no write path to refuse.
 
 ## Order of checks
 
@@ -73,7 +113,9 @@ token alone (`canWriteDirectlyFromToken`), and promises no large move goes live.
 flowchart TD
   start["POST or PUT under /api/loos"] --> gate{"write_mode<br/>read-only?"}
   gate -- yes --> r503["503 read_only"]
-  gate -- no --> limits["Write limiters<br/>(signed in: per user and per IP)"]
+  gate -- no --> account{"Not signed in, and<br/>contributor_access is account?<br/>(not /verify)"}
+  account -- yes --> r401["401 sign_in_required<br/>(or session_expired,<br/>503 sign_in_unavailable)"]
+  account -- no --> limits["Write limiters<br/>(signed in: per user and per IP)"]
   limits --> body["Body limit<br/>(413 over LOO_WRITE_BODY_MAX_BYTES)"]
   body --> valid["validate()<br/>(400)"]
   valid --> guards["id and admin-only fields,<br/>location (400)"]
@@ -97,13 +139,15 @@ verify is applied (200).
 `optionalAuth`, the CSRF check and the read limiter have already run on `/api/*` (see the
 [pipeline](architecture.md#server-request-pipeline)), so the user is known at the gate. The
 route runs the steps down to `validate()`; the write pipeline runs the rest, including the
-queued-write limiter, which the route supplies.
+queued-write limiter, which the route supplies. `decideWrite` repeats the account check, so a
+write that reached the pipeline another way is refused the same.
 
 ## Rate limits on writes
 
 - Signed in: `write` (per user) and `write-ip` (per IP) on every write.
 - Queued writes: `RATE_LIMIT_ANON_WRITE`, keyed by IP when anonymous and by user when signed
-  in. It is spent only when a change is actually queued. Non-direct verifies use it too.
+  in. It is spent only when a change is actually queued. Non-direct verifies use it too, and
+  so do anonymous verifies while `contributor_access` is `account`.
 
 Numbers and namespaces: [rate limiting](../apps/toiletmap-server/docs/operations/rate-limiting.md).
 
@@ -176,7 +220,8 @@ If the count cannot be read, the change is queued.
 - Any other value: `read-only` (logged).
 
 Reads, feedback and other admin actions are never affected. How to change it:
-[kill-switch runbook](runbooks/kill-switch.md).
+[kill-switch runbook](runbooks/kill-switch.md). `contributor_access` sits beside it
+([above](#contributing-without-an-account)).
 
 ## Moderation
 
@@ -266,8 +311,10 @@ anything a person typed.
 ## Tests
 
 `test/integration/loos.trust.spec.ts`, `loos.write-guards.spec.ts`, `loos.daily-cap.spec.ts`,
-`loos.write-mode.spec.ts`, `loos.write-access.spec.ts`, `write-attribution.spec.ts` and the
-`pending-change.*` specs.
+`loos.write-mode.spec.ts`, `loos.write-access.spec.ts`, `loos.contributor-access.spec.ts`,
+`write-attribution.spec.ts` and the `pending-change.*` specs. Specs that send anonymous
+changes call `allowAnonymousContributions()` (`test/integration/utils/test-client.ts`), which
+sets `contributor_access` to `anonymous` for that file.
 `test/unit/write-routes.test.ts` lists every route of the app that is not a GET, so a new one
 fails until it is reviewed against this page.
 Tests set the daily cap very high (`test/integration/utils/env.ts`) and fake KV with

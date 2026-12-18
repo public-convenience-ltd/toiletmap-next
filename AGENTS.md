@@ -90,7 +90,10 @@ paths.
 
 - Opening times: `null` is unknown, `[]` closed. An equal pair, or `00:00`–`24:00`, means
   open 24 hours. Overnight ranges are allowed (`packages/opening-hours`).
-- Anonymous `POST`/`PUT /api/loos` returns 202 (queued), not 401. Tests must call
+- Anonymous add, edit, report and restore answer 401 `sign_in_required` by default
+  (`contributor_access` in `SETTINGS`; no key means `account`). `/verify` and feedback stay
+  open. A spec that needs anonymous 202s calls `allowAnonymousContributions()`
+  (`test/integration/utils/test-client.ts`) and must call
   `cleanupManager.trackPendingChange(id)`.
 - Seed or inspect `pending_change` with `getPrismaClient()` from `test/integration/setup.ts`.
 - `pnpm deploy` is a pnpm built-in. Use `pnpm run deploy`.

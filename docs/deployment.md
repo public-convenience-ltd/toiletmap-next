@@ -163,8 +163,9 @@ Both workers' production config binds the R2 bucket `toiletmap-exports`. Cloudfl
 deploy whose bucket does not exist, so the owner creates it once
 ([dataset export](../apps/toiletmap-server/docs/operations/dataset-export.md#owner-setup-once)).
 
-The write kill switch (`write_mode`) is not a var: it lives in the server's `SETTINGS` KV
-namespace, so deploys never reset it ([kill-switch runbook](runbooks/kill-switch.md)).
+The write kill switch (`write_mode`) and `contributor_access` are not vars: they live in the
+server's `SETTINGS` KV namespace, so deploys never reset them
+([kill-switch runbook](runbooks/kill-switch.md)).
 
 Optional **repository** variables `PRODUCTION_CLIENT_URL` and `PRODUCTION_SERVER_URL`
 override the smoke check's URLs (defaults: the two `workers.dev` hosts).
@@ -233,7 +234,8 @@ GitHub secrets only affects each preview when it next deploys.
 
 What a preview lacks:
 
-- No `SETTINGS` KV (always `open`), no R2 bucket and no cron.
+- No `SETTINGS` KV (always `open`, and contributing needs an account), no R2 bucket and no
+  cron.
 - No service binding: the preview client calls its server over `PUBLIC_API_URL`.
 - Its own Hyperdrive, which points at the staging database, not production
   ([database connection](architecture.md#database-connection)). Previews run no migrations:

@@ -51,7 +51,7 @@ Auth0 and `astro dev` on http://localhost:4321, with `env.development` of `wrang
 | Route | What |
 | --- | --- |
 | `/`, `/loos/:id` | The map, with a toilet selected. Unknown ids are a 404; removed toilets are `noindex`. |
-| `/loos/add`, `/loos/:id/edit`, `/loos/:id/remove` | Add, edit and report forms |
+| `/loos/add`, `/loos/:id/edit`, `/loos/:id/remove` | Add, edit and report forms. While contributing needs an account (the server's `contributor_access`), a signed-out visitor gets the "Want to contribute toilet data?" sign-in prompt at the same URL instead (`src/components/SignInToContribute/`, `noindex`, status 200) |
 | `/auth/login`, `/auth/callback`, `/auth/logout`, `/auth/error` | Sign-in ([docs/auth.md](../../docs/auth.md)) |
 | `/feedback` | Message to the team. Works without JavaScript. |
 | `/admin` | 302, `no-store`, to the server's `/admin` (`getUpstreamApiUrl`, so a preview's own server). The menu's "Admin" link, shown to signed-in admins (the `admin_link` flag, `src/utils/session.ts`); the admin tool checks access itself. |
