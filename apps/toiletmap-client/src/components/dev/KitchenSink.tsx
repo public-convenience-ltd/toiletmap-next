@@ -27,6 +27,7 @@ import {
   toast,
   VisuallyHidden,
 } from "toiletmap-design-system";
+import { chartExamples } from "./ChartsExamples";
 import styles from "./KitchenSink.module.css";
 
 /**
@@ -174,6 +175,7 @@ export default function KitchenSink({ logoSrc }: { logoSrc: string }) {
                 ["inputs", "Form inputs"],
                 ["hours", "Opening hours"],
                 ["sheets", "Sheets and drawers"],
+                ["charts", "Charts"],
                 ["icons", "Icons"],
                 ["layout", "Layout and utilities"],
               ].map(([id, label]) => (
@@ -629,6 +631,14 @@ export default function KitchenSink({ logoSrc }: { logoSrc: string }) {
               </Button>
             </div>
           </Drawer>
+        </Section>
+
+        <Section id="charts" title="Charts">
+          {chartExamples().map(({ label, body }) => (
+            <Example key={label} label={label}>
+              {body}
+            </Example>
+          ))}
         </Section>
 
         <Section id="icons" title="Icons">

@@ -24,6 +24,7 @@
     "@toiletmap/api-contract": "workspace:*",
     "@toiletmap/auth": "workspace:*",
     "@toiletmap/opening-hours": "workspace:*",
+    "@toiletmap/viz": "workspace:*",
     "astro": "7.4.7",
     "idb-keyval": "^6.3.0",
     "leaflet": "^1.9.4",
