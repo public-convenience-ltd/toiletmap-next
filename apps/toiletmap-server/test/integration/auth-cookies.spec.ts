@@ -3,7 +3,11 @@ import { getTestContext } from "./setup";
 import { cleanupManager } from "./utils/cleanup";
 import type { QueuedBody } from "./utils/response-types";
 import { sessionCookie, TEST_ORIGIN } from "./utils/session";
-import { callApi, jsonRequest, readJson } from "./utils/test-client";
+import { allowAnonymousContributions, callApi, jsonRequest, readJson } from "./utils/test-client";
+
+// Written when changes from callers who are not signed in were queued: they still are where
+// contributor access allows them. loos.contributor-access.spec.ts covers the default, account.
+allowAnonymousContributions();
 
 /** A create body the route refuses (400) after its rate limiters: nothing is written. */
 const INVALID_CREATE = { openingTimes: [["invalid"]] };

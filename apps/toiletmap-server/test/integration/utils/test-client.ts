@@ -1,11 +1,30 @@
-import { expect } from "vitest";
+import { afterAll, beforeAll, expect } from "vitest";
 import type { z } from "zod";
 import worker from "../../../src/index";
 import type { Env } from "../../../src/types";
 import { createTestExecutionContext } from "../../helpers/worker";
 import { buildTestEnv } from "./env";
+import { settingsAllowingAnonymous } from "./kv-fake";
 
 const baseUrl = "https://integration.test";
+
+/** Bindings every {@link callApi} in this spec file gets, under its own `env`. */
+let fileEnv: Partial<Env> = {};
+
+/**
+ * For a spec about changes from callers who are not signed in: every {@link callApi} in the
+ * file runs with `contributor_access` set to `anonymous`, so such a change is queued (202) as
+ * before contributing needed an account. A call that passes its own `SETTINGS` gets only
+ * that. Call it at the top of the file.
+ */
+export const allowAnonymousContributions = () => {
+  beforeAll(() => {
+    fileEnv = { SETTINGS: settingsAllowingAnonymous() };
+  });
+  afterAll(() => {
+    fileEnv = {};
+  });
+};
 
 /** Invokes the Worker's fetch handler directly, without a network hop. */
 export const callApi = (
@@ -16,7 +35,7 @@ export const callApi = (
   const request = new Request(`${baseUrl}${path}`, init);
   return worker.fetch(
     request,
-    buildTestEnv(options.env),
+    buildTestEnv({ ...fileEnv, ...options.env }),
     options.ctx ?? createTestExecutionContext(),
   );
 };

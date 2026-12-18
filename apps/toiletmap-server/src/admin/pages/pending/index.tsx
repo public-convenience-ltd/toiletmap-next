@@ -3,6 +3,7 @@
  * view.tsx; labels and value formatting are format.ts.
  */
 import { z } from "zod";
+import { getContributorAccess } from "../../../services/contributor-access";
 import {
   approveChosenFields,
   approvePendingChange,
@@ -72,6 +73,7 @@ export const pendingList = async (c: AppContext) => {
       order,
       notice: c.req.query("notice"),
       readOnly: (await getWriteMode(c.env)) === "read-only",
+      contributorAccess: await getContributorAccess(c.env),
       now: new Date(),
       siteLink: (path) => siteUrl(c, path),
     }),

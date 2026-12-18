@@ -2,17 +2,19 @@
  * GET /api/loos/write-access: whether the caller's loo writes would go live straight away
  * (writeAccess in src/services/loo-write/write-pipeline.ts). The site asks it before showing
  * a form, so its answer must be what a write by the same caller then gets, and it is per
- * caller, so no cache may keep it.
+ * caller, so no cache may keep it. A caller who is not signed in is refused
+ * (`sign_in_required`) unless contributor access allows anonymous changes.
  */
 import { WriteAccessResponseSchema } from "@toiletmap/api-contract";
 import { beforeEach, describe, expect, it } from "vitest";
 import { EDGE_CACHE_HEADER } from "../../src/middleware/cache";
+import { __contributorAccessTestUtils } from "../../src/services/contributor-access";
 import { __writeModeTestUtils } from "../../src/services/write-mode";
 import type { Env } from "../../src/types";
 import { BLOCKED_SUB, LOOKUP_FAILS_SUB, useAuth0ManagementStub } from "./utils/auth0-management";
 import { cleanupManager } from "./utils/cleanup";
 import { createFixtureFactory } from "./utils/fixtures";
-import { settingsWithWriteMode } from "./utils/kv-fake";
+import { settingsAllowingAnonymous, settingsWithWriteMode } from "./utils/kv-fake";
 import type { QueuedBody } from "./utils/response-types";
 import { bearer } from "./utils/session";
 import { callApi, jsonRequest, readContract, readJson } from "./utils/test-client";
@@ -23,6 +25,7 @@ useAuth0ManagementStub();
 
 beforeEach(() => {
   __writeModeTestUtils.reset();
+  __contributorAccessTestUtils.reset();
 });
 
 type Headers = Record<string, string>;
@@ -35,7 +38,12 @@ const unconfirmed = () => bearer({ sub: LOOKUP_FAILS_SUB });
 
 const LONDON = { lat: 51.5072, lng: -0.1276 };
 
-const withMode = (mode: string): Partial<Env> => ({ SETTINGS: settingsWithWriteMode(mode) });
+const withMode = (mode: string, contributorAccess?: string): Partial<Env> => ({
+  SETTINGS: settingsWithWriteMode(mode, contributorAccess),
+});
+const anonymousAllowed = (): Partial<Env> => ({ SETTINGS: settingsAllowingAnonymous() });
+
+const SIGN_IN_REQUIRED = { direct: false, reason: "sign_in_required", largeMovesDirect: false };
 
 const askWriteAccess = (headers: Headers, env?: Partial<Env>) =>
   callApi("/api/loos/write-access", { headers }, { env });
@@ -49,8 +57,21 @@ const expectAnswer = async (response: Response, expected: object) => {
 
 describe("GET /api/loos/write-access", () => {
   it.each([
-    ["anonymous", anonymous, undefined, { direct: false, largeMovesDirect: false }],
+    ["anonymous", anonymous, undefined, SIGN_IN_REQUIRED],
+    ["anonymous, account", anonymous, withMode("open", "account"), SIGN_IN_REQUIRED],
+    [
+      "anonymous, anonymous allowed",
+      anonymous,
+      anonymousAllowed(),
+      { direct: false, largeMovesDirect: false },
+    ],
     ["signed in", contributor, undefined, { direct: true, largeMovesDirect: false }],
+    [
+      "signed in, anonymous allowed",
+      contributor,
+      anonymousAllowed(),
+      { direct: true, largeMovesDirect: false },
+    ],
     ["blocked in Auth0", blocked, undefined, { direct: false, largeMovesDirect: false }],
     ["block status unknown", unconfirmed, undefined, { direct: false, largeMovesDirect: false }],
     ["an admin", admin, undefined, { direct: true, largeMovesDirect: true }],
@@ -61,11 +82,18 @@ describe("GET /api/loos/write-access", () => {
       { direct: false, reason: "queue_mode", largeMovesDirect: false },
     ],
     ["an admin, queue mode", admin, withMode("queue"), { direct: true, largeMovesDirect: true }],
+    ["anonymous, queue mode", anonymous, withMode("queue"), SIGN_IN_REQUIRED],
     [
-      "anonymous, queue mode",
+      "anonymous, queue mode, anonymous allowed",
       anonymous,
-      withMode("queue"),
+      withMode("queue", "anonymous"),
       { direct: false, reason: "queue_mode", largeMovesDirect: false },
+    ],
+    [
+      "anonymous, read-only",
+      anonymous,
+      withMode("read-only"),
+      { direct: false, reason: "read_only", largeMovesDirect: false },
     ],
     [
       "signed in, read-only",
@@ -85,7 +113,7 @@ describe("GET /api/loos/write-access", () => {
       await expectAnswer(await askWriteAccess(headers(), env), expected);
 
       // The same caller edits a toilet: applied when the answer said direct, queued (with the
-      // same reason) when it did not, refused while paused.
+      // same reason) when it did not, refused while paused or until they sign in.
       const loo = await fixtures.loos.create({ notes: "Before" });
       const write = await callApi(
         `/api/loos/${loo.id}`,
@@ -96,6 +124,11 @@ describe("GET /api/loos/write-access", () => {
         expect(write.status).toBe(200);
       } else if ("reason" in expected && expected.reason === "read_only") {
         expect(write.status).toBe(503);
+      } else if ("reason" in expected && expected.reason === "sign_in_required") {
+        expect(write.status).toBe(401);
+        expect(await readJson<{ error: string }>(write)).toMatchObject({
+          error: "sign_in_required",
+        });
       } else {
         expect(write.status).toBe(202);
         const body = await readJson<QueuedBody>(write);
@@ -108,10 +141,7 @@ describe("GET /api/loos/write-access", () => {
   it("never gives one caller another's answer", async () => {
     // The same URL, one caller after the other: an edge or shared cache would replay the first.
     await expectAnswer(await askWriteAccess(admin()), { direct: true, largeMovesDirect: true });
-    await expectAnswer(await askWriteAccess(anonymous()), {
-      direct: false,
-      largeMovesDirect: false,
-    });
+    await expectAnswer(await askWriteAccess(anonymous()), SIGN_IN_REQUIRED);
     await expectAnswer(await askWriteAccess(contributor()), {
       direct: true,
       largeMovesDirect: false,

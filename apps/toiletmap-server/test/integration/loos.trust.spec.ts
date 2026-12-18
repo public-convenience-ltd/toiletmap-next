@@ -1,6 +1,7 @@
 /**
  * The trust rule for direct writes (create, edit, report, restore): anyone
- * signed in writes directly unless Auth0 reports them blocked. Anonymous and
+ * signed in writes directly unless Auth0 reports them blocked. Anonymous (where
+ * contributor access allows them) and
  * blocked callers, and anyone whose block status cannot be confirmed, are
  * queued for moderation. Without Auth0 Management config (local dev) nobody
  * counts as blocked. Verification is never moderated, but callers who cannot
@@ -23,7 +24,11 @@ import { cleanupManager } from "./utils/cleanup";
 import { createFixtureFactory, uniqueLocation } from "./utils/fixtures";
 import type { QueuedBody, SavedLooBody } from "./utils/response-types";
 import { bearer, TEST_ORIGIN } from "./utils/session";
-import { callApi, jsonRequest, readJson } from "./utils/test-client";
+import { allowAnonymousContributions, callApi, jsonRequest, readJson } from "./utils/test-client";
+
+// Written when changes from callers who are not signed in were queued: they still are where
+// contributor access allows them. loos.contributor-access.spec.ts covers the default, account.
+allowAnonymousContributions();
 
 const fixtures = createFixtureFactory();
 

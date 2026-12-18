@@ -6,7 +6,7 @@ import { getPrismaClient } from "./setup";
 import { cleanupManager } from "./utils/cleanup";
 import { createFixtureFactory } from "./utils/fixtures";
 import { bearer } from "./utils/session";
-import { callApi, jsonRequest } from "./utils/test-client";
+import { allowAnonymousContributions, callApi, jsonRequest } from "./utils/test-client";
 
 const fixtures = createFixtureFactory();
 
@@ -207,6 +207,9 @@ describe("PUT /api/loos/:id mutation semantics (authenticated)", () => {
 });
 
 describe("PUT /api/loos/:id mutation semantics (anonymous)", () => {
+  // Queued where contributor access allows anonymous changes (not the default, account).
+  allowAnonymousContributions();
+
   it("returns 404 for an unknown loo instead of queueing a phantom update", async () => {
     const id = generateLooId();
     const prisma = getPrismaClient();

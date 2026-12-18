@@ -14,7 +14,17 @@ import type {
   QueuedBody,
 } from "./utils/response-types";
 import { bearer } from "./utils/session";
-import { callApi, jsonRequest, readContract, readJson } from "./utils/test-client";
+import {
+  allowAnonymousContributions,
+  callApi,
+  jsonRequest,
+  readContract,
+  readJson,
+} from "./utils/test-client";
+
+// Written when changes from callers who are not signed in were queued: they still are where
+// contributor access allows them. loos.contributor-access.spec.ts covers the default, account.
+allowAnonymousContributions();
 
 const fixtures = createFixtureFactory();
 

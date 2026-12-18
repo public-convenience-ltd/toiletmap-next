@@ -9,7 +9,7 @@ import { HTTPException } from "hono/http-exception";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createApp } from "../../src/app";
 import { captureLogEntries } from "../helpers/logs";
-import { offlineEnv } from "../helpers/worker";
+import { offlineEnv, settingsAllowingAnonymousWrites } from "../helpers/worker";
 
 /** A Cloudflare rate limiter that lets everything through. */
 const allow = { limit: () => Promise.resolve({ success: true }) };
@@ -19,6 +19,8 @@ const env = offlineEnv({
   RATE_LIMIT_READ: allow,
   RATE_LIMIT_WRITE: allow,
   ALLOWED_ORIGINS: "https://allowed.example",
+  // These writes are anonymous: let them past the account check to the body.
+  SETTINGS: settingsAllowingAnonymousWrites(),
 });
 
 const LOO_ID = "0123456789abcdef01234567";

@@ -32,7 +32,13 @@ import {
   rateLimiters,
   rateLimitResponse,
 } from "../../middleware/cloudflare-rate-limit";
+import {
+  contributorRefusalResponse,
+  readContributorAccess,
+  refuseWithoutAccount,
+} from "../../middleware/contributor-access";
 import { writeModeGate } from "../../middleware/write-mode";
+import { getContributorAccess } from "../../services/contributor-access";
 import type { StateChangeResult } from "../../services/loo/loo.service";
 import { toCompressedLoo, toSearchLoo } from "../../services/loo/mappers";
 import type { LooResponse } from "../../services/loo/types";
@@ -104,6 +110,10 @@ const loosRouter = new Hono<{ Variables: AppVariables; Bindings: Env }>();
 // POST/PUT here with a 503, whoever sends it; queue mode is applied by the
 // write pipeline through decideWrite. Reads never consult it.
 loosRouter.use("*", writeModeGate());
+// Who may suggest changes (services/contributor-access.ts): read here for every
+// POST/PUT; the add, edit, report and restore routes refuse a caller who may
+// not contribute before anything else (refuseWithoutAccount).
+loosRouter.use("*", readContributorAccess());
 
 const signedInWriteLimiters = every(rateLimiters.write, rateLimiters.writeIp);
 
@@ -212,6 +222,8 @@ const writeRequest = (c: AppContext): WriteRequest => {
   return {
     user,
     writeMode: c.get("writeMode"),
+    contributorAccess: c.get("contributorAccess"),
+    unverifiedCredentials: c.get("unverifiedCredentials"),
     env: c.env,
     ip: c.req.header("cf-connecting-ip") ?? null,
     looService: c.get("looService"),
@@ -469,15 +481,20 @@ loosRouter.get(
 
 /**
  * GET /loos/write-access: whether this caller's loo writes would go live
- * straight away now (see writeAccess). The site asks before showing a form,
- * so its promise is the server's. Per caller: never stored by any cache.
- * Reads skip writeModeGate, so the mode is read here.
+ * straight away now, be queued, or be refused until they sign in (see
+ * writeAccess). The site asks before showing a form, so its promise is the
+ * server's. Per caller: never stored by any cache. Reads skip writeModeGate
+ * and readContributorAccess, so both settings are read here.
  */
 loosRouter.get(
   "/write-access",
   validate("query", writeAccessQuerySchema, "Invalid write-access query"),
   async (c) => {
-    const access = await writeAccess({ ...writeRequest(c), writeMode: await getWriteMode(c.env) });
+    const [writeMode, contributorAccess] = await Promise.all([
+      getWriteMode(c.env),
+      getContributorAccess(c.env),
+    ]);
+    const access = await writeAccess({ ...writeRequest(c), writeMode, contributorAccess });
     return c.json(access satisfies WriteAccessResponse, 200, {
       "Cache-Control": PERSONAL_CACHE_CONTROL,
     });
@@ -541,12 +558,15 @@ loosRouter.get("/", validate("query", idsQuerySchema, "Invalid ids query paramet
 /** POST /loos */
 loosRouter.post(
   "/",
+  refuseWithoutAccount(),
   authenticatedWriteRateLimit,
   writeBodyLimit,
   validate("json", createMutationSchema, "Invalid create request body"),
   async (c) => {
     const result = await createLoo(writeRequest(c), c.req.valid("json"));
     switch (result.status) {
+      case "sign_in":
+        return contributorRefusalResponse(c, result.refusal);
       case "refused":
         return refuseWrite(c, result.refusal);
       case "rate_limited":
@@ -577,6 +597,7 @@ loosRouter.post(
  */
 loosRouter.put(
   "/:id",
+  refuseWithoutAccount(),
   authenticatedWriteRateLimit,
   writeBodyLimit,
   validate("param", looIdParamSchema, "Invalid id path parameter"),
@@ -584,6 +605,8 @@ loosRouter.put(
   async (c) => {
     const result = await updateLoo(writeRequest(c), c.req.valid("param").id, c.req.valid("json"));
     switch (result.status) {
+      case "sign_in":
+        return contributorRefusalResponse(c, result.refusal);
       case "refused":
         return refuseWrite(c, result.refusal);
       case "rate_limited":
@@ -609,12 +632,14 @@ loosRouter.put(
  *
  * "Report a problem": the toilet is gone, never existed, is not public, or
  * duplicates another. Trusted callers (signed in, not blocked) remove it
- * from the map immediately (200, with `compressed: null`); everyone else gets
- * a 202 and a pending `remove` change. Refusals: 404 unknown, 409
+ * from the map immediately (200, with `compressed: null`); other signed-in
+ * callers, and anonymous ones where contributor access allows them, get a
+ * 202 and a pending `remove` change; otherwise 401 `sign_in_required`. Refusals: 404 unknown, 409
  * `already_removed`, 409 `conflict` (stale `baseUpdatedAt`), 400 validation.
  */
 loosRouter.post(
   "/:id/report",
+  refuseWithoutAccount(),
   authenticatedWriteRateLimit,
   writeBodyLimit,
   validate("param", looIdParamSchema, "Invalid id path parameter"),
@@ -622,6 +647,8 @@ loosRouter.post(
   async (c) => {
     const result = await reportLoo(writeRequest(c), c.req.valid("param").id, c.req.valid("json"));
     switch (result.status) {
+      case "sign_in":
+        return contributorRefusalResponse(c, result.refusal);
       case "rate_limited":
         return tooManySubmissions(c);
       case "queued":
@@ -636,13 +663,15 @@ loosRouter.post(
  * POST /loos/:id/restore
  *
  * "It's still here": puts a removed toilet back on the map. Trusted callers
- * apply it (200 with the loo and its `compressed` tuple); everyone else
- * queues a `restore` change (202). 409 `not_removed` when it is on the map.
+ * apply it (200 with the loo and its `compressed` tuple); other signed-in
+ * callers, and anonymous ones where contributor access allows them, queue a
+ * `restore` change (202); otherwise 401 `sign_in_required`. 409 `not_removed` when it is on the map.
  * `details` is a moderator note: kept on queued restores only. A trusted
  * restore does not store it and answers `detailsIgnored: true` when sent.
  */
 loosRouter.post(
   "/:id/restore",
+  refuseWithoutAccount(),
   authenticatedWriteRateLimit,
   writeBodyLimit,
   validate("param", looIdParamSchema, "Invalid id path parameter"),
@@ -650,6 +679,8 @@ loosRouter.post(
   async (c) => {
     const result = await restoreLoo(writeRequest(c), c.req.valid("param").id, c.req.valid("json"));
     switch (result.status) {
+      case "sign_in":
+        return contributorRefusalResponse(c, result.refusal);
       case "rate_limited":
         return tooManySubmissions(c);
       case "queued":
@@ -673,10 +704,11 @@ loosRouter.post(
  * POST /loos/:id/verify
  *
  * "Yes, it's still here": anyone may confirm a toilet, which only sets
- * `verified_at` to now. It goes through the same block check as other
- * writes: anonymous callers, blocked users and users whose block status
- * cannot be confirmed still verify, but share the queued-write limiter
- * (1/min, per user when signed in), as for their other changes.
+ * `verified_at` to now, whatever the contributor access: no account needed.
+ * It goes through the same decision as other writes: anonymous callers,
+ * blocked users and users whose block status cannot be confirmed still
+ * verify, but share the queued-write limiter (1/min, per user when signed
+ * in), as for their other changes.
  */
 loosRouter.post(
   "/:id/verify",

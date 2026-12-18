@@ -31,6 +31,7 @@ import {
   createCapturingExecutionContext,
   createTestExecutionContext,
   installEdgeCache,
+  settingsAllowingAnonymousWrites,
 } from "../helpers/worker";
 
 const LOO_ID = "0123456789abcdef01234567";
@@ -80,7 +81,8 @@ const request = (
   service: LooService,
   path: string,
   {
-    env = {},
+    // Writes here are anonymous unless a test signs in: let them past the account check.
+    env = { SETTINGS: settingsAllowingAnonymousWrites() },
     init = {},
     user,
   }: { env?: Partial<Env>; init?: RequestInit; user?: RequestUser } = {},

@@ -1240,14 +1240,16 @@
         "properties": {
           "direct": {
             "type": "boolean",
-            "description": "True when the caller's writes would be applied straight away, false when queued."
+            "description": "True when the caller's writes would be applied straight away, false when queued or refused."
           },
           "reason": {
-            "description": "Why writes are not applied straight away, when it is not about the caller: `queue_mode` while every non-admin write is queued, `read_only` while writes are paused. Absent otherwise.",
+            "description": "Why writes are not applied straight away, when it is not about the caller's account: `queue_mode` while every non-admin write is queued, `read_only` while writes are paused, `sign_in_required` when the caller is not signed in and an add, edit, report or restore needs an account (it would be refused with 401, not queued; verify needs none), `sign_in_unavailable` when the caller sent credentials that cannot be checked just now (a write would get 503). Absent otherwise, including for a caller who is not signed in where anonymous changes are queued.",
             "type": "string",
             "enum": [
               "queue_mode",
-              "read_only"
+              "read_only",
+              "sign_in_required",
+              "sign_in_unavailable"
             ]
           },
           "largeMovesDirect": {
@@ -3084,7 +3086,7 @@
           "Loos"
         ],
         "summary": "Create a loo",
-        "description": "Internal: serves the Toilet Map site and may change without notice. Signed-in callers create the loo directly (201) unless they are blocked in Auth0. Anonymous and blocked callers have the new loo queued for moderation (202), as does anyone whose block status cannot be confirmed. Every new loo needs a `location`: without one (or with `null`) the request is a 400 for everyone and nothing is queued. Loos may be placed anywhere in the world. The id is always generated: a body that carries `id` is a 400 `id_not_allowed` for everyone, admins included. Only admins may send `active` or `removalReason`, or place a loo at exactly 0,0; anyone else gets 400 with an `error` code (`admin_only_fields`, `location_invalid`). The same request sent again by the same caller within 30 minutes (every field equal, the same place) adds nothing: it is answered with the loo the first one created, or the change it queued.",
+        "description": "Internal: serves the Toilet Map site and may change without notice. Signed-in callers create the loo directly (201) unless they are blocked in Auth0. Blocked callers have the new loo queued for moderation (202), as does anyone whose block status cannot be confirmed. A caller who is not signed in is refused (401 `sign_in_required`) while contributing needs an account (the default), and queued where anonymous changes are allowed. Every new loo needs a `location`: without one (or with `null`) the request is a 400 for everyone and nothing is queued. Loos may be placed anywhere in the world. The id is always generated: a body that carries `id` is a 400 `id_not_allowed` for everyone, admins included. Only admins may send `active` or `removalReason`, or place a loo at exactly 0,0; anyone else gets 400 with an `error` code (`admin_only_fields`, `location_invalid`). The same request sent again by the same caller within 30 minutes (every field equal, the same place) adds nothing: it is answered with the loo the first one created, or the change it queued.",
         "security": [
           {
             "bearerAuth": []
@@ -3137,7 +3139,7 @@
             }
           },
           "401": {
-            "description": "A bearer token was sent and failed to verify (expired, wrong audience). Send none to have the change queued instead.",
+            "description": "Not signed in. A bearer token was sent and failed to verify (expired, wrong audience; no `error` code). Or contributing needs an account (`contributor_access` is `account`, the default) and the caller is not signed in: `error` is `sign_in_required` when no credentials were sent, `session_expired` when a session cookie had expired. Nothing is queued. Where anonymous changes are allowed, a caller without credentials is queued (202) instead.",
             "content": {
               "application/json": {
                 "schema": {
@@ -3177,7 +3179,7 @@
             }
           },
           "503": {
-            "description": "Editing is paused: the write kill switch is `read-only`, for every caller including admins. `error` is `read_only`; retry after the `Retry-After` header (seconds).",
+            "description": "Editing is paused: the write kill switch is `read-only`, for every caller including admins (`error: read_only`). Or contributing needs an account and the caller sent credentials that cannot be checked just now, because Auth0's signing keys cannot be fetched (`error: sign_in_unavailable`). Nothing is written or queued; retry after the `Retry-After` header (seconds).",
             "headers": {
               "Retry-After": {
                 "schema": {
@@ -3358,7 +3360,7 @@
           "Loos"
         ],
         "summary": "Update a loo",
-        "description": "Internal: serves the Toilet Map site and may change without notice. Updates a loo that exists: an unknown id is a 404 for everyone, admins included (create loos with `POST /api/loos`). Signed-in callers write directly unless they are blocked in Auth0. Only admins may send `active`, `removalReason` or `location: null` (400 `admin_only_fields` / `location_required`; use `/report` and `/restore`), or move a loo to exactly 0,0 (400 `location_invalid`); anywhere else in the world is accepted. A non-admin move of more than 50 m is queued even for a trusted caller (202, `reason: large_move`). Anonymous and blocked callers (and anyone whose block status cannot be confirmed) can only suggest changes to existing loos: the changed fields are queued for moderation (202). Only fields that differ from the stored record are applied or queued. Reactivating a removed loo also clears its `removalCategory` and `duplicateOf`.",
+        "description": "Internal: serves the Toilet Map site and may change without notice. Updates a loo that exists: an unknown id is a 404 for everyone, admins included (create loos with `POST /api/loos`). Signed-in callers write directly unless they are blocked in Auth0. Only admins may send `active`, `removalReason` or `location: null` (400 `admin_only_fields` / `location_required`; use `/report` and `/restore`), or move a loo to exactly 0,0 (400 `location_invalid`); anywhere else in the world is accepted. A non-admin move of more than 50 m is queued even for a trusted caller (202, `reason: large_move`). Blocked callers (and anyone whose block status cannot be confirmed) can only suggest changes to existing loos: the changed fields are queued for moderation (202). A caller who is not signed in is refused (401 `sign_in_required`) while contributing needs an account (the default), and queued like a blocked caller where anonymous changes are allowed. Only fields that differ from the stored record are applied or queued. Reactivating a removed loo also clears its `removalCategory` and `duplicateOf`.",
         "parameters": [
           {
             "name": "id",
@@ -3432,7 +3434,7 @@
             }
           },
           "401": {
-            "description": "A bearer token was sent and failed to verify (expired, wrong audience). Send none to have the change queued instead.",
+            "description": "Not signed in. A bearer token was sent and failed to verify (expired, wrong audience; no `error` code). Or contributing needs an account (`contributor_access` is `account`, the default) and the caller is not signed in: `error` is `sign_in_required` when no credentials were sent, `session_expired` when a session cookie had expired. Nothing is queued. Where anonymous changes are allowed, a caller without credentials is queued (202) instead.",
             "content": {
               "application/json": {
                 "schema": {
@@ -3492,7 +3494,7 @@
             }
           },
           "503": {
-            "description": "Editing is paused: the write kill switch is `read-only`, for every caller including admins. `error` is `read_only`; retry after the `Retry-After` header (seconds).",
+            "description": "Editing is paused: the write kill switch is `read-only`, for every caller including admins (`error: read_only`). Or contributing needs an account and the caller sent credentials that cannot be checked just now, because Auth0's signing keys cannot be fetched (`error: sign_in_unavailable`). Nothing is written or queued; retry after the `Retry-After` header (seconds).",
             "headers": {
               "Retry-After": {
                 "schema": {
@@ -3519,7 +3521,7 @@
           "Loos"
         ],
         "summary": "Report a problem (remove a loo from the map)",
-        "description": "Internal: serves the Toilet Map site and may change without notice. Signed-in callers who are not blocked in Auth0 remove the loo immediately: `active=false`, `removalCategory=reason`, `removalReason=details` (or a default sentence) and, for duplicates, `duplicateOf`. Everyone else queues a `remove` change for moderation, limited to one queued change a minute per caller. A non-admin account that has already made its daily allowance of removals, restores and moves (default 100 in any 24 hours) is queued too (202, `reason: daily_cap`), and while the write kill switch is in queue mode every non-admin report is (`reason: queue_mode`).",
+        "description": "Internal: serves the Toilet Map site and may change without notice. Signed-in callers who are not blocked in Auth0 remove the loo immediately: `active=false`, `removalCategory=reason`, `removalReason=details` (or a default sentence) and, for duplicates, `duplicateOf`. Other signed-in callers queue a `remove` change for moderation, limited to one queued change a minute per caller; so do callers who are not signed in where anonymous changes are allowed, and otherwise they are refused (401 `sign_in_required`). A non-admin account that has already made its daily allowance of removals, restores and moves (default 100 in any 24 hours) is queued too (202, `reason: daily_cap`), and while the write kill switch is in queue mode every non-admin report is (`reason: queue_mode`).",
         "parameters": [
           {
             "name": "id",
@@ -3585,7 +3587,7 @@
             }
           },
           "401": {
-            "description": "A bearer token was sent and failed to verify (expired, wrong audience). Send none to have the change queued instead.",
+            "description": "Not signed in. A bearer token was sent and failed to verify (expired, wrong audience; no `error` code). Or contributing needs an account (`contributor_access` is `account`, the default) and the caller is not signed in: `error` is `sign_in_required` when no credentials were sent, `session_expired` when a session cookie had expired. Nothing is queued. Where anonymous changes are allowed, a caller without credentials is queued (202) instead.",
             "content": {
               "application/json": {
                 "schema": {
@@ -3652,7 +3654,7 @@
             }
           },
           "503": {
-            "description": "Editing is paused: the write kill switch is `read-only`, for every caller including admins. `error` is `read_only`; retry after the `Retry-After` header (seconds).",
+            "description": "Editing is paused: the write kill switch is `read-only`, for every caller including admins (`error: read_only`). Or contributing needs an account and the caller sent credentials that cannot be checked just now, because Auth0's signing keys cannot be fetched (`error: sign_in_unavailable`). Nothing is written or queued; retry after the `Retry-After` header (seconds).",
             "headers": {
               "Retry-After": {
                 "schema": {
@@ -3679,7 +3681,7 @@
           "Loos"
         ],
         "summary": "Restore a removed loo",
-        "description": "Internal: serves the Toilet Map site and may change without notice. Signed-in callers who are not blocked in Auth0 put the loo back on the map and clear its removal category, reason and duplicate link (kept in the audit history). Everyone else queues a `restore` change. A non-admin account that has already made its daily allowance of removals, restores and moves (default 100 in any 24 hours) is queued too (202, `reason: daily_cap`). The body is optional.",
+        "description": "Internal: serves the Toilet Map site and may change without notice. Signed-in callers who are not blocked in Auth0 put the loo back on the map and clear its removal category, reason and duplicate link (kept in the audit history). Other signed-in callers queue a `restore` change; so do callers who are not signed in where anonymous changes are allowed, and otherwise they are refused (401 `sign_in_required`). A non-admin account that has already made its daily allowance of removals, restores and moves (default 100 in any 24 hours) is queued too (202, `reason: daily_cap`). The body is optional.",
         "parameters": [
           {
             "name": "id",
@@ -3745,7 +3747,7 @@
             }
           },
           "401": {
-            "description": "A bearer token was sent and failed to verify (expired, wrong audience). Send none to have the change queued instead.",
+            "description": "Not signed in. A bearer token was sent and failed to verify (expired, wrong audience; no `error` code). Or contributing needs an account (`contributor_access` is `account`, the default) and the caller is not signed in: `error` is `sign_in_required` when no credentials were sent, `session_expired` when a session cookie had expired. Nothing is queued. Where anonymous changes are allowed, a caller without credentials is queued (202) instead.",
             "content": {
               "application/json": {
                 "schema": {
@@ -3812,7 +3814,7 @@
             }
           },
           "503": {
-            "description": "Editing is paused: the write kill switch is `read-only`, for every caller including admins. `error` is `read_only`; retry after the `Retry-After` header (seconds).",
+            "description": "Editing is paused: the write kill switch is `read-only`, for every caller including admins (`error: read_only`). Or contributing needs an account and the caller sent credentials that cannot be checked just now, because Auth0's signing keys cannot be fetched (`error: sign_in_unavailable`). Nothing is written or queued; retry after the `Retry-After` header (seconds).",
             "headers": {
               "Retry-After": {
                 "schema": {
@@ -3839,7 +3841,7 @@
           "Loos"
         ],
         "summary": "Confirm a loo is still there",
-        "description": "Internal: serves the Toilet Map site and may change without notice. Anyone may verify. Anonymous callers, and signed-in callers who are blocked or whose block status cannot be confirmed, share the 1/min queued-write limit. Sets `verifiedAt` to now and changes nothing else (`updatedAt` is unchanged). No request body.",
+        "description": "Internal: serves the Toilet Map site and may change without notice. Anyone may verify, whether or not contributing needs an account. Anonymous callers, and signed-in callers who are blocked or whose block status cannot be confirmed, share the 1/min queued-write limit. Sets `verifiedAt` to now and changes nothing else (`updatedAt` is unchanged). No request body.",
         "parameters": [
           {
             "name": "id",
@@ -3885,7 +3887,7 @@
             }
           },
           "401": {
-            "description": "A bearer token was sent and failed to verify (expired, wrong audience). Send none to have the change queued instead.",
+            "description": "A bearer token was sent and failed to verify (expired, wrong audience). Send none to verify anonymously.",
             "content": {
               "application/json": {
                 "schema": {
@@ -3962,7 +3964,7 @@
           "Loos"
         ],
         "summary": "Whether the caller's writes go live straight away",
-        "description": "Internal: serves the Toilet Map site and may change without notice. Whether a loo write from this caller would be applied straight away now (`direct: true`) or queued for moderation, decided as a write decides it, and whether a move of more than 50 m would be applied straight away too (`largeMovesDirect`). Leaves out the daily cap, so a write may still be queued with `reason: daily_cap`. Takes no parameters. Never cached.",
+        "description": "Internal: serves the Toilet Map site and may change without notice. Whether a loo write from this caller would be applied straight away now (`direct: true`), queued for moderation, or refused until the caller signs in (`reason: sign_in_required`), decided as a write decides it, and whether a move of more than 50 m would be applied straight away too (`largeMovesDirect`). Leaves out the daily cap, so a write may still be queued with `reason: daily_cap`. Takes no parameters. Never cached.",
         "security": [
           {
             "bearerAuth": []

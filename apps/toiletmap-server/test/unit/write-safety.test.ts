@@ -1,5 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { Prisma } from "../../src/prisma";
+import {
+  __contributorAccessTestUtils,
+  CONTRIBUTOR_ACCESS_CACHE_MS,
+  getContributorAccess,
+  parseContributorAccess,
+} from "../../src/services/contributor-access";
 import { LooService } from "../../src/services/loo/loo.service";
 import {
   DEFAULT_ACCOUNT_DAILY_CAP,
@@ -81,6 +87,80 @@ describe("getWriteMode", () => {
 
     __writeModeTestUtils.reset();
     expect(await getWriteMode({ SETTINGS: binding }, () => now)).toBe("open");
+  });
+});
+
+describe("parseContributorAccess", () => {
+  it.each([
+    [null, "account"],
+    [undefined, "account"],
+    ["", "account"],
+    ["  ", "account"],
+    ["account", "account"],
+    [" Account\n", "account"],
+    ["anonymous", "anonymous"],
+    ["ANONYMOUS", "anonymous"],
+  ])("%j is %s", (value, access) => {
+    expect(parseContributorAccess(value)).toBe(access);
+  });
+
+  it("fails closed to account on an unknown value, and logs it", () => {
+    const error = vi.spyOn(logger, "error").mockImplementation(() => undefined);
+    try {
+      expect(parseContributorAccess("anon")).toBe("account");
+      expect(parseContributorAccess("open")).toBe("account");
+      expect(error).toHaveBeenCalledWith(
+        "Unrecognised contributor_access in SETTINGS; treating it as account",
+        { value: "anon" },
+      );
+    } finally {
+      error.mockRestore();
+    }
+  });
+});
+
+describe("getContributorAccess", () => {
+  beforeEach(() => __contributorAccessTestUtils.reset());
+
+  it("is account without a SETTINGS binding", async () => {
+    expect(await getContributorAccess({})).toBe("account");
+  });
+
+  it("is account without the key", async () => {
+    const { get, binding } = store(null);
+    expect(await getContributorAccess({ SETTINGS: binding })).toBe("account");
+    expect(get).toHaveBeenCalledWith("contributor_access");
+  });
+
+  it(`caches the value per binding for ${CONTRIBUTOR_ACCESS_CACHE_MS / 1000}s`, async () => {
+    const { get, binding } = store("anonymous");
+    let now = 1_000_000;
+    expect(await getContributorAccess({ SETTINGS: binding }, () => now)).toBe("anonymous");
+    now += CONTRIBUTOR_ACCESS_CACHE_MS - 1;
+    expect(await getContributorAccess({ SETTINGS: binding }, () => now)).toBe("anonymous");
+    expect(get).toHaveBeenCalledTimes(1);
+    now += 1;
+    await getContributorAccess({ SETTINGS: binding }, () => now);
+    expect(get).toHaveBeenCalledTimes(2);
+  });
+
+  it("is account when KV fails, even after reading anonymous, and logs it", async () => {
+    const error = vi.spyOn(logger, "error").mockImplementation(() => undefined);
+    try {
+      const get = vi.fn<() => Promise<string | null>>().mockResolvedValueOnce("anonymous");
+      get.mockRejectedValue(new Error("KV down"));
+      const binding = { get } as unknown as KVNamespace;
+      let now = 0;
+      expect(await getContributorAccess({ SETTINGS: binding }, () => now)).toBe("anonymous");
+      now += CONTRIBUTOR_ACCESS_CACHE_MS;
+      expect(await getContributorAccess({ SETTINGS: binding }, () => now)).toBe("account");
+      expect(error).toHaveBeenCalledWith(
+        "Could not read contributor_access from SETTINGS; treating it as account",
+        expect.anything(),
+      );
+    } finally {
+      error.mockRestore();
+    }
   });
 });
 

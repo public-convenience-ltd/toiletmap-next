@@ -103,3 +103,13 @@ export const offlineEnv = (overrides: Partial<Record<keyof Env, unknown>> = {}):
     TEST_HYPERDRIVE: { connectionString: "postgres://test@localhost:1/none" },
     ...overrides,
   }) as unknown as Env;
+
+/**
+ * A `SETTINGS` binding with `contributor_access` set to `anonymous`, for tests of what
+ * happens to a write from a caller who is not signed in once it is past the account check
+ * (`refuseWithoutAccount`): by default, with no binding, it is refused first (401).
+ */
+export const settingsAllowingAnonymousWrites = (): KVNamespace =>
+  ({
+    get: (key: string) => Promise.resolve(key === "contributor_access" ? "anonymous" : null),
+  }) as unknown as KVNamespace;

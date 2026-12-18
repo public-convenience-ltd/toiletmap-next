@@ -6,10 +6,15 @@
  */
 import { describe, expect, it } from "vitest";
 import { createApp } from "../../src/app";
-import { offlineEnv } from "../helpers/worker";
+import { offlineEnv, settingsAllowingAnonymousWrites } from "../helpers/worker";
 
 const allow = { limit: () => Promise.resolve({ success: true }) };
-const env = offlineEnv({ RATE_LIMIT_READ: allow, RATE_LIMIT_WRITE: allow });
+// These writes are anonymous: let them past the account check to the body.
+const env = offlineEnv({
+  RATE_LIMIT_READ: allow,
+  RATE_LIMIT_WRITE: allow,
+  SETTINGS: settingsAllowingAnonymousWrites(),
+});
 
 const LOO_ID = "0123456789abcdef01234567";
 const BODY = '{"name":"A loo","location":{"lat":51.5,"lng":-0.1}}';

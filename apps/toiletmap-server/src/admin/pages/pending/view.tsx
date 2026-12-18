@@ -9,6 +9,7 @@
  */
 import type { Child } from "hono/jsx";
 import { MAX_DIRECT_MOVE_METRES } from "../../../common/constants";
+import type { ContributorAccess } from "../../../services/contributor-access";
 import { UNNAMED_CONTRIBUTOR_LABEL } from "../../../services/loo/mappers";
 import type { Coordinates, LooResponse } from "../../../services/loo/types";
 import { isLargeMove } from "../../../services/loo-write/write-guards";
@@ -121,6 +122,12 @@ export type PendingViewProps = {
   order: PendingOrder;
   notice?: string;
   readOnly: boolean;
+  /**
+   * Who may suggest changes (`contributor_access`, src/services/contributor-access.ts). With
+   * `account`, nobody new is queued for not being signed in; changes already queued that way
+   * stay and are reviewed as any other.
+   */
+  contributorAccess: ContributorAccess;
   now: Date;
   /** A link to a path on the public site, or null when the site URL is not set. */
   siteLink: (path: string) => string | null;
@@ -1165,11 +1172,20 @@ const ToiletBlock = ({ entry, props }: { entry: ReviewEntry; props: PendingViewP
 /* ------------------------------------------------------------------ Page */
 
 /** Why a change is in the queue rather than live (docs/write-safety.md), collapsed. */
-const QueueReasons = () => (
+const QueueReasons = ({ contributorAccess }: { contributorAccess: ContributorAccess }) => (
   <details class="admin-box admin-details">
     <summary>Why a change is queued</summary>
     <ul>
-      <li>The sender is not signed in, is blocked, or their account could not be checked.</li>
+      <li>
+        {contributorAccess === "anonymous"
+          ? "The sender is not signed in, is blocked, or their account could not be checked."
+          : "The sender is blocked, or their account could not be checked."}
+      </li>
+      <li>
+        {contributorAccess === "anonymous"
+          ? "People who are not signed in can suggest changes (contributor_access is anonymous)."
+          : "Contributing needs an account (contributor_access is account): changes from people who are not signed in are refused, not queued. Any queued before then are reviewed as usual."}
+      </li>
       <li>
         It moves a toilet more than {MAX_DIRECT_MOVE_METRES} m and the sender is not an admin.
       </li>
@@ -1224,7 +1240,7 @@ export const PendingPageView = (props: PendingViewProps) => {
           title="Pending changes"
           description="Changes waiting for a moderator. Approve one to put it live."
         />
-        <QueueReasons />
+        <QueueReasons contributorAccess={props.contributorAccess} />
         {notice && <Notice tone={notice.tone}>{notice.text}</Notice>}
         {props.readOnly && (
           <Notice tone="warning" announce="off">

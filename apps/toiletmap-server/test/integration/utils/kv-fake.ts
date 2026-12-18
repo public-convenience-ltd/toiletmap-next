@@ -1,7 +1,7 @@
 /**
- * In-memory stand-in for the `SETTINGS` KV namespace (the write kill switch),
- * so integration tests drive `write_mode` the way an operator would with
- * `wrangler kv key put`. Only `get` is used by the worker; `put` and
+ * In-memory stand-in for the `SETTINGS` KV namespace (the write kill switch and
+ * contributor access), so integration tests drive `write_mode` and
+ * `contributor_access` the way an operator would with `wrangler kv key put`. Only `get` is used by the worker; `put` and
  * `delete` are for the test. Each instance is a fresh binding, so the
  * worker's per-isolate cache never carries a mode from one test to the next.
  */
@@ -35,6 +35,16 @@ export class FakeKvNamespace {
   }
 }
 
-/** A fresh SETTINGS binding with `write_mode` set to `mode`. */
-export const settingsWithWriteMode = (mode: string) =>
-  new FakeKvNamespace({ write_mode: mode }).asBinding();
+/**
+ * A fresh SETTINGS binding with `write_mode` set to `mode`, and `contributor_access` when
+ * given (absent: `account`, the default).
+ */
+export const settingsWithWriteMode = (mode: string, contributorAccess?: string) =>
+  new FakeKvNamespace({
+    write_mode: mode,
+    ...(contributorAccess === undefined ? {} : { contributor_access: contributorAccess }),
+  }).asBinding();
+
+/** A fresh SETTINGS binding that lets callers who are not signed in suggest changes. */
+export const settingsAllowingAnonymous = () =>
+  new FakeKvNamespace({ contributor_access: "anonymous" }).asBinding();
