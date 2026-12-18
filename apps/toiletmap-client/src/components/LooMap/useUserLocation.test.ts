@@ -132,6 +132,30 @@ describe("useUserLocation", () => {
     expect(geolocation.clearWatch).not.toHaveBeenCalled();
   });
 
+  it.each([
+    [1, GEOLOCATION_DENIED],
+    [3, GEOLOCATION_FAILED],
+  ])("dismissError hides the message (code %i) until the next failure", (code, message) => {
+    const { geolocation, fail } = stubGeolocation();
+    const { result } = renderHook(() => useUserLocation());
+    act(() => result.current.locate());
+    fail(code);
+    expect(result.current.error).toBe(message);
+    const watches = geolocation.watchPosition.mock.calls.length;
+    const clears = geolocation.clearWatch.mock.calls.length;
+
+    act(() => result.current.dismissError());
+    expect(result.current.error).toBeNull();
+    // Dismissing neither asks again nor stops anything.
+    expect(geolocation.watchPosition).toHaveBeenCalledTimes(watches);
+    expect(geolocation.clearWatch).toHaveBeenCalledTimes(clears);
+
+    act(() => result.current.locate());
+    expect(result.current.error).toBeNull();
+    fail(code);
+    expect(result.current.error).toBe(message);
+  });
+
   it("says so when the browser has no geolocation", () => {
     const { result } = renderHook(() => useUserLocation());
     act(() => result.current.locate(vi.fn()));

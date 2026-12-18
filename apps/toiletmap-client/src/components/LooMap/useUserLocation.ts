@@ -99,5 +99,8 @@ export function useUserLocation() {
     );
   };
 
-  return { location, error, locate };
+  /** Hides the error message. Nothing else changes: a later failure shows its message again. */
+  const dismissError = () => setError(null);
+
+  return { location, error, locate, dismissError };
 }

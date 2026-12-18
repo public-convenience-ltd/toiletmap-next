@@ -233,6 +233,21 @@ describe("MapControlsPanel", () => {
     expect(screen.getByRole("alert")).toHaveTextContent("Location access is blocked.");
   });
 
+  it("dismisses the location error with its × button, focusing 'Find a toilet near me'", async () => {
+    const user = userEvent.setup();
+    const onDismissLocationError = vi.fn();
+    const props = setup({
+      locationError: "We couldn't find your location.",
+      onDismissLocationError,
+    });
+    const alert = screen.getByRole("alert");
+    await user.click(within(alert).getByRole("button", { name: "Dismiss message" }));
+    expect(onDismissLocationError).toHaveBeenCalledTimes(1);
+    // Dismissing doesn't ask for the location again.
+    expect(props.onFindNearMe).not.toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: "Find a toilet near me" })).toHaveFocus();
+  });
+
   it("shows no error by default", () => {
     setup();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
