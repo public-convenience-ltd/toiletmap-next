@@ -261,8 +261,8 @@ export const ANSWER_FEATURES = [
   "radar",
   "allGender",
 ] as const satisfies ReadonlyArray<keyof ExplorerCounts>;
-export type AnswerFeature = (typeof ANSWER_FEATURES)[number];
-export type ExplorerFeatureAnswers = Record<AnswerFeature, ExplorerAnswers>;
+type AnswerFeature = (typeof ANSWER_FEATURES)[number];
+type ExplorerFeatureAnswers = Record<AnswerFeature, ExplorerAnswers>;
 
 export interface ExplorerStatistics {
   generatedAt: string | null;

@@ -1,6 +1,6 @@
 import { Icon, type IconName } from "toiletmap-design-system";
 import {
-  type AnswerFeature,
+  ANSWER_FEATURES,
   answerBar,
   type ExplorerAnswers,
   type ExplorerStatistics,
@@ -16,8 +16,6 @@ interface ExplorerOverviewProps {
 /** "the last year" for 365 days; "the last N days" otherwise. */
 export const windowLabel = (days: number): string =>
   days === 365 ? "the last year" : `the last ${formatCount(days)} days`;
-
-const FEATURES: AnswerFeature[] = ["accessible", "noPayment", "babyChange", "radar", "allGender"];
 
 interface Meter {
   label: string;
@@ -91,7 +89,7 @@ export default function ExplorerOverview({ statistics }: ExplorerOverviewProps) 
   const covered = areas.filter((area) => area.active > 0).length;
   const period = windowLabel(verifiedWindowDays);
   const meters: Meter[] = [
-    ...FEATURES.map(
+    ...ANSWER_FEATURES.map(
       (key): Meter =>
         featureAnswers
           ? {
