@@ -39,10 +39,15 @@ export const WATCH_OPTIONS: PositionOptions = {
   timeout: 20_000,
 };
 
-/** The one retry's options: many desktops can't get a high-accuracy fix but can get this. */
+/**
+ * The one retry's options: many desktops can't get a high-accuracy fix but can get this. A
+ * coarse lookup answers quickly or not at all, so it gets a shorter timeout: the button shows
+ * nothing while it waits, and the error then comes within 30s at most, not 40s.
+ */
 export const COARSE_WATCH_OPTIONS: PositionOptions = {
   ...WATCH_OPTIONS,
   enableHighAccuracy: false,
+  timeout: 10_000,
 };
 
 /** TIMEOUT and POSITION_UNAVAILABLE: worth one more try. PERMISSION_DENIED (1) never is. */

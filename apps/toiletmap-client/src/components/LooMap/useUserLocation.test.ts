@@ -143,7 +143,13 @@ describe("useUserLocation", () => {
       expect(geolocation.clearWatch).toHaveBeenCalledWith(1);
       expect(geolocation.watchPosition).toHaveBeenCalledTimes(2);
       expect(watches[1]?.options).toEqual(COARSE_WATCH_OPTIONS);
-      expect(COARSE_WATCH_OPTIONS.enableHighAccuracy).toBe(false);
+      // Coarse, with a shorter timeout (the error comes within 20s + 10s), the same maximumAge.
+      expect(COARSE_WATCH_OPTIONS).toEqual({
+        enableHighAccuracy: false,
+        maximumAge: WATCH_OPTIONS.maximumAge,
+        timeout: 10_000,
+      });
+      expect(WATCH_OPTIONS).toMatchObject({ enableHighAccuracy: true, timeout: 20_000 });
 
       fix(position(51.5, -0.1, 900));
       expect(result.current.error).toBeNull();
