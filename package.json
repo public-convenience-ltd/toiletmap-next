@@ -31,8 +31,8 @@
     }
   },
   "devDependencies": {
-    "@biomejs/biome": "2.6.4",
-    "knip": "6.44.1",
+    "@biomejs/biome": "2.6.10",
+    "knip": "6.51.1",
     "typescript": "7.0.2",
     "wrangler": "4.156.1"
   }
