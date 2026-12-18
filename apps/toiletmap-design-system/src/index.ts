@@ -1,4 +1,19 @@
 // Components
+
+export { default as ChartFigure } from "./charts/ChartFigure";
+// Charts
+export type { LegendItem, LegendRole } from "./charts/ChartLegend";
+export { default as ChartLegend } from "./charts/ChartLegend";
+export type {
+  ProportionBarProps,
+  ProportionRole,
+  ProportionSegment,
+} from "./charts/ProportionBar";
+export { default as ProportionBar } from "./charts/ProportionBar";
+export type { ProportionRowProps } from "./charts/ProportionList";
+export { ProportionList, ProportionRow } from "./charts/ProportionList";
+export { default as Sparkline } from "./charts/Sparkline";
+export { default as StatTile } from "./charts/StatTile";
 export type { BadgeTone } from "./components/Badge/Badge";
 export { default as Badge } from "./components/Badge/Badge";
 export type { ButtonProps } from "./components/Button/Button";

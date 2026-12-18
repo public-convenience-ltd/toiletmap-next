@@ -1,0 +1,265 @@
+/*
+ * Charts: proportion bars and their rows, the legend, stat tiles, sparklines and the figure
+ * around a chart. All server-rendered SVG with geometry in attributes (no inline styles), so
+ * the same markup works under the admin's strict Content-Security-Policy. No animation.
+ */
+
+/* ------------------------------------------------------------ Proportion bar */
+
+.chart-bar {
+  display: block;
+  inline-size: 100%;
+  block-size: var(--chart-bar-height);
+  /* The track's outline is centred on its edge: let the outer half show. */
+  overflow: visible;
+  print-color-adjust: exact;
+  -webkit-print-color-adjust: exact;
+}
+
+.chart-bar__segment,
+.chart-bar__track {
+  rx: 2px;
+}
+
+.chart-bar__segment--yes {
+  fill: var(--chart-yes);
+}
+
+.chart-bar__segment--no {
+  fill: var(--chart-no);
+}
+
+.chart-bar__segment--part {
+  fill: var(--chart-series-1);
+}
+
+/* The rest of the whole: an empty bar with an outline ("we don't have it"). */
+.chart-bar__track {
+  fill: var(--chart-track);
+  stroke: var(--chart-edge);
+  stroke-width: 1px;
+}
+
+/* Behind a bar the segments fill: what shows in the gaps between them. */
+.chart-bar__gap {
+  fill: var(--chart-gap);
+}
+
+/* ------------------------------------------------------------ Rows and list */
+
+.chart-list {
+  display: grid;
+  gap: var(--space-s) var(--space-l);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+@media (min-width: 48em) {
+  .chart-list {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.chart-row {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: baseline;
+  gap: var(--space-3xs) var(--space-s);
+}
+
+.chart-row__name {
+  font-weight: 600;
+}
+
+.chart-row__figure {
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.chart-row__bar,
+.chart-row__details {
+  grid-column: 1 / -1;
+}
+
+.chart-row__details {
+  color: var(--color-text-muted);
+  font-size: var(--text--1);
+  font-variant-numeric: tabular-nums;
+}
+
+.chart-row__details > * {
+  margin: 0;
+}
+
+/* ------------------------------------------------------------ Legend */
+
+.chart-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3xs) var(--space-s);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--text--1);
+}
+
+.chart-legend__item {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-3xs);
+}
+
+.chart-legend__swatch {
+  flex: none;
+  inline-size: 1em;
+  block-size: 1em;
+  overflow: visible;
+  print-color-adjust: exact;
+  -webkit-print-color-adjust: exact;
+}
+
+/* ------------------------------------------------------------ Stat tile */
+
+.stat-tile {
+  padding: var(--space-s);
+  border: 1px solid var(--color-light-grey);
+  border-radius: var(--radius-lg);
+  background: var(--color-base-white);
+}
+
+.stat-tile__label {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: var(--text--1);
+  font-weight: 700;
+}
+
+.stat-tile__value {
+  margin: var(--space-3xs) 0 0;
+  font-size: var(--text-3);
+  font-weight: 700;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+}
+
+.stat-tile__meta {
+  margin: var(--space-3xs) 0 0;
+  color: var(--color-text-muted);
+  font-size: var(--text--1);
+}
+
+/* ------------------------------------------------------------ Sparkline */
+
+.chart-sparkline {
+  display: block;
+  inline-size: 100%;
+  block-size: 2em;
+  overflow: visible;
+  print-color-adjust: exact;
+  -webkit-print-color-adjust: exact;
+}
+
+.chart-sparkline__line {
+  fill: none;
+  stroke: var(--chart-series-1);
+  stroke-width: 2px;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  /* The drawing is stretched to its box: keep the line its own width. */
+  vector-effect: non-scaling-stroke;
+}
+
+/* A small chart under a tile's number. */
+.stat-tile > .chart-bar,
+.stat-tile > .chart-sparkline {
+  margin-block-start: var(--space-2xs);
+}
+
+/* ------------------------------------------------------------ Figure */
+
+.chart-figure {
+  display: grid;
+  gap: var(--space-s);
+  margin: 0;
+}
+
+.chart-figure__caption {
+  display: grid;
+  gap: var(--space-3xs);
+}
+
+.chart-figure__title {
+  margin: 0;
+  font-size: var(--text-1);
+}
+
+/* A grid item: let a wide table or chart inside scroll rather than stretch the page. */
+.chart-figure__body {
+  min-inline-size: 0;
+}
+
+.chart-figure__summary {
+  margin: 0;
+}
+
+.chart-figure__details > summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.chart-figure__details > summary:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-ring-offset);
+}
+
+.chart-figure__details-body {
+  margin-block-start: var(--space-2xs);
+}
+
+.chart-figure__table {
+  overflow-x: auto;
+}
+
+.chart-figure__source {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: var(--text--1);
+}
+
+/*
+ * Forced colours (Windows high contrast): the browser would leave SVG fills alone or flatten
+ * them, so map each role to a system colour itself. Yes and the counted part are the text
+ * colour, no is GrayText, the track is the page with a text-coloured outline: three different
+ * system colours, so the segments stay apart.
+ */
+@media (forced-colors: active) {
+  .chart-bar,
+  .chart-legend__swatch,
+  .chart-sparkline {
+    forced-color-adjust: none;
+  }
+
+  .chart-bar__segment--yes,
+  .chart-bar__segment--part {
+    fill: CanvasText;
+  }
+
+  .chart-bar__segment--no {
+    fill: GrayText;
+  }
+
+  .chart-bar__track {
+    fill: Canvas;
+    stroke: CanvasText;
+  }
+
+  .chart-bar__gap {
+    fill: Canvas;
+  }
+
+  .chart-sparkline__line {
+    stroke: CanvasText;
+  }
+}

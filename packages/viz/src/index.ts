@@ -7,6 +7,7 @@
  */
 export { formatChange, formatCount, formatShare, splitShares } from "./format";
 export {
+  PROPORTION_BAR_LAYOUT,
   type SegmentBox,
   type SegmentGeometry,
   type SegmentGeometryOptions,

@@ -30,6 +30,13 @@ export interface SegmentGeometry {
   remainder: SegmentBox;
 }
 
+/**
+ * The layout of a proportion bar drawn in percentages of its width (the design system's
+ * `ProportionBar` and the admin's copy): a gap of 0.6% between neighbouring segments (about
+ * 2px on a 320px bar) and at least 1% for any non-zero value, so it stays visible.
+ */
+export const PROPORTION_BAR_LAYOUT = { width: 100, gap: 0.6, minWidth: 1 } as const;
+
 const positive = (value: number | undefined) =>
   value !== undefined && Number.isFinite(value) && value > 0 ? value : 0;
 
