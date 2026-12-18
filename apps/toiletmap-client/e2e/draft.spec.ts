@@ -11,6 +11,10 @@ import { openEditForm } from "./support/form";
  * fixtures.ts). The unsafe returnTo values are src/pages/auth/_auth.test.ts.
  */
 test.describe("drafts across sign-in", () => {
+  // Anonymous changes are allowed only while contributor_access is `anonymous`
+  // (support/contributorAccess.ts); the default refuses them.
+  test.use({ contributorAccess: "anonymous" });
+
   test("a signed-out edit is restored on the edit page after signing in", async ({
     page,
     context,

@@ -88,6 +88,10 @@ contributorTest.describe("restore a removed toilet (signed in, no permissions)",
 });
 
 test.describe("restore a removed toilet (anonymous)", () => {
+  // Anonymous changes are allowed only while contributor_access is `anonymous`
+  // (support/contributorAccess.ts); the default refuses them.
+  test.use({ contributorAccess: "anonymous" });
+
   test("an anonymous restore is queued with its note", async ({ page, loos }) => {
     const loo = await loos.create({}, "restore anonymous");
     await reportLooViaApi(await issueAccessToken(), loo.id, { reason: "not_public" });

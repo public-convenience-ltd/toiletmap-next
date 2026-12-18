@@ -1,8 +1,10 @@
 import { chromium, type FullConfig } from "@playwright/test";
+import { writeContributorAccess } from "./support/contributorAccess";
 import { checkDatabase, e2eDatabaseUrl, sweepE2eRows } from "./support/db";
 import { AUTH_URL, CLIENT_URL, SERVER_URL } from "./support/env";
 import { blockRemoteHosts } from "./support/network";
 import { CLIENT_PORT } from "./support/ports";
+import { injectedSessionState } from "./support/session";
 
 const fail = (message: string): never => {
   throw new Error(`\n\n[e2e setup] ${message}\n`);
@@ -14,7 +16,9 @@ const fail = (message: string): never => {
  *     the e2e client configuration is missing;
  *  2. removes rows left over by earlier aborted runs (only other runs' rows
  *     older than an hour, see sweepE2eRows);
- *  3. warms up the Vite dev servers so dependency optimisation reloads happen
+ *  3. sets the server's `contributor_access` back to its default, `account` (deletes the key a
+ *     run that was stopped may have left; support/contributorAccess.ts);
+ *  4. warms up the Vite dev servers so dependency optimisation reloads happen
  *     here rather than in the middle of a test.
  */
 export default async function globalSetup(_config: FullConfig): Promise<void> {
@@ -60,6 +64,8 @@ export default async function globalSetup(_config: FullConfig): Promise<void> {
     );
   }
 
+  await writeContributorAccess(null);
+
   await warmUp();
 }
 
@@ -69,7 +75,11 @@ async function warmUp(): Promise<void> {
 
   const browser = await chromium.launch();
   try {
-    const context = await browser.newContext({ baseURL: CLIENT_URL });
+    // Signed in, so /loos/add is the form (signed out it is the sign-in prompt, with no map).
+    const context = await browser.newContext({
+      baseURL: CLIENT_URL,
+      storageState: await injectedSessionState(),
+    });
     await blockRemoteHosts(context);
     const page = await context.newPage();
     for (const path of ["/", "/loos/add"]) {

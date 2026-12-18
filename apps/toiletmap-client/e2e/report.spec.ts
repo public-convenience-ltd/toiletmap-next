@@ -145,6 +145,10 @@ authedTest.describe("report a problem (trusted)", () => {
 });
 
 test.describe("report a problem (anonymous)", () => {
+  // Anonymous changes are allowed only while contributor_access is `anonymous`
+  // (support/contributorAccess.ts); the default refuses them.
+  test.use({ contributorAccess: "anonymous" });
+
   test("the report is queued with only the report fields, and the toilet stays", async ({
     page,
     loos,

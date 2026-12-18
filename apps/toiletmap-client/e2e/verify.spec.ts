@@ -20,6 +20,9 @@ const formatDate = (date: Date) =>
   }).format(date);
 
 test.describe("verify", () => {
+  // The default: no account is needed to verify, though one is needed to edit.
+  test.use({ contributorAccess: "account" });
+
   test("an anonymous 'Yes' updates Last verified", async ({ page, loos }) => {
     const loo = await loos.create({}, "verify anonymous");
     const before = await getLoo(loo.id);

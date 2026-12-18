@@ -118,9 +118,23 @@ cookies. On Chromium it uses the real flow through the mock Auth0 page. WebKit r
 **Who writes directly.** The e2e server runs with `ENVIRONMENT=development` and no Auth0
 Management API, so nobody counts as blocked: every signed-in write goes live. The mock "Test
 User" (`access:admin`) backs `authedTest` and the `loos` fixture. `contributorTest` signs in as
-`CONTRIBUTOR` (`support/api.ts`) through the mock's "Someone else" form, with no permissions. Plain `test` is signed out, so it exercises
-the queued path. Blocked users are covered by the server's integration tests. See
+`CONTRIBUTOR` (`support/api.ts`) through the mock's "Someone else" form, with no permissions. Plain `test` is signed out.
+Blocked users are covered by the server's integration tests. See
 [write safety](../../../docs/write-safety.md).
+
+**Contributing without an account.** The server runs with its default `contributor_access`,
+`account`: signed out, the add, edit and report pages are the "Want to contribute toilet
+data?" prompt (`sign-in-to-contribute.spec.ts`), so tests that need a form sign in. A describe
+that needs one value says `test.use({ contributorAccess: "anonymous" })` (the queued path:
+`anonymous.spec.ts`, `draft.spec.ts`, and the anonymous describes of `report`, `restore` and
+`feedback`) or `"account"` (`sign-in-to-contribute.spec.ts`, `verify.spec.ts`, the prompt
+screenshots). Its tests then hold a lock shared by all workers (a file in the system temp
+folder, per server port) while `support/contributorAccess.ts` writes the key to the local
+server's KV store with `wrangler kv key put --local`, as the
+[kill-switch runbook](../../../docs/runbooks/kill-switch.md#contributor-access) does, and waits
+for the server and the site to answer with it (up to about 20 seconds after a change). Tests
+that don't ask work under either value. The global setup and teardown delete the key, so a dev
+server reused afterwards is back to the default.
 
 **Forms.** Every save goes through the review sheet: `looForm(page).submit()` clicks both
 buttons. `enterCoordinates` (`support/form.ts`) types into the location picker's "Enter

@@ -10,6 +10,10 @@ import { jsonBody, looForm, nextSave, openEditForm, QUESTIONS } from "./support/
  * off the map until a moderator approves it.
  */
 test.describe("anonymous edits", () => {
+  // Anonymous changes are allowed only while contributor_access is `anonymous`
+  // (support/contributorAccess.ts); the default refuses them.
+  test.use({ contributorAccess: "anonymous" });
+
   test("a logged-out edit is queued for review with only the changed field", async ({
     page,
     context,

@@ -1,4 +1,4 @@
-import { type BrowserContext, test as base, expect, type Page } from "@playwright/test";
+import { test as base, expect, type Page } from "@playwright/test";
 import {
   type ApiLoo,
   CONTRIBUTOR,
@@ -6,14 +6,13 @@ import {
   e2eName,
   issueAccessToken,
   type LooInput,
-  type MockUser,
   randomFixtureLocation,
 } from "./api";
+import { type ContributorAccess, withContributorAccess } from "./contributorAccess";
 import { deleteLoos, deletePendingChanges } from "./db";
 import { CLIENT_URL } from "./env";
 import { blockRemoteHosts } from "./network";
-
-export type StorageState = Awaited<ReturnType<BrowserContext["storageState"]>>;
+import { injectedSessionState, type StorageState } from "./session";
 
 /** Creates toilets for one test and deletes them (plus pending changes) afterwards. */
 interface LooFactory {
@@ -27,6 +26,13 @@ interface LooFactory {
 
 type TestFixtures = {
   loos: LooFactory;
+  /**
+   * The `contributor_access` a describe needs (`test.use({ contributorAccess: "anonymous" })`),
+   * or null for tests that work under either (support/contributorAccess.ts).
+   */
+  contributorAccess: ContributorAccess | null;
+  /** Holds `contributorAccess` for the whole test, when it is set. */
+  contributorAccessHeld: undefined;
 };
 
 type WorkerFixtures = {
@@ -51,29 +57,29 @@ async function signInThroughMockAuth(page: Page): Promise<void> {
   );
 }
 
-/**
- * The cookies /auth/callback would set (src/pages/auth/callback.ts), built from
- * a token issued by the mock Auth0 server (for `user`, or the default trusted
- * "Test User"), minus the `Secure` flag.
- * `id_token` is omitted: nothing in the client reads it after sign-in.
- */
-async function injectedSessionState(user?: MockUser): Promise<StorageState> {
-  const accessToken = await issueAccessToken(user);
-  const { hostname } = new URL(CLIENT_URL);
-  const expires = Math.floor(Date.now() / 1000) + 86_400;
-  const cookie = { domain: hostname, path: "/", expires, secure: false, sameSite: "Lax" as const };
-  return {
-    cookies: [
-      { ...cookie, name: "access_token", value: accessToken, httpOnly: true },
-      { ...cookie, name: "signed_in", value: "1", httpOnly: false },
-      // The default "Test User" has access:admin; a MockUser has no permissions.
-      ...(user ? [] : [{ ...cookie, name: "admin_link", value: "1", httpOnly: false }]),
-    ],
-    origins: [],
-  };
-}
+/** How long a test that needs a `contributor_access` may wait for the others that need one. */
+const CONTRIBUTOR_ACCESS_WAIT_MS = 300_000;
 
 export const test = base.extend<TestFixtures, WorkerFixtures>({
+  contributorAccess: [null, { option: true }],
+
+  contributorAccessHeld: [
+    async ({ contributorAccess }, use, testInfo) => {
+      if (!contributorAccess) {
+        await use(undefined);
+        return;
+      }
+      // Waiting for the lock, and up to ~20 s for a changed value to reach the site.
+      testInfo.setTimeout(testInfo.timeout + CONTRIBUTOR_ACCESS_WAIT_MS + 60_000);
+      await withContributorAccess(
+        contributorAccess,
+        () => use(undefined),
+        CONTRIBUTOR_ACCESS_WAIT_MS,
+      );
+    },
+    { auto: true },
+  ],
+
   context: async ({ context }, use) => {
     await blockRemoteHosts(context);
     await use(context);

@@ -81,6 +81,18 @@ test.describe("feedback", () => {
     });
   });
 
+  test("is linked from the footer", async ({ page }) => {
+    await openFeedback(page);
+    await expect(
+      page.locator("footer").getByRole("link", { name: "Feedback", exact: true }),
+    ).toHaveAttribute("href", "/feedback");
+  });
+});
+
+test.describe("feedback from the report page", () => {
+  // Signed out, the report page is a form only while anonymous changes are allowed.
+  test.use({ contributorAccess: "anonymous" });
+
   test("'Report a problem → Something else' sends a message about that toilet", async ({
     page,
     loos,
@@ -112,13 +124,6 @@ test.describe("feedback", () => {
 
     const [row] = await stored(text);
     expect(row).toMatchObject({ route: `/loos/${loo.id}`, email: null });
-  });
-
-  test("is linked from the footer", async ({ page }) => {
-    await openFeedback(page);
-    await expect(
-      page.locator("footer").getByRole("link", { name: "Feedback", exact: true }),
-    ).toHaveAttribute("href", "/feedback");
   });
 });
 

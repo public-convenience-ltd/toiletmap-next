@@ -1,5 +1,5 @@
 import type { Page, TestInfo } from "@playwright/test";
-import { expect, test } from "./support/fixtures";
+import { authedTest, expect, test } from "./support/fixtures";
 import { looForm, openEditForm, SAVED_BANNER_TEXT, toasts } from "./support/form";
 import {
   collapseDetails,
@@ -65,7 +65,18 @@ test.describe("key-state screenshots @screenshots", () => {
     await shot(page, testInfo, "02b-panel-collapsed");
   });
 
-  test("edit form, review sheet and discard dialog", async ({ page, loos }, testInfo) => {
+  test("page not found", async ({ page }, testInfo) => {
+    const response = await page.goto("/no-such-page");
+    expect(response?.status()).toBe(404);
+    await expect(page.getByRole("heading", { name: "We can't find that page" })).toBeVisible();
+    await shot(page, testInfo, "08-not-found");
+  });
+});
+
+// Signed in: signed out, while contributing needs an account, the forms are the sign-in prompt
+// (below).
+authedTest.describe("key-state screenshots, signed in @screenshots", () => {
+  authedTest("edit form, review sheet and discard dialog", async ({ page, loos }, testInfo) => {
     const loo = await loos.create({}, "screenshot form");
     const form = await openEditForm(page, loo.id);
     await shot(page, testInfo, "03-edit-form");
@@ -83,13 +94,13 @@ test.describe("key-state screenshots @screenshots", () => {
     await shot(page, testInfo, "05-discard-dialog");
   });
 
-  test("add form", async ({ page }, testInfo) => {
+  authedTest("add form", async ({ page }, testInfo) => {
     await page.goto("/loos/add?lat=51.5034&lng=-0.1276&zoom=17");
     await expect(looForm(page).heading).toHaveText("Add a toilet");
     await shot(page, testInfo, "06-add-form");
   });
 
-  test("report a problem: confirm step", async ({ page, loos }, testInfo) => {
+  authedTest("report a problem: confirm step", async ({ page, loos }, testInfo) => {
     const loo = await loos.create({}, "screenshot report");
     await page.goto(`/loos/${loo.id}/remove`);
     await expect(page.getByRole("heading", { level: 1 })).toHaveText(/^Report a problem with /);
@@ -98,11 +109,35 @@ test.describe("key-state screenshots @screenshots", () => {
     await expect(page.getByRole("heading", { name: "Check your report" })).toBeVisible();
     await shot(page, testInfo, "07-report-confirm");
   });
+});
 
-  test("page not found", async ({ page }, testInfo) => {
-    const response = await page.goto("/no-such-page");
-    expect(response?.status()).toBe(404);
-    await expect(page.getByRole("heading", { name: "We can't find that page" })).toBeVisible();
-    await shot(page, testInfo, "08-not-found");
+test.describe("key-state screenshots, the sign-in prompt @screenshots", () => {
+  test.use({ contributorAccess: "account" });
+
+  test("sign-in prompt: add", async ({ page }, testInfo) => {
+    await page.goto("/loos/add?lat=51.5034&lng=-0.1276&zoom=17");
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText(
+      "Want to contribute toilet data?",
+    );
+    await shot(page, testInfo, "12-sign-in-prompt-add");
+    await page.screenshot({
+      path: `test-results/screenshots/${testInfo.project.name}/12-sign-in-prompt-add-full.png`,
+      fullPage: true,
+      animations: "disabled",
+    });
+  });
+
+  test("sign-in prompt: edit", async ({ page, loos }, testInfo) => {
+    const loo = await loos.create({}, "screenshot prompt");
+    await page.goto(`/loos/${loo.id}/edit`);
+    await expect(
+      page.getByText(`To edit ${loo.name}, sign in or create an account.`),
+    ).toBeVisible();
+    await shot(page, testInfo, "13-sign-in-prompt-edit");
+    await page.screenshot({
+      path: `test-results/screenshots/${testInfo.project.name}/13-sign-in-prompt-edit-full.png`,
+      fullPage: true,
+      animations: "disabled",
+    });
   });
 });

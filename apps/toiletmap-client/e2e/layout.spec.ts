@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 import { e2eName } from "./support/api";
-import { expect, test } from "./support/fixtures";
+import { authedTest, expect, test } from "./support/fixtures";
 import { openEditForm } from "./support/form";
 import { expectNoHorizontalOverflow } from "./support/layout";
 import { collapseDetails, expandDetails, expectDetailsExpanded, waitForMap } from "./support/map";
@@ -24,49 +24,53 @@ test.describe("layout", () => {
     await expect(page.locator(".toilet-panel h2")).toBeVisible();
     await expectNoHorizontalOverflow(page);
   });
+});
 
-  test("the edit form has no horizontal overflow", async ({ page, loos }) => {
+// Signed in: signed out, while contributing needs an account, these pages are the sign-in
+// prompt (sign-in-to-contribute.spec.ts checks its layout).
+authedTest.describe("layout of the forms", () => {
+  authedTest("the edit form has no horizontal overflow", async ({ page, loos }) => {
     const loo = await loos.create({ noPayment: false, paymentDetails: "20p" }, "layout edit");
     await openEditForm(page, loo.id);
     await expectNoHorizontalOverflow(page);
   });
 
-  test("the add form has no horizontal overflow", async ({ page }) => {
+  authedTest("the add form has no horizontal overflow", async ({ page }) => {
     await page.goto("/loos/add");
     await expect(page.getByRole("heading", { level: 1 })).toHaveText("Add a toilet");
     await expectNoHorizontalOverflow(page);
   });
 
-  test("the edit form with the picker moving and the review sheet open has no horizontal overflow", async ({
-    page,
-    loos,
-  }) => {
-    const loo = await loos.create({ noPayment: false, paymentDetails: "20p" }, "layout review");
-    const form = await openEditForm(page, loo.id);
-    await form.picker.changeLocation.click();
-    await expect(form.picker.useLocation).toBeVisible();
-    await expectNoHorizontalOverflow(page);
-    await form.picker.cancel.click();
+  authedTest(
+    "the edit form with the picker moving and the review sheet open has no horizontal overflow",
+    async ({ page, loos }) => {
+      const loo = await loos.create({ noPayment: false, paymentDetails: "20p" }, "layout review");
+      const form = await openEditForm(page, loo.id);
+      await form.picker.changeLocation.click();
+      await expect(form.picker.useLocation).toBeVisible();
+      await expectNoHorizontalOverflow(page);
+      await form.picker.cancel.click();
 
-    await page
-      .getByRole("region", { name: "When is it open?" })
-      .getByText("Set the hours", { exact: true })
-      .click();
-    await page
-      .getByRole("region", { name: "When is it open?" })
-      .getByText("Different each day", { exact: true })
-      .click();
-    await expectNoHorizontalOverflow(page);
+      await page
+        .getByRole("region", { name: "When is it open?" })
+        .getByText("Set the hours", { exact: true })
+        .click();
+      await page
+        .getByRole("region", { name: "When is it open?" })
+        .getByText("Different each day", { exact: true })
+        .click();
+      await expectNoHorizontalOverflow(page);
 
-    await form.notes.fill(
-      "A long note that should wrap inside the review sheet on a narrow phone.",
-    );
-    await form.save.click();
-    await expect(form.review).toBeVisible();
-    await expectNoHorizontalOverflow(page);
-  });
+      await form.notes.fill(
+        "A long note that should wrap inside the review sheet on a narrow phone.",
+      );
+      await form.save.click();
+      await expect(form.review).toBeVisible();
+      await expectNoHorizontalOverflow(page);
+    },
+  );
 
-  test("the report page has no horizontal overflow", async ({ page, loos }) => {
+  authedTest("the report page has no horizontal overflow", async ({ page, loos }) => {
     const loo = await loos.create({}, "layout report");
     await page.goto(`/loos/${loo.id}/remove`);
     await expect(page.getByRole("group", { name: "What's wrong with this toilet?" })).toBeVisible();
@@ -274,38 +278,6 @@ test.describe("page shell", () => {
     }
   });
 
-  test("form pages scroll the document, not <main>", { tag: "@not-landscape" }, async ({
-    page,
-    loos,
-  }) => {
-    const loo = await loos.create({}, "shell forms");
-    // Short enough that every form is taller than the screen.
-    await page.setViewportSize({ width: 360, height: 480 });
-    const pages: [string, () => Promise<unknown>][] = [
-      ["/loos/add", () => expect(page.getByRole("heading", { level: 1 })).toBeVisible()],
-      [`/loos/${loo.id}/edit`, () => openEditForm(page, loo.id)],
-      [
-        `/loos/${loo.id}/remove`,
-        () =>
-          expect(page.getByRole("group", { name: "What's wrong with this toilet?" })).toBeVisible(),
-      ],
-    ];
-    for (const [path, ready] of pages) {
-      if (!path.endsWith("/edit")) await page.goto(path);
-      await ready();
-      const shell = await pageShell(page);
-      expect(shell.bodyOverflowY, path).toBe("visible");
-      expect(shell.mainOverflowY, path).toBe("visible");
-      expect(shell.bodyHeight, path).toBeGreaterThan(shell.viewportHeight);
-      expect(shell.documentHeight, path).toBeGreaterThan(shell.viewportHeight);
-      await page.evaluate(() => window.scrollTo(0, 100));
-      expect(
-        await page.evaluate(() => window.scrollY),
-        `${path}: the document scrolls`,
-      ).toBeGreaterThan(0);
-    }
-  });
-
   test("the dataset page scrolls the document (no export bucket in dev)", {
     tag: "@not-landscape",
   }, async ({ page }) => {
@@ -444,4 +416,41 @@ test.describe("map controls and the safe-area insets @not-landscape", () => {
       expect(after.controlsFromBottom).toBe(before.controlsFromBottom + (footer ? 0 : 34));
     });
   }
+});
+
+authedTest.describe("page shell of the forms", () => {
+  authedTest(
+    "form pages scroll the document, not <main>",
+    { tag: "@not-landscape" },
+    async ({ page, loos }) => {
+      const loo = await loos.create({}, "shell forms");
+      // Short enough that every form is taller than the screen.
+      await page.setViewportSize({ width: 360, height: 480 });
+      const pages: [string, () => Promise<unknown>][] = [
+        ["/loos/add", () => expect(page.getByRole("heading", { level: 1 })).toBeVisible()],
+        [`/loos/${loo.id}/edit`, () => openEditForm(page, loo.id)],
+        [
+          `/loos/${loo.id}/remove`,
+          () =>
+            expect(
+              page.getByRole("group", { name: "What's wrong with this toilet?" }),
+            ).toBeVisible(),
+        ],
+      ];
+      for (const [path, ready] of pages) {
+        if (!path.endsWith("/edit")) await page.goto(path);
+        await ready();
+        const shell = await pageShell(page);
+        expect(shell.bodyOverflowY, path).toBe("visible");
+        expect(shell.mainOverflowY, path).toBe("visible");
+        expect(shell.bodyHeight, path).toBeGreaterThan(shell.viewportHeight);
+        expect(shell.documentHeight, path).toBeGreaterThan(shell.viewportHeight);
+        await page.evaluate(() => window.scrollTo(0, 100));
+        expect(
+          await page.evaluate(() => window.scrollY),
+          `${path}: the document scrolls`,
+        ).toBeGreaterThan(0);
+      }
+    },
+  );
 });
