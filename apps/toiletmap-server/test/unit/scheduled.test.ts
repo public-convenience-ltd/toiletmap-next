@@ -216,7 +216,7 @@ describe("handleScheduled: the daily summary", () => {
     expect(posted(fetchImpl)).toEqual([
       [
         "*Toilet Map: the last 24 hours.*",
-        "• 2 toilets added, 5 edits, 1 confirmed still there",
+        "• 2 toilets added, 5 edits, 1 verified",
         "• 3 changes waiting for review (oldest 2 days)",
         "• Dataset export: published (14,203 toilets)",
         `<${ORIGIN}/admin|Open the admin>`,

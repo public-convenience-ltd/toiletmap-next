@@ -177,7 +177,7 @@ const ACTIVITY_ROWS: Array<{ key: keyof InsightsOverview["activity"]; label: str
   { key: "edits", label: "Edits" },
   { key: "removals", label: "Removed from the map" },
   { key: "restores", label: "Put back on the map" },
-  { key: "confirmations", label: "Confirmed still there" },
+  { key: "confirmations", label: "Verified" },
   { key: "approved", label: "Changes approved" },
   { key: "rejected", label: "Changes rejected" },
 ];

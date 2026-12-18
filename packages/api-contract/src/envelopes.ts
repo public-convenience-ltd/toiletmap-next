@@ -198,7 +198,7 @@ export const ContributionsResponseSchema = z.object({
       edited: contributionCount("Edits to toilets."),
       removed: contributionCount("Toilets taken off the map."),
       restored: contributionCount("Toilets put back on the map."),
-      confirmed: contributionCount('"Still here" confirmations.'),
+      confirmed: contributionCount("Verifications that a toilet's details are correct."),
     })
     .describe("How many of each change the account made on the map, from the audit trail."),
   awaiting: z

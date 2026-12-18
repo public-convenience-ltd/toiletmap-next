@@ -690,7 +690,7 @@ export const buildOpenApiDocument = (): OpenAPIObject => {
       "/api/loos/{id}/verify": {
         post: {
           tags: ["Loos"],
-          summary: "Confirm a loo is still there",
+          summary: "Verify a loo's details",
           description:
             "Anyone may verify: no account is needed. Anonymous callers, and signed-in callers who are blocked or whose block status cannot be confirmed, share the 1/min queued-write limit. Sets `verifiedAt` to now and changes nothing else (`updatedAt` is unchanged). No request body.",
           parameters: idPathParameters,
