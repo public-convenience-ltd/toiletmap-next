@@ -48,13 +48,13 @@ select.select {
 
 .overview {
   display: grid;
-  gap: var(--space-m);
+  gap: var(--space-s) var(--space-m);
 }
 
 .headline {
   display: grid;
   gap: var(--space-2xs);
-  padding: var(--space-m);
+  padding: var(--space-s);
   border-radius: var(--radius-lg);
   background: var(--color-primary-navy);
   color: var(--color-base-white);
@@ -91,27 +91,37 @@ select.select {
   font-size: var(--text--1);
 }
 
+/*
+ * The figures, one row each. On a phone: the name and the figure on a line, the bar under
+ * them, then the muted line. From 600px: the name, the bar and the figure in columns that
+ * line up across the rows (a subgrid), the muted line under the bar.
+ */
 .meters {
   margin: 0;
   padding: 0;
   list-style: none;
   display: grid;
-  gap: var(--space-s);
+  gap: var(--space-2xs);
+  line-height: 1.35;
 }
 
-/*
- * A meter row: the name and figure on one line (the figure drops under the name when they
- * don't fit), then the bar and the lines under it, each a full row.
- */
-.meter {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  gap: var(--space-3xs) var(--space-s);
+.meter,
+.meterAll {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 0.125em var(--space-s);
   align-items: baseline;
 }
 
+/* Verified, of all toilets rather than the answered ones: set off from the features. */
+.meterAll {
+  padding-top: var(--space-2xs);
+  border-top: 1px solid rgba(10, 22, 94, 0.15);
+}
+
 .meterName {
+  grid-column: 1;
+  grid-row: 1;
   display: inline-flex;
   align-items: center;
   gap: var(--space-2xs);
@@ -119,7 +129,19 @@ select.select {
 }
 
 .meterFigure {
+  grid-column: 2;
+  grid-row: 1;
+  justify-self: end;
+  text-align: end;
   font-variant-numeric: tabular-nums;
+}
+
+/* Words where the bar would be: no answers, or too few for a share. */
+.meterInstead {
+  grid-column: 1 / -1;
+  grid-row: 2;
+  font-size: var(--text--1);
+  color: var(--color-text-muted);
 }
 
 /*
@@ -130,7 +152,9 @@ select.select {
  * track's border) is over 3:1 on white. Its height follows the text size.
  */
 .meterTrack {
-  flex-basis: 100%;
+  grid-column: 1 / -1;
+  grid-row: 2;
+  align-self: center;
   display: flex;
   height: 0.75em;
   border: 1px solid var(--color-neutral-grey);
@@ -165,40 +189,40 @@ select.select {
 }
 
 .meterDetail {
-  flex-basis: 100%;
+  grid-column: 1 / -1;
+  grid-row: 3;
   font-size: var(--text--1);
   color: var(--color-text-muted);
   font-variant-numeric: tabular-nums;
 }
 
-/* How many toilets a feature's figure is of. Under half: darker text and a bold share. */
-.meterCoverage,
-.meterCoverageLow {
-  flex-basis: 100%;
-  font-size: var(--text--1);
-}
-
-.meterCoverage {
-  color: var(--color-text-muted);
+.nowrap {
+  white-space: nowrap;
 }
 
 .meterPanel {
   display: grid;
-  gap: var(--space-s);
+  gap: var(--space-xs);
 }
 
-.meterHeading {
-  margin: var(--space-2xs) 0 0;
-  font-size: var(--text-1);
-}
-
-/* The overview's key to the bars' colours. */
-.barKey {
+/* The key to the bars' colours, and what the figures are of. */
+.meterCaption {
   margin: 0;
   display: flex;
   flex-wrap: wrap;
+  justify-content: space-between;
   gap: var(--space-3xs) var(--space-s);
   font-size: var(--text--1);
+}
+
+.meterCaptionText {
+  color: var(--color-text-muted);
+}
+
+.barKey {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3xs) var(--space-s);
 }
 
 .barKeyItem {
@@ -221,9 +245,68 @@ select.select {
   color: var(--color-text-muted);
 }
 
+/* The prompt to contribute, and "How to read these figures" beside it (under it once open). */
+.overviewFooter {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-3xs) var(--space-s);
+}
+
+.overviewHelp {
+  font-size: var(--text--1);
+}
+
+.overviewHelp[open] {
+  flex-basis: 100%;
+}
+
+.overviewHelp > summary {
+  cursor: pointer;
+  color: var(--color-text-muted);
+}
+
+.overviewHelp > .overviewNote {
+  margin-top: var(--space-3xs);
+}
+
+@media (min-width: 600px) {
+  .meters {
+    grid-template-columns: fit-content(14rem) minmax(6rem, 1fr) max-content;
+    column-gap: var(--space-s);
+  }
+
+  .meter,
+  .meterAll {
+    grid-column: 1 / -1;
+    grid-template-columns: subgrid;
+    align-items: center;
+  }
+
+  .meterTrack {
+    grid-column: 2;
+    grid-row: 1;
+  }
+
+  .meterFigure {
+    grid-column: 3;
+  }
+
+  .meterInstead {
+    grid-column: 2;
+    grid-row: 1;
+  }
+
+  .meterDetail {
+    grid-column: 2 / -1;
+    grid-row: 2;
+  }
+}
+
 @media (min-width: 768px) {
   .overview {
-    grid-template-columns: minmax(16rem, 1fr) 2fr;
+    grid-template-columns: minmax(14rem, 1fr) 2fr;
     align-items: start;
   }
 }

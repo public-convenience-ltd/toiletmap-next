@@ -71,7 +71,10 @@ test.describe("explorer", () => {
   }, testInfo) => {
     await openExplorer(page);
     const overview = page.locator("[data-explorer-overview]");
-    const meters = overview.getByRole("list", { name: "Toilets on the map with each feature" });
+    const meters = overview.getByRole("list", {
+      name: "Toilets on the map: features and verification",
+    });
+    await expect(overview).toContainText("Share of the toilets we have an answer for");
 
     // Five features, each a share (or, with few answers, counts) and how many have an answer.
     await expect(meters.locator("[data-explorer-meter='feature']")).toHaveCount(5);
@@ -80,12 +83,14 @@ test.describe("explorer", () => {
       /(\d+%|under 1%|over 99%) of toilets we have an answer for|answers? says? yes|No answers yet\./,
     );
     await expect(accessible).toContainText(
-      /We have an answer for (\d+%|under 1%|over 99%) of toilets \([\d,]+ of [\d,]+\)\./,
+      /answers for (\d+%|under 1%|over 99%) of toilets \([\d,]+ of [\d,]+\)/i,
     );
-    const upToDate = overview.getByRole("list", { name: "How up to date" });
-    await expect(upToDate.getByRole("listitem")).toContainText(
-      /Verified in the last year.*of all toilets[\d,]+ verified · [\d,]+ not verified/,
+    // Verified is the last row, of all toilets.
+    const verified = meters.locator("[data-explorer-meter='all']");
+    await expect(verified).toContainText(
+      /Verified in the last year.*of all toilets[\d,]+ verified · [\d,]+ not verified · share of all toilets/,
     );
+    await overview.getByText("How to read these figures").click();
     await expect(overview.locator("[data-explorer-overview-note]")).toContainText(
       "Verified means someone confirmed a toilet's details in the last year.",
     );
