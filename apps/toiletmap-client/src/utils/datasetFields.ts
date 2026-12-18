@@ -174,12 +174,12 @@ export const DATASET_FIELD_GROUPS: readonly DatasetFieldGroup[] = [
         name: "updated_at",
         type: DATE_TIME,
         meaning:
-          "When the details last changed. Confirming them (`verified_at`) does not change it.",
+          "When the details last changed. Verifying them (`verified_at`) does not change it.",
       },
       {
         name: "verified_at",
         type: DATE_TIME,
-        meaning: "When someone last confirmed on the map that the details are correct.",
+        meaning: "When someone last verified on the map that the details are correct.",
       },
     ],
   },

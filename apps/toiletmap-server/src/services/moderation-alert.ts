@@ -195,7 +195,7 @@ export const dailySummaryText = (
     counted(activity.edits, "edit", "edits"),
     counted(activity.removals, "removed"),
     counted(activity.restores, "put back"),
-    counted(activity.confirmations, "confirmed still there"),
+    counted(activity.confirmations, "verified"),
   ]).join(", ");
 
   const wait =

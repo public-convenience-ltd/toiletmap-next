@@ -79,7 +79,7 @@ describe("Contributions", () => {
     // A kind with no changes is left out.
     const summary = container.firstElementChild as HTMLElement;
     expect(summary.tagName).toBe("UL");
-    expect(items(summary)).toEqual(["Toilets added: 1", "Edits: 4", "Details confirmed: 2"]);
+    expect(items(summary)).toEqual(["Toilets added: 1", "Edits: 4", "Details verified: 2"]);
 
     expect(
       screen.getAllByRole("heading", { level: 2 }).map((heading) => heading.textContent),
@@ -106,7 +106,7 @@ describe("Contributions", () => {
 
     const onMap = section("On the map");
     expect(items(onMap)).toEqual([
-      "Confirmed: Station, 04/12/2026, 12:00 PM",
+      "Verified: Station, 04/12/2026, 12:00 PM",
       "Edited: Unnamed Toilet, 03/12/2026, 12:00 PM",
       "Added: Station, 01/11/2026, 08:05 AM",
     ]);
