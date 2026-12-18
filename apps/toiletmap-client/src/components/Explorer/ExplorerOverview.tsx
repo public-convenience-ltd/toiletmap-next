@@ -1,10 +1,11 @@
 import { Icon, type IconName } from "toiletmap-design-system";
 import {
   ANSWER_FEATURES,
-  answerBar,
   type ExplorerAnswers,
   type ExplorerStatistics,
   formatCount,
+  formatShare,
+  summariseAnswers,
 } from "../../api/explorer";
 import { FEATURE_ICONS, FEATURE_LABELS } from "../../api/looFeatures";
 import styles from "./Explorer.module.css";
@@ -17,111 +18,118 @@ interface ExplorerOverviewProps {
 export const windowLabel = (days: number): string =>
   days === 365 ? "the last year" : `the last ${formatCount(days)} days`;
 
-interface Meter {
+/** The page's "Find toilets" section (src/pages/explorer/index.astro), where a toilet's page is a click away. */
+const FIND_HREF = "#find";
+
+interface Named {
   label: string;
   icon: IconName;
-  answers: ExplorerAnswers;
-  /**
-   * `known`: the headline is yes of the toilets where the answer is known, and the bar has
-   * three parts. `all`: the headline is yes of all toilets (Verified, which has no unknown,
-   * and every feature when the response has no answers).
-   */
-  kind: "known" | "all";
-  /** The words for yes and no in the counts ("verified", "not verified"). */
-  words?: { yes: string; no: string };
 }
 
-/** The counts under a bar, the text equivalent of its segments. */
-function countsText({ answers, kind, words }: Meter): string {
-  const yes = `${formatCount(answers.yes)} ${words?.yes ?? "yes"}`;
-  if (kind === "all" && !words) return `${formatCount(answers.yes)} toilets`;
-  const no = `${formatCount(answers.no)} ${words?.no ?? "no"}`;
-  return kind === "known"
-    ? `${yes}, ${no}, ${formatCount(answers.unknown)} not known`
-    : `${yes}, ${no}`;
-}
-
-function MeterRow(meter: Meter) {
-  const { label, icon, answers, kind } = meter;
-  const bar = answerBar(answers);
-  const noneKnown = kind === "known" && answers.yes + answers.no === 0;
+function MeterName({ label, icon }: Named) {
   return (
-    <li class={styles.meter} data-explorer-meter={kind}>
-      <span class={styles.meterName}>
-        <Icon icon={icon} size="small" />
-        {label}
-      </span>
+    <span class={styles.meterName}>
+      <Icon icon={icon} size="small" />
+      {label}
+    </span>
+  );
+}
+
+/** A bar whose dark part is `width` percent; the rest is no (grey) or, without `no`, the empty track. */
+function Bar({ width, no = false }: { width: number; no?: boolean }) {
+  return (
+    <span class={styles.meterTrack} aria-hidden="true">
+      {width > 0 && <span class={styles.meterYes} style={{ width: `${width}%` }} />}
+      {no && <span class={styles.meterNo} />}
+    </span>
+  );
+}
+
+/**
+ * One feature, as two statements: yes among the toilets we have an answer for (a figure, a
+ * two-part bar and its counts), then how many toilets that is. Under
+ * {@link summariseAnswers}' minimum, the counts alone.
+ */
+function FeatureMeter({ label, icon, answers }: Named & { answers: ExplorerAnswers }) {
+  const summary = summariseAnswers(answers);
+  const { answered, total, share } = summary;
+  return (
+    <li class={styles.meter} data-explorer-meter="feature">
+      <MeterName label={label} icon={icon} />
       <span class={styles.meterFigure}>
-        {noneKnown ? (
-          <span class={styles.muted}>None known</span>
-        ) : (
+        {share !== null ? (
           <>
-            <strong>{kind === "known" ? bar.shareOfKnown : bar.shareOfAll}</strong>{" "}
-            <span class={styles.muted}>{kind === "known" ? "where known" : "of all toilets"}</span>
+            <strong>{share}</strong>{" "}
+            <span class={styles.muted}>of toilets we have an answer for</span>
           </>
+        ) : answered > 0 ? (
+          <>
+            <strong>
+              {formatCount(answers.yes)} of {formatCount(answered)}
+            </strong>{" "}
+            {answered === 1 ? "answer says yes" : "answers say yes"}
+          </>
+        ) : (
+          <span class={styles.muted}>No answers yet.</span>
         )}
       </span>
-      <span class={styles.meterTrack} aria-hidden="true">
-        {bar.widths.yes > 0 && (
-          <span class={styles.meterYes} style={{ width: `${bar.widths.yes}%` }} />
-        )}
-        {/* An older response's bar is yes only, as before the answers. */}
-        {(kind === "known" || meter.words) && bar.widths.no > 0 && (
-          <span class={styles.meterNo} style={{ width: `${bar.widths.no}%` }} />
-        )}
+      {share !== null && (
+        <>
+          <Bar width={summary.yesWidth} no={answers.no > 0} />
+          <span class={styles.meterDetail}>
+            {formatCount(answers.yes)} yes · {formatCount(answers.no)} no
+          </span>
+        </>
+      )}
+      {total > 0 && (
+        <span
+          class={summary.lowCoverage ? styles.meterCoverageLow : styles.meterCoverage}
+          data-explorer-coverage={summary.lowCoverage ? "low" : undefined}
+        >
+          We have an answer for{" "}
+          {summary.lowCoverage ? <strong>{summary.coverage}</strong> : summary.coverage} of toilets
+          ({formatCount(answered)} of {formatCount(total)}).
+          {summary.lowCoverage && (
+            <>
+              {" "}
+              Know one? <a href={FIND_HREF}>Find the toilet</a> and add the answer on its page.
+            </>
+          )}
+        </span>
+      )}
+    </li>
+  );
+}
+
+/** A share of every toilet on the map, its bar on an empty track. */
+function ShareOfAllMeter({
+  label,
+  icon,
+  part,
+  whole,
+  counts,
+}: Named & { part: number; whole: number; counts: string }) {
+  return (
+    <li class={styles.meter} data-explorer-meter="all">
+      <MeterName label={label} icon={icon} />
+      <span class={styles.meterFigure}>
+        <strong>{formatShare(part, whole)}</strong> <span class={styles.muted}>of all toilets</span>
       </span>
-      <span class={styles.meterDetail}>
-        {kind === "known" && `${bar.shareOfAll} of all toilets. `}
-        {countsText(meter)}
-      </span>
+      <Bar width={whole > 0 ? (part / whole) * 100 : 0} />
+      <span class={styles.meterDetail}>{counts}</span>
     </li>
   );
 }
 
 /**
- * The headline numbers: toilets on the map, and a meter per feature (a name, a figure, a bar
- * and its counts). Each feature's bar is yes, no and not known; its figure is yes of the
- * toilets where the answer is known, with the share of all toilets under it. Static: no
- * JavaScript.
+ * The headline numbers: toilets on the map, a meter per feature, then how up to date the map
+ * is. Each feature's figure and bar are of the toilets we have an answer for, with how many
+ * those are under them. Static: no JavaScript.
  */
 export default function ExplorerOverview({ statistics }: ExplorerOverviewProps) {
   const { totals, areas, verifiedWindowDays, featureAnswers } = statistics;
   const covered = areas.filter((area) => area.active > 0).length;
   const period = windowLabel(verifiedWindowDays);
-  const meters: Meter[] = [
-    ...ANSWER_FEATURES.map(
-      (key): Meter =>
-        featureAnswers
-          ? {
-              label: FEATURE_LABELS[key],
-              icon: FEATURE_ICONS[key],
-              answers: featureAnswers[key],
-              kind: "known",
-            }
-          : {
-              // An older response without answers: the share of all toilets only.
-              label: FEATURE_LABELS[key],
-              icon: FEATURE_ICONS[key],
-              answers: {
-                yes: totals[key],
-                no: Math.max(0, totals.active - totals[key]),
-                unknown: 0,
-              },
-              kind: "all",
-            },
-    ),
-    {
-      label: `Verified in ${period}`,
-      icon: "check",
-      answers: {
-        yes: totals.verifiedRecently,
-        no: Math.max(0, totals.active - totals.verifiedRecently),
-        unknown: 0,
-      },
-      kind: "all",
-      words: { yes: "verified", no: "not verified" },
-    },
-  ];
 
   return (
     <div class={styles.overview} data-explorer-overview>
@@ -146,29 +154,58 @@ export default function ExplorerOverview({ statistics }: ExplorerOverviewProps) 
 
       <div class={styles.meterPanel}>
         {featureAnswers && (
-          <p class={styles.legend} aria-hidden="true">
-            <span class={styles.legendItem}>
+          <p class={styles.barKey} aria-hidden="true">
+            <span class={styles.barKeyItem}>
               <span class={`${styles.swatch} ${styles.meterYes}`} />
               Yes
             </span>
-            <span class={styles.legendItem}>
+            <span class={styles.barKeyItem}>
               <span class={`${styles.swatch} ${styles.meterNo}`} />
               No
-            </span>
-            <span class={styles.legendItem}>
-              <span class={`${styles.swatch} ${styles.swatchUnknown}`} />
-              Not known
             </span>
           </p>
         )}
         <ul class={styles.meters} aria-label="Toilets on the map with each feature">
-          {meters.map((meter) => (
-            <MeterRow key={meter.label} {...meter} />
-          ))}
+          {ANSWER_FEATURES.map((key) =>
+            featureAnswers ? (
+              <FeatureMeter
+                key={key}
+                label={FEATURE_LABELS[key]}
+                icon={FEATURE_ICONS[key]}
+                answers={featureAnswers[key]}
+              />
+            ) : (
+              // An older response without answers: the share of all toilets only.
+              <ShareOfAllMeter
+                key={key}
+                label={FEATURE_LABELS[key]}
+                icon={FEATURE_ICONS[key]}
+                part={totals[key]}
+                whole={totals.active}
+                counts={`${formatCount(totals[key])} toilets`}
+              />
+            ),
+          )}
         </ul>
+
+        <h3 class={styles.meterHeading} id="overview-up-to-date">
+          How up to date
+        </h3>
+        <ul class={styles.meters} aria-labelledby="overview-up-to-date">
+          <ShareOfAllMeter
+            label={`Verified in ${period}`}
+            icon="check"
+            part={totals.verifiedRecently}
+            whole={totals.active}
+            counts={`${formatCount(totals.verifiedRecently)} verified · ${formatCount(
+              Math.max(0, totals.active - totals.verifiedRecently),
+            )} not verified`}
+          />
+        </ul>
+
         <p class={styles.overviewNote} data-explorer-overview-note>
           {featureAnswers &&
-            "Each feature's figure is a share of the toilets where we know the answer. "}
+            "Each feature's figure is a share of the toilets where someone has told us the answer, not of all toilets. The line under each bar says how many that is. "}
           Verified means someone confirmed a toilet's details in {period}.
         </p>
       </div>

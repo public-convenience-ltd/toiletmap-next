@@ -227,8 +227,9 @@ export default function AreaCoverage({
       )}
 
       <p class={styles.footnote}>
-        Shares here are of all the area's toilets on the map, including those where the answer isn't
-        known. "Verified" means someone confirmed the details in {windowLabel(verifiedWindowDays)}.
+        Shares here are of all the area's toilets on the map, including those we have no answer for,
+        so they can be lower than the Overview's, which are of the toilets we have an answer for.
+        "Verified" means someone confirmed the details in {windowLabel(verifiedWindowDays)}.
         {unassigned.active > 0 &&
           ` ${formatCount(unassigned.active)} ${unassigned.active === 1 ? "toilet is" : "toilets are"} outside every area we know.`}
       </p>

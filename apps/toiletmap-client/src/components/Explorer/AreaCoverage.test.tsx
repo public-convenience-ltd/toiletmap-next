@@ -73,14 +73,14 @@ describe("AreaCoverage", () => {
     ).toEqual(["20", "50%", "100%", "0%", "0%", "1"]);
   });
 
-  it("says Verified, and that its shares are of all the area's toilets", () => {
+  it("says Verified, and that its shares are of all the area's toilets, unlike the Overview's", () => {
     setup();
     expect(screen.getByRole("columnheader", { name: /Verified/ })).toBeInTheDocument();
     expect(screen.queryByRole("columnheader", { name: /Checked/ })).not.toBeInTheDocument();
     expect(
       screen.getByText(/Shares here are of all the area's toilets on the map/),
     ).toHaveTextContent(
-      `Shares here are of all the area's toilets on the map, including those where the answer isn't known. "Verified" means someone confirmed the details in the last year.`,
+      `Shares here are of all the area's toilets on the map, including those we have no answer for, so they can be lower than the Overview's, which are of the toilets we have an answer for. "Verified" means someone confirmed the details in the last year.`,
     );
   });
 

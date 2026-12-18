@@ -270,7 +270,8 @@ export interface ExplorerStatistics {
   totals: ExplorerCounts;
   /**
    * Each feature's yes, no and unknown counts. Null when the response has none (one from
-   * before the API added them, still in a cache): the overview then shows shares of all.
+   * before the API added them, still in a cache): the overview then shows shares of all
+   * toilets.
    */
   featureAnswers: ExplorerFeatureAnswers | null;
   /** Named areas, A to Z. */
@@ -373,33 +374,51 @@ export async function fetchExplorerResults(
 const numberFormat = new Intl.NumberFormat("en-GB");
 export const formatCount = (value: number): string => numberFormat.format(value);
 
-/** `part` as a whole percentage of `whole` ("–" when there is no whole). */
+/**
+ * `part` as a whole percentage of `whole` ("–" when there is no whole). Never 0% for
+ * something that exists, or 100% for something incomplete: "under 1%" and "over 99%" instead.
+ */
 export function formatShare(part: number, whole: number): string {
   if (whole <= 0) return "–";
   const share = (part / whole) * 100;
-  // Never show 0% for something that exists, or 100% for something incomplete.
-  if (part > 0 && share < 1) return "<1%";
-  if (part < whole && share > 99) return ">99%";
+  if (part > 0 && share < 1) return "under 1%";
+  if (part < whole && share > 99) return "over 99%";
   return `${Math.round(share)}%`;
 }
 
-/** One overview bar: segment widths (percent of all toilets) and its two shares. */
-export interface AnswerBar {
-  /** Each segment's width in percent of the bar; together 100, or all 0 with no toilets. */
-  widths: ExplorerAnswers;
-  /** Yes as a share of the toilets where the answer is known (yes + no); "–" when none is. */
-  shareOfKnown: string;
-  /** Yes as a share of every toilet. */
-  shareOfAll: string;
+/** Below this many answers (yes + no), a feature gives counts, not a percentage or a bar. */
+const MIN_ANSWERS_FOR_SHARE = 30;
+
+/** One feature in the overview: yes among the toilets with an answer, and how many have one. */
+export interface AnswerSummary {
+  /** Toilets with an answer (yes + no). */
+  answered: number;
+  /** Every toilet (yes + no + unknown). */
+  total: number;
+  /**
+   * Yes as a share of the answered toilets, or null below {@link MIN_ANSWERS_FOR_SHARE}
+   * answers (too few for a percentage: the overview gives the counts instead).
+   */
+  share: string | null;
+  /** The bar's yes segment in percent of the bar (the answered toilets); no is the rest. */
+  yesWidth: number;
+  /** The answered toilets as a share of every toilet. */
+  coverage: string;
+  /** Fewer than half the toilets have an answer. */
+  lowCoverage: boolean;
 }
 
-export function answerBar({ yes, no, unknown }: ExplorerAnswers): AnswerBar {
-  const total = yes + no + unknown;
-  const width = (part: number) => (total > 0 ? (part / total) * 100 : 0);
+export function summariseAnswers({ yes, no, unknown }: ExplorerAnswers): AnswerSummary {
+  const answered = yes + no;
+  const total = answered + unknown;
+  const enough = answered >= MIN_ANSWERS_FOR_SHARE;
   return {
-    widths: { yes: width(yes), no: width(no), unknown: width(unknown) },
-    shareOfKnown: formatShare(yes, yes + no),
-    shareOfAll: formatShare(yes, total),
+    answered,
+    total,
+    share: enough ? formatShare(yes, answered) : null,
+    yesWidth: enough ? (yes / answered) * 100 : 0,
+    coverage: formatShare(answered, total),
+    lowCoverage: answered * 2 < total,
   };
 }
 

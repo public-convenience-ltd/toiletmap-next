@@ -99,10 +99,14 @@ select.select {
   gap: var(--space-s);
 }
 
-/* A meter row: the name and figure on one line, the bar under them. */
+/*
+ * A meter row: the name and figure on one line (the figure drops under the name when they
+ * don't fit), then the bar and the lines under it, each a full row.
+ */
 .meter {
-  display: grid;
-  grid-template-columns: 1fr auto;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
   gap: var(--space-3xs) var(--space-s);
   align-items: baseline;
 }
@@ -116,22 +120,22 @@ select.select {
 
 .meterFigure {
   font-variant-numeric: tabular-nums;
-  white-space: nowrap;
 }
 
 /*
- * A meter's bar: yes (navy), then no (grey), then not known (the pale track). The segments
- * are told apart by a white gap and by order, and the counts under the bar say the same in
- * words, so colour is never the only cue. Navy and grey are 4:1 apart, and the grey and the
- * track's border are 4:1 on white.
+ * A meter's bar. A feature's is yes (navy) then no (grey), together the toilets we have an
+ * answer for; Verified's is navy on the empty white track. The segments are told apart by a
+ * white gap and by order, and the counts under the bar say the same in words, so colour is
+ * never the only cue. Navy and grey are 4.08:1 apart, and the grey (the no segment and the
+ * track's border) is over 3:1 on white. Its height follows the text size.
  */
 .meterTrack {
-  grid-column: 1 / -1;
+  flex-basis: 100%;
   display: flex;
-  height: 12px;
+  height: 0.75em;
   border: 1px solid var(--color-neutral-grey);
   border-radius: var(--radius-pill);
-  background: color-mix(in srgb, var(--color-primary-navy) 8%, var(--color-base-white));
+  background: var(--color-base-white);
   overflow: hidden;
 }
 
@@ -151,15 +155,31 @@ select.select {
   background: var(--color-neutral-grey);
 }
 
+/* In a bar, no fills what yes leaves. */
+.meterTrack > .meterNo {
+  flex: 1;
+}
+
 .meterYes + .meterNo {
   border-inline-start: 2px solid var(--color-base-white);
 }
 
 .meterDetail {
-  grid-column: 1 / -1;
+  flex-basis: 100%;
   font-size: var(--text--1);
   color: var(--color-text-muted);
   font-variant-numeric: tabular-nums;
+}
+
+/* How many toilets a feature's figure is of. Under half: darker text and a bold share. */
+.meterCoverage,
+.meterCoverageLow {
+  flex-basis: 100%;
+  font-size: var(--text--1);
+}
+
+.meterCoverage {
+  color: var(--color-text-muted);
 }
 
 .meterPanel {
@@ -167,7 +187,13 @@ select.select {
   gap: var(--space-s);
 }
 
-.legend {
+.meterHeading {
+  margin: var(--space-2xs) 0 0;
+  font-size: var(--text-1);
+}
+
+/* The overview's key to the bars' colours. */
+.barKey {
   margin: 0;
   display: flex;
   flex-wrap: wrap;
@@ -175,7 +201,7 @@ select.select {
   font-size: var(--text--1);
 }
 
-.legendItem {
+.barKeyItem {
   display: inline-flex;
   align-items: center;
   gap: var(--space-3xs);
@@ -189,10 +215,6 @@ select.select {
   border-radius: var(--radius-pill);
 }
 
-.swatchUnknown {
-  background: color-mix(in srgb, var(--color-primary-navy) 8%, var(--color-base-white));
-}
-
 .overviewNote {
   margin: 0;
   font-size: var(--text--1);
@@ -203,11 +225,6 @@ select.select {
   .overview {
     grid-template-columns: minmax(16rem, 1fr) 2fr;
     align-items: start;
-  }
-
-  .meters {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    column-gap: var(--space-l);
   }
 }
 
@@ -407,7 +424,7 @@ label.chip:has(.chipInput:focus-visible) {
 }
 
 /* The key to the feature icons, under the list (tooltips don't show on touch). */
-.legend {
+.iconKey {
   margin: 0;
   padding: 0;
   list-style: none;
@@ -418,7 +435,7 @@ label.chip:has(.chipInput:focus-visible) {
   color: var(--color-text-muted);
 }
 
-.legend li {
+.iconKey li {
   display: inline-flex;
   align-items: center;
   gap: var(--space-3xs);

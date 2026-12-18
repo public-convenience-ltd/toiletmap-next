@@ -467,7 +467,7 @@ export default function ExplorerSearch({
       )}
 
       {shown && shown.loos.length > 0 && (
-        <ul class={styles.legend} aria-label="Feature icons">
+        <ul class={styles.iconKey} aria-label="Feature icons">
           {EXPLORER_FEATURES.map((feature) => (
             <li key={feature.key}>
               <Icon icon={feature.icon} size="small" />

@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { jsonResponse } from "../test/stubs.testutil";
 import {
-  answerBar,
   DEFAULT_EXPLORER_QUERY,
   EXPLORER_MAX_PAGE,
   EXPLORER_SORTS,
@@ -15,6 +14,7 @@ import {
   parseStatistics,
   readExplorerResponse,
   searchApiPath,
+  summariseAnswers,
   toExplorerLoo,
 } from "./explorer";
 
@@ -288,25 +288,50 @@ describe("parseStatistics", () => {
   });
 });
 
-describe("answerBar", () => {
-  it("leads with yes of the known, and gives yes of all beside it", () => {
-    const bar = answerBar({ yes: 1400, no: 5300, unknown: 5300 });
-    expect(bar.shareOfKnown).toBe("21%");
-    expect(bar.shareOfAll).toBe("12%");
-    expect(bar.widths.yes + bar.widths.no + bar.widths.unknown).toBeCloseTo(100);
-    expect(bar.widths.no).toBeCloseTo((5300 / 12000) * 100);
+describe("summariseAnswers", () => {
+  it("gives yes of the answered toilets, with a bar as wide as that share", () => {
+    const summary = summariseAnswers({ yes: 1896, no: 2268, unknown: 12012 });
+    expect(summary).toMatchObject({
+      answered: 4164,
+      total: 16176,
+      share: "46%",
+      coverage: "26%",
+      lowCoverage: true,
+    });
+    expect(summary.yesWidth).toBeCloseTo((1896 / 4164) * 100);
+    expect(Math.round(summary.yesWidth)).toBe(46);
+  });
+
+  it("calls coverage low only under half", () => {
+    expect(summariseAnswers({ yes: 30, no: 20, unknown: 50 }).lowCoverage).toBe(false);
+    expect(summariseAnswers({ yes: 30, no: 19, unknown: 51 }).lowCoverage).toBe(true);
+  });
+
+  it("gives no share or bar below 30 answers", () => {
+    expect(summariseAnswers({ yes: 9, no: 2, unknown: 340 })).toEqual({
+      answered: 11,
+      total: 351,
+      share: null,
+      yesWidth: 0,
+      coverage: "3%",
+      lowCoverage: true,
+    });
+    expect(summariseAnswers({ yes: 20, no: 10, unknown: 0 }).share).toBe("67%");
   });
 
   it("never divides by zero", () => {
-    expect(answerBar({ yes: 0, no: 0, unknown: 9 })).toEqual({
-      widths: { yes: 0, no: 0, unknown: 100 },
-      shareOfKnown: "–",
-      shareOfAll: "0%",
+    expect(summariseAnswers({ yes: 0, no: 0, unknown: 9 })).toEqual({
+      answered: 0,
+      total: 9,
+      share: null,
+      yesWidth: 0,
+      coverage: "0%",
+      lowCoverage: true,
     });
-    expect(answerBar({ yes: 0, no: 0, unknown: 0 })).toEqual({
-      widths: { yes: 0, no: 0, unknown: 0 },
-      shareOfKnown: "–",
-      shareOfAll: "–",
+    expect(summariseAnswers({ yes: 0, no: 0, unknown: 0 })).toMatchObject({
+      share: null,
+      coverage: "–",
+      lowCoverage: false,
     });
   });
 });
@@ -341,8 +366,8 @@ describe("readExplorerResponse", () => {
 describe("formatting", () => {
   it("formats shares without misleading 0% or 100%", () => {
     expect(formatShare(5, 10)).toBe("50%");
-    expect(formatShare(1, 1000)).toBe("<1%");
-    expect(formatShare(999, 1000)).toBe(">99%");
+    expect(formatShare(1, 1000)).toBe("under 1%");
+    expect(formatShare(999, 1000)).toBe("over 99%");
     expect(formatShare(0, 10)).toBe("0%");
     expect(formatShare(10, 10)).toBe("100%");
     expect(formatShare(0, 0)).toBe("–");
