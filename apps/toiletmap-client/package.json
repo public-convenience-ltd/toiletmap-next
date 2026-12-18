@@ -19,7 +19,7 @@
     "typecheck": "tsc --noEmit -p . && astro check"
   },
   "dependencies": {
-    "@astrojs/cloudflare": "^14.4.4",
+    "@astrojs/cloudflare": "^14.4.10",
     "@astrojs/preact": "^6.1.1",
     "@toiletmap/api-contract": "workspace:*",
     "@toiletmap/auth": "workspace:*",

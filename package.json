@@ -34,6 +34,6 @@
     "@biomejs/biome": "2.6.10",
     "knip": "6.51.1",
     "typescript": "7.0.2",
-    "wrangler": "4.156.1"
+    "wrangler": "4.171.0"
   }
 }
