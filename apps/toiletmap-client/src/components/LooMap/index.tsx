@@ -893,6 +893,7 @@ export default function LooMap({
           onResetFilters={handleResetFilters}
           onFindNearMe={handleFindNearMe}
           locationError={userLocation.error}
+          onDismissLocationError={userLocation.dismissError}
         />
         {developer && (
           <div className="map-chrome-utilities" data-map-control>

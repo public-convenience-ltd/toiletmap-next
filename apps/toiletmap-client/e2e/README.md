@@ -175,9 +175,9 @@ checked once it is collapsed.
 **Banners.** `banners.spec.ts` drives the site into each kind of `Notice` and `Toast` (the
 map's toasts and notices, the panel's, the forms', the kitchen sink's), checks their geometry
 (a dismiss button tap-sized and centred on the first line, a map toast below the header, inside
-the side insets and centred under the search bar; after "Yes", its thanks a toast clear of the
-panel and the button where it was, showing a tick for a while) and saves screenshots next to
-`screenshots.spec.ts`'s (`banners-*.png`).
+the side insets and, from 768px, below the search bar and centred in the map; after "Yes", its
+thanks a toast clear of the panel and the button where it was, showing a tick for a while) and
+saves screenshots next to `screenshots.spec.ts`'s (`banners-*.png`).
 
 **Headers, redirects and sign-in.** `csp.spec.ts` fails on any CSP violation on the main pages
 ([security](../docs/security.md#report-only)). `redirects.spec.ts` checks the legacy

@@ -234,9 +234,37 @@ describe("MapControlsPanel", () => {
     expect(screen.getByRole("alert")).toHaveTextContent("Location access is blocked.");
   });
 
+  it("dismisses the location error with its × button, focusing 'Find a toilet near me'", async () => {
+    const user = userEvent.setup();
+    const onDismissLocationError = vi.fn();
+    const props = setup({
+      locationError: "We couldn't find your location.",
+      onDismissLocationError,
+    });
+    const alert = screen.getByRole("alert");
+    await user.click(within(alert).getByRole("button", { name: "Dismiss message" }));
+    expect(onDismissLocationError).toHaveBeenCalledTimes(1);
+    // Dismissing doesn't ask for the location again.
+    expect(props.onFindNearMe).not.toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: "Find a toilet near me" })).toHaveFocus();
+  });
+
   it("shows no error by default", () => {
     setup();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("draws each filter's feature icon at the medium size", async () => {
+    const user = userEvent.setup();
+    setup();
+    const button = screen.getByRole("button", { name: "Filters" });
+    await user.click(button);
+    const panel = document.getElementById(button.getAttribute("aria-controls") ?? "");
+    const chips = within(panel as HTMLElement).getAllByRole("button");
+    expect(chips.length).toBeGreaterThan(0);
+    for (const chip of chips) {
+      expect(chip.querySelector("svg"), chip.textContent ?? "").toHaveClass("medium");
+    }
   });
 
   it("toggles the filters, which the button controls", async () => {

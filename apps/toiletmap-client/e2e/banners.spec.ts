@@ -148,7 +148,7 @@ async function expectDismissOnFirstLine(notice: Locator) {
 
 /**
  * A map toast: below the header (the top of the map), inside the viewport and its side insets,
- * and, from 768px with no panel open, centred under the search bar.
+ * and, from 768px with no panel open, below the search bar and centred in the map.
  */
 async function expectMapToastPlaced(toast: Locator, { panelOpen = false } = {}) {
   const geometry = await toast.evaluate((el) => {
@@ -166,7 +166,8 @@ async function expectMapToastPlaced(toast: Locator, { panelOpen = false } = {}) 
       right: t.right,
       centre: t.left + t.width / 2,
       mapTop: map.top,
-      searchCentre: search.left + search.width / 2,
+      mapCentre: map.left + map.width / 2,
+      searchBottom: search.bottom,
       safeLeft: read("--safe-left"),
       safeRight: read("--safe-right"),
       viewportWidth: document.documentElement.clientWidth,
@@ -178,9 +179,10 @@ async function expectMapToastPlaced(toast: Locator, { panelOpen = false } = {}) 
     geometry.viewportWidth - geometry.safeRight,
   );
   if (!panelOpen && geometry.viewportWidth >= 768) {
+    expect(geometry.top, "below the search bar").toBeGreaterThanOrEqual(geometry.searchBottom);
     expect(
-      Math.abs(geometry.centre - geometry.searchCentre),
-      "centred under the search bar",
+      Math.abs(geometry.centre - geometry.mapCentre),
+      "centred in the map",
     ).toBeLessThanOrEqual(1);
   }
 }

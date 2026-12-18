@@ -2,7 +2,7 @@
  * LooMap keeping the selected toilet clear of the details panel, the floating chrome
  * (developer tools gating, zoom buttons) and "Find a toilet near me".
  */
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/preact";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/preact";
 import userEvent from "@testing-library/user-event";
 import { useEffect } from "preact/hooks";
 import { toast } from "toiletmap-design-system";
@@ -787,12 +787,15 @@ describe("LooMap 'Find a toilet near me'", () => {
     expect(panel.props?.userLocation).toEqual({ lat: 52.21, lng: 0.13, accuracy: 20 });
   });
 
-  it("shows why the location couldn't be found", async () => {
+  it("shows why the location couldn't be found, until dismissed", async () => {
     const user = userEvent.setup();
     const watch = stubGeolocation();
     render(<LooMap />);
     await user.click(screen.getByRole("button", { name: "Find a toilet near me" }));
     act(() => watch.failure?.({ code: 1 } as GeolocationPositionError));
-    expect(screen.getByRole("alert")).toHaveTextContent(/Location access is blocked/);
+    const alert = screen.getByRole("alert");
+    expect(alert).toHaveTextContent(/Location access is blocked/);
+    await user.click(within(alert).getByRole("button", { name: "Dismiss message" }));
+    expect(screen.queryByText(/Location access is blocked/)).not.toBeInTheDocument();
   });
 });

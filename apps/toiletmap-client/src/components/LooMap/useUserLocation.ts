@@ -33,17 +33,35 @@ export function toUserLocation(position: {
   };
 }
 
-const WATCH_OPTIONS: PositionOptions = {
+export const WATCH_OPTIONS: PositionOptions = {
   enableHighAccuracy: true,
   maximumAge: 30_000,
   timeout: 20_000,
 };
 
 /**
+ * The one retry's options: many desktops can't get a high-accuracy fix but can get this. A
+ * coarse lookup answers quickly or not at all, so it gets a shorter timeout: the button shows
+ * nothing while it waits, and the error then comes within 30s at most, not 40s.
+ */
+export const COARSE_WATCH_OPTIONS: PositionOptions = {
+  ...WATCH_OPTIONS,
+  enableHighAccuracy: false,
+  timeout: 10_000,
+};
+
+/** TIMEOUT and POSITION_UNAVAILABLE: worth one more try. PERMISSION_DENIED (1) never is. */
+const RETRYABLE_CODES = new Set([2, 3]);
+
+/**
  * Tracks the viewer's location once they ask for it ("Find a toilet near me"): the first call
  * to `locate` starts watching (so the "you are here" dot follows them and the panel can show
  * distances), and each call hands the next fix — or the current one, if already known — to
  * its `onFix` (to centre the map). Nothing is requested until `locate` is called.
+ *
+ * The watch asks for high accuracy. If that times out or finds nothing before the first fix,
+ * it is replaced once by a watch without high accuracy before the error is shown; the next
+ * `locate` after an error asks for high accuracy again.
  */
 export function useUserLocation() {
   const [location, setLocation] = useState<UserLocation | null>(null);
@@ -73,31 +91,44 @@ export function useUserLocation() {
     }
     onNextFixRef.current = onFix ?? null;
     if (watchIdRef.current !== null) return;
-    watchIdRef.current = geolocation.watchPosition(
-      (position) => {
-        const fix = toUserLocation(position);
-        if (!fix) return;
-        locationRef.current = fix;
-        setLocation(fix);
-        setError(null);
-        const next = onNextFixRef.current;
-        onNextFixRef.current = null;
-        next?.(fix);
-      },
-      (positionError) => {
-        onNextFixRef.current = null;
-        // Denied: stop asking. Otherwise keep the last fix (if any) and keep watching.
-        if (positionError.code === 1 || !locationRef.current) {
+    const watch = (options: PositionOptions, canRetry: boolean) => {
+      watchIdRef.current = geolocation.watchPosition(
+        (position) => {
+          const fix = toUserLocation(position);
+          if (!fix) return;
+          locationRef.current = fix;
+          setLocation(fix);
+          setError(null);
+          const next = onNextFixRef.current;
+          onNextFixRef.current = null;
+          next?.(fix);
+        },
+        (positionError) => {
+          // Denied: stop asking. Otherwise keep the last fix (if any) and keep watching.
+          if (positionError.code !== 1 && locationRef.current) {
+            onNextFixRef.current = null;
+            return;
+          }
           if (watchIdRef.current !== null) geolocation.clearWatch(watchIdRef.current);
           watchIdRef.current = null;
+          // No fix yet: try once more without high accuracy (onNextFix still waits for it).
+          if (canRetry && RETRYABLE_CODES.has(positionError.code)) {
+            watch(COARSE_WATCH_OPTIONS, false);
+            return;
+          }
+          onNextFixRef.current = null;
           locationRef.current = null;
           setLocation(null);
           setError(geolocationErrorMessage(positionError));
-        }
-      },
-      WATCH_OPTIONS,
-    );
+        },
+        options,
+      );
+    };
+    watch(WATCH_OPTIONS, true);
   };
 
-  return { location, error, locate };
+  /** Hides the error message. Nothing else changes: a later failure shows its message again. */
+  const dismissError = () => setError(null);
+
+  return { location, error, locate, dismissError };
 }

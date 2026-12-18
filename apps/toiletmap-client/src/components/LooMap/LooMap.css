@@ -65,7 +65,10 @@
   pointer-events: auto;
 }
 
-/* Search bar (centred, up to 520px) with the developer tools button beside it. */
+/*
+ * Search bar with the developer tools button beside it. On phones the bar takes the row (up to
+ * 520px); from 768px it sits top left (below).
+ */
 .map-chrome-top {
   top: var(--space-s, 12px);
   left: calc(var(--safe-left, 0px) + var(--space-s, 12px));
@@ -96,12 +99,18 @@
   gap: var(--space-2xs, 8px);
 }
 
-/* Wide enough for the bar to stay centred with the button pinned to the right edge. */
+/*
+ * From 768px the bar sits top left, --map-search-width wide, so it covers less of the map;
+ * the developer tools button goes to the right edge.
+ */
 @media (min-width: 768px) {
-  .map-chrome-utilities {
-    position: absolute;
-    top: 0;
-    right: 0;
+  .map-chrome-top {
+    --map-search-width: 400px;
+    justify-content: space-between;
+  }
+
+  .map-chrome-top > search {
+    flex-basis: var(--map-search-width);
   }
 }
 
@@ -291,8 +300,8 @@
 /*
  * From 768px toasts sit between an open card and the right-hand buttons (LooMap sets
  * --map-toast-left and --map-toast-right). With no card, the left edge mirrors the right one,
- * so the toasts stay centred under the search bar (centred in the map) rather than shifted
- * left by the buttons' column.
+ * so the toasts stay centred in the map, below the search bar, rather than shifted left by the
+ * buttons' column.
  */
 .map-toasts .map-toast-region {
   left: calc(

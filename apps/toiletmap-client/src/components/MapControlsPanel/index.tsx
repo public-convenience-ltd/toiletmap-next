@@ -21,6 +21,8 @@ interface MapControlsPanelProps {
   onFindNearMe: () => void;
   /** Why the viewer's location couldn't be found, shown under the bar. */
   locationError?: string | null;
+  /** Hides the location error (its × button); without it the error has no × button. */
+  onDismissLocationError?: () => void;
 }
 
 const FILTER_OPTIONS: Array<{ key: FilterKey; label: string; icon: IconName }> = [
@@ -58,6 +60,7 @@ export default function MapControlsPanel({
   onResetFilters,
   onFindNearMe,
   locationError = null,
+  onDismissLocationError,
 }: MapControlsPanelProps) {
   const {
     query,
@@ -78,6 +81,7 @@ export default function MapControlsPanel({
   const searchStatus = searchStatusText({ isSearching, noResults, failed, awaitingSubmit });
   const searchBoxRef = useRef<HTMLDivElement>(null);
   const suggestionsRef = useRef<HTMLDivElement>(null);
+  const geoBtnRef = useRef<HTMLButtonElement>(null);
 
   const activeCount = Object.values(activeFilters).filter(Boolean).length;
 
@@ -138,6 +142,7 @@ export default function MapControlsPanel({
         </div>
 
         <IconButton
+          ref={geoBtnRef}
           icon="map-location-dot"
           aria-label="Find a toilet near me"
           variant="filled"
@@ -204,7 +209,7 @@ export default function MapControlsPanel({
                     class={styles.filterTag}
                     onClick={() => onFilterChange(key, !active)}
                   >
-                    <Icon icon={icon} size="small" aria-hidden="true" />
+                    <Icon icon={icon} size="medium" aria-hidden="true" />
                     <span>{label}</span>
                     {active && <Icon icon="check" size="small" aria-hidden="true" />}
                   </Tag>
@@ -222,7 +227,19 @@ export default function MapControlsPanel({
 
       {locationError && (
         <div className={styles.geoError}>
-          <Notice tone="error" size="compact">
+          <Notice
+            tone="error"
+            size="compact"
+            dismissLabel="Dismiss message"
+            onDismiss={
+              onDismissLocationError &&
+              (() => {
+                onDismissLocationError();
+                // The × goes with the notice: keep focus on the button the message is about.
+                geoBtnRef.current?.focus();
+              })
+            }
+          >
             {locationError}
           </Notice>
         </div>

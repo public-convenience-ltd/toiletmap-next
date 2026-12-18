@@ -1,12 +1,14 @@
 import { act, renderHook } from "@testing-library/preact";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  COARSE_WATCH_OPTIONS,
   GEOLOCATION_DENIED,
   GEOLOCATION_FAILED,
   GEOLOCATION_UNSUPPORTED,
   geolocationErrorMessage,
   toUserLocation,
   useUserLocation,
+  WATCH_OPTIONS,
 } from "./useUserLocation";
 
 type Success = (position: GeolocationPosition) => void;
@@ -17,10 +19,10 @@ const position = (latitude: number, longitude: number, accuracy = 25) =>
 
 /** A navigator.geolocation stub whose watch callbacks the test drives. */
 function stubGeolocation() {
-  const watches: { success: Success; failure: Failure }[] = [];
+  const watches: { success: Success; failure: Failure; options?: PositionOptions }[] = [];
   const geolocation = {
-    watchPosition: vi.fn((success: Success, failure: Failure) => {
-      watches.push({ success, failure });
+    watchPosition: vi.fn((success: Success, failure: Failure, options?: PositionOptions) => {
+      watches.push({ success, failure, options });
       return watches.length;
     }),
     clearWatch: vi.fn(),
@@ -29,6 +31,7 @@ function stubGeolocation() {
   Object.defineProperty(navigator, "geolocation", { value: geolocation, configurable: true });
   return {
     geolocation,
+    watches,
     fix: (p: GeolocationPosition) => act(() => watches.at(-1)?.success(p)),
     fail: (code: number) =>
       act(() => watches.at(-1)?.failure({ code } as GeolocationPositionError)),
@@ -119,6 +122,99 @@ describe("useUserLocation", () => {
     expect(result.current.error).toBe(GEOLOCATION_DENIED);
     expect(result.current.location).toBeNull();
     expect(geolocation.clearWatch).toHaveBeenCalledWith(1);
+    // Never asked again without high accuracy.
+    expect(geolocation.watchPosition).toHaveBeenCalledTimes(1);
+  });
+
+  describe("a failed first try", () => {
+    it.each([
+      ["times out", 3],
+      ["finds no position", 2],
+    ])("that %s is tried once more without high accuracy, which can succeed", (_label, code) => {
+      const { geolocation, watches, fix, fail } = stubGeolocation();
+      const { result } = renderHook(() => useUserLocation());
+      const onFix = vi.fn();
+      act(() => result.current.locate(onFix));
+      expect(watches[0]?.options).toEqual(WATCH_OPTIONS);
+
+      fail(code);
+      // No error yet: the first watch is stopped and a coarse one started.
+      expect(result.current.error).toBeNull();
+      expect(geolocation.clearWatch).toHaveBeenCalledWith(1);
+      expect(geolocation.watchPosition).toHaveBeenCalledTimes(2);
+      expect(watches[1]?.options).toEqual(COARSE_WATCH_OPTIONS);
+      // Coarse, with a shorter timeout (the error comes within 20s + 10s), the same maximumAge.
+      expect(COARSE_WATCH_OPTIONS).toEqual({
+        enableHighAccuracy: false,
+        maximumAge: WATCH_OPTIONS.maximumAge,
+        timeout: 10_000,
+      });
+      expect(WATCH_OPTIONS).toMatchObject({ enableHighAccuracy: true, timeout: 20_000 });
+
+      fix(position(51.5, -0.1, 900));
+      expect(result.current.error).toBeNull();
+      expect(result.current.location).toEqual({ lat: 51.5, lng: -0.1, accuracy: 900 });
+      expect(onFix).toHaveBeenCalledTimes(1);
+    });
+
+    it("shows the error once when the retry fails too, and leaves no watch running", () => {
+      const { geolocation, fail } = stubGeolocation();
+      const { result, unmount } = renderHook(() => useUserLocation());
+      const errors: (string | null)[] = [];
+      const onFix = vi.fn();
+      act(() => result.current.locate(onFix));
+      errors.push(result.current.error);
+      fail(3);
+      errors.push(result.current.error);
+      fail(3);
+      errors.push(result.current.error);
+      expect(errors).toEqual([null, null, GEOLOCATION_FAILED]);
+      expect(geolocation.watchPosition).toHaveBeenCalledTimes(2);
+      expect(geolocation.clearWatch.mock.calls).toEqual([[1], [2]]);
+      expect(onFix).not.toHaveBeenCalled();
+      unmount();
+      expect(geolocation.clearWatch).toHaveBeenCalledTimes(2);
+    });
+
+    it("stops at once when the retry is denied", () => {
+      const { geolocation, fail } = stubGeolocation();
+      const { result } = renderHook(() => useUserLocation());
+      act(() => result.current.locate());
+      fail(3);
+      fail(1);
+      expect(result.current.error).toBe(GEOLOCATION_DENIED);
+      expect(geolocation.watchPosition).toHaveBeenCalledTimes(2);
+      expect(geolocation.clearWatch.mock.calls).toEqual([[1], [2]]);
+    });
+
+    it("is retried once per locate: the next locate asks for high accuracy again", () => {
+      const { geolocation, watches, fail } = stubGeolocation();
+      const { result } = renderHook(() => useUserLocation());
+      act(() => result.current.locate());
+      fail(3);
+      fail(3);
+      expect(result.current.error).toBe(GEOLOCATION_FAILED);
+
+      act(() => result.current.locate());
+      expect(result.current.error).toBeNull();
+      expect(watches[2]?.options).toEqual(WATCH_OPTIONS);
+      fail(2);
+      expect(result.current.error).toBeNull();
+      expect(watches[3]?.options).toEqual(COARSE_WATCH_OPTIONS);
+      fail(2);
+      expect(result.current.error).toBe(GEOLOCATION_FAILED);
+      expect(geolocation.watchPosition).toHaveBeenCalledTimes(4);
+      expect(geolocation.clearWatch.mock.calls).toEqual([[1], [2], [3], [4]]);
+    });
+
+    it("stops the coarse watch on unmount", () => {
+      const { geolocation, fail } = stubGeolocation();
+      const { result, unmount } = renderHook(() => useUserLocation());
+      act(() => result.current.locate());
+      fail(3);
+      unmount();
+      expect(geolocation.clearWatch.mock.calls).toEqual([[1], [2]]);
+    });
   });
 
   it("keeps the last fix through a later timeout", () => {
@@ -130,6 +226,34 @@ describe("useUserLocation", () => {
     expect(result.current.error).toBeNull();
     expect(result.current.location).toMatchObject({ lat: 51.5 });
     expect(geolocation.clearWatch).not.toHaveBeenCalled();
+  });
+
+  // A timeout (3) shows its error after the retry fails too.
+  it.each([
+    [1, 1, GEOLOCATION_DENIED],
+    [3, 2, GEOLOCATION_FAILED],
+  ])("dismissError hides the message (code %i) until the next failure", (code, tries, message) => {
+    const { geolocation, fail } = stubGeolocation();
+    const { result } = renderHook(() => useUserLocation());
+    const failEveryTry = () => {
+      for (let i = 0; i < tries; i++) fail(code);
+    };
+    act(() => result.current.locate());
+    failEveryTry();
+    expect(result.current.error).toBe(message);
+    const watches = geolocation.watchPosition.mock.calls.length;
+    const clears = geolocation.clearWatch.mock.calls.length;
+
+    act(() => result.current.dismissError());
+    expect(result.current.error).toBeNull();
+    // Dismissing neither asks again nor stops anything.
+    expect(geolocation.watchPosition).toHaveBeenCalledTimes(watches);
+    expect(geolocation.clearWatch).toHaveBeenCalledTimes(clears);
+
+    act(() => result.current.locate());
+    expect(result.current.error).toBeNull();
+    failEveryTry();
+    expect(result.current.error).toBe(message);
   });
 
   it("says so when the browser has no geolocation", () => {
