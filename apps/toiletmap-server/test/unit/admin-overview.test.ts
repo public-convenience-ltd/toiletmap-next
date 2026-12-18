@@ -1,10 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  areaExplorerHref,
-  formatChange,
-  formatShare,
-  OverviewView,
-} from "../../src/admin/pages/insights";
+import { areaExplorerHref, formatChange, OverviewView } from "../../src/admin/pages/insights";
 import type { InsightsOverview } from "../../src/services/insights/insights.service";
 
 // The Overview's markup (src/admin/pages/insights): figures as text beside decorative bars,
@@ -45,21 +40,6 @@ const render = async (props: Parameters<typeof OverviewView>[0]) =>
   String(await (OverviewView(props) as { toString(): unknown }).toString());
 
 describe("Overview helpers", () => {
-  it.each([
-    [0, 0, "0%"],
-    [5, 0, "0%"],
-    [0, 10, "0%"],
-    [1, 1000, "<1%"],
-    [1, 3, "33%"],
-    [2, 3, "67%"],
-    [10, 10, "100%"],
-    [999, 1000, ">99%"],
-    [995, 1000, ">99%"],
-    [994, 1000, "99%"],
-  ])("formatShare(%i, %i) is %s", (part, whole, expected) => {
-    expect(formatShare(part, whole)).toBe(expected);
-  });
-
   it("describes the change against the window before in words", () => {
     expect(formatChange({ current: 4, previous: 1 })).toBe("Up 3");
     expect(formatChange({ current: 1, previous: 1500 })).toBe("Down 1,499");
@@ -101,15 +81,26 @@ describe("OverviewView", () => {
     );
     expect(meters).toHaveLength(5);
     for (const meter of meters) {
+      // Shares as @toiletmap/viz words them (formatShare), as on the site.
       expect(meter).toMatch(
-        /<span class="admin-meter__figure"><strong>(?:&lt;1|&gt;99|\d+)%<\/strong>/,
+        /<span class="admin-meter__figure"><strong>(?:under 1|over 99|\d+)%<\/strong>/,
       );
-      expect(meter).toContain('<svg class="admin-meter__track" aria-hidden="true"');
+      // The design system's ProportionBar: a meter with the rest as an empty track.
+      expect(meter).toContain('<svg class="chart-bar" focusable="false" aria-hidden="true">');
+      expect(meter).toContain('<rect class="chart-bar__track" width="100%" height="100%">');
     }
     expect(text).toContain("Opening hours known");
     expect(text).toContain("<strong>50%</strong>"); // 600 of 1,200
-    expect(text).toContain("<strong>&lt;1%</strong>"); // RADAR: 5 of 1,200
-    expect(text).toContain('<rect class="admin-meter__fill" width="0.0%"'); // baby change: none
+    expect(text).toContain(
+      '<rect class="chart-bar__segment chart-bar__segment--part" x="0%" width="50%" height="100%">',
+    );
+    expect(text).toContain("<strong>under 1%</strong>"); // RADAR: 5 of 1,200
+    // RADAR's 0.4% is drawn at the bar's minimum (PROPORTION_BAR_LAYOUT.minWidth), so it shows.
+    expect(text).toContain('chart-bar__segment--part" x="0%" width="1%"');
+    // Baby change: none, so only the empty track.
+    const babyChange = meters.find((meter) => meter.includes("Baby change")) ?? "";
+    expect(babyChange).toContain("<strong>0%</strong>");
+    expect(babyChange).not.toContain("chart-bar__segment");
     // The admin's Content-Security-Policy allows no inline styles.
     expect(text).not.toMatch(/\sstyle=/);
     expect(text).toMatch(/Checked in the last 12 months<\/p><p class="admin-stat__value">25%/);

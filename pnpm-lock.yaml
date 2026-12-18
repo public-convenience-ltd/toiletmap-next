@@ -156,6 +156,9 @@ importers:
       '@toiletmap/opening-hours':
         specifier: workspace:*
         version: link:../../packages/opening-hours
+      '@toiletmap/viz':
+        specifier: workspace:*
+        version: link:../../packages/viz
       graphql:
         specifier: 16.10.0
         version: 16.10.0

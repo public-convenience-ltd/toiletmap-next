@@ -33,6 +33,7 @@
     "@toiletmap/api-contract": "workspace:*",
     "@toiletmap/auth": "workspace:*",
     "@toiletmap/opening-hours": "workspace:*",
+    "@toiletmap/viz": "workspace:*",
     "graphql": "16.10.0",
     "hono": "^4.13.23",
     "toiletmap-design-system": "workspace:*",
