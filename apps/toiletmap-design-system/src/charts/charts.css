@@ -197,6 +197,8 @@
 
 /* A grid item: let a wide table or chart inside scroll rather than stretch the page. */
 .chart-figure__body {
+  display: grid;
+  gap: var(--space-s);
   min-inline-size: 0;
 }
 
