@@ -107,6 +107,16 @@
         "patch"
       ],
       "matchFileNames": [
+        "packages/viz/**"
+      ],
+      "groupName": "@toiletmap/viz (non-major)"
+    },
+    {
+      "matchUpdateTypes": [
+        "minor",
+        "patch"
+      ],
+      "matchFileNames": [
         "packages/api-contract/**"
       ],
       "groupName": "@toiletmap/api-contract (non-major)"

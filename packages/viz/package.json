@@ -1,0 +1,20 @@
+{
+  "name": "@toiletmap/viz",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "description": "Framework-free chart helpers for the Toilet Map: number and share formatting, scales, ticks and SVG geometry.",
+  "main": "./src/index.ts",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "sideEffects": false,
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit -p ."
+  },
+  "devDependencies": {
+    "typescript": "7.0.2",
+    "vitest": "^5.1.2"
+  }
+}
