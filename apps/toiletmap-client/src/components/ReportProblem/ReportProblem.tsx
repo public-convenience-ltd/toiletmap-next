@@ -1,7 +1,6 @@
-import { REPORT_DETAILS_MAX_LENGTH } from "@toiletmap/api-contract/limits";
 import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
-import { Button, Icon, Notice, TextArea } from "toiletmap-design-system";
+import { Button, Icon, Notice } from "toiletmap-design-system";
 import { feedbackHref } from "../../api/feedback";
 import type { LooDetail } from "../../api/loos";
 import type { NearbyLoo } from "../../api/nearby";
@@ -87,16 +86,14 @@ const REMOVE_LABEL = "Remove it from the map";
 const ERROR_ANCHORS = {
   choice: "report-choice",
   duplicate: "report-duplicate",
-  details: "report-details",
 } as const;
 
 /** The error summary's order: the order of the fields on the page. */
-const ERROR_ORDER = ["choice", "duplicate", "details"] as const;
+const ERROR_ORDER = ["choice", "duplicate"] as const;
 
 interface Errors {
   choice?: string;
   duplicate?: string;
-  details?: string;
 }
 
 type UndoState = { status: "idle" | "sending" } | { status: "done"; outcome: ChangeOutcome };
@@ -146,7 +143,6 @@ export default function ReportProblem({
 
   const [step, setStep] = useState<Step>("choose");
   const [choice, setChoice] = useState<ReportChoice | null>(null);
-  const [details, setDetails] = useState("");
   const [duplicateOf, setDuplicateOf] = useState<string | null>(null);
   const [nearby, setNearby] = useState<NearbyState>({ status: "idle" });
   const [errors, setErrors] = useState<Errors>({});
@@ -160,7 +156,6 @@ export default function ReportProblem({
   const choiceRef = useRef<HTMLInputElement>(null);
   const doesNotExistRef = useRef<HTMLInputElement>(null);
   const duplicateRef = useRef<HTMLFieldSetElement>(null);
-  const detailsRef = useRef<HTMLTextAreaElement>(null);
   const undoResultRef = useRef<HTMLDivElement>(null);
 
   const location = loo.location;
@@ -217,13 +212,9 @@ export default function ReportProblem({
 
   const validate = (): boolean => {
     const next: Errors = {};
-    const trimmed = details.trim();
     if (!choice) next.choice = "Choose what's wrong with this toilet.";
     if (choice === "duplicate" && !duplicateOf) {
       next.duplicate = "Choose the toilet this one duplicates.";
-    }
-    if (trimmed.length > REPORT_DETAILS_MAX_LENGTH) {
-      next.details = `Keep the details to ${REPORT_DETAILS_MAX_LENGTH} characters or fewer.`;
     }
     setErrors(next);
     const first = ERROR_ORDER.find((key) => next[key]);
@@ -234,9 +225,7 @@ export default function ReportProblem({
   /** Puts focus on the field an error is about (validation, and the error summary's links). */
   const focusError = (key: keyof Errors) => {
     if (key === "choice") choiceRef.current?.focus();
-    else if (key === "duplicate") {
-      duplicateRef.current?.querySelector<HTMLElement>("input, button")?.focus();
-    } else detailsRef.current?.focus();
+    else duplicateRef.current?.querySelector<HTMLElement>("input, button")?.focus();
   };
 
   const onContinue = (event: Event) => {
@@ -253,7 +242,6 @@ export default function ReportProblem({
     setSubmitError(null);
     const result = await reportLoo(loo.id, {
       reason: choice,
-      details,
       duplicateOf: duplicateOf ?? undefined,
       baseUpdatedAt: loo.updatedAt,
       signedInAtLoad: isAuthenticated,
@@ -498,7 +486,6 @@ export default function ReportProblem({
 
   // ── Step 2: confirm ───────────────────────────────────────────────────────
   if (step === "confirm" && choice && !isFixInstead(choice)) {
-    const trimmed = details.trim();
     return (
       <section className={styles.container} aria-labelledby="report-heading">
         {resultHeading("Check your report")}
@@ -523,12 +510,6 @@ export default function ReportProblem({
                   </span>
                 )}
               </dd>
-            </div>
-          )}
-          {trimmed && (
-            <div>
-              <dt>Details</dt>
-              <dd className={styles.detailsText}>{trimmed}</dd>
             </div>
           )}
         </dl>
@@ -610,10 +591,6 @@ export default function ReportProblem({
   }
 
   // ── Step 1: choose ────────────────────────────────────────────────────────
-  const detailsLabel = "Anything else we should know? (optional)";
-  const detailsHintId = "report-details-hint";
-  const detailsErrorId = "report-details-error";
-
   return (
     <section className={styles.container} aria-labelledby="report-heading">
       <h1 id="report-heading" className={styles.title} tabIndex={-1} ref={headingRef}>
@@ -718,25 +695,17 @@ export default function ReportProblem({
         {choice === "temporarily_closed" && (
           <div className={styles.explain}>
             <p>
-              Temporarily closed toilets stay on the map. Update the opening hours, or add a note
+              Temporarily closed toilets stay on the map. Update the opening hours and add a note
               (for example “Closed for repairs until March”), so other people know before they set
               off.
             </p>
             <div className={styles.actions}>
               <Button variant="primary" href={`${editHref}#hours`}>
                 <Icon icon="clock" size="small" />
-                Update opening hours or notes
+                Update opening hours and notes
               </Button>
             </div>
           </div>
-        )}
-
-        {choice === "not_public" && (
-          <p className={styles.explain}>
-            If it's for customers only (for example in a café or shop), it can stay on the map:{" "}
-            <a href={`${editHref}#notes`}>add a note</a> so people know to ask. If there's no public
-            access at all, continue to report it.
-          </p>
         )}
 
         {choice === "other" && (
@@ -769,33 +738,6 @@ export default function ReportProblem({
             )}
             {renderNearby()}
           </fieldset>
-        )}
-
-        {choice && !isFixInstead(choice) && (
-          <div className={styles.field}>
-            <label htmlFor="report-details" className={styles.label}>
-              {detailsLabel}
-            </label>
-            <p id={detailsHintId} className={styles.hint}>
-              For example when it closed, or what's there now.
-            </p>
-            {errors.details && (
-              <p id={detailsErrorId} className={styles.error}>
-                {errors.details}
-              </p>
-            )}
-            <TextArea
-              id="report-details"
-              ref={detailsRef}
-              class={styles.textarea}
-              value={details}
-              rows={4}
-              maxLength={REPORT_DETAILS_MAX_LENGTH}
-              aria-invalid={errors.details ? true : undefined}
-              aria-describedby={`${detailsHintId}${errors.details ? ` ${detailsErrorId}` : ""}`}
-              onInput={(e) => setDetails((e.currentTarget as HTMLTextAreaElement).value)}
-            />
-          </div>
         )}
 
         <div className={styles.actions}>
@@ -848,45 +790,53 @@ export default function ReportProblem({
       );
     }
     return (
-      <div className={styles.cards}>
-        {nearby.items.map((item) => (
-          <div
-            key={item.id}
-            className={`${styles.card} ${styles.cardWithLink}${duplicateOf === item.id ? ` ${styles.cardSelected}` : ""}`}
-          >
-            <label className={styles.cardLabel}>
-              <input
-                type="radio"
-                name="duplicateOf"
-                value={item.id}
-                checked={duplicateOf === item.id}
-                onChange={() => {
-                  setDuplicateOf(item.id);
-                  setErrors((prev) => ({ ...prev, duplicate: undefined }));
-                }}
-                className={styles.radio}
-              />
-              <span className={styles.cardText}>
-                <span>{item.name ?? "Unnamed toilet"}</span>
-                <span className={styles.cardMeta}>{describeNearby(location, item)}</span>
-              </span>
-            </label>
-            {/* Outside the label, so following the link never changes the choice. */}
-            <a
-              className={styles.cardLink}
-              href={`/loos/${encodeURIComponent(item.id)}`}
-              target="_blank"
-              rel="noopener noreferrer"
+      <>
+        <div className={styles.cards}>
+          {nearby.items.map((item) => (
+            <div
+              key={item.id}
+              className={`${styles.card} ${styles.cardWithLink}${duplicateOf === item.id ? ` ${styles.cardSelected}` : ""}`}
             >
-              View
-              <span className={styles.srOnly}>
-                {" "}
-                {item.name ?? "unnamed toilet"} (opens in a new tab)
-              </span>
-            </a>
-          </div>
-        ))}
-      </div>
+              <label className={styles.cardLabel}>
+                <input
+                  type="radio"
+                  name="duplicateOf"
+                  value={item.id}
+                  checked={duplicateOf === item.id}
+                  onChange={() => {
+                    setDuplicateOf(item.id);
+                    setErrors((prev) => ({ ...prev, duplicate: undefined }));
+                  }}
+                  className={styles.radio}
+                />
+                <span className={styles.cardText}>
+                  <span>{item.name ?? "Unnamed toilet"}</span>
+                  <span className={styles.cardMeta}>{describeNearby(location, item)}</span>
+                </span>
+              </label>
+              {/* Outside the label, so following the link never changes the choice. */}
+              <a
+                className={styles.cardLink}
+                href={`/loos/${encodeURIComponent(item.id)}`}
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                View
+                <span className={styles.srOnly}>
+                  {" "}
+                  {item.name ?? "unnamed toilet"} (opens in a new tab)
+                </span>
+              </a>
+            </div>
+          ))}
+        </div>
+        {/* The button says "Report it" or "Remove it from the map" (a trusted user's report
+            goes live at once), so this says what both do. */}
+        <p className={styles.duplicatePrompt}>
+          Is this the less accurate of the two entries? Choose Continue to report this one for
+          removal.
+        </p>
+      </>
     );
   }
 }

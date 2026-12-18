@@ -146,10 +146,6 @@ describe("ReportProblem — step 1", () => {
 
     // Fixed: the summary goes once Continue passes.
     await choose(user, "It doesn't exist");
-    await user.type(
-      screen.getByLabelText("Anything else we should know? (optional)"),
-      "The building is a shop now",
-    );
     await continueToConfirm(user);
     expect(screen.queryByText("There's a problem")).not.toBeInTheDocument();
   });
@@ -178,24 +174,34 @@ describe("ReportProblem — step 1", () => {
   it("sends temporarily closed toilets to the hours and notes edit instead", async () => {
     const user = setup();
     await choose(user, "It's temporarily closed");
-    expect(screen.getByText(/Temporarily closed toilets stay on the map/)).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: /update opening hours or notes/i })).toHaveAttribute(
+    expect(
+      screen.getByText(
+        "Temporarily closed toilets stay on the map. Update the opening hours and add a note (for example “Closed for repairs until March”), so other people know before they set off.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Update opening hours and notes" })).toHaveAttribute(
       "href",
       `/loos/${ID}/edit#hours`,
     );
+    expect(screen.queryByText(/ or add a note|hours or notes/i)).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Continue" })).not.toBeInTheDocument();
     expect(screen.queryByLabelText(/anything else/i)).not.toBeInTheDocument();
   });
 
-  it("explains customers-only toilets and links to the notes edit", async () => {
+  it("goes straight to Continue for a customers-only toilet: it comes off the map", async () => {
+    onReport(202, { queued: true, id: "p-np" });
     const user = setup();
     await choose(user, /not open to the public/);
-    expect(screen.getByRole("link", { name: "add a note" })).toHaveAttribute(
-      "href",
-      `/loos/${ID}/edit#notes`,
-    );
-    // Still reportable when there's no public access at all.
-    expect(screen.getByRole("button", { name: "Continue" })).toBeInTheDocument();
+    // No guidance and no way to keep it on the map with a note.
+    expect(screen.queryByText(/stay on the map|customers only \(/i)).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /note/i })).not.toBeInTheDocument();
+    expect(
+      Array.from(document.querySelectorAll("form a, form button"), (el) => el.textContent?.trim()),
+    ).toEqual(["Continue", "Cancel"]);
+    await continueToConfirm(user);
+    await user.click(submitButton());
+    await screen.findByRole("heading", { name: /moderator will review/ });
+    expect(posts("report")).toEqual([{ reason: "not_public", baseUpdatedAt: UPDATED_AT }]);
   });
 
   it("sends a toilet in the wrong place to move its pin, not to be removed", async () => {
@@ -268,12 +274,17 @@ describe("ReportProblem — step 1", () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  it("makes details optional for the other reasons", async () => {
-    const user = setup();
-    await choose(user, /permanently closed/);
-    expect(screen.getByLabelText("Anything else we should know? (optional)")).not.toBeRequired();
-    await continueToConfirm(user);
-  });
+  it.each([/permanently closed/, "It doesn't exist", /not open to the public/, /duplicate/])(
+    "asks for no free text when reporting %s",
+    async (label) => {
+      onProximity(200, { data: [] });
+      const user = setup();
+      await choose(user, label);
+      expect(screen.getByRole("button", { name: "Continue" })).toBeInTheDocument();
+      expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
+      expect(screen.queryByText(/anything else/i)).not.toBeInTheDocument();
+    },
+  );
 });
 
 describe("ReportProblem — duplicates", () => {
@@ -322,6 +333,13 @@ describe("ReportProblem — duplicates", () => {
       otherOptions: [],
     });
 
+    // True for "Report it" and "Remove it from the map" alike.
+    expect(
+      within(group).getByText(
+        "Is this the less accurate of the two entries? Choose Continue to report this one for removal.",
+      ),
+    ).toBeInTheDocument();
+
     await user.click(screen.getByRole("button", { name: "Continue" }));
     // Inline, and in the error summary.
     expect(screen.getAllByText("Choose the toilet this one duplicates.")).toHaveLength(2);
@@ -345,6 +363,8 @@ describe("ReportProblem — duplicates", () => {
     const user = setup();
     await choose(user, /duplicate/);
     expect(await screen.findByText(/no other toilets within 100 m/)).toBeInTheDocument();
+    // Nothing to compare it with, so no prompt to report this one.
+    expect(screen.queryByText(/less accurate/)).not.toBeInTheDocument();
   });
 
   it("can retry when nearby toilets fail to load", async () => {
@@ -366,7 +386,6 @@ describe("ReportProblem — confirm and submit", () => {
   it("tells a trusted user the toilet is removed straight away, and can go back", async () => {
     const user = setup({ isAuthenticated: true, canWriteDirectly: true });
     await choose(user, /permanently closed/);
-    await user.type(screen.getByLabelText(/anything else/i), "Knocked down last week");
     await continueToConfirm(user);
 
     expect(
@@ -378,11 +397,10 @@ describe("ReportProblem — confirm and submit", () => {
     expect(screen.getByText("Problem").nextElementSibling).toHaveTextContent(
       "It's permanently closed or demolished",
     );
-    expect(screen.getByText("Knocked down last week")).toBeInTheDocument();
+    expect(screen.queryByText("Details")).toBeNull();
 
     await user.click(screen.getByRole("button", { name: "Back" }));
     expect(screen.getByRole("radio", { name: /permanently closed/ })).toBeChecked();
-    expect(screen.getByLabelText(/anything else/i)).toHaveValue("Knocked down last week");
   });
 
   it("tells a signed-in user in queue mode that moderators are checking every change", async () => {
@@ -430,15 +448,12 @@ describe("ReportProblem — confirm and submit", () => {
     });
     const user = setup({ isAuthenticated: true });
     await choose(user, /permanently closed/);
-    await user.type(screen.getByLabelText(/anything else/i), "Gone");
     await continueToConfirm(user);
     await user.click(submitButton());
 
     const heading = await screen.findByRole("heading", { name: "Removed — thanks." });
     await waitFor(() => expect(heading).toHaveFocus());
-    expect(posts("report")).toEqual([
-      { reason: "permanently_closed", details: "Gone", baseUpdatedAt: UPDATED_AT },
-    ]);
+    expect(posts("report")).toEqual([{ reason: "permanently_closed", baseUpdatedAt: UPDATED_AT }]);
     expect(screen.getByRole("link", { name: "Back to map" })).toHaveAttribute("href", "/");
 
     await user.click(screen.getByRole("button", { name: "Undo" }));
