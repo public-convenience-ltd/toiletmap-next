@@ -98,7 +98,8 @@ test.describe("edit (signed in)", () => {
     page,
     loos,
   }) => {
-    const loo = await loos.create({ automatic: true }, "edit automatic");
+    // Baby changing is set so the panel has a feature row whatever else it hides.
+    const loo = await loos.create({ automatic: true, babyChange: true }, "edit automatic");
     const form = await openEditForm(page, loo.id);
     await expect(page.getByText(/automatic/i)).toHaveCount(0);
 
