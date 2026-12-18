@@ -1,0 +1,81 @@
+---
+/**
+ * "Want to contribute toilet data?": what a signed-out visitor sees in place of the add, edit
+ * and report forms while contributing needs an account (`signInRequired` from
+ * loadWriteAccess). A whole page, at the form's own URL: the site's header and footer, one
+ * `<h1>`, the sign-in button (back to exactly this page, path and query, through loginHref),
+ * the examples of public toilets, and what can be done without an account (feedback, contact,
+ * and "Yes" on the toilet's page). No form, no draft, no script. The words are in ./copy.ts.
+ *
+ * The status is the form page's own (200) and it is `noindex`, as the form is.
+ */
+import { Button } from "toiletmap-design-system";
+import ContentLayout from "../../layouts/ContentLayout.astro";
+import { loginHref } from "../../utils/returnTo";
+import { pageTitle } from "../../utils/seo";
+import {
+  type ContributionKind,
+  type ContributionToilet,
+  CUSTOMERS_ONLY_NOTE,
+  PUBLIC_TOILET_DEFINITION,
+  PUBLIC_TOILET_EXAMPLES,
+  promptFeedbackHref,
+  SIGN_IN_BUTTON,
+  SIGN_IN_HEADING,
+  SIGN_IN_TITLE,
+  signInLead,
+  toiletPageHref,
+  WHY_AN_ACCOUNT,
+} from "./copy";
+
+interface Props {
+  kind: ContributionKind;
+  /** This page, path and query: where signing in comes back to. */
+  returnTo: string;
+  /** The toilet an edit or a report is about. */
+  toilet?: ContributionToilet | null;
+}
+
+const { kind, returnTo, toilet = null } = Astro.props;
+const back = toilet
+  ? { href: toiletPageHref(toilet), label: `Back to ${toilet.name}` }
+  : { href: "/", label: "Back to the map" };
+---
+
+<ContentLayout title={pageTitle(SIGN_IN_TITLE)} heading={SIGN_IN_HEADING} signInReturnTo={returnTo} noindex>
+  <p>{PUBLIC_TOILET_DEFINITION}</p>
+  <p>{signInLead(kind, toilet)} {WHY_AN_ACCOUNT}</p>
+  <div class="sign-in-prompt__actions">
+    <Button variant="primary" href={loginHref(returnTo)}>{SIGN_IN_BUTTON}</Button>
+    <Button variant="secondary" href={back.href}>{back.label}</Button>
+  </div>
+
+  <h2>Examples of public toilets</h2>
+  <ul>
+    {PUBLIC_TOILET_EXAMPLES.map((example) => <li>{example}</li>)}
+  </ul>
+  <p>{CUSTOMERS_ONLY_NOTE}</p>
+
+  <h2>Without an account</h2>
+  <p>
+    You can still {toilet ? "tell us about a problem with this toilet" : "send us toilet details or tell us about a problem"}
+    through our <a href={promptFeedbackHref(toilet)}>feedback form</a>, or <a href="/contact">contact us</a>.
+    {
+      toilet && (
+        <>
+          If the details on <a href={toiletPageHref(toilet)}>its page</a> are right, you can confirm
+          them by choosing “Yes” there.
+        </>
+      )
+    }
+  </p>
+</ContentLayout>
+
+<style>
+  .sign-in-prompt__actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-s);
+    margin-block: var(--space-m);
+  }
+</style>

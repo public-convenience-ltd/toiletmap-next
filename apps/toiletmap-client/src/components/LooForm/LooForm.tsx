@@ -97,7 +97,8 @@ type FormErrors = Partial<Record<LooFormField, string>>;
 
 type SubmitError =
   | { kind: "message"; message: string; details?: string[] }
-  | { kind: "auth" }
+  /** `signInRequired`: the server needs an account to contribute (`sign_in_required`). */
+  | { kind: "auth"; signInRequired?: boolean }
   | { kind: "notFound" }
   | { kind: "paused" }
   | { kind: "conflict"; current: LooDetail; fields: LooFormField[] };
@@ -689,6 +690,8 @@ export default function LooForm({
           );
           return;
         case "auth":
+          showSubmitError({ kind: "auth", signInRequired: action.signInRequired }, alertsRef);
+          return;
         case "notFound":
         case "paused":
           showSubmitError({ kind: action.kind }, alertsRef);
@@ -1035,7 +1038,17 @@ export default function LooForm({
         )}
 
         {submitError?.kind === "auth" && (
-          <Notice tone="error" title={WRITE_MESSAGES.signInExpired} headingLevel={2}>
+          <Notice
+            tone="error"
+            title={
+              // Signed out since the page loaded (or before): only someone who never signed in
+              // here is told they need to; everyone else's session has ended.
+              submitError.signInRequired && !isAuthenticated
+                ? WRITE_MESSAGES.signInRequired
+                : WRITE_MESSAGES.signInExpired
+            }
+            headingLevel={2}
+          >
             <a
               href={loginHref(currentPath(fallbackPath))}
               onClick={() => {
@@ -1044,7 +1057,7 @@ export default function LooForm({
                 allowUnloadRef.current = true;
               }}
             >
-              Sign in again
+              {submitError.signInRequired && !isAuthenticated ? "Sign in" : "Sign in again"}
             </a>{" "}
             — your changes are kept.
           </Notice>

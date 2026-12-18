@@ -1112,6 +1112,43 @@ describe("LooForm (edit)", () => {
     expect(draft?.form?.name).toBe("Needs auth");
   });
 
+  describe("401 sign_in_required (contributing needs an account)", () => {
+    it("asks a signed-out visitor to sign in, back to this page, and keeps the changes", async () => {
+      // The page let them in (anonymous changes were allowed), then the setting changed.
+      const user = userEvent.setup();
+      setSignedInCookie(false);
+      fetchMock.mockResolvedValue(jsonResponse(401, { error: "sign_in_required" }));
+      renderEdit(makeLoo(), false);
+
+      await changeName(user, "Signed out");
+      await saveAndConfirm(user);
+
+      expect(await screen.findByText("You need to sign in to do that")).toBeInTheDocument();
+      expect(screen.getByRole("link", { name: "Sign in" })).toHaveAttribute(
+        "href",
+        `/auth/login?returnTo=${encodeURIComponent(`/loos/${LOO_ID}/edit`)}`,
+      );
+      expect(screen.getByText(/your changes are kept/)).toBeInTheDocument();
+      expect(nameInput()).toHaveValue("Signed out");
+      const draft = JSON.parse(sessionStorage.getItem(draftKey(LOO_ID)) ?? "null");
+      expect(draft?.form?.name).toBe("Signed out");
+    });
+
+    it("tells someone signed in at page load that their sign-in has expired", async () => {
+      // Signed in at load, the session cookie still there, but the server saw no account.
+      const user = userEvent.setup();
+      fetchMock.mockResolvedValue(jsonResponse(401, { error: "sign_in_required" }));
+      renderEdit();
+
+      await changeName(user, "Expired");
+      await saveAndConfirm(user);
+
+      expect(await screen.findByText("Your sign-in has expired")).toBeInTheDocument();
+      expect(screen.getByRole("link", { name: "Sign in again" })).toBeInTheDocument();
+      expect(nameInput()).toHaveValue("Expired");
+    });
+  });
+
   describe("session ended since the page loaded", () => {
     it("sends nothing, asks to sign in again and keeps the changes", async () => {
       const user = userEvent.setup();

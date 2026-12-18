@@ -54,6 +54,8 @@ export const RESTORE_QUEUED_MESSAGE = "Thanks — a moderator will review your r
 export const RESTORE_BUTTON_LABEL = "It's still here — ask to restore";
 /** The restore button, for someone whose restore goes live straight away. */
 export const RESTORE_NOW_BUTTON_LABEL = "It's still here — restore it";
+/** In place of the restore button, for someone who must sign in to restore (a link to sign in). */
+export const RESTORE_SIGN_IN_LABEL = "It's still here — sign in to restore it";
 /** The toast once "Yes" (the information is correct) has been sent. */
 export const VERIFIED_MESSAGE = "Thanks!";
 /** How long "Yes" shows a tick once sent (it ignores another press meanwhile). */
@@ -141,6 +143,12 @@ export interface ToiletDetailsPanelProps {
    */
   canWriteDirectly?: boolean;
   /**
+   * The viewer is signed out and restoring needs an account (`signInRequired` from the page's
+   * loadWriteAccess): the restore button is a link to sign in, back to this toilet with the
+   * restore prompt open, and the prompt itself never opens.
+   */
+  signInRequired?: boolean;
+  /**
    * The viewer's account key from the page (`pendingAccountKey`), or null when signed out: the
    * "You suggested a change" notice shows only for the account that made the change.
    */
@@ -188,6 +196,7 @@ export default function ToiletDetailsPanel({
   retrying = false,
   removed = false,
   canWriteDirectly = false,
+  signInRequired = false,
   pendingAccount = null,
   userLocation = null,
   returnFocusTo,
@@ -364,6 +373,7 @@ export default function ToiletDetailsPanel({
           notice={notice}
           removed={removed}
           canWriteDirectly={canWriteDirectly}
+          signInRequired={signInRequired}
           pendingAccount={pendingAccount}
           userLocation={userLocation}
         />
@@ -378,6 +388,7 @@ interface FullDetailsProps {
   notice?: string;
   removed: boolean;
   canWriteDirectly: boolean;
+  signInRequired: boolean;
   pendingAccount: string | null;
   userLocation: LatLng | null;
 }
@@ -389,6 +400,7 @@ function FullDetails({
   notice,
   removed,
   canWriteDirectly,
+  signInRequired,
   pendingAccount,
   userLocation,
 }: FullDetailsProps) {
@@ -415,8 +427,10 @@ function FullDetails({
   const override = local && local.base === toilet ? local.value : null;
   const current: LooDetail = override ?? toilet;
   const isRemoved = override ? override.active === false : removed || current.active === false;
-  /** We have the removed record itself, so it can be restored from here. */
+  /** We have the removed record itself, so it can be restored from here (or after signing in). */
   const canRestore = isRemoved && current.active === false;
+  /** Signing in comes back here with the restore prompt open (`?restore=1`). */
+  const restoreSignInHref = loginHref(`/loos/${encodeURIComponent(toilet.id)}?restore=1`);
   const summary = canRestore ? removalSummary(current) : null;
   const duplicateOf =
     isRemoved && typeof current.duplicateOf === "string" && current.duplicateOf
@@ -431,7 +445,8 @@ function FullDetails({
   useEffect(function openRestorePromptFromLink() {
     if (!hasRestoreParam(toilet.id)) return;
     stripRestoreParam();
-    if (canRestore) setRestoreOpen(true);
+    // Signed out, while restoring needs an account: the sign-in link stays in its place.
+    if (canRestore && !signInRequired) setRestoreOpen(true);
   }, []);
 
   useEffect(
@@ -579,13 +594,22 @@ function FullDetails({
       case "notFound":
         return line("error", "We couldn't find this toilet — it may have been deleted.");
       case "auth":
-        return line(
-          "error",
-          <>
-            {WRITE_MESSAGES.signInExpired}.{" "}
-            <a href={loginHref(`${looHref}?restore=1`)}>Sign in again</a> to restore it.
-          </>,
-        );
+        // Never signed in on this page (no account key), and contributing needs an account now.
+        return r.signInRequired && !pendingAccount
+          ? line(
+              "error",
+              <>
+                {WRITE_MESSAGES.signInRequired}. <a href={restoreSignInHref}>Sign in</a> to restore
+                it.
+              </>,
+            )
+          : line(
+              "error",
+              <>
+                {WRITE_MESSAGES.signInExpired}. <a href={restoreSignInHref}>Sign in again</a> to
+                restore it.
+              </>,
+            );
       case "rateLimited":
         return line("error", WRITE_MESSAGES.rateLimited);
       case "paused":
@@ -651,7 +675,13 @@ function FullDetails({
   const directions = directionsHref ? <DirectionsButton href={directionsHref} /> : null;
 
   const restoreAction =
-    canRestore && !restoreOpen && !restoreSucceeded ? (
+    canRestore && signInRequired ? (
+      <div className={styles.restoreAction}>
+        <Button variant="primary" href={restoreSignInHref}>
+          {RESTORE_SIGN_IN_LABEL}
+        </Button>
+      </div>
+    ) : canRestore && !restoreOpen && !restoreSucceeded ? (
       <div className={styles.restoreAction} ref={restoreActionRef}>
         <Button type="button" variant="primary" onClick={openRestore}>
           {canWriteDirectly ? RESTORE_NOW_BUTTON_LABEL : RESTORE_BUTTON_LABEL}
@@ -720,52 +750,53 @@ function FullDetails({
   );
 
   const restoreName = current.name?.trim() || "this toilet";
-  const restoreDialog = canRestore ? (
-    <ConfirmDialog
-      open={restoreOpen}
-      class={styles.dialog}
-      title="Is it still here?"
-      initialFocus="title"
-      confirmLabel="Restore it"
-      busyLabel="Sending…"
-      onConfirm={onRestore}
-      onCancel={cancelRestore}
-      extra={
-        <>
-          {restoreResult && (
-            <div role="alert" className={styles.restoreField}>
-              {restoreResult}
-            </div>
-          )}
-          {/* A signed-in user's restore is applied straight away and the server ignores its
+  const restoreDialog =
+    canRestore && !signInRequired ? (
+      <ConfirmDialog
+        open={restoreOpen}
+        class={styles.dialog}
+        title="Is it still here?"
+        initialFocus="title"
+        confirmLabel="Restore it"
+        busyLabel="Sending…"
+        onConfirm={onRestore}
+        onCancel={cancelRestore}
+        extra={
+          <>
+            {restoreResult && (
+              <div role="alert" className={styles.restoreField}>
+                {restoreResult}
+              </div>
+            )}
+            {/* A signed-in user's restore is applied straight away and the server ignores its
               details. Known trade-off: a blocked user (or a session that expired after render)
               looks signed in here, so their restore is queued with no note; the result then
               says why a moderator checks it. */}
-          {!canWriteDirectly && (
-            <div className={styles.restoreField}>
-              <label htmlFor={`${uid}-restore-details`} className={styles.restoreLabel}>
-                Anything we should know? (optional)
-              </label>
-              <TextArea
-                id={`${uid}-restore-details`}
-                class={styles.restoreTextarea}
-                rows={3}
-                maxLength={REPORT_DETAILS_MAX_LENGTH}
-                value={restoreDetails}
-                onInput={(e) => setRestoreDetails((e.currentTarget as HTMLTextAreaElement).value)}
-              />
-            </div>
-          )}
-        </>
-      }
-    >
-      <p className={styles.restoreText}>
-        {canWriteDirectly
-          ? `If ${restoreName} is still here and open to the public, it will go back on the map straight away.`
-          : `If ${restoreName} is still here and open to the public, tell us and a moderator will check before it goes back on the map.`}
-      </p>
-    </ConfirmDialog>
-  ) : null;
+            {!canWriteDirectly && (
+              <div className={styles.restoreField}>
+                <label htmlFor={`${uid}-restore-details`} className={styles.restoreLabel}>
+                  Anything we should know? (optional)
+                </label>
+                <TextArea
+                  id={`${uid}-restore-details`}
+                  class={styles.restoreTextarea}
+                  rows={3}
+                  maxLength={REPORT_DETAILS_MAX_LENGTH}
+                  value={restoreDetails}
+                  onInput={(e) => setRestoreDetails((e.currentTarget as HTMLTextAreaElement).value)}
+                />
+              </div>
+            )}
+          </>
+        }
+      >
+        <p className={styles.restoreText}>
+          {canWriteDirectly
+            ? `If ${restoreName} is still here and open to the public, it will go back on the map straight away.`
+            : `If ${restoreName} is still here and open to the public, tell us and a moderator will check before it goes back on the map.`}
+        </p>
+      </ConfirmDialog>
+    ) : null;
 
   return (
     <>

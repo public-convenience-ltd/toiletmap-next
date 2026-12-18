@@ -9,8 +9,9 @@ import { developerInfo } from "../utils/developerControls";
 import { siteJsonLd } from "../utils/seo";
 import { hasSignedInFlag } from "../utils/session";
 
-// Only for the copy ("goes live straight away" vs "a moderator will check"): the API decides
-// on every write. Asked of the server alongside the page's other loads.
+// For the details panel: its copy ("goes live straight away" vs "a moderator will check"), and
+// whether restoring needs the visitor to sign in first. The API decides on every write. Asked
+// of the server alongside the page's other loads.
 const writeAccess = await loadWriteAccess({
   env,
   url: Astro.url,
@@ -35,6 +36,7 @@ const developer = developerInfo({
     client:only="preact"
     canWriteDirectly={writeAccess.direct}
     queueMode={writeAccess.queueMode}
+    signInRequired={writeAccess.signInRequired}
     pendingAccount={pendingAccount}
     developer={developer ?? undefined}
   />

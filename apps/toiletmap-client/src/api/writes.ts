@@ -55,6 +55,11 @@ export const WRITE_MESSAGES = {
   /** A 401, or a session that ended since the page loaded. Followed by a "Sign in again" link. */
   signInExpired: "Your sign-in has expired",
   /**
+   * A 401 `sign_in_required` for a visitor who was not signed in: contributing needs an account
+   * now (the server's `contributor_access`), though the page was loaded when it did not.
+   */
+  signInRequired: "You need to sign in to do that",
+  /**
    * 503 `{ error: "read_only" }`: the server's write kill switch (toiletmap-server
    * `write_mode`, see its docs/runbooks/kill-switch.md), passed through by the proxy.
    */
@@ -128,8 +133,11 @@ export type WriteOutcome =
    */
   | { kind: "conflict"; code: string | null; current: LooResponse | null }
   | { kind: "notFound" }
-  /** 401: the session expired. */
-  | { kind: "auth" }
+  /**
+   * 401: the session expired, or (`signInRequired`, the body's `error` is `sign_in_required`)
+   * the visitor is not signed in and contributing needs an account.
+   */
+  | { kind: "auth"; signInRequired: boolean }
   | { kind: "rateLimited" }
   /** 503 `read_only`: editing is paused. */
   | { kind: "paused" }
@@ -161,7 +169,9 @@ export function readWriteResponse(status: number, body: unknown): WriteOutcome {
         : null;
     return { kind: "conflict", code, current };
   }
-  if (status === 401) return { kind: "auth" };
+  if (status === 401) {
+    return { kind: "auth", signInRequired: isRecord(body) && body.error === "sign_in_required" };
+  }
   if (status === 404) return { kind: "notFound" };
   if (status === 429) return { kind: "rateLimited" };
   if (status === 400) {

@@ -5,12 +5,13 @@
  */
 import { env } from "cloudflare:workers";
 import ReportProblem from "../../../components/ReportProblem/ReportProblem";
+import SignInToContribute from "../../../components/SignInToContribute/SignInToContribute.astro";
 import SiteChrome from "../../../components/SiteChrome/SiteChrome.astro";
 import BaseLayout from "../../../layouts/BaseLayout.astro";
 import { loadLoo, REPORT_PAGE_EXACT } from "../../../server/loadLoo";
 import { pendingAccountKey } from "../../../server/pendingAccount";
 import { loadWriteAccess } from "../../../server/writeAccess";
-import { notFoundResponse } from "../../../utils/looPage";
+import { isPlausibleLooId, notFoundResponse } from "../../../utils/looPage";
 import { looDisplayName } from "../../../utils/looSeo";
 import { pageTitle } from "../../../utils/seo";
 import { hasSignedInFlag } from "../../../utils/session";
@@ -23,8 +24,12 @@ const isAuthenticated = hasSignedInFlag(Astro.cookies);
 const pendingAccount = await pendingAccountKey(Astro.cookies);
 
 // SSR fetch goes straight upstream (service binding or PUBLIC_API_URL), not via the proxy.
-// Only for the copy ("goes live straight away" vs "a moderator will check"): the API decides
-// on every write. Asked of the server alongside the toilet.
+// Whether this visitor may report (signed out while contributing needs an account: the sign-in
+// prompt instead of the report flow), and its copy ("goes live straight away" vs "a moderator
+// will check"). The API decides on every write. Asked of the server alongside the toilet, which
+// is loaded either way: an unknown toilet is a 404 for everyone.
+// An id that cannot exist is a 404 without asking the API anything.
+if (!isPlausibleLooId(id)) return notFoundResponse();
 const [writeAccess, load] = await Promise.all([
   loadWriteAccess({
     env,
@@ -45,20 +50,31 @@ const [writeAccess, load] = await Promise.all([
 if (load.kind === "not-found") return notFoundResponse();
 if (load.kind === "unavailable") return new Response(null, { status: 500 });
 const toilet = load.loo;
-const returnTo = `/loos/${encodeURIComponent(id ?? toilet.id)}/remove`;
+// Signing in comes back here, query and all.
+const returnTo = `${Astro.url.pathname}${Astro.url.search}`;
 ---
 
-<BaseLayout title={pageTitle(`Report a problem with ${looDisplayName(toilet)}`)} noindex>
-  <SiteChrome signInReturnTo={returnTo}>
-    <main>
-      <ReportProblem
-        client:only="preact"
-        loo={toilet}
-        isAuthenticated={isAuthenticated}
-        canWriteDirectly={writeAccess.direct}
-        queueMode={writeAccess.queueMode}
-        pendingAccount={pendingAccount}
-      />
-    </main>
-  </SiteChrome>
-</BaseLayout>
+{
+  writeAccess.signInRequired ? (
+    <SignInToContribute
+      kind="report"
+      returnTo={returnTo}
+      toilet={{ id: id ?? toilet.id, name: looDisplayName(toilet) }}
+    />
+  ) : (
+    <BaseLayout title={pageTitle(`Report a problem with ${looDisplayName(toilet)}`)} noindex>
+      <SiteChrome signInReturnTo={returnTo}>
+        <main>
+          <ReportProblem
+            client:only="preact"
+            loo={toilet}
+            isAuthenticated={isAuthenticated}
+            canWriteDirectly={writeAccess.direct}
+            queueMode={writeAccess.queueMode}
+            pendingAccount={pendingAccount}
+          />
+        </main>
+      </SiteChrome>
+    </BaseLayout>
+  )
+}

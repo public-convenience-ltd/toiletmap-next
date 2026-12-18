@@ -143,7 +143,10 @@ describe("reportLoo", () => {
     ],
     [409, { error: "conflict" }, { kind: "conflict", current: null }],
     [404, { message: "Not found" }, { kind: "notFound" }],
-    [401, { message: "Unauthorized" }, { kind: "auth" }],
+    [401, { message: "Unauthorized" }, { kind: "auth", signInRequired: false }],
+    // Contributing needs an account (contributor_access): the visitor is not signed in.
+    [401, { error: "sign_in_required" }, { kind: "auth", signInRequired: true }],
+    [401, { error: "session_expired" }, { kind: "auth", signInRequired: false }],
     [429, { message: "Too many" }, { kind: "rateLimited" }],
     [503, { error: "read_only", message: "Paused" }, { kind: "paused" }],
   ])("maps HTTP %i %j", async (status, body, expected) => {
@@ -238,8 +241,12 @@ describe("a session that ended since the page loaded", () => {
     setSignedInCookie(false);
     expect(await reportLoo(ID, { reason: "other", details: "x", signedInAtLoad: true })).toEqual({
       kind: "auth",
+      signInRequired: false,
     });
-    expect(await restoreLoo(ID, { signedInAtLoad: true })).toEqual({ kind: "auth" });
+    expect(await restoreLoo(ID, { signedInAtLoad: true })).toEqual({
+      kind: "auth",
+      signInRequired: false,
+    });
     expect(fetchMock).not.toHaveBeenCalled();
   });
 

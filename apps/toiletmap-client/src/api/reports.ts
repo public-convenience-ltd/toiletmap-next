@@ -74,8 +74,11 @@ export type ChangeOutcome =
   /** 409 `conflict`: someone changed the toilet since it was loaded. */
   | { kind: "conflict"; current: LooDetail | null }
   | { kind: "notFound" }
-  /** 401: the session expired, or it ended since the page loaded and nothing was sent. */
-  | { kind: "auth" }
+  /**
+   * 401: the session expired, or it ended since the page loaded and nothing was sent; or
+   * (`signInRequired`) the visitor is not signed in and contributing needs an account.
+   */
+  | { kind: "auth"; signInRequired: boolean }
   | { kind: "rateLimited" }
   /** 503 `read_only`: editing is paused by the server's write kill switch. */
   | { kind: "paused" }
@@ -146,7 +149,7 @@ async function sendChange(
 ): Promise<ChangeOutcome> {
   // Signed in at page load, but the session has ended since: sent now, the change would be
   // queued as anonymous. Not sent: every caller asks the visitor to sign in again, as for a 401.
-  if (sessionEndedSinceLoad(signedInAtLoad)) return { kind: "auth" };
+  if (sessionEndedSinceLoad(signedInAtLoad)) return { kind: "auth", signInRequired: false };
   const result = await post(looPath(id, action), payload);
   if (!result) return { kind: "error", message: NETWORK_MESSAGE };
   const outcome = readWriteResponse(result.status, result.body);

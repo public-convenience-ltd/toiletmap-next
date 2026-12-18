@@ -641,7 +641,12 @@ describe("ReportProblem — session ended since the page loaded", () => {
     setSignedInCookie(false);
     await user.click(screen.getByRole("button", { name: "Undo" }));
 
-    expect(await screen.findByText(/We couldn't undo that/)).toBeInTheDocument();
+    expect(await screen.findByText(/couldn't undo that/)).toBeInTheDocument();
+    // Signing in again returns to the toilet with its restore prompt open.
+    expect(screen.getByRole("link", { name: "Sign in again" })).toHaveAttribute(
+      "href",
+      `/auth/login?returnTo=${encodeURIComponent(`/loos/${ID}?restore=1`)}`,
+    );
     expect(posts("restore")).toEqual([]);
   });
 
@@ -657,6 +662,24 @@ describe("ReportProblem — session ended since the page loaded", () => {
       await screen.findByRole("heading", { name: "Thanks — a moderator will review your report" }),
     ).toBeInTheDocument();
     expect(posts("report")).toHaveLength(1);
+  });
+});
+
+describe("ReportProblem — 401 sign_in_required (contributing needs an account)", () => {
+  it("asks a signed-out visitor to sign in, back to this page", async () => {
+    onReport(401, { error: "sign_in_required" });
+    setSignedInCookie(false);
+    const user = setup();
+    await choose(user, /permanently closed/);
+    await continueToConfirm(user);
+    await user.click(submitButton());
+
+    expect(await screen.findByText(/You need to sign in to do that/)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Sign in" })).toHaveAttribute(
+      "href",
+      `/auth/login?returnTo=${encodeURIComponent(`/loos/${ID}/remove`)}`,
+    );
+    expect(submitButton()).toBeEnabled();
   });
 });
 

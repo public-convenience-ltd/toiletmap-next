@@ -345,6 +345,16 @@ export default function ReportProblem({
     } else if (r.kind === "paused") {
       variant = "error";
       message = `${WRITE_MESSAGES.pausedTitle}, so we couldn't undo that yet. Please try again later.`;
+    } else if (r.kind === "auth") {
+      // The session ended after the report went live: signing in returns to the toilet with
+      // the restore prompt open.
+      variant = "error";
+      message = (
+        <>
+          {WRITE_MESSAGES.signInExpired}, so we couldn't undo that.{" "}
+          <a href={loginHref(`${looHref}?restore=1`)}>Sign in again</a> to restore it.
+        </>
+      );
     } else {
       variant = "error";
       message =
@@ -581,6 +591,14 @@ export default function ReportProblem({
 
   function renderSubmitError(error: ChangeOutcome) {
     if (error.kind === "auth") {
+      // Never signed in on this page, and contributing needs an account now.
+      if (error.signInRequired && !isAuthenticated) {
+        return (
+          <>
+            {WRITE_MESSAGES.signInRequired}. <a href={signInHref()}>Sign in</a> to send your report.
+          </>
+        );
+      }
       return (
         <>
           {WRITE_MESSAGES.signInExpired}. <a href={signInHref()}>Sign in again</a> to send your

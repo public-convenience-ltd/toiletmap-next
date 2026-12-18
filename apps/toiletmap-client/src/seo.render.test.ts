@@ -23,6 +23,7 @@ const built = hasBuild({
     "/",
     "/404",
     "/loos/[id]",
+    "/loos/add",
     "/loos/[id]/edit",
     "/loos/[id]/remove",
     "/contributions",
@@ -109,12 +110,23 @@ const fetchBuilt = async (
     environment = "production",
     api = defaultApi,
     headers,
-  }: { environment?: string; api?: ApiHandler; headers?: Record<string, string> } = {},
+    apiUrl = "https://api.invalid",
+  }: {
+    environment?: string;
+    api?: ApiHandler;
+    headers?: Record<string, string>;
+    /**
+     * PUBLIC_API_URL. The worker keeps the signed-out visitors' write access per upstream for
+     * a few seconds (src/server/writeAccess.ts), so a test that needs its own answer uses its
+     * own URL.
+     */
+    apiUrl?: string;
+  } = {},
 ) => {
   const bindings = {
     ASSET: assets,
     ASSETS: assets,
-    PUBLIC_API_URL: "https://api.invalid",
+    PUBLIC_API_URL: apiUrl,
     ENVIRONMENT: environment,
     API: {
       fetch: (request: Request) => {
@@ -157,7 +169,10 @@ describe("/loos/:id in the built worker (needs dist/ from `astro build`; skipped
     expect(html).toContain("We can't find that page");
     expect(html).toContain("<title>Page not found – Toilet Map</title>");
     expect(html).toMatch(/<meta name="robots" content="noindex, follow">/);
-    expect(apiCalls).toEqual([`/api/loos/${UNKNOWN_ID}`]);
+    // The toilet, and (alongside it) whether a signed-out visitor may contribute.
+    expect(apiCalls.filter((path) => path !== "/api/loos/write-access")).toEqual([
+      `/api/loos/${UNKNOWN_ID}`,
+    ]);
   });
 
   it.skipIf(!built)("an id that can't exist is a 404 without asking the API", async () => {
@@ -478,4 +493,128 @@ describe("/contributions in the built worker (needs dist/; skipped without it)",
       expect(html).toContain('href="/contributions"');
     },
   );
+});
+
+describe("the sign-in prompt in place of the add, edit and report forms (built worker; skipped without it)", () => {
+  /** A fake server whose write-access answers `access` to a caller with no token. */
+  const apiAnswering =
+    (access: unknown): ApiHandler =>
+    (request) =>
+      new URL(request.url).pathname === "/api/loos/write-access"
+        ? jsonResponse(200, request.headers.get("authorization") ? { direct: true } : access)
+        : defaultApi(request);
+  const SIGN_IN_REQUIRED = { direct: false, reason: "sign_in_required", largeMovesDirect: false };
+  let upstream = 0;
+  /** A fresh upstream for each request, so no answer is reused from the worker's cache. */
+  const fresh = () => `https://api-${++upstream}.invalid`;
+  const loginLink = (returnTo: string) =>
+    `href="/auth/login?returnTo=${encodeURIComponent(returnTo).replaceAll("&", "&amp;")}"`;
+  const h1s = (html: string) => [...html.matchAll(/<h1[\s>]/g)].length;
+  /** The form's island (client:only), which the prompt never loads. */
+  const hasForm = (html: string, component: string) =>
+    new RegExp(`component-url="[^"]*${component}`).test(html);
+
+  it.skipIf(!built)(
+    "/loos/add: the prompt at the same URL, noindex, returning with the query",
+    async () => {
+      const path = "/loos/add?lat=51.507351&lng=-0.127758";
+      const response = await fetchBuilt(path, {
+        api: apiAnswering(SIGN_IN_REQUIRED),
+        apiUrl: fresh(),
+      });
+      expect(response.status).toBe(200);
+      const html = await response.text();
+      expect(html).toContain("<title>Sign in to contribute – Toilet Map</title>");
+      expect(html).toContain('<meta name="robots" content="noindex, follow">');
+      expect(h1s(html)).toBe(1);
+      expect(html).toMatch(/<h1[^>]*>Want to contribute toilet data\?<\/h1>/);
+      expect(html).toContain("To add a toilet to the map, sign in or create an account.");
+      expect(html).toContain(loginLink(path));
+      expect(html).toContain("Sign in or create an account");
+      expect(html).toContain("shopping centre toilets");
+      expect(html).toContain('href="/feedback"');
+      expect(html).toContain('href="/contact"');
+      expect(html).not.toContain("gbtoiletmap@gmail.com");
+      expect(hasForm(html, "LooForm")).toBe(false);
+      // Asked as a signed-out visitor: no token.
+      expect(apiAuthorizations).toEqual([null]);
+    },
+  );
+
+  it.skipIf(!built)("/loos/:id/edit: the prompt, naming the toilet and its Yes", async () => {
+    const path = `/loos/${ID}/edit?from=panel`;
+    const response = await fetchBuilt(path, {
+      api: apiAnswering(SIGN_IN_REQUIRED),
+      apiUrl: fresh(),
+    });
+    expect(response.status).toBe(200);
+    const html = await response.text();
+    expect(html).toContain('<meta name="robots" content="noindex, follow">');
+    expect(html).toContain("To edit Victoria Park, sign in or create an account.");
+    expect(html).toContain(loginLink(path));
+    expect(html).toContain(`href="/loos/${ID}"`);
+    expect(html).toContain(`href="/feedback?loo=${ID}"`);
+    expect(html).toContain("“Yes”");
+    expect(hasForm(html, "LooForm")).toBe(false);
+  });
+
+  it.skipIf(!built)("/loos/:id/remove: the prompt, for a report", async () => {
+    const response = await fetchBuilt(`/loos/${ID}/remove`, {
+      api: apiAnswering(SIGN_IN_REQUIRED),
+      apiUrl: fresh(),
+    });
+    expect(response.status).toBe(200);
+    const html = await response.text();
+    expect(html).toContain("To report a problem with Victoria Park, sign in or create an account.");
+    expect(html).toContain(loginLink(`/loos/${ID}/remove`));
+    expect(hasForm(html, "ReportProblem")).toBe(false);
+  });
+
+  it.skipIf(!built)("an unknown toilet is still a 404, not the prompt", async () => {
+    const response = await fetchBuilt(`/loos/${UNKNOWN_ID}/edit`, {
+      api: apiAnswering(SIGN_IN_REQUIRED),
+      apiUrl: fresh(),
+    });
+    expect(response.status).toBe(404);
+  });
+
+  it.skipIf(!built)(
+    "the prompt when the server can't say (fails closed), the form when it allows anonymous changes",
+    async () => {
+      vi.spyOn(console, "error").mockImplementation(() => undefined);
+      const failing: ApiHandler = (request) =>
+        new URL(request.url).pathname === "/api/loos/write-access"
+          ? jsonResponse(503, {})
+          : defaultApi(request);
+      const closed = await (
+        await fetchBuilt(`/loos/${ID}/edit`, { api: failing, apiUrl: fresh() })
+      ).text();
+      expect(closed).toContain("Want to contribute toilet data?");
+
+      for (const access of [{ direct: false }, { direct: false, reason: "queue_mode" }]) {
+        const open = await (
+          await fetchBuilt(`/loos/${ID}/edit`, { api: apiAnswering(access), apiUrl: fresh() })
+        ).text();
+        expect(open).not.toContain("Want to contribute toilet data?");
+        expect(hasForm(open, "LooForm")).toBe(true);
+      }
+    },
+  );
+
+  it.skipIf(!built)("a signed-in visitor gets the form", async () => {
+    const b64url = (value: unknown) => Buffer.from(JSON.stringify(value)).toString("base64url");
+    const token = `${b64url({ alg: "RS256" })}.${b64url({
+      sub: "auth0|someone",
+      exp: Math.floor(Date.now() / 1000) + 3600,
+    })}.signature`;
+    const html = await (
+      await fetchBuilt(`/loos/${ID}/edit`, {
+        api: apiAnswering(SIGN_IN_REQUIRED),
+        apiUrl: fresh(),
+        headers: { cookie: `signed_in=1; access_token=${token}` },
+      })
+    ).text();
+    expect(html).not.toContain("Want to contribute toilet data?");
+    expect(hasForm(html, "LooForm")).toBe(true);
+  });
 });

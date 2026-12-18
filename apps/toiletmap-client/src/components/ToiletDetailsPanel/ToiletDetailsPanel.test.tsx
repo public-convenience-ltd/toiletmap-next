@@ -21,6 +21,7 @@ import ToiletDetailsPanel, {
   RESTORE_BUTTON_LABEL,
   RESTORE_NOW_BUTTON_LABEL,
   RESTORE_QUEUED_MESSAGE,
+  RESTORE_SIGN_IN_LABEL,
   RESTORED_MESSAGE,
   removalSummary,
   SEE_CONTRIBUTIONS_LABEL,
@@ -761,6 +762,23 @@ describe("ToiletDetailsPanel", () => {
         expect(init.method).toBe("POST");
       });
 
+      it("still verifies for a signed-out visitor when contributing needs an account", async () => {
+        const user = userEvent.setup();
+        setSignedInCookie(false);
+        fetchMock.mockResolvedValue(
+          jsonResponse(200, { id: ID, verifiedAt: "2026-11-17T09:30:00.000Z" }),
+        );
+        renderExpanded({ signInRequired: true });
+
+        await user.click(screen.getByRole("button", { name: VERIFY_LABEL }));
+
+        expect(await screen.findByText("Last verified: 17/11/2026, 09:30 AM")).toBeInTheDocument();
+        expect(fetchMock.mock.calls[0]?.[0]).toBe(`/api/loos/${ID}/verify`);
+        // "No? Edit" and Edit still lead to the edit page, which shows the sign-in prompt.
+        for (const link of editLinks()) expect(link).toHaveAttribute("href", `/loos/${ID}/edit`);
+        expect(editLinks().length).toBeGreaterThan(0);
+      });
+
       it("leaves the question, Yes and No? Edit where they were, with focus on Yes", async () => {
         const user = userEvent.setup();
         fetchMock.mockResolvedValue(
@@ -1155,6 +1173,49 @@ describe("ToiletDetailsPanel", () => {
         // Open as always, just without the prompt.
         expect(collapseButton()).toHaveAttribute("aria-expanded", "true");
         expect(location.search).toBe("");
+      });
+
+      describe("when contributing needs an account and the visitor is signed out", () => {
+        const signInHref = `/auth/login?returnTo=${encodeURIComponent(`/loos/${ID}?restore=1`)}`;
+
+        it("links to sign in, back to the restore prompt, instead of a restore button", () => {
+          render(<ToiletDetailsPanel toilet={removedToilet} onClose={noop} signInRequired />);
+          expect(screen.getByRole("link", { name: RESTORE_SIGN_IN_LABEL })).toHaveAttribute(
+            "href",
+            signInHref,
+          );
+          expect(
+            screen.queryByRole("button", { name: /^It's still here/ }),
+          ).not.toBeInTheDocument();
+          expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+        });
+
+        it("does not open the prompt from ?restore=1, and strips it", () => {
+          history.replaceState(null, "", `/loos/${ID}?restore=1`);
+          render(<ToiletDetailsPanel toilet={removedToilet} onClose={noop} signInRequired />);
+          expect(
+            screen.queryByRole("heading", { name: "Is it still here?" }),
+          ).not.toBeInTheDocument();
+          expect(screen.getByRole("link", { name: RESTORE_SIGN_IN_LABEL })).toBeInTheDocument();
+          expect(location.search).toBe("");
+        });
+
+        it("asks to sign in when a restore is refused for want of an account", async () => {
+          // The page said anonymous changes were allowed, then the setting changed.
+          const user = userEvent.setup();
+          setSignedInCookie(false);
+          fetchMock.mockResolvedValue(
+            jsonResponse(401, { error: "sign_in_required", message: "Sign in" }),
+          );
+          render(<ToiletDetailsPanel toilet={removedToilet} onClose={noop} />);
+
+          await openPrompt(user);
+          await user.click(screen.getByRole("button", { name: "Restore it" }));
+
+          expect(await screen.findByText(/You need to sign in to do that/)).toBeInTheDocument();
+          expect(screen.getByRole("link", { name: "Sign in" })).toHaveAttribute("href", signInHref);
+          expect(screen.queryByText(RESTORE_QUEUED_MESSAGE)).toBeNull();
+        });
       });
     });
 

@@ -103,7 +103,18 @@ describe("readWriteResponse", () => {
   });
 
   it("401 → auth, 404 → notFound, 429 → rateLimited", () => {
-    expect(readWriteResponse(401, { message: "Unauthorized" })).toEqual({ kind: "auth" });
+    expect(readWriteResponse(401, { message: "Unauthorized" })).toEqual({
+      kind: "auth",
+      signInRequired: false,
+    });
+    expect(readWriteResponse(401, { error: "session_expired" })).toEqual({
+      kind: "auth",
+      signInRequired: false,
+    });
+    expect(readWriteResponse(401, { error: "sign_in_required" })).toEqual({
+      kind: "auth",
+      signInRequired: true,
+    });
     expect(readWriteResponse(404, { message: "Loo not found" })).toEqual({ kind: "notFound" });
     expect(readWriteResponse(429, { message: "Too many requests" })).toEqual({
       kind: "rateLimited",

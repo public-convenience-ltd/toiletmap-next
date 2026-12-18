@@ -133,6 +133,11 @@ interface LooMapProps {
   canWriteDirectly?: boolean;
   /** Moderators are checking every change (queue mode): shown in the developer tools. */
   queueMode?: boolean;
+  /**
+   * The visitor is signed out and restoring a toilet needs an account: the details panel offers
+   * sign-in instead of the restore prompt (see ToiletDetailsPanel).
+   */
+  signInRequired?: boolean;
   /** Passed to the details panel: whose pending notices it shows (see ToiletDetailsPanel). */
   pendingAccount?: string | null;
   /**
@@ -147,6 +152,7 @@ export default function LooMap({
   initialToilet,
   canWriteDirectly = false,
   queueMode = false,
+  signInRequired = false,
   pendingAccount = null,
   developer,
 }: LooMapProps) {
@@ -1035,6 +1041,7 @@ export default function LooMap({
             onClose={() => selectToilet(null)}
             removed={selection.removed}
             canWriteDirectly={canWriteDirectly}
+            signInRequired={signInRequired}
             pendingAccount={pendingAccount}
             onLayoutChange={handlePanelLayout}
             controlRef={panelControlRef}
