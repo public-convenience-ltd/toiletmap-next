@@ -74,11 +74,32 @@ export const AreaStatisticsSchema = z.intersection(
 );
 export type AreaStatistics = z.infer<typeof AreaStatisticsSchema>;
 
+/** One feature's active toilets by answer: `yes + no + unknown` is `active`. */
+const answers = (yes: number, no: number) =>
+  z.object({
+    yes: count("Active, with the feature (the same as the feature's count).", yes),
+    no: count("Active, without the feature.", no),
+    unknown: count("Active, not known either way.", 11800 - yes - no),
+  });
+
+/** Each feature's active toilets split by answer, for the whole dataset. */
+export const FeatureAnswersSchema = z.object({
+  accessible: answers(6200, 3100),
+  noPayment: answers(9100, 1200),
+  babyChange: answers(5200, 2400),
+  radar: answers(2900, 3300),
+  allGender: answers(1400, 5300),
+});
+export type FeatureAnswers = z.infer<typeof FeatureAnswersSchema>;
+
 /** `GET /api/loos/statistics`: aggregates only. */
 export const StatisticsResponseSchema = z.object({
   generatedAt: dateTime,
   verifiedWindowDays: z.number().meta({ example: 365 }),
   totals: ToiletCountsSchema,
+  featureAnswers: FeatureAnswersSchema.describe(
+    "Each feature's active toilets (`totals.active`) split into yes, no and unknown. `yes` equals the feature's count in `totals`.",
+  ),
   areas: z
     .array(AreaStatisticsSchema)
     .describe("Every area, including those with no toilets, ordered by name."),

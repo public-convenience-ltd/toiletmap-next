@@ -1,4 +1,4 @@
-import type { StatisticsResponse, ToiletCounts } from "@toiletmap/api-contract";
+import type { FeatureAnswers, StatisticsResponse, ToiletCounts } from "@toiletmap/api-contract";
 import { Prisma, type PrismaClientInstance } from "../../prisma";
 
 /**
@@ -7,7 +7,7 @@ import { Prisma, type PrismaClientInstance } from "../../prisma";
  * contributors or removal reasons.
  */
 
-/** "Checked recently" means a `verified_at` within this many days. */
+/** "Verified recently" means a `verified_at` within this many days. */
 export const VERIFIED_WINDOW_DAYS = 365;
 
 /*
@@ -15,7 +15,8 @@ export const VERIFIED_WINDOW_DAYS = 365;
  * group of toilets: `active` and `removed` by `active`, the feature counts and
  * `verifiedRecently` (within {@link VERIFIED_WINDOW_DAYS}) active toilets only. `areas`
  * lists every area, including those with no toilets, ordered by name; `unassigned` is
- * the totals minus every area.
+ * the totals minus every area. `featureAnswers` splits each feature's active toilets into
+ * yes, no and unknown (null), for the whole dataset only.
  */
 
 const COUNT_KEYS = [
@@ -64,6 +65,50 @@ const toCounts = (row: RawCounts | undefined): ToiletCounts => ({
   verifiedRecently: Number(row?.verified_recently ?? 0),
 });
 
+/** The features `featureAnswers` covers, each with its `toilets` column. */
+const ANSWER_COLUMNS = {
+  accessible: "accessible",
+  noPayment: "no_payment",
+  babyChange: "baby_change",
+  radar: "radar",
+  allGender: "all_gender",
+} as const satisfies Record<keyof FeatureAnswers, string>;
+
+type AnswerKey = keyof typeof ANSWER_COLUMNS;
+type RawAnswers = Record<`${AnswerKey}_${"yes" | "no" | "unknown"}`, number>;
+
+/** Yes, no and unknown counts over active toilets for each feature, in the same pass. */
+const answerColumns = Prisma.join(
+  Object.entries(ANSWER_COLUMNS).flatMap(([key, column]) =>
+    (
+      [
+        ["yes", "IS TRUE"],
+        ["no", "IS FALSE"],
+        ["unknown", "IS NULL"],
+      ] as const
+    ).map(([answer, test]) =>
+      // Constants only: no caller input reaches Prisma.raw.
+      Prisma.raw(
+        `(count(loo.id) FILTER (WHERE loo.active IS TRUE AND loo.${column} ${test}))::int AS "${key}_${answer}"`,
+      ),
+    ),
+  ),
+  ",\n",
+);
+
+/** Exported for tests. */
+export const toFeatureAnswers = (row: Partial<RawAnswers> | undefined): FeatureAnswers => {
+  const answers = {} as FeatureAnswers;
+  for (const key of Object.keys(ANSWER_COLUMNS) as AnswerKey[]) {
+    answers[key] = {
+      yes: Number(row?.[`${key}_yes`] ?? 0),
+      no: Number(row?.[`${key}_no`] ?? 0),
+      unknown: Number(row?.[`${key}_unknown`] ?? 0),
+    };
+  }
+  return answers;
+};
+
 /**
  * Headline and per-area counts: two aggregate statements in one transaction (a few
  * milliseconds on the whole table).
@@ -74,8 +119,8 @@ export const getDatasetStatistics = async (
 ): Promise<StatisticsResponse> => {
   const since = new Date(now.getTime() - VERIFIED_WINDOW_DAYS * 24 * 60 * 60 * 1000);
   const [totalRows, areaRows] = await prisma.$transaction([
-    prisma.$queryRaw<RawCounts[]>(Prisma.sql`
-      SELECT ${countColumns(since)}
+    prisma.$queryRaw<Array<RawCounts & RawAnswers>>(Prisma.sql`
+      SELECT ${countColumns(since)}, ${answerColumns}
       FROM toilets loo
     `),
     prisma.$queryRaw<Array<RawCounts & { name: string | null; type: string | null }>>(Prisma.sql`
@@ -98,6 +143,7 @@ export const getDatasetStatistics = async (
     generatedAt: now.toISOString(),
     verifiedWindowDays: VERIFIED_WINDOW_DAYS,
     totals,
+    featureAnswers: toFeatureAnswers(totalRows[0]),
     areas,
     unassigned,
   };

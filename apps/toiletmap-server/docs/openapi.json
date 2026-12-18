@@ -1574,6 +1574,143 @@
           }
         ]
       },
+      "FeatureAnswers": {
+        "type": "object",
+        "properties": {
+          "accessible": {
+            "type": "object",
+            "properties": {
+              "yes": {
+                "type": "number",
+                "description": "Active, with the feature (the same as the feature's count).",
+                "example": 6200
+              },
+              "no": {
+                "type": "number",
+                "description": "Active, without the feature.",
+                "example": 3100
+              },
+              "unknown": {
+                "type": "number",
+                "description": "Active, not known either way.",
+                "example": 2500
+              }
+            },
+            "required": [
+              "yes",
+              "no",
+              "unknown"
+            ]
+          },
+          "noPayment": {
+            "type": "object",
+            "properties": {
+              "yes": {
+                "type": "number",
+                "description": "Active, with the feature (the same as the feature's count).",
+                "example": 9100
+              },
+              "no": {
+                "type": "number",
+                "description": "Active, without the feature.",
+                "example": 1200
+              },
+              "unknown": {
+                "type": "number",
+                "description": "Active, not known either way.",
+                "example": 1500
+              }
+            },
+            "required": [
+              "yes",
+              "no",
+              "unknown"
+            ]
+          },
+          "babyChange": {
+            "type": "object",
+            "properties": {
+              "yes": {
+                "type": "number",
+                "description": "Active, with the feature (the same as the feature's count).",
+                "example": 5200
+              },
+              "no": {
+                "type": "number",
+                "description": "Active, without the feature.",
+                "example": 2400
+              },
+              "unknown": {
+                "type": "number",
+                "description": "Active, not known either way.",
+                "example": 4200
+              }
+            },
+            "required": [
+              "yes",
+              "no",
+              "unknown"
+            ]
+          },
+          "radar": {
+            "type": "object",
+            "properties": {
+              "yes": {
+                "type": "number",
+                "description": "Active, with the feature (the same as the feature's count).",
+                "example": 2900
+              },
+              "no": {
+                "type": "number",
+                "description": "Active, without the feature.",
+                "example": 3300
+              },
+              "unknown": {
+                "type": "number",
+                "description": "Active, not known either way.",
+                "example": 5600
+              }
+            },
+            "required": [
+              "yes",
+              "no",
+              "unknown"
+            ]
+          },
+          "allGender": {
+            "type": "object",
+            "properties": {
+              "yes": {
+                "type": "number",
+                "description": "Active, with the feature (the same as the feature's count).",
+                "example": 1400
+              },
+              "no": {
+                "type": "number",
+                "description": "Active, without the feature.",
+                "example": 5300
+              },
+              "unknown": {
+                "type": "number",
+                "description": "Active, not known either way.",
+                "example": 5100
+              }
+            },
+            "required": [
+              "yes",
+              "no",
+              "unknown"
+            ]
+          }
+        },
+        "required": [
+          "accessible",
+          "noPayment",
+          "babyChange",
+          "radar",
+          "allGender"
+        ]
+      },
       "StatisticsResponse": {
         "type": "object",
         "properties": {
@@ -1587,6 +1724,10 @@
           },
           "totals": {
             "$ref": "#/components/schemas/ToiletCounts"
+          },
+          "featureAnswers": {
+            "description": "Each feature's active toilets (`totals.active`) split into yes, no and unknown. `yes` equals the feature's count in `totals`.",
+            "$ref": "#/components/schemas/FeatureAnswers"
           },
           "areas": {
             "type": "array",
@@ -1604,6 +1745,7 @@
           "generatedAt",
           "verifiedWindowDays",
           "totals",
+          "featureAnswers",
           "areas",
           "unassigned"
         ]
