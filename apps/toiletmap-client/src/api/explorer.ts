@@ -15,7 +15,7 @@ import {
 } from "@toiletmap/api-contract/limits";
 import type { IconName } from "toiletmap-design-system";
 import { isRecord } from "../lib/guards";
-import { FEATURE_LABELS } from "./looFeatures";
+import { FEATURE_ICONS, FEATURE_LABELS } from "./looFeatures";
 
 export const EXPLORER_PATH = "/explorer";
 
@@ -54,13 +54,23 @@ export const EXPLORER_FEATURES = [
   {
     key: "accessible",
     label: FEATURE_LABELS.accessible,
-    icon: "wheelchair-move",
+    icon: FEATURE_ICONS.accessible,
     api: "accessible",
   },
-  { key: "free", label: FEATURE_LABELS.noPayment, icon: "sterling-sign", api: "noPayment" },
-  { key: "baby-change", label: FEATURE_LABELS.babyChange, icon: "baby", api: "babyChange" },
-  { key: "radar", label: FEATURE_LABELS.radar, icon: "key", api: "radar" },
-  { key: "all-gender", label: FEATURE_LABELS.allGender, icon: "person-dress", api: "allGender" },
+  { key: "free", label: FEATURE_LABELS.noPayment, icon: FEATURE_ICONS.noPayment, api: "noPayment" },
+  {
+    key: "baby-change",
+    label: FEATURE_LABELS.babyChange,
+    icon: FEATURE_ICONS.babyChange,
+    api: "babyChange",
+  },
+  { key: "radar", label: FEATURE_LABELS.radar, icon: FEATURE_ICONS.radar, api: "radar" },
+  {
+    key: "all-gender",
+    label: FEATURE_LABELS.allGender,
+    icon: FEATURE_ICONS.allGender,
+    api: "allGender",
+  },
 ] as const satisfies ReadonlyArray<{ key: string; label: string; icon: IconName; api: string }>;
 export type ExplorerFeature = (typeof EXPLORER_FEATURES)[number]["key"];
 const FEATURE_KEYS = new Set<string>(EXPLORER_FEATURES.map((feature) => feature.key));

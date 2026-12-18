@@ -1,6 +1,7 @@
 import { render, screen, within } from "@testing-library/preact";
 import { describe, expect, it } from "vitest";
 import type { ExplorerCounts, ExplorerStatistics } from "../../api/explorer";
+import { FEATURE_ICONS } from "../../api/looFeatures";
 import ExplorerOverview from "./ExplorerOverview";
 
 const counts = (change: Partial<ExplorerCounts> = {}): ExplorerCounts => ({
@@ -64,5 +65,21 @@ describe("ExplorerOverview", () => {
     for (const track of list.querySelectorAll("[aria-hidden='true']")) {
       expect(track.textContent).toBe("");
     }
+  });
+
+  it("draws each feature with its shared icon", () => {
+    render(<ExplorerOverview statistics={statistics} />);
+    const list = screen.getByRole("list", { name: "Toilets on the map with each feature" });
+    const icons = within(list)
+      .getAllByRole("listitem")
+      .map((item) => item.querySelector("use")?.getAttribute("href")?.split("#")[1]);
+    expect(icons).toEqual([
+      FEATURE_ICONS.accessible,
+      FEATURE_ICONS.noPayment,
+      FEATURE_ICONS.babyChange,
+      FEATURE_ICONS.radar,
+      FEATURE_ICONS.allGender,
+      "check",
+    ]);
   });
 });

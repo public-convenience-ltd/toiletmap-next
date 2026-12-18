@@ -1,3 +1,4 @@
+import type { IconName } from "toiletmap-design-system";
 import type { LooDetail } from "./loos";
 
 /** A toilet's yes / no / unknown features: every nullable-boolean field but `active`. */
@@ -25,6 +26,24 @@ export const FEATURE_LABELS = {
   attended: "Attended",
   noPayment: "Free",
 } as const satisfies Record<LooFeatureKey, string>;
+
+/**
+ * Each feature's icon, beside its label wherever the site shows one: the map's filters, the
+ * details panel and the explorer. Attended has no icon because no screen shows it with one.
+ * Urinal only shares Gender neutral's toilet icon: the sprite has no urinal icon.
+ */
+export const FEATURE_ICONS = {
+  women: "person-dress",
+  men: "person",
+  allGender: "toilet",
+  children: "child",
+  accessible: "wheelchair-move",
+  radar: "key",
+  babyChange: "baby",
+  urinalOnly: "toilet",
+  automatic: "gear",
+  noPayment: "sterling-sign",
+} as const satisfies Record<Exclude<LooFeatureKey, "attended">, IconName>;
 
 /**
  * The features named in full, for a toilet page's schema.org amenities, where a bare

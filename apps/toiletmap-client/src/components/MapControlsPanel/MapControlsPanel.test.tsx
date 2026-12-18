@@ -1,6 +1,7 @@
 import { act, render, screen, within } from "@testing-library/preact";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { FEATURE_ICONS } from "../../api/looFeatures";
 import { SEARCH_DEBOUNCE_MS } from "../../hooks/usePlaceSearch";
 import { stubFetch } from "../../test/stubs.testutil";
 import { DEFAULT_FILTERS } from "../../types/filters";
@@ -279,6 +280,23 @@ describe("MapControlsPanel", () => {
 
     await user.click(within(panel).getByRole("button", { name: "Automatic" }));
     expect(props.onFilterChange).toHaveBeenCalledWith("AUTOMATIC", true);
+  });
+
+  it("draws each filter chip with its feature's shared icon", async () => {
+    const user = userEvent.setup();
+    setup();
+    await user.click(screen.getByRole("button", { name: "Filters" }));
+    const icons = within(screen.getByRole("list"))
+      .getAllByRole("button")
+      .map((b) => [b.textContent, b.querySelector("use")?.getAttribute("href")]);
+    expect(icons).toEqual([
+      ["Accessible", `/sprites/solid.svg#${FEATURE_ICONS.accessible}`],
+      ["Baby changing", `/sprites/solid.svg#${FEATURE_ICONS.babyChange}`],
+      ["Gender neutral", `/sprites/solid.svg#${FEATURE_ICONS.allGender}`],
+      ["Free", `/sprites/solid.svg#${FEATURE_ICONS.noPayment}`],
+      ["RADAR key", `/sprites/solid.svg#${FEATURE_ICONS.radar}`],
+      ["Automatic", `/sprites/solid.svg#${FEATURE_ICONS.automatic}`],
+    ]);
   });
 
   it("marks the Automatic chip active when that filter is on", async () => {

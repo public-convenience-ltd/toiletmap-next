@@ -1,7 +1,7 @@
 import { FILTER_BITS } from "@toiletmap/api-contract/limits";
 import { DAYS, TIME_ZONE } from "@toiletmap/opening-hours";
 import type { IconName } from "toiletmap-design-system";
-import { FEATURE_LABELS } from "../../api/looFeatures";
+import { FEATURE_ICONS, FEATURE_LABELS } from "../../api/looFeatures";
 import type { LooDetail } from "../../api/loos";
 import { removalCategoryLabel } from "../../api/reports";
 import { distanceMeters, formatDistance, type LatLng, PANEL_DISTANCE } from "../LooForm/geometry";
@@ -175,30 +175,33 @@ const answer = (value: unknown): FeatureValue => (typeof value === "boolean" ? v
  * and free (noPayment) last.
  */
 export function getFeatures(toilet: LooDetail): Feature[] {
+  const row = (key: keyof typeof FEATURE_ICONS): Feature => ({
+    label: FEATURE_LABELS[key],
+    icon: FEATURE_ICONS[key],
+    value: answer(toilet[key]),
+  });
   return [
-    { label: FEATURE_LABELS.women, icon: "person-dress", value: answer(toilet.women) },
-    { label: FEATURE_LABELS.men, icon: "person", value: answer(toilet.men) },
-    { label: FEATURE_LABELS.accessible, icon: "wheelchair-move", value: answer(toilet.accessible) },
-    ...(toilet.accessible === true
-      ? [{ label: FEATURE_LABELS.radar, icon: "key" as const, value: answer(toilet.radar) }]
-      : []),
-    { label: FEATURE_LABELS.allGender, icon: "toilet", value: answer(toilet.allGender) },
-    { label: FEATURE_LABELS.children, icon: "child", value: answer(toilet.children) },
-    { label: FEATURE_LABELS.babyChange, icon: "baby", value: answer(toilet.babyChange) },
-    { label: FEATURE_LABELS.urinalOnly, icon: "toilet", value: answer(toilet.urinalOnly) },
-    { label: FEATURE_LABELS.automatic, icon: "gear", value: answer(toilet.automatic) },
-    { label: FEATURE_LABELS.noPayment, icon: "sterling-sign", value: answer(toilet.noPayment) },
+    row("women"),
+    row("men"),
+    row("accessible"),
+    ...(toilet.accessible === true ? [row("radar")] : []),
+    row("allGender"),
+    row("children"),
+    row("babyChange"),
+    row("urinalOnly"),
+    row("automatic"),
+    row("noPayment"),
   ];
 }
 
 /** The features a map row's filter mask (FILTER_BITS) can tell, in the panel's order. */
 const MASK_FEATURES: { bit: number; label: string; icon: IconName }[] = [
-  { bit: FILTER_BITS.ACCESSIBLE, label: FEATURE_LABELS.accessible, icon: "wheelchair-move" },
-  { bit: FILTER_BITS.RADAR, label: FEATURE_LABELS.radar, icon: "key" },
-  { bit: FILTER_BITS.ALL_GENDER, label: FEATURE_LABELS.allGender, icon: "toilet" },
-  { bit: FILTER_BITS.BABY_CHNG, label: FEATURE_LABELS.babyChange, icon: "baby" },
-  { bit: FILTER_BITS.AUTOMATIC, label: FEATURE_LABELS.automatic, icon: "gear" },
-  { bit: FILTER_BITS.NO_PAYMENT, label: FEATURE_LABELS.noPayment, icon: "sterling-sign" },
+  { bit: FILTER_BITS.ACCESSIBLE, label: FEATURE_LABELS.accessible, icon: FEATURE_ICONS.accessible },
+  { bit: FILTER_BITS.RADAR, label: FEATURE_LABELS.radar, icon: FEATURE_ICONS.radar },
+  { bit: FILTER_BITS.ALL_GENDER, label: FEATURE_LABELS.allGender, icon: FEATURE_ICONS.allGender },
+  { bit: FILTER_BITS.BABY_CHNG, label: FEATURE_LABELS.babyChange, icon: FEATURE_ICONS.babyChange },
+  { bit: FILTER_BITS.AUTOMATIC, label: FEATURE_LABELS.automatic, icon: FEATURE_ICONS.automatic },
+  { bit: FILTER_BITS.NO_PAYMENT, label: FEATURE_LABELS.noPayment, icon: FEATURE_ICONS.noPayment },
 ];
 
 /**
