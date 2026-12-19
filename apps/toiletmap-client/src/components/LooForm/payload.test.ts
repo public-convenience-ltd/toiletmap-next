@@ -284,10 +284,11 @@ describe("buildLooPatch (add)", () => {
       urinalOnly: null,
       babyChange: null,
       radar: null,
-      automatic: null,
       noPayment: false,
       paymentDetails: "20p",
     });
+    // Not asked, so a new toilet is created with no automatic value.
+    expect(payload).not.toHaveProperty("automatic");
     expect(payload).not.toHaveProperty("active");
     expect(payload).not.toHaveProperty("baseUpdatedAt");
     expect(payload).not.toHaveProperty("notes");
@@ -306,6 +307,37 @@ describe("buildLooPatch (add)", () => {
     });
     expect(payload).not.toHaveProperty("paymentDetails");
     expect(payload.noPayment).toBe(true);
+  });
+});
+
+describe("automatic (stored, not asked)", () => {
+  it("is not a form field", () => {
+    expect(formStateFromLoo(makeLoo({ automatic: true }), "edit")).not.toHaveProperty("automatic");
+  });
+
+  it("is never sent by an edit, so the stored value is kept (PUT is partial)", () => {
+    for (const automatic of [true, false]) {
+      const { payload } = editPatch(makeLoo({ automatic }), (f) => ({ ...f, name: "Renamed" }));
+      expect(payload).toEqual({ name: "Renamed", baseUpdatedAt: UPDATED_AT });
+    }
+  });
+
+  it("is no conflict when only it changed elsewhere, and a rebase keeps the user's change", () => {
+    const original = makeLoo({ automatic: false });
+    const initialForm = formStateFromLoo(original, "edit");
+    const form: LooFormState = { ...initialForm, name: "Mine" };
+    const current = makeLoo({ automatic: true, updatedAt: "2025-11-02T09:00:00.000Z" });
+
+    expect(conflictingFields({ initialForm, form, current })).toEqual([]);
+    const rebased = rebaseOnCurrent({ current, initialForm, form, mode: "edit" });
+    expect(rebased.reapplied).toEqual(["name"]);
+    const { payload } = buildLooPatch({
+      initial: rebased.initial,
+      initialForm: rebased.initialForm,
+      form: rebased.form,
+      mode: "edit",
+    });
+    expect(payload).toEqual({ name: "Mine", baseUpdatedAt: "2025-11-02T09:00:00.000Z" });
   });
 });
 

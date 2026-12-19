@@ -17,7 +17,7 @@ export const FEATURE_LABELS = {
   women: "Women",
   men: "Men",
   allGender: "Gender neutral",
-  children: "Children",
+  children: "Children's toilet",
   accessible: "Accessible",
   radar: "RADAR key",
   babyChange: "Baby changing",
@@ -29,7 +29,8 @@ export const FEATURE_LABELS = {
 
 /**
  * Each feature's icon, beside its label wherever the site shows one: the map's filters, the
- * details panel and the explorer. Attended has no icon because no screen shows it with one.
+ * details panel and the explorer. Attended and Automatic have none because the site does not
+ * show them with one (Automatic is not shown at all).
  * Urinal only shares Gender neutral's toilet icon: the sprite has no urinal icon.
  */
 export const FEATURE_ICONS = {
@@ -41,9 +42,8 @@ export const FEATURE_ICONS = {
   radar: "key",
   babyChange: "baby",
   urinalOnly: "toilet",
-  automatic: "gear",
   noPayment: "sterling-sign",
-} as const satisfies Record<Exclude<LooFeatureKey, "attended">, IconName>;
+} as const satisfies Record<Exclude<LooFeatureKey, "attended" | "automatic">, IconName>;
 
 /**
  * The features named in full, for a toilet page's schema.org amenities, where a bare

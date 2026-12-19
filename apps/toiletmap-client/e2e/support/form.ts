@@ -101,7 +101,8 @@ export const QUESTIONS = {
   radar: "Does it need a RADAR key?",
   noPayment: "Is it free to use?",
   babyChange: "Baby changing",
-  automatic: "Is it an automatic (self-cleaning) toilet?",
+  children: "Children's toilet",
+  allGender: "Gender neutral",
   urinalOnly: "Urinal only",
 } as const;
 

@@ -172,7 +172,7 @@ const answer = (value: unknown): FeatureValue => (typeof value === "boolean" ? v
 
 /**
  * The feature rows, in the legacy panel's order: RADAR key only for an accessible toilet,
- * and free (noPayment) last.
+ * and free (noPayment) last. Automatic is stored but not shown on the site.
  */
 export function getFeatures(toilet: LooDetail): Feature[] {
   const row = (key: keyof typeof FEATURE_ICONS): Feature => ({
@@ -189,18 +189,19 @@ export function getFeatures(toilet: LooDetail): Feature[] {
     row("children"),
     row("babyChange"),
     row("urinalOnly"),
-    row("automatic"),
     row("noPayment"),
   ];
 }
 
-/** The features a map row's filter mask (FILTER_BITS) can tell, in the panel's order. */
+/**
+ * The features a map row's filter mask (FILTER_BITS) can tell, in the panel's order. The
+ * AUTOMATIC bit is not shown on the site.
+ */
 const MASK_FEATURES: { bit: number; label: string; icon: IconName }[] = [
   { bit: FILTER_BITS.ACCESSIBLE, label: FEATURE_LABELS.accessible, icon: FEATURE_ICONS.accessible },
   { bit: FILTER_BITS.RADAR, label: FEATURE_LABELS.radar, icon: FEATURE_ICONS.radar },
   { bit: FILTER_BITS.ALL_GENDER, label: FEATURE_LABELS.allGender, icon: FEATURE_ICONS.allGender },
   { bit: FILTER_BITS.BABY_CHNG, label: FEATURE_LABELS.babyChange, icon: FEATURE_ICONS.babyChange },
-  { bit: FILTER_BITS.AUTOMATIC, label: FEATURE_LABELS.automatic, icon: FEATURE_ICONS.automatic },
   { bit: FILTER_BITS.NO_PAYMENT, label: FEATURE_LABELS.noPayment, icon: FEATURE_ICONS.noPayment },
 ];
 

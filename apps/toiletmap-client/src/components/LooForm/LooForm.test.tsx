@@ -396,6 +396,22 @@ describe("LooForm (edit)", () => {
     expect(body).toEqual({ name: "Market Square toilets", baseUpdatedAt: BASE_UPDATED_AT });
   });
 
+  it("never sends automatic, so an edit keeps the stored value (the form does not ask it)", async () => {
+    const user = userEvent.setup();
+    fetchMock.mockResolvedValue(jsonResponse(200, makeLoo({ automatic: true, name: "New" })));
+    renderEdit(makeLoo({ automatic: true }));
+    expect(screen.queryByText(/automatic/i)).toBeNull();
+
+    await changeName(user, "New");
+    await user.click(saveButton());
+    expect(reviewLines()).toEqual(["Name: High Street toilets → changes to New"]);
+    await user.click(confirmButton());
+
+    await waitFor(() => expect(locationStub.href).toBe(`/loos/${LOO_ID}?saved=1`));
+    // PUT is partial: an omitted field is not written, so the stored `true` stays.
+    expect(request().body).toEqual({ name: "New", baseUpdatedAt: BASE_UPDATED_AT });
+  });
+
   it("patches the cached map row, marked with the save's updatedAt, after a save", async () => {
     const user = userEvent.setup();
     const cursor = "2026-11-01T09:58:00.000Z";
@@ -483,6 +499,33 @@ describe("LooForm (edit)", () => {
 
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
     expect(request().body).toEqual({ radar: true, baseUpdatedAt: BASE_UPDATED_AT });
+  });
+
+  it("sends children and allGender from the Accessibility and facilities question", async () => {
+    const user = userEvent.setup();
+    fetchMock.mockResolvedValue(jsonResponse(200, makeLoo({ children: true, allGender: true })));
+    renderEdit();
+
+    const facilities = within(screen.getByRole("region", { name: "Accessibility and facilities" }));
+    await user.click(
+      within(facilities.getByRole("group", { name: "Children's toilet" })).getByLabelText("Yes"),
+    );
+    await user.click(
+      within(facilities.getByRole("group", { name: "Gender neutral" })).getByLabelText("Yes"),
+    );
+    await user.click(saveButton());
+    expect(reviewLines()).toEqual([
+      "Children's toilet: Don't know → changes to Yes",
+      "Gender neutral: No → changes to Yes",
+    ]);
+    await user.click(confirmButton());
+
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    expect(request().body).toEqual({
+      children: true,
+      allGender: true,
+      baseUpdatedAt: BASE_UPDATED_AT,
+    });
   });
 
   it("sends urinalOnly from the Accessibility and facilities question", async () => {
@@ -788,6 +831,31 @@ describe("LooForm (edit)", () => {
         "None of the fields you changed were affected. Your changes will be kept.",
       ),
     ).toBeInTheDocument();
+  });
+
+  it("on 409 where only automatic changed elsewhere, lists nothing and resaves the user's change", async () => {
+    const user = userEvent.setup();
+    const current = makeLoo({ automatic: true, updatedAt: NEWER_UPDATED_AT });
+    fetchMock
+      .mockResolvedValueOnce(jsonResponse(409, { error: "conflict", current }))
+      .mockResolvedValueOnce(jsonResponse(200, { ...current, name: "Mine" }));
+    renderEdit();
+
+    await changeName(user, "Mine");
+    await saveAndConfirm(user);
+
+    const notice = await screen.findByText(
+      "None of the fields you changed were affected. Your changes will be kept.",
+    );
+    expect(within(notice.closest('[role="alert"]') as HTMLElement).queryByRole("list")).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Load latest and keep my changes" }));
+    expect(saveButton()).toHaveTextContent("Save 1 change");
+    await saveAndConfirm(user);
+
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+    // Still no automatic: the other person's `true` is left as they saved it.
+    expect(request(1).body).toEqual({ name: "Mine", baseUpdatedAt: NEWER_UPDATED_AT });
+    await waitFor(() => expect(locationStub.href).toBe(`/loos/${LOO_ID}?saved=1`));
   });
 
   it("on 202 shows the queued screen and remembers the suggestion in localStorage", async () => {
@@ -1509,13 +1577,43 @@ describe("LooForm layout", () => {
       "Where is it?",
       "Who can use it?",
       "Accessibility and facilities",
-      "Does it cost money?",
+      "Payment",
       "When is it open?",
       "Anything else people should know?",
     ]);
     expect(
       screen.getByTestId("opening-hours").contains(document.getElementById("field-openingTimes")),
     ).toBe(true);
+  });
+
+  it("asks Gender neutral and Children's toilet with the facilities, not with who can use it", () => {
+    renderEdit();
+    const questions = (name: string) =>
+      within(screen.getByRole("region", { name }))
+        .getAllByRole("group")
+        .map((group) => group.querySelector("legend")?.textContent);
+    expect(questions("Who can use it?")).toEqual(["Women", "Men"]);
+    expect(questions("Accessibility and facilities")).toEqual([
+      "Is there a wheelchair-accessible toilet?",
+      "Does it need a RADAR key?",
+      "Baby changing",
+      "Children's toilet",
+      "Gender neutral",
+      "Urinal only",
+    ]);
+    // Automatic is stored but not asked anywhere.
+    expect(screen.queryByText(/automatic/i)).toBeNull();
+    expect(
+      within(screen.getByRole("region", { name: "Payment" })).getByRole("group", {
+        name: "Is it free to use?",
+      }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "For example: how to find it, if it's part of a community toilet scheme, if there's a Changing Places toilet, or if it's closed for repairs.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/customers only/)).toBeNull();
   });
 
   it("asks for payment details only when the toilet isn't free", async () => {
@@ -2158,7 +2256,7 @@ describe("LooForm drafts", () => {
     const user = userEvent.setup();
     const first = renderEdit();
     await changeName(user, "Draft name");
-    await user.click(facility("Children").getByLabelText("Yes"));
+    await user.click(facility("Children's toilet").getByLabelText("Yes"));
     first.unmount();
 
     const stored = JSON.parse(sessionStorage.getItem(`loo-draft:${LOO_ID}`) ?? "null");
@@ -2573,13 +2671,14 @@ describe("LooForm (add)", () => {
         urinalOnly: null,
         babyChange: null,
         radar: null,
-        automatic: null,
         noPayment: null,
       }),
       signal: false,
       otherOptions: [],
     });
     expect(body).not.toHaveProperty("baseUpdatedAt");
+    // A new toilet is created with no automatic value (the form does not ask it).
+    expect(body).not.toHaveProperty("automatic");
     expectNoForbiddenKeys(body);
     expect(body).toMatchObject({
       name: "Brand new toilet",

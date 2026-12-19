@@ -9,6 +9,7 @@ import {
   getFeatures,
   isApplePlatform,
   lastChecked,
+  maskFeatures,
   timeRangeLabel,
   WEEKDAYS,
 } from "./format";
@@ -162,12 +163,28 @@ describe("getFeatures", () => {
       ["Accessible", "wheelchair-move", true],
       ["RADAR key", "key", true],
       ["Gender neutral", "toilet", false],
-      ["Children", "child", null],
+      ["Children's toilet", "child", null],
       ["Baby changing", "baby", true],
       ["Urinal only", "toilet", false],
-      ["Automatic", "gear", false],
       ["Free", "sterling-sign", false],
     ]);
+  });
+
+  it("never lists Automatic from a map row's mask, though its bit is set", () => {
+    // Every FILTER_BITS bit set (0b111111), AUTOMATIC (0b000100) among them.
+    expect(maskFeatures(0b111111).map((f) => f.label)).toEqual([
+      "Accessible",
+      "RADAR key",
+      "Gender neutral",
+      "Baby changing",
+      "Free",
+    ]);
+  });
+
+  it("never shows Automatic, whatever its value", () => {
+    for (const automatic of [true, false, null]) {
+      expect(getFeatures({ ...base, automatic }).map((f) => f.label)).not.toContain("Automatic");
+    }
   });
 
   it("leaves RADAR key out unless the toilet is accessible", () => {
