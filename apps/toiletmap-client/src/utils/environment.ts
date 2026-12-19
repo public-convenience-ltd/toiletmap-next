@@ -9,3 +9,12 @@ export function isNonProductionEnvironment(environment: string | null | undefine
   const env = (environment ?? "").trim().toLowerCase();
   return env === "development" || env === "preview" || env === "local";
 }
+
+/**
+ * Whether this is a branch preview (`preview`, as deploy-preview.yml deploys every pushed
+ * branch): the one non-production environment people other than developers are sent links
+ * to. The header says so there (src/components/SiteChrome/EnvironmentNotice.astro).
+ */
+export function isPreviewEnvironment(environment: string | null | undefined): boolean {
+  return (environment ?? "").trim().toLowerCase() === "preview";
+}

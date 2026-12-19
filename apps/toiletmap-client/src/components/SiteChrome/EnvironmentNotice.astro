@@ -1,0 +1,34 @@
+---
+/**
+ * A strip under the header on branch previews (ENVIRONMENT=preview), so nobody takes a test
+ * or review build for the live site. Production, local development and anything unknown
+ * render nothing. Prerendered pages read ENVIRONMENT at build time, like BaseLayout's robots
+ * tag, so a preview must be built with its env (`pnpm build:preview`).
+ */
+import { env } from "cloudflare:workers";
+import { isPreviewEnvironment } from "../../utils/environment";
+
+const show = isPreviewEnvironment(env.ENVIRONMENT);
+---
+
+{
+	show && (
+		<p class="environment-notice">
+			<strong>Test version.</strong> This is not the live Toilet Map.
+		</p>
+	)
+}
+
+<style>
+	.environment-notice {
+		flex: none;
+		margin: 0;
+		padding-block: var(--space-2xs);
+		padding-inline: max(var(--space-xs), var(--safe-left)) max(var(--space-xs), var(--safe-right));
+		background: var(--notice-warning-surface);
+		border-block-end: 2px solid var(--notice-warning-edge);
+		color: var(--color-primary-navy);
+		font-size: var(--text--1);
+		text-align: center;
+	}
+</style>
