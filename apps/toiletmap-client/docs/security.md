@@ -20,7 +20,7 @@ Every response gets these:
 
 There are two delivery paths, because static assets never run the worker:
 
-- **Worker responses** (the map, toilets, forms, `/feedback`, `/dataset` and its files, the
+- **Worker responses** (the map, toilets, forms, `/contact`, `/dataset` and its files, the
   API proxy, redirects): `src/middleware.ts` adds the headers. It never reads the body, and
   only adds headers a response lacks, so the dataset files keep their own caching and CORS
   headers.
@@ -194,6 +194,9 @@ prerendered catch-all). The table is tested in `src/utils/legacyRedirects.test.t
 that still exist natively (`/loos/:id`, `/posts/*`, `/about`, `/app/privacy`, `/dataset`,
 `/explorer`, `/api/feedback`, the GraphQL `/api`) need no redirect. Internal legacy routes
 such as `/api/auth/me` and legacy-only static files are 404s.
+
+`/feedback`, where the message form was before it moved to `/contact`, is a 301 too, query
+kept (`src/pages/feedback.ts`).
 
 ## Sign-in: returnTo and error pages
 

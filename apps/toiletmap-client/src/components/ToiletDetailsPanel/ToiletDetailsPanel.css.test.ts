@@ -111,6 +111,13 @@ describe("ToiletDetailsPanel.module.css (the original site's panel)", () => {
     expect(rule(".hoursWarning")["font-size"]).toBe("var(--text--2)");
   });
 
+  it("steps a long name down a size and spaces stacked sections", () => {
+    expect(rule(".name[data-long]")["font-size"]).toBe("var(--text-2)");
+    expect(rule(".column > :not(:first-child).sectionHeading")["margin-block-start"]).toBe(
+      "var(--space-m)",
+    );
+  });
+
   it("keeps the line breaks in notes", () => {
     expect(rule(".notes")["white-space"]).toBe("pre-line");
   });

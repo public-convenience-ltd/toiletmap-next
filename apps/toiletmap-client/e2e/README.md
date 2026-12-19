@@ -127,7 +127,7 @@ tests. See [write safety](../../../docs/write-safety.md).
 edit and report pages are the "Want to contribute toilet data?" prompt and a removed toilet's
 restore button is a link to sign in (`sign-in-to-contribute.spec.ts`, which also checks that
 such writes sent through the proxy are refused). Tests that need a form sign in. "Yes"
-(`verify.spec.ts`) and feedback (`feedback.spec.ts`) work signed out.
+(`verify.spec.ts`) and the contact form (`contact.spec.ts`) work signed out.
 
 **Forms.** Every save goes through the review sheet: `looForm(page).submit()` clicks both
 buttons. `enterCoordinates` (`support/form.ts`) types into the location picker's "Enter

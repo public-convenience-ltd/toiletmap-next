@@ -12,7 +12,6 @@ import { defaultFooterLinks, Footer } from "toiletmap-design-system";
 import logo from "../../assets/logo.svg?url";
 import { loginHref } from "../../utils/returnTo";
 import { hasAdminLinkFlag, hasSignedInFlag } from "../../utils/session";
-import { siteFooterLinks } from "../../utils/siteNav";
 import EnvironmentNotice from "./EnvironmentNotice.astro";
 import SiteHeader from "./SiteHeader";
 
@@ -55,4 +54,4 @@ const signInHref = loginHref(returnTo);
 />
 <EnvironmentNotice />
 <slot />
-<Footer links={siteFooterLinks()} hideOnMobile={map} />
+<Footer hideOnMobile={map} />

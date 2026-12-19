@@ -7,12 +7,12 @@ import { waitForIsland } from "./support/islands";
 import { blockRemoteHosts } from "./support/network";
 
 /**
- * The feedback page (/feedback, src/pages/feedback.astro + components/Feedback): a message
+ * The contact page (/contact, src/pages/contact.astro + components/Feedback): a message
  * goes through the client's /api proxy to the server's POST /api/feedback and is stored in
  * public.feedback. No account is needed: these run signed out unless they say otherwise.
  * "Report a problem → Something else" links to it about one toilet, and so does the sign-in
  * prompt a signed-out visitor gets in place of the report form. The form also works with
- * JavaScript off (a plain form post to /feedback).
+ * JavaScript off (a plain form post to /contact).
  */
 
 /** A unique marker per message, so a spec only ever finds (and deletes) its own rows. */
@@ -35,17 +35,17 @@ const stored = async (text: string): Promise<FeedbackRow[]> => {
 const form = (page: Page) => ({
   message: page.getByRole("textbox", { name: "Your message" }),
   email: page.getByRole("textbox", { name: "Email address (optional)" }),
-  send: page.getByRole("button", { name: "Send feedback" }),
+  send: page.getByRole("button", { name: "Send message" }),
   thanks: page.getByText("Thank you, your message has been sent"),
   summary: page.getByRole("heading", { name: "There's a problem" }),
 });
 
-/** Opens /feedback (optionally ?loo=) and waits for the island to hydrate. */
+/** Opens /contact (optionally ?loo=) and waits for the island to hydrate. */
 async function openFeedback(page: Page, query = "") {
-  const response = await page.goto(`/feedback${query}`);
+  const response = await page.goto(`/contact${query}`);
   expect(response?.status()).toBe(200);
-  await expect(page.getByRole("heading", { level: 1, name: "Send us feedback" })).toBeVisible();
-  await waitForIsland(page, "form[action='/feedback']");
+  await expect(page.getByRole("heading", { level: 1, name: "Contact us" })).toBeVisible();
+  await waitForIsland(page, "form[action='/contact']");
   return form(page);
 }
 
@@ -57,7 +57,7 @@ test.describe("feedback", () => {
 
     // How the email is used is said up front.
     await expect(page.getByText(/never shared or posted to our team chat/)).toBeVisible();
-    const intro = page.getByText(/Tell us about a problem with the site or the map/);
+    const intro = page.getByText(/Send us a message about the site, the map or anything else/);
     await expect(intro).toBeVisible();
 
     await f.message.fill(`${text}: please add more toilets near the beach`);
@@ -72,22 +72,32 @@ test.describe("feedback", () => {
     await expect(f.thanks).toBeVisible();
     await expect(page.getByRole("link", { name: "Back to the map" })).toBeVisible();
     // As the no-JavaScript sent page: its own title, and no introduction above the notice.
-    await expect(page).toHaveTitle(/^Feedback sent/);
+    await expect(page).toHaveTitle(/^Message sent/);
     await expect(intro).toBeHidden();
 
     const [row] = await stored(text);
     expect(row).toMatchObject({
       feedback_text: `${text}: please add more toilets near the beach`,
       email: "e2e-feedback@example.com",
-      route: "/feedback",
+      route: "/contact",
     });
   });
 
-  test("is linked from the footer", async ({ page }) => {
+  test("has the team's email address under the form, and the old address comes here", async ({
+    page,
+  }) => {
     await openFeedback(page);
+    await expect(page.getByRole("link", { name: "gbtoiletmap@gmail.com" })).toHaveAttribute(
+      "href",
+      "mailto:gbtoiletmap@gmail.com",
+    );
     await expect(
-      page.locator("footer").getByRole("link", { name: "Feedback", exact: true }),
-    ).toHaveAttribute("href", "/feedback");
+      page.locator("header, footer").getByRole("link", { name: "Feedback" }),
+    ).toHaveCount(0);
+
+    const redirect = await page.request.get(`/feedback?loo=${"a".repeat(24)}`, { maxRedirects: 0 });
+    expect(redirect.status()).toBe(301);
+    expect(redirect.headers().location).toBe(`/contact?loo=${"a".repeat(24)}`);
   });
 
   test("the sign-in prompt in place of the report form sends a message about that toilet", async ({
@@ -99,12 +109,12 @@ test.describe("feedback", () => {
     await expect(page.getByRole("heading", { level: 1 })).toHaveText(
       "Want to contribute toilet data?",
     );
-    await page.getByRole("link", { name: "feedback form" }).click();
-    await expect(page).toHaveURL(new RegExp(`/feedback\\?loo=${loo.id}$`));
+    await page.getByRole("link", { name: "contact form" }).click();
+    await expect(page).toHaveURL(new RegExp(`/contact\\?loo=${loo.id}$`));
 
     const f = form(page);
     await expect(page.getByText(`Your message will be about ${loo.name}.`)).toBeVisible();
-    await waitForIsland(page, "form[action='/feedback']");
+    await waitForIsland(page, "form[action='/contact']");
 
     const text = marker("prompt about a toilet");
     created.push(text);
@@ -128,7 +138,7 @@ authedTest.describe("feedback from the report page (signed in)", () => {
       ).toBeVisible();
       await page.getByText("Something else", { exact: true }).click();
       await page.getByRole("link", { name: "Send us a message" }).click();
-      await expect(page).toHaveURL(new RegExp(`/feedback\\?loo=${loo.id}$`));
+      await expect(page).toHaveURL(new RegExp(`/contact\\?loo=${loo.id}$`));
 
       const f = form(page);
       await expect(page.getByText(`Your message will be about ${loo.name}.`)).toBeVisible();
@@ -136,7 +146,7 @@ authedTest.describe("feedback from the report page (signed in)", () => {
         "href",
         `/loos/${loo.id}`,
       );
-      await waitForIsland(page, "form[action='/feedback']");
+      await waitForIsland(page, "form[action='/contact']");
 
       const text = marker("about a toilet");
       created.push(text);
@@ -162,7 +172,7 @@ test.describe("feedback without JavaScript", () => {
     await blockRemoteHosts(context);
     try {
       const page = await context.newPage();
-      await page.goto("/feedback");
+      await page.goto("/contact");
       const f = form(page);
 
       // Empty: the server answers with the form again, the errors and an "Error:" title.
@@ -179,11 +189,11 @@ test.describe("feedback without JavaScript", () => {
       await f.message.fill(`${text}: works without scripts`);
       await f.send.click();
       // Post/redirect/get, so a reload doesn't send it twice.
-      await expect(page).toHaveURL(/\/feedback\?sent=1$/);
+      await expect(page).toHaveURL(/\/contact\?sent=1$/);
       await expect(f.thanks).toBeVisible();
 
       const [row] = await stored(text);
-      expect(row).toMatchObject({ route: "/feedback", email: null });
+      expect(row).toMatchObject({ route: "/contact", email: null });
     } finally {
       await context.close();
     }
