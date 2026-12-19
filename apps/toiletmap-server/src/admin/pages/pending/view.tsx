@@ -633,9 +633,9 @@ const toiletName = ({ change, current }: Pick<ReviewItem, "change" | "current">)
 
 /**
  * Who sent the change: their contributor name, or null when they were not signed in (only
- * changes sent before an account was needed). A
- * signed-in user with no nickname or name is recorded under their Auth0 sub
- * (extractContributor falls back to it), which this page never shows.
+ * changes sent before an account was needed). A signed-in user with no nickname or name is
+ * recorded under their Auth0 sub (extractContributor falls back to it), which this page never
+ * shows.
  */
 const submitterName = (change: PendingChange): string | null => {
   if (!change.submitted_by) return null;

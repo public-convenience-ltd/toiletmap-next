@@ -79,8 +79,10 @@ export interface LooFormProps {
    */
   largeMovesDirect?: boolean;
   /**
-   * The viewer's account key from the page (`pendingAccountKey`), or null when signed out: the
-   * "You already have a change … waiting" notice shows only for the account that made it.
+   * The viewer's account key from the page (`pendingAccountKey`): the "You already have a
+   * change … waiting" notice shows only for the account that made it. Null (no key) matches
+   * only notices stored signed out before an account was needed, which expire after
+   * `PENDING_TTL_MS`.
    */
   pendingAccount?: string | null;
   /** Where the add picker opens (from `?lat&lng&zoom`). The picker falls back to the URL itself. */
@@ -894,7 +896,7 @@ export default function LooForm({
           </Button>
         </div>
         {outcome === "queued" && (
-          <p class={styles.signInPrompt}>
+          <p class={styles.followUp}>
             You can follow this in <a href={CONTRIBUTIONS_PATH}>your contributions</a>.
           </p>
         )}

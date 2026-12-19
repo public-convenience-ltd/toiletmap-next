@@ -34,6 +34,15 @@ type Headers = Record<string, string>;
 
 const WEBHOOK = "https://hooks.slack.test/services/T000/B000/contributor-access";
 
+/** One change's card in the queue's HTML (its meta line names the sender). */
+const cardFor = (html: string, changeId: string): string => {
+  const card = new RegExp(
+    `<li class="admin-card" id="change-${changeId}">[\\s\\S]*?</li>(?=<li class="admin-card"|</ol>)`,
+  ).exec(html)?.[0];
+  if (!card) throw new Error(`No card rendered for change ${changeId}`);
+  return card;
+};
+
 /** A limiter that counts its calls: a refused write must never spend the queued-write limit. */
 const countingLimiter = () => {
   const limit = vi.fn(async (_options: { key: string }) => ({ success: true }));
@@ -293,15 +302,27 @@ describe("contributing needs an account", () => {
       payload: { notes: "Suggested before accounts were required" },
       ip: "198.51.100.77",
     });
+    // A signed-in sender's change on another toilet, whose card must not carry the label.
+    const other = await fixtures.loos.create({ notes: "Before" });
+    const signedIn = await fixtures.pendingChanges.create({
+      type: "update",
+      loo_id: other.id,
+      payload: { notes: "Suggested by an account" },
+      submitted_by: "queued-contributor",
+      submitter_sub: "auth0|queued-contributor",
+    });
 
     // The queue still shows it, and approving it applies it. Newest first: the shared
     // database may hold older changes than this one.
     const page = await callApi("/admin/pending?order=newest", { headers: adminSessionHeaders() });
     expect(page.status).toBe(200);
     const html = await page.text();
-    expect(html).toContain(`id="change-${id}"`);
-    expect(html).toContain(`action="/admin/pending/${id}/reject"`);
-    expect(html).toContain("Not signed in");
+    const card = cardFor(html, id);
+    expect(card).toContain(`action="/admin/pending/${id}/reject"`);
+    expect(card).toContain("<strong>Not signed in</strong>");
+    const signedInCard = cardFor(html, signedIn.id);
+    expect(signedInCard).toContain("<strong>queued-contributor</strong>");
+    expect(signedInCard).not.toContain("Not signed in");
 
     const approve = await callApi(`/admin/pending/${id}/approve`, {
       method: "POST",

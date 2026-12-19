@@ -443,7 +443,7 @@ export default function ReportProblem({
                 Back to map
               </Button>
             </div>
-            <p className={styles.signInPrompt}>
+            <p className={styles.followUp}>
               You can follow this in <a href={CONTRIBUTIONS_PATH}>your contributions</a>.
             </p>
           </>

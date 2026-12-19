@@ -282,13 +282,14 @@
   margin-top: var(--space-m);
 }
 
-.signInPrompt {
+/* Under the queued outcome's buttons: where to follow the change. */
+.followUp {
   margin: var(--space-s) 0 0;
   font-size: var(--text--1);
   color: var(--color-text-muted);
 }
 
-.signInPrompt a {
+.followUp a {
   font-weight: 600;
 }
 
@@ -297,11 +298,6 @@
   margin: var(--space-m) 0 0;
   font-size: var(--text--1);
   color: var(--color-text-muted);
-}
-
-.saveLine a {
-  position: relative;
-  font-weight: 600;
 }
 
 /* Edit only: the quiet "Report a problem" / "Restore it" line under the last question. */
@@ -338,7 +334,7 @@
     min-height: 44px;
   }
 
-  .signInPrompt a {
+  .followUp a {
     display: inline-block;
     min-height: 44px;
     line-height: 44px;
@@ -357,7 +353,6 @@
   }
 
   /* A 44px-tall hit area around the inline link, without making the line any taller. */
-  .saveLine a::after,
   .reportProblem a::after {
     content: "";
     position: absolute;

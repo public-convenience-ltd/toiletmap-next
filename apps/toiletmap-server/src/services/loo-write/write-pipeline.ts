@@ -147,9 +147,10 @@ const MAX_UPDATE_ATTEMPTS = 3;
 
 /**
  * Who a write is attributed to: the caller's contributor name and Auth0 sub
- * (stored privately in `toilets.updated_by_sub`, or on a queued change). Every
- * caller who gets this far is signed in (decideWrite refuses anyone else); both
- * are null only for a caller with no user.
+ * (stored privately in `toilets.updated_by_sub`, or on a queued change). Both
+ * are null only when `user` is: `WriteRequest.user` is optional because verify
+ * takes callers who are not signed in, but verify does not call this, and every
+ * caller of this runs after `decideWrite`, which refuses a write with no user.
  */
 const writeActor = (
   user: RequestUser | null | undefined,
@@ -251,7 +252,8 @@ export const writeAccess = async (
  * Queues a change for moderation and alerts moderators (when configured),
  * unless the caller is over the queued-write limit: the limit is spent only on
  * a change that is actually queued, so a refused one can be fixed and resent.
- * The submitter is recorded (name and Auth0 sub) so approval credits them. `reason` explains a queued write from a caller who could otherwise have
+ * The submitter is recorded (name and Auth0 sub) so approval credits them.
+ * `reason` explains a queued write from a caller who could otherwise have
  * written directly; a `daily_cap` one also posts the daily-cap alert, with the
  * cap the account reached (`dailyCap`).
  */

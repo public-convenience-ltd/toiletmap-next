@@ -1082,39 +1082,40 @@ describe("ToiletDetailsPanel", () => {
         ).not.toBeInTheDocument();
       });
 
-      it("sends nothing and asks to sign in again when the session has ended since load", async () => {
-        const user = userEvent.setup();
-        fetchMock.mockResolvedValue(jsonResponse(202, { queued: true, id: "pending-1" }));
-        render(<ToiletDetailsPanel toilet={removedToilet} onClose={noop} canWriteDirectly />);
+      // The prompt opens only for someone signed in at load, whether their restore applies at
+      // once or is checked by a moderator.
+      it.each([
+        ["applies at once", true],
+        ["is checked by a moderator", false],
+      ])(
+        "sends nothing and asks to sign in again when the session has ended since load (restore %s)",
+        async (_label, canWriteDirectly) => {
+          const user = userEvent.setup();
+          fetchMock.mockResolvedValue(jsonResponse(202, { queued: true, id: "pending-1" }));
+          render(
+            <ToiletDetailsPanel
+              toilet={removedToilet}
+              onClose={noop}
+              canWriteDirectly={canWriteDirectly}
+            />,
+          );
 
-        await openPrompt(user);
-        setSignedInCookie(false);
-        await user.click(screen.getByRole("button", { name: "Restore it" }));
+          await openPrompt(user);
+          setSignedInCookie(false);
+          await user.click(screen.getByRole("button", { name: "Restore it" }));
 
-        const link = await screen.findByRole("link", { name: "Sign in again" });
-        expect(screen.getByRole("alertdialog", { name: "Is it still here?" })).toContainElement(
-          link,
-        );
-        expect(link).toHaveAttribute(
-          "href",
-          `/auth/login?returnTo=${encodeURIComponent(`/loos/${ID}?restore=1`)}`,
-        );
-        expect(fetchMock).not.toHaveBeenCalled();
-        expect(screen.queryByText(RESTORE_QUEUED_MESSAGE)).toBeNull();
-      });
-
-      it("still sends a visitor's request to restore when they were not signed in", async () => {
-        const user = userEvent.setup();
-        setSignedInCookie(false);
-        fetchMock.mockResolvedValue(jsonResponse(202, { queued: true, id: "pending-1" }));
-        render(<ToiletDetailsPanel toilet={removedToilet} onClose={noop} />);
-
-        await openPrompt(user);
-        await user.click(screen.getByRole("button", { name: "Restore it" }));
-
-        expect(await screen.findByText(RESTORE_QUEUED_MESSAGE)).toBeInTheDocument();
-        expect(fetchMock).toHaveBeenCalledTimes(1);
-      });
+          const link = await screen.findByRole("link", { name: "Sign in again" });
+          expect(screen.getByRole("alertdialog", { name: "Is it still here?" })).toContainElement(
+            link,
+          );
+          expect(link).toHaveAttribute(
+            "href",
+            `/auth/login?returnTo=${encodeURIComponent(`/loos/${ID}?restore=1`)}`,
+          );
+          expect(fetchMock).not.toHaveBeenCalled();
+          expect(screen.queryByText(RESTORE_QUEUED_MESSAGE)).toBeNull();
+        },
+      );
 
       it("keeps the prompt open with an error when the request fails", async () => {
         const user = userEvent.setup();

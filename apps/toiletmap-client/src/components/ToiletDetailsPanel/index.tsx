@@ -150,7 +150,9 @@ export interface ToiletDetailsPanelProps {
   signInRequired?: boolean;
   /**
    * The viewer's account key from the page (`pendingAccountKey`), or null when signed out: the
-   * "You suggested a change" notice shows only for the account that made the change.
+   * "You suggested a change" notice shows only for the account that made the change. Signed
+   * out, it shows only notices stored signed out before an account was needed, until they
+   * expire (`PENDING_TTL_MS`).
    */
   pendingAccount?: string | null;
   /** The viewer's location, for the distance beside the name. */
@@ -525,8 +527,9 @@ function FullDetails({
     const result = await restoreLoo(toilet.id, {
       details: canWriteDirectly ? undefined : restoreDetails,
       baseUpdatedAt: current.updatedAt,
-      // Told it goes back at once: a session that has ended since the page loaded isn't sent.
-      signedInAtLoad: canWriteDirectly,
+      // The prompt opens only for someone signed in at load: a session that has ended since
+      // then isn't sent.
+      signedInAtLoad: true,
     });
     if (result.kind === "applied") {
       setLocal({ base: toilet, value: { ...current, ...result.loo } });
@@ -759,11 +762,10 @@ function FullDetails({
                 {restoreResult}
               </div>
             )}
-            {/* A signed-in user's restore is applied straight away and the server ignores its
-              details. Known trade-off: a blocked user the page's answer missed looks trusted
-              here, so their restore is queued with no note; the result then says why a
-              moderator checks it. After a session that ended since render, the result asks to
-              sign in again. */}
+            {/* A restore from someone who can write directly is applied straight away and the
+              server ignores its details. Known trade-off: a blocked user the page's answer
+              missed looks trusted here, so their restore is queued with no note; the result
+              then says why a moderator checks it. */}
             {!canWriteDirectly && (
               <div className={styles.restoreField}>
                 <label htmlFor={`${uid}-restore-details`} className={styles.restoreLabel}>

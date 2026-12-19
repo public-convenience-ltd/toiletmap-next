@@ -57,7 +57,8 @@ change is shown only to the account that made it ([client README](../apps/toilet
 
 `GET /api/loos/write-access` (`writeAccess` in `write-pipeline.ts`) answers what
 `decideWrite` would decide for the caller now, asked as a write asks it: `{direct: true}`,
-`{direct: false}` (queued: blocked or unknown, with no reason, as for a 202), `{direct: false, reason: "queue_mode"}`,
+`{direct: false}` (queued with no reason, as for a 202: a blocked or unconfirmed account, or a
+machine-to-machine token without `access:admin`), `{direct: false, reason: "queue_mode"}`,
 `{direct: false, reason: "sign_in_required"}` (not signed in: an add, edit, report or restore
 would be refused; a cookie session that has just ended answers this too),
 `{direct: false, reason: "sign_in_unavailable"}` (signing-in can't be checked just now), or in
@@ -79,8 +80,8 @@ An add, edit, report or restore from someone not signed in is refused with 401
 (`src/services/contributor-access.ts`). Nothing is queued, the queued-write limiter is not
 spent and no alert is sent. Read-only still answers 503 first. `/verify` and feedback
 (`POST /api/feedback`) never need an account. Changes queued before an account was needed have
-no submitter, only an IP; they are reviewed and approved as any other (credited as
-`Anonymous`).
+no submitter (and an IP, when one was recorded); they are reviewed and approved as any other
+(credited as `Anonymous`).
 
 `decideWrite` checks it first (`contributorRefusal` in `write-pipeline.ts`), and
 `refuseWithoutAccount` (`src/middleware/contributor-access.ts`) runs the same check on each of
@@ -236,12 +237,12 @@ sits in the queue and in the order they were sent (the page size counts blocks;
 `listForReview`). A block first lists its changes, one row each: its number, kind, when it was
 sent and by whom, whether an earlier change may share the sender ("same account", or, when
 neither was signed in and they came from one IP, as older changes may be, only "possibly the
-same sender", as people on one network share an address: a position only, never the value), what changed on the
-toilet since, and its own Reject. Removals, restores, new toilets and edits whose every field
-already matches the toilet keep their own Approve and are approved whole. A card and a block
-then show an edit the same way: each field it would change, with the value now and under it
-the proposed value, or in a block one line per edit that sets the field ("Change 2"); where
-those differ the field says so once ("Changes 1 and 2 differ").
+same sender", as people on one network share an address: a position only, never the value),
+what changed on the toilet since, and its own Reject. Removals, restores, new toilets and
+edits whose every field already matches the toilet keep their own Approve and are approved
+whole. A card and a block then show an edit the same way: each field it would change, with the
+value now and under it the proposed value, or in a block one line per edit that sets the field
+("Change 2"); where those differ the field says so once ("Changes 1 and 2 differ").
 
 An edit's fields can be approved one by one (`approveChosenFields`,
 `src/services/loo-write/approval.ts`, from `POST /admin/pending/approve-fields`). Each field

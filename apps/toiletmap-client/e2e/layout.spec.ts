@@ -26,7 +26,8 @@ test.describe("layout", () => {
   });
 });
 
-// Signed in: signed out, these pages are the sign-in prompt (sign-in-to-contribute.spec.ts checks its layout).
+// Signed in: signed out, these pages are the sign-in prompt, whose layout
+// sign-in-to-contribute.spec.ts checks.
 authedTest.describe("layout of the forms", () => {
   authedTest("the edit form has no horizontal overflow", async ({ page, loos }) => {
     const loo = await loos.create({ noPayment: false, paymentDetails: "20p" }, "layout edit");
