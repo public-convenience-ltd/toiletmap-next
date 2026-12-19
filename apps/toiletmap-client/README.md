@@ -97,8 +97,9 @@ reads them server-side through `cloudflare:workers`; islands get no env.
 
 On a branch preview (`ENVIRONMENT` is `preview`) a strip under the header says "Test version.
 This is not the live Toilet Map." (`src/components/SiteChrome/EnvironmentNotice.astro`,
-`isPreviewEnvironment`). Production and local development do not show it
-(`src/environmentNotice.render.test.ts`).
+`isPreviewEnvironment`). Server-rendered pages add "Changes you make here will not affect the
+live map." unless the preview uses production's API (`previewChangesStayOffLiveMap`).
+Production and local development show no notice (`src/environmentNotice.render.test.ts`).
 
 ## Developer tools
 
