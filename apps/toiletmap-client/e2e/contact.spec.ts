@@ -55,7 +55,7 @@ test.describe("feedback", () => {
 
     // How the email is used is said up front.
     await expect(page.getByText(/never shared or posted to our team chat/)).toBeVisible();
-    const intro = page.getByText(/Tell us about a problem with the site or the map/);
+    const intro = page.getByText(/Send us a message about the site, the map or anything else/);
     await expect(intro).toBeVisible();
 
     await f.message.fill(`${text}: please add more toilets near the beach`);
