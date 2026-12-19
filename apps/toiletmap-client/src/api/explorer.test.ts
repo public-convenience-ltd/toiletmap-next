@@ -305,59 +305,46 @@ describe("parseStatistics", () => {
 describe("summariseAnswers", () => {
   it("gives yes of the answered toilets, with a bar as wide as that share", () => {
     const summary = summariseAnswers({ yes: 1896, no: 2268, unknown: 12012 });
-    expect(summary).toMatchObject({
-      answered: 4164,
-      total: 16176,
-      share: "46%",
-      coverage: "26%",
-      lowCoverage: true,
-    });
+    expect(summary).toMatchObject({ share: "46%", mostlyUnknown: true });
     expect(summary.yesWidth).toBeCloseTo((1896 / 4164) * 100);
     expect(Math.round(summary.yesWidth)).toBe(46);
   });
 
-  it("calls coverage low only under half", () => {
-    expect(summariseAnswers({ yes: 30, no: 20, unknown: 50 }).lowCoverage).toBe(false);
-    expect(summariseAnswers({ yes: 30, no: 19, unknown: 51 }).lowCoverage).toBe(true);
+  it("says mostly unknown only when more toilets have no answer than have one", () => {
+    expect(summariseAnswers({ yes: 30, no: 20, unknown: 50 }).mostlyUnknown).toBe(false);
+    expect(summariseAnswers({ yes: 30, no: 19, unknown: 51 }).mostlyUnknown).toBe(true);
   });
 
   it("gives a share and a bar however few the answers", () => {
     expect(summariseAnswers({ yes: 1, no: 0, unknown: 50 })).toEqual({
-      answered: 1,
-      total: 51,
       share: "100%",
       yesWidth: 100,
-      coverage: "2%",
-      lowCoverage: true,
+      mostlyUnknown: true,
     });
     expect(summariseAnswers({ yes: 0, no: 1, unknown: 0 })).toMatchObject({
       share: "0%",
       yesWidth: 0,
     });
     const small = summariseAnswers({ yes: 9, no: 20, unknown: 340 });
-    expect(small).toMatchObject({ answered: 29, share: "31%", coverage: "8%" });
+    expect(small.share).toBe("31%");
     expect(small.yesWidth).toBeCloseTo((9 / 29) * 100);
   });
 
   it("writes extreme shares as figures", () => {
     expect(summariseAnswers({ yes: 1, no: 999, unknown: 0 }).share).toBe("<1%");
     expect(summariseAnswers({ yes: 999, no: 1, unknown: 0 }).share).toBe(">99%");
-    expect(summariseAnswers({ yes: 9, no: 2, unknown: 11989 }).coverage).toBe("<1%");
   });
 
   it("never divides by zero", () => {
     expect(summariseAnswers({ yes: 0, no: 0, unknown: 9 })).toEqual({
-      answered: 0,
-      total: 9,
       share: null,
       yesWidth: 0,
-      coverage: "0%",
-      lowCoverage: true,
+      mostlyUnknown: true,
     });
-    expect(summariseAnswers({ yes: 0, no: 0, unknown: 0 })).toMatchObject({
+    expect(summariseAnswers({ yes: 0, no: 0, unknown: 0 })).toEqual({
       share: null,
-      coverage: "–",
-      lowCoverage: false,
+      yesWidth: 0,
+      mostlyUnknown: false,
     });
   });
 });

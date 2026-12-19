@@ -94,14 +94,15 @@ select.select {
 /*
  * The figures, one row each. On a phone: the name and the figure on a line, the bar under
  * them, then the muted line. From 600px: the name, the bar and the figure in columns that
- * line up across the rows (a subgrid), the muted line under the bar.
+ * line up across the rows (a subgrid), the muted line under the bar. Rows are further apart
+ * than a row's own lines, so each counts line reads as part of the row above it.
  */
 .meters {
   margin: 0;
   padding: 0;
   list-style: none;
   display: grid;
-  gap: var(--space-2xs);
+  gap: var(--space-s);
   line-height: 1.35;
 }
 
@@ -109,7 +110,7 @@ select.select {
 .meterAll {
   display: grid;
   grid-template-columns: 1fr auto;
-  gap: 0.125em var(--space-s);
+  gap: var(--space-3xs) var(--space-s);
   align-items: baseline;
 }
 
@@ -125,7 +126,6 @@ select.select {
   display: inline-flex;
   align-items: center;
   gap: var(--space-2xs);
-  font-weight: 600;
 }
 
 .meterFigure {
@@ -143,21 +143,25 @@ select.select {
 
 /*
  * A meter's bar. A feature's is yes (navy) then no (grey), together the toilets we have an
- * answer for; Verified's is navy on the empty white track. The segments are told apart by a
- * white gap and by order, and the counts under the bar say the same in words, so colour is
- * never the only cue. Navy and grey are 4.08:1 apart, and the grey (the no segment and the
- * track's border) is over 3:1 on white. Its height follows the text size.
+ * answer for, filling the bar; Verified's is navy on the empty white track, outlined so the
+ * empty part shows. The segments are told apart by a white gap and by order, and the counts
+ * under the bar say the same in words, so colour is never the only cue. Navy and grey are
+ * 4.08:1 apart, and the grey (the no segment and the outline) is over 3:1 on white. Its
+ * height follows the text size.
  */
 .meterTrack {
   grid-column: 1 / -1;
   grid-row: 2;
   align-self: center;
   display: flex;
-  height: 0.75em;
-  border: 1px solid var(--color-neutral-grey);
+  height: 0.5em;
   border-radius: var(--radius-pill);
   background: var(--color-base-white);
   overflow: hidden;
+}
+
+.meterOutlined {
+  border: 1px solid var(--color-neutral-grey);
 }
 
 .meterYes,
@@ -193,47 +197,16 @@ select.select {
   font-variant-numeric: tabular-nums;
 }
 
-.nowrap {
-  white-space: nowrap;
-}
-
 .meterPanel {
   display: grid;
   gap: var(--space-xs);
 }
 
-/* The key to the bars' colours, and what the figures are of. */
+/* What the figures are of. */
 .meterCaption {
   margin: 0;
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  gap: var(--space-3xs) var(--space-s);
   font-size: var(--text--1);
-}
-
-.meterCaptionText {
   color: var(--color-text-muted);
-}
-
-.barKey {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-3xs) var(--space-s);
-}
-
-.barKeyItem {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-3xs);
-}
-
-.swatch {
-  display: inline-block;
-  width: 1em;
-  height: 0.75em;
-  border: 1px solid var(--color-neutral-grey);
-  border-radius: var(--radius-pill);
 }
 
 .overviewNote {
@@ -296,7 +269,8 @@ select.select {
   }
 }
 
-@media (min-width: 768px) {
+/* Side by side only from 1024px, so the bars have room at tablet widths. */
+@media (min-width: 1024px) {
   .overview {
     grid-template-columns: minmax(14rem, 1fr) 2fr;
     align-items: start;
@@ -604,6 +578,44 @@ label.chip:has(.chipInput:focus-visible) {
 
 .areaTable thead th:not(.nameCol) {
   text-align: end;
+}
+
+/* What the shares under it are of: a muted line above the column headers. */
+.areaTable thead .groupRow > th,
+.areaTable thead .groupRow > td {
+  padding-block: var(--space-2xs) 0;
+  border-bottom: 0;
+  background: var(--color-light-grey);
+  font-size: var(--text--1);
+  font-weight: 400;
+  color: var(--color-text-muted);
+  white-space: nowrap;
+}
+
+.areaTable thead .groupRow > .groupHead {
+  text-align: center;
+  border-bottom: 1px solid rgba(10, 22, 94, 0.25);
+}
+
+/* From 768px, only as wide as its columns, with names on one line; narrower, it scrolls. */
+@media (min-width: 768px) {
+  .areaTableWrap {
+    width: fit-content;
+    max-width: 100%;
+  }
+
+  .areaTable {
+    width: auto;
+  }
+
+  .areaTable .nameCol {
+    max-width: none;
+    white-space: nowrap;
+  }
+
+  .areaTable .number {
+    padding-inline-start: var(--space-m);
+  }
 }
 
 .sortButton {
