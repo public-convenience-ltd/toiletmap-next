@@ -1,18 +1,24 @@
 ---
 /**
- * /feedback: send the Toilet Map team a message (optionally with an email address for a
- * reply). `?loo=<id>` makes it about one toilet ("Report a problem → Something else"): the
- * page names the toilet and stores its path as the message's `route`.
+ * /contact: send the Toilet Map team a message (optionally with an email address for a
+ * reply), with the team's email address under the form. `?loo=<id>` makes it about one toilet
+ * ("Report a problem → Something else"): the page names the toilet and stores its path as the
+ * message's `route`.
+ *
+ * The heading, the description and the text under the form (the email address) come from
+ * src/content/pages/contact.md, which the CMS edits (PAGES_WITH_OWN_ROUTE). /feedback, where
+ * the form used to be, redirects here (src/pages/feedback.ts).
  *
  * Progressive enhancement: the FeedbackForm island posts JSON to /api/feedback (through
  * the /api proxy). Without JavaScript the form posts here instead: this page validates,
  * sends it upstream itself and, on success, redirects to `?sent=1` (post/redirect/get), or
  * shows the form again with the errors and what was typed.
  */
+import { getEntry, render } from "astro:content";
 import { env } from "cloudflare:workers";
 import {
+  CONTACT_PATH,
   FEEDBACK_LOO_PARAM,
-  FEEDBACK_PATH,
   FEEDBACK_TOPIC_PARAM,
   type FeedbackOutcome,
   feedbackBody,
@@ -90,7 +96,7 @@ if (Astro.request.method === "POST") {
     const params = new URLSearchParams();
     if (looId) params.set(FEEDBACK_LOO_PARAM, looId);
     params.set("sent", "1");
-    return Astro.redirect(`${FEEDBACK_PATH}?${params}`, 303);
+    return Astro.redirect(`${CONTACT_PATH}?${params}`, 303);
   }
   if (outcome.kind === "invalid") {
     Astro.response.status = 400;
@@ -116,6 +122,10 @@ if (looId) {
   else if (load.kind === "unavailable") loo = { id: looId, name: null };
 }
 
+const page = await getEntry("pages", "contact");
+if (!page) throw new Error("src/content/pages/contact.md is missing");
+const { Content } = await render(page);
+
 const failed = hasErrors(initial.errors ?? {}) || !!initial.submitError;
 // Only the plain page is for search engines; the sent page, error pages and the per-toilet
 // versions point their canonical at it.
@@ -133,9 +143,9 @@ const title = initial.sent
 
 <ContentLayout
   title={title}
-  description="Tell the Toilet Map team about a problem, an idea or anything else. We read every message."
-  heading="Send us feedback"
-  canonical={FEEDBACK_PATH}
+  description={page.data.description}
+  heading={page.data.heading ?? page.data.title}
+  canonical={CONTACT_PATH}
   noindex={noindex}
   signInReturnTo={signInReturnTo}
 >
@@ -148,5 +158,16 @@ const title = initial.sent
       </p>
     )
   }
-  <FeedbackForm slot="after" client:load loo={loo} topic={topic} initial={initial} />
+  <Fragment slot="after">
+    <FeedbackForm client:load loo={loo} topic={topic} initial={initial} />
+    <div class="prose contact-other-ways">
+      <Content />
+    </div>
+  </Fragment>
 </ContentLayout>
+
+<style>
+  .contact-other-ways {
+    margin-block-start: var(--space-l);
+  }
+</style>

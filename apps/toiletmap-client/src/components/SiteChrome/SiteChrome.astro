@@ -11,7 +11,6 @@ import { defaultFooterLinks, Footer } from "toiletmap-design-system";
 import logo from "../../assets/logo.svg?url";
 import { loginHref } from "../../utils/returnTo";
 import { hasAdminLinkFlag, hasSignedInFlag } from "../../utils/session";
-import { siteFooterLinks } from "../../utils/siteNav";
 import SiteHeader from "./SiteHeader";
 
 interface Props {
@@ -52,4 +51,4 @@ const signInHref = loginHref(returnTo);
   drawerLinks={map ? defaultFooterLinks : undefined}
 />
 <slot />
-<Footer links={siteFooterLinks()} hideOnMobile={map} />
+<Footer hideOnMobile={map} />

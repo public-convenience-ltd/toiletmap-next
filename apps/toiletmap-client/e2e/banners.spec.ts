@@ -366,11 +366,11 @@ test.describe("banner screenshots @screenshots", () => {
   });
 
   test("feedback: the error summary", { tag: "@not-landscape" }, async ({ page }, testInfo) => {
-    await page.goto("/feedback");
-    await waitForIsland(page, "form[action='/feedback']");
+    await page.goto("/contact");
+    await waitForIsland(page, "form[action='/contact']");
     const info = page.locator(".notice").first();
     if (await info.isVisible()) await shot(page, testInfo, "12-feedback-info", info);
-    await page.getByRole("button", { name: "Send feedback" }).click();
+    await page.getByRole("button", { name: "Send message" }).click();
     const summary = page.locator(".notice--error").first();
     await expect(summary).toBeVisible();
     await shot(page, testInfo, "13-feedback-error", summary);

@@ -1,5 +1,5 @@
 /**
- * Server-side loading of one toilet for its pages (/loos/:id, /edit, /remove, /feedback). The
+ * Server-side loading of one toilet for its pages (/loos/:id, /edit, /remove, /contact). The
  * fetch goes straight upstream (service binding or PUBLIC_API_URL, see fetchApi), not through
  * the browser's /api proxy, to the same `GET /api/loos/:id` the details panel uses.
  *

@@ -53,13 +53,13 @@ Auth0 and `astro dev` on http://localhost:4321, with `env.development` of `wrang
 | `/`, `/loos/:id` | The map, with a toilet selected. Unknown ids are a 404; removed toilets are `noindex`. |
 | `/loos/add`, `/loos/:id/edit`, `/loos/:id/remove` | Add, edit and report forms |
 | `/auth/login`, `/auth/callback`, `/auth/logout`, `/auth/error` | Sign-in ([docs/auth.md](../../docs/auth.md)) |
-| `/feedback` | Message to the team. Works without JavaScript. |
+| `/contact` | Message to the team, with its email address under the form (`src/content/pages/contact.md`). Works without JavaScript. `/feedback` redirects to it. |
 | `/admin` | 302, `no-store`, to the server's `/admin` (`getUpstreamApiUrl`, so a preview's own server). The menu's "Admin" link, shown to signed-in admins (the `admin_link` flag, `src/utils/session.ts`); the admin tool checks access itself. |
 | `/contributions` | The signed-in visitor's own changes, waiting and on the map (`GET /api/contributions`). Private: `noindex`, never cached, not in the sitemap; signed out, it sends them to sign in. The header's "Contributions" link, the queued results of the form and the report flow, and the "awaiting review" notice link to it. |
 | `/dataset`, `/dataset/latest/*`, `/dataset/archive/*` | Open data page and files from R2 ([dataset export](../toiletmap-server/docs/operations/dataset-export.md)) |
 | `/dataset/reference` | Every field and the exact file format (`src/pages/dataset/reference.astro`, prerendered). The fields are in `src/utils/datasetFields.ts`, checked against the export's columns and fixtures |
 | `/explorer` | The dataset in numbers: overview, a searchable toilet list (filters in the URL; works without JavaScript) and coverage by area. Data from `GET /api/loos/statistics` and `/api/loos/search`, cut to public fields in `src/api/explorer.ts`. Filtered views are disallowed in robots.txt. |
-| `/about`, `/contact`, `/privacy`, `/app/privacy`, `/posts/*` | Prerendered content from `src/content/` |
+| `/about`, `/privacy`, `/app/privacy`, `/posts/*` | Prerendered content from `src/content/` |
 | `/app` | The app page (`src/pages/app.astro`, prerendered). Title and intro from `src/content/pages/app.md`; store links in `src/utils/appStores.ts` |
 | `/developers` | The API for third parties (`src/pages/developers.astro`, prerendered). Its address, operations and limits are in `src/utils/developerApi.ts`, checked against the server's `docs/openapi.json` |
 | `/cms/`, `/api/cms-oauth/*` | Sveltia CMS and its GitHub sign-in ([docs/cms.md](docs/cms.md)) |

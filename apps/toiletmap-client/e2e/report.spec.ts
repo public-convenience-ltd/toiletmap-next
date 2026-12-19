@@ -188,12 +188,12 @@ test.describe("report a problem (anonymous)", () => {
     const loo = await loos.create({}, "report other");
     const r = await openReport(page, loo.id);
     await r.reason("Something else").click();
-    // Not a report: no details box and no Continue. (Sending it: e2e/feedback.spec.ts.)
+    // Not a report: no details box and no Continue. (Sending it: e2e/contact.spec.ts.)
     await expect(r.continue).toHaveCount(0);
     await expect(r.details).toHaveCount(0);
     await expect(page.getByRole("link", { name: "Send us a message" })).toHaveAttribute(
       "href",
-      `/feedback?loo=${loo.id}`,
+      `/contact?loo=${loo.id}`,
     );
     expect(await getPendingChangesForLoo(loo.id)).toEqual([]);
   });

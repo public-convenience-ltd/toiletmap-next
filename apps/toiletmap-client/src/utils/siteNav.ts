@@ -2,7 +2,7 @@
  * The site's main navigation: the one list every page's header shows (via SiteChrome).
  * Safe to import from both the worker and browser islands.
  */
-import { defaultFooterLinks, type FooterLink, type NavLink } from "toiletmap-design-system";
+import type { NavLink } from "toiletmap-design-system";
 import { ADMIN_LINK_COOKIE, SIGNED_IN_COOKIE } from "./session";
 
 export interface SiteNavOptions {
@@ -34,7 +34,6 @@ export function siteNavLinks({
     { href: "/about", label: "About" },
     { href: BLOG_PATH, label: "Blog" },
     { href: "/contact", label: "Contact" },
-    { href: "/feedback", label: "Feedback" },
     // Signed in: their own contributions, with the plain links rather than beside the button.
     ...(isAuthenticated ? [{ href: CONTRIBUTIONS_PATH, label: "Contributions" }] : []),
     // Signed-in admins: the admin tool, next to it. The flag alone, signed out, shows nothing.
@@ -44,20 +43,6 @@ export function siteNavLinks({
       ? { href: "/auth/logout", label: "Sign out" }
       : { href: signInHref, label: "Sign in" },
   ];
-}
-
-/** The feedback page (src/pages/feedback.astro). */
-export const FEEDBACK_LINK: FooterLink = { href: "/feedback", label: "Feedback" };
-
-/**
- * The footer's links: the design system's defaults with Feedback after the privacy policy.
- * (Map pages' small-screen menu gets the plain defaults: Feedback is already in the nav.)
- */
-export function siteFooterLinks(): FooterLink[] {
-  const links = defaultFooterLinks.filter((link) => link.href !== FEEDBACK_LINK.href);
-  const privacy = links.findIndex((link) => link.href === "/privacy");
-  links.splice(privacy + 1, 0, FEEDBACK_LINK);
-  return links;
 }
 
 /**
