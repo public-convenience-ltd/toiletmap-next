@@ -1,6 +1,6 @@
 import { getLoo, issueAccessToken, reportLooViaApi } from "./support/api";
 import { getPendingChangesForLoo } from "./support/db";
-import { authedTest, contributorTest, expect, test } from "./support/fixtures";
+import { authedTest, contributorTest, expect } from "./support/fixtures";
 import {
   detailsPanelHeading,
   mapCacheHas,
@@ -11,8 +11,10 @@ import {
 /**
  * A removed toilet's page explains why it was removed and offers to restore it (POST
  * /api/loos/:id/restore): signed-in users get "It's still here — restore it" and put it
- * straight back on the map; anonymous visitors get "It's still here — ask to restore" and
- * their request is queued as a pending_change of type "restore".
+ * straight back on the map. Signed out, the button is a link to sign in
+ * (sign-in-to-contribute.spec.ts). "It's still here — ask to restore" (queued for a moderator)
+ * is for a blocked or unconfirmed account, or queue mode, which the e2e server never has
+ * (ToiletDetailsPanel.test.tsx covers it).
  */
 
 const RESTORE_NOW_BUTTON = "It's still here — restore it";
@@ -85,32 +87,4 @@ contributorTest.describe("restore a removed toilet (signed in, no permissions)",
       expect((await getLoo(loo.id)).active).toBe(true);
     },
   );
-});
-
-test.describe("restore a removed toilet (anonymous)", () => {
-  test("an anonymous restore is queued with its note", async ({ page, loos }) => {
-    const loo = await loos.create({}, "restore anonymous");
-    await reportLooViaApi(await issueAccessToken(), loo.id, { reason: "not_public" });
-
-    await page.goto(`/loos/${loo.id}`);
-    await expect(page.getByRole("button", { name: RESTORE_BUTTON })).toBeVisible();
-    await expect(page.getByRole("button", { name: RESTORE_NOW_BUTTON })).toHaveCount(0);
-    await page.getByRole("button", { name: RESTORE_BUTTON }).click();
-    await expect(
-      page.getByText(/tell us and a moderator will check before it goes back on the map\.$/),
-    ).toBeVisible();
-    await page.getByLabel("Anything we should know? (optional)").fill("Open again today");
-    await page.getByRole("button", { name: "Restore it", exact: true }).click();
-    await expect(page.getByText("Thanks — a moderator will review your request.")).toBeVisible();
-
-    const pending = await getPendingChangesForLoo(loo.id);
-    for (const row of pending) loos.trackPendingChange(row.id);
-    expect(pending).toHaveLength(1);
-    expect(pending[0]).toMatchObject({
-      type: "restore",
-      status: "pending",
-      payload: { details: "Open again today" },
-    });
-    expect((await getLoo(loo.id)).active).toBe(false);
-  });
 });

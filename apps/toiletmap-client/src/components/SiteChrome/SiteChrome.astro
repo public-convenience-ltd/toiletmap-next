@@ -5,13 +5,15 @@
  * (src/utils/siteNav.ts).
  *
  * It renders no wrapper element: header, main and footer stay direct children of <body>,
- * which BaseLayout lays out as a column.
+ * which BaseLayout lays out as a column. On a branch preview a notice under the header says
+ * the site is a test version (EnvironmentNotice).
  */
 import { defaultFooterLinks, Footer } from "toiletmap-design-system";
 import logo from "../../assets/logo.svg?url";
 import { loginHref } from "../../utils/returnTo";
 import { hasAdminLinkFlag, hasSignedInFlag } from "../../utils/session";
 import { siteFooterLinks } from "../../utils/siteNav";
+import EnvironmentNotice from "./EnvironmentNotice.astro";
 import SiteHeader from "./SiteHeader";
 
 interface Props {
@@ -51,5 +53,6 @@ const signInHref = loginHref(returnTo);
   signInFollowsPage={followsPage}
   drawerLinks={map ? defaultFooterLinks : undefined}
 />
+<EnvironmentNotice />
 <slot />
 <Footer links={siteFooterLinks()} hideOnMobile={map} />

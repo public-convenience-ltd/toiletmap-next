@@ -1,4 +1,4 @@
-import { type BrowserContext, test as base, expect, type Page } from "@playwright/test";
+import { test as base, expect, type Page } from "@playwright/test";
 import {
   type ApiLoo,
   CONTRIBUTOR,
@@ -6,14 +6,12 @@ import {
   e2eName,
   issueAccessToken,
   type LooInput,
-  type MockUser,
   randomFixtureLocation,
 } from "./api";
 import { deleteLoos, deletePendingChanges } from "./db";
 import { CLIENT_URL } from "./env";
 import { blockRemoteHosts } from "./network";
-
-export type StorageState = Awaited<ReturnType<BrowserContext["storageState"]>>;
+import { injectedSessionState, type StorageState } from "./session";
 
 /** Creates toilets for one test and deletes them (plus pending changes) afterwards. */
 interface LooFactory {
@@ -49,28 +47,6 @@ async function signInThroughMockAuth(page: Page): Promise<void> {
   expect(names, "callback should set the session cookies").toEqual(
     expect.arrayContaining(["access_token", "id_token", "signed_in", "admin_link"]),
   );
-}
-
-/**
- * The cookies /auth/callback would set (src/pages/auth/callback.ts), built from
- * a token issued by the mock Auth0 server (for `user`, or the default trusted
- * "Test User"), minus the `Secure` flag.
- * `id_token` is omitted: nothing in the client reads it after sign-in.
- */
-async function injectedSessionState(user?: MockUser): Promise<StorageState> {
-  const accessToken = await issueAccessToken(user);
-  const { hostname } = new URL(CLIENT_URL);
-  const expires = Math.floor(Date.now() / 1000) + 86_400;
-  const cookie = { domain: hostname, path: "/", expires, secure: false, sameSite: "Lax" as const };
-  return {
-    cookies: [
-      { ...cookie, name: "access_token", value: accessToken, httpOnly: true },
-      { ...cookie, name: "signed_in", value: "1", httpOnly: false },
-      // The default "Test User" has access:admin; a MockUser has no permissions.
-      ...(user ? [] : [{ ...cookie, name: "admin_link", value: "1", httpOnly: false }]),
-    ],
-    origins: [],
-  };
 }
 
 export const test = base.extend<TestFixtures, WorkerFixtures>({

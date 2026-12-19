@@ -13,7 +13,7 @@ import { getPrismaClient, getTestContext } from "./setup";
 import { cleanupManager } from "./utils/cleanup";
 import { createFixtureFactory, uniqueLocation } from "./utils/fixtures";
 import type { QueuedBody } from "./utils/response-types";
-import { adminSessionHeaders, bearer } from "./utils/session";
+import { adminSessionHeaders, bearer, queuedBearer } from "./utils/session";
 import { callApi, jsonRequest, readJson } from "./utils/test-client";
 
 const fixtures = createFixtureFactory();
@@ -21,6 +21,9 @@ const fixtures = createFixtureFactory();
 // access_token: verified against AUTH0_AUDIENCE, carries the admin permission;
 // id_token: verified against AUTH0_CLIENT_ID, supplies only the profile.
 const adminHeaders = () => adminSessionHeaders();
+
+// The seeded changes below have no submitter, only an IP, as changes queued before an account
+// was needed do: they stay in the queue, reviewable as any other.
 
 const seedPendingCreate = async (payload = {}) => {
   const record = await fixtures.pendingChanges.create({
@@ -563,6 +566,7 @@ describe("Admin pending-change integrity", () => {
         submitted_by: "auth0|unnamed-submitter-sub",
         submitter_sub: "auth0|unnamed-submitter-sub",
       });
+      // Not signed in: sent before an account was needed.
       const anonymous = await seedPendingUpdate(existingLoo.id, { notes: "Sent anonymously" });
 
       __adminRoleTestUtils.clearPermissionCache();
@@ -735,6 +739,7 @@ describe("Admin pending-change: changes to one toilet, together", () => {
       await seed("update", loo.id, { notes: "2" }, 1, address);
       await seed("update", loo.id, { notes: "3" }, 2, account);
       await seed("update", loo.id, { notes: "4" }, 3, address);
+      // 2 and 4 (and 5 and 6) were sent without an account, before one was needed.
       // Not signed in and no IP: never the same as anyone.
       await seed("update", loo.id, { notes: "5" }, 4, { ip: null });
       await seed("update", loo.id, { notes: "6" }, 5, { ip: null });
@@ -1432,7 +1437,8 @@ describe("Admin pending-change: what a card says", () => {
     );
     for (const text of [
       "<summary>Why a change is queued</summary>",
-      "<li>The sender is not signed in, is blocked, or their account could not be checked.</li>",
+      "<li>The sender is blocked, or their account could not be checked.</li>",
+      "<li>It was sent without an account, before one was needed (&quot;Not signed in&quot;).</li>",
       "<li>It moves a toilet more than 50 m and the sender is not an admin.</li>",
       "<li>It is a removal, restore or move past the account&#39;s daily limit.</li>",
       "<li>Every change is queued while write_mode is queue.</li>",
@@ -1459,6 +1465,7 @@ describe("Admin pending-change: what a card says", () => {
       },
       0,
     );
+    // No submitter: sent before an account was needed.
     const anonymous = await seed(
       { type: "update", loo_id: b.loo.id, payload: { location: north(b.from, 111.195) } },
       1,
@@ -1595,6 +1602,10 @@ describe("Admin pending-change stored payloads", () => {
   const UNREADABLE =
     "This change could not be read, so it cannot be applied. Approving leaves it in the queue; you can reject it.";
 
+  /** A signed-in caller whose writes are queued for moderation (see queuedBearer). */
+  const queued = (method: string, body: unknown) =>
+    jsonRequest(method, body, queuedBearer("stored-payloads@clients"));
+
   /** The pending row a 202 from the API queued. */
   const queuedRow = async (response: Response) => {
     expect(response.status).toBe(202);
@@ -1626,11 +1637,11 @@ describe("Admin pending-change stored payloads", () => {
     const area = await fixtures.areas.create({ id: randomBytes(12).toString("hex") });
     const name = `Round Trip Loo ${randomBytes(3).toString("hex")}`;
 
-    // Anonymous create: trimmed, empty text to null, the area id lowercased.
+    // Queued create: trimmed, empty text to null, the area id lowercased.
     const create = await queuedRow(
       await callApi(
         "/api/loos",
-        jsonRequest("POST", {
+        queued("POST", {
           name: `  ${name}  `,
           notes: "  Round the back  ",
           paymentDetails: "   ",
@@ -1653,12 +1664,12 @@ describe("Admin pending-change stored payloads", () => {
       areaId: area.id,
     });
 
-    // Anonymous edit: the diff against the toilet, without baseUpdatedAt.
+    // Queued edit: the diff against the toilet, without baseUpdatedAt.
     const edited = await fixtures.loos.create({ name: "Before edit", notes: "Before" });
     const edit = await queuedRow(
       await callApi(
         `/api/loos/${edited.id}`,
-        jsonRequest("PUT", {
+        queued("PUT", {
           name: "  After edit  ",
           notes: "Before",
           openingTimes: WEEK,
@@ -1685,7 +1696,7 @@ describe("Admin pending-change stored payloads", () => {
     const blank = await queuedRow(
       await callApi(
         "/api/loos",
-        jsonRequest("POST", {
+        queued("POST", {
           name: blankName,
           areaId: null,
           openingTimes: null,
@@ -1701,7 +1712,7 @@ describe("Admin pending-change stored payloads", () => {
     });
     const hours = await fixtures.loos.create({ openingTimes: WEEK as never });
     const clear = await queuedRow(
-      await callApi(`/api/loos/${hours.id}`, jsonRequest("PUT", { openingTimes: null })),
+      await callApi(`/api/loos/${hours.id}`, queued("PUT", { openingTimes: null })),
     );
     expect(clear.payload).toEqual({ openingTimes: null });
 
@@ -1743,7 +1754,7 @@ describe("Admin pending-change stored payloads", () => {
     const removal = await queuedRow(
       await callApi(
         `/api/loos/${duplicate.id}/report`,
-        jsonRequest("POST", {
+        queued("POST", {
           reason: "duplicate",
           details: "  Same place  ",
           duplicateOf: survivor.id.toUpperCase(),
@@ -1766,7 +1777,7 @@ describe("Admin pending-change stored payloads", () => {
     const restore = await queuedRow(
       await callApi(
         `/api/loos/${removed.id}/restore`,
-        jsonRequest("POST", { details: "  Still there  " }),
+        queued("POST", { details: "  Still there  " }),
       ),
     );
     expect(restore.payload).toEqual({ details: "Still there" });

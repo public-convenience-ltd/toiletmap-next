@@ -9,6 +9,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { LooMutationBase, LooService } from "../../src/services/loo/loo.service";
 import { approveChosenFields, approvePendingChange } from "../../src/services/loo-write/approval";
 import {
+  contributorRefusal,
   decideWrite,
   updateLoo,
   verifyLoo,
@@ -38,6 +39,7 @@ const base = (updatedAt: string): LooMutationBase =>
 const writeRequest = (looService: Partial<LooService>): WriteRequest => ({
   user: { sub: "auth0|writer", nickname: "writer" } as RequestUser,
   writeMode: "open",
+  unverifiedCredentials: undefined,
   env: {} as WriteRequest["env"],
   ip: null,
   looService: looService as LooService,
@@ -48,10 +50,31 @@ const writeRequest = (looService: Partial<LooService>): WriteRequest => ({
   alerts: { queued: vi.fn(), dailyCap: vi.fn(), removal: vi.fn() },
 });
 
+const signedIn = {
+  user: { sub: "auth0|writer" } as RequestUser,
+  unverifiedCredentials: undefined,
+} as const;
+
+describe("contributorRefusal", () => {
+  // Every caller with no user is refused; the refusal says why there is none.
+  it.each([
+    [undefined, "sign_in_required"],
+    ["session_ended", "session_expired"],
+    ["keys_unavailable", "sign_in_unavailable"],
+  ] as const)("no user, credentials %s: %s", (unverifiedCredentials, expected) => {
+    expect(contributorRefusal({ user: undefined, unverifiedCredentials })).toBe(expected);
+    expect(contributorRefusal({ user: null, unverifiedCredentials })).toBe(expected);
+  });
+
+  it("never refuses a signed-in caller", () => {
+    expect(contributorRefusal(signedIn)).toBeNull();
+  });
+});
+
 describe("decideWrite", () => {
-  // Every input it reads. In queue mode only a confirmed admin writes directly, and the trust
-  // rule is not asked; otherwise the trust rule decides, whatever admin status is. (A
-  // read-only write never gets here: writeModeGate answers 503 first.)
+  // Every input it reads for a signed-in caller. In queue mode only a confirmed admin writes
+  // directly, and the trust rule is not asked; otherwise the trust rule decides, whatever
+  // admin status is. (A read-only write never gets here: writeModeGate answers 503 first.)
   it.each([
     [undefined, true, false, { direct: true }],
     [undefined, true, true, { direct: true }],
@@ -74,8 +97,23 @@ describe("decideWrite", () => {
     async (writeMode, trusted, admin, expected) => {
       const canWriteDirectly = vi.fn(async () => trusted);
 
-      expect(await decideWrite({ writeMode, canWriteDirectly }, admin)).toEqual(expected);
+      expect(await decideWrite({ ...signedIn, writeMode, canWriteDirectly }, admin)).toEqual(
+        expected,
+      );
       expect(canWriteDirectly).toHaveBeenCalledTimes(writeMode === "queue" ? 0 : 1);
+    },
+  );
+
+  it.each([undefined, "open", "queue"] as const)(
+    "refuses a caller who is not signed in first, in write mode %s, asking nothing",
+    async (writeMode) => {
+      const canWriteDirectly = vi.fn(async () => false);
+      const anonymous = { user: undefined, unverifiedCredentials: undefined };
+      expect(await decideWrite({ ...anonymous, writeMode, canWriteDirectly }, false)).toEqual({
+        direct: false,
+        refused: "sign_in_required",
+      });
+      expect(canWriteDirectly).not.toHaveBeenCalled();
     },
   );
 });
@@ -88,7 +126,7 @@ describe("writeAccess", () => {
     ["open", true, false, { direct: true, largeMovesDirect: false }],
     // Admin.
     ["open", true, true, { direct: true, largeMovesDirect: true }],
-    // Blocked, block status unknown, or anonymous: the trust rule says no.
+    // Blocked, or block status unknown: the trust rule says no.
     ["open", false, false, { direct: false, largeMovesDirect: false }],
     ["open", false, true, { direct: false, largeMovesDirect: false }],
     // Queue mode: only an admin writes directly, big moves included.
@@ -101,15 +139,51 @@ describe("writeAccess", () => {
       const canWriteDirectly = vi.fn(async () => trusted);
       const isConfirmedAdmin = vi.fn(async () => admin);
 
-      expect(await writeAccess({ writeMode, canWriteDirectly, isConfirmedAdmin })).toEqual(
-        expected,
-      );
+      expect(
+        await writeAccess({ ...signedIn, writeMode, canWriteDirectly, isConfirmedAdmin }),
+      ).toEqual(expected);
       expect(isConfirmedAdmin).toHaveBeenCalledTimes(writeMode === "read-only" ? 0 : 1);
+    },
+  );
+
+  // Not signed in: refused for want of an account. Read-only still answers first.
+  it.each([
+    ["open", undefined, { reason: "sign_in_required" }],
+    ["queue", undefined, { reason: "sign_in_required" }],
+    ["open", "session_ended", { reason: "sign_in_required" }],
+    ["open", "keys_unavailable", { reason: "sign_in_unavailable" }],
+    ["read-only", undefined, { reason: "read_only" }],
+  ] as const)(
+    "not signed in, write mode %s, credentials %s: %j",
+    async (writeMode, unverifiedCredentials, expected) => {
+      const answer = await writeAccess({
+        user: undefined,
+        unverifiedCredentials,
+        writeMode,
+        canWriteDirectly: async () => false,
+        isConfirmedAdmin: async () => false,
+      });
+      expect(answer).toEqual({ direct: false, ...expected, largeMovesDirect: false });
     },
   );
 });
 
 describe("verifyLoo", () => {
+  it("lets a caller who is not signed in verify, under the queued-write limit", async () => {
+    const looService = {
+      verify: vi.fn(async () => ({ status: "verified" as const, verifiedAt: "2026-01-01" })),
+    };
+    const queuedWriteLimited = vi.fn(async () => false);
+    const req = {
+      ...writeRequest(looService),
+      user: undefined,
+      queuedWriteLimited,
+    };
+    expect(await verifyLoo(req, LOO_ID)).toEqual({ status: "verified", verifiedAt: "2026-01-01" });
+    expect(queuedWriteLimited).toHaveBeenCalledTimes(1);
+    expect(looService.verify).toHaveBeenCalledWith(LOO_ID, null);
+  });
+
   // A verify has no admin-only rule, so it asks whether the caller is an admin only in
   // queue mode, where that decides whether the queued-write limit applies.
   it.each([
