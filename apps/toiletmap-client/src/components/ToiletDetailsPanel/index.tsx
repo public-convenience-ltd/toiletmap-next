@@ -33,7 +33,7 @@ import {
   directionsUrl,
   distanceText,
   freshnessLine,
-  getFeatures,
+  getFeatureGroups,
   REMOVED_MESSAGE,
   removalSummary,
   UNNAMED_TOILET,
@@ -441,6 +441,7 @@ function FullDetails({
 
   const looHref = `/loos/${encodeURIComponent(toilet.id)}`;
   const editHref = `${looHref}/edit`;
+  const featureGroups = getFeatureGroups(current);
   const directionsHref = current.location && !isRemoved ? directionsUrl(current.location) : null;
 
   // `?restore=1` (e.g. from the add form's "Is it back? Restore it") opens the restore prompt.
@@ -821,7 +822,10 @@ function FullDetails({
               {isRemoved ? (
                 <div className={styles.placeholder} />
               ) : (
-                <Features features={getFeatures(current)} />
+                <Features
+                  groups={featureGroups}
+                  addDetailsHref={featureGroups.incomplete ? editHref : null}
+                />
               )}
               <FeeAndNotes toilet={current} showFee={!isRemoved} />
               {isRemoved ? (
