@@ -76,15 +76,17 @@ test.describe("explorer", () => {
     });
     await expect(overview).toContainText("Share of the toilets we have an answer for");
 
-    // Five features, each a share (or, with few answers, counts) and how many have an answer.
+    // Five features, each a share (or a dash for no answers) and how many have an answer.
+    // "<1%" and ">99%" are followed by their spoken form for screen readers.
     await expect(meters.locator("[data-explorer-meter='feature']")).toHaveCount(5);
     const accessible = meters.getByRole("listitem").filter({ hasText: "Accessible" });
     await expect(accessible).toContainText(
-      /(\d+%|under 1%|over 99%) of toilets we have an answer for|answers? says? yes|No answers yet\./,
+      /(\d+%|<1%less than 1%|>99%more than 99%) of toilets we have an answer for|–No answers/,
     );
     await expect(accessible).toContainText(
-      /answers for (\d+%|under 1%|over 99%) of toilets \([\d,]+ of [\d,]+\)/i,
+      /answers for (\d+%|<1%less than 1%|>99%more than 99%) of toilets \([\d,]+ of [\d,]+\)/i,
     );
+    await expect(overview).not.toContainText(/under 1%|over 99%|few answers/i);
     // Verified is the last row, of all toilets.
     const verified = meters.locator("[data-explorer-meter='all']");
     await expect(verified).toContainText(

@@ -398,18 +398,25 @@ export const formatCount = (value: number): string => numberFormat.format(value)
 
 /**
  * `part` as a whole percentage of `whole` ("–" when there is no whole). Never 0% for
- * something that exists, or 100% for something incomplete: "under 1%" and "over 99%" instead.
+ * something that exists, or 100% for something incomplete: "<1%" and ">99%" instead.
  */
 export function formatShare(part: number, whole: number): string {
   if (whole <= 0) return "–";
   const share = (part / whole) * 100;
-  if (part > 0 && share < 1) return "under 1%";
-  if (part < whole && share > 99) return "over 99%";
+  if (part > 0 && share < 1) return "<1%";
+  if (part < whole && share > 99) return ">99%";
   return `${Math.round(share)}%`;
 }
 
-/** Below this many answers (yes + no), a feature gives counts, not a percentage or a bar. */
-export const MIN_ANSWERS_FOR_SHARE = 30;
+/**
+ * A share as a screen reader should say it: "less than 1%" and "more than 99%" for
+ * {@link formatShare}'s "<1%" and ">99%", which some readers skip the symbol of; others as they are.
+ */
+export function spokenShare(share: string): string {
+  if (share.startsWith("<")) return `less than ${share.slice(1)}`;
+  if (share.startsWith(">")) return `more than ${share.slice(1)}`;
+  return share;
+}
 
 /** One feature in the overview: yes among the toilets with an answer, and how many have one. */
 export interface AnswerSummary {
@@ -417,10 +424,7 @@ export interface AnswerSummary {
   answered: number;
   /** Every toilet (yes + no + unknown). */
   total: number;
-  /**
-   * Yes as a share of the answered toilets, or null below {@link MIN_ANSWERS_FOR_SHARE}
-   * answers (too few for a percentage: the overview gives the counts instead).
-   */
+  /** Yes as a share of the answered toilets, or null when no toilet has an answer. */
   share: string | null;
   /** The bar's yes segment in percent of the bar (the answered toilets); no is the rest. */
   yesWidth: number;
@@ -433,12 +437,11 @@ export interface AnswerSummary {
 export function summariseAnswers({ yes, no, unknown }: ExplorerAnswers): AnswerSummary {
   const answered = yes + no;
   const total = answered + unknown;
-  const enough = answered >= MIN_ANSWERS_FOR_SHARE;
   return {
     answered,
     total,
-    share: enough ? formatShare(yes, answered) : null,
-    yesWidth: enough ? (yes / answered) * 100 : 0,
+    share: answered > 0 ? formatShare(yes, answered) : null,
+    yesWidth: answered > 0 ? (yes / answered) * 100 : 0,
     coverage: formatShare(answered, total),
     lowCoverage: answered * 2 < total,
   };

@@ -136,11 +136,8 @@ select.select {
   font-variant-numeric: tabular-nums;
 }
 
-/* Words where the bar would be: no answers, or too few for a share. */
-.meterInstead {
-  grid-column: 1 / -1;
-  grid-row: 2;
-  font-size: var(--text--1);
+/* The dash in place of a share when no toilet has an answer, in the Overview and the table. */
+.noAnswers {
   color: var(--color-text-muted);
 }
 
@@ -293,11 +290,6 @@ select.select {
     grid-column: 3;
   }
 
-  .meterInstead {
-    grid-column: 2;
-    grid-row: 1;
-  }
-
   .meterDetail {
     grid-column: 2 / -1;
     grid-row: 2;
@@ -426,7 +418,9 @@ label.chip:has(.chipInput:focus-visible) {
 
 /* ------------------------------------------------------------------ Tables */
 
+/* Positioned, so the cells' visually hidden words scroll with the table, not widen the page. */
 .tableWrap {
+  position: relative;
   overflow-x: auto;
   border: 1px solid rgba(10, 22, 94, 0.15);
   border-radius: var(--radius-md);
