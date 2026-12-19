@@ -72,7 +72,7 @@ const toColumnValueSql = (column: string, value: unknown) => {
 
 /**
  * The contributor name an approved queued change is credited to when its
- * submitter had none (an anonymous change). Appending it, rather than
+ * submitter had none (a change sent before an account was needed). Appending it, rather than
  * nothing, keeps the change from being shown as the previous contributor's
  * in the toilet's history. Public reports already show this name when a
  * record has no contributor.
@@ -84,7 +84,7 @@ export const ANONYMOUS_CONTRIBUTOR = "Anonymous";
  * `contributors` (public, shown as a count) and the Auth0 `sub` stored
  * privately in `toilets.updated_by_sub`. For an approved queued change both
  * are its submitter's, never the moderator's: the contributor is
- * {@link ANONYMOUS_CONTRIBUTOR} and the sub null when it was anonymous.
+ * {@link ANONYMOUS_CONTRIBUTOR} and the sub null when it had no submitter.
  */
 export type WriteActor = {
   contributor: string | null;
@@ -99,7 +99,7 @@ export type WriteActor = {
  * `toiletmap.actor_sub` into `toilets.updated_by_sub` on every INSERT and
  * UPDATE, so a write that does not set it, such as any legacy-app write,
  * stores NULL rather than inheriting the previous writer's sub. `''` clears
- * it (an anonymous change). Must run inside the same transaction as the write.
+ * it (a change with no submitter). Must run inside the same transaction as the write.
  */
 export const setWriteActorSub = async (tx: Prisma.TransactionClient, sub: string | null) => {
   await tx.$queryRaw(Prisma.sql`SELECT set_config('toiletmap.actor_sub', ${sub ?? ""}, true)`);

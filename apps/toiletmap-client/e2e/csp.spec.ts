@@ -7,6 +7,7 @@ import {
   crossOriginOpenerPolicy,
   SITE_CSP_ENFORCED,
 } from "../src/server/csp/securityHeaders";
+import { CONTRIBUTOR, issueAccessToken } from "./support/api";
 import { AUTH_URL, SERVER_URL } from "./support/env";
 import { expect, authedTest as test } from "./support/fixtures";
 import { looForm, openEditForm } from "./support/form";
@@ -290,13 +291,22 @@ test.describe("Content Security Policy on the server worker", () => {
   }) => {
     // Browsers apply form-action to the redirects after a form post:
     // /admin/pending/:id/reject -> /admin/login -> the sign-in origin.
+    // A change for the queue: a move of more than 50 m by a contributor with no permissions
+    // is queued for a moderator (202, `large_move`); an anonymous one would be refused.
     const loo = await loos.create({}, "csp-admin-form");
-    const queued = await fetch(`${SERVER_URL}/api/loos/${loo.id}/report`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ reason: "not_public" }),
+    const origin = loo.location ?? { lat: 51.5, lng: -0.12 };
+    const queued = await fetch(`${SERVER_URL}/api/loos/${loo.id}`, {
+      method: "PUT",
+      headers: {
+        "content-type": "application/json",
+        authorization: `Bearer ${await issueAccessToken(CONTRIBUTOR)}`,
+      },
+      body: JSON.stringify({
+        location: { lat: Number((origin.lat + 0.002).toFixed(6)), lng: origin.lng },
+        baseUpdatedAt: loo.updatedAt,
+      }),
     });
-    expect(queued.status).toBe(202);
+    expect(queued.status, await queued.clone().text()).toBe(202);
     const { id } = (await queued.json()) as { id: string };
     loos.trackPendingChange(id);
 

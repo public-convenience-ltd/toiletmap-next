@@ -1,6 +1,7 @@
 ---
 import { env } from "cloudflare:workers";
 import LooForm from "../../../components/LooForm/LooForm";
+import SignInToContribute from "../../../components/SignInToContribute/SignInToContribute.astro";
 import SiteChrome from "../../../components/SiteChrome/SiteChrome.astro";
 import BaseLayout from "../../../layouts/BaseLayout.astro";
 
@@ -9,22 +10,23 @@ const { id } = Astro.params;
 import { EDIT_PAGE_EXACT, loadLoo } from "../../../server/loadLoo";
 import { pendingAccountKey } from "../../../server/pendingAccount";
 import { loadWriteAccess } from "../../../server/writeAccess";
-import { notFoundResponse } from "../../../utils/looPage";
+import { isPlausibleLooId, notFoundResponse } from "../../../utils/looPage";
 import { looDisplayName } from "../../../utils/looSeo";
 import { pageTitle } from "../../../utils/seo";
-import { hasSignedInFlag } from "../../../utils/session";
 
-// Only a signed-in flag goes to LooForm, never the access token: the island posts to the
-// same-origin /api/* proxy, which attaches the token server-side.
-const isAuthenticated = hasSignedInFlag(Astro.cookies);
 // Whose "You suggested a change" notices this visitor sees. Per visitor, like the write access:
 // the page is rendered for each request and never stored in a shared cache.
 const pendingAccount = await pendingAccountKey(Astro.cookies);
 
 // SSR fetch goes straight upstream (service binding or PUBLIC_API_URL), not via
 // the /api proxy (which is for browser requests only).
-// Only for the copy ("goes live straight away" vs "a moderator will check"): the API decides
-// on every write. Asked of the server alongside the toilet.
+// Whether this visitor may edit (signed out: the sign-in prompt instead of the form), and the
+// form's copy ("goes live straight away" vs "a moderator will check"). The API decides on every
+// write. Loaded alongside the toilet, which is loaded either way: an unknown toilet is a 404 for
+// everyone. LooForm never gets the access token: the island posts to the same-origin /api/*
+// proxy, which attaches it server-side.
+// An id that cannot exist is a 404 without asking the API anything.
+if (!isPlausibleLooId(id)) return notFoundResponse();
 const [writeAccess, load] = await Promise.all([
   loadWriteAccess({
     env,
@@ -47,22 +49,33 @@ if (load.kind === "not-found") return notFoundResponse();
 if (load.kind === "unavailable") return new Response(null, { status: 500 });
 const toilet = load.loo;
 const looId = id ?? toilet.id;
+// Signing in comes back here, query and all.
+const returnTo = `${Astro.url.pathname}${Astro.url.search}`;
 ---
 
-<BaseLayout title={pageTitle(`Edit ${looDisplayName(toilet)}`)} noindex>
-  <SiteChrome signInReturnTo={`/loos/${encodeURIComponent(looId)}/edit`}>
-    <main>
-      <LooForm
-        client:only="preact"
-        mode="edit"
-        initialData={toilet}
-        looId={looId}
-        isAuthenticated={isAuthenticated}
-        canWriteDirectly={writeAccess.direct}
-        queueMode={writeAccess.queueMode}
-        largeMovesDirect={writeAccess.largeMovesDirect}
-        pendingAccount={pendingAccount}
-      />
-    </main>
-  </SiteChrome>
-</BaseLayout>
+{
+  writeAccess.signInRequired ? (
+    <SignInToContribute
+      kind="edit"
+      returnTo={returnTo}
+      toilet={{ id: looId, name: looDisplayName(toilet) }}
+    />
+  ) : (
+    <BaseLayout title={pageTitle(`Edit ${looDisplayName(toilet)}`)} noindex>
+      <SiteChrome signInReturnTo={returnTo}>
+        <main>
+          <LooForm
+            client:only="preact"
+            mode="edit"
+            initialData={toilet}
+            looId={looId}
+            canWriteDirectly={writeAccess.direct}
+            queueMode={writeAccess.queueMode}
+            largeMovesDirect={writeAccess.largeMovesDirect}
+            pendingAccount={pendingAccount}
+          />
+        </main>
+      </SiteChrome>
+    </BaseLayout>
+  )
+}

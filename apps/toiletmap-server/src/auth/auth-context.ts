@@ -113,8 +113,9 @@ const authenticateBearer = async (c: AppContext, token: string): Promise<AuthRes
 /**
  * Authenticates a cookie session by its access token alone. The id_token is
  * never a credential: it only supplies profile claims. A session whose access
- * token does not verify is cleared, except when the signing keys could not be
- * fetched (an Auth0 outage says nothing about the session).
+ * token does not verify is cleared (and `unverifiedCredentials` set to
+ * `session_ended`), except when the signing keys could not be fetched (an Auth0
+ * outage says nothing about the session).
  */
 const authenticateWithSession = async (
   c: AppContext,
@@ -129,6 +130,9 @@ const authenticateWithSession = async (
       error: errorForLog(error, { message: false }),
     });
     clearSessionCookies(c);
+    // The caller carries on as anonymous, but a write can say their session ended rather
+    // than that they never signed in (contributorRefusal in services/loo-write).
+    c.set("unverifiedCredentials", "session_ended");
     return null;
   }
 

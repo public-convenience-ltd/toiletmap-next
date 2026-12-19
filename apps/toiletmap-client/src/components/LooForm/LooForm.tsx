@@ -59,12 +59,11 @@ export interface LooFormProps {
   mode: LooFormMode;
   initialData?: LooDetail | null;
   looId?: string;
-  isAuthenticated: boolean;
   /**
    * The user's saves go live straight away, as the server answered when the page loaded
-   * (src/server/writeAccess.ts; anonymous suggestions are checked by a moderator). Only used
-   * for the copy: the server decides on every save, and one it queues instead says why on the
-   * queued screen.
+   * (src/server/writeAccess.ts; a blocked or unconfirmed account's are checked by a moderator).
+   * Only used for the copy: the server decides on every save, and one it queues instead says why
+   * on the queued screen.
    */
   canWriteDirectly?: boolean;
   /**
@@ -80,16 +79,15 @@ export interface LooFormProps {
    */
   largeMovesDirect?: boolean;
   /**
-   * The viewer's account key from the page (`pendingAccountKey`), or null when signed out: the
-   * "You already have a change … waiting" notice shows only for the account that made it.
+   * The viewer's account key from the page (`pendingAccountKey`): the "You already have a
+   * change … waiting" notice shows only for the account that made it. Null (no key) matches
+   * only notices stored signed out before an account was needed, which expire after
+   * `PENDING_TTL_MS`.
    */
   pendingAccount?: string | null;
   /** Where the add picker opens (from `?lat&lng&zoom`). The picker falls back to the URL itself. */
   initialView?: MapView | null;
-  /**
-   * Save straight away instead of showing the "Check your changes" sheet. Only honoured for
-   * signed-in users: anonymous suggestions are always reviewed first.
-   */
+  /** Save straight away instead of showing the "Check your changes" sheet. */
   skipReview?: boolean;
 }
 
@@ -281,11 +279,15 @@ function Question({ number, id, anchor, title, titleFor, hint, children }: Quest
   );
 }
 
+/**
+ * The add and edit form. The pages render it only for a visitor signed in when the page loaded
+ * (anyone else gets the sign-in prompt, SignInToContribute), so it never offers to sign in except
+ * when that session has ended.
+ */
 export default function LooForm({
   mode,
   initialData,
   looId,
-  isAuthenticated,
   canWriteDirectly = false,
   queueMode = false,
   largeMovesDirect = false,
@@ -294,7 +296,7 @@ export default function LooForm({
   skipReview = false,
 }: LooFormProps) {
   const storageKey = draftKey(mode === "edit" ? looId : null);
-  const trusted = isAuthenticated && canWriteDirectly;
+  const trusted = canWriteDirectly;
   /**
    * The user's changes go live, but a moderator checks a move over `BIG_MOVE_METERS` on its own.
    * The one place the form decides it: the save line, the review sheet, the line under the map
@@ -430,7 +432,7 @@ export default function LooForm({
   const dirty = changedFields.length > 0;
   const changeCount = changedKeys.length;
   const canSave = mode === "add" ? dirty : changeCount > 0;
-  const reviewRequired = !isAuthenticated || !skipReview;
+  const reviewRequired = !skipReview;
   const requiresLocation = mode === "add" || !base.initialForm.location;
   /** A save is in flight, or has succeeded and the page is going. */
   const sending = status.kind === "submitting" || status.kind === "saved";
@@ -622,10 +624,10 @@ export default function LooForm({
             form: toSave,
             mode,
           }).payload;
-    // Signed in at page load, but the session has ended since (its cookies expire with the
-    // access token): sent now, the change would be queued as anonymous. Keep the draft and ask
-    // the visitor to sign in again instead.
-    if (sessionEndedSinceLoad(isAuthenticated)) {
+    // Signed in at page load (the form is shown to no one else), but the session has ended
+    // since (its cookies expire with the access token): sent now, the change would be refused.
+    // Keep the draft and ask the visitor to sign in again instead.
+    if (sessionEndedSinceLoad(true)) {
       persistDraft();
       showSubmitError({ kind: "auth" }, alertsRef);
       return;
@@ -893,13 +895,8 @@ export default function LooForm({
             Back to map
           </Button>
         </div>
-        {outcome === "queued" && !isAuthenticated && (
-          <p class={styles.signInPrompt}>
-            <a href={loginHref(toiletHref ?? "/")}>Sign in to keep track of your contributions</a>
-          </p>
-        )}
-        {outcome === "queued" && isAuthenticated && (
-          <p class={styles.signInPrompt}>
+        {outcome === "queued" && (
+          <p class={styles.followUp}>
             You can follow this in <a href={CONTRIBUTIONS_PATH}>your contributions</a>.
           </p>
         )}
@@ -955,7 +952,7 @@ export default function LooForm({
   const bigMoveToReview = moveChecked(form);
   // In queue mode, why a moderator checks a signed-in user's change, known before saving.
   const queueModeNote =
-    isAuthenticated && queueMode && !canWriteDirectly
+    queueMode && !canWriteDirectly
       ? queuedExplanation("queue_mode", mode === "add" ? "add" : "edit")
       : null;
   // Says what a save will do, as plain text by the Save button: as the server answered when the
@@ -1314,21 +1311,6 @@ export default function LooForm({
       {showSaveNotice && (
         <p id={SAVE_NOTICE_ID} class={styles.saveLine}>
           <span>{saveNotice}</span>
-          {!isAuthenticated && (
-            <>
-              {" "}
-              <a
-                href={loginHref(currentPath(fallbackPath))}
-                onClick={() => {
-                  // Changes so far are kept as a draft and restored after signing in.
-                  allowUnloadRef.current = true;
-                }}
-              >
-                Sign in to keep track of your changes
-              </a>
-              .
-            </>
-          )}
         </p>
       )}
 

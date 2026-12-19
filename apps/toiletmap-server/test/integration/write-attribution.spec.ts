@@ -2,12 +2,13 @@
  * The Auth0 sub behind every write, so one account's changes can be found and
  * reverted (migration 20261125000000_write_attribution.sql):
  * - every direct write path stores the caller's sub in toilets.updated_by_sub
- *   (create, PUT update, report, restore, verify), NULL when
- *   anonymous, and each record_version snapshot carries it;
+ *   (create, PUT update, report, restore, verify), NULL for a verify from a
+ *   caller who is not signed in, and each record_version snapshot carries it;
  * - queued changes keep the submitter's sub in pending_change.submitter_sub,
  *   and approval stores the submitter's sub, never the moderator's;
- * - approval credits the submitter's contributor name, or "Anonymous" for an
- *   anonymous change, never the moderator's name;
+ * - approval credits the submitter's contributor name, never the moderator's
+ *   name; a change with no submitter (sent before an account was needed) is
+ *   credited to "Anonymous" and stores NULL;
  * - a legacy-app write (toiletmap_web, no `toiletmap.actor_sub` setting)
  *   stores NULL, even after a new-app write, and still works;
  * - the sub never appears in a public response, GraphQL or the export.
@@ -25,7 +26,7 @@ import { cleanupManager } from "./utils/cleanup";
 import { getTestDatabaseUrl } from "./utils/env";
 import { createFixtureFactory } from "./utils/fixtures";
 import type { QueuedBody, SavedLooBody } from "./utils/response-types";
-import { bearer, sessionHeaders } from "./utils/session";
+import { bearer, queuedBearer, sessionHeaders } from "./utils/session";
 import { callApi, jsonRequest, readJson } from "./utils/test-client";
 
 const fixtures = createFixtureFactory();
@@ -152,19 +153,21 @@ describe("queued changes: approval credits the submitter's sub", () => {
     expect(await updatedBySub(loo.id)).not.toBe(moderator.sub);
   });
 
-  it("stores NULL, not the moderator's sub, for an approved anonymous change", async () => {
+  it("stores NULL, not the moderator's sub, for an approved change with no submitter", async () => {
     const loo = await fixtures.loos.create({ notes: "Before" });
     await callApi(
       `/api/loos/${loo.id}`,
       jsonRequest("PUT", { notes: "Signed" }, bearerFor(uniqueSub())),
     );
+    expect(await updatedBySub(loo.id)).not.toBeNull();
 
-    const queued = await callApi(`/api/loos/${loo.id}`, jsonRequest("PUT", { notes: "Anon" }));
-    expect(queued.status).toBe(202);
-    const { id: pendingId } = await readJson<QueuedBody>(queued);
-    cleanupManager.trackPendingChange(pendingId);
-    const pending = await getPrismaClient().pending_change.findUnique({ where: { id: pendingId } });
-    expect(pending?.submitter_sub).toBeNull();
+    // Queued before an account was needed: no submitter, only an IP.
+    const { id: pendingId } = await fixtures.pendingChanges.create({
+      type: "update",
+      loo_id: loo.id,
+      payload: { notes: "Anon" },
+      ip: "198.51.100.20",
+    });
 
     await approve(pendingId);
     expect(await updatedBySub(loo.id)).toBeNull();
@@ -182,34 +185,82 @@ describe("queued changes: approval credits the submitter's sub", () => {
       return id;
     };
 
-    it("credits an anonymous edit, removal and restoral to Anonymous", async () => {
-      const loo = await fixtures.loos.create({ notes: "Before" });
+    /** Admin history's contributor names for a loo, oldest first. */
+    const historyNames = async (id: string) => {
+      const reports = await callApi(`/api/loos/${id}/reports?hydrate=true`, {
+        headers: bearerFor(uniqueSub(), ["access:admin"]),
+      });
+      const { data } = await readJson<{ data: Array<{ contributor: string }> }>(reports);
+      return data.map((report) => report.contributor);
+    };
 
-      await approve(await queue(`/api/loos/${loo.id}`, "PUT", { notes: "Anon edit" }));
+    it("credits a queued edit, removal and restoral to the submitter", async () => {
+      const loo = await fixtures.loos.create({ notes: "Before" });
+      const submitter = `attribution-${randomBytes(6).toString("hex")}@clients`;
+      const headers = queuedBearer(submitter, { app_metadata: { nickname: "queued-contributor" } });
+
+      await approve(await queue(`/api/loos/${loo.id}`, "PUT", { notes: "Queued edit" }, headers));
+      expect((await contributorsOf(loo.id)).at(-1)).toBe("queued-contributor");
+      expect(await updatedBySub(loo.id)).toBe(submitter);
+
+      await approve(
+        await queue(`/api/loos/${loo.id}/report`, "POST", { reason: "not_public" }, headers),
+      );
+      expect((await contributorsOf(loo.id)).at(-1)).toBe("queued-contributor");
+
+      await approve(await queue(`/api/loos/${loo.id}/restore`, "POST", {}, headers));
+      const contributors = await contributorsOf(loo.id);
+      const credited = ["queued-contributor", "queued-contributor", "queued-contributor"];
+      expect(contributors.slice(-3)).toEqual(credited);
+      expect(contributors).not.toContain(moderator.profile.name);
+      expect(await updatedBySub(loo.id)).toBe(submitter);
+
+      // Admin history names the submitter, not the moderator.
+      const names = await historyNames(loo.id);
+      expect(names.slice(-3)).toEqual(credited);
+      expect(names).not.toContain(moderator.profile.name);
+    });
+
+    // Changes queued before an account was needed have no submitter, only an IP.
+    it("credits an edit, removal and restoral with no submitter to Anonymous", async () => {
+      const loo = await fixtures.loos.create({ notes: "Before" });
+      const seedOld = async (type: "update" | "remove" | "restore", payload: object) =>
+        (
+          await fixtures.pendingChanges.create({
+            type,
+            loo_id: loo.id,
+            payload,
+            ip: "198.51.100.21",
+          })
+        ).id;
+
+      await approve(await seedOld("update", { notes: "Anon edit" }));
       expect((await contributorsOf(loo.id)).at(-1)).toBe("Anonymous");
       expect(await updatedBySub(loo.id)).toBeNull();
 
-      await approve(await queue(`/api/loos/${loo.id}/report`, "POST", { reason: "not_public" }));
+      await approve(await seedOld("remove", { reason: "not_public" }));
       expect((await contributorsOf(loo.id)).at(-1)).toBe("Anonymous");
 
-      await approve(await queue(`/api/loos/${loo.id}/restore`, "POST", {}));
+      await approve(await seedOld("restore", {}));
       const contributors = await contributorsOf(loo.id);
       expect(contributors.slice(-3)).toEqual(["Anonymous", "Anonymous", "Anonymous"]);
       expect(contributors).not.toContain(moderator.profile.name);
 
-      // Admin history names the submitter, not the moderator.
-      const reports = await callApi(`/api/loos/${loo.id}/reports?hydrate=true`, {
-        headers: bearerFor(uniqueSub(), ["access:admin"]),
-      });
-      const { data } = await readJson<{ data: Array<{ contributor: string }> }>(reports);
-      const names = data.map((report) => report.contributor);
+      const names = await historyNames(loo.id);
       expect(names.slice(-3)).toEqual(["Anonymous", "Anonymous", "Anonymous"]);
       expect(names).not.toContain(moderator.profile.name);
     });
 
-    it("credits an anonymous create to Anonymous", async () => {
+    it("credits a create with no submitter to Anonymous", async () => {
       const name = `Anon create ${randomBytes(4).toString("hex")}`;
-      await approve(await queue("/api/loos", "POST", { name, location: LONDON }));
+      // Queued before an account was needed.
+      const { id: pendingId } = await fixtures.pendingChanges.create({
+        type: "create",
+        loo_id: null,
+        payload: { name, location: LONDON },
+        ip: "198.51.100.22",
+      });
+      await approve(pendingId);
       const [row] = await getPrismaClient().$queryRaw<
         { id: string; contributors: string[]; updated_by_sub: string | null }[]
       >`SELECT id, contributors, updated_by_sub FROM public.toilets WHERE name = ${name}`;

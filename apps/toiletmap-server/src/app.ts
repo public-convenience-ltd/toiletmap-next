@@ -156,9 +156,9 @@ export const createApp = (env: Env) => {
   // looks at the caller, so its responses can be cached publicly.
   app.route(LEGACY_GRAPHQL_PATH, legacyGraphqlRouter);
 
-  // Optional auth for API routes. Anonymous writes are not refused: the loo
-  // write routes call the write pipeline (services/loo-write), which queues or
-  // applies them through decideWrite.
+  // Optional auth for API routes. The loo write routes refuse an anonymous add,
+  // edit, report or restore themselves (refuseWithoutAccount); verify and
+  // feedback stay open to anonymous callers.
   app.use("/api/*", optionalAuth);
 
   app.route("/api/loos", loosRouter);

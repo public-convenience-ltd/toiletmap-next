@@ -145,7 +145,7 @@ async function sendChange(
   signedInAtLoad: boolean,
 ): Promise<ChangeOutcome> {
   // Signed in at page load, but the session has ended since: sent now, the change would be
-  // queued as anonymous. Not sent: every caller asks the visitor to sign in again, as for a 401.
+  // refused. Not sent: every caller asks the visitor to sign in again, as for a 401.
   if (sessionEndedSinceLoad(signedInAtLoad)) return { kind: "auth" };
   const result = await post(looPath(id, action), payload);
   if (!result) return { kind: "error", message: NETWORK_MESSAGE };
@@ -156,7 +156,7 @@ async function sendChange(
       await applyWriteLocally(id, outcome.body, { removes: action === "report" });
       return { kind: "applied", loo: outcome.body as LooDetail };
     case "unchanged":
-      // Only an anonymous edit answers this: a report or restore never does.
+      // Only an edit that would have been queued answers this: a report or restore never does.
       return UNEXPECTED_RESPONSE;
     case "conflict":
       if (outcome.code === "already_removed") return { kind: "alreadyRemoved" };
@@ -230,8 +230,10 @@ export async function verifyLoo(id: string): Promise<VerifyOutcome> {
 // ---------------------------------------------------------------------------
 //
 // Each entry records whose it is: the account key the page was given (`pendingAccountKey` in
-// src/server/pendingAccount.ts), or null for a signed-out visitor. Only the same visitor sees
-// it, so after switching accounts on a shared browser nobody sees another's notices.
+// src/server/pendingAccount.ts). Only the same visitor sees it, so after switching accounts on
+// a shared browser nobody sees another's notices. An entry whose account is null was stored by
+// a signed-out visitor before an account was needed; a signed-out visitor still sees those
+// until they expire (`PENDING_TTL_MS`). Changes are now sent only by signed-in visitors.
 
 export type PendingKind = "edit" | "remove" | "restore";
 
@@ -258,8 +260,8 @@ const storage = (): Storage | null => {
 };
 
 /**
- * Records that `account` (null: signed out) suggested a change to `looId` in this browser
- * (after a 202). Best effort.
+ * Records that `account` (the page's `pendingAccountKey`) suggested a change to `looId` in this
+ * browser (after a 202). Best effort.
  */
 export function rememberPendingChange(
   looId: string,
@@ -278,7 +280,8 @@ export function rememberPendingChange(
 }
 
 /**
- * `account`'s pending suggestion for `looId` (null: signed out), or null: none, someone else's
+ * `account`'s pending suggestion for `looId` (null: signed out, which matches only entries
+ * stored before an account was needed, until they expire), or null: none, someone else's
  * (left in place, to expire), or malformed, without an account, older than 30 days or sent
  * before the toilet's `updatedAt` (removed: a change written since means it is no longer
  * waiting, whoever's it is).

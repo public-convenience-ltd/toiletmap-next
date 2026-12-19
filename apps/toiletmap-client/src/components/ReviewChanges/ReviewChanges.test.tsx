@@ -146,7 +146,7 @@ describe("ReviewChanges", () => {
     expect(within(dialog).queryByRole("button", { name: "Confirm and save" })).toBeNull();
   });
 
-  it("keeps the anonymous wording for a big move by someone who can't write directly", () => {
+  it("keeps the moderator wording for a big move by someone who can't write directly", () => {
     renderSheet({ canWriteDirectly: false, moderatorChecksMove: true });
     expect(
       screen.getByText("A moderator will check your change before it appears on the map."),

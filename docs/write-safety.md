@@ -12,19 +12,20 @@ under `apps/toiletmap-server/`.
 
 Loo writes are `POST /api/loos`, `PUT /api/loos/:id`, and `POST /api/loos/:id/report`,
 `/restore` and `/verify`. No permission is needed to write. Anyone signed in writes directly
-unless Auth0 says they are blocked.
+unless Auth0 says they are blocked. Adding, editing, reporting and restoring
+[need an account](#an-account-is-needed); anyone may verify.
 
 | Caller | Add, edit, report, restore | Verify |
 | --- | --- | --- |
 | Signed in, not blocked | Applied (200 or 201) | Applied |
 | Signed in, blocked in Auth0 | Queued (202) | Applied, under the queued-write limit |
 | Signed in, block status unknown (Management API lookup failed) | Queued | Same as blocked |
-| Server cookie session (the admin browser) whose access token fails to verify | Session cleared; treated as anonymous | Same as anonymous |
+| Server cookie session (the admin browser) whose access token fails to verify | Session cleared; then as anonymous, but refused with 401 `session_expired` | Same as anonymous |
 | Bearer token that fails to verify (expired, wrong audience) | 401 | 401 |
 | Machine-to-machine token with `access:admin` | Applied | Applied |
 | Machine-to-machine token without `access:admin` | Queued | Applied, under the queued-write limit |
-| Anonymous | Queued | Applied, under the queued-write limit |
-| Anyone, when Auth0 signing keys cannot be fetched | Treated as anonymous | Same as anonymous |
+| Anonymous | 401 `sign_in_required` | Applied, under the queued-write limit |
+| Anyone who sent credentials, when Auth0 signing keys cannot be fetched | 503 `sign_in_unavailable` with `Retry-After` | Same as anonymous |
 
 - The `id_token` cookie is never a credential. It only supplies the profile name.
 - **Environment.** With `ENVIRONMENT=development` and no Management credentials, nobody counts
@@ -56,16 +57,45 @@ change is shown only to the account that made it ([client README](../apps/toilet
 
 `GET /api/loos/write-access` (`writeAccess` in `write-pipeline.ts`) answers what
 `decideWrite` would decide for the caller now, asked as a write asks it: `{direct: true}`,
-`{direct: false}` (anonymous, blocked or unknown, with no reason, as for a 202),
-`{direct: false, reason: "queue_mode"}`, or in read-only mode
-`{direct: false, reason: "read_only"}`. `largeMovesDirect` says whether a move of more than
-`MAX_DIRECT_MOVE_METRES` would be applied too: `direct` and a confirmed admin, the same `admin`
-that `updateLoo` reads before queueing a `large_move`. It leaves out the daily cap. It is per
-caller and never cached. The site asks it, for a signed-in visitor whose token is unexpired,
-on every page that says whether a change goes live (`loadWriteAccess` in
-`apps/toiletmap-client/src/server/writeAccess.ts`), so what it promises before a save is the
-server's answer; if the server can't answer, or answers `read_only`, it goes by the access
-token alone (`canWriteDirectlyFromToken`), and promises no large move goes live.
+`{direct: false}` (queued with no reason, as for a 202: a blocked or unconfirmed account, or a
+machine-to-machine token without `access:admin`), `{direct: false, reason: "queue_mode"}`,
+`{direct: false, reason: "sign_in_required"}` (not signed in: an add, edit, report or restore
+would be refused; a cookie session that has just ended answers this too),
+`{direct: false, reason: "sign_in_unavailable"}` (signing-in can't be checked just now), or in
+read-only mode `{direct: false, reason: "read_only"}`. `largeMovesDirect` says whether a move of
+more than `MAX_DIRECT_MOVE_METRES` would be applied too: `direct` and a confirmed admin, the
+same `admin` that `updateLoo` reads before queueing a `large_move`. It leaves out the daily
+cap. It is per caller and never cached by the server. The site asks it on every page that
+starts or describes a change (`loadWriteAccess` in
+`apps/toiletmap-client/src/server/writeAccess.ts`). For a signed-in visitor whose token is
+unexpired, it asks with that token, so what it promises before a save is the server's answer;
+if the server can't answer, or answers `read_only` or `sign_in_unavailable`, it goes by the
+access token alone (`canWriteDirectlyFromToken`), and promises no large move goes live. A
+visitor who is not signed in (or whose access token has expired) is not asked about: the add,
+edit and report pages show the sign-in prompt in place of their forms.
+
+## An account is needed
+
+An add, edit, report or restore from someone not signed in is refused with 401
+(`src/services/contributor-access.ts`). Nothing is queued, the queued-write limiter is not
+spent and no alert is sent. Read-only still answers 503 first. `/verify` and feedback
+(`POST /api/feedback`) never need an account. Changes queued before an account was needed have
+no submitter (and an IP, when one was recorded); they are reviewed and approved as any other
+(credited as `Anonymous`).
+
+`decideWrite` checks it first (`contributorRefusal` in `write-pipeline.ts`), and
+`refuseWithoutAccount` (`src/middleware/contributor-access.ts`) runs the same check on each of
+the four routes before the write limiters and before the body is read. The refusal's `error`
+code says why:
+
+| `error` | Status | When |
+| --- | --- | --- |
+| `sign_in_required` | 401 | No credentials. |
+| `session_expired` | 401 | A server cookie session whose access token failed to verify (the session cookies are cleared). |
+| `sign_in_unavailable` | 503, `Retry-After: SIGN_IN_UNAVAILABLE_RETRY_AFTER_SECONDS` | Credentials sent while Auth0's signing keys could not be fetched. |
+
+A bearer token that fails to verify gets the plain 401 from the auth middleware. Legacy
+GraphQL has no mutations, so it has no write path to refuse.
 
 ## Order of checks
 
@@ -73,7 +103,9 @@ token alone (`canWriteDirectlyFromToken`), and promises no large move goes live.
 flowchart TD
   start["POST or PUT under /api/loos"] --> gate{"write_mode<br/>read-only?"}
   gate -- yes --> r503["503 read_only"]
-  gate -- no --> limits["Write limiters<br/>(signed in: per user and per IP)"]
+  gate -- no --> account{"Not signed in?<br/>(not /verify)"}
+  account -- yes --> r401["401 sign_in_required<br/>(or session_expired,<br/>503 sign_in_unavailable)"]
+  account -- no --> limits["Write limiters<br/>(signed in: per user and per IP)"]
   limits --> body["Body limit<br/>(413 over LOO_WRITE_BODY_MAX_BYTES)"]
   body --> valid["validate()<br/>(400)"]
   valid --> guards["id and admin-only fields,<br/>location (400)"]
@@ -97,13 +129,14 @@ verify is applied (200).
 `optionalAuth`, the CSRF check and the read limiter have already run on `/api/*` (see the
 [pipeline](architecture.md#server-request-pipeline)), so the user is known at the gate. The
 route runs the steps down to `validate()`; the write pipeline runs the rest, including the
-queued-write limiter, which the route supplies.
+queued-write limiter, which the route supplies. `decideWrite` repeats the account check, so a
+write that reached the pipeline another way is refused the same.
 
 ## Rate limits on writes
 
 - Signed in: `write` (per user) and `write-ip` (per IP) on every write.
-- Queued writes: `RATE_LIMIT_ANON_WRITE`, keyed by IP when anonymous and by user when signed
-  in. It is spent only when a change is actually queued. Non-direct verifies use it too.
+- Queued writes: `RATE_LIMIT_ANON_WRITE`, keyed by user. It is spent only when a change is
+  actually queued. Non-direct verifies use it too, anonymous ones keyed by IP.
 
 Numbers and namespaces: [rate limiting](../apps/toiletmap-server/docs/operations/rate-limiting.md).
 
@@ -133,8 +166,8 @@ lost answer adds nothing. Written directly, a repeat comes from the same account
 place, with every field equal as an edit compares them (`matchesCreate` in
 `src/services/loo/diff.ts`): it returns the toilet already added, 201. Two different toilets
 at one spot differ in some field and are both kept. Queued, a repeat is the same body from the
-same submitter (Auth0 sub, or IP when anonymous) still pending: it returns that change's id,
-202, without spending the queued-write limit.
+same account (Auth0 sub) still pending: it returns that change's id, 202, without spending the
+queued-write limit.
 
 ## Edits and conflicts
 
@@ -195,20 +228,21 @@ snapshot of that version. Approval is bound to the version the moderator saw
 is read with the current schemas
 (`src/services/pending-change/payloads.ts`); one they refuse is shown as unreadable and cannot
 be approved, so it stays in the queue until it is rejected or the reader is fixed. A new toilet queued without a location is one of these; its card says to reject
-it. The page shows the submitter's contributor name or "Not signed in", never
-their IP or Auth0 sub. Approve and reject are refused while `write_mode` is `read-only`.
+it. The page shows the submitter's contributor name, or "Not signed in" for a change sent
+before an account was needed, never their IP or Auth0 sub. Approve and reject are refused
+while `write_mode` is `read-only`.
 Changes to one toilet are not merged: where two set the same field, the one approved last is
 kept. So every change waiting for one toilet is shown as one block, where the oldest of them
 sits in the queue and in the order they were sent (the page size counts blocks;
 `listForReview`). A block first lists its changes, one row each: its number, kind, when it was
 sent and by whom, whether an earlier change may share the sender ("same account", or, when
-neither was signed in and they came from one IP, only "possibly the same sender", as people
-on one network share an address: a position only, never the value), what changed on the
-toilet since, and its own Reject. Removals, restores, new toilets and edits whose every field
-already matches the toilet keep their own Approve and are approved whole. A card and a block
-then show an edit the same way: each field it would change, with the value now and under it
-the proposed value, or in a block one line per edit that sets the field ("Change 2"); where
-those differ the field says so once ("Changes 1 and 2 differ").
+neither was signed in and they came from one IP, as older changes may be, only "possibly the
+same sender", as people on one network share an address: a position only, never the value),
+what changed on the toilet since, and its own Reject. Removals, restores, new toilets and
+edits whose every field already matches the toilet keep their own Approve and are approved
+whole. A card and a block then show an edit the same way: each field it would change, with the
+value now and under it the proposed value, or in a block one line per edit that sets the field
+("Change 2"); where those differ the field says so once ("Changes 1 and 2 differ").
 
 An edit's fields can be approved one by one (`approveChosenFields`,
 `src/services/loo-write/approval.ts`, from `POST /admin/pending/approve-fields`). Each field
@@ -240,8 +274,8 @@ Nothing new is stored: the audit trail holds what was written.
   existed. Writes from before `updated_by_sub` existed are not listed.
 - The contributor name comes from `extractContributor` (`src/auth/contributor.ts`): the
   `nickname` inside the claim named by `AUTH0_PROFILE_KEY`, else `nickname`, `name`, then
-  `sub`. An anonymous change has no name; when approved it is credited as `Anonymous`
-  (`ANONYMOUS_CONTRIBUTOR`).
+  `sub`. A change queued before an account was needed has no name; when approved it is
+  credited as `Anonymous` (`ANONYMOUS_CONTRIBUTOR`).
 
 ## Alerts
 
@@ -266,8 +300,10 @@ anything a person typed.
 ## Tests
 
 `test/integration/loos.trust.spec.ts`, `loos.write-guards.spec.ts`, `loos.daily-cap.spec.ts`,
-`loos.write-mode.spec.ts`, `loos.write-access.spec.ts`, `write-attribution.spec.ts` and the
-`pending-change.*` specs.
+`loos.write-mode.spec.ts`, `loos.write-access.spec.ts`, `loos.contributor-access.spec.ts`,
+`write-attribution.spec.ts` and the `pending-change.*` specs. Specs that need a queued change
+send it as `queuedBearer()` (`test/integration/utils/session.ts`) or a blocked user, or seed one
+with no submitter as an older change.
 `test/unit/write-routes.test.ts` lists every route of the app that is not a GET, so a new one
 fails until it is reviewed against this page.
 Tests set the daily cap very high (`test/integration/utils/env.ts`) and fake KV with

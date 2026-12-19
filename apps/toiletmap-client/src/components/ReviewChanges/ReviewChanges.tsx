@@ -11,9 +11,10 @@ export interface ReviewChangesProps {
   /** The save succeeded and the page is navigating away: keep the buttons disabled. */
   saved?: boolean;
   /**
-   * The user's changes go live straight away (the server's answer when the page loaded). Anonymous
-   * suggestions are checked by a moderator first; the sheet says which will happen, and its
-   * button says "Send for review" rather than "Confirm and save".
+   * The user's changes go live straight away (the server's answer when the page loaded).
+   * Otherwise (a blocked or unconfirmed account, or queue mode) a moderator checks them first;
+   * the sheet says which will happen, and its button says "Send for review" rather than
+   * "Confirm and save".
    */
   canWriteDirectly: boolean;
   /**
