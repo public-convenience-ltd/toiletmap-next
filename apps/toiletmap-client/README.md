@@ -93,6 +93,14 @@ reads them server-side through `cloudflare:workers`; islands get no env.
 | `EXPORTS` | R2 | Dataset files, read-only. Production only. |
 | `CMS_OAUTH_RATE_LIMIT` | rate limit | Per-IP limit on CMS sign-in. Production and preview. |
 
+## Test-version notice
+
+On a branch preview (`ENVIRONMENT` is `preview`) a strip under the header says "Test version.
+This is not the live Toilet Map." (`src/components/SiteChrome/EnvironmentNotice.astro`,
+`isPreviewEnvironment`). Server-rendered pages add "Changes you make here will not affect the
+live map." unless the preview uses production's API (`previewChangesStayOffLiveMap`).
+Production and local development show no notice (`src/environmentNotice.render.test.ts`).
+
 ## Developer tools
 
 In `astro dev` and on `development`, `preview` and `local` deployments the map has a
