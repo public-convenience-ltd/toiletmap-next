@@ -48,13 +48,13 @@ select.select {
 
 .overview {
   display: grid;
-  gap: var(--space-m);
+  gap: var(--space-s) var(--space-m);
 }
 
 .headline {
   display: grid;
   gap: var(--space-2xs);
-  padding: var(--space-m);
+  padding: var(--space-s);
   border-radius: var(--radius-lg);
   background: var(--color-primary-navy);
   color: var(--color-base-white);
@@ -91,60 +91,189 @@ select.select {
   font-size: var(--text--1);
 }
 
+/*
+ * The figures, one row each. On a phone: the name and the figure on a line, the bar under
+ * them, then the muted line. From 600px: the name, the bar and the figure in columns that
+ * line up across the rows (a subgrid), the muted line under the bar. Rows are further apart
+ * than a row's own lines, so each counts line reads as part of the row above it.
+ */
 .meters {
   margin: 0;
   padding: 0;
   list-style: none;
   display: grid;
   gap: var(--space-s);
+  line-height: 1.35;
 }
 
-/* A meter row: the name and figure on one line, the bar under them. */
-.meter {
+.meter,
+.meterAll {
   display: grid;
   grid-template-columns: 1fr auto;
   gap: var(--space-3xs) var(--space-s);
   align-items: baseline;
 }
 
+/* Verified, of all toilets rather than the answered ones: set off from the features. */
+.meterAll {
+  padding-top: var(--space-2xs);
+  border-top: 1px solid rgba(10, 22, 94, 0.15);
+}
+
 .meterName {
+  grid-column: 1;
+  grid-row: 1;
   display: inline-flex;
   align-items: center;
   gap: var(--space-2xs);
-  font-weight: 600;
 }
 
 .meterFigure {
+  grid-column: 2;
+  grid-row: 1;
+  justify-self: end;
+  text-align: end;
   font-variant-numeric: tabular-nums;
-  white-space: nowrap;
 }
 
+/* The dash in place of a share when no toilet has an answer, in the Overview and the table. */
+.noAnswers {
+  color: var(--color-text-muted);
+}
+
+/*
+ * A meter's bar. A feature's is yes (navy) then no (grey), together the toilets we have an
+ * answer for, filling the bar; Verified's is navy on the empty white track, outlined so the
+ * empty part shows. The segments are told apart by a white gap and by order, and the counts
+ * under the bar say the same in words, so colour is never the only cue. Navy and grey are
+ * 4.08:1 apart, and the grey (the no segment and the outline) is over 3:1 on white. Its
+ * height follows the text size.
+ */
 .meterTrack {
   grid-column: 1 / -1;
-  display: block;
-  height: 8px;
+  grid-row: 2;
+  align-self: center;
+  display: flex;
+  height: 0.5em;
   border-radius: var(--radius-pill);
-  background: color-mix(in srgb, var(--color-primary-navy) 12%, var(--color-base-white));
+  background: var(--color-base-white);
   overflow: hidden;
 }
 
-.meterFill {
+.meterOutlined {
+  border: 1px solid var(--color-neutral-grey);
+}
+
+.meterYes,
+.meterNo {
   display: block;
   height: 100%;
   min-width: 2px;
-  border-radius: var(--radius-pill);
+  flex: none;
+}
+
+.meterYes {
   background: var(--color-primary-navy);
 }
 
-@media (min-width: 768px) {
-  .overview {
-    grid-template-columns: minmax(16rem, 1fr) 2fr;
-    align-items: start;
+.meterNo {
+  background: var(--color-neutral-grey);
+}
+
+/* In a bar, no fills what yes leaves. */
+.meterTrack > .meterNo {
+  flex: 1;
+}
+
+.meterYes + .meterNo {
+  border-inline-start: 2px solid var(--color-base-white);
+}
+
+.meterDetail {
+  grid-column: 1 / -1;
+  grid-row: 3;
+  font-size: var(--text--1);
+  color: var(--color-text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.meterPanel {
+  display: grid;
+  gap: var(--space-xs);
+}
+
+/* What the figures are of. */
+.meterCaption {
+  margin: 0;
+  font-size: var(--text--1);
+  color: var(--color-text-muted);
+}
+
+.overviewNote {
+  margin: 0;
+  font-size: var(--text--1);
+  color: var(--color-text-muted);
+}
+
+/* The prompt to contribute, and "How to read these figures" beside it (under it once open). */
+.overviewFooter {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-3xs) var(--space-s);
+}
+
+.overviewHelp {
+  font-size: var(--text--1);
+}
+
+.overviewHelp[open] {
+  flex-basis: 100%;
+}
+
+.overviewHelp > summary {
+  cursor: pointer;
+  color: var(--color-text-muted);
+}
+
+.overviewHelp > .overviewNote {
+  margin-top: var(--space-3xs);
+}
+
+@media (min-width: 600px) {
+  .meters {
+    grid-template-columns: fit-content(14rem) minmax(6rem, 1fr) max-content;
+    column-gap: var(--space-s);
   }
 
-  .meters {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    column-gap: var(--space-l);
+  .meter,
+  .meterAll {
+    grid-column: 1 / -1;
+    grid-template-columns: subgrid;
+    align-items: center;
+  }
+
+  .meterTrack {
+    grid-column: 2;
+    grid-row: 1;
+  }
+
+  .meterFigure {
+    grid-column: 3;
+  }
+
+  .meterDetail {
+    grid-column: 2 / -1;
+    grid-row: 2;
+  }
+}
+
+/* Side by side only from 1024px, so the bars have room at tablet widths. */
+@media (min-width: 1024px) {
+  .overview {
+    grid-template-columns: minmax(14rem, 1fr) 2fr;
+    align-items: start;
   }
 }
 
@@ -263,7 +392,9 @@ label.chip:has(.chipInput:focus-visible) {
 
 /* ------------------------------------------------------------------ Tables */
 
+/* Positioned, so the cells' visually hidden words scroll with the table, not widen the page. */
 .tableWrap {
+  position: relative;
   overflow-x: auto;
   border: 1px solid rgba(10, 22, 94, 0.15);
   border-radius: var(--radius-md);
@@ -344,7 +475,7 @@ label.chip:has(.chipInput:focus-visible) {
 }
 
 /* The key to the feature icons, under the list (tooltips don't show on touch). */
-.legend {
+.iconKey {
   margin: 0;
   padding: 0;
   list-style: none;
@@ -355,7 +486,7 @@ label.chip:has(.chipInput:focus-visible) {
   color: var(--color-text-muted);
 }
 
-.legend li {
+.iconKey li {
   display: inline-flex;
   align-items: center;
   gap: var(--space-3xs);
@@ -447,6 +578,44 @@ label.chip:has(.chipInput:focus-visible) {
 
 .areaTable thead th:not(.nameCol) {
   text-align: end;
+}
+
+/* What the shares under it are of: a muted line above the column headers. */
+.areaTable thead .groupRow > th,
+.areaTable thead .groupRow > td {
+  padding-block: var(--space-2xs) 0;
+  border-bottom: 0;
+  background: var(--color-light-grey);
+  font-size: var(--text--1);
+  font-weight: 400;
+  color: var(--color-text-muted);
+  white-space: nowrap;
+}
+
+.areaTable thead .groupRow > .groupHead {
+  text-align: center;
+  border-bottom: 1px solid rgba(10, 22, 94, 0.25);
+}
+
+/* From 768px, only as wide as its columns, with names on one line; narrower, it scrolls. */
+@media (min-width: 768px) {
+  .areaTableWrap {
+    width: fit-content;
+    max-width: 100%;
+  }
+
+  .areaTable {
+    width: auto;
+  }
+
+  .areaTable .nameCol {
+    max-width: none;
+    white-space: nowrap;
+  }
+
+  .areaTable .number {
+    padding-inline-start: var(--space-m);
+  }
 }
 
 .sortButton {

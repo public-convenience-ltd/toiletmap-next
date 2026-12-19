@@ -16,20 +16,21 @@ const counts = (active: number, change: Partial<ExplorerCounts> = {}): ExplorerC
   ...change,
 });
 
-// Area 1 has 1 toilet, area 30 has 30, plus an empty one.
+// Area 1 has 1 toilet, area 30 has 30, plus an empty one. From an older response: no answers.
 const areas: ExplorerArea[] = [
   ...Array.from({ length: 30 }, (_, n) => ({
     name: `Area ${String(n + 1).padStart(2, "0")}`,
     ...counts(n + 1),
+    answered: null,
   })),
-  { name: "Empty Isle", ...counts(0, { removed: 0 }) },
+  { name: "Empty Isle", ...counts(0, { removed: 0 }), answered: null },
 ];
 
-const setup = (initialShowAll = false) => {
+const setup = (initialShowAll = false, list = areas) => {
   const user = userEvent.setup();
   render(
     <AreaCoverage
-      areas={areas}
+      areas={list}
       unassigned={counts(3)}
       verifiedWindowDays={365}
       initialShowAll={initialShowAll}
@@ -62,15 +63,163 @@ describe("AreaCoverage", () => {
     expect(areaNames()).toHaveLength(31);
   });
 
-  it("gives counts and shares of each area's toilets", () => {
+  it("without per-area answers, gives counts and shares of each area's toilets", () => {
     setup();
     const row = screen.getByRole("rowheader", { name: "Area 20" }).closest("tr");
-    // Toilets, Accessible, Free, Baby changing, Checked, Removed.
+    // Toilets, Accessible, Free, Baby changing, Verified, Removed.
     expect(
       within(row as HTMLElement)
         .getAllByRole("cell")
         .map((cell) => cell.textContent),
     ).toEqual(["20", "50%", "100%", "0%", "0%", "1"]);
+  });
+
+  it("without per-area answers, says Verified and that its shares are of all the area's toilets", () => {
+    setup();
+    expect(screen.getByRole("columnheader", { name: /Verified/ })).toBeInTheDocument();
+    expect(screen.queryByRole("columnheader", { name: /Checked/ })).not.toBeInTheDocument();
+    expect(screen.getByRole("columnheader", { name: "% of all toilets" })).toHaveAttribute(
+      "colspan",
+      "3",
+    );
+    expect(document.querySelector("[data-explorer-area-note]")).toHaveTextContent(
+      /^Shares include toilets we have no answer for\. Verified means someone confirmed the details in the last year\. 3 toilets are outside every area we know\.$/,
+    );
+  });
+
+  it("names what the shares are of in a row above the column headers", () => {
+    setup(true, [
+      { name: "Big", ...counts(10), answered: { accessible: 4, noPayment: 10, babyChange: 0 } },
+    ]);
+    const [groups, columns] = within(screen.getByRole("table")).getAllByRole("row");
+    const features = within(groups).getByRole("columnheader", {
+      name: "% yes, of toilets with an answer",
+    });
+    expect(features).toHaveAttribute("scope", "colgroup");
+    expect(features).toHaveAttribute("colspan", "3");
+    const verified = within(groups).getByRole("columnheader", { name: "% of all" });
+    expect(verified).toHaveAttribute("scope", "colgroup");
+    // Over Accessible, Free and Baby changing, then Verified: three column groups after Area and Toilets.
+    expect(
+      [...document.querySelectorAll("colgroup")].map((group) => group.getAttribute("span")),
+    ).toEqual(["2", "3", "1", "1"]);
+    // The sortable headers are still the columns' own, each a button.
+    expect(
+      within(columns)
+        .getAllByRole("columnheader")
+        .map((header) => within(header).getByRole("button").textContent),
+    ).toEqual([
+      "Area↕",
+      "Toilets↓",
+      "Accessible↕",
+      "Free↕",
+      "Baby changing↕",
+      "Verified↕",
+      "Removed↕",
+    ]);
+  });
+
+  describe("with per-area answers", () => {
+    // Big: 100 toilets, 80 answered on accessible (60 yes). Small: 11 answered (9 yes).
+    // None: no answers. Tied: the same share as Big. One: a single answer, yes. Few: 29
+    // answers, none yes. Rare and Most: shares under 1% and over 99%.
+    const answered = (accessible: number) => ({ accessible, noPayment: 0, babyChange: 0 });
+    const withAnswers: ExplorerArea[] = [
+      { name: "Big", ...counts(100, { accessible: 60 }), answered: answered(80) },
+      { name: "Small", ...counts(351, { accessible: 9 }), answered: answered(11) },
+      { name: "None", ...counts(50, { accessible: 0 }), answered: answered(0) },
+      { name: "Tied", ...counts(40, { accessible: 30 }), answered: answered(40) },
+      { name: "Low", ...counts(60, { accessible: 3 }), answered: answered(30) },
+      { name: "One", ...counts(5, { accessible: 1 }), answered: answered(1) },
+      { name: "Few", ...counts(29, { accessible: 0 }), answered: answered(29) },
+      { name: "Rare", ...counts(1000, { accessible: 1 }), answered: answered(1000) },
+      { name: "Most", ...counts(1000, { accessible: 999 }), answered: answered(1000) },
+    ];
+    // Equal shares on different numbers of answers: 50% of 2, 50% of 40, 50% of 10.
+    const tied: ExplorerArea[] = [
+      { name: "Pair", ...counts(5, { accessible: 1 }), answered: answered(2) },
+      { name: "Forty", ...counts(60, { accessible: 20 }), answered: answered(40) },
+      { name: "Ten", ...counts(10, { accessible: 5 }), answered: answered(10) },
+      { name: "Also ten", ...counts(12, { accessible: 5 }), answered: answered(10) },
+      { name: "Higher", ...counts(4, { accessible: 3 }), answered: answered(4) },
+      { name: "Nothing", ...counts(9, { accessible: 0 }), answered: answered(0) },
+    ];
+    const accessibleCell = (name: string) =>
+      within(screen.getByRole("rowheader", { name }).closest("tr") as HTMLElement).getAllByRole(
+        "cell",
+      )[1].textContent;
+
+    it("gives each feature as a share of the answered toilets, however few", () => {
+      setup(true, withAnswers);
+      expect(accessibleCell("Big")).toBe("75%");
+      expect(accessibleCell("Small")).toBe("82%");
+      expect(accessibleCell("Low")).toBe("10%");
+      expect(accessibleCell("One")).toBe("100%");
+      expect(accessibleCell("Few")).toBe("0%");
+      // "<1%" and ">99%" on screen, in words for screen readers.
+      expect(accessibleCell("Rare")).toBe("<1%less than 1%");
+      expect(accessibleCell("Most")).toBe(">99%more than 99%");
+    });
+
+    it("gives a quiet dash, labelled for screen readers, when there are no answers", () => {
+      setup(true, withAnswers);
+      expect(accessibleCell("None")).toBe("–No answers");
+      const cell = within(
+        screen.getByRole("rowheader", { name: "None" }).closest("tr") as HTMLElement,
+      ).getAllByRole("cell")[1];
+      expect(within(cell).getByText("–")).toHaveAttribute("aria-hidden", "true");
+      expect(within(cell).getByText("No answers")).toHaveClass("visually-hidden");
+    });
+
+    it("sorts by the share shown, only no answers last either way", async () => {
+      const user = setup(true, withAnswers);
+      const header = screen.getByRole("columnheader", { name: /Accessible/ });
+      await user.click(within(header).getByRole("button"));
+      expect(header).toHaveAttribute("aria-sort", "descending");
+      expect(areaNames()).toEqual([
+        "One",
+        "Most",
+        "Small",
+        "Big",
+        "Tied",
+        "Low",
+        "Rare",
+        "Few",
+        "None",
+      ]);
+      await user.click(within(header).getByRole("button"));
+      expect(areaNames()).toEqual([
+        "Few",
+        "Rare",
+        "Low",
+        "Big",
+        "Tied",
+        "Small",
+        "Most",
+        "One",
+        "None",
+      ]);
+    });
+
+    it("breaks a tie on share by more answers first, then by name, either way", async () => {
+      const user = setup(true, tied);
+      const header = screen.getByRole("columnheader", { name: /Accessible/ });
+      await user.click(within(header).getByRole("button"));
+      expect(header).toHaveAttribute("aria-sort", "descending");
+      expect(areaNames()).toEqual(["Higher", "Forty", "Also ten", "Ten", "Pair", "Nothing"]);
+      await user.click(within(header).getByRole("button"));
+      expect(header).toHaveAttribute("aria-sort", "ascending");
+      expect(areaNames()).toEqual(["Forty", "Also ten", "Ten", "Pair", "Higher", "Nothing"]);
+    });
+
+    it("says what the dash means, leaving what the shares are of to the header", () => {
+      setup(true, withAnswers);
+      expect(document.querySelector("[data-explorer-area-note]")).toHaveTextContent(
+        /^"–" means no answers yet\. Verified means someone confirmed the details in the last year\. 3 toilets/,
+      );
+      expect(screen.queryByText(/count instead/)).toBeNull();
+      expect(screen.queryByText(/lower than the Overview/)).toBeNull();
+    });
   });
 
   it("sorts by any column, with aria-sort on the header", async () => {
@@ -113,7 +262,7 @@ describe("AreaCoverage", () => {
   it("links an area whose toilets were all removed to its removed toilets", () => {
     render(
       <AreaCoverage
-        areas={[{ name: "Ghost Town", ...counts(0, { removed: 2 }) }]}
+        areas={[{ name: "Ghost Town", ...counts(0, { removed: 2 }), answered: null }]}
         unassigned={counts(0, { removed: 0 })}
         verifiedWindowDays={365}
         initialShowAll={false}

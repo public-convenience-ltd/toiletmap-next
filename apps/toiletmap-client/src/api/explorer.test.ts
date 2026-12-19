@@ -3,6 +3,7 @@ import { jsonResponse } from "../test/stubs.testutil";
 import {
   DEFAULT_EXPLORER_QUERY,
   EXPLORER_MAX_PAGE,
+  EXPLORER_SORTS,
   type ExplorerQuery,
   explorerHref,
   formatExplorerDate,
@@ -13,6 +14,8 @@ import {
   parseStatistics,
   readExplorerResponse,
   searchApiPath,
+  spokenShare,
+  summariseAnswers,
   toExplorerLoo,
 } from "./explorer";
 
@@ -237,7 +240,7 @@ describe("parseStatistics", () => {
       unassigned: counts,
     });
     expect(parsed?.areas.map((area) => area.name)).toEqual(["Bath", "York"]);
-    expect(parsed?.areas[0]).toEqual({ name: "Bath", ...counts });
+    expect(parsed?.areas[0]).toEqual({ name: "Bath", ...counts, answered: null });
     expect(parsed?.totals).toEqual(counts);
     expect(JSON.stringify(parsed)).not.toContain("Jo");
     expect(JSON.stringify(parsed)).not.toContain("secret");
@@ -252,6 +255,105 @@ describe("parseStatistics", () => {
 
   it("is null for anything else", () => {
     expect(parseStatistics({ totals: counts })).toBeNull();
+  });
+
+  const featureAnswers = {
+    accessible: { yes: 5, no: 3, unknown: 2 },
+    noPayment: { yes: 7, no: 0, unknown: 3 },
+    babyChange: { yes: 3, no: 3, unknown: 4 },
+    radar: { yes: 1, no: 1, unknown: 8 },
+    allGender: { yes: 2, no: 6, unknown: 2 },
+  };
+
+  it("keeps only each area's answered count for the table's features", () => {
+    const parsed = parseStatistics({
+      totals: counts,
+      areas: [
+        { name: "Bath", ...counts, featureAnswers },
+        { name: "York", ...counts, featureAnswers: { ...featureAnswers, radar: null } },
+      ],
+    });
+    expect(parsed?.areas[0].answered).toEqual({ accessible: 8, noPayment: 7, babyChange: 6 });
+    // Broken answers: as for an older response.
+    expect(parsed?.areas[1].answered).toBeNull();
+  });
+
+  it("keeps each feature's yes, no and unknown counts", () => {
+    const parsed = parseStatistics({
+      totals: counts,
+      featureAnswers: { ...featureAnswers, secret: { yes: 1, no: 1, unknown: 1 } },
+      areas: [],
+    });
+    expect(parsed?.featureAnswers).toEqual(featureAnswers);
+  });
+
+  it("has no answers for an older response, or a broken one", () => {
+    expect(parseStatistics({ totals: counts, areas: [] })?.featureAnswers).toBeNull();
+    for (const broken of [
+      { ...featureAnswers, radar: undefined },
+      { ...featureAnswers, radar: { yes: 1, no: "1", unknown: 8 } },
+      { ...featureAnswers, radar: { yes: -1, no: 1, unknown: 8 } },
+      "answers",
+    ]) {
+      expect(
+        parseStatistics({ totals: counts, featureAnswers: broken, areas: [] })?.featureAnswers,
+      ).toBeNull();
+    }
+  });
+});
+
+describe("summariseAnswers", () => {
+  it("gives yes of the answered toilets, with a bar as wide as that share", () => {
+    const summary = summariseAnswers({ yes: 1896, no: 2268, unknown: 12012 });
+    expect(summary).toMatchObject({ share: "46%", mostlyUnknown: true });
+    expect(summary.yesWidth).toBeCloseTo((1896 / 4164) * 100);
+    expect(Math.round(summary.yesWidth)).toBe(46);
+  });
+
+  it("says mostly unknown only when more toilets have no answer than have one", () => {
+    expect(summariseAnswers({ yes: 30, no: 20, unknown: 50 }).mostlyUnknown).toBe(false);
+    expect(summariseAnswers({ yes: 30, no: 19, unknown: 51 }).mostlyUnknown).toBe(true);
+  });
+
+  it("gives a share and a bar however few the answers", () => {
+    expect(summariseAnswers({ yes: 1, no: 0, unknown: 50 })).toEqual({
+      share: "100%",
+      yesWidth: 100,
+      mostlyUnknown: true,
+    });
+    expect(summariseAnswers({ yes: 0, no: 1, unknown: 0 })).toMatchObject({
+      share: "0%",
+      yesWidth: 0,
+    });
+    const small = summariseAnswers({ yes: 9, no: 20, unknown: 340 });
+    expect(small.share).toBe("31%");
+    expect(small.yesWidth).toBeCloseTo((9 / 29) * 100);
+  });
+
+  it("writes extreme shares as figures", () => {
+    expect(summariseAnswers({ yes: 1, no: 999, unknown: 0 }).share).toBe("<1%");
+    expect(summariseAnswers({ yes: 999, no: 1, unknown: 0 }).share).toBe(">99%");
+  });
+
+  it("never divides by zero", () => {
+    expect(summariseAnswers({ yes: 0, no: 0, unknown: 9 })).toEqual({
+      share: null,
+      yesWidth: 0,
+      mostlyUnknown: true,
+    });
+    expect(summariseAnswers({ yes: 0, no: 0, unknown: 0 })).toEqual({
+      share: null,
+      yesWidth: 0,
+      mostlyUnknown: false,
+    });
+  });
+});
+
+describe("list orders", () => {
+  it("say Verified, under the URL values old links use", () => {
+    expect(EXPLORER_SORTS.checked.label).toBe("Recently verified");
+    expect(EXPLORER_SORTS["checked-oldest"].label).toBe("Verified longest ago");
+    expect(parseExplorerQuery(params("sort=checked-oldest")).sort).toBe("checked-oldest");
   });
 });
 
@@ -282,6 +384,12 @@ describe("formatting", () => {
     expect(formatShare(0, 10)).toBe("0%");
     expect(formatShare(10, 10)).toBe("100%");
     expect(formatShare(0, 0)).toBe("–");
+  });
+
+  it("says <1% and >99% in words for screen readers", () => {
+    expect(spokenShare("<1%")).toBe("less than 1%");
+    expect(spokenShare(">99%")).toBe("more than 99%");
+    expect(spokenShare("42%")).toBe("42%");
   });
 
   it("formats dates in UK time", () => {
