@@ -10,7 +10,7 @@ The Toilet Map aims to be a complete, up-to-date, sustainable source of toilet l
 
 The Toilet Map is run by Public Convenience, a joint venture between researchers Dr Jo-Anne Bichard and Gail Ramster (who created the map at the RCA Helen Hamlyn Centre for Design) and software development company [Neontribe](https://www.neontribe.co.uk/) (who designed and built it).
 
-The information comes from the public - anyone can go on the website and [add, edit or remove toilets](/). We also use open data and request information from councils, [OpenStreetMap](https://www.openstreetmap.org/), private companies and organisations.
+The information comes from the public - anyone with a free account can [add, edit or remove toilets](/). We also use open data and request information from councils, [OpenStreetMap](https://www.openstreetmap.org/), private companies and organisations.
 
 ## Contributing
 

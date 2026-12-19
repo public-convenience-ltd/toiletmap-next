@@ -255,13 +255,13 @@
 }
 
 /* Under the outcome's buttons: a quieter line (muted, but 6.46:1), clear of them. */
-.signInPrompt {
+.followUp {
   margin: var(--space-s) 0 0;
   font-size: var(--text--1);
   color: var(--color-text-muted);
 }
 
-.signInPrompt a {
+.followUp a {
   font-weight: 600;
 }
 

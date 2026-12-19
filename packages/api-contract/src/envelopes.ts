@@ -129,19 +129,22 @@ export type QueuedChangeResponse = z.infer<typeof QueuedChangeResponseSchema>;
 
 /**
  * `GET /api/loos/write-access`: whether the caller's loo writes would go live straight away
- * now (`direct`), or be queued for moderation, and whether a move of more than the server's
- * `MAX_DIRECT_MOVE_METRES` would go live too (`largeMovesDirect`). Leaves out the daily cap,
- * which depends on what the account has already done and only the write's 202 can say.
+ * now (`direct`), be queued for moderation, or be refused until they sign in (`reason`), and
+ * whether a move of more than the server's `MAX_DIRECT_MOVE_METRES` would go live too
+ * (`largeMovesDirect`). Leaves out the daily cap, which depends on what the account has
+ * already done and only the write's 202 can say.
  */
 export const WriteAccessResponseSchema = z.object({
   direct: z
     .boolean()
-    .describe("True when the caller's writes would be applied straight away, false when queued."),
+    .describe(
+      "True when the caller's writes would be applied straight away, false when queued or refused.",
+    ),
   reason: z
-    .enum(["queue_mode", "read_only"])
+    .enum(["queue_mode", "read_only", "sign_in_required", "sign_in_unavailable"])
     .optional()
     .describe(
-      "Why writes are not applied straight away, when it is not about the caller: `queue_mode` while every non-admin write is queued, `read_only` while writes are paused. Absent otherwise.",
+      "Why writes are not applied straight away, when it is not about the caller's account: `queue_mode` while every non-admin write is queued, `read_only` while writes are paused, `sign_in_required` when the caller is not signed in, so an add, edit, report or restore would be refused with 401 (verify needs no account), `sign_in_unavailable` when the caller sent credentials that cannot be checked just now (a write would get 503). Absent otherwise.",
     ),
   largeMovesDirect: z
     .boolean()

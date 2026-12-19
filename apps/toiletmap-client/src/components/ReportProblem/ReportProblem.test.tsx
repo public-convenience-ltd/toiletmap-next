@@ -83,7 +83,7 @@ const onProximity = (status: number, body: unknown) =>
 
 const setup = (props: Partial<Parameters<typeof ReportProblem>[0]> = {}) => {
   const user = userEvent.setup();
-  render(<ReportProblem loo={loo} isAuthenticated={false} {...props} />);
+  render(<ReportProblem loo={loo} {...props} />);
   return user;
 };
 
@@ -163,7 +163,7 @@ describe("ReportProblem — step 1", () => {
   });
 
   it("names what a signed-in report does: 'Remove it from the map'", async () => {
-    const user = setup({ isAuthenticated: true, canWriteDirectly: true });
+    const user = setup({ canWriteDirectly: true });
     await choose(user, "It doesn't exist");
     await continueToConfirm(user);
     const button = screen.getByRole("button", { name: "Remove it from the map" });
@@ -384,7 +384,7 @@ describe("ReportProblem — duplicates", () => {
 
 describe("ReportProblem — confirm and submit", () => {
   it("tells a trusted user the toilet is removed straight away, and can go back", async () => {
-    const user = setup({ isAuthenticated: true, canWriteDirectly: true });
+    const user = setup({ canWriteDirectly: true });
     await choose(user, /permanently closed/);
     await continueToConfirm(user);
 
@@ -404,7 +404,7 @@ describe("ReportProblem — confirm and submit", () => {
   });
 
   it("tells a signed-in user in queue mode that moderators are checking every change", async () => {
-    const user = setup({ isAuthenticated: true, canWriteDirectly: false, queueMode: true });
+    const user = setup({ canWriteDirectly: false, queueMode: true });
     await choose(user, /permanently closed/);
     await continueToConfirm(user);
     expect(
@@ -416,14 +416,8 @@ describe("ReportProblem — confirm and submit", () => {
     expect(submitButton()).toHaveTextContent("Report it");
   });
 
-  it.each([
-    ["anonymous users", { isAuthenticated: false }],
-    [
-      "signed-in users whose session has expired",
-      { isAuthenticated: true, canWriteDirectly: false },
-    ],
-  ])("tells %s a moderator checks first", async (_label, props) => {
-    const user = setup(props);
+  it("tells users whose reports are checked (a blocked or unconfirmed account) a moderator checks first", async () => {
+    const user = setup({ canWriteDirectly: false });
     await choose(user, /permanently closed/);
     await continueToConfirm(user);
     expect(
@@ -446,7 +440,7 @@ describe("ReportProblem — confirm and submit", () => {
       updatedAt: "2026-11-17T10:01:00.000Z",
       compressed: [ID, "gcpvj0", 1],
     });
-    const user = setup({ isAuthenticated: true });
+    const user = setup();
     await choose(user, /permanently closed/);
     await continueToConfirm(user);
     await user.click(submitButton());
@@ -475,7 +469,7 @@ describe("ReportProblem — confirm and submit", () => {
   it("keeps Undo available when undoing fails", async () => {
     onReport(200, { ...loo, active: false, compressed: null });
     onRestore(500, { message: "Try later" });
-    const user = setup({ isAuthenticated: true });
+    const user = setup();
     await choose(user, /permanently closed/);
     await continueToConfirm(user);
     await user.click(submitButton());
@@ -510,20 +504,18 @@ describe("ReportProblem — confirm and submit", () => {
       "href",
       `/loos/${ID}`,
     );
-    expect(screen.getByRole("link", { name: "Sign in" })).toHaveAttribute(
+    // Signed in: the report waits on their contributions page, and no sign-in is offered.
+    expect(screen.getByRole("link", { name: "your contributions" })).toHaveAttribute(
       "href",
-      `/auth/login?returnTo=${encodeURIComponent(`/loos/${ID}/remove`)}`,
+      "/contributions",
     );
-    // Signing in no longer promises that reports go live.
-    expect(screen.getByText(/to keep track of your contributions/)).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /Sign in/ })).toBeNull();
     expect(screen.queryByText(/go live/)).toBeNull();
-    // Signed out: nothing of theirs is listed on a contributions page.
-    expect(screen.queryByRole("link", { name: "your contributions" })).toBeNull();
   });
 
   it("says why when the server queues a report it was expected to apply", async () => {
     onReport(202, { queued: true, id: "pending-mode", reason: "queue_mode" });
-    const user = setup({ isAuthenticated: true, canWriteDirectly: true, pendingAccount: "a1" });
+    const user = setup({ canWriteDirectly: true, pendingAccount: "a1" });
     await choose(user, /permanently closed/);
     await continueToConfirm(user);
     await user.click(submitButton());
@@ -551,7 +543,7 @@ describe("ReportProblem — confirm and submit", () => {
   it("says 'Undo requested', and why a moderator checks it, when the undo is queued", async () => {
     onReport(200, { ...loo, active: false, compressed: null });
     onRestore(202, { queued: true, id: "pending-undo", reason: "daily_cap" });
-    const user = setup({ isAuthenticated: true, canWriteDirectly: true });
+    const user = setup({ canWriteDirectly: true });
     await choose(user, /permanently closed/);
     await continueToConfirm(user);
     await user.click(submitButton());
@@ -599,7 +591,7 @@ describe("ReportProblem — confirm and submit", () => {
 
   it("says editing is paused when the server is read-only, and keeps the report to retry", async () => {
     onReport(503, { error: "read_only", message: "Editing the Toilet Map is paused." });
-    const user = setup({ isAuthenticated: true });
+    const user = setup();
     await choose(user, /permanently closed/);
     await continueToConfirm(user);
     await user.click(submitButton());
@@ -612,7 +604,7 @@ describe("ReportProblem — confirm and submit", () => {
 
   it("explains rate limits and expired sign-ins", async () => {
     onReport(429, {});
-    const user = setup({ isAuthenticated: true });
+    const user = setup();
     await choose(user, /permanently closed/);
     await continueToConfirm(user);
     await user.click(submitButton());
@@ -631,7 +623,7 @@ describe("ReportProblem — confirm and submit", () => {
 describe("ReportProblem — session ended since the page loaded", () => {
   it("sends no report and asks the visitor to sign in again", async () => {
     onReport(202, { queued: true, id: "pending-anon" });
-    const user = setup({ isAuthenticated: true, canWriteDirectly: true });
+    const user = setup({ canWriteDirectly: true });
     await choose(user, /permanently closed/);
     await continueToConfirm(user);
     setSignedInCookie(false);
@@ -648,7 +640,7 @@ describe("ReportProblem — session ended since the page loaded", () => {
   it("sends no undo either", async () => {
     onReport(200, { ...loo, active: false, compressed: null });
     onRestore(202, { queued: true, id: "pending-anon" });
-    const user = setup({ isAuthenticated: true, canWriteDirectly: true });
+    const user = setup({ canWriteDirectly: true });
     await choose(user, /permanently closed/);
     await continueToConfirm(user);
     await user.click(submitButton());
@@ -656,22 +648,28 @@ describe("ReportProblem — session ended since the page loaded", () => {
     setSignedInCookie(false);
     await user.click(screen.getByRole("button", { name: "Undo" }));
 
-    expect(await screen.findByText(/We couldn't undo that/)).toBeInTheDocument();
+    expect(await screen.findByText(/couldn't undo that/)).toBeInTheDocument();
+    // Signing in again returns to the toilet with its restore prompt open.
+    expect(screen.getByRole("link", { name: "Sign in again" })).toHaveAttribute(
+      "href",
+      `/auth/login?returnTo=${encodeURIComponent(`/loos/${ID}?restore=1`)}`,
+    );
     expect(posts("restore")).toEqual([]);
   });
 
-  it("still sends an anonymous visitor's report", async () => {
-    onReport(202, { queued: true, id: "pending-anon" });
-    setSignedInCookie(false);
+  it("says the sign-in has expired on a 401 sign_in_required (the server saw no account)", async () => {
+    onReport(401, { error: "sign_in_required" });
     const user = setup();
     await choose(user, /permanently closed/);
     await continueToConfirm(user);
     await user.click(submitButton());
 
-    expect(
-      await screen.findByRole("heading", { name: "Thanks — a moderator will review your report" }),
-    ).toBeInTheDocument();
-    expect(posts("report")).toHaveLength(1);
+    expect(await screen.findByText(/Your sign-in has expired/)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Sign in again" })).toHaveAttribute(
+      "href",
+      `/auth/login?returnTo=${encodeURIComponent(`/loos/${ID}/remove`)}`,
+    );
+    expect(submitButton()).toBeEnabled();
   });
 });
 
@@ -691,7 +689,7 @@ describe("ReportProblem — already removed", () => {
   });
 
   it("offers a signed-in user to restore it themselves, not to ask", () => {
-    setup({ loo: { ...loo, active: false }, isAuthenticated: true, canWriteDirectly: true });
+    setup({ loo: { ...loo, active: false }, canWriteDirectly: true });
     expect(screen.getByRole("link", { name: "It's still here — restore it" })).toHaveAttribute(
       "href",
       `/loos/${ID}?restore=1`,

@@ -25,7 +25,7 @@ import { REVOKED_ADMIN_SUB, useAuth0ManagementStub } from "./utils/auth0-managem
 import { cleanupManager } from "./utils/cleanup";
 import { createFixtureFactory } from "./utils/fixtures";
 import type { QueuedBody, SavedLooBody } from "./utils/response-types";
-import { bearer } from "./utils/session";
+import { bearer, queuedBearer } from "./utils/session";
 import { callApi, jsonRequest, readJson } from "./utils/test-client";
 
 const fixtures = createFixtureFactory();
@@ -36,7 +36,8 @@ const TRUSTED_SUB = "auth0|write-guards-contributor";
 /** Signed in, no permissions: writes directly. */
 const trusted = () => bearer({ sub: TRUSTED_SUB });
 const admin = () => bearer({ sub: "auth0|write-guards-admin", permissions: ["access:admin"] });
-const anonymous: Headers = {};
+/** Signed in, but its writes are queued for moderation (see queuedBearer). */
+const queued = (): Headers => queuedBearer("write-guards-queued@clients");
 
 type RefusalBody = {
   error: string;
@@ -98,9 +99,9 @@ describe("non-admins cannot remove, restore or unlocate a toilet with PUT/POST",
     },
   );
 
-  it("an anonymous PUT with active: false is a 400, not queued", async () => {
+  it("a queued PUT with active: false is a 400, not queued", async () => {
     const loo = await fixtures.loos.create();
-    await expectRefused(await put(loo.id, { active: false }, anonymous), "admin_only_fields");
+    await expectRefused(await put(loo.id, { active: false }, queued()), "admin_only_fields");
     expect(await pendingCount(loo.id)).toBe(0);
   });
 
@@ -112,7 +113,7 @@ describe("non-admins cannot remove, restore or unlocate a toilet with PUT/POST",
       "active",
     );
     await expectRefused(
-      await post({ name: "Reasoned", removalReason: "x", location: LONDON }, anonymous),
+      await post({ name: "Reasoned", removalReason: "x", location: LONDON }, queued()),
       "admin_only_fields",
       "removalReason",
     );
@@ -180,7 +181,7 @@ describe("a new toilet needs a location", () => {
   });
 
   it.each([
-    ["an anonymous", () => anonymous],
+    ["a queued", queued],
     ["a trusted", trusted],
     ["an admin", admin],
   ] as const)(
@@ -210,9 +211,9 @@ describe("a new toilet needs a location", () => {
     const created = await savedAndTracked(await post(smallestFormCreate(name), trusted()), 201);
     expect(created.name).toBe(name);
 
-    const queued = await post(smallestFormCreate(name), anonymous);
-    expect(queued.status).toBe(202);
-    const { id } = await readJson<QueuedBody>(queued);
+    const queuedCreate = await post(smallestFormCreate(name), queued());
+    expect(queuedCreate.status).toBe(202);
+    const { id } = await readJson<QueuedBody>(queuedCreate);
     cleanupManager.trackPendingChange(id);
     const pending = await prisma().pending_change.findUniqueOrThrow({ where: { id } });
     expect(pending.type).toBe("create");
@@ -227,9 +228,9 @@ describe("a new toilet needs a location", () => {
     expect(saved.notes).toBe("After");
     expect(saved.location?.lat).toBeCloseTo(LONDON.lat, 6);
 
-    const queued = await put(loo.id, { notes: "Later" }, anonymous);
-    expect(queued.status).toBe(202);
-    cleanupManager.trackPendingChange((await readJson<QueuedBody>(queued)).id);
+    const queuedEdit = await put(loo.id, { notes: "Later" }, queued());
+    expect(queuedEdit.status).toBe(202);
+    cleanupManager.trackPendingChange((await readJson<QueuedBody>(queuedEdit)).id);
   });
 });
 
@@ -245,8 +246,8 @@ describe("locations may be anywhere in the world except 0,0", () => {
     }
   });
 
-  it("queues an anonymous create outside the UK, as anywhere else", async () => {
-    const response = await post({ name: "Sydney loo", location: SYDNEY }, anonymous);
+  it("queues a moderated create outside the UK, as anywhere else", async () => {
+    const response = await post({ name: "Sydney loo", location: SYDNEY }, queued());
     expect(response.status).toBe(202);
     const body = await readJson<QueuedBody>(response);
     cleanupManager.trackPendingChange(body.id);
@@ -273,7 +274,7 @@ describe("locations may be anywhere in the world except 0,0", () => {
     expect(body.reason).toBe("large_move");
   });
 
-  it("refuses a trusted or anonymous create at 0,0, and queues nothing", async () => {
+  it("refuses a trusted or queued create at 0,0, and queues nothing", async () => {
     await expectRefused(
       await post({ name: "Null Island loo", location: NULL_ISLAND }, trusted()),
       "location_invalid",
@@ -281,23 +282,20 @@ describe("locations may be anywhere in the world except 0,0", () => {
     );
     const before = await getPrismaClient().pending_change.count();
     await expectRefused(
-      await post({ name: "Null Island loo", location: NULL_ISLAND }, anonymous),
+      await post({ name: "Null Island loo", location: NULL_ISLAND }, queued()),
       "location_invalid",
       "location",
     );
     expect(await getPrismaClient().pending_change.count()).toBe(before);
   });
 
-  it("refuses a trusted or anonymous PUT that moves a toilet to 0,0", async () => {
+  it("refuses a trusted or queued PUT that moves a toilet to 0,0", async () => {
     const loo = await fixtures.loos.create({ location: LONDON });
     await expectRefused(
       await put(loo.id, { location: NULL_ISLAND }, trusted()),
       "location_invalid",
     );
-    await expectRefused(
-      await put(loo.id, { location: NULL_ISLAND }, anonymous),
-      "location_invalid",
-    );
+    await expectRefused(await put(loo.id, { location: NULL_ISLAND }, queued()), "location_invalid");
     expect(await pendingCount(loo.id)).toBe(0);
     const after = await fixtures.loos.getRawById(loo.id);
     expect(after?.updated_at?.toISOString()).toBe(loo.updatedAt);
@@ -311,7 +309,7 @@ describe("locations may be anywhere in the world except 0,0", () => {
     const options = { env: { RATE_LIMIT_ANON_WRITE: limiter } };
     const loo = await fixtures.loos.create({ location: LONDON, notes: "Same" });
     const send = (body: unknown) =>
-      callApi(`/api/loos/${loo.id}`, jsonRequest("PUT", body, anonymous), options);
+      callApi(`/api/loos/${loo.id}`, jsonRequest("PUT", body, queued()), options);
 
     await expectRefused(await send({ location: NULL_ISLAND }), "location_invalid", "location");
     expect((await send({ notes: "Same" })).status).toBe(200);
@@ -405,7 +403,7 @@ describe("moves of more than 50 m by non-admins are queued", () => {
 
 describe("ids are generated and PUT never creates, for admins too", () => {
   it.each([
-    ["an anonymous", () => anonymous],
+    ["a queued", queued],
     ["a trusted", trusted],
     ["an admin", admin],
   ] as const)(

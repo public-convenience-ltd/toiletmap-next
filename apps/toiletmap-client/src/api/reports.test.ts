@@ -134,6 +134,8 @@ describe("reportLoo", () => {
     [409, { error: "conflict" }, { kind: "conflict", current: null }],
     [404, { message: "Not found" }, { kind: "notFound" }],
     [401, { message: "Unauthorized" }, { kind: "auth" }],
+    [401, { error: "sign_in_required" }, { kind: "auth" }],
+    [401, { error: "session_expired" }, { kind: "auth" }],
     [429, { message: "Too many" }, { kind: "rateLimited" }],
     [503, { error: "read_only", message: "Paused" }, { kind: "paused" }],
   ])("maps HTTP %i %j", async (status, body, expected) => {

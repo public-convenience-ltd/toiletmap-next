@@ -1,0 +1,47 @@
+---
+/**
+ * A strip under the header on branch previews (ENVIRONMENT=preview), so nobody takes a test
+ * or review build for the live site. Production, local development and anything unknown
+ * render nothing. Prerendered pages read ENVIRONMENT at build time, like BaseLayout's robots
+ * tag, so a preview must be built with its env (`pnpm build:preview`).
+ *
+ * It adds that changes do not reach the live map only where that is known to be true: a
+ * server-rendered page whose API is not production's (previewChangesStayOffLiveMap). A
+ * prerendered page cannot tell which API the deployment uses, so it leaves that out.
+ */
+import { env } from "cloudflare:workers";
+import { getUpstreamApiUrl } from "../../server/proxy";
+import { isPreviewEnvironment, previewChangesStayOffLiveMap } from "../../utils/environment";
+
+const show = isPreviewEnvironment(env.ENVIRONMENT);
+const changesStayHere =
+  show &&
+  !Astro.isPrerendered &&
+  previewChangesStayOffLiveMap({
+    apiUrl: getUpstreamApiUrl(env, Astro.url),
+    hasApiBinding: Boolean(env.API),
+  });
+---
+
+{
+	show && (
+		<p class="environment-notice">
+			<strong>Test version.</strong> This is not the live Toilet Map.
+			{changesStayHere && " Changes you make here will not affect the live map."}
+		</p>
+	)
+}
+
+<style>
+	.environment-notice {
+		flex: none;
+		margin: 0;
+		padding-block: var(--space-2xs);
+		padding-inline: max(var(--space-xs), var(--safe-left)) max(var(--space-xs), var(--safe-right));
+		background: var(--notice-warning-surface);
+		border-block-end: 2px solid var(--notice-warning-edge);
+		color: var(--color-primary-navy);
+		font-size: var(--text--1);
+		text-align: center;
+	}
+</style>
