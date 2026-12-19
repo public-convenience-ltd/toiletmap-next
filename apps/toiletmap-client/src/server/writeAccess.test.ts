@@ -36,22 +36,28 @@ afterEach(() => {
 });
 
 describe("loadWriteAccess", () => {
-  it("asks nobody for a visitor who isn't signed in, or whose token has expired", async () => {
-    const { env, requests } = envWith(() => jsonResponse(200, { direct: true }));
-    for (const jar of [
-      cookies({}),
-      cookies({ access_token: LIVE }),
-      cookies({ signed_in: "", access_token: LIVE }),
-      cookies({ signed_in: "1" }),
-      signedIn(token({ sub: "auth0|someone", exp: 1 })),
-    ]) {
-      expect(await loadWriteAccess({ env, url: PAGE_URL, cookies: jar })).toEqual({
-        direct: false,
-        queueMode: false,
-        largeMovesDirect: false,
-      });
+  const SIGN_IN_PROMPT = {
+    direct: false,
+    queueMode: false,
+    largeMovesDirect: false,
+    signInRequired: true,
+  };
+  const signedOutJars = () => [
+    cookies({}),
+    cookies({ access_token: LIVE }),
+    cookies({ signed_in: "", access_token: LIVE }),
+    cookies({ signed_in: "1" }),
+    signedIn(token({ sub: "auth0|someone", exp: 1 })),
+  ];
+
+  it("shows the sign-in prompt to a visitor who isn't signed in, or whose token has expired, without asking", async () => {
+    for (const jar of signedOutJars()) {
+      const { env, requests } = envWith(() => jsonResponse(200, { direct: true }));
+      expect(
+        await loadWriteAccess({ env, url: PAGE_URL, cookies: jar, clientIp: "203.0.113.7" }),
+      ).toEqual(SIGN_IN_PROMPT);
+      expect(requests).toHaveLength(0);
     }
-    expect(requests).toHaveLength(0);
   });
 
   it("asks the server upstream with the access token and the visitor's IP", async () => {
@@ -62,7 +68,12 @@ describe("loadWriteAccess", () => {
       cookies: signedIn(),
       clientIp: "203.0.113.7",
     });
-    expect(result).toEqual({ direct: true, queueMode: false, largeMovesDirect: false });
+    expect(result).toEqual({
+      direct: true,
+      queueMode: false,
+      largeMovesDirect: false,
+      signInRequired: false,
+    });
     expect(requests).toHaveLength(1);
     const [request] = requests;
     expect(request.method).toBe("GET");
@@ -101,13 +112,18 @@ describe("loadWriteAccess", () => {
     ],
   ])("reads %j as %j", async (body, expected) => {
     const { env } = envWith(() => jsonResponse(200, body));
-    expect(await loadWriteAccess({ env, url: PAGE_URL, cookies: signedIn() })).toEqual(expected);
+    expect(await loadWriteAccess({ env, url: PAGE_URL, cookies: signedIn() })).toEqual({
+      ...expected,
+      signInRequired: false,
+    });
   });
 
   it("falls back to the token on a 401, an error, a body off the contract or no answer", async () => {
+    // sign_in_unavailable: the server could not check the token, so it said nothing about it.
     const error = vi.spyOn(console, "error").mockImplementation(() => undefined);
     const answers: Array<() => Response | Promise<Response>> = [
       () => jsonResponse(401, { message: "Unauthorized" }),
+      () => jsonResponse(200, { direct: false, reason: "sign_in_unavailable" }),
       () => jsonResponse(503, { message: "down" }),
       () => jsonResponse(200, { direct: "yes", largeMovesDirect: true }),
       () => jsonResponse(200, { direct: true, largeMovesDirect: "yes" }),
@@ -122,6 +138,7 @@ describe("loadWriteAccess", () => {
         direct: true,
         queueMode: false,
         largeMovesDirect: false,
+        signInRequired: false,
       });
     }
     // Never the token in a log line.
@@ -134,7 +151,7 @@ describe("loadWriteAccess", () => {
     const started = Date.now();
     expect(
       await loadWriteAccess({ env: hung.env, url: PAGE_URL, cookies: signedIn(), timeoutMs: 30 }),
-    ).toEqual({ direct: true, queueMode: false, largeMovesDirect: false });
+    ).toEqual({ direct: true, queueMode: false, largeMovesDirect: false, signInRequired: false });
     expect(Date.now() - started).toBeLessThan(2000);
     expect(hung.requests[0].signal.aborted).toBe(true);
     expect(String(error.mock.calls[0]?.[0])).toContain("timed out after 30 ms");

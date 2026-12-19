@@ -56,7 +56,7 @@ authedTest.describe("same-origin /api proxy CSRF protection", () => {
       });
       expect(res.status()).toBe(403);
 
-      // Neither applied directly (signed in) nor queued for moderation (anonymous).
+      // Neither applied nor queued for moderation.
       const after = await getLoo(loo.id);
       expect(stable(after)).toEqual(stable(before));
       expect(after.updatedAt).toBe(before.updatedAt);

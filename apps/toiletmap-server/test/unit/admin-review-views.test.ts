@@ -95,7 +95,8 @@ describe("review queue view", () => {
       '<p class="admin-page-header__description">Changes waiting for a moderator. Approve one to put it live.</p>',
     );
     for (const reason of [
-      "The sender is not signed in, is blocked, or their account could not be checked.",
+      "The sender is blocked, or their account could not be checked.",
+      "It was sent without an account, before one was needed (&quot;Not signed in&quot;).",
       "It moves a toilet more than 50 m and the sender is not an admin.",
       "It is a removal, restore or move past the account&#39;s daily limit.",
       "Every change is queued while write_mode is queue.",

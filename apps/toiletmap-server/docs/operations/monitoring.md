@@ -49,7 +49,7 @@ Lines worth searching for:
 | "Auth0 Management API is not configured outside development" | Missing Management secrets: every signed-in write is queued and admin access is denied. |
 | "Failed to check whether user is blocked" | An Auth0 lookup failed; that user's writes are queued. |
 | "Could not read write_mode from SETTINGS" | KV is unreadable; the last known mode is used. |
-| "Auth0 signing keys unavailable; treating the request as anonymous" | Auth0's JWKS could not be fetched: signed-in callers are anonymous, so their writes are queued. |
+| "Auth0 signing keys unavailable; treating the request as anonymous" | Auth0's JWKS could not be fetched: signed-in callers' adds, edits, reports and restores get 503 `sign_in_unavailable`, and their verifies count as anonymous. |
 | "Blocked a cookie-authenticated request from another origin" | A CSRF 403. |
 | "SITE_PROXY_SECRET is not set: place search answers any caller" | Once per isolate in a public environment: `/api/geocode` answers callers other than the site. |
 | "Nominatim budget used up" | The shared Nominatim budget is spent: place searches that need Nominatim answer 503 `geocoder_busy`. |
@@ -70,7 +70,8 @@ First checks:
    does.
 2. Workers Logs for "Unhandled error" and the lines above.
 3. If a deploy just ran, [roll back](../../../../docs/deployment.md#rolling-back).
-4. If Auth0 is down, reads go on, signed-in writes are queued and `/admin` closes after
+4. If Auth0 is down, reads go on, signed-in writes are queued (or refused with 503
+   `sign_in_unavailable` once its signing keys can't be fetched) and `/admin` closes after
    `PERMISSION_GRACE_MS` ([admin access](../../../../docs/auth.md#admin-access)).
 5. If bad data is arriving, use the [kill switch](../../../../docs/runbooks/kill-switch.md),
    then [revert one account](../../../../docs/runbooks/revert-by-account.md).

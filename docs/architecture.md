@@ -130,9 +130,13 @@ and `src/api/loos.ts` and `src/api/savedLooDetails.ts` for step 5; the server si
    (`apps/toiletmap-client/src/server/proxy.ts`). The proxy refuses a cross-site request and
    attaches the signed-in user's access token. See
    [client security](../apps/toiletmap-client/docs/security.md#api-proxy).
-2. The server checks the kill switch, the rate limits, the input and the write guards.
-3. It decides: a signed-in user who is not blocked writes directly. Anyone else's change is
-   queued as a `pending_change` row and answered with 202.
+2. The server checks the kill switch, that the caller is signed in (an add, edit, report or
+   restore needs an account: 401 otherwise), the rate limits, the input and the write guards.
+3. It decides: a signed-in user who is not blocked writes directly. Otherwise the change is
+   queued as a `pending_change` row and answered with 202: from a blocked or unconfirmed
+   account or a machine-to-machine token without `access:admin`, a non-admin's move of more
+   than `MAX_DIRECT_MOVE_METRES`, a removal, restore or move past the daily cap, and any
+   non-admin's change in queue mode. See [who writes directly](write-safety.md#who-writes-directly).
 4. A direct write updates `toilets`. Database triggers add the history row and record who
    wrote it. The response carries the toilet's new map tuple, which the browser patches into
    its saved dataset, so the change shows at once.

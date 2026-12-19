@@ -1,7 +1,8 @@
 /**
  * Every route of the app that is not a GET, listed by hand. A new one fails here until
  * someone has checked that any toilet data it writes goes through `decideWrite` and the
- * write guards (docs/write-safety.md), and added it below.
+ * write guards (docs/write-safety.md), and whether a caller who is not signed in may use it
+ * (`refuseWithoutAccount`), and added it below.
  */
 import { expect, it } from "vitest";
 import { createApp } from "../../src/app";
@@ -32,12 +33,12 @@ it("the routes that are not a GET are the reviewed ones", () => {
     "POST /admin/pending/:id/approve", // applies a queued change, behind writeModeGate
     "POST /admin/pending/:id/reject", // behind writeModeGate
     "POST /admin/pending/approve-fields", // applies chosen fields of queued edits, behind writeModeGate
-    "POST /api/feedback", // stores feedback, not toilet data
+    "POST /api/feedback", // stores feedback, not toilet data; open to anonymous callers
     "POST /api/graphql", // legacy GraphQL: read-only
-    "POST /api/loos", // create, through the write pipeline (decideWrite)
-    "POST /api/loos/:id/report", // through the write pipeline
-    "POST /api/loos/:id/restore", // through the write pipeline
-    "POST /api/loos/:id/verify", // through the write pipeline
-    "PUT /api/loos/:id", // update, through the write pipeline
+    "POST /api/loos", // create: refuseWithoutAccount, then the write pipeline (decideWrite)
+    "POST /api/loos/:id/report", // refuseWithoutAccount, then the write pipeline
+    "POST /api/loos/:id/restore", // refuseWithoutAccount, then the write pipeline
+    "POST /api/loos/:id/verify", // the write pipeline; needs no account
+    "PUT /api/loos/:id", // update: refuseWithoutAccount, then the write pipeline
   ]);
 });
