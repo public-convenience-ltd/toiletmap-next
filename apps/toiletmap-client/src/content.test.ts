@@ -61,7 +61,6 @@ const LEGACY_PAGES = ["about", "contact", "privacy", "app", "app/privacy"];
 /** Server-rendered or generated routes content may link to. */
 const ROUTES = [
   /^\/$/,
-  /^\/feedback$/,
   /^\/explorer$/,
   /^\/posts$/,
   /^\/posts\/rss\.xml$/,
@@ -141,7 +140,7 @@ describe("content collections", () => {
   });
 
   it("gives each page with its own route a route file (the catch-all route skips them)", () => {
-    expect(PAGES_WITH_OWN_ROUTE).toEqual(["app"]);
+    expect(PAGES_WITH_OWN_ROUTE).toEqual(["app", "contact"]);
     for (const id of PAGES_WITH_OWN_ROUTE) {
       expect(pages.map((page) => page.id)).toContain(id);
       expect(existsSync(join(root, "src/pages", `${id}.astro`)), id).toBe(true);

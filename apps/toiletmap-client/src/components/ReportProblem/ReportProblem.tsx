@@ -23,7 +23,7 @@ import styles from "./ReportProblem.module.css";
 /**
  * A choice on step 1. `temporarily_closed` and `wrong_place` aren't reports: the toilet stays on
  * the map, and they point at the edit form instead. "Something else" (`other`) isn't one
- * either: it points at the feedback page, about this toilet.
+ * either: it points at the contact page, about this toilet.
  */
 export type ReportChoice = ReportReason | "temporarily_closed" | "wrong_place";
 

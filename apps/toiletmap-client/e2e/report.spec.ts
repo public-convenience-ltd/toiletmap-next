@@ -148,17 +148,17 @@ authedTest.describe("report a problem (trusted)", () => {
 
 authedTest.describe("report a problem: something else", () => {
   authedTest(
-    "'Something else' points to the feedback page about this toilet, not a report",
+    "'Something else' points to the contact page about this toilet, not a report",
     async ({ page, loos }) => {
       const loo = await loos.create({}, "report other");
       const r = await openReport(page, loo.id);
       await r.reason("Something else").click();
-      // Not a report: no details box and no Continue. (Sending it: e2e/feedback.spec.ts.)
+      // Not a report: no details box and no Continue. (Sending it: e2e/contact.spec.ts.)
       await expect(r.continue).toHaveCount(0);
       await expect(r.details).toHaveCount(0);
       await expect(page.getByRole("link", { name: "Send us a message" })).toHaveAttribute(
         "href",
-        `/feedback?loo=${loo.id}`,
+        `/contact?loo=${loo.id}`,
       );
       expect(await getPendingChangesForLoo(loo.id)).toEqual([]);
     },

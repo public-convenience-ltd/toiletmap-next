@@ -1,4 +1,4 @@
-/* The feedback form (src/pages/feedback.astro), in ContentLayout's column. */
+/* The message form (src/pages/contact.astro), in ContentLayout's column. */
 
 .form {
   margin-top: var(--space-m);

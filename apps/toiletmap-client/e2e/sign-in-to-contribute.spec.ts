@@ -12,7 +12,7 @@ import { detailsPanel, detailsPanelHeading, expectDetailsExpanded } from "./supp
  * /loos/:id/edit and /loos/:id/remove show "Want to contribute toilet data?" at the same URL,
  * and signing in from there comes back to exactly that URL, query and all. The details panel's
  * actions lead there too, and "Yes" still works without an account (verify.spec.ts), as does
- * feedback (feedback.spec.ts).
+ * the contact form (contact.spec.ts).
  */
 
 const PROMPT_HEADING = "Want to contribute toilet data?";
@@ -41,11 +41,7 @@ test.describe("signed out", () => {
     expect(response?.status()).toBe(200);
     await expectPrompt(page, "To add a toilet to the map, sign in or create an account.");
     expect(new URL(page.url()).pathname + new URL(page.url()).search).toBe(path);
-    await expect(page.getByRole("link", { name: "feedback form" })).toHaveAttribute(
-      "href",
-      "/feedback",
-    );
-    await expect(page.getByRole("link", { name: "contact us" })).toHaveAttribute(
+    await expect(page.getByRole("link", { name: "contact form" })).toHaveAttribute(
       "href",
       "/contact",
     );
@@ -68,9 +64,9 @@ test.describe("signed out", () => {
       "href",
       `/loos/${loo.id}`,
     );
-    await expect(page.getByRole("link", { name: "feedback form" })).toHaveAttribute(
+    await expect(page.getByRole("link", { name: "contact form" })).toHaveAttribute(
       "href",
-      `/feedback?loo=${loo.id}`,
+      `/contact?loo=${loo.id}`,
     );
     await expect(page.getByText(/you can confirm them by choosing “Yes” there\./)).toBeVisible();
 

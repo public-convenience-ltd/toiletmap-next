@@ -53,7 +53,7 @@ describe("getPlausibleDomain", () => {
 });
 
 describe("isTrackedPath", () => {
-  it.each(["/", "/loos/abc123", "/about", "/posts/some-post", "/feedback", "/cmsx", "/loos/edit"])(
+  it.each(["/", "/loos/abc123", "/about", "/posts/some-post", "/contact", "/cmsx", "/loos/edit"])(
     "tracks %s",
     (path) => {
       expect(isTrackedPath(path)).toBe(true);

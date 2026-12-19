@@ -65,23 +65,23 @@ describe("validateFeedback", () => {
 
 describe("feedbackBody / feedbackRoute / feedbackHref", () => {
   it("trims the fields and sends no email as an empty string", () => {
-    expect(feedbackBody({ text: " Hi ", email: " ", route: "/feedback" })).toEqual({
+    expect(feedbackBody({ text: " Hi ", email: " ", route: "/contact" })).toEqual({
       text: "Hi",
       email: "",
-      route: "/feedback",
+      route: "/contact",
     });
   });
 
   it("records the toilet's page as the route when the message is about one", () => {
     expect(feedbackRoute("abc123")).toBe("/loos/abc123");
-    expect(feedbackRoute(null)).toBe("/feedback");
-    expect(feedbackHref("abc123")).toBe("/feedback?loo=abc123");
-    expect(feedbackHref()).toBe("/feedback");
+    expect(feedbackRoute(null)).toBe("/contact");
+    expect(feedbackHref("abc123")).toBe("/contact?loo=abc123");
+    expect(feedbackHref()).toBe("/contact");
   });
 
   it("adds a known topic to a message about a toilet, and ignores unknown ones", () => {
-    expect(feedbackHref("abc123", "location")).toBe("/feedback?loo=abc123&topic=location");
-    expect(feedbackHref(null, "location")).toBe("/feedback");
+    expect(feedbackHref("abc123", "location")).toBe("/contact?loo=abc123&topic=location");
+    expect(feedbackHref(null, "location")).toBe("/contact");
     expect(feedbackTopic("location")).toBe("location");
     expect(feedbackTopic("other")).toBeNull();
     expect(feedbackTopic(null)).toBeNull();
@@ -164,7 +164,7 @@ describe("sendFeedback", () => {
     stubFetch().mockRejectedValue(new TypeError("Failed to fetch"));
     const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
     expect(
-      await sendFeedback({ text: "secret words", email: "me@example.com", route: "/feedback" }),
+      await sendFeedback({ text: "secret words", email: "me@example.com", route: "/contact" }),
     ).toEqual({ kind: "error", message: NETWORK_MESSAGE });
     const logged = JSON.stringify(log.mock.calls);
     expect(logged).not.toContain("secret words");

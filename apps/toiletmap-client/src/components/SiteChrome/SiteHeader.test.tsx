@@ -30,7 +30,6 @@ describe("siteNavLinks", () => {
       { href: "/about", label: "About" },
       { href: "/posts", label: "Blog" },
       { href: "/contact", label: "Contact" },
-      { href: "/feedback", label: "Feedback" },
       { href: "/loos/add", label: "Add a toilet", button: true },
       { href: "/auth/login", label: "Sign in" },
     ]);
@@ -39,7 +38,6 @@ describe("siteNavLinks", () => {
       { href: "/about", label: "About" },
       { href: "/posts", label: "Blog" },
       { href: "/contact", label: "Contact" },
-      { href: "/feedback", label: "Feedback" },
       { href: "/contributions", label: "Contributions" },
       { href: "/loos/add", label: "Add a toilet", button: true },
       { href: "/auth/logout", label: "Sign out" },
@@ -54,7 +52,6 @@ describe("siteNavLinks", () => {
       { href: "/about", label: "About" },
       { href: "/posts", label: "Blog" },
       { href: "/contact", label: "Contact" },
-      { href: "/feedback", label: "Feedback" },
       { href: "/contributions", label: "Contributions" },
       { href: "/admin", label: "Admin" },
       { href: "/loos/add", label: "Add a toilet", button: true },
