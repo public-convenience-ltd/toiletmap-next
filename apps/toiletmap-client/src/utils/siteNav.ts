@@ -89,8 +89,8 @@ export function hasAdminLinkCookie(cookieString: string | null | undefined): boo
 /**
  * Whether a visitor who was signed in when the page loaded has lost their session since: the
  * `signed_in` flag expires with the access token, and there is no refresh. A write sent now
- * would go without a token and be queued as anonymous, so contribution forms ask the visitor to
- * sign in again instead of sending it.
+ * would go without a token and be refused, so contribution forms ask the visitor to sign in
+ * again instead of sending it.
  */
 export function sessionEndedSinceLoad(signedInAtLoad: boolean): boolean {
   return signedInAtLoad && typeof document !== "undefined" && !hasSessionCookie(document.cookie);

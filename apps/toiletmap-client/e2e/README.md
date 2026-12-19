@@ -116,11 +116,18 @@ cookies. On Chromium it uses the real flow through the mock Auth0 page. WebKit r
 `Secure`.
 
 **Who writes directly.** The e2e server runs with `ENVIRONMENT=development` and no Auth0
-Management API, so nobody counts as blocked: every signed-in write goes live. The mock "Test
-User" (`access:admin`) backs `authedTest` and the `loos` fixture. `contributorTest` signs in as
-`CONTRIBUTOR` (`support/api.ts`) through the mock's "Someone else" form, with no permissions. Plain `test` is signed out, so it exercises
-the queued path. Blocked users are covered by the server's integration tests. See
-[write safety](../../../docs/write-safety.md).
+Management API, so nobody counts as blocked: every signed-in write goes live, except a move of
+more than 50 m by someone who is not an admin, which is queued (`review.spec.ts`). The mock
+"Test User" (`access:admin`) backs `authedTest` and the `loos` fixture. `contributorTest` signs
+in as `CONTRIBUTOR` (`support/api.ts`) through the mock's "Someone else" form, with no
+permissions. Plain `test` is signed out. Blocked users are covered by the server's integration
+tests. See [write safety](../../../docs/write-safety.md).
+
+**Signed out.** Adding, editing, reporting and restoring need an account: signed out, the add,
+edit and report pages are the "Want to contribute toilet data?" prompt and a removed toilet's
+restore button is a link to sign in (`sign-in-to-contribute.spec.ts`, which also checks that
+such writes sent through the proxy are refused). Tests that need a form sign in. "Yes"
+(`verify.spec.ts`) and feedback (`feedback.spec.ts`) work signed out.
 
 **Forms.** Every save goes through the review sheet: `looForm(page).submit()` clicks both
 buttons. `enterCoordinates` (`support/form.ts`) types into the location picker's "Enter

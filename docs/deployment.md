@@ -208,6 +208,10 @@ the URLs on the pull request. Both previews of a branch also get the same `SITE_
 derived from `AUTH0_CLIENT_SECRET` and the branch name (an HMAC); without that GitHub secret
 they get none, and place search stays open. A newer push cancels an older run for the same branch.
 
+A preview's site says "Test version. This is not the live Toilet Map." under its header, and
+that changes made there will not affect the live map
+([client README](../apps/toiletmap-client/README.md#test-version-notice)).
+
 The server preview also gets `AUTH0_MANAGEMENT_CLIENT_ID` and `AUTH0_MANAGEMENT_CLIENT_SECRET`,
 from the `PREVIEW_AUTH0_MANAGEMENT_*` GitHub secrets. They belong to a separate Auth0
 machine-to-machine app for previews, authorised on the Management API with `read:users`

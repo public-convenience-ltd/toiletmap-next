@@ -56,7 +56,6 @@ const DUPLICATE_RADIUS = 100;
 
 export interface ReportProblemProps {
   loo: LooDetail;
-  isAuthenticated: boolean;
   /**
    * The user's reports go live straight away, as the server answered when the page loaded
    * (src/server/writeAccess.ts), so the confirm step says it will be removed at once. Only used
@@ -128,14 +127,18 @@ function describeNearby(from: LooDetail["location"], item: NearbyLoo): string {
   return `${distance.replace(/ away$/, "")} ${compassDirection(from, item.location)}`;
 }
 
+/**
+ * "Report a problem" with a toilet. The page renders it only for a visitor signed in when the
+ * page loaded (anyone else gets the sign-in prompt, SignInToContribute), so it never offers to
+ * sign in except when that session has ended.
+ */
 export default function ReportProblem({
   loo,
-  isAuthenticated,
   canWriteDirectly = false,
   queueMode = false,
   pendingAccount = null,
 }: ReportProblemProps) {
-  const trusted = isAuthenticated && canWriteDirectly;
+  const trusted = canWriteDirectly;
   /** The check step's button says what it does: a trusted report removes the toilet at once. */
   const submitLabel = trusted ? REMOVE_LABEL : REPORT_LABEL;
   const name = loo.name?.trim() || "this toilet";
@@ -256,7 +259,7 @@ export default function ReportProblem({
       details,
       duplicateOf: duplicateOf ?? undefined,
       baseUpdatedAt: loo.updatedAt,
-      signedInAtLoad: isAuthenticated,
+      signedInAtLoad: true,
     });
     setSubmitting(false);
     if (
@@ -281,7 +284,7 @@ export default function ReportProblem({
     const result = await restoreLoo(loo.id, {
       details: "Undone straight after reporting it by mistake.",
       baseUpdatedAt: outcome.loo.updatedAt,
-      signedInAtLoad: isAuthenticated,
+      signedInAtLoad: true,
     });
     if (result.kind === "queued") {
       rememberPendingChange(loo.id, "restore", result.pendingId, pendingAccount);
@@ -345,6 +348,16 @@ export default function ReportProblem({
     } else if (r.kind === "paused") {
       variant = "error";
       message = `${WRITE_MESSAGES.pausedTitle}, so we couldn't undo that yet. Please try again later.`;
+    } else if (r.kind === "auth") {
+      // The session ended after the report went live: signing in returns to the toilet with
+      // the restore prompt open.
+      variant = "error";
+      message = (
+        <>
+          {WRITE_MESSAGES.signInExpired}, so we couldn't undo that.{" "}
+          <a href={loginHref(`${looHref}?restore=1`)}>Sign in again</a> to restore it.
+        </>
+      );
     } else {
       variant = "error";
       message =
@@ -430,16 +443,9 @@ export default function ReportProblem({
                 Back to map
               </Button>
             </div>
-            {!isAuthenticated && (
-              <p className={styles.signInPrompt}>
-                <a href={signInHref()}>Sign in</a> to keep track of your contributions.
-              </p>
-            )}
-            {isAuthenticated && (
-              <p className={styles.signInPrompt}>
-                You can follow this in <a href={CONTRIBUTIONS_PATH}>your contributions</a>.
-              </p>
-            )}
+            <p className={styles.followUp}>
+              You can follow this in <a href={CONTRIBUTIONS_PATH}>your contributions</a>.
+            </p>
           </>
         );
       case "alreadyRemoved":
@@ -537,7 +543,7 @@ export default function ReportProblem({
           <Notice tone={trusted ? "warning" : "info"} announce="off">
             {trusted
               ? `${Name} will be removed from the map straight away. You can undo this on the next screen.`
-              : isAuthenticated && queueMode
+              : queueMode
                 ? queuedExplanation("queue_mode", "report")
                 : `A moderator will check your report before ${name} is removed from the map.`}
           </Notice>
