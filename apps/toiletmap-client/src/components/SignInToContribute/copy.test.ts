@@ -46,8 +46,8 @@ describe("the sign-in prompt's copy", () => {
       "To report a problem with Victoria Park, sign in or create an account.",
     );
     expect(signInLead("edit")).toBe("To edit this toilet, sign in or create an account.");
-    expect(promptFeedbackHref(toilet)).toBe(`/feedback?loo=${toilet.id}`);
-    expect(promptFeedbackHref()).toBe("/feedback");
+    expect(promptFeedbackHref(toilet)).toBe(`/contact?loo=${toilet.id}`);
+    expect(promptFeedbackHref()).toBe("/contact");
     expect(toiletPageHref(toilet)).toBe(`/loos/${toilet.id}`);
   });
 });

@@ -74,7 +74,7 @@ const decode = (text: string) =>
 /** Server-rendered routes a content page may link to (not files in dist/client). */
 const SERVER_ROUTES = [
   /^\/$/,
-  /^\/feedback$/,
+  /^\/contact$/,
   /^\/dataset$/,
   /^\/explorer$/,
   /^\/loos\/add$/,
@@ -104,19 +104,24 @@ function expectStaticShell(page: string) {
 }
 
 describe.skipIf(!built)("built content pages (dist/client)", () => {
-  it.each(pages.map((page) => [pagePath(page.id), page] as const))("%s renders", (path, page) => {
-    const out = html(path);
-    expect(decode(out)).toContain(`<title>${page.data.title} – Toilet Map</title>`);
-    expect(decode(out)).toMatch(
-      new RegExp(
-        `<h1[^>]*>${(page.data.heading ?? page.data.title).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}</h1>`,
-      ),
-    );
-    expect(out).toContain(`<link rel="canonical" href="${SITE}${path}">`);
-    expect(out).toContain('class="prose"');
-    expectStaticShell(out);
-    expect(mainLinks(out).filter((href) => !linkResolves(href))).toEqual([]);
-  });
+  // /contact is rendered by the worker, with the message form (src/contact.render.test.ts).
+  const prerendered = pages.filter((page) => page.id !== "contact");
+  it.each(prerendered.map((page) => [pagePath(page.id), page] as const))(
+    "%s renders",
+    (path, page) => {
+      const out = html(path);
+      expect(decode(out)).toContain(`<title>${page.data.title} – Toilet Map</title>`);
+      expect(decode(out)).toMatch(
+        new RegExp(
+          `<h1[^>]*>${(page.data.heading ?? page.data.title).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}</h1>`,
+        ),
+      );
+      expect(out).toContain(`<link rel="canonical" href="${SITE}${path}">`);
+      expect(out).toContain('class="prose"');
+      expectStaticShell(out);
+      expect(mainLinks(out).filter((href) => !linkResolves(href))).toEqual([]);
+    },
+  );
 
   it("serves the app privacy policy at exactly /app/privacy", () => {
     expect(existsSync(join(client, "app/privacy.html"))).toBe(true);

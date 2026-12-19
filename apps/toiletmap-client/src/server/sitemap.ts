@@ -29,7 +29,6 @@ const SITEMAP_URL_LIMIT = 45_000;
 const STATIC_SITEMAP_PATHS = [
   "/",
   BLOG_PATH,
-  "/feedback",
   "/dataset",
   DATASET_REFERENCE_PATH,
   "/explorer",

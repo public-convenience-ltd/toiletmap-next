@@ -32,7 +32,7 @@ const setup = (props: Partial<FeedbackFormProps> = {}) => {
 
 const message = () => screen.getByRole("textbox", { name: "Your message" });
 const email = () => screen.getByRole("textbox", { name: "Email address (optional)" });
-const send = () => screen.getByRole("button", { name: "Send feedback" });
+const send = () => screen.getByRole("button", { name: "Send message" });
 
 /** The JSON bodies posted to /api/feedback. */
 const posted = () =>
@@ -90,11 +90,11 @@ describe("FeedbackForm — fields", () => {
     expect(document.querySelector('input[name="topic"]')).toBeNull();
   });
 
-  it("is a real form post to /feedback, so it works before (or without) JavaScript", () => {
+  it("is a real form post to /contact, so it works before (or without) JavaScript", () => {
     setup();
     const form = send().closest("form");
     expect(form).toHaveAttribute("method", "post");
-    expect(form).toHaveAttribute("action", "/feedback");
+    expect(form).toHaveAttribute("action", "/contact");
     expect(send()).toHaveAttribute("type", "submit");
   });
 });
@@ -164,7 +164,7 @@ describe("FeedbackForm — sending", () => {
         body: {
           text: "Please add more toilets in Leeds",
           email: "someone@example.com",
-          route: "/feedback",
+          route: "/contact",
         },
       },
     ]);
@@ -173,7 +173,7 @@ describe("FeedbackForm — sending", () => {
     expect(screen.getByRole("link", { name: "Back to the map" })).toHaveAttribute("href", "/");
     expect(screen.getByRole("link", { name: "Send another message" })).toHaveAttribute(
       "href",
-      "/feedback",
+      "/contact",
     );
   });
 
@@ -182,7 +182,7 @@ describe("FeedbackForm — sending", () => {
     await user.type(message(), "Hello");
     await user.click(send());
     await screen.findByText("Thank you, your message has been sent");
-    expect(posted()[0]?.body).toEqual({ text: "Hello", email: "", route: "/feedback" });
+    expect(posted()[0]?.body).toEqual({ text: "Hello", email: "", route: "/contact" });
   });
 
   it("says 'Sending…' and ignores more clicks while it sends", async () => {
@@ -229,13 +229,14 @@ describe("FeedbackForm — sending", () => {
     const user = setup();
     await user.type(message(), "Hello");
     await user.click(send());
-    const link = await screen.findByRole("link", { name: "contact us another way" });
-    expect(link).toHaveAttribute("href", "/contact");
+    const emailInstead =
+      "If it keeps happening, you can email us instead: the address is under the form.";
+    expect(await screen.findByText(emailInstead)).toBeInTheDocument();
 
     fetchMock.mockResolvedValueOnce(jsonResponse(429, {}));
     await user.click(send());
     await screen.findByText(RATE_LIMITED_MESSAGE);
-    expect(screen.queryByRole("link", { name: "contact us another way" })).not.toBeInTheDocument();
+    expect(screen.queryByText(emailInstead)).not.toBeInTheDocument();
   });
 
   it("says when the server's Turnstile check refused the message", async () => {
@@ -334,7 +335,7 @@ describe("FeedbackForm — about a toilet", () => {
     );
     expect(screen.getByRole("link", { name: "Send another message" })).toHaveAttribute(
       "href",
-      `/feedback?loo=${ID}`,
+      `/contact?loo=${ID}`,
     );
   });
 

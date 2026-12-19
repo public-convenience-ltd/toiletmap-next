@@ -1,6 +1,6 @@
 /**
  * The feedback form's rules and its call to `POST /api/feedback` (toiletmap-server
- * src/routes/feedback/index.ts). Pure and browser-safe: the /feedback page uses the same
+ * src/routes/feedback/index.ts). Pure and browser-safe: the /contact page uses the same
  * validation and response handling on the server (the form also works without JavaScript),
  * and the FeedbackForm island uses them in the browser.
  */
@@ -16,8 +16,8 @@ import { sendWrite } from "./writes";
 /** The server's limits (the `feedback` table's column sizes). */
 export { FEEDBACK_EMAIL_MAX_LENGTH, FEEDBACK_TEXT_MAX_LENGTH };
 
-/** The feedback page, and its query parameter for "this is about toilet X". */
-export const FEEDBACK_PATH = "/feedback";
+/** The contact page, which has the form, and its query parameter for "this is about toilet X". */
+export const CONTACT_PATH = "/contact";
 export const FEEDBACK_LOO_PARAM = "loo";
 
 /**
@@ -29,14 +29,14 @@ export type FeedbackTopic = "location";
 export const feedbackTopic = (value: string | null | undefined): FeedbackTopic | null =>
   value === "location" ? value : null;
 
-/** `/feedback?loo=<id>`: the feedback page, about one toilet (and optionally a topic). */
+/** `/contact?loo=<id>`: the contact page's form, about one toilet (and optionally a topic). */
 export const feedbackHref = (looId?: string | null, topic?: FeedbackTopic): string => {
-  if (!looId) return FEEDBACK_PATH;
-  const href = `${FEEDBACK_PATH}?${FEEDBACK_LOO_PARAM}=${encodeURIComponent(looId)}`;
+  if (!looId) return CONTACT_PATH;
+  const href = `${CONTACT_PATH}?${FEEDBACK_LOO_PARAM}=${encodeURIComponent(looId)}`;
   return topic ? `${href}&${FEEDBACK_TOPIC_PARAM}=${topic}` : href;
 };
 
-/** What the form sends. `route` says where it came from: the toilet's page, or /feedback. */
+/** What the form sends. `route` says where it came from: the toilet's page, or /contact. */
 export interface FeedbackInput {
   text: string;
   email: string;
@@ -155,4 +155,4 @@ export async function sendFeedback(input: FeedbackInput): Promise<FeedbackOutcom
 
 /** The `route` stored with a message: the toilet's page when it's about one. */
 export const feedbackRoute = (looId?: string | null): string =>
-  looId ? `/loos/${encodeURIComponent(looId)}` : FEEDBACK_PATH;
+  looId ? `/loos/${encodeURIComponent(looId)}` : CONTACT_PATH;

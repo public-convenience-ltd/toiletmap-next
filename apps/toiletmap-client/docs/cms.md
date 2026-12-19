@@ -7,7 +7,7 @@ or in the browser at **`/cms`** (Sveltia CMS), which commits the same files thro
 
 | What | Files | URL |
 | --- | --- | --- |
-| Text pages | `src/content/pages/<id>.md` | `/<id>`: `/about`, `/contact`, `/privacy`, `/app`, `/app/privacy` |
+| Text pages | `src/content/pages/<id>.md` | `/<id>`: `/about`, `/contact` (the text under its form), `/privacy`, `/app`, `/app/privacy` |
 | Blog posts | `src/content/posts/<slug>.md` | `/posts/<slug>` (the legacy site's slugs) |
 | Blog index | (generated) | `/posts`, then `/posts/page/2`, ... once there are more than `POSTS_PER_PAGE` (20) posts |
 | RSS | (generated) | `/posts/rss.xml` |
@@ -46,7 +46,8 @@ The pages were ported word for word, apart from these (recorded so nobody hunts 
   is new: the legacy sentence said the statistics were "calculated on-demand", but they are
   cached for a few minutes now. The two PDF downloads were buttons; they are ordinary links
   in the Markdown now (same files).
-- **Contact:** one new sentence linking the feedback form.
+- **Contact:** rewritten. `/contact` is the message form (`src/pages/contact.astro`) and this
+  file is the line under it, with the email address.
 - **Privacy pages:** same wording. Astro's smartypants turns straight quotes and apostrophes
   into curly ones (`"App"` becomes “App”), and `/app/privacy`'s "Last updated" line is a
   normal first paragraph rather than a subtitle. Set `markdown.smartypants: false` in
