@@ -66,6 +66,12 @@
   font-weight: 700;
   line-height: 1.25;
   overflow-wrap: anywhere;
+  text-wrap: balance;
+}
+
+/* A long name (PanelBody's LONG_NAME_LENGTH) steps down a size, so it stays within a few lines. */
+.name[data-long] {
+  font-size: var(--text-2);
 }
 
 /*
@@ -253,6 +259,11 @@
   font-size: var(--text-1);
   font-weight: 700;
   line-height: 1.25;
+}
+
+/* Stacked sections (Fee, then Notes): the gap the panel's columns have between them. */
+.column > :not(:first-child).sectionHeading {
+  margin-block-start: var(--space-m);
 }
 
 .list {

@@ -690,7 +690,7 @@ describe("public feedback endpoint (/api/feedback)", () => {
 
   it("forwards a same-origin browser POST without the access token", async () => {
     const { binding, calls } = makeBinding(() => new Response('{"ok":true}', { status: 200 }));
-    const body = JSON.stringify({ text: "Great map", route: "/feedback" });
+    const body = JSON.stringify({ text: "Great map", route: "/contact" });
     const res = await proxyApiRequest({
       request: new Request(FEEDBACK_URL, {
         method: "POST",

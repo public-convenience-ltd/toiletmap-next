@@ -94,7 +94,7 @@ describe("MapLayout / ContentLayout / SiteChrome", () => {
   });
 
   it("SiteChrome hides the footer on small map screens and moves its links into the menu", () => {
-    expect(chrome).toContain("<Footer links={siteFooterLinks()} hideOnMobile={map} />");
+    expect(chrome).toContain("<Footer hideOnMobile={map} />");
     expect(chrome).toContain("drawerLinks={map ? defaultFooterLinks : undefined}");
   });
 });

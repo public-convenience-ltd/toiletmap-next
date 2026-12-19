@@ -218,7 +218,7 @@ describe("ReportProblem — step 1", () => {
     ).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Send us a message" })).toHaveAttribute(
       "href",
-      `/feedback?loo=${ID}&topic=location`,
+      `/contact?loo=${ID}&topic=location`,
     );
     expect(fetchMock).not.toHaveBeenCalled();
   });
@@ -258,7 +258,7 @@ describe("ReportProblem — step 1", () => {
     await choose(user, "Something else");
     expect(screen.getByRole("link", { name: "Send us a message" })).toHaveAttribute(
       "href",
-      `/feedback?loo=${ID}`,
+      `/contact?loo=${ID}`,
     );
     expect(screen.getByText(/the toilet stays on the map/)).toBeInTheDocument();
     // Not a report: no details box and no Continue, only Cancel.

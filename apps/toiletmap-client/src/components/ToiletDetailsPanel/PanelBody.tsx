@@ -42,6 +42,9 @@ export interface PanelBodyProps {
   columns?: ComponentChildren;
 }
 
+/** A name this long or longer is set a size smaller (it would take four lines or more). */
+const LONG_NAME_LENGTH = 32;
+
 /** Walking directions to the toilet (directionsUrl), in a new tab. */
 export function DirectionsButton({ href }: { href: string }) {
   return (
@@ -70,7 +73,13 @@ export function PanelBody({
 }: PanelBodyProps) {
   const title = (
     <div className={styles.heading}>
-      <h2 id={frame.titleId} className={styles.name} tabIndex={-1} ref={frame.headingRef}>
+      <h2
+        id={frame.titleId}
+        className={styles.name}
+        data-long={name.length >= LONG_NAME_LENGTH ? "" : undefined}
+        tabIndex={-1}
+        ref={frame.headingRef}
+      >
         {name}
       </h2>
       {distance && <p className={styles.distance}>{distance}</p>}

@@ -47,7 +47,6 @@ describe("sitemapEntries", () => {
     expect(entries.map((entry) => entry.loc)).toEqual([
       `${SITE}/`,
       `${SITE}/posts`,
-      `${SITE}/feedback`,
       `${SITE}/dataset`,
       `${SITE}/dataset/reference`,
       `${SITE}/explorer`,
