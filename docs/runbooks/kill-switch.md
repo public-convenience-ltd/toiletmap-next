@@ -12,7 +12,7 @@ Code: `apps/toiletmap-server/src/services/write-mode.ts` (the setting) and
 
 | `write_mode` | Loo writes (add, edit, report, restore, verify) | Admins | Moderation queue (`/admin/pending`) |
 | --- | --- | --- | --- |
-| `open` (or no key, or no binding) | Normal rules: signed-in, unblocked users write directly; blocked or unconfirmed accounts are queued; people who are not signed in are refused, or queued when [`contributor_access`](#contributor-access) is `anonymous`. | Write directly. | Works. |
+| `open` (or no key, or no binding) | Normal rules: signed-in, unblocked users write directly; blocked or unconfirmed accounts are queued; people who are not signed in may only verify. | Write directly. | Works. |
 | `queue` | **Every** non-admin write is queued: `202 {queued: true, id, reason: "queue_mode"}`. Verify still applies, under the queued-write limit. | Write directly. | Works: approve what is good. |
 | `read-only` | **Every** write is refused: `503 {error: "read_only"}` with `Retry-After`. Nothing is written or queued. | Refused too. | Approve and reject are refused; the page says so and disables them. |
 
@@ -42,9 +42,8 @@ Code: `apps/toiletmap-server/src/services/write-mode.ts` (the setting) and
 
 Production binds the KV namespace `toiletmap-server-settings` as `SETTINGS` in `env.production`
 of `apps/toiletmap-server/wrangler.jsonc`. Keep the binding in the file: `wrangler deploy`
-replaces dashboard bindings on every merge. Previews have no binding (always `open`, and
-`contributor_access` is always `account`); to rehearse there, create a separate namespace,
-never production's.
+replaces dashboard bindings on every merge. Previews have no binding (always `open`); to
+rehearse there, create a separate namespace, never production's.
 
 ## Change the mode (production)
 
@@ -87,40 +86,6 @@ The request is anonymous, so in `open` mode a second try within a minute gets 42
 queued-write limit). In `queue` mode, an edit from a normal account answers 202 with
 `"reason":"queue_mode"`. Also watch `/admin/pending` and the worker logs.
 
-## Contributor access
-
-`contributor_access`, a second key in the same namespace, says whether people who are not
-signed in may suggest changes. It is independent of `write_mode`, which wins when it is
-`read-only`. Rules: [write safety](../write-safety.md#contributing-without-an-account).
-
-| `contributor_access` | Add, edit, report, restore from someone not signed in |
-| --- | --- |
-| `account` (or no key, no binding, a read error, any other value) | Refused: `401 {error: "sign_in_required"}`. Nothing is queued. The site shows "Want to contribute toilet data?" with a sign-in button in place of the forms. |
-| `anonymous` | Queued for a moderator (202), as before accounts were required. |
-
-Verify ("Yes") and feedback stay open to everyone in both. Changes queued before a switch to
-`account` stay in `/admin/pending` and can be approved. The queue page says which mode is set.
-
-```bash
-# Let people who are not signed in suggest changes again
-pnpm exec wrangler kv key put --binding SETTINGS --env production --remote contributor_access anonymous
-
-# Back to the default: an account is needed (deleting the key does the same)
-pnpm exec wrangler kv key put --binding SETTINGS --env production --remote contributor_access account
-
-# What is set now (no output, or a missing-key error, means account)
-pnpm exec wrangler kv key get --binding SETTINGS --env production --remote contributor_access
-```
-
-Each isolate caches it for `CONTRIBUTOR_ACCESS_CACHE_MS`, and the site's worker reuses its
-answer for signed-out visitors for `SIGNED_OUT_ANSWER_CACHE_MS`
-(`apps/toiletmap-client/src/server/writeAccess.ts`), so allow a minute here too. An unknown
-value logs `Unrecognised contributor_access in SETTINGS`; a failed read logs
-`Could not read contributor_access from SETTINGS` and counts as `account` until it can be read.
-
-Check it: an anonymous edit answers 401 with `"error":"sign_in_required"` in `account` mode,
-and the add page shows the sign-in prompt to a signed-out browser.
-
 ## It survives deploys
 
 The value lives in KV, not in a var or secret, so deploys leave it alone. After a deploy while
@@ -135,11 +100,9 @@ Never remove that entry during an incident.
 ```bash
 pnpm exec wrangler kv key put --binding SETTINGS --env development --local write_mode read-only
 pnpm exec wrangler kv key delete --binding SETTINGS --env development --local write_mode
-pnpm exec wrangler kv key put --binding SETTINGS --env development --local contributor_access anonymous
 ```
 
-The integration tests use an in-memory KV (`test/integration/loos.write-mode.spec.ts`,
-`loos.contributor-access.spec.ts`).
+The integration tests use an in-memory KV (`test/integration/loos.write-mode.spec.ts`).
 
 ## See also
 

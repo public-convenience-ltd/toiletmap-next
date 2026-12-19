@@ -33,7 +33,7 @@ flowchart LR
   L -. "until cutover" .-> DB
   S -- "writes" --> R2[("R2: dataset files")]
   C -- "reads" --> R2
-  S -- "reads" --> KV[("KV: write_mode,<br/>contributor_access")]
+  S -- "reads" --> KV[("KV: write_mode")]
   C --> Auth0
   S --> Auth0
 ```
@@ -60,9 +60,7 @@ Words used below:
   without a public request.
 - A **direct** write changes `toilets` at once; a **queued** one becomes a `pending_change`
   row for a moderator. The **kill switch** is the `write_mode` value in KV, which can hold or
-  stop writes ([write safety](write-safety.md#kill-switch)). `contributor_access`, beside it,
-  says whether people who are not signed in may suggest changes; by default they may not
-  ([write safety](write-safety.md#contributing-without-an-account)).
+  stop writes ([write safety](write-safety.md#kill-switch)).
 - A **geohash** is a base32 name for a grid cell. Each extra character names a smaller cell
   inside it, so a prefix matches every toilet in a larger cell.
 - A **map tuple** is `[id, geohash, filterMask]`. The mask has one bit for each filter feature
@@ -130,9 +128,10 @@ and `src/api/loos.ts` and `src/api/savedLooDetails.ts` for step 5; the server si
    (`apps/toiletmap-client/src/server/proxy.ts`). The proxy refuses a cross-site request and
    attaches the signed-in user's access token. See
    [client security](../apps/toiletmap-client/docs/security.md#api-proxy).
-2. The server checks the kill switch, the rate limits, the input and the write guards.
-3. It decides: a signed-in user who is not blocked writes directly. Anyone else's change is
-   queued as a `pending_change` row and answered with 202.
+2. The server checks the kill switch, that the caller is signed in (an add, edit, report or
+   restore needs an account: 401 otherwise), the rate limits, the input and the write guards.
+3. It decides: a signed-in user who is not blocked writes directly. A blocked or unconfirmed
+   account's change is queued as a `pending_change` row and answered with 202.
 4. A direct write updates `toilets`. Database triggers add the history row and record who
    wrote it. The response carries the toilet's new map tuple, which the browser patches into
    its saved dataset, so the change shows at once.
@@ -172,7 +171,7 @@ at www.toiletmap.org.uk still reads and writes the same production database. See
 | --- | --- | --- | --- |
 | `HYPERDRIVE` | server | production, preview (own id; preview's points at the staging database) | Database connection |
 | `TEST_HYPERDRIVE` | server | development | Local database (`localConnectionString`) |
-| `SETTINGS` (KV) | server | production, development | `write_mode` kill switch and `contributor_access`. Previews have none, so they are `open` and need an account to contribute. |
+| `SETTINGS` (KV) | server | production, development | `write_mode` kill switch. Previews have none, so they are `open`. |
 | `EXPORTS` (R2) | both | production only | Dataset files. The server writes, the client reads. |
 | `ASSETS` | both | all | Static files. Server: the built admin islands in `public/admin/`. |
 | `RATE_LIMIT_*` | server | all | See [rate limiting](../apps/toiletmap-server/docs/operations/rate-limiting.md). |
@@ -236,8 +235,7 @@ In-isolate caches: JWKS for `JWKS_TTL_MS` (10 minutes) with a stale fallback
 (`packages/auth/src/verify.ts`),
 `/userinfo` answers (`src/auth/userinfo.ts`), Management API answers
 (`src/auth/auth0-lookups.ts`), the Management API token
-(`src/services/auth0/management.ts`), `write_mode` (`src/services/write-mode.ts`),
-`contributor_access` (`src/services/contributor-access.ts`), geocoder
+(`src/services/auth0/management.ts`), `write_mode` (`src/services/write-mode.ts`), geocoder
 results (`src/services/geocode/geocode.ts`) and the readiness check
 (`src/services/health/readiness.ts`). Each isolate has its own copy.
 

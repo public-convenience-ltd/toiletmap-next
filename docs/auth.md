@@ -14,8 +14,7 @@ and their caches are in `src/auth/auth0-lookups.ts`.
   waits at least `JWKS_REFETCH_COOLDOWN_MS`. If Auth0 cannot be reached, stale keys are used
   for up to `JWKS_STALE_MAX_MS`. With no keys at all, `optionalAuth` routes treat the caller
   as anonymous and note that credentials went unchecked (`unverifiedCredentials`): an add,
-  edit, report or restore then answers 503 `sign_in_unavailable` while contributing needs an
-  account.
+  edit, report or restore then answers 503 `sign_in_unavailable`.
 - **Every request to Auth0** (signing keys, `/userinfo`, the Management API and both
   callbacks' token exchange) gives up after `AUTH0_TIMEOUT_MS`
   (`packages/auth/src/fetch-timeout.ts`), reading the body included. A timeout counts as
@@ -34,16 +33,15 @@ and their caches are in `src/auth/auth0-lookups.ts`.
 | `requireAdminAuth` | 302 to `/admin/login` | `/admin/*` |
 
 The resolver (`src/auth/auth-context.ts`) tries the bearer header first, then the session
-cookies. By default an add, edit, report or restore needs an account: without one it is
-answered 401 `sign_in_required`, and `contributor_access` can allow anonymous changes to be
-queued instead. Verify and feedback never need one. A bearer token that fails to verify is
+cookies. An add, edit, report or restore needs an account: without one it is answered 401
+`sign_in_required`. Verify and feedback never need one. A bearer token that fails to verify is
 answered 401, never treated as anonymous. See
-[write safety](write-safety.md#contributing-without-an-account).
+[write safety](write-safety.md#an-account-is-needed).
 
 **Session cookies** (`src/auth/session.ts`): `access_token` is the only credential. `id_token`
 only supplies `name`, `nickname` and `email`, after it is verified and only when its `sub`
-matches. A session whose access token fails to verify is cleared, and a write in it is refused
-with 401 `session_expired` while contributing needs an account. The old `user_info` cookie
+matches. A session whose access token fails to verify is cleared, and an add, edit, report or
+restore in it is refused with 401 `session_expired`. The old `user_info` cookie
 is never read and is deleted at sign-in.
 
 **CSRF**: a cookie-authenticated request under `/admin` or `/api` that is not GET, HEAD or

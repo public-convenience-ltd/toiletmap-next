@@ -14,7 +14,7 @@ the numbers are the `ratelimits` blocks in `wrangler.jsonc`.
 | `feedback` | `RATE_LIMIT_WRITE` | 20/min | IP | `POST /api/feedback` |
 | `geocode` | `RATE_LIMIT_WRITE` | 20/min | IP | `GET /api/geocode` without `mode=suggest` (may reach Nominatim) |
 | `heavy-read` | `RATE_LIMIT_WRITE` | 20/min | IP | Heavy reads (below) |
-| queued write | `RATE_LIMIT_ANON_WRITE` | 1/min | IP, or user when signed in | Writes that are queued for moderation, and non-direct verifies |
+| queued write | `RATE_LIMIT_ANON_WRITE` | 1/min | User, or IP for an anonymous verify | Writes that are queued for moderation, and non-direct verifies |
 | `admin` | `RATE_LIMIT_ADMIN` | 60/min | IP | Every `/admin/*` request |
 | Nominatim budget | `RATE_LIMIT_ADMIN` | 60/min | The fixed key `nominatim` | Every Nominatim call, shared by all isolates in a location |
 | `auth` | `RATE_LIMIT_AUTH` | 5/min | IP | `/admin/login` and `/admin/callback` |

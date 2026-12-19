@@ -40,14 +40,13 @@ worker import and `setup.ts` again. Helpers in `test/integration/utils/`:
 | `callApi(path, init)` (`test-client.ts`) | Calls the worker's `fetch` directly, with `buildTestEnv()` |
 | `readJson<T>(response)`, `jsonRequest(...)` | Response and request helpers |
 | `readContract<T>(response, schema)` | `readJson`, and fails unless the body is exactly an `@toiletmap/api-contract` schema (no unknown or missing field) |
-| `buildTestEnv(overrides)` (`env.ts`) | Worker env: test database, mock Auth0, allow-all rate limiters, no KV (so contributing needs an account) |
+| `buildTestEnv(overrides)` (`env.ts`) | Worker env: test database, mock Auth0, allow-all rate limiters, no KV |
 | `getTestContext().issueToken(claims)` (`setup.ts`) | A signed token. Default tokens have no permissions; pass `permissions: ["access:admin"]` for an admin. |
-| `bearer(claims)` (`session.ts`) | An `Authorization: Bearer` header with such a token; `sessionHeaders(...)` is a cookie session, `adminSessionHeaders()` an admin's |
+| `bearer(claims)` (`session.ts`) | An `Authorization: Bearer` header with such a token; `queuedBearer()` one whose writes are queued, `sessionHeaders(...)` a cookie session, `adminSessionHeaders()` an admin's |
 | `createFixtureFactory()`, `uniqueLocation()` (`fixtures.ts`) | Seeds toilets, areas, `pending_change` and feedback rows, each tracked for cleanup; a random point away from other tests' toilets |
 | `cleanupManager` (`cleanup.ts`) | Deletes tracked rows (toilets, areas, queued changes, feedback) after the file |
 | `getPrismaClient()` (`setup.ts`) | Seed or inspect rows directly, such as `pending_change` |
-| `settingsWithWriteMode(mode, contributorAccess?)`, `settingsAllowingAnonymous()` (`kv-fake.ts`) | A fake `SETTINGS` KV for kill-switch and contributor-access tests |
-| `allowAnonymousContributions()` (`test-client.ts`) | For the whole file, `callApi` gets a `SETTINGS` that lets people who are not signed in suggest changes |
+| `settingsWithWriteMode(mode)` (`kv-fake.ts`) | A fake `SETTINGS` KV for kill-switch tests |
 | `useAuth0ManagementStub()` (`auth0-management.ts`) | Blocked, failing and revoked users |
 | `r2-fake.ts` | In-memory R2 for the dataset export |
 
@@ -55,14 +54,15 @@ Both projects share `test/helpers/`, which never imports the worker: `captureLog
 (`logs.ts`) records console lines for log checks; `worker.ts` has the no-op and capturing
 `ExecutionContext`s, an in-memory `caches.default` (`installEdgeCache()`), `appWith(path,
 router, variables)` for a router with injected services, and `offlineEnv()` for `createApp`
-with no database; `pendingChange()` (`pending-change.ts`) builds a queued change as the review
-queue and approval get it.
+with no database; `useOfflineSignIn()` (`offline-sign-in.ts`) signs such a request in, with
+no network; `pendingChange()` (`pending-change.ts`) builds a queued change as the review queue
+and approval get it.
 
 Rules:
 
-- An anonymous `POST` or `PUT /api/loos` returns 401 `sign_in_required` unless the file calls
-  `allowAnonymousContributions()`; then it returns 202 and queues a `pending_change`. Track its
-  id with `cleanupManager.trackPendingChange(id)`.
+- An anonymous add, edit, report or restore returns 401 `sign_in_required`. To queue a
+  `pending_change`, send it as `queuedBearer()` (202), and track its id with
+  `cleanupManager.trackPendingChange(id)`.
 - Never call real services. Mock `fetch` for geocoders, Slack and Auth0. Both projects'
   setup files install `test/network-guard.ts`: a real `fetch` to anything but the mock Auth0
   fails the test, even when the code under test catches the error.
