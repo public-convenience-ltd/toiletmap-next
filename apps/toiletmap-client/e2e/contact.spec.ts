@@ -2,15 +2,17 @@ import type { Page } from "@playwright/test";
 import { e2eName } from "./support/api";
 import { deleteFeedback, type FeedbackRow, getFeedbackContaining } from "./support/db";
 import { CLIENT_URL } from "./support/env";
-import { expect, test } from "./support/fixtures";
+import { authedTest, expect, test } from "./support/fixtures";
 import { waitForIsland } from "./support/islands";
 import { blockRemoteHosts } from "./support/network";
 
 /**
  * The contact page (/contact, src/pages/contact.astro + components/Feedback): a message
  * goes through the client's /api proxy to the server's POST /api/feedback and is stored in
- * public.feedback. "Report a problem → Something else" links to it about one toilet. The
- * form also works with JavaScript off (a plain form post to /contact).
+ * public.feedback. No account is needed: these run signed out unless they say otherwise.
+ * "Report a problem → Something else" links to it about one toilet, and so does the sign-in
+ * prompt a signed-out visitor gets in place of the report form. The form also works with
+ * JavaScript off (a plain form post to /contact).
  */
 
 /** A unique marker per message, so a spec only ever finds (and deletes) its own rows. */
@@ -81,39 +83,6 @@ test.describe("feedback", () => {
     });
   });
 
-  test("'Report a problem → Something else' sends a message about that toilet", async ({
-    page,
-    loos,
-  }) => {
-    const loo = await loos.create({}, "feedback about a toilet");
-    await page.goto(`/loos/${loo.id}/remove`);
-    await expect(page.getByRole("group", { name: "What's wrong with this toilet?" })).toBeVisible();
-    await page.getByText("Something else", { exact: true }).click();
-    await page.getByRole("link", { name: "Send us a message" }).click();
-    await expect(page).toHaveURL(new RegExp(`/contact\\?loo=${loo.id}$`));
-
-    const f = form(page);
-    await expect(page.getByText(`Your message will be about ${loo.name}.`)).toBeVisible();
-    await expect(page.getByRole("link", { name: "View the toilet" })).toHaveAttribute(
-      "href",
-      `/loos/${loo.id}`,
-    );
-    await waitForIsland(page, "form[action='/contact']");
-
-    const text = marker("about a toilet");
-    created.push(text);
-    await f.message.fill(`${text}: the sign says it's open 24 hours but it isn't`);
-    await f.send.click();
-    await expect(f.thanks).toBeVisible();
-    await expect(page.getByRole("link", { name: "Back to the toilet" })).toHaveAttribute(
-      "href",
-      `/loos/${loo.id}`,
-    );
-
-    const [row] = await stored(text);
-    expect(row).toMatchObject({ route: `/loos/${loo.id}`, email: null });
-  });
-
   test("has the team's email address under the form, and the old address comes here", async ({
     page,
   }) => {
@@ -130,6 +99,69 @@ test.describe("feedback", () => {
     expect(redirect.status()).toBe(301);
     expect(redirect.headers().location).toBe(`/contact?loo=${"a".repeat(24)}`);
   });
+
+  test("the sign-in prompt in place of the report form sends a message about that toilet", async ({
+    page,
+    loos,
+  }) => {
+    const loo = await loos.create({}, "feedback from the prompt");
+    await page.goto(`/loos/${loo.id}/remove`);
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText(
+      "Want to contribute toilet data?",
+    );
+    await page.getByRole("link", { name: "contact form" }).click();
+    await expect(page).toHaveURL(new RegExp(`/contact\\?loo=${loo.id}$`));
+
+    const f = form(page);
+    await expect(page.getByText(`Your message will be about ${loo.name}.`)).toBeVisible();
+    await waitForIsland(page, "form[action='/contact']");
+
+    const text = marker("prompt about a toilet");
+    created.push(text);
+    await f.message.fill(`${text}: it has been closed for a month`);
+    await f.send.click();
+    await expect(f.thanks).toBeVisible();
+
+    const [row] = await stored(text);
+    expect(row).toMatchObject({ route: `/loos/${loo.id}`, email: null });
+  });
+});
+
+authedTest.describe("feedback from the report page (signed in)", () => {
+  authedTest(
+    "'Report a problem → Something else' sends a message about that toilet",
+    async ({ page, loos }) => {
+      const loo = await loos.create({}, "feedback about a toilet");
+      await page.goto(`/loos/${loo.id}/remove`);
+      await expect(
+        page.getByRole("group", { name: "What's wrong with this toilet?" }),
+      ).toBeVisible();
+      await page.getByText("Something else", { exact: true }).click();
+      await page.getByRole("link", { name: "Send us a message" }).click();
+      await expect(page).toHaveURL(new RegExp(`/contact\\?loo=${loo.id}$`));
+
+      const f = form(page);
+      await expect(page.getByText(`Your message will be about ${loo.name}.`)).toBeVisible();
+      await expect(page.getByRole("link", { name: "View the toilet" })).toHaveAttribute(
+        "href",
+        `/loos/${loo.id}`,
+      );
+      await waitForIsland(page, "form[action='/contact']");
+
+      const text = marker("about a toilet");
+      created.push(text);
+      await f.message.fill(`${text}: the sign says it's open 24 hours but it isn't`);
+      await f.send.click();
+      await expect(f.thanks).toBeVisible();
+      await expect(page.getByRole("link", { name: "Back to the toilet" })).toHaveAttribute(
+        "href",
+        `/loos/${loo.id}`,
+      );
+
+      const [row] = await stored(text);
+      expect(row).toMatchObject({ route: `/loos/${loo.id}`, email: null });
+    },
+  );
 });
 
 test.describe("feedback without JavaScript", () => {

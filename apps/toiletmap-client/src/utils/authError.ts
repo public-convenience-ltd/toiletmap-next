@@ -46,13 +46,13 @@ const COPY: Record<AuthErrorKind, AuthErrorCopy> = {
     status: 403,
     title: "Sign-in didn't go through",
     message:
-      "Signing in was cancelled, or isn't allowed for this account. You can still use the map, and suggest changes without signing in.",
+      "Signing in was cancelled, or isn't allowed for this account. You can still use the map without signing in.",
   },
   unavailable: {
     status: 503,
     title: "Sign-in isn't working right now",
     message:
-      "Our sign-in service is having problems. Please try again in a few minutes. You can still use the map, and suggest changes without signing in.",
+      "Our sign-in service is having problems. Please try again in a few minutes. You can still use the map without signing in.",
   },
   expired: {
     status: 400,
@@ -75,7 +75,7 @@ const COPY: Record<AuthErrorKind, AuthErrorCopy> = {
     status: 500,
     title: "Something went wrong",
     message:
-      "Something went wrong on our side while signing you in. Please try again in a moment. If it keeps happening, let us know through the feedback page.",
+      "Something went wrong on our side while signing you in. Please try again in a moment. If it keeps happening, let us know through the contact page.",
   },
 };
 

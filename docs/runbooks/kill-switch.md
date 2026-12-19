@@ -12,7 +12,7 @@ Code: `apps/toiletmap-server/src/services/write-mode.ts` (the setting) and
 
 | `write_mode` | Loo writes (add, edit, report, restore, verify) | Admins | Moderation queue (`/admin/pending`) |
 | --- | --- | --- | --- |
-| `open` (or no key, or no binding) | Normal rules: signed-in, unblocked users write directly; others are queued. | Write directly. | Works. |
+| `open` (or no key, or no binding) | Normal rules: signed-in, unblocked users write directly; blocked or unconfirmed accounts are queued; people who are not signed in may only verify. | Write directly. | Works. |
 | `queue` | **Every** non-admin write is queued: `202 {queued: true, id, reason: "queue_mode"}`. Verify still applies, under the queued-write limit. | Write directly. | Works: approve what is good. |
 | `read-only` | **Every** write is refused: `503 {error: "read_only"}` with `Retry-After`. Nothing is written or queued. | Refused too. | Approve and reject are refused; the page says so and disables them. |
 

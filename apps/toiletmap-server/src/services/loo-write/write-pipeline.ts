@@ -1,8 +1,9 @@
 /**
  * The loo write pipeline: POST /loos, PUT /loos/:id and the report, restore and
  * verify actions. Each function decides whether the write goes straight to the
- * map or is queued for moderation (decideWrite), applies the write guards, the
- * daily cap and the queued-write limit, and returns what happened. The routes
+ * map, is queued for moderation or is refused for want of an account
+ * (decideWrite), applies the write guards, the daily cap and the queued-write
+ * limit, and returns what happened. The routes
  * (src/routes/loos/index.ts) turn that into a response. docs/write-safety.md is
  * the specification.
  */
@@ -16,7 +17,8 @@ import type {
   restoreSchema,
   updateMutationSchema,
 } from "../../routes/loos/schemas";
-import type { Env, RequestUser } from "../../types";
+import type { Env, RequestUser, UnverifiedCredentials } from "../../types";
+import type { ContributorRefusal } from "../contributor-access";
 import { generateLooId } from "../loo";
 import { isEmptyMutation, isStaleBase } from "../loo/diff";
 import {
@@ -63,6 +65,8 @@ export type WriteRequest = {
   user: RequestUser | null | undefined;
   /** The write kill switch's mode (writeModeGate). */
   writeMode: WriteMode | undefined;
+  /** Why credentials the request sent did not count (`user` is then empty). */
+  unverifiedCredentials: UnverifiedCredentials | undefined;
   env: Pick<Env, "AUTH0_PROFILE_KEY" | "ACCOUNT_DAILY_CAP">;
   /** The caller's IP, stored on a queued change only. */
   ip: string | null;
@@ -89,7 +93,8 @@ export type WriteRequest = {
  * - `daily_cap`: the account reached its daily cap of removals, restores and moves
  *   (daily-cap.ts);
  * - `queue_mode`: the write kill switch is in queue mode (services/write-mode.ts).
- * Writes queued because the caller is anonymous or blocked carry no reason.
+ * Writes queued because the caller is blocked, or their block status is unknown, carry no
+ * reason.
  */
 export type QueueReason = NonNullable<QueuedChangeResponse["reason"]>;
 
@@ -105,9 +110,18 @@ type Refused = { status: "refused"; refusal: WriteRefusal };
 /** The toilet changed since the caller's version: 409 with it as it is now. */
 type Conflict = { status: "conflict"; current: LooResponse };
 
-export type CreateResult = Refused | RateLimited | Queued | { status: "created"; loo: LooResponse };
+/** Not signed in: 401 (or 503), nothing queued. */
+type SignInRefused = { status: "sign_in"; refusal: ContributorRefusal };
+
+export type CreateResult =
+  | SignInRefused
+  | Refused
+  | RateLimited
+  | Queued
+  | { status: "created"; loo: LooResponse };
 
 export type UpdateResult =
+  | SignInRefused
   | Refused
   | RateLimited
   | Queued
@@ -118,9 +132,10 @@ export type UpdateResult =
   /** Written, or already as asked. */
   | { status: "saved"; loo: LooResponse };
 
-export type ReportResult = RateLimited | Queued | StateChangeResult;
+export type ReportResult = SignInRefused | RateLimited | Queued | StateChangeResult;
 
 export type RestoreResult =
+  | SignInRefused
   | RateLimited
   | Queued
   | StateChangeResult
@@ -131,9 +146,11 @@ export type RestoreResult =
 const MAX_UPDATE_ATTEMPTS = 3;
 
 /**
- * Who a direct write is attributed to: the caller's contributor name and
- * Auth0 sub (stored privately in `toilets.updated_by_sub`); both null when
- * anonymous.
+ * Who a write is attributed to: the caller's contributor name and Auth0 sub
+ * (stored privately in `toilets.updated_by_sub`, or on a queued change). Both
+ * are null only when `user` is: `WriteRequest.user` is optional because verify
+ * takes callers who are not signed in, but verify does not call this, and every
+ * caller of this runs after `decideWrite`, which refuses a write with no user.
  */
 const writeActor = (
   user: RequestUser | null | undefined,
@@ -145,37 +162,87 @@ const writeActor = (
 
 const refused = (refusal: WriteRefusal): Refused => ({ status: "refused", refusal });
 
+/** The inputs of {@link contributorRefusal}: the caller's credentials. */
+type ContributorInputs = Pick<WriteRequest, "user" | "unverifiedCredentials">;
+
 /**
- * Whether a write goes straight to the map. In queue mode only confirmed
- * admins (`admin`) write directly, and the trust rule is not asked; otherwise
- * the trust rule decides (canWriteDirectly). Exported for its unit test
- * (loo-write.test.ts).
+ * The first step of {@link decideWrite}: whether this caller may suggest a change at all.
+ * Adding, editing, reporting and restoring need an account, so a caller who is not signed in
+ * is refused, and the refusal says why there is no user: no credentials
+ * (`sign_in_required`), a cookie session that ended (`session_expired`), or credentials that
+ * could not be checked because Auth0's signing keys are unavailable (`sign_in_unavailable`).
+ *
+ * It reads nothing but the request, so the add, edit, report and restore routes run it
+ * before reading the body (`refuseWithoutAccount` in src/middleware/contributor-access.ts);
+ * decideWrite runs it again, so the pipeline and write-access answer the same.
+ */
+export const contributorRefusal = (req: ContributorInputs): ContributorRefusal | null => {
+  if (req.user) return null;
+  if (req.unverifiedCredentials === "keys_unavailable") return "sign_in_unavailable";
+  if (req.unverifiedCredentials === "session_ended") return "session_expired";
+  return "sign_in_required";
+};
+
+/** What {@link decideWrite} decides: applied, queued (with a reason, or none), or refused. */
+export type WriteDecision =
+  | { direct: true }
+  | { direct: false; reason?: "queue_mode" }
+  | { direct: false; refused: ContributorRefusal };
+
+/**
+ * Whether a write goes straight to the map, is queued, or is refused:
+ * 1. a caller who is not signed in is refused ({@link contributorRefusal}), whatever the
+ *    write mode;
+ * 2. in queue mode only confirmed admins (`admin`) write directly, and the trust rule is not
+ *    asked;
+ * 3. otherwise the trust rule decides (canWriteDirectly).
+ * Read-only mode never gets here: writeModeGate answers 503 first. Verify reads a refusal as
+ * "not direct" (verifyLoo). Exported for its unit test (loo-write.test.ts).
  */
 export const decideWrite = async (
-  req: Pick<WriteRequest, "writeMode" | "canWriteDirectly">,
+  req: Pick<WriteRequest, "writeMode" | "canWriteDirectly"> & ContributorInputs,
   admin: boolean,
-): Promise<{ direct: true } | { direct: false; reason?: "queue_mode" }> => {
+): Promise<WriteDecision> => {
+  const refusal = contributorRefusal(req);
+  if (refusal) return { direct: false, refused: refusal };
   if (req.writeMode === "queue") {
     return admin ? { direct: true } : { direct: false, reason: "queue_mode" };
   }
   return (await req.canWriteDirectly()) ? { direct: true } : { direct: false };
 };
 
+/** A {@link WriteDecision} that refused the caller, as a pipeline result. */
+const signInRefused = (decision: WriteDecision): SignInRefused | null =>
+  "refused" in decision ? { status: "sign_in", refusal: decision.refused } : null;
+
+/** A {@link WriteDecision}'s queue reason, when it has one. */
+const queueReason = (decision: WriteDecision): "queue_mode" | undefined =>
+  !decision.direct && "reason" in decision ? decision.reason : undefined;
+
 /**
  * GET /loos/write-access: what {@link decideWrite} decides for this caller now,
  * asked as a write asks it (`isConfirmedAdmin`, then `decideWrite`), so the
  * site's promise before a save cannot drift from the write. The daily cap,
  * which depends on what the account has already done, is left out. In
- * read-only mode every write is refused, so that is the answer.
+ * read-only mode every write is refused, so that is the answer. A refusal for
+ * want of an account is `sign_in_required` (no credentials, or a session that
+ * ended), or `sign_in_unavailable` when Auth0's signing keys could not be
+ * fetched to check the credentials sent.
  */
 export const writeAccess = async (
-  req: Pick<WriteRequest, "writeMode" | "canWriteDirectly" | "isConfirmedAdmin">,
+  req: Pick<WriteRequest, "writeMode" | "canWriteDirectly" | "isConfirmedAdmin"> &
+    ContributorInputs,
 ): Promise<WriteAccessResponse> => {
   if (req.writeMode === "read-only") {
     return { direct: false, reason: "read_only", largeMovesDirect: false };
   }
   const admin = await req.isConfirmedAdmin();
   const decision = await decideWrite(req, admin);
+  if ("refused" in decision) {
+    const reason =
+      decision.refused === "sign_in_unavailable" ? "sign_in_unavailable" : "sign_in_required";
+    return { direct: false, reason, largeMovesDirect: false };
+  }
   // The same fact updateLoo reads to queue a big move
   // (`if (!admin && isLargeMove(...))`), so the promise and the write agree.
   return { ...decision, largeMovesDirect: decision.direct && admin };
@@ -185,8 +252,8 @@ export const writeAccess = async (
  * Queues a change for moderation and alerts moderators (when configured),
  * unless the caller is over the queued-write limit: the limit is spent only on
  * a change that is actually queued, so a refused one can be fixed and resent.
- * Signed-in submitters are recorded (name and Auth0 sub) so approval credits
- * them. `reason` explains a queued write from a caller who could otherwise have
+ * The submitter is recorded (name and Auth0 sub) so approval credits them.
+ * `reason` explains a queued write from a caller who could otherwise have
  * written directly; a `daily_cap` one also posts the daily-cap alert, with the
  * cap the account reached (`dailyCap`).
  */
@@ -235,18 +302,21 @@ export const createLoo = async (req: WriteRequest, body: CreateBody): Promise<Cr
   }
 
   const decision = await decideWrite(req, admin);
+  const refusal = signInRefused(decision);
+  if (refusal) return refusal;
   if (!decision.direct) {
-    // Anonymous, blocked, block status unknown, or queue mode: queue for
-    // approval. Approval generates the id. The same create queued moments ago
-    // by the same submitter (a save repeated after a lost answer) is answered
-    // with that change, before the queued-write limit is spent.
+    // Blocked, block status unknown, or queue mode: queue for approval.
+    // Approval generates the id. The same create queued moments ago by the
+    // same account (a save repeated after a lost answer) is answered with that
+    // change, before the queued-write limit is spent.
+    const reason = queueReason(decision);
     const repeat = await req.pendingChangeService.findPendingCreate(
       rest,
-      { ip: req.ip, submitterSub: user?.sub ?? null },
+      user?.sub ?? null,
       REPEAT_CREATE_WINDOW_MINUTES,
     );
-    if (repeat) return { status: "queued", id: repeat.id, reason: decision.reason };
-    return queueForModeration(req, "create", rest, null, null, decision.reason);
+    if (repeat) return { status: "queued", id: repeat.id, reason };
+    return queueForModeration(req, "create", rest, null, null, reason);
   }
 
   // Signed in and not blocked: direct write. A repeat of a create this
@@ -273,6 +343,8 @@ export const updateLoo = async (
   }
 
   const decision = await decideWrite(req, admin);
+  const refusal = signInRefused(decision);
+  if (refusal) return refusal;
   const actor = writeActor(user, req.env);
 
   // A direct edit retries when a concurrent write lands between its read and
@@ -298,8 +370,8 @@ export const updateLoo = async (
     }
 
     if (!decision.direct) {
-      // Anonymous, blocked, block status unknown, or queue mode: queue the
-      // diff for approval.
+      // Blocked, block status unknown, or queue mode: queue the diff for
+      // approval.
       if (isEmptyMutation(diff)) return { status: "unchanged" };
       return queueForModeration(
         req,
@@ -307,7 +379,7 @@ export const updateLoo = async (
         diff,
         id,
         baseUpdatedAt ?? existing.updatedAt,
-        decision.reason,
+        queueReason(decision),
       );
     }
 
@@ -380,7 +452,9 @@ export const reportLoo = async (
 
   const admin = await req.isConfirmedAdmin();
   const decision = await decideWrite(req, admin);
-  let reason: QueueReason | undefined = decision.direct ? undefined : decision.reason;
+  const refusal = signInRefused(decision);
+  if (refusal) return refusal;
+  let reason: QueueReason | undefined = queueReason(decision);
   let dailyCap: number | undefined;
   if (decision.direct) {
     const actor = writeActor(user, req.env);
@@ -425,7 +499,9 @@ export const restoreLoo = async (
 
   const admin = await req.isConfirmedAdmin();
   const decision = await decideWrite(req, admin);
-  let reason: QueueReason | undefined = decision.direct ? undefined : decision.reason;
+  const refusal = signInRefused(decision);
+  if (refusal) return refusal;
+  let reason: QueueReason | undefined = queueReason(decision);
   let dailyCap: number | undefined;
   if (decision.direct) {
     // A restore counts toward the daily cap, as a removal does.
@@ -470,7 +546,9 @@ export const verifyLoo = async (
   // only in queue mode, so only then is it asked.
   const admin = req.writeMode === "queue" && (await req.isConfirmedAdmin());
 
-  // In queue mode a non-admin still verifies, but under the queued-write limit.
+  // In queue mode a non-admin still verifies, but under the queued-write limit;
+  // so does anyone not signed in (refused other writes): verifying a toilet
+  // needs no account.
   if (!(await decideWrite(req, admin)).direct) {
     if (await req.queuedWriteLimited()) return { status: "rate_limited" };
   }

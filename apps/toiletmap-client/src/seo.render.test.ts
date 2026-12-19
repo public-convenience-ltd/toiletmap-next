@@ -23,6 +23,7 @@ const built = hasBuild({
     "/",
     "/404",
     "/loos/[id]",
+    "/loos/add",
     "/loos/[id]/edit",
     "/loos/[id]/remove",
     "/contributions",
@@ -476,6 +477,133 @@ describe("/contributions in the built worker (needs dist/; skipped without it)",
       expect(apiCalls).toEqual(["/api/contributions"]);
       expect(apiAuthorizations).toEqual([`Bearer ${LIVE}`]);
       expect(html).toContain('href="/contributions"');
+    },
+  );
+});
+
+describe("the sign-in prompt in place of the add, edit and report forms (built worker; skipped without it)", () => {
+  /** A fake server whose write-access lets a signed-in caller's changes go live. */
+  const apiForSignedIn: ApiHandler = (request) =>
+    new URL(request.url).pathname === "/api/loos/write-access"
+      ? jsonResponse(200, { direct: true })
+      : defaultApi(request);
+  const b64url = (value: unknown) => Buffer.from(JSON.stringify(value)).toString("base64url");
+  const signedIn = () => ({
+    cookie: `signed_in=1; access_token=${b64url({ alg: "RS256" })}.${b64url({
+      sub: "auth0|someone",
+      exp: Math.floor(Date.now() / 1000) + 3600,
+    })}.signature`,
+  });
+  const loginLink = (returnTo: string) =>
+    `href="/auth/login?returnTo=${encodeURIComponent(returnTo).replaceAll("&", "&amp;")}"`;
+  const h1s = (html: string) => [...html.matchAll(/<h1[\s>]/g)].length;
+  /** The form's island (client:only), which the prompt never loads. */
+  const hasForm = (html: string, component: string) =>
+    new RegExp(`component-url="[^"]*${component}`).test(html);
+
+  it.skipIf(!built)(
+    "/loos/add: the prompt at the same URL, noindex, returning with the query, without asking the API",
+    async () => {
+      const path = "/loos/add?lat=51.507351&lng=-0.127758";
+      const response = await fetchBuilt(path, { api: apiForSignedIn });
+      expect(response.status).toBe(200);
+      const html = await response.text();
+      expect(html).toContain("<title>Sign in to contribute – Toilet Map</title>");
+      expect(html).toContain('<meta name="robots" content="noindex, follow">');
+      expect(h1s(html)).toBe(1);
+      expect(html).toMatch(/<h1[^>]*>Want to contribute toilet data\?<\/h1>/);
+      expect(html).toContain("To add a toilet to the map, sign in or create an account.");
+      expect(html).toContain(loginLink(path));
+      expect(html).toContain("Sign in or create an account");
+      expect(html).toContain("shopping centre toilets");
+      expect(html).toContain('href="/contact"');
+      expect(html).not.toContain("gbtoiletmap@gmail.com");
+      expect(html).toMatch(
+        /send us toilet details or tell us about a problem through our <a[^>]*>contact form<\/a>\.\s*<\/p>/,
+      );
+      expect(hasForm(html, "LooForm")).toBe(false);
+      // Signed out: the answer is always the prompt, so nothing is asked.
+      expect(apiCalls).toEqual([]);
+    },
+  );
+
+  it.skipIf(!built)("/loos/:id/edit: the prompt, naming the toilet and its Yes", async () => {
+    const path = `/loos/${ID}/edit?from=panel`;
+    const response = await fetchBuilt(path, { api: apiForSignedIn });
+    expect(response.status).toBe(200);
+    const html = await response.text();
+    expect(html).toContain('<meta name="robots" content="noindex, follow">');
+    expect(html).toContain("To edit Victoria Park, sign in or create an account.");
+    expect(html).toContain(loginLink(path));
+    expect(html).toContain(`href="/loos/${ID}"`);
+    expect(html).toContain(`href="/contact?loo=${ID}"`);
+    // Words and links keep their spaces.
+    expect(html).toMatch(
+      /tell us about a problem with this toilet through our <a[^>]*>contact form<\/a>\. If the details on <a[^>]*>its page<\/a> are right/,
+    );
+    expect(html).toContain("“Yes”");
+    expect(hasForm(html, "LooForm")).toBe(false);
+    // Only the toilet is loaded, for its name.
+    expect(apiCalls).toEqual([`/api/loos/${ID}`]);
+  });
+
+  it.skipIf(!built)("/loos/:id/remove: the prompt, for a report", async () => {
+    const response = await fetchBuilt(`/loos/${ID}/remove`, { api: apiForSignedIn });
+    expect(response.status).toBe(200);
+    const html = await response.text();
+    expect(html).toContain("To report a problem with Victoria Park, sign in or create an account.");
+    expect(html).toContain(loginLink(`/loos/${ID}/remove`));
+    expect(hasForm(html, "ReportProblem")).toBe(false);
+  });
+
+  it.skipIf(!built)("an unknown toilet is still a 404, not the prompt", async () => {
+    const response = await fetchBuilt(`/loos/${UNKNOWN_ID}/edit`, { api: apiForSignedIn });
+    expect(response.status).toBe(404);
+  });
+
+  it.skipIf(!built)("an expired session gets the prompt too", async () => {
+    const expired = `${b64url({ alg: "RS256" })}.${b64url({ sub: "auth0|someone", exp: 1 })}.signature`;
+    const html = await (
+      await fetchBuilt(`/loos/${ID}/edit`, {
+        api: apiForSignedIn,
+        headers: { cookie: `signed_in=1; access_token=${expired}` },
+      })
+    ).text();
+    expect(html).toContain("Want to contribute toilet data?");
+    expect(hasForm(html, "LooForm")).toBe(false);
+  });
+
+  it.skipIf(!built)(
+    "a signed-in visitor gets the form, asking the API with their token",
+    async () => {
+      for (const path of [`/loos/${ID}/edit`, "/loos/add", `/loos/${ID}/remove`]) {
+        const html = await (
+          await fetchBuilt(path, { api: apiForSignedIn, headers: signedIn() })
+        ).text();
+        expect(html).not.toContain("Want to contribute toilet data?");
+        expect(hasForm(html, path.endsWith("/remove") ? "ReportProblem" : "LooForm")).toBe(true);
+      }
+      const writeAccessAuthorizations = apiAuthorizations.filter(
+        (_, i) => apiCalls[i] === "/api/loos/write-access",
+      );
+      expect(writeAccessAuthorizations).toHaveLength(3);
+      for (const value of writeAccessAuthorizations) expect(value).toMatch(/^Bearer /);
+    },
+  );
+
+  it.skipIf(!built)(
+    "the toilet's page tells the panel a signed-out visitor must sign in to restore",
+    async () => {
+      // Signed out: no write-access question; restore offers sign-in ("Yes" needs no account).
+      const signedOut = await (await fetchBuilt(`/loos/${ID}`, { api: apiForSignedIn })).text();
+      expect(signedOut).toContain("signInRequired&quot;:[0,true]");
+      expect(apiCalls).not.toContain("/api/loos/write-access");
+
+      const html = await (
+        await fetchBuilt(`/loos/${ID}`, { api: apiForSignedIn, headers: signedIn() })
+      ).text();
+      expect(html).toContain("signInRequired&quot;:[0,false]");
+      expect(apiCalls).toContain("/api/loos/write-access");
     },
   );
 });

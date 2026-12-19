@@ -141,6 +141,14 @@ import type { WriteMode } from "./services/write-mode";
 /** Which credential authenticated the request (see `src/auth/auth-context.ts`). */
 export type AuthSource = "authorization-header" | "session-access-token";
 
+/**
+ * Why a request that sent credentials carries on with no `user` (`optionalAuth` only):
+ * - `session_ended`: a cookie session whose access token failed to verify, so it was cleared;
+ * - `keys_unavailable`: Auth0's signing keys could not be fetched to check the credentials.
+ * Absent when no credentials were sent, or when they verified.
+ */
+export type UnverifiedCredentials = "session_ended" | "keys_unavailable";
+
 export type AppVariables = {
   user?: RequestUser;
   /** Set with `user`. */
@@ -155,6 +163,8 @@ export type AppVariables = {
   pendingCount?: number;
   /** State-changing requests behind `writeModeGate` only: the write kill switch's mode. */
   writeMode?: WriteMode;
+  /** Set without `user`: why the credentials the request sent did not count. */
+  unverifiedCredentials?: UnverifiedCredentials;
 };
 
 /** The Hono env of the app's routes and middleware: bindings and request variables. */

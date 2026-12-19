@@ -1,7 +1,7 @@
 import type { Page } from "@playwright/test";
 import { getLoo, stable } from "./support/api";
 import { getPendingChangesForLoo } from "./support/db";
-import { authedTest, contributorTest, expect, test } from "./support/fixtures";
+import { authedTest, contributorTest, expect } from "./support/fixtures";
 import {
   detailsPanelHeading,
   expectDetailsExpanded,
@@ -13,8 +13,10 @@ import {
 
 /**
  * "Report a problem" (/loos/:id/remove, src/components/ReportProblem): signed-in users
- * (any permissions, or none) remove a toilet straight away and can Undo; an anonymous report
- * is queued as a pending_change of type "remove" carrying only the report fields.
+ * (any permissions, or none) remove a toilet straight away and can Undo. Signed out, the page
+ * is the sign-in prompt instead (sign-in-to-contribute.spec.ts). A queued report (a blocked or
+ * unconfirmed account, or queue mode) is not reachable here: the e2e server blocks nobody, and
+ * ReportProblem.test.tsx covers it.
  */
 
 const report = (page: Page) => ({
@@ -144,59 +146,23 @@ authedTest.describe("report a problem (trusted)", () => {
   });
 });
 
-test.describe("report a problem (anonymous)", () => {
-  test("the report is queued with only the report fields, and the toilet stays", async ({
-    page,
-    loos,
-  }) => {
-    const loo = await loos.create({ notes: "Next to the bus station" }, "report anonymous");
-    const before = await getLoo(loo.id);
-    const r = await openReport(page, loo.id);
-    await r.reason(PERMANENTLY_CLOSED).click();
-    await r.details.fill("Boarded up");
-    await r.continue.click();
-    await expect(
-      page.getByText(
-        `A moderator will check your report before ${loo.name} is removed from the map.`,
-      ),
-    ).toBeVisible();
-    await r.reportIt.click();
-    await expect(
-      page.getByRole("heading", { name: "Thanks — a moderator will review your report" }),
-    ).toBeVisible();
-
-    const pending = await getPendingChangesForLoo(loo.id);
-    for (const row of pending) loos.trackPendingChange(row.id);
-    expect(pending).toHaveLength(1);
-    expect(pending[0]).toMatchObject({ type: "remove", status: "pending" });
-    expect(pending[0]?.payload).toEqual({ reason: "permanently_closed", details: "Boarded up" });
-
-    // Untouched until a moderator approves.
-    expect(stable(await getLoo(loo.id))).toEqual(stable(before));
-
-    // The panel remembers the suggestion (its "You suggested a change" localStorage entry).
-    await page.goto(`/loos/${loo.id}`);
-    await expect(
-      page.getByText("You suggested a change to this toilet — it's awaiting review."),
-    ).toBeVisible();
-  });
-
-  test("'Something else' points to the feedback page about this toilet, not a report", async ({
-    page,
-    loos,
-  }) => {
-    const loo = await loos.create({}, "report other");
-    const r = await openReport(page, loo.id);
-    await r.reason("Something else").click();
-    // Not a report: no details box and no Continue. (Sending it: e2e/contact.spec.ts.)
-    await expect(r.continue).toHaveCount(0);
-    await expect(r.details).toHaveCount(0);
-    await expect(page.getByRole("link", { name: "Send us a message" })).toHaveAttribute(
-      "href",
-      `/contact?loo=${loo.id}`,
-    );
-    expect(await getPendingChangesForLoo(loo.id)).toEqual([]);
-  });
+authedTest.describe("report a problem: something else", () => {
+  authedTest(
+    "'Something else' points to the contact page about this toilet, not a report",
+    async ({ page, loos }) => {
+      const loo = await loos.create({}, "report other");
+      const r = await openReport(page, loo.id);
+      await r.reason("Something else").click();
+      // Not a report: no details box and no Continue. (Sending it: e2e/contact.spec.ts.)
+      await expect(r.continue).toHaveCount(0);
+      await expect(r.details).toHaveCount(0);
+      await expect(page.getByRole("link", { name: "Send us a message" })).toHaveAttribute(
+        "href",
+        `/contact?loo=${loo.id}`,
+      );
+      expect(await getPendingChangesForLoo(loo.id)).toEqual([]);
+    },
+  );
 });
 
 contributorTest.describe("report a problem (signed in, no permissions)", () => {

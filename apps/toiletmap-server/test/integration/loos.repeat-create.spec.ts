@@ -3,7 +3,7 @@
  * the form kept its draft) returns the toilet the first save added rather than adding it twice:
  * the same account, within REPEAT_CREATE_WINDOW_MINUTES, every field equal
  * (src/services/loo/writes.ts). The same for a create queued for moderation: the change already
- * queued by the same submitter is returned.
+ * queued by the same account is returned (`findPendingCreate`).
  *
  * Each test uses a fresh sub and a fresh place, because the audit history the check reads
  * outlives the test's cleanup.
@@ -15,10 +15,13 @@ import { getPrismaClient } from "./setup";
 import { cleanupManager } from "./utils/cleanup";
 import { uniqueLocation } from "./utils/fixtures";
 import type { LooResponse, QueuedBody } from "./utils/response-types";
-import { bearer } from "./utils/session";
+import { bearer, queuedBearer } from "./utils/session";
 import { callApi, jsonRequest, readJson } from "./utils/test-client";
 
 const freshSub = () => `auth0|repeat-create-${randomBytes(6).toString("hex")}`;
+
+/** A fresh account whose writes are queued (a machine-to-machine token, see queuedBearer). */
+const freshQueuedSub = () => `repeat-create-${randomBytes(6).toString("hex")}@clients`;
 
 const newToilet = () => ({
   name: `Repeat ${randomBytes(3).toString("hex")}`,
@@ -100,10 +103,10 @@ describe("POST /api/loos sent again by a signed-in account", () => {
 });
 
 describe("POST /api/loos queued for moderation, sent again", () => {
-  const queue = async (body: unknown, ip: string) => {
+  const queue = async (body: unknown, sub: string, ip = "198.51.100.40") => {
     const response = await callApi(
       "/api/loos",
-      jsonRequest("POST", body, { "CF-Connecting-IP": ip }),
+      jsonRequest("POST", body, { ...queuedBearer(sub), "CF-Connecting-IP": ip }),
     );
     expect(response.status).toBe(202);
     const queued = await readJson<QueuedBody>(response);
@@ -116,23 +119,21 @@ describe("POST /api/loos queued for moderation, sent again", () => {
       where: { type: "create", payload: { path: ["name"], equals: name } },
     });
 
-  const freshIp = () => `198.51.100.${Math.floor(Math.random() * 250) + 1}`;
-
-  it("returns the change already queued by the same submitter", async () => {
+  it("returns the change already queued by the same account, from wherever it is sent", async () => {
     const body = newToilet();
-    const ip = freshIp();
-    const first = await queue(body, ip);
-    const second = await queue(body, ip);
+    const sub = freshQueuedSub();
+    const first = await queue(body, sub, "198.51.100.41");
+    const second = await queue(body, sub, "198.51.100.42");
     expect(second.id).toBe(first.id);
     expect(await pendingCreatesNamed(body.name)).toBe(1);
   });
 
-  it("queues a second change for a different body or another submitter", async () => {
+  it("queues a second change for a different body, or another account at the same IP", async () => {
     const body = newToilet();
-    const ip = freshIp();
-    await queue(body, ip);
-    await queue({ ...body, notes: "By the boating lake" }, ip);
-    await queue(body, ip === "203.0.113.7" ? "203.0.113.8" : "203.0.113.7");
+    const sub = freshQueuedSub();
+    await queue(body, sub);
+    await queue({ ...body, notes: "By the boating lake" }, sub);
+    await queue(body, freshQueuedSub());
     expect(await pendingCreatesNamed(body.name)).toBe(3);
   });
 });

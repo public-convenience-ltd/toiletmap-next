@@ -316,7 +316,7 @@ describe("proxyApiRequest", () => {
     expect(binding.fetch).not.toHaveBeenCalled();
   });
 
-  it("forwards anonymous mutations without an Authorization header", async () => {
+  it("forwards a signed-out visitor's mutation without an Authorization header (the API refuses it)", async () => {
     const { binding, calls } = makeBinding();
     await proxyApiRequest({
       request: new Request(`${ORIGIN}/api/loos`, {

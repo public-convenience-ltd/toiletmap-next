@@ -2167,7 +2167,7 @@ describe("LocationPicker: a small move is kept when you carry on with the form",
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
-  it("anonymous, or big moves go live: a big move gives only the distance", async () => {
+  it("every change checked, or big moves go live: a big move gives only the distance", async () => {
     // LooForm passes false both for someone every change of theirs is checked for (the save
     // line says so) and for someone whose big moves go live (nothing to check).
     const user = userEvent.setup();

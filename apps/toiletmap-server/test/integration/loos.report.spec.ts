@@ -1,6 +1,8 @@
 /**
- * Report a problem / restore / verify. Signed-in callers act directly; anonymous
- * and blocked ones are queued (the trust rule itself is in loos.trust.spec.ts).
+ * Report a problem / restore / verify. Signed-in callers act directly; blocked ones and
+ * machine-to-machine tokens are queued (the trust rule itself is in loos.trust.spec.ts).
+ * A caller who is not signed in may only verify: a report or restore from one is refused
+ * (loos.contributor-access.spec.ts).
  */
 import { randomBytes } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -23,7 +25,7 @@ import type {
   UpdatesBody,
   VerifyBody,
 } from "./utils/response-types";
-import { bearer } from "./utils/session";
+import { bearer, queuedBearer } from "./utils/session";
 import { callApi, jsonRequest, readJson } from "./utils/test-client";
 
 const fixtures = createFixtureFactory();
@@ -343,7 +345,11 @@ describe("POST /api/loos/:id/report", () => {
     });
 
     it("rejects a malformed id", async () => {
-      const response = await post("/api/loos/short/report", { reason: "not_public" });
+      const response = await post(
+        "/api/loos/short/report",
+        { reason: "not_public" },
+        trustedHeaders(),
+      );
       expect(response.status).toBe(400);
     });
 
@@ -361,22 +367,25 @@ describe("POST /api/loos/:id/report", () => {
   });
 
   describe("queued callers", () => {
-    it("queues an anonymous report as a pending remove change", async () => {
+    it("queues a report as a pending remove change, recording the submitter", async () => {
       const loo = await fixtures.loos.create();
-      const response = await post(`/api/loos/${loo.id}/report`, {
-        reason: "permanently_closed",
-        details: "Boarded up",
-      });
+      const response = await post(
+        `/api/loos/${loo.id}/report`,
+        { reason: "permanently_closed", details: "Boarded up" },
+        blockedHeaders(),
+      );
 
       expect(response.status).toBe(202);
       const body = await readJson<QueuedBody>(response);
       expect(body.queued).toBe(true);
+      expect(body).not.toHaveProperty("reason");
 
       const row = await pendingRow(body.id);
       expect(row?.type).toBe("remove");
       expect(row?.loo_id).toBe(loo.id);
       expect(row?.payload).toEqual({ reason: "permanently_closed", details: "Boarded up" });
-      expect(row?.submitted_by).toBeNull();
+      expect(row?.submitted_by).toBe(BLOCKED_NICKNAME);
+      expect(row?.submitter_sub).toBe(BLOCKED_SUB);
       expect(row?.base_updated_at?.getTime()).toBe(Date.parse(loo.updatedAt ?? ""));
 
       const live = await getPrismaClient().toilets.findUnique({ where: { id: loo.id } });
@@ -399,19 +408,31 @@ describe("POST /api/loos/:id/report", () => {
     });
 
     it("refuses before queueing: 404, already removed and stale base", async () => {
-      const unknown = await post(`/api/loos/${missingId()}/report`, { reason: "not_public" });
+      const unknown = await post(
+        `/api/loos/${missingId()}/report`,
+        { reason: "not_public" },
+        blockedHeaders(),
+      );
       expect(unknown.status).toBe(404);
 
       const removed = await fixtures.loos.create({ active: false });
-      const already = await post(`/api/loos/${removed.id}/report`, { reason: "not_public" });
+      const already = await post(
+        `/api/loos/${removed.id}/report`,
+        { reason: "not_public" },
+        blockedHeaders(),
+      );
       expect(already.status).toBe(409);
       expect((await readJson<StateConflictBody>(already)).error).toBe("already_removed");
 
       const loo = await fixtures.loos.create();
-      const stale = await post(`/api/loos/${loo.id}/report`, {
-        reason: "not_public",
-        baseUpdatedAt: new Date(Date.parse(loo.updatedAt ?? "") - 1000).toISOString(),
-      });
+      const stale = await post(
+        `/api/loos/${loo.id}/report`,
+        {
+          reason: "not_public",
+          baseUpdatedAt: new Date(Date.parse(loo.updatedAt ?? "") - 1000).toISOString(),
+        },
+        blockedHeaders(),
+      );
       expect(stale.status).toBe(409);
       expect((await readJson<ConflictBody>(stale)).error).toBe("conflict");
 
@@ -421,44 +442,35 @@ describe("POST /api/loos/:id/report", () => {
       expect(queued).toBe(0);
     });
 
-    it("applies the anonymous write limiter", async () => {
+    it("applies the queued-write limiter, keyed by the account", async () => {
       const loo = await fixtures.loos.create();
       const limiter = { limit: vi.fn(async () => ({ success: false })) };
       const response = await callApi(
         `/api/loos/${loo.id}/report`,
-        jsonRequest("POST", { reason: "not_public" }, { "cf-connecting-ip": "203.0.113.9" }),
+        jsonRequest(
+          "POST",
+          { reason: "not_public" },
+          { ...blockedHeaders(), "cf-connecting-ip": "203.0.113.9" },
+        ),
         { env: { RATE_LIMIT_ANON_WRITE: limiter } },
       );
       expect(response.status).toBe(429);
-      expect(limiter.limit).toHaveBeenCalledWith({ key: "anon-write:203.0.113.9" });
+      expect(limiter.limit).toHaveBeenCalledWith({ key: `anon-write:user:${BLOCKED_SUB}` });
       expect(await readJson<unknown>(response)).toEqual({
         message: "Too many submissions, please try again in a minute",
         error: "rate_limit_exceeded",
       });
     });
 
-    it("limits an IPv6 caller by its /64, whichever address in it they use", async () => {
-      const loo = await fixtures.loos.create();
-      const limiter = { limit: vi.fn(async () => ({ success: false })) };
-      for (const ip of ["2001:db8:1:2::1", "2001:db8:1:2:aaaa:bbbb:cccc:dddd"]) {
-        const response = await callApi(
-          `/api/loos/${loo.id}/report`,
-          jsonRequest("POST", { reason: "not_public" }, { "cf-connecting-ip": ip }),
-          { env: { RATE_LIMIT_ANON_WRITE: limiter } },
-        );
-        expect(response.status).toBe(429);
-      }
-      expect(limiter.limit.mock.calls).toEqual([
-        [{ key: "anon-write:2001:db8:1:2::/64" }],
-        [{ key: "anon-write:2001:db8:1:2::/64" }],
-      ]);
-    });
-
-    it("still stores the caller's full address with the queued change", async () => {
+    it("stores the caller's full IPv6 address with the queued change", async () => {
       const loo = await fixtures.loos.create();
       const response = await callApi(
         `/api/loos/${loo.id}/report`,
-        jsonRequest("POST", { reason: "not_public" }, { "cf-connecting-ip": "2001:db8:1:2::1" }),
+        jsonRequest(
+          "POST",
+          { reason: "not_public" },
+          { ...blockedHeaders(), "cf-connecting-ip": "2001:db8:1:2::1" },
+        ),
       );
       expect(response.status).toBe(202);
       const row = await pendingRow((await readJson<QueuedBody>(response)).id);
@@ -474,7 +486,7 @@ describe("POST /api/loos/:id/report", () => {
       };
       const response = await callApi(
         `/api/loos/${loo.id}/report`,
-        jsonRequest("POST", { reason: "not_public" }, { "cf-connecting-ip": "203.0.113.9" }),
+        jsonRequest("POST", { reason: "not_public" }, blockedHeaders()),
         { env: { RATE_LIMIT_ANON_WRITE: limiter } },
       );
       expect(response.status).toBe(202);
@@ -552,15 +564,20 @@ describe("POST /api/loos/:id/restore", () => {
     expect(response.status).toBe(200);
   });
 
-  it("queues anonymous and blocked users' restores", async () => {
+  it("queues restores from machine-to-machine tokens and blocked users", async () => {
     const loo = await removedLoo();
 
-    const anonymous = await post(`/api/loos/${loo.id}/restore`, { details: "Open again" });
-    expect(anonymous.status).toBe(202);
-    const anonRow = await pendingRow((await readJson<QueuedBody>(anonymous)).id);
-    expect(anonRow?.type).toBe("restore");
-    expect(anonRow?.payload).toEqual({ details: "Open again" });
-    expect(anonRow?.base_updated_at?.getTime()).toBe(Date.parse(loo.updatedAt ?? ""));
+    const m2m = await post(
+      `/api/loos/${loo.id}/restore`,
+      { details: "Open again" },
+      queuedBearer("report-restorer@clients", { app_metadata: { nickname: "queued-restorer" } }),
+    );
+    expect(m2m.status).toBe(202);
+    const m2mRow = await pendingRow((await readJson<QueuedBody>(m2m)).id);
+    expect(m2mRow?.type).toBe("restore");
+    expect(m2mRow?.payload).toEqual({ details: "Open again" });
+    expect(m2mRow?.base_updated_at?.getTime()).toBe(Date.parse(loo.updatedAt ?? ""));
+    expect(m2mRow?.submitted_by).toBe("queued-restorer");
 
     const blocked = await post(`/api/loos/${loo.id}/restore`, {}, blockedHeaders());
     expect(blocked.status).toBe(202);
@@ -574,7 +591,7 @@ describe("POST /api/loos/:id/restore", () => {
 
   it("returns 409 not_removed for a loo on the map", async () => {
     const loo = await fixtures.loos.create();
-    for (const headers of [trustedHeaders(), {}]) {
+    for (const headers of [trustedHeaders(), blockedHeaders()]) {
       const response = await post(`/api/loos/${loo.id}/restore`, {}, headers);
       expect(response.status).toBe(409);
       expect((await readJson<StateConflictBody>(response)).error).toBe("not_removed");
@@ -660,6 +677,32 @@ describe("POST /api/loos/:id/verify", () => {
 
     const unknown = await callApi(`/api/loos/${missingId()}/verify`, { method: "POST" });
     expect(unknown.status).toBe(404);
+  });
+
+  it("limits an anonymous verify by IP, and an IPv6 caller by its /64", async () => {
+    // Verify is the one write a caller who is not signed in may still send, so the only one
+    // the queued-write limiter keys by IP.
+    const loo = await fixtures.loos.create();
+    const limiter = { limit: vi.fn(async () => ({ success: false })) };
+    for (const ip of ["203.0.113.9", "2001:db8:1:2::1", "2001:db8:1:2:aaaa:bbbb:cccc:dddd"]) {
+      const response = await callApi(
+        `/api/loos/${loo.id}/verify`,
+        { method: "POST", headers: { "cf-connecting-ip": ip } },
+        { env: { RATE_LIMIT_ANON_WRITE: limiter } },
+      );
+      expect(response.status).toBe(429);
+      expect(await readJson<unknown>(response)).toEqual({
+        message: "Too many submissions, please try again in a minute",
+        error: "rate_limit_exceeded",
+      });
+    }
+    expect(limiter.limit.mock.calls).toEqual([
+      [{ key: "anon-write:203.0.113.9" }],
+      [{ key: "anon-write:2001:db8:1:2::/64" }],
+      [{ key: "anon-write:2001:db8:1:2::/64" }],
+    ]);
+    const row = await getPrismaClient().toilets.findUnique({ where: { id: loo.id } });
+    expect(row?.verified_at).toBeNull();
   });
 
   it("rate-limits anonymous callers but not signed-in ones", async () => {
@@ -778,7 +821,7 @@ describe("moderation alerts", () => {
       jsonRequest(
         "POST",
         { reason: "other", details: "Secret details" },
-        { "cf-connecting-ip": "198.51.100.7" },
+        { ...blockedHeaders(), "cf-connecting-ip": "198.51.100.7" },
       ),
       { env: { MODERATION_SLACK_WEBHOOK: WEBHOOK }, ctx },
     );
@@ -793,6 +836,8 @@ describe("moderation alerts", () => {
     );
     expect(calls[0]?.body).not.toContain("Secret details");
     expect(calls[0]?.body).not.toContain("198.51.100.7");
+    expect(calls[0]?.body).not.toContain(BLOCKED_SUB);
+    expect(calls[0]?.body).not.toContain(BLOCKED_NICKNAME);
     expect(calls[0]?.body).not.toContain(loo.id);
   });
 
@@ -803,9 +848,10 @@ describe("moderation alerts", () => {
 
     const queued = await callApi(
       `/api/loos/${loo.id}/report`,
-      jsonRequest("POST", { reason: "not_public" }),
+      jsonRequest("POST", { reason: "not_public" }, blockedHeaders()),
       { ctx },
     );
+    expect(queued.status).toBe(202);
     cleanupManager.trackPendingChange((await readJson<QueuedBody>(queued)).id);
     const direct = await callApi(
       `/api/loos/${loo.id}/report`,
