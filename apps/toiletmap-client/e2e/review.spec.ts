@@ -1,4 +1,6 @@
-import { e2eName, getLoo } from "./support/api";
+import { e2eName, getLoo, stable } from "./support/api";
+import { getPendingChangesForLoo } from "./support/db";
+import { CLIENT_URL } from "./support/env";
 import { contributorTest, expect, authedTest as test } from "./support/fixtures";
 import {
   enterCoordinates,
@@ -124,6 +126,62 @@ test.describe("review sheet", () => {
       await expect(form.review.getByRole("button", { name: "Send for review" })).toBeVisible();
       await form.backToEditing.click();
       expect((await getLoo(loo.id)).name).toBe(loo.name);
+    },
+  );
+
+  // Signed-in changes the e2e server queues (it blocks nobody and is never in queue mode): the
+  // queued screen, and the toilet waits for a moderator.
+  contributorTest(
+    "a contributor's move over 50 m is queued for review, and the toilet stays as it was",
+    async ({ page, loos }) => {
+      const loo = await loos.create({}, "review queued move");
+      const before = await getLoo(loo.id);
+      const origin = loo.location ?? { lat: 0, lng: 0 };
+      const form = await openEditForm(page, loo.id);
+      await enterCoordinates(page, {
+        lat: Number((origin.lat + 0.002).toFixed(6)),
+        lng: origin.lng,
+      });
+
+      const put = nextSave(page, "PUT");
+      const answer = page.waitForResponse(
+        (res) =>
+          res.request().method() === "PUT" && new URL(res.url()).pathname === `/api/loos/${loo.id}`,
+      );
+      await form.save.click();
+      await expect(form.review.getByRole("button", { name: "Send for review" })).toBeVisible();
+      await form.confirm.click();
+      const request = await put;
+      // Sent to the client's own /api proxy, never straight to toiletmap-server.
+      expect(new URL(request.url()).origin).toBe(new URL(CLIENT_URL).origin);
+      expect(Object.keys(jsonBody(request)).sort()).toEqual(["baseUpdatedAt", "location"]);
+      const response = await answer;
+      expect(response.status()).toBe(202);
+      expect(await response.json()).toMatchObject({ queued: true });
+
+      await expect(
+        page.getByText("Thanks — a moderator will review your suggestion"),
+      ).toBeVisible();
+      await expect(page.getByText(/awaiting review by a moderator/)).toBeVisible();
+      await expect(page.getByRole("link", { name: "View this toilet" })).toHaveAttribute(
+        "href",
+        `/loos/${loo.id}`,
+      );
+      // Signed in: the change waits on their contributions page, and no sign-in is offered.
+      await expect(page.getByRole("link", { name: "your contributions" })).toHaveAttribute(
+        "href",
+        "/contributions",
+      );
+      await expect(page.getByRole("link", { name: /^Sign in to keep track/ })).toHaveCount(0);
+
+      const pending = await getPendingChangesForLoo(loo.id);
+      for (const row of pending) loos.trackPendingChange(row.id);
+      expect(pending).toHaveLength(1);
+      expect(pending[0]).toMatchObject({ type: "update", status: "pending" });
+      expect(Object.keys(pending[0]?.payload ?? {})).toEqual(["location"]);
+      expect(pending[0]?.base_updated_at?.toISOString()).toBe(before.updatedAt);
+      // The toilet itself is untouched until a moderator approves.
+      expect(stable(await getLoo(loo.id))).toEqual(stable(before));
     },
   );
 

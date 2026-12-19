@@ -8,14 +8,11 @@ import BaseLayout from "../../layouts/BaseLayout.astro";
 
 import { loadWriteAccess } from "../../server/writeAccess";
 import { pageTitle } from "../../utils/seo";
-import { hasSignedInFlag } from "../../utils/session";
 
-// Only a signed-in flag goes to LooForm, never the access token: the island posts to the
-// same-origin /api/* proxy, which attaches the token server-side.
-const isAuthenticated = hasSignedInFlag(Astro.cookies);
-// Whether this visitor may add a toilet (signed out while contributing needs an account: the
-// sign-in prompt instead of the form), and the form's copy ("goes live straight away" vs "a
-// moderator will check"). The API decides on every write.
+// Whether this visitor may add a toilet (signed out: the sign-in prompt instead of the form),
+// and the form's copy ("goes live straight away" vs "a moderator will check"). The API decides
+// on every write. LooForm never gets the access token: the island posts to the same-origin
+// /api/* proxy, which attaches it server-side.
 const writeAccess = await loadWriteAccess({
   env,
   url: Astro.url,
@@ -33,7 +30,6 @@ const returnTo = `${Astro.url.pathname}${Astro.url.search}`;
   writeAccess.signInRequired ? (
     <SignInToContribute kind="add" returnTo={returnTo} />
   ) : (
-
     <BaseLayout
       title={pageTitle("Add a toilet")}
       description="Add a public toilet to the Toilet Map: where it is, when it's open and what it has."
@@ -45,7 +41,6 @@ const returnTo = `${Astro.url.pathname}${Astro.url.search}`;
             client:only="preact"
             mode="add"
             initialView={initialView}
-            isAuthenticated={isAuthenticated}
             canWriteDirectly={writeAccess.direct}
             queueMode={writeAccess.queueMode}
           />

@@ -400,7 +400,7 @@ test.describe("banner screenshots @screenshots", () => {
   );
 });
 
-// Signed in: signed out, while contributing needs an account, /loos/add is the sign-in prompt.
+// Signed in: signed out, /loos/add is the sign-in prompt.
 authedTest.describe("banner screenshots, signed in @screenshots", () => {
   authedTest(
     "add form: the error summary",

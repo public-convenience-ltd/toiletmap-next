@@ -762,7 +762,7 @@ describe("ToiletDetailsPanel", () => {
         expect(init.method).toBe("POST");
       });
 
-      it("still verifies for a signed-out visitor when contributing needs an account", async () => {
+      it("still verifies for a signed-out visitor", async () => {
         const user = userEvent.setup();
         setSignedInCookie(false);
         fetchMock.mockResolvedValue(
@@ -1084,7 +1084,7 @@ describe("ToiletDetailsPanel", () => {
 
       it("sends nothing and asks to sign in again when the session has ended since load", async () => {
         const user = userEvent.setup();
-        fetchMock.mockResolvedValue(jsonResponse(202, { queued: true, id: "pending-anon" }));
+        fetchMock.mockResolvedValue(jsonResponse(202, { queued: true, id: "pending-1" }));
         render(<ToiletDetailsPanel toilet={removedToilet} onClose={noop} canWriteDirectly />);
 
         await openPrompt(user);
@@ -1106,7 +1106,7 @@ describe("ToiletDetailsPanel", () => {
       it("still sends a visitor's request to restore when they were not signed in", async () => {
         const user = userEvent.setup();
         setSignedInCookie(false);
-        fetchMock.mockResolvedValue(jsonResponse(202, { queued: true, id: "pending-anon" }));
+        fetchMock.mockResolvedValue(jsonResponse(202, { queued: true, id: "pending-1" }));
         render(<ToiletDetailsPanel toilet={removedToilet} onClose={noop} />);
 
         await openPrompt(user);
@@ -1175,7 +1175,7 @@ describe("ToiletDetailsPanel", () => {
         expect(location.search).toBe("");
       });
 
-      describe("when contributing needs an account and the visitor is signed out", () => {
+      describe("when the visitor is signed out", () => {
         const signInHref = `/auth/login?returnTo=${encodeURIComponent(`/loos/${ID}?restore=1`)}`;
 
         it("links to sign in, back to the restore prompt, instead of a restore button", () => {
@@ -1199,23 +1199,25 @@ describe("ToiletDetailsPanel", () => {
           expect(screen.getByRole("link", { name: RESTORE_SIGN_IN_LABEL })).toBeInTheDocument();
           expect(location.search).toBe("");
         });
+      });
 
-        it("asks to sign in when a restore is refused for want of an account", async () => {
-          // The page said anonymous changes were allowed, then the setting changed.
-          const user = userEvent.setup();
-          setSignedInCookie(false);
-          fetchMock.mockResolvedValue(
-            jsonResponse(401, { error: "sign_in_required", message: "Sign in" }),
-          );
-          render(<ToiletDetailsPanel toilet={removedToilet} onClose={noop} />);
+      it("says the sign-in has expired when a restore is refused for want of an account", async () => {
+        // Signed in at load, but the server saw no account (401 sign_in_required).
+        const user = userEvent.setup();
+        fetchMock.mockResolvedValue(
+          jsonResponse(401, { error: "sign_in_required", message: "Sign in" }),
+        );
+        render(<ToiletDetailsPanel toilet={removedToilet} onClose={noop} pendingAccount="a1" />);
 
-          await openPrompt(user);
-          await user.click(screen.getByRole("button", { name: "Restore it" }));
+        await openPrompt(user);
+        await user.click(screen.getByRole("button", { name: "Restore it" }));
 
-          expect(await screen.findByText(/You need to sign in to do that/)).toBeInTheDocument();
-          expect(screen.getByRole("link", { name: "Sign in" })).toHaveAttribute("href", signInHref);
-          expect(screen.queryByText(RESTORE_QUEUED_MESSAGE)).toBeNull();
-        });
+        expect(await screen.findByText(/Your sign-in has expired/)).toBeInTheDocument();
+        expect(screen.getByRole("link", { name: "Sign in again" })).toHaveAttribute(
+          "href",
+          `/auth/login?returnTo=${encodeURIComponent(`/loos/${ID}?restore=1`)}`,
+        );
+        expect(screen.queryByText(RESTORE_QUEUED_MESSAGE)).toBeNull();
       });
     });
 

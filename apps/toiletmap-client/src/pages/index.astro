@@ -10,8 +10,8 @@ import { siteJsonLd } from "../utils/seo";
 import { hasSignedInFlag } from "../utils/session";
 
 // For the details panel: its copy ("goes live straight away" vs "a moderator will check"), and
-// whether restoring needs the visitor to sign in first. The API decides on every write. Asked
-// of the server alongside the page's other loads.
+// whether the visitor is signed out, so restoring offers sign-in first. The API decides on every
+// write. A signed-in visitor's is asked of the server alongside the page's other loads.
 const writeAccess = await loadWriteAccess({
   env,
   url: Astro.url,

@@ -8,7 +8,6 @@ import {
   type LooInput,
   randomFixtureLocation,
 } from "./api";
-import { type ContributorAccess, withContributorAccess } from "./contributorAccess";
 import { deleteLoos, deletePendingChanges } from "./db";
 import { CLIENT_URL } from "./env";
 import { blockRemoteHosts } from "./network";
@@ -26,13 +25,6 @@ interface LooFactory {
 
 type TestFixtures = {
   loos: LooFactory;
-  /**
-   * The `contributor_access` a describe needs (`test.use({ contributorAccess: "anonymous" })`),
-   * or null for tests that work under either (support/contributorAccess.ts).
-   */
-  contributorAccess: ContributorAccess | null;
-  /** Holds `contributorAccess` for the whole test, when it is set. */
-  contributorAccessHeld: undefined;
 };
 
 type WorkerFixtures = {
@@ -57,29 +49,7 @@ async function signInThroughMockAuth(page: Page): Promise<void> {
   );
 }
 
-/** How long a test that needs a `contributor_access` may wait for the others that need one. */
-const CONTRIBUTOR_ACCESS_WAIT_MS = 300_000;
-
 export const test = base.extend<TestFixtures, WorkerFixtures>({
-  contributorAccess: [null, { option: true }],
-
-  contributorAccessHeld: [
-    async ({ contributorAccess }, use, testInfo) => {
-      if (!contributorAccess) {
-        await use(undefined);
-        return;
-      }
-      // Waiting for the lock, and up to ~20 s for a changed value to reach the site.
-      testInfo.setTimeout(testInfo.timeout + CONTRIBUTOR_ACCESS_WAIT_MS + 60_000);
-      await withContributorAccess(
-        contributorAccess,
-        () => use(undefined),
-        CONTRIBUTOR_ACCESS_WAIT_MS,
-      );
-    },
-    { auto: true },
-  ],
-
   context: async ({ context }, use) => {
     await blockRemoteHosts(context);
     await use(context);

@@ -1,16 +1,18 @@
 import type { Page } from "@playwright/test";
-import { reportLooViaApi } from "./support/api";
+import { getLoo, reportLooViaApi, stable } from "./support/api";
 import { getPendingChangesForLoo } from "./support/db";
+import { CLIENT_URL } from "./support/env";
 import { expect, test } from "./support/fixtures";
 import { looForm } from "./support/form";
 import { expectNoHorizontalOverflow } from "./support/layout";
 import { detailsPanel, detailsPanelHeading, expectDetailsExpanded } from "./support/map";
 
 /**
- * Contributing needs an account (`contributor_access` is `account`, the default): signed out,
- * /loos/add, /loos/:id/edit and /loos/:id/remove show "Want to contribute toilet data?" at the
- * same URL, and signing in from there comes back to exactly that URL, query and all. The
- * details panel's actions lead there too, and "Yes" still works without an account.
+ * Contributing (add, edit, report, restore) needs an account: signed out, /loos/add,
+ * /loos/:id/edit and /loos/:id/remove show "Want to contribute toilet data?" at the same URL,
+ * and signing in from there comes back to exactly that URL, query and all. The details panel's
+ * actions lead there too, and "Yes" still works without an account (verify.spec.ts), as does
+ * feedback (feedback.spec.ts).
  */
 
 const PROMPT_HEADING = "Want to contribute toilet data?";
@@ -30,9 +32,7 @@ async function expectPrompt(page: Page, lead: string) {
   await expect(page.locator("main form")).toHaveCount(0);
 }
 
-test.describe("signed out, while contributing needs an account", () => {
-  test.use({ contributorAccess: "account" });
-
+test.describe("signed out", () => {
   test("add: the prompt at the same URL; signing in returns to the form with the query intact", async ({
     page,
   }) => {
@@ -141,5 +141,30 @@ test.describe("signed out, while contributing needs an account", () => {
     await expect(page.getByRole("heading", { name: "Is it still here?" })).toBeVisible();
     await expect(page.getByRole("button", { name: "Restore it" })).toBeVisible();
     expect(await getPendingChangesForLoo(loo.id)).toEqual([]);
+  });
+
+  test("an add, edit, report or restore sent without signing in is refused, and nothing is queued", async ({
+    request,
+    loos,
+  }) => {
+    // Through the site's own /api proxy, as a page would send it (its Origin, no session).
+    const loo = await loos.create({}, "prompt refused");
+    const before = await getLoo(loo.id);
+    const headers = { origin: new URL(CLIENT_URL).origin };
+    const writes = [
+      request.post("/api/loos", { headers, data: { name: "Never saved" } }),
+      request.put(`/api/loos/${loo.id}`, {
+        headers,
+        data: { notes: "Never saved", baseUpdatedAt: before.updatedAt },
+      }),
+      request.post(`/api/loos/${loo.id}/report`, { headers, data: { reason: "not_public" } }),
+      request.post(`/api/loos/${loo.id}/restore`, { headers, data: {} }),
+    ];
+    for (const res of await Promise.all(writes)) {
+      expect(res.status(), res.url()).toBe(401);
+      expect(await res.json()).toMatchObject({ error: "sign_in_required" });
+    }
+    expect(await getPendingChangesForLoo(loo.id)).toEqual([]);
+    expect(stable(await getLoo(loo.id))).toEqual(stable(before));
   });
 });

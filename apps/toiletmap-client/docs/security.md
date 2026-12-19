@@ -149,10 +149,9 @@ browser never calls toiletmap-server directly.
 - **Server-side reads with the token**: a page that says whether changes go live asks
   `GET /api/loos/write-access` straight upstream, not through the proxy, with the cookie's
   token as a bearer token (`src/server/writeAccess.ts`). Only `direct`, the queue-mode flag,
-  `largeMovesDirect` and `signInRequired` reach the page. A signed-out visitor's page asks with
-  no token, and the worker reuses that answer for `SIGNED_OUT_ANSWER_CACHE_MS`; when the server
-  cannot answer, `signInRequired` is true (the add, edit and report pages then show the
-  sign-in prompt). `/contributions` asks `GET /api/contributions` the same way
+  `largeMovesDirect` and `signInRequired` reach the page. A signed-out visitor's page asks
+  nothing: `signInRequired` is true, and the add, edit and report pages show the sign-in
+  prompt. `/contributions` asks `GET /api/contributions` the same way
   (`src/server/contributions.ts`, `fetchApiAsVisitor`); the page is `no-store`.
 - **Exception, feedback**: `POST /api/feedback` may come with no `Origin` (the Flutter app
   sends none) and never gets the token.
@@ -214,8 +213,8 @@ such as `/api/auth/me` and legacy-only static files are 404s.
   The old `user_info` cookie is deleted at sign-in and sign-out. The session cookies all expire
   with the access token, with no refresh. When the flag has gone since the page loaded, the contribution
   forms send nothing and ask the visitor to sign in again (`sessionEndedSinceLoad` in
-  `src/utils/siteNav.ts`), so the change is neither queued as anonymous nor refused with the
-  server's `sign_in_required`. The draft is kept for when they come back.
+  `src/utils/siteNav.ts`) rather than have it refused with the server's `sign_in_required`.
+  The draft is kept for when they come back.
 - **`safeReturnTo`** (`src/utils/returnTo.ts`) accepts only a same-origin path. It refuses
   absolute and protocol-relative URLs, backslashes, control characters, other schemes, the
   same tricks percent-encoded up to three times, and the sign-in routes themselves (so

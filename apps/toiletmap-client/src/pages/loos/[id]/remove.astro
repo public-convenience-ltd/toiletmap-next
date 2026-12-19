@@ -14,20 +14,18 @@ import { loadWriteAccess } from "../../../server/writeAccess";
 import { isPlausibleLooId, notFoundResponse } from "../../../utils/looPage";
 import { looDisplayName } from "../../../utils/looSeo";
 import { pageTitle } from "../../../utils/seo";
-import { hasSignedInFlag } from "../../../utils/session";
 
 const { id } = Astro.params;
 
-const isAuthenticated = hasSignedInFlag(Astro.cookies);
 // Whose "You suggested a change" notices this visitor sees. Per visitor, like the write access:
 // the page is rendered for each request and never stored in a shared cache.
 const pendingAccount = await pendingAccountKey(Astro.cookies);
 
 // SSR fetch goes straight upstream (service binding or PUBLIC_API_URL), not via the proxy.
-// Whether this visitor may report (signed out while contributing needs an account: the sign-in
-// prompt instead of the report flow), and its copy ("goes live straight away" vs "a moderator
-// will check"). The API decides on every write. Asked of the server alongside the toilet, which
-// is loaded either way: an unknown toilet is a 404 for everyone.
+// Whether this visitor may report (signed out: the sign-in prompt instead of the report flow),
+// and its copy ("goes live straight away" vs "a moderator will check"). The API decides on every
+// write. Loaded alongside the toilet, which is loaded either way: an unknown toilet is a 404 for
+// everyone.
 // An id that cannot exist is a 404 without asking the API anything.
 if (!isPlausibleLooId(id)) return notFoundResponse();
 const [writeAccess, load] = await Promise.all([
@@ -68,7 +66,6 @@ const returnTo = `${Astro.url.pathname}${Astro.url.search}`;
           <ReportProblem
             client:only="preact"
             loo={toilet}
-            isAuthenticated={isAuthenticated}
             canWriteDirectly={writeAccess.direct}
             queueMode={writeAccess.queueMode}
             pendingAccount={pendingAccount}

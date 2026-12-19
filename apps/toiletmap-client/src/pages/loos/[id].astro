@@ -37,8 +37,8 @@ const developer = developerInfo({
 });
 
 // For the details panel: its copy ("goes live straight away" vs "a moderator will check"), and
-// whether restoring needs the visitor to sign in first. The API decides on every write. Asked
-// of the server alongside the page's other loads.
+// whether the visitor is signed out, so restoring offers sign-in first. The API decides on every
+// write. A signed-in visitor's is asked of the server alongside the page's other loads.
 // An id that cannot exist is a 404 without asking the API anything.
 if (!isPlausibleLooId(id)) return notFoundResponse();
 const [writeAccess, load] = await Promise.all([

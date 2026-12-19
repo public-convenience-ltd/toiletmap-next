@@ -73,8 +73,7 @@ test.describe("key-state screenshots @screenshots", () => {
   });
 });
 
-// Signed in: signed out, while contributing needs an account, the forms are the sign-in prompt
-// (below).
+// Signed in: signed out, the forms are the sign-in prompt (below).
 authedTest.describe("key-state screenshots, signed in @screenshots", () => {
   authedTest("edit form, review sheet and discard dialog", async ({ page, loos }, testInfo) => {
     const loo = await loos.create({}, "screenshot form");
@@ -112,8 +111,6 @@ authedTest.describe("key-state screenshots, signed in @screenshots", () => {
 });
 
 test.describe("key-state screenshots, the sign-in prompt @screenshots", () => {
-  test.use({ contributorAccess: "account" });
-
   test("sign-in prompt: add", async ({ page }, testInfo) => {
     await page.goto("/loos/add?lat=51.5034&lng=-0.1276&zoom=17");
     await expect(page.getByRole("heading", { level: 1 })).toHaveText(

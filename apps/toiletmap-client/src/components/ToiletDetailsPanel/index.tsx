@@ -143,9 +143,9 @@ export interface ToiletDetailsPanelProps {
    */
   canWriteDirectly?: boolean;
   /**
-   * The viewer is signed out and restoring needs an account (`signInRequired` from the page's
-   * loadWriteAccess): the restore button is a link to sign in, back to this toilet with the
-   * restore prompt open, and the prompt itself never opens.
+   * The viewer is signed out (`signInRequired` from the page's loadWriteAccess), and restoring
+   * needs an account: the restore button is a link to sign in, back to this toilet with the
+   * restore prompt open, and the prompt itself never opens. "Yes" (verify) needs no account.
    */
   signInRequired?: boolean;
   /**
@@ -445,7 +445,7 @@ function FullDetails({
   useEffect(function openRestorePromptFromLink() {
     if (!hasRestoreParam(toilet.id)) return;
     stripRestoreParam();
-    // Signed out, while restoring needs an account: the sign-in link stays in its place.
+    // Signed out: the sign-in link stays in its place.
     if (canRestore && !signInRequired) setRestoreOpen(true);
   }, []);
 
@@ -594,22 +594,13 @@ function FullDetails({
       case "notFound":
         return line("error", "We couldn't find this toilet — it may have been deleted.");
       case "auth":
-        // Never signed in on this page (no account key), and contributing needs an account now.
-        return r.signInRequired && !pendingAccount
-          ? line(
-              "error",
-              <>
-                {WRITE_MESSAGES.signInRequired}. <a href={restoreSignInHref}>Sign in</a> to restore
-                it.
-              </>,
-            )
-          : line(
-              "error",
-              <>
-                {WRITE_MESSAGES.signInExpired}. <a href={restoreSignInHref}>Sign in again</a> to
-                restore it.
-              </>,
-            );
+        return line(
+          "error",
+          <>
+            {WRITE_MESSAGES.signInExpired}. <a href={restoreSignInHref}>Sign in again</a> to restore
+            it.
+          </>,
+        );
       case "rateLimited":
         return line("error", WRITE_MESSAGES.rateLimited);
       case "paused":
@@ -769,9 +760,10 @@ function FullDetails({
               </div>
             )}
             {/* A signed-in user's restore is applied straight away and the server ignores its
-              details. Known trade-off: a blocked user (or a session that expired after render)
-              looks signed in here, so their restore is queued with no note; the result then
-              says why a moderator checks it. */}
+              details. Known trade-off: a blocked user the page's answer missed looks trusted
+              here, so their restore is queued with no note; the result then says why a
+              moderator checks it. After a session that ended since render, the result asks to
+              sign in again. */}
             {!canWriteDirectly && (
               <div className={styles.restoreField}>
                 <label htmlFor={`${uid}-restore-details`} className={styles.restoreLabel}>

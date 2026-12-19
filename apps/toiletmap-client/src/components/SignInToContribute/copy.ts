@@ -1,8 +1,8 @@
 /**
  * The words of the "Want to contribute toilet data?" page (SignInToContribute.astro), which a
- * signed-out visitor sees in place of the add, edit and report forms while contributing needs
- * an account (`signInRequired` in src/server/writeAccess.ts). Based on the old site's sign-in
- * page (`src/pages/login.page.tsx` in public-convenience-ltd/toiletmap).
+ * signed-out visitor sees in place of the add, edit and report forms (`signInRequired` in
+ * src/server/writeAccess.ts). Based on the old site's sign-in page (`src/pages/login.page.tsx`
+ * in public-convenience-ltd/toiletmap).
  *
  * The definition and the examples are the About page's own words
  * (src/content/pages/about.md, "Publicly Accessible Toilets"); copy.test.ts fails when the

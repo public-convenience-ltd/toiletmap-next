@@ -4,8 +4,9 @@ import { toasts } from "./support/form";
 import { detailsPanelHeading, expectDetailsExpanded } from "./support/map";
 
 /**
- * "Is this information correct? Yes" (POST /api/loos/:id/verify) works for anyone and bumps
- * verified_at only.
+ * "Is this information correct? Yes" (POST /api/loos/:id/verify) works for anyone, signed out
+ * too (no account is needed to verify, though one is needed to edit), and bumps verified_at
+ * only.
  */
 
 const VERIFY_LABEL = "Yes, this information is correct";
@@ -20,15 +21,13 @@ const formatDate = (date: Date) =>
   }).format(date);
 
 test.describe("verify", () => {
-  // The default: no account is needed to verify, though one is needed to edit.
-  test.use({ contributorAccess: "account" });
-
-  test("an anonymous 'Yes' updates Last verified", async ({ page, loos }) => {
-    const loo = await loos.create({}, "verify anonymous");
+  test("a signed-out 'Yes' updates Last verified", async ({ page, context, loos }) => {
+    const loo = await loos.create({}, "verify signed out");
     const before = await getLoo(loo.id);
     expect(before.verifiedAt ?? null).toBeNull();
 
     await page.goto(`/loos/${loo.id}`);
+    expect((await context.cookies()).map((c) => c.name)).not.toContain("access_token");
     await expect(detailsPanelHeading(page)).toHaveText(loo.name ?? "");
     // The deep link opens the panel expanded: the verify prompt is in its details.
     await expectDetailsExpanded(page);

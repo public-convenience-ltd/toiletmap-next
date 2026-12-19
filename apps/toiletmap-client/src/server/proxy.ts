@@ -74,25 +74,21 @@ export function fetchApi(
 }
 
 /**
- * A page's own read upstream as the visitor: their access token as a bearer token (never the
- * cookie), or none for a visitor who is not signed in, and their IP, so the API's rate limits
- * see them, not the worker. For the pages that ask what only the visitor's account can see
- * (`loadWriteAccess`, `loadContributions`).
+ * A page's own read upstream as the signed-in visitor: their access token as a bearer token
+ * (never the cookie) and their IP, so the API's rate limits see them, not the worker. For the
+ * pages that ask what only the visitor's account can see (`loadWriteAccess`,
+ * `loadContributions`).
  */
 export function fetchApiAsVisitor(
   env: ApiEnv,
   requestUrl: URL,
   pathAndQuery: string,
-  {
-    token,
-    clientIp,
-    signal,
-  }: { token: string | null; clientIp?: string | null; signal?: AbortSignal },
+  { token, clientIp, signal }: { token: string; clientIp?: string | null; signal?: AbortSignal },
 ): Promise<Response> {
   return fetchApi(env, requestUrl, pathAndQuery, {
     headers: {
       accept: "application/json",
-      ...(token ? { authorization: `Bearer ${token}` } : {}),
+      authorization: `Bearer ${token}`,
       ...(clientIp ? { "cf-connecting-ip": clientIp, "x-forwarded-for": clientIp } : {}),
     },
     signal,

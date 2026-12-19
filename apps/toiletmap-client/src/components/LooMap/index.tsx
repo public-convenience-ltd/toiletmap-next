@@ -134,8 +134,8 @@ interface LooMapProps {
   /** Moderators are checking every change (queue mode): shown in the developer tools. */
   queueMode?: boolean;
   /**
-   * The visitor is signed out and restoring a toilet needs an account: the details panel offers
-   * sign-in instead of the restore prompt (see ToiletDetailsPanel).
+   * The visitor is signed out: the details panel offers sign-in instead of the restore prompt
+   * (see ToiletDetailsPanel).
    */
   signInRequired?: boolean;
   /** Passed to the details panel: whose pending notices it shows (see ToiletDetailsPanel). */

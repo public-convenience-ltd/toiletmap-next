@@ -74,11 +74,8 @@ export type ChangeOutcome =
   /** 409 `conflict`: someone changed the toilet since it was loaded. */
   | { kind: "conflict"; current: LooDetail | null }
   | { kind: "notFound" }
-  /**
-   * 401: the session expired, or it ended since the page loaded and nothing was sent; or
-   * (`signInRequired`) the visitor is not signed in and contributing needs an account.
-   */
-  | { kind: "auth"; signInRequired: boolean }
+  /** 401: the session expired, or it ended since the page loaded and nothing was sent. */
+  | { kind: "auth" }
   | { kind: "rateLimited" }
   /** 503 `read_only`: editing is paused by the server's write kill switch. */
   | { kind: "paused" }
@@ -148,8 +145,8 @@ async function sendChange(
   signedInAtLoad: boolean,
 ): Promise<ChangeOutcome> {
   // Signed in at page load, but the session has ended since: sent now, the change would be
-  // queued as anonymous. Not sent: every caller asks the visitor to sign in again, as for a 401.
-  if (sessionEndedSinceLoad(signedInAtLoad)) return { kind: "auth", signInRequired: false };
+  // refused. Not sent: every caller asks the visitor to sign in again, as for a 401.
+  if (sessionEndedSinceLoad(signedInAtLoad)) return { kind: "auth" };
   const result = await post(looPath(id, action), payload);
   if (!result) return { kind: "error", message: NETWORK_MESSAGE };
   const outcome = readWriteResponse(result.status, result.body);
@@ -159,7 +156,7 @@ async function sendChange(
       await applyWriteLocally(id, outcome.body, { removes: action === "report" });
       return { kind: "applied", loo: outcome.body as LooDetail };
     case "unchanged":
-      // Only an anonymous edit answers this: a report or restore never does.
+      // Only an edit that would have been queued answers this: a report or restore never does.
       return UNEXPECTED_RESPONSE;
     case "conflict":
       if (outcome.code === "already_removed") return { kind: "alreadyRemoved" };
