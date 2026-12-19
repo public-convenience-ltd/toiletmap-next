@@ -68,12 +68,15 @@ describe("ExplorerOverview", () => {
       "Free90% of toilets we have an answer for9,000 yes · 1,000 no · answers for 83% of toilets (10,000 of 12,000)",
       "Baby changing100% of toilets we have an answer for3,000 yes · 0 no · answers for 25% of toilets (3,000 of 12,000)",
       "RADAR key17% of toilets we have an answer for1,200 yes · 6,000 no · answers for 60% of toilets (7,200 of 12,000)",
-      "Gender neutralToo few answers for a share9 of 11 answers say yes9 yes · 2 no · answers for under 1% of toilets (11 of 12,000)",
+      // "<1%" on screen, "less than 1%" to screen readers.
+      "Gender neutral82% of toilets we have an answer for9 yes · 2 no · answers for <1%less than 1% of toilets (11 of 12,000)",
       "Verified in the last year20% of all toilets2,400 verified · 9,600 not verified · share of all toilets",
     ]);
-    for (const track of list.querySelectorAll("span[aria-hidden='true']")) {
-      expect(track.textContent).toBe("");
-    }
+    // Hidden from screen readers: the bars, and "<1%" (read out as "less than 1%" instead).
+    const hiddenText = [...list.querySelectorAll("span[aria-hidden='true']")]
+      .map((hidden) => hidden.textContent)
+      .filter(Boolean);
+    expect(hiddenText).toEqual(["<1%"]);
   });
 
   it("says once what the figures are of, beside the key", () => {
@@ -135,33 +138,70 @@ describe("ExplorerOverview", () => {
     expect(segments[1].style.width).toBe("");
   });
 
-  it("gives counts, not a share or a bar, under 30 answers", () => {
-    render(<ExplorerOverview statistics={statistics} />);
-    const [allGender] = screen
-      .getAllByRole("listitem")
-      .filter((item) => item.textContent?.startsWith("Gender neutral"));
-    expect(allGender.querySelector("span[aria-hidden='true']")).toBeNull();
-    expect(allGender.querySelector("strong")).toHaveTextContent("9 of 11");
+  const withAnswers = (
+    change: Partial<NonNullable<ExplorerStatistics["featureAnswers"]>>,
+  ): ExplorerStatistics => ({
+    ...statistics,
+    featureAnswers: {
+      ...(statistics.featureAnswers as NonNullable<ExplorerStatistics["featureAnswers"]>),
+      ...change,
+    },
   });
+  const rowFor = (label: string) =>
+    screen.getAllByRole("listitem").filter((item) => item.textContent?.startsWith(label))[0];
 
-  it("says when there are no answers, without dividing by zero", () => {
+  it("gives a share and a bar however few the answers", () => {
     render(
       <ExplorerOverview
-        statistics={{
-          ...statistics,
-          featureAnswers: {
-            ...(statistics.featureAnswers as NonNullable<ExplorerStatistics["featureAnswers"]>),
-            radar: { yes: 0, no: 0, unknown: 12000 },
-          },
-        }}
+        statistics={withAnswers({
+          accessible: { yes: 1, no: 0, unknown: 11999 },
+          noPayment: { yes: 9, no: 20, unknown: 11971 },
+        })}
       />,
     );
-    const [radar] = screen
-      .getAllByRole("listitem")
-      .filter((item) => item.textContent?.startsWith("RADAR key"));
-    expect(radar).toHaveTextContent(
-      "RADAR keyNo answers yet.Answers for 0% of toilets (0 of 12,000)",
+    const one = rowFor("Accessible");
+    expect(one.querySelector("strong")).toHaveTextContent("100%");
+    expect(one.querySelectorAll("[aria-hidden='true'] > span")).toHaveLength(1);
+    expect(one).toHaveTextContent(
+      "1 yes · 0 no · answers for <1%less than 1% of toilets (1 of 12,000)",
     );
+    const few = rowFor("Free");
+    expect(few.querySelector("strong")).toHaveTextContent("31%");
+    expect(few.querySelectorAll("[aria-hidden='true'] > span")).toHaveLength(2);
+    expect(screen.queryByText(/few answers/i)).toBeNull();
+  });
+
+  it("writes extreme shares as figures, in words only for screen readers", () => {
+    render(
+      <ExplorerOverview
+        statistics={withAnswers({
+          accessible: { yes: 1, no: 999, unknown: 0 },
+          noPayment: { yes: 999, no: 1, unknown: 0 },
+          babyChange: { yes: 0, no: 40, unknown: 0 },
+          radar: { yes: 40, no: 0, unknown: 0 },
+        })}
+      />,
+    );
+    const figure = (label: string) => rowFor(label).querySelector("strong [aria-hidden='true']");
+    expect(rowFor("Accessible").querySelector("strong")).toHaveTextContent("<1%less than 1%");
+    expect(figure("Accessible")).toHaveTextContent(/^<1%$/);
+    expect(rowFor("Free").querySelector("strong")).toHaveTextContent(">99%more than 99%");
+    expect(figure("Free")).toHaveTextContent(/^>99%$/);
+    expect(rowFor("Baby changing").querySelector("strong")).toHaveTextContent(/^0%$/);
+    expect(rowFor("RADAR key").querySelector("strong")).toHaveTextContent(/^100%$/);
+    expect(screen.queryByText(/under 1%|over 99%/)).toBeNull();
+  });
+
+  it("gives a quiet dash, not a share or a bar, when there are no answers", () => {
+    render(
+      <ExplorerOverview statistics={withAnswers({ radar: { yes: 0, no: 0, unknown: 12000 } })} />,
+    );
+    const radar = rowFor("RADAR key");
+    expect(radar).toHaveTextContent("RADAR key–No answersAnswers for 0% of toilets (0 of 12,000)");
+    // No bold figure: the only bold is the low coverage under it.
+    expect([...radar.querySelectorAll("strong")].map((bold) => bold.textContent)).toEqual(["0%"]);
+    expect(radar.querySelectorAll("[aria-hidden='true'] > span")).toHaveLength(0);
+    expect(within(radar).getByText("No answers")).toHaveClass("visually-hidden");
   });
 
   it("ends the list with Verified, a share of all toilets on an empty track", () => {
@@ -200,7 +240,7 @@ describe("ExplorerOverview", () => {
       "Free75% of all toilets9,000 toilets",
       "Baby changing25% of all toilets3,000 toilets",
       "RADAR key10% of all toilets1,200 toilets",
-      "Gender neutralunder 1% of all toilets5 toilets",
+      "Gender neutral<1%less than 1% of all toilets5 toilets",
     ]);
     // One segment per feature bar, and no key to yes and no.
     const first = within(list).getAllByRole("listitem")[0];

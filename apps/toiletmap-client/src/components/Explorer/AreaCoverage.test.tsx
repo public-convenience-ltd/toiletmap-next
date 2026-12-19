@@ -85,7 +85,8 @@ describe("AreaCoverage", () => {
 
   describe("with per-area answers", () => {
     // Big: 100 toilets, 80 answered on accessible (60 yes). Small: 11 answered (9 yes).
-    // None: no answers. Tied: the same share as Big.
+    // None: no answers. Tied: the same share as Big. One: a single answer, yes. Few: 29
+    // answers, none yes. Rare and Most: shares under 1% and over 99%.
     const answered = (accessible: number) => ({ accessible, noPayment: 0, babyChange: 0 });
     const withAnswers: ExplorerArea[] = [
       { name: "Big", ...counts(100, { accessible: 60 }), answered: answered(80) },
@@ -93,35 +94,74 @@ describe("AreaCoverage", () => {
       { name: "None", ...counts(50, { accessible: 0 }), answered: answered(0) },
       { name: "Tied", ...counts(40, { accessible: 30 }), answered: answered(40) },
       { name: "Low", ...counts(60, { accessible: 3 }), answered: answered(30) },
+      { name: "One", ...counts(5, { accessible: 1 }), answered: answered(1) },
+      { name: "Few", ...counts(29, { accessible: 0 }), answered: answered(29) },
+      { name: "Rare", ...counts(1000, { accessible: 1 }), answered: answered(1000) },
+      { name: "Most", ...counts(1000, { accessible: 999 }), answered: answered(1000) },
     ];
     const accessibleCell = (name: string) =>
       within(screen.getByRole("rowheader", { name }).closest("tr") as HTMLElement).getAllByRole(
         "cell",
       )[1].textContent;
 
-    it("gives each feature as a share of the answered toilets, or the counts under 30", () => {
+    it("gives each feature as a share of the answered toilets, however few", () => {
       setup(true, withAnswers);
       expect(accessibleCell("Big")).toBe("75%");
-      expect(accessibleCell("Small")).toBe("9 of 11");
-      expect(accessibleCell("None")).toBe("–");
+      expect(accessibleCell("Small")).toBe("82%");
       expect(accessibleCell("Low")).toBe("10%");
+      expect(accessibleCell("One")).toBe("100%");
+      expect(accessibleCell("Few")).toBe("0%");
+      // "<1%" and ">99%" on screen, in words for screen readers.
+      expect(accessibleCell("Rare")).toBe("<1%less than 1%");
+      expect(accessibleCell("Most")).toBe(">99%more than 99%");
     });
 
-    it("sorts by the share shown, small samples and no answers last either way", async () => {
+    it("gives a quiet dash, labelled for screen readers, when there are no answers", () => {
+      setup(true, withAnswers);
+      expect(accessibleCell("None")).toBe("–No answers");
+      const cell = within(
+        screen.getByRole("rowheader", { name: "None" }).closest("tr") as HTMLElement,
+      ).getAllByRole("cell")[1];
+      expect(within(cell).getByText("–")).toHaveAttribute("aria-hidden", "true");
+      expect(within(cell).getByText("No answers")).toHaveClass("visually-hidden");
+    });
+
+    it("sorts by the share shown, only no answers last either way", async () => {
       const user = setup(true, withAnswers);
       const header = screen.getByRole("columnheader", { name: /Accessible/ });
       await user.click(within(header).getByRole("button"));
       expect(header).toHaveAttribute("aria-sort", "descending");
-      expect(areaNames()).toEqual(["Big", "Tied", "Low", "None", "Small"]);
+      expect(areaNames()).toEqual([
+        "One",
+        "Most",
+        "Small",
+        "Big",
+        "Tied",
+        "Low",
+        "Rare",
+        "Few",
+        "None",
+      ]);
       await user.click(within(header).getByRole("button"));
-      expect(areaNames()).toEqual(["Low", "Big", "Tied", "None", "Small"]);
+      expect(areaNames()).toEqual([
+        "Few",
+        "Rare",
+        "Low",
+        "Big",
+        "Tied",
+        "Small",
+        "Most",
+        "One",
+        "None",
+      ]);
     });
 
-    it("says what the shares are of, and what the counts mean", () => {
+    it("says what the shares are of, and what the dash means", () => {
       setup(true, withAnswers);
       expect(document.querySelector("[data-explorer-area-note]")).toHaveTextContent(
-        `Feature shares are of each area's toilets we have an answer for. With fewer than 30 answers we give the count instead ("9 of 11" means 9 of 11 answers say yes), and "–" means no answers yet. "Verified" is a share of all the area's toilets: someone confirmed the details in the last year.`,
+        `Feature shares are of each area's toilets we have an answer for, and "–" means no answers yet. "Verified" is a share of all the area's toilets: someone confirmed the details in the last year.`,
       );
+      expect(screen.queryByText(/count instead/)).toBeNull();
       expect(screen.queryByText(/lower than the Overview/)).toBeNull();
     });
   });

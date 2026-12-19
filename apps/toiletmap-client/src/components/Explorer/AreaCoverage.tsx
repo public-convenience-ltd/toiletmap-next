@@ -1,3 +1,4 @@
+import type { ComponentChildren } from "preact";
 import { useMemo, useState } from "preact/hooks";
 import { Button, InputField } from "toiletmap-design-system";
 import {
@@ -8,12 +9,10 @@ import {
   explorerHref,
   formatCount,
   formatShare,
-  MIN_ANSWERS_FOR_SHARE,
-  summariseAnswers,
 } from "../../api/explorer";
 import { FEATURE_LABELS } from "../../api/looFeatures";
 import styles from "./Explorer.module.css";
-import { windowLabel } from "./ExplorerOverview";
+import { NoAnswers, Share, windowLabel } from "./ExplorerOverview";
 import { TOILETS_ANCHOR } from "./ExplorerSearch";
 
 /** Rows shown before "Show all areas". */
@@ -24,8 +23,8 @@ type Column = {
   label: string;
   /** The value sorted on: a count or a share; null (no share to show) sorts last either way. */
   value: (area: ExplorerArea) => number | null;
-  /** The cell's text. */
-  text: (area: ExplorerArea) => string;
+  /** The cell's content. */
+  cell: (area: ExplorerArea) => ComponentChildren;
 };
 
 type SortKey =
@@ -40,31 +39,24 @@ type SortKey =
 /** A share of all the area's toilets on the map. */
 const shareOfAll = (part: keyof ExplorerCounts) => ({
   value: (area: ExplorerArea) => (area.active > 0 ? area[part] / area.active : null),
-  text: (area: ExplorerArea) => formatShare(area[part], area.active),
+  cell: (area: ExplorerArea) => <Share value={formatShare(area[part], area.active)} />,
 });
 
 /**
  * A feature as the Overview gives it: yes as a share of the area's toilets we have an answer
- * for; under {@link MIN_ANSWERS_FOR_SHARE} answers the count ("9 of 11"), and "–" for none.
- * Without per-area answers (an older response), a share of all the area's toilets.
+ * for, however few, and {@link NoAnswers} for none. Without per-area answers (an older
+ * response), a share of all the area's toilets.
  */
 const shareOfAnswered = (part: AreaFeature) => ({
   value: (area: ExplorerArea) => {
     if (!area.answered) return shareOfAll(part).value(area);
     const answered = area.answered[part];
-    return answered >= MIN_ANSWERS_FOR_SHARE ? area[part] / answered : null;
+    return answered > 0 ? area[part] / answered : null;
   },
-  text: (area: ExplorerArea) => {
-    if (!area.answered) return shareOfAll(part).text(area);
-    const yes = area[part];
+  cell: (area: ExplorerArea) => {
+    if (!area.answered) return shareOfAll(part).cell(area);
     const answered = area.answered[part];
-    if (answered === 0) return "–";
-    const { share } = summariseAnswers({
-      yes,
-      no: answered - yes,
-      unknown: Math.max(0, area.active - answered),
-    });
-    return share ?? `${formatCount(yes)} of ${formatCount(answered)}`;
+    return answered > 0 ? <Share value={formatShare(area[part], answered)} /> : <NoAnswers />;
   },
 });
 
@@ -73,7 +65,7 @@ const COLUMNS: Column[] = [
     key: "active",
     label: "Toilets",
     value: (area) => area.active,
-    text: (area) => formatCount(area.active),
+    cell: (area) => formatCount(area.active),
   },
   { key: "accessible", label: FEATURE_LABELS.accessible, ...shareOfAnswered("accessible") },
   { key: "noPayment", label: FEATURE_LABELS.noPayment, ...shareOfAnswered("noPayment") },
@@ -83,7 +75,7 @@ const COLUMNS: Column[] = [
     key: "removed",
     label: "Removed",
     value: (area) => area.removed,
-    text: (area) => formatCount(area.removed),
+    cell: (area) => formatCount(area.removed),
   },
 ];
 
@@ -240,7 +232,7 @@ export default function AreaCoverage({
                   </th>
                   {COLUMNS.map((column) => (
                     <td key={column.key} class={styles.number}>
-                      {column.text(area)}
+                      {column.cell(area)}
                     </td>
                   ))}
                 </tr>
@@ -266,7 +258,7 @@ export default function AreaCoverage({
 
       <p class={styles.footnote} data-explorer-area-note>
         {byAnswers
-          ? `Feature shares are of each area's toilets we have an answer for. With fewer than ${MIN_ANSWERS_FOR_SHARE} answers we give the count instead ("9 of 11" means 9 of 11 answers say yes), and "–" means no answers yet. "Verified" is a share of all the area's toilets: someone confirmed the details in ${windowLabel(verifiedWindowDays)}.`
+          ? `Feature shares are of each area's toilets we have an answer for, and "–" means no answers yet. "Verified" is a share of all the area's toilets: someone confirmed the details in ${windowLabel(verifiedWindowDays)}.`
           : `Shares here are of all the area's toilets on the map, including those we have no answer for. "Verified" means someone confirmed the details in ${windowLabel(verifiedWindowDays)}.`}
         {unassigned.active > 0 &&
           ` ${formatCount(unassigned.active)} ${unassigned.active === 1 ? "toilet is" : "toilets are"} outside every area we know.`}

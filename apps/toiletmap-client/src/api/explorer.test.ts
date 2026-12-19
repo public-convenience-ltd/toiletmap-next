@@ -14,6 +14,7 @@ import {
   parseStatistics,
   readExplorerResponse,
   searchApiPath,
+  spokenShare,
   summariseAnswers,
   toExplorerLoo,
 } from "./explorer";
@@ -320,16 +321,28 @@ describe("summariseAnswers", () => {
     expect(summariseAnswers({ yes: 30, no: 19, unknown: 51 }).lowCoverage).toBe(true);
   });
 
-  it("gives no share or bar below 30 answers", () => {
-    expect(summariseAnswers({ yes: 9, no: 2, unknown: 340 })).toEqual({
-      answered: 11,
-      total: 351,
-      share: null,
-      yesWidth: 0,
-      coverage: "3%",
+  it("gives a share and a bar however few the answers", () => {
+    expect(summariseAnswers({ yes: 1, no: 0, unknown: 50 })).toEqual({
+      answered: 1,
+      total: 51,
+      share: "100%",
+      yesWidth: 100,
+      coverage: "2%",
       lowCoverage: true,
     });
-    expect(summariseAnswers({ yes: 20, no: 10, unknown: 0 }).share).toBe("67%");
+    expect(summariseAnswers({ yes: 0, no: 1, unknown: 0 })).toMatchObject({
+      share: "0%",
+      yesWidth: 0,
+    });
+    const small = summariseAnswers({ yes: 9, no: 20, unknown: 340 });
+    expect(small).toMatchObject({ answered: 29, share: "31%", coverage: "8%" });
+    expect(small.yesWidth).toBeCloseTo((9 / 29) * 100);
+  });
+
+  it("writes extreme shares as figures", () => {
+    expect(summariseAnswers({ yes: 1, no: 999, unknown: 0 }).share).toBe("<1%");
+    expect(summariseAnswers({ yes: 999, no: 1, unknown: 0 }).share).toBe(">99%");
+    expect(summariseAnswers({ yes: 9, no: 2, unknown: 11989 }).coverage).toBe("<1%");
   });
 
   it("never divides by zero", () => {
@@ -379,11 +392,17 @@ describe("readExplorerResponse", () => {
 describe("formatting", () => {
   it("formats shares without misleading 0% or 100%", () => {
     expect(formatShare(5, 10)).toBe("50%");
-    expect(formatShare(1, 1000)).toBe("under 1%");
-    expect(formatShare(999, 1000)).toBe("over 99%");
+    expect(formatShare(1, 1000)).toBe("<1%");
+    expect(formatShare(999, 1000)).toBe(">99%");
     expect(formatShare(0, 10)).toBe("0%");
     expect(formatShare(10, 10)).toBe("100%");
     expect(formatShare(0, 0)).toBe("–");
+  });
+
+  it("says <1% and >99% in words for screen readers", () => {
+    expect(spokenShare("<1%")).toBe("less than 1%");
+    expect(spokenShare(">99%")).toBe("more than 99%");
+    expect(spokenShare("42%")).toBe("42%");
   });
 
   it("formats dates in UK time", () => {

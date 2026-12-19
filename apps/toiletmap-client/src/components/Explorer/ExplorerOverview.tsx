@@ -6,6 +6,7 @@ import {
   type ExplorerStatistics,
   formatCount,
   formatShare,
+  spokenShare,
   summariseAnswers,
 } from "../../api/explorer";
 import { FEATURE_ICONS, FEATURE_LABELS } from "../../api/looFeatures";
@@ -25,6 +26,31 @@ const FIND_HREF = "#find";
 const OF_ANSWERED = " of toilets we have an answer for";
 const OF_ALL = " of all toilets";
 
+/**
+ * A share from `formatShare`, with "<1%" and ">99%" read out in words ("less than 1%"), as
+ * not every screen reader says the symbol.
+ */
+export function Share({ value }: { value: string }) {
+  const spoken = spokenShare(value);
+  if (spoken === value) return <>{value}</>;
+  return (
+    <>
+      <span aria-hidden="true">{value}</span>
+      <span class="visually-hidden">{spoken}</span>
+    </>
+  );
+}
+
+/** In place of a share when no toilet has an answer: a quiet dash, "No answers" to screen readers. */
+export function NoAnswers() {
+  return (
+    <span class={styles.noAnswers}>
+      <span aria-hidden="true">–</span>
+      <span class="visually-hidden">No answers</span>
+    </span>
+  );
+}
+
 /** A bar whose dark part is `width` percent; the rest is no (grey) or, without `no`, the empty track. */
 function Bar({ width, no = false }: { width: number; no?: boolean }) {
   return (
@@ -38,10 +64,9 @@ function Bar({ width, no = false }: { width: number; no?: boolean }) {
 interface RowProps {
   label: string;
   icon: IconName;
-  /** The bold figure, and the words only screen readers hear after it. */
+  /** The bold figure, and the words only screen readers hear after it; null for no answers. */
   figure: { value: string; hidden: string } | null;
-  /** Words in the bar's place, when there is no bar ("No answers yet."). */
-  instead?: string;
+  /** None when there are no answers. */
   bar?: ComponentChildren;
   /** The muted line under the row. */
   detail?: ComponentChildren;
@@ -52,20 +77,26 @@ interface RowProps {
  * One row: the name, the bar and the figure in the list's columns (on a phone, the name and
  * figure on one line and the bar under them), then a muted line of counts.
  */
-function Row({ label, icon, figure, instead, bar, detail, kind }: RowProps) {
+function Row({ label, icon, figure, bar, detail, kind }: RowProps) {
   return (
     <li class={kind === "all" ? styles.meterAll : styles.meter} data-explorer-meter={kind}>
       <span class={styles.meterName}>
         <Icon icon={icon} size="small" />
         {label}
       </span>
-      {instead ? <span class={styles.meterInstead}>{instead}</span> : bar}
-      {figure && (
-        <span class={styles.meterFigure}>
-          <strong>{figure.value}</strong>
-          <span class="visually-hidden">{figure.hidden}</span>
-        </span>
-      )}
+      {bar}
+      <span class={styles.meterFigure}>
+        {figure ? (
+          <>
+            <strong>
+              <Share value={figure.value} />
+            </strong>
+            <span class="visually-hidden">{figure.hidden}</span>
+          </>
+        ) : (
+          <NoAnswers />
+        )}
+      </span>
       {detail && <span class={styles.meterDetail}>{detail}</span>}
     </li>
   );
@@ -73,8 +104,8 @@ function Row({ label, icon, figure, instead, bar, detail, kind }: RowProps) {
 
 /**
  * A feature: yes among the toilets we have an answer for (a two-part bar and its share, or
- * the counts alone under {@link summariseAnswers}' minimum), then its counts and how many
- * toilets have an answer.
+ * {@link NoAnswers} without a bar when there are none), then its counts and how many toilets
+ * have an answer.
  */
 function FeatureRow({
   label,
@@ -87,31 +118,21 @@ function FeatureRow({
 }) {
   const summary = summariseAnswers(answers);
   const { answered, total, share } = summary;
-  const coverage = summary.lowCoverage ? <strong>{summary.coverage}</strong> : summary.coverage;
+  const coverage = summary.lowCoverage ? (
+    <strong>
+      <Share value={summary.coverage} />
+    </strong>
+  ) : (
+    <Share value={summary.coverage} />
+  );
   const counts = `${formatCount(answers.yes)} yes · ${formatCount(answers.no)} no · `;
   return (
     <Row
       kind="feature"
       label={label}
       icon={icon}
-      instead={
-        answered === 0
-          ? "No answers yet."
-          : share === null
-            ? "Too few answers for a share"
-            : undefined
-      }
       bar={share !== null && <Bar width={summary.yesWidth} no={answers.no > 0} />}
-      figure={
-        answered === 0
-          ? null
-          : share !== null
-            ? { value: share, hidden: OF_ANSWERED }
-            : {
-                value: `${formatCount(answers.yes)} of ${formatCount(answered)}`,
-                hidden: answered === 1 ? " answer says yes" : " answers say yes",
-              }
-      }
+      figure={share === null ? null : { value: share, hidden: OF_ANSWERED }}
       detail={
         total > 0 && (
           <>
