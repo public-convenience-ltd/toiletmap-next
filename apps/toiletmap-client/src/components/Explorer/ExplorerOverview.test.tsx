@@ -45,6 +45,18 @@ const statistics: ExplorerStatistics = {
 };
 
 describe("ExplorerOverview", () => {
+  const withAnswers = (
+    change: Partial<NonNullable<ExplorerStatistics["featureAnswers"]>>,
+  ): ExplorerStatistics => ({
+    ...statistics,
+    featureAnswers: {
+      ...(statistics.featureAnswers as NonNullable<ExplorerStatistics["featureAnswers"]>),
+      ...change,
+    },
+  });
+  const rowFor = (label: string) =>
+    screen.getAllByRole("listitem").filter((item) => item.textContent?.startsWith(label))[0];
+
   it("leads with the toilets on the map", () => {
     render(<ExplorerOverview statistics={statistics} />);
     expect(screen.getByText("12,000")).toBeInTheDocument();
@@ -55,7 +67,7 @@ describe("ExplorerOverview", () => {
     );
   });
 
-  it("gives each feature's share of the answered toilets, then its counts and coverage", () => {
+  it("gives each feature's share of the answered toilets, then its counts by answer", () => {
     render(<ExplorerOverview statistics={statistics} />);
     const list = screen.getByRole("list", {
       name: "Toilets on the map: features and verification",
@@ -64,42 +76,60 @@ describe("ExplorerOverview", () => {
       .getAllByRole("listitem")
       .map((item) => item.textContent);
     expect(rows).toEqual([
-      "Accessible75% of toilets we have an answer for6,000 yes · 2,000 no · answers for 67% of toilets (8,000 of 12,000)",
-      "Free90% of toilets we have an answer for9,000 yes · 1,000 no · answers for 83% of toilets (10,000 of 12,000)",
-      "Baby changing100% of toilets we have an answer for3,000 yes · 0 no · answers for 25% of toilets (3,000 of 12,000)",
-      "RADAR key17% of toilets we have an answer for1,200 yes · 6,000 no · answers for 60% of toilets (7,200 of 12,000)",
-      // "<1%" on screen, "less than 1%" to screen readers.
-      "Gender neutral82% of toilets we have an answer for9 yes · 2 no · answers for <1%less than 1% of toilets (11 of 12,000)",
-      "Verified in the last year20% of all toilets2,400 verified · 9,600 not verified · share of all toilets",
+      "Accessible75% yes, of toilets we have an answer for6,000 yes · 2,000 no · 4,000 not known",
+      "Free90% yes, of toilets we have an answer for9,000 yes · 1,000 no · 2,000 not known",
+      "Baby changing100% yes, of toilets we have an answer for3,000 yes · 0 no · 9,000 not known",
+      "RADAR key17% yes, of toilets we have an answer for1,200 yes · 6,000 no · 4,800 not known",
+      "Gender neutral82% yes, of toilets we have an answer for9 yes · 2 no · 11,989 not known",
+      "Verified20%2,400 of all 12,000 toilets, in the last year",
     ]);
-    // Hidden from screen readers: the bars, and "<1%" (read out as "less than 1%" instead).
+    // Hidden from screen readers: only the bars.
     const hiddenText = [...list.querySelectorAll("span[aria-hidden='true']")]
       .map((hidden) => hidden.textContent)
       .filter(Boolean);
-    expect(hiddenText).toEqual(["<1%"]);
+    expect(hiddenText).toEqual([]);
   });
 
-  it("says once what the figures are of, beside the key", () => {
-    render(<ExplorerOverview statistics={statistics} />);
-    expect(screen.getByText("Share of the toilets we have an answer for")).toBeInTheDocument();
-    // The words after each figure are for screen readers only.
-    const hidden = document.querySelectorAll("[data-explorer-meter='feature'] .visually-hidden");
-    expect(hidden[0]).toHaveTextContent("of toilets we have an answer for");
+  it('leaves "not known" out of the counts when every toilet has an answer', () => {
+    render(
+      <ExplorerOverview
+        statistics={withAnswers({ accessible: { yes: 9000, no: 3000, unknown: 0 } })}
+      />,
+    );
+    expect(rowFor("Accessible").querySelector("[class*='meterDetail']")).toHaveTextContent(
+      /^9,000 yes · 3,000 no$/,
+    );
   });
 
-  it("bolds low coverage, and asks once for answers", () => {
+  it("says once what the figures are of, with no colour key", () => {
     render(<ExplorerOverview statistics={statistics} />);
-    const [babyChange] = screen
-      .getAllByRole("listitem")
-      .filter((item) => item.textContent?.startsWith("Baby changing"));
-    expect([...babyChange.querySelectorAll("strong")].map((bold) => bold.textContent)).toEqual([
+    expect(screen.getByText("Shares are of the toilets we have an answer for")).toBeInTheDocument();
+    expect(screen.queryByText("Yes")).toBeNull();
+    expect(screen.queryByText("No")).toBeNull();
+    // Each figure reads "75% yes"; what it is of is for screen readers only.
+    const [figure] = document.querySelectorAll(
+      "[data-explorer-meter='feature'] [class*='meterFigure']",
+    );
+    expect(figure).toHaveTextContent(/^75% yes, of toilets we have an answer for$/);
+    expect(figure.querySelector("strong")).toHaveTextContent(/^75%$/);
+    expect(
+      within(figure as HTMLElement).getByText(", of toilets we have an answer for"),
+    ).toHaveClass("visually-hidden");
+  });
+
+  it("bolds only the figures, and asks once for answers", () => {
+    render(<ExplorerOverview statistics={statistics} />);
+    const list = screen.getByRole("list", {
+      name: "Toilets on the map: features and verification",
+    });
+    expect([...list.querySelectorAll("strong")].map((bold) => bold.textContent)).toEqual([
+      "75%",
+      "90%",
       "100%",
-      "25%",
+      "17%",
+      "82%",
+      "20%",
     ]);
-    const [accessible] = screen
-      .getAllByRole("listitem")
-      .filter((item) => item.textContent?.startsWith("Accessible"));
-    expect(accessible.querySelectorAll("strong")).toHaveLength(1);
     expect(screen.getAllByRole("link", { name: "Find the toilet" })).toHaveLength(1);
     expect(document.querySelector("[data-explorer-contribute]")).toHaveTextContent(
       "Know an answer we're missing? Find the toilet and add it on its page.",
@@ -107,7 +137,7 @@ describe("ExplorerOverview", () => {
     expect(screen.getByRole("link", { name: "Find the toilet" })).toHaveAttribute("href", "#find");
   });
 
-  it("leaves out the prompt when every feature has answers for half the toilets", () => {
+  it("leaves out the prompt when no feature has more toilets without an answer than with one", () => {
     const answers = { yes: 50, no: 50, unknown: 100 };
     render(
       <ExplorerOverview
@@ -138,18 +168,6 @@ describe("ExplorerOverview", () => {
     expect(segments[1].style.width).toBe("");
   });
 
-  const withAnswers = (
-    change: Partial<NonNullable<ExplorerStatistics["featureAnswers"]>>,
-  ): ExplorerStatistics => ({
-    ...statistics,
-    featureAnswers: {
-      ...(statistics.featureAnswers as NonNullable<ExplorerStatistics["featureAnswers"]>),
-      ...change,
-    },
-  });
-  const rowFor = (label: string) =>
-    screen.getAllByRole("listitem").filter((item) => item.textContent?.startsWith(label))[0];
-
   it("gives a share and a bar however few the answers", () => {
     render(
       <ExplorerOverview
@@ -162,9 +180,7 @@ describe("ExplorerOverview", () => {
     const one = rowFor("Accessible");
     expect(one.querySelector("strong")).toHaveTextContent("100%");
     expect(one.querySelectorAll("[aria-hidden='true'] > span")).toHaveLength(1);
-    expect(one).toHaveTextContent(
-      "1 yes · 0 no · answers for <1%less than 1% of toilets (1 of 12,000)",
-    );
+    expect(one).toHaveTextContent("1 yes · 0 no · 11,999 not known");
     const few = rowFor("Free");
     expect(few.querySelector("strong")).toHaveTextContent("31%");
     expect(few.querySelectorAll("[aria-hidden='true'] > span")).toHaveLength(2);
@@ -197,9 +213,8 @@ describe("ExplorerOverview", () => {
       <ExplorerOverview statistics={withAnswers({ radar: { yes: 0, no: 0, unknown: 12000 } })} />,
     );
     const radar = rowFor("RADAR key");
-    expect(radar).toHaveTextContent("RADAR key–No answersAnswers for 0% of toilets (0 of 12,000)");
-    // No bold figure: the only bold is the low coverage under it.
-    expect([...radar.querySelectorAll("strong")].map((bold) => bold.textContent)).toEqual(["0%"]);
+    expect(radar).toHaveTextContent(/^RADAR key–No answers12,000 not known$/);
+    expect(radar.querySelectorAll("strong")).toHaveLength(0);
     expect(radar.querySelectorAll("[aria-hidden='true'] > span")).toHaveLength(0);
     expect(within(radar).getByText("No answers")).toHaveClass("visually-hidden");
   });
@@ -222,7 +237,7 @@ describe("ExplorerOverview", () => {
     expect(screen.getByText("How to read these figures").tagName).toBe("SUMMARY");
     const note = document.querySelector("[data-explorer-overview-note]");
     expect(note).toHaveTextContent(
-      "Feature shares count only toilets where someone has told us the answer. Verified means someone confirmed a toilet's details in the last year.",
+      `A feature's share counts only toilets where someone has told us yes or no; "not known" is the rest. Verified means someone confirmed a toilet's details in the last year.`,
     );
     expect(note?.textContent).not.toMatch(/edit|change|update/i);
   });
@@ -240,13 +255,15 @@ describe("ExplorerOverview", () => {
       "Free75% of all toilets9,000 toilets",
       "Baby changing25% of all toilets3,000 toilets",
       "RADAR key10% of all toilets1,200 toilets",
+      // "<1%" on screen, "less than 1%" to screen readers.
       "Gender neutral<1%less than 1% of all toilets5 toilets",
     ]);
-    // One segment per feature bar, and no key to yes and no.
+    // One segment per feature bar, outlined so the empty rest shows, and no "yes".
     const first = within(list).getAllByRole("listitem")[0];
     expect(first.querySelectorAll("[aria-hidden='true'] > span")).toHaveLength(1);
-    expect(screen.queryByText("Yes")).toBeNull();
-    expect(screen.getByText("Share of all toilets")).toBeInTheDocument();
+    expect(first.querySelector("span[aria-hidden='true']")?.className).toMatch(/meterOutlined/);
+    expect(list).not.toHaveTextContent(/% yes/);
+    expect(screen.getByText("Shares are of all toilets")).toBeInTheDocument();
     expect(document.querySelector("[data-explorer-contribute]")).toBeNull();
     expect(document.querySelector("[data-explorer-overview-note]")).toHaveTextContent(
       /^Verified means someone confirmed a toilet's details in the last year\.$/,

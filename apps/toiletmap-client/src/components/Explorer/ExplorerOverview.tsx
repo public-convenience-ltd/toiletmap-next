@@ -23,7 +23,8 @@ export const windowLabel = (days: number): string =>
 /** The page's "Find toilets" section (src/pages/explorer/index.astro), where a toilet's page is a click away. */
 const FIND_HREF = "#find";
 
-const OF_ANSWERED = " of toilets we have an answer for";
+/** What a feature's share is of, said after the figure to screen readers only. */
+const OF_ANSWERED = ", of toilets we have an answer for";
 const OF_ALL = " of all toilets";
 
 /**
@@ -51,10 +52,25 @@ export function NoAnswers() {
   );
 }
 
-/** A bar whose dark part is `width` percent; the rest is no (grey) or, without `no`, the empty track. */
-function Bar({ width, no = false }: { width: number; no?: boolean }) {
+/**
+ * A bar whose dark part is `width` percent. With `no`, the grey no part fills the rest: a
+ * split of the answered toilets, with no outline. Without, the rest is the empty track,
+ * outlined so it shows.
+ */
+function Bar({
+  width,
+  no = false,
+  split = false,
+}: {
+  width: number;
+  no?: boolean;
+  split?: boolean;
+}) {
   return (
-    <span class={styles.meterTrack} aria-hidden="true">
+    <span
+      class={split ? styles.meterTrack : `${styles.meterTrack} ${styles.meterOutlined}`}
+      aria-hidden="true"
+    >
       {width > 0 && <span class={styles.meterYes} style={{ width: `${width}%` }} />}
       {no && <span class={styles.meterNo} />}
     </span>
@@ -64,8 +80,11 @@ function Bar({ width, no = false }: { width: number; no?: boolean }) {
 interface RowProps {
   label: string;
   icon: IconName;
-  /** The bold figure, and the words only screen readers hear after it; null for no answers. */
-  figure: { value: string; hidden: string } | null;
+  /**
+   * The bold figure, the plain word after it ("yes"), and the words only screen readers hear
+   * after that; null for no answers.
+   */
+  figure: { value: string; unit?: string; hidden?: string } | null;
   /** None when there are no answers. */
   bar?: ComponentChildren;
   /** The muted line under the row. */
@@ -91,7 +110,8 @@ function Row({ label, icon, figure, bar, detail, kind }: RowProps) {
             <strong>
               <Share value={figure.value} />
             </strong>
-            <span class="visually-hidden">{figure.hidden}</span>
+            {figure.unit && ` ${figure.unit}`}
+            {figure.hidden && <span class="visually-hidden">{figure.hidden}</span>}
           </>
         ) : (
           <NoAnswers />
@@ -102,10 +122,16 @@ function Row({ label, icon, figure, bar, detail, kind }: RowProps) {
   );
 }
 
+/** "6,757 yes · 8,170 no · 1,250 not known": every toilet, by answer; no "not known" when none. */
+function answerCounts({ yes, no, unknown }: ExplorerAnswers): string {
+  if (yes + no === 0) return unknown > 0 ? `${formatCount(unknown)} not known` : "";
+  const known = `${formatCount(yes)} yes · ${formatCount(no)} no`;
+  return unknown > 0 ? `${known} · ${formatCount(unknown)} not known` : known;
+}
+
 /**
- * A feature: yes among the toilets we have an answer for (a two-part bar and its share, or
- * {@link NoAnswers} without a bar when there are none), then its counts and how many toilets
- * have an answer.
+ * A feature: yes among the toilets we have an answer for (a two-part bar and "45% yes", or
+ * {@link NoAnswers} without a bar when there are none), then its counts by answer.
  */
 function FeatureRow({
   label,
@@ -116,33 +142,15 @@ function FeatureRow({
   icon: IconName;
   answers: ExplorerAnswers;
 }) {
-  const summary = summariseAnswers(answers);
-  const { answered, total, share } = summary;
-  const coverage = summary.lowCoverage ? (
-    <strong>
-      <Share value={summary.coverage} />
-    </strong>
-  ) : (
-    <Share value={summary.coverage} />
-  );
-  const counts = `${formatCount(answers.yes)} yes · ${formatCount(answers.no)} no · `;
+  const { share, yesWidth } = summariseAnswers(answers);
   return (
     <Row
       kind="feature"
       label={label}
       icon={icon}
-      bar={share !== null && <Bar width={summary.yesWidth} no={answers.no > 0} />}
-      figure={share === null ? null : { value: share, hidden: OF_ANSWERED }}
-      detail={
-        total > 0 && (
-          <>
-            {answered > 0 ? `${counts}answers` : "Answers"} for {coverage} of toilets{" "}
-            <span class={styles.nowrap}>
-              ({formatCount(answered)} of {formatCount(total)})
-            </span>
-          </>
-        )
-      }
+      bar={share !== null && <Bar split width={yesWidth} no={answers.no > 0} />}
+      figure={share === null ? null : { value: share, unit: "yes", hidden: OF_ANSWERED }}
+      detail={answerCounts(answers)}
     />
   );
 }
@@ -156,9 +164,10 @@ export default function ExplorerOverview({ statistics }: ExplorerOverviewProps) 
   const { totals, areas, verifiedWindowDays, featureAnswers } = statistics;
   const covered = areas.filter((area) => area.active > 0).length;
   const period = windowLabel(verifiedWindowDays);
-  const anyLow =
+  // Ask for answers while any feature has more toilets without one than with one.
+  const askForAnswers =
     featureAnswers !== null &&
-    ANSWER_FEATURES.some((key) => summariseAnswers(featureAnswers[key]).lowCoverage);
+    ANSWER_FEATURES.some((key) => summariseAnswers(featureAnswers[key]).mostlyUnknown);
   const widthOfAll = (part: number) => (totals.active > 0 ? (part / totals.active) * 100 : 0);
 
   return (
@@ -184,21 +193,9 @@ export default function ExplorerOverview({ statistics }: ExplorerOverviewProps) 
 
       <div class={styles.meterPanel}>
         <p class={styles.meterCaption}>
-          {featureAnswers && (
-            <span class={styles.barKey} aria-hidden="true">
-              <span class={styles.barKeyItem}>
-                <span class={`${styles.swatch} ${styles.meterYes}`} />
-                Yes
-              </span>
-              <span class={styles.barKeyItem}>
-                <span class={`${styles.swatch} ${styles.meterNo}`} />
-                No
-              </span>
-            </span>
-          )}
-          <span class={styles.meterCaptionText}>
-            {featureAnswers ? "Share of the toilets we have an answer for" : "Share of all toilets"}
-          </span>
+          {featureAnswers
+            ? "Shares are of the toilets we have an answer for"
+            : "Shares are of all toilets"}
         </p>
         <ul class={styles.meters} aria-label="Toilets on the map: features and verification">
           {ANSWER_FEATURES.map((key) =>
@@ -222,19 +219,18 @@ export default function ExplorerOverview({ statistics }: ExplorerOverviewProps) 
               />
             ),
           )}
+          {/* The line under it says what the share is of, so screen readers need no more. */}
           <Row
             kind="all"
-            label={`Verified in ${period}`}
+            label="Verified"
             icon="check"
             bar={<Bar width={widthOfAll(totals.verifiedRecently)} />}
-            figure={{ value: formatShare(totals.verifiedRecently, totals.active), hidden: OF_ALL }}
-            detail={`${formatCount(totals.verifiedRecently)} verified · ${formatCount(
-              Math.max(0, totals.active - totals.verifiedRecently),
-            )} not verified · share of all toilets`}
+            figure={{ value: formatShare(totals.verifiedRecently, totals.active) }}
+            detail={`${formatCount(totals.verifiedRecently)} of all ${formatCount(totals.active)} toilets, in ${period}`}
           />
         </ul>
         <div class={styles.overviewFooter}>
-          {anyLow && (
+          {askForAnswers && (
             <p class={styles.overviewNote} data-explorer-contribute>
               Know an answer we're missing? <a href={FIND_HREF}>Find the toilet</a> and add it on
               its page.
@@ -244,7 +240,7 @@ export default function ExplorerOverview({ statistics }: ExplorerOverviewProps) 
             <summary>How to read these figures</summary>
             <p class={styles.overviewNote} data-explorer-overview-note>
               {featureAnswers &&
-                "Feature shares count only toilets where someone has told us the answer. "}
+                `A feature's share counts only toilets where someone has told us yes or no; "not known" is the rest. `}
               Verified means someone confirmed a toilet's details in {period}.
             </p>
           </details>

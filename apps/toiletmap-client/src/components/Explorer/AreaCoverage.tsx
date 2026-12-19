@@ -25,6 +25,8 @@ type Column = {
   value: (area: ExplorerArea) => number | null;
   /** The cell's content. */
   cell: (area: ExplorerArea) => ComponentChildren;
+  /** For a share: the toilets it is of. Equal shares sort the area with more first. */
+  base?: (area: ExplorerArea) => number;
 };
 
 type SortKey =
@@ -38,6 +40,7 @@ type SortKey =
 
 /** A share of all the area's toilets on the map. */
 const shareOfAll = (part: keyof ExplorerCounts) => ({
+  base: (area: ExplorerArea) => area.active,
   value: (area: ExplorerArea) => (area.active > 0 ? area[part] / area.active : null),
   cell: (area: ExplorerArea) => <Share value={formatShare(area[part], area.active)} />,
 });
@@ -48,6 +51,7 @@ const shareOfAll = (part: keyof ExplorerCounts) => ({
  * response), a share of all the area's toilets.
  */
 const shareOfAnswered = (part: AreaFeature) => ({
+  base: (area: ExplorerArea) => (area.answered ? area.answered[part] : area.active),
   value: (area: ExplorerArea) => {
     if (!area.answered) return shareOfAll(part).value(area);
     const answered = area.answered[part];
@@ -125,7 +129,9 @@ export default function AreaCoverage({
           return (first === null ? 1 : 0) - (second === null ? 1 : 0) || byName(a, b);
         }
         const difference = sort.descending ? second - first : first - second;
-        return difference || byName(a, b);
+        // Equal shares: the one resting on more toilets first, either way; then by name.
+        const base = column.base ? column.base(b) - column.base(a) : 0;
+        return difference || base || byName(a, b);
       });
     }
     return rows;
@@ -189,7 +195,7 @@ export default function AreaCoverage({
 
       {rows.length > 0 && (
         <section
-          class={styles.tableWrap}
+          class={`${styles.tableWrap} ${styles.areaTableWrap}`}
           aria-label="Coverage by area (scrolls sideways)"
           // biome-ignore lint/a11y/noNoninteractiveTabindex: a region that scrolls sideways must be reachable by keyboard.
           tabIndex={0}
@@ -201,7 +207,23 @@ export default function AreaCoverage({
                 : "Toilets on the map in each area, and the share of them with each feature."}{" "}
               Column headers sort the table.
             </caption>
+            {/* The groups the header row above the column headers names. */}
+            <colgroup span={2} />
+            <colgroup span={3} />
+            <colgroup span={1} />
+            <colgroup span={1} />
             <thead>
+              <tr class={styles.groupRow}>
+                <td class={styles.nameCol} />
+                <td />
+                <th scope="colgroup" colSpan={3} class={styles.groupHead}>
+                  {byAnswers ? "% yes, of toilets with an answer" : "% of all toilets"}
+                </th>
+                <th scope="colgroup" class={styles.groupHead}>
+                  % of all
+                </th>
+                <td />
+              </tr>
               <tr>
                 {header("name", "Area")}
                 {COLUMNS.map((column) => header(column.key, column.label))}
@@ -258,8 +280,8 @@ export default function AreaCoverage({
 
       <p class={styles.footnote} data-explorer-area-note>
         {byAnswers
-          ? `Feature shares are of each area's toilets we have an answer for, and "–" means no answers yet. "Verified" is a share of all the area's toilets: someone confirmed the details in ${windowLabel(verifiedWindowDays)}.`
-          : `Shares here are of all the area's toilets on the map, including those we have no answer for. "Verified" means someone confirmed the details in ${windowLabel(verifiedWindowDays)}.`}
+          ? `"–" means no answers yet. Verified means someone confirmed the details in ${windowLabel(verifiedWindowDays)}.`
+          : `Shares include toilets we have no answer for. Verified means someone confirmed the details in ${windowLabel(verifiedWindowDays)}.`}
         {unassigned.active > 0 &&
           ` ${formatCount(unassigned.active)} ${unassigned.active === 1 ? "toilet is" : "toilets are"} outside every area we know.`}
       </p>

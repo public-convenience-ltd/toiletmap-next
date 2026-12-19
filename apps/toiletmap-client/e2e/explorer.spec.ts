@@ -74,23 +74,24 @@ test.describe("explorer", () => {
     const meters = overview.getByRole("list", {
       name: "Toilets on the map: features and verification",
     });
-    await expect(overview).toContainText("Share of the toilets we have an answer for");
+    await expect(overview).toContainText("Shares are of the toilets we have an answer for");
 
-    // Five features, each a share (or a dash for no answers) and how many have an answer.
-    // "<1%" and ">99%" are followed by their spoken form for screen readers.
+    // Five features, each "N% yes" (or a dash for no answers) and its counts by answer.
+    // "<1%" and ">99%" are followed by their spoken form for screen readers, and what the
+    // share is of is for screen readers only.
     await expect(meters.locator("[data-explorer-meter='feature']")).toHaveCount(5);
     const accessible = meters.getByRole("listitem").filter({ hasText: "Accessible" });
     await expect(accessible).toContainText(
-      /(\d+%|<1%less than 1%|>99%more than 99%) of toilets we have an answer for|–No answers/,
+      /(\d+%|<1%less than 1%|>99%more than 99%) yes, of toilets we have an answer for|–No answers/,
     );
     await expect(accessible).toContainText(
-      /answers for (\d+%|<1%less than 1%|>99%more than 99%) of toilets \([\d,]+ of [\d,]+\)/i,
+      /[\d,]+ yes · [\d,]+ no( · [\d,]+ not known)?$|^[^·]*[\d,]+ not known$/,
     );
-    await expect(overview).not.toContainText(/under 1%|over 99%|few answers/i);
+    await expect(overview).not.toContainText(/under 1%|over 99%|few answers|answers for/i);
     // Verified is the last row, of all toilets.
     const verified = meters.locator("[data-explorer-meter='all']");
     await expect(verified).toContainText(
-      /Verified in the last year.*of all toilets[\d,]+ verified · [\d,]+ not verified · share of all toilets/,
+      /^Verified(\d+%|<1%less than 1%|>99%more than 99%|–)[\d,]+ of all [\d,]+ toilets, in the last year$/,
     );
     await overview.getByText("How to read these figures").click();
     await expect(overview.locator("[data-explorer-overview-note]")).toContainText(
@@ -98,11 +99,26 @@ test.describe("explorer", () => {
     );
     await expect(page.locator("main")).not.toContainText(/\bchecked\b/i);
     await expect(page.getByRole("columnheader", { name: /Verified/ }).first()).toBeAttached();
+    await expect(
+      page.getByRole("columnheader", { name: "% yes, of toilets with an answer" }),
+    ).toHaveAttribute("colspan", "3");
 
-    // For review: the overview at desktop and phone widths (this spec runs on desktop only).
+    // For review: the overview, and the area table sorted by a feature, at desktop and phone
+    // widths (this spec runs on desktop only).
+    const areas = page.locator("[data-explorer-areas]");
+    await areas.scrollIntoViewIfNeeded(); // The table hydrates when it comes into view.
+    await waitForIsland(page, "[data-explorer-areas]");
+    await areas.getByRole("button", { name: /Baby changing/ }).click();
+    await expect(areas.getByRole("columnheader", { name: /Baby changing/ })).toHaveAttribute(
+      "aria-sort",
+      "descending",
+    );
+    await page.setViewportSize({ width: 1280, height: 900 });
     await overview.screenshot({ path: testInfo.outputPath("explorer-overview-desktop.png") });
+    await areas.screenshot({ path: testInfo.outputPath("explorer-areas-desktop.png") });
     await page.setViewportSize({ width: 390, height: 844 });
     await overview.screenshot({ path: testInfo.outputPath("explorer-overview-phone.png") });
+    await areas.screenshot({ path: testInfo.outputPath("explorer-areas-phone.png") });
   });
 
   test("lists removed toilets on request, without their removal notes", async ({

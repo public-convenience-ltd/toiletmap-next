@@ -418,32 +418,22 @@ export function spokenShare(share: string): string {
   return share;
 }
 
-/** One feature in the overview: yes among the toilets with an answer, and how many have one. */
+/** One feature in the overview: yes among the toilets with an answer. */
 export interface AnswerSummary {
-  /** Toilets with an answer (yes + no). */
-  answered: number;
-  /** Every toilet (yes + no + unknown). */
-  total: number;
-  /** Yes as a share of the answered toilets, or null when no toilet has an answer. */
+  /** Yes as a share of the answered toilets (yes + no), or null when no toilet has an answer. */
   share: string | null;
   /** The bar's yes segment in percent of the bar (the answered toilets); no is the rest. */
   yesWidth: number;
-  /** The answered toilets as a share of every toilet. */
-  coverage: string;
-  /** Fewer than half the toilets have an answer. */
-  lowCoverage: boolean;
+  /** More toilets without an answer than with one. */
+  mostlyUnknown: boolean;
 }
 
 export function summariseAnswers({ yes, no, unknown }: ExplorerAnswers): AnswerSummary {
   const answered = yes + no;
-  const total = answered + unknown;
   return {
-    answered,
-    total,
     share: answered > 0 ? formatShare(yes, answered) : null,
     yesWidth: answered > 0 ? (yes / answered) * 100 : 0,
-    coverage: formatShare(answered, total),
-    lowCoverage: answered * 2 < total,
+    mostlyUnknown: unknown > answered,
   };
 }
 
