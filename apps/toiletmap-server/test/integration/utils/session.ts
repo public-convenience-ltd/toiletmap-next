@@ -25,6 +25,17 @@ export const bearer = (claims?: TokenClaims) => ({
 });
 
 /**
+ * {@link bearer} for a signed-in caller whose loo writes are queued for moderation (202, no
+ * `reason`) and needs no Auth0 Management stub: a machine-to-machine token without
+ * `access:admin` (`canWriteDirectly` in src/auth/access.ts). Give a test its own `sub` (ending
+ * in `@clients`) where changes are matched by sender: repeated creates, the review queue's
+ * "same account". Other claims go in `claims`; the contributor name is
+ * `{ app_metadata: { nickname } }` (the tests' `AUTH0_PROFILE_KEY`).
+ */
+export const queuedBearer = (sub = "queued-writer@clients", claims: TokenClaims = {}) =>
+  bearer({ sub, gty: "client-credentials", ...claims });
+
+/**
  * The cookies the admin sign-in sets (src/admin/auth.ts): an access token for
  * the API audience and an id_token for the client id, nothing else.
  */

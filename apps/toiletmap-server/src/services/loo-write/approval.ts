@@ -109,10 +109,11 @@ const applyClaimed = async (
   only?: ReadonlySet<FieldKey>,
 ): Promise<ReviewApplyOutcome<ApprovalDetail>> => {
   // Credit the submitter, never the moderator: their contributor name,
-  // or "Anonymous" when there is none. That is an anonymous submission
-  // (a signed-in one always has a name: extractContributor falls back
-  // to the sub), or a row queued before submitted_by was recorded. The
-  // account (sub) is the submitter's too (null when anonymous).
+  // or "Anonymous" when there is none. That is a change sent without an
+  // account, before one was needed (a signed-in one always has a name:
+  // extractContributor falls back to the sub), or a row queued before
+  // submitted_by was recorded. The account (sub) is the submitter's too
+  // (null for those).
   const actor: WriteActor = {
     contributor: change.submitted_by ?? ANONYMOUS_CONTRIBUTOR,
     sub: change.submitter_sub ?? null,

@@ -51,7 +51,7 @@ Auth0 and `astro dev` on http://localhost:4321, with `env.development` of `wrang
 | Route | What |
 | --- | --- |
 | `/`, `/loos/:id` | The map, with a toilet selected. Unknown ids are a 404; removed toilets are `noindex`. |
-| `/loos/add`, `/loos/:id/edit`, `/loos/:id/remove` | Add, edit and report forms |
+| `/loos/add`, `/loos/:id/edit`, `/loos/:id/remove` | Add, edit and report forms, for signed-in visitors. Contributing needs an account: a signed-out visitor gets the "Want to contribute toilet data?" sign-in prompt at the same URL instead (`src/components/SignInToContribute/`, `noindex`, status 200) |
 | `/auth/login`, `/auth/callback`, `/auth/logout`, `/auth/error` | Sign-in ([docs/auth.md](../../docs/auth.md)) |
 | `/feedback` | Message to the team. Works without JavaScript. |
 | `/admin` | 302, `no-store`, to the server's `/admin` (`getUpstreamApiUrl`, so a preview's own server). The menu's "Admin" link, shown to signed-in admins (the `admin_link` flag, `src/utils/session.ts`); the admin tool checks access itself. |
@@ -143,7 +143,7 @@ CSS module into every map page. The code is in
   when read after `PENDING_TTL_MS` (`src/api/reports.ts`) or once the toilet's `updatedAt` is
   later than the time it was sent (a change has been written since). Each records whose it is, as
   `pendingAccountKey` (`src/server/pendingAccount.ts`), and shows only to that account; one
-  sent signed out shows to anyone signed out in that browser.
+  sent signed out, before an account was needed, shows to anyone signed out in that browser.
 - **Form drafts**: sessionStorage `draftKey()` (`loo-draft:<id>`), gone with the tab, and
   dropped after `DRAFT_MAX_AGE_MS` (`src/components/LooForm/draft.ts`).
 

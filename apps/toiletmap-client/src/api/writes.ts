@@ -120,7 +120,10 @@ export type WriteOutcome =
    * is why a write that could have gone live was queued, when the server says.
    */
   | { kind: "queued"; pendingId: string | null; reason: QueuedReason | null }
-  /** 200 `{ unchanged: true }`: the stored record already matched (an anonymous edit). */
+  /**
+   * 200 `{ unchanged: true }`: the stored record already matched (an edit that would have been
+   * queued: a blocked or unconfirmed account, or queue mode).
+   */
   | { kind: "unchanged" }
   /**
    * 409. `code` is its `error` (`conflict`, `already_removed`, `not_removed`, `removed`), and

@@ -57,7 +57,7 @@ describe("lineFor: editing", () => {
       { text: BIG_TRUSTED, tone: "plain" },
     ],
     [
-      "11 a big move with no moderator sentence (anonymous, or big moves go live): the distance",
+      "11 a big move with no moderator sentence (every change checked, or big moves go live): the distance",
       edit({ move: moved(-128), moderatorChecksBigMove: false }),
       { text: "Moved 128 m south.", tone: "plain" },
     ],
@@ -67,7 +67,7 @@ describe("lineFor: editing", () => {
       { text: `Moved 128 m south. ${BIG_MOVE_ACTION}`, tone: "error" },
     ],
     [
-      "12 Save blocked by a big move (anonymous): the same error",
+      "12 Save blocked by a big move (every change checked): the same error",
       edit({ move: moved(-128), blocked: true, moderatorChecksBigMove: false }),
       { text: `Moved 128 m south. ${BIG_MOVE_ACTION}`, tone: "error" },
     ],

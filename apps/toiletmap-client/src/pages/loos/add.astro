@@ -2,18 +2,17 @@
 import { env } from "cloudflare:workers";
 import LooForm from "../../components/LooForm/LooForm";
 import { mapViewFromSearch } from "../../components/LooMap/mapView";
+import SignInToContribute from "../../components/SignInToContribute/SignInToContribute.astro";
 import SiteChrome from "../../components/SiteChrome/SiteChrome.astro";
 import BaseLayout from "../../layouts/BaseLayout.astro";
 
 import { loadWriteAccess } from "../../server/writeAccess";
 import { pageTitle } from "../../utils/seo";
-import { hasSignedInFlag } from "../../utils/session";
 
-// Only a signed-in flag goes to LooForm, never the access token: the island posts to the
-// same-origin /api/* proxy, which attaches the token server-side.
-const isAuthenticated = hasSignedInFlag(Astro.cookies);
-// Only for the copy ("goes live straight away" vs "a moderator will check"): the API decides
-// on every write.
+// Whether this visitor may add a toilet (signed out: the sign-in prompt instead of the form),
+// and the form's copy ("goes live straight away" vs "a moderator will check"). The API decides
+// on every write. LooForm never gets the access token: the island posts to the same-origin
+// /api/* proxy, which attaches it server-side.
 const writeAccess = await loadWriteAccess({
   env,
   url: Astro.url,
@@ -23,23 +22,30 @@ const writeAccess = await loadWriteAccess({
 
 // "Add a toilet here" on the map links to /loos/add?lat&lng&zoom; the picker opens there.
 const initialView = mapViewFromSearch(Astro.url.search);
+// Signing in comes back here, query and all, so the picker still opens at that spot.
+const returnTo = `${Astro.url.pathname}${Astro.url.search}`;
 ---
 
-<BaseLayout
-  title={pageTitle("Add a toilet")}
-  description="Add a public toilet to the Toilet Map: where it is, when it's open and what it has."
-  noindex
->
-  <SiteChrome signInReturnTo={`${Astro.url.pathname}${Astro.url.search}`}>
-    <main>
-      <LooForm
-        client:only="preact"
-        mode="add"
-        initialView={initialView}
-        isAuthenticated={isAuthenticated}
-        canWriteDirectly={writeAccess.direct}
-        queueMode={writeAccess.queueMode}
-      />
-    </main>
-  </SiteChrome>
-</BaseLayout>
+{
+  writeAccess.signInRequired ? (
+    <SignInToContribute kind="add" returnTo={returnTo} />
+  ) : (
+    <BaseLayout
+      title={pageTitle("Add a toilet")}
+      description="Add a public toilet to the Toilet Map: where it is, when it's open and what it has."
+      noindex
+    >
+      <SiteChrome signInReturnTo={returnTo}>
+        <main>
+          <LooForm
+            client:only="preact"
+            mode="add"
+            initialView={initialView}
+            canWriteDirectly={writeAccess.direct}
+            queueMode={writeAccess.queueMode}
+          />
+        </main>
+      </SiteChrome>
+    </BaseLayout>
+  )
+}

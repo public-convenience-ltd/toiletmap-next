@@ -1,5 +1,5 @@
 import type { Locator, Page, TestInfo } from "@playwright/test";
-import { expect, test } from "./support/fixtures";
+import { authedTest, expect, test } from "./support/fixtures";
 import { box, looForm, SAVED_BANNER_TEXT, toasts } from "./support/form";
 import { waitForIsland } from "./support/islands";
 import {
@@ -349,22 +349,6 @@ test.describe("banner screenshots @screenshots", () => {
     await shot(page, testInfo, "09-panel-notices-collapsed", panel);
   });
 
-  test("add form: the error summary", { tag: "@not-landscape" }, async ({ page }, testInfo) => {
-    await page.goto("/loos/add");
-    const form = looForm(page);
-    await expect(form.heading).toHaveText("Add a toilet");
-    await form.name.fill("Banner screenshot");
-    await form.save.click();
-    const summary = page.locator(".notice--error").first();
-    await expect(summary).toContainText("There's a problem");
-    await shot(page, testInfo, "10-add-form-error", summary);
-    const info = page.locator(".notice--info").first();
-    if (await info.isVisible()) {
-      await info.scrollIntoViewIfNeeded();
-      await shot(page, testInfo, "11-add-form-info", info);
-    }
-  });
-
   test("feedback: the error summary", { tag: "@not-landscape" }, async ({ page }, testInfo) => {
     await page.goto("/feedback");
     await waitForIsland(page, "form[action='/feedback']");
@@ -412,6 +396,29 @@ test.describe("banner screenshots @screenshots", () => {
       await page.keyboard.press("Tab");
       await expect(dismiss).toBeFocused();
       await shot(page, testInfo, "17-ds-toast-dismiss-focus", list);
+    },
+  );
+});
+
+// Signed in: signed out, /loos/add is the sign-in prompt.
+authedTest.describe("banner screenshots, signed in @screenshots", () => {
+  authedTest(
+    "add form: the error summary",
+    { tag: "@not-landscape" },
+    async ({ page }, testInfo) => {
+      await page.goto("/loos/add");
+      const form = looForm(page);
+      await expect(form.heading).toHaveText("Add a toilet");
+      await form.name.fill("Banner screenshot");
+      await form.save.click();
+      const summary = page.locator(".notice--error").first();
+      await expect(summary).toContainText("There's a problem");
+      await shot(page, testInfo, "10-add-form-error", summary);
+      const info = page.locator(".notice--info").first();
+      if (await info.isVisible()) {
+        await info.scrollIntoViewIfNeeded();
+        await shot(page, testInfo, "11-add-form-info", info);
+      }
     },
   );
 });

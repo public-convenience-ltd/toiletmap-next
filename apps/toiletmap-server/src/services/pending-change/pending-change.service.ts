@@ -15,9 +15,9 @@ export type QueueOptions = {
   ip: string | null;
   /** updated_at of the toilet the change was computed against. */
   baseUpdatedAt?: Date | null;
-  /** Contributor name of a signed-in submitter; null when anonymous. */
+  /** Contributor name of the submitter. */
   submittedBy?: string | null;
-  /** Auth0 sub of a signed-in submitter (private); null when anonymous. */
+  /** Auth0 sub of the submitter (private). */
   submitterSub?: string | null;
 };
 
@@ -167,22 +167,17 @@ export class PendingChangeService {
   }
 
   /**
-   * A `create` still awaiting review that the same submitter queued with exactly this payload in
-   * the last `windowMinutes` (database clock), or null: saving the same new toilet again after a
-   * lost answer then gets the change already queued. A signed-in submitter is matched by Auth0
-   * sub, an anonymous one by IP; an anonymous change without an IP never matches.
+   * A `create` still awaiting review that the same account (Auth0 sub) queued with exactly this
+   * payload in the last `windowMinutes` (database clock), or null: saving the same new toilet
+   * again after a lost answer then gets the change already queued. Without a sub nothing
+   * matches.
    */
   async findPendingCreate(
     payload: PendingPayloads["create"],
-    { ip, submitterSub }: { ip: string | null; submitterSub: string | null },
+    submitterSub: string | null,
     windowMinutes: number,
   ): Promise<{ id: string } | null> {
-    const submitter = submitterSub
-      ? Prisma.sql`submitter_sub = ${submitterSub}`
-      : ip
-        ? Prisma.sql`submitter_sub IS NULL AND ip = ${ip}`
-        : null;
-    if (!submitter) return null;
+    if (!submitterSub) return null;
     const [row] = await this.prisma.$queryRaw<Array<{ id: string }>>(Prisma.sql`
       SELECT id::text AS id
       FROM pending_change
@@ -190,7 +185,7 @@ export class PendingChangeService {
         AND status = 'pending'
         AND submitted_at >= now() - make_interval(mins => ${windowMinutes}::int)
         AND payload = ${JSON.stringify(payload)}::jsonb
-        AND ${submitter}
+        AND submitter_sub = ${submitterSub}
       ORDER BY submitted_at DESC
       LIMIT 1
     `);

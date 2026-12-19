@@ -632,9 +632,10 @@ const toiletName = ({ change, current }: Pick<ReviewItem, "change" | "current">)
 };
 
 /**
- * Who sent the change: their contributor name, or null when they were not signed in. A
- * signed-in user with no nickname or name is recorded under their Auth0 sub
- * (extractContributor falls back to it), which this page never shows.
+ * Who sent the change: their contributor name, or null when they were not signed in (only
+ * changes sent before an account was needed). A signed-in user with no nickname or name is
+ * recorded under their Auth0 sub (extractContributor falls back to it), which this page never
+ * shows.
  */
 const submitterName = (change: PendingChange): string | null => {
   if (!change.submitted_by) return null;
@@ -1169,7 +1170,8 @@ const QueueReasons = () => (
   <details class="admin-box admin-details">
     <summary>Why a change is queued</summary>
     <ul>
-      <li>The sender is not signed in, is blocked, or their account could not be checked.</li>
+      <li>The sender is blocked, or their account could not be checked.</li>
+      <li>It was sent without an account, before one was needed ("Not signed in").</li>
       <li>
         It moves a toilet more than {MAX_DIRECT_MOVE_METRES} m and the sender is not an admin.
       </li>

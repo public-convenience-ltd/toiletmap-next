@@ -3,6 +3,7 @@ import { checkDatabase, e2eDatabaseUrl, sweepE2eRows } from "./support/db";
 import { AUTH_URL, CLIENT_URL, SERVER_URL } from "./support/env";
 import { blockRemoteHosts } from "./support/network";
 import { CLIENT_PORT } from "./support/ports";
+import { injectedSessionState } from "./support/session";
 
 const fail = (message: string): never => {
   throw new Error(`\n\n[e2e setup] ${message}\n`);
@@ -69,7 +70,11 @@ async function warmUp(): Promise<void> {
 
   const browser = await chromium.launch();
   try {
-    const context = await browser.newContext({ baseURL: CLIENT_URL });
+    // Signed in, so /loos/add is the form (signed out it is the sign-in prompt, with no map).
+    const context = await browser.newContext({
+      baseURL: CLIENT_URL,
+      storageState: await injectedSessionState(),
+    });
     await blockRemoteHosts(context);
     const page = await context.newPage();
     for (const path of ["/", "/loos/add"]) {
