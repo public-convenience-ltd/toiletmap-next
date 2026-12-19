@@ -6,21 +6,28 @@
  */
 import { describe, expect, it } from "vitest";
 import { createApp } from "../../src/app";
-import { offlineEnv, settingsAllowingAnonymousWrites } from "../helpers/worker";
+import { OFFLINE_AUDIENCE, useOfflineSignIn } from "../helpers/offline-sign-in";
+import { offlineEnv } from "../helpers/worker";
 
 const allow = { limit: () => Promise.resolve({ success: true }) };
-// These writes are anonymous: let them past the account check to the body.
 const env = offlineEnv({
   RATE_LIMIT_READ: allow,
   RATE_LIMIT_WRITE: allow,
-  SETTINGS: settingsAllowingAnonymousWrites(),
+  AUTH0_AUDIENCE: OFFLINE_AUDIENCE,
 });
+
+// Signed in: an add, edit, report or restore from anyone else is refused before the body.
+const signedIn = useOfflineSignIn();
 
 const LOO_ID = "0123456789abcdef01234567";
 const BODY = '{"name":"A loo","location":{"lat":51.5,"lng":-0.1}}';
 
 const send = (method: string, path: string, init: RequestInit) =>
-  createApp(env).request(path, { method, ...init }, env);
+  createApp(env).request(
+    path,
+    { method, ...init, headers: { ...signedIn(), ...(init.headers as Record<string, string>) } },
+    env,
+  );
 
 const routes = [
   ["POST", "/api/loos"],

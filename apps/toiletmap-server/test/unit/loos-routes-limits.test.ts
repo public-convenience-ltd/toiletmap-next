@@ -31,7 +31,6 @@ import {
   createCapturingExecutionContext,
   createTestExecutionContext,
   installEdgeCache,
-  settingsAllowingAnonymousWrites,
 } from "../helpers/worker";
 
 const LOO_ID = "0123456789abcdef01234567";
@@ -81,8 +80,7 @@ const request = (
   service: LooService,
   path: string,
   {
-    // Writes here are anonymous unless a test signs in: let them past the account check.
-    env = { SETTINGS: settingsAllowingAnonymousWrites() },
+    env = {},
     init = {},
     user,
   }: { env?: Partial<Env>; init?: RequestInit; user?: RequestUser } = {},
@@ -402,6 +400,8 @@ describe("blank values and numbers", () => {
 
 describe("write body limit", () => {
   const big = JSON.stringify({ notes: "x".repeat(LOO_WRITE_BODY_MAX_BYTES) });
+  // Signed in: an add, edit, report or restore from anyone else is refused before the body.
+  const user = { sub: "auth0|writer", permissions: [] } as unknown as RequestUser;
 
   it.each([
     ["POST", "/api/loos"],
@@ -413,6 +413,7 @@ describe("write body limit", () => {
     const { service, calls } = createFakeService();
     const response = await request(service, path, {
       init: { method, body: big, headers: { "content-type": "application/json" } },
+      user,
     });
     expect(response.status).toBe(413);
     expect(calls).toHaveLength(0);
@@ -437,6 +438,7 @@ describe("write body limit", () => {
         // @ts-expect-error Node's fetch needs duplex for a stream body.
         duplex: "half",
       },
+      user,
     });
     expect(response.status).toBe(413);
     expect(calls).toHaveLength(0);

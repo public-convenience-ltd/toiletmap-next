@@ -1,17 +1,12 @@
 /**
- * Contributor access (src/services/contributor-access.ts), driven through the SETTINGS KV
- * namespace the way an operator would (`wrangler kv key put contributor_access ...`,
- * docs/runbooks/kill-switch.md):
- * - `account`, the default (no binding, no key, an unknown value or a KV read that fails): an
- *   add, edit, report or restore from a caller who is not signed in is refused with 401
- *   `sign_in_required` before its body is read. Nothing is queued, the queued-write limit is
- *   not spent and no moderation alert is sent. Verify stays open to everyone.
- * - `anonymous`: such a change is queued (202), as the older specs check in detail.
- * Signed-in callers are treated the same in both modes. Read-only still answers first.
+ * Contributing needs an account (src/services/contributor-access.ts): an add, edit, report or
+ * restore from a caller who is not signed in is refused with 401 `sign_in_required` before its
+ * body is read, whatever the SETTINGS KV namespace holds. Nothing is queued, the queued-write
+ * limit is not spent and no moderation alert is sent. Verify stays open to everyone.
+ * Read-only still answers first. Changes queued earlier without an account stay reviewable.
  */
 import { randomBytes } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { __contributorAccessTestUtils } from "../../src/services/contributor-access";
 import { __moderationAlertTestUtils } from "../../src/services/moderation-alert";
 import { __writeModeTestUtils } from "../../src/services/write-mode";
 import type { Env } from "../../src/types";
@@ -20,7 +15,7 @@ import { getPrismaClient, getTestContext } from "./setup";
 import { BLOCKED_SUB, LOOKUP_FAILS_SUB, useAuth0ManagementStub } from "./utils/auth0-management";
 import { cleanupManager } from "./utils/cleanup";
 import { createFixtureFactory, uniqueLocation } from "./utils/fixtures";
-import { FakeKvNamespace, settingsAllowingAnonymous, settingsWithWriteMode } from "./utils/kv-fake";
+import { FakeKvNamespace, settingsWithWriteMode } from "./utils/kv-fake";
 import type { QueuedBody } from "./utils/response-types";
 import { adminSessionHeaders, bearer, sessionHeaders, TEST_ORIGIN } from "./utils/session";
 import { callApi, jsonRequest, readJson } from "./utils/test-client";
@@ -31,7 +26,6 @@ useAuth0ManagementStub();
 
 beforeEach(() => {
   __writeModeTestUtils.reset();
-  __contributorAccessTestUtils.reset();
   __moderationAlertTestUtils.reset();
 });
 afterEach(() => vi.restoreAllMocks());
@@ -103,17 +97,16 @@ const expectRefused = async (response: Response, error = "sign_in_required") => 
   expect(body.message).toMatch(/sign/i);
 };
 
-/** Every way the setting can say `account`, or fail to say anything. */
-const accountSettings: [string, () => Partial<Env>][] = [
+/**
+ * What SETTINGS may hold. No key there lets anyone contribute without an account: a
+ * `contributor_access` value left in KV from before (an older setting) has no effect.
+ */
+const settingsStates: [string, () => Partial<Env>][] = [
   ["no SETTINGS binding", () => ({ SETTINGS: undefined })],
-  ["no contributor_access key", () => ({ SETTINGS: new FakeKvNamespace().asBinding() })],
+  ["an empty SETTINGS", () => ({ SETTINGS: new FakeKvNamespace().asBinding() })],
   [
-    "contributor_access account",
-    () => ({ SETTINGS: new FakeKvNamespace({ contributor_access: "account" }).asBinding() }),
-  ],
-  [
-    "an unrecognised value",
-    () => ({ SETTINGS: new FakeKvNamespace({ contributor_access: "anon" }).asBinding() }),
+    "a stray contributor_access=anonymous",
+    () => ({ SETTINGS: new FakeKvNamespace({ contributor_access: "anonymous" }).asBinding() }),
   ],
   [
     "a KV read that fails",
@@ -125,8 +118,8 @@ const accountSettings: [string, () => Partial<Env>][] = [
   ],
 ];
 
-describe("contributor access: account (the default)", () => {
-  describe.each(accountSettings)("with %s", (_label, settings) => {
+describe("contributing needs an account", () => {
+  describe.each(settingsStates)("with %s", (_label, settings) => {
     it.each(contributions)(
       "$name from a caller who is not signed in is refused, and nothing is queued",
       async ({ send }) => {
@@ -275,25 +268,40 @@ describe("contributor access: account (the default)", () => {
     }
   });
 
+  it("a stray contributor_access=anonymous changes nothing else either", async () => {
+    const env = {
+      SETTINGS: new FakeKvNamespace({ contributor_access: "anonymous" }).asBinding(),
+    };
+    const access = await callApi("/api/loos/write-access", {}, { env });
+    expect(await readJson(access)).toEqual({
+      direct: false,
+      reason: "sign_in_required",
+      largeMovesDirect: false,
+    });
+    const loo = await fixtures.loos.create();
+    expect((await callApi(`/api/loos/${loo.id}/verify`, { method: "POST" }, { env })).status).toBe(
+      200,
+    );
+  });
+
   it("keeps changes queued earlier from callers who were not signed in reviewable and approvable", async () => {
     const loo = await fixtures.loos.create({ notes: "Before" });
-    const queued = await callApi(
-      `/api/loos/${loo.id}`,
-      jsonRequest("PUT", { notes: "Suggested before accounts were required" }),
-      { env: { SETTINGS: settingsAllowingAnonymous() } },
-    );
-    expect(queued.status).toBe(202);
-    const { id } = await readJson<QueuedBody>(queued);
-    cleanupManager.trackPendingChange(id);
+    // Queued before an account was needed: no submitter, only an IP.
+    const { id } = await fixtures.pendingChanges.create({
+      type: "update",
+      loo_id: loo.id,
+      payload: { notes: "Suggested before accounts were required" },
+      ip: "198.51.100.77",
+    });
 
-    // Now the default, account: the queue still shows it, and approving it applies it.
-    // Newest first: the shared database may hold older changes than this one.
+    // The queue still shows it, and approving it applies it. Newest first: the shared
+    // database may hold older changes than this one.
     const page = await callApi("/admin/pending?order=newest", { headers: adminSessionHeaders() });
     expect(page.status).toBe(200);
     const html = await page.text();
     expect(html).toContain(`id="change-${id}"`);
     expect(html).toContain(`action="/admin/pending/${id}/reject"`);
-    expect(html).toContain("refused, not queued");
+    expect(html).toContain("Not signed in");
 
     const approve = await callApi(`/admin/pending/${id}/approve`, {
       method: "POST",
@@ -308,21 +316,7 @@ describe("contributor access: account (the default)", () => {
   });
 });
 
-describe("contributor access: anonymous", () => {
-  it.each(contributions)("$name from a caller who is not signed in is queued", async ({ send }) => {
-    for (const value of ["anonymous", " Anonymous\n"]) {
-      const env = { SETTINGS: new FakeKvNamespace({ contributor_access: value }).asBinding() };
-      const response = await send({}, env);
-      expect(response.status).toBe(202);
-      const body = await readJson<QueuedBody>(response);
-      cleanupManager.trackPendingChange(body.id);
-      expect(body).toMatchObject({ queued: true });
-      expect(body).not.toHaveProperty("reason");
-    }
-  });
-});
-
-describe("contributor access while Auth0's signing keys cannot be fetched", () => {
+describe("contributing while Auth0's signing keys cannot be fetched", () => {
   /** An issuer whose JWKS fetch fails, as when Auth0 cannot be reached. */
   const OUTAGE_ENV = { AUTH0_ISSUER_BASE_URL: "http://127.0.0.1:9/" };
 
@@ -372,12 +366,5 @@ describe("contributor access while Auth0's signing keys cannot be fetched", () =
       reason: "sign_in_unavailable",
       largeMovesDirect: false,
     });
-  });
-
-  it("queues the change, as before, where anonymous changes are allowed", async () => {
-    const env = { ...OUTAGE_ENV, SETTINGS: settingsAllowingAnonymous() };
-    const response = await contributions[0].send(bearer({ sub: "auth0|outage-user" }), env);
-    expect(response.status).toBe(202);
-    cleanupManager.trackPendingChange((await readJson<QueuedBody>(response)).id);
   });
 });

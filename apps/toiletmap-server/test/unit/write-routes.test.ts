@@ -2,7 +2,7 @@
  * Every route of the app that is not a GET, listed by hand. A new one fails here until
  * someone has checked that any toilet data it writes goes through `decideWrite` and the
  * write guards (docs/write-safety.md), and whether a caller who is not signed in may use it
- * while contributing needs an account (`refuseWithoutAccount`), and added it below.
+ * (`refuseWithoutAccount`), and added it below.
  */
 import { expect, it } from "vitest";
 import { createApp } from "../../src/app";
@@ -27,7 +27,7 @@ it("the routes that are not a GET are the reviewed ones", () => {
     "ALL /api/*",
     "ALL /api/graphql", // legacy GraphQL: read-only, its schema has no mutations
     "ALL /api/graphql/*",
-    "ALL /api/loos/*", // writeModeGate, readContributorAccess
+    "ALL /api/loos/*", // writeModeGate
     "POST /admin/dataset/regenerate", // reads the map only
     "POST /admin/feedback/:id/delete", // deletes feedback, not toilet data
     "POST /admin/pending/:id/approve", // applies a queued change, behind writeModeGate

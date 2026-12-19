@@ -10,17 +10,17 @@ import { getPrismaClient } from "./setup";
 import { cleanupManager } from "./utils/cleanup";
 import { createFixtureFactory } from "./utils/fixtures";
 import type { LooResponse } from "./utils/response-types";
-import { adminSessionHeaders, bearer } from "./utils/session";
-import { allowAnonymousContributions, callApi, jsonRequest, readJson } from "./utils/test-client";
-
-// Written when changes from callers who are not signed in were queued: they still are where
-// contributor access allows them. loos.contributor-access.spec.ts covers the default, account.
-allowAnonymousContributions();
+import { adminSessionHeaders, bearer, queuedBearer } from "./utils/session";
+import { callApi, jsonRequest, readJson } from "./utils/test-client";
 
 const fixtures = createFixtureFactory();
 
 const adminHeaders = () => adminSessionHeaders();
 
+/**
+ * Seeds a pending change straight into the queue. Without `submittedBy` it has no submitter,
+ * only an IP: as changes queued before an account was needed do.
+ */
 const seedPending = async (
   type: "remove" | "restore" | "update" | "create",
   looId: string | null,
@@ -118,6 +118,7 @@ describe("moderating removal requests", () => {
   it("credits an anonymous removal to Anonymous, not the moderator, and links duplicates", async () => {
     const survivor = await fixtures.loos.create();
     const loo = await fixtures.loos.create();
+    // No submitter: queued before an account was needed.
     const change = await seedPending("remove", loo.id, {
       reason: "duplicate",
       duplicateOf: survivor.id,
@@ -220,11 +221,17 @@ describe("moderating removal requests", () => {
     expect(await statusOf(change.id)).toBe("rejected");
   });
 
-  it("processes an end-to-end anonymous report through approval", async () => {
+  it("processes an end-to-end queued report through approval, crediting the submitter", async () => {
     const loo = await fixtures.loos.create();
     const queued = await callApi(
       `/api/loos/${loo.id}/report`,
-      jsonRequest("POST", { reason: "permanently_closed", details: "Gone" }),
+      jsonRequest(
+        "POST",
+        { reason: "permanently_closed", details: "Gone" },
+        queuedBearer("report-moderation@clients", {
+          app_metadata: { nickname: "queued-reporter" },
+        }),
+      ),
     );
     expect(queued.status).toBe(202);
     const { id } = await readJson<{ id: string }>(queued);
@@ -236,6 +243,7 @@ describe("moderating removal requests", () => {
     expect(detail.active).toBe(false);
     expect(detail.removalCategory).toBe("permanently_closed");
     expect(detail.removalReason).toBe("Gone");
+    expect((await looRow(loo.id))?.contributors.at(-1)).toBe("queued-reporter");
   });
 });
 

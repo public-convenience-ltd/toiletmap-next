@@ -1,13 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { getTestContext } from "./setup";
-import { cleanupManager } from "./utils/cleanup";
-import type { QueuedBody } from "./utils/response-types";
 import { sessionCookie, TEST_ORIGIN } from "./utils/session";
-import { allowAnonymousContributions, callApi, jsonRequest, readJson } from "./utils/test-client";
-
-// Written when changes from callers who are not signed in were queued: they still are where
-// contributor access allows them. loos.contributor-access.spec.ts covers the default, account.
-allowAnonymousContributions();
+import { callApi, jsonRequest, readJson } from "./utils/test-client";
 
 /** A create body the route refuses (400) after its rate limiters: nothing is written. */
 const INVALID_CREATE = { openingTimes: [["invalid"]] };
@@ -16,8 +10,9 @@ const USER_WRITE_KEY = "write:user:";
 /**
  * Who the API (optional auth on `/api/*`) thinks the caller is: the account a
  * create is rate-limited under. A signed-in create passes the per-user write
- * limiter, whose key names the account; an anonymous one never reaches the
- * write limiters at all (null).
+ * limiter, whose key names the account, and is then refused as invalid (400).
+ * One from a caller who is not signed in is refused before the write limiters
+ * (401, or 503 when the credentials could not be checked): null.
  */
 const whoAmI = async (headers: Record<string, string>, env = {}) => {
   const limit = vi.fn(async (_options: { key: string }) => ({ success: true }));
@@ -26,8 +21,11 @@ const whoAmI = async (headers: Record<string, string>, env = {}) => {
     jsonRequest("POST", INVALID_CREATE, { Origin: TEST_ORIGIN, ...headers }),
     { env: { ...env, RATE_LIMIT_WRITE: { limit } } },
   );
+  if (limit.mock.calls.length === 0) {
+    expect(response.status).toBeOneOf([401, 503]);
+    return { response, sub: null };
+  }
   expect(response.status).toBe(400);
-  if (limit.mock.calls.length === 0) return { response, sub: null };
   const key = limit.mock.calls
     .map(([options]) => options.key)
     .find((candidate) => candidate.startsWith(USER_WRITE_KEY));
@@ -59,8 +57,9 @@ describe("Authentication via Cookies", () => {
       Cookie: `id_token=${idToken}; access_token=not-a-token`,
     });
     expect(sub).toBeNull();
-    // The broken session is cleared.
+    // The broken session is cleared, and the create is refused as from an ended session.
     expect(response.headers.get("set-cookie")).toContain("access_token=;");
+    expect(await readJson<{ error: string }>(response)).toMatchObject({ error: "session_expired" });
   });
 
   it("does not accept an id_token sent as the access token", async () => {
@@ -170,7 +169,7 @@ describe("Auth0 signing keys unavailable", () => {
     expect(sub).toBeNull();
   });
 
-  it("queues a write instead of refusing it or applying it", async () => {
+  it("answers a write 503 sign_in_unavailable instead of applying it or asking for sign-in", async () => {
     const { issueToken } = getTestContext();
     const response = await callApi(
       "/api/loos",
@@ -181,10 +180,10 @@ describe("Auth0 signing keys unavailable", () => {
       ),
       { env: OUTAGE_ENV },
     );
-    expect(response.status).toBe(202);
-    const body = await readJson<QueuedBody>(response);
-    cleanupManager.trackPendingChange(body.id);
-    expect(body.queued).toBe(true);
+    expect(response.status).toBe(503);
+    expect(await readJson<{ error: string }>(response)).toMatchObject({
+      error: "sign_in_unavailable",
+    });
   });
 
   it("still refuses the admin, without clearing the session", async () => {
@@ -252,11 +251,16 @@ describe("CSRF: cookie-authenticated API writes must be same-origin", () => {
   });
 
   it("does not check requests without session cookies (anonymous, e.g. the Flutter app)", async () => {
+    // Past the CSRF check, an add from a caller who is not signed in is refused for want of
+    // an account, not as cross-site.
     const response = await callApi(
       "/api/loos",
       jsonRequest("POST", INVALID_BODY, { Origin: "https://evil.example" }),
     );
-    expect(response.status).toBe(400);
+    expect(response.status).toBe(401);
+    expect(await readJson<{ error: string }>(response)).toMatchObject({
+      error: "sign_in_required",
+    });
   });
 
   it("does not check reads", async () => {

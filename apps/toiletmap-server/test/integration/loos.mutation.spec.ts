@@ -13,22 +13,15 @@ import type {
   LooResponse,
   QueuedBody,
 } from "./utils/response-types";
-import { bearer } from "./utils/session";
-import {
-  allowAnonymousContributions,
-  callApi,
-  jsonRequest,
-  readContract,
-  readJson,
-} from "./utils/test-client";
-
-// Written when changes from callers who are not signed in were queued: they still are where
-// contributor access allows them. loos.contributor-access.spec.ts covers the default, account.
-allowAnonymousContributions();
+import { bearer, queuedBearer } from "./utils/session";
+import { callApi, jsonRequest, readContract, readJson } from "./utils/test-client";
 
 const fixtures = createFixtureFactory();
 
 const authedJson = (method: string, body: unknown) => jsonRequest(method, body, bearer());
+
+/** A signed-in caller whose writes are queued for moderation (see queuedBearer). */
+const queuedJson = (method: string, body: unknown) => jsonRequest(method, body, queuedBearer());
 
 /** A confirmed admin: ids are generated and PUT never creates, for admins too. */
 const adminJson = (method: string, body: unknown) =>
@@ -92,11 +85,11 @@ describe("Loo mutation endpoints", () => {
       },
     );
 
-    it("queues anonymous submissions for review (202)", async () => {
+    it("queues a create from a caller whose writes are moderated for review (202)", async () => {
       const response = await callApi(
         "/api/loos",
-        jsonRequest("POST", {
-          name: "Anonymous Loo",
+        queuedJson("POST", {
+          name: "Queued Loo",
           location: { lat: 51.4, lng: -0.1 },
         }),
       );
@@ -156,11 +149,11 @@ describe("Loo mutation endpoints", () => {
       expect(body.location).toEqual(existing.location);
     });
 
-    it("queues anonymous updates for review (202)", async () => {
+    it("queues an update from a caller whose writes are moderated for review (202)", async () => {
       const existing = await fixtures.loos.create();
       const response = await callApi(
         `/api/loos/${existing.id}`,
-        jsonRequest("PUT", { notes: "Anonymous update" }),
+        queuedJson("PUT", { notes: "Queued update" }),
       );
       expect(response.status).toBe(202);
       const body = await readJson<QueuedBody>(response);
@@ -186,8 +179,10 @@ describe("Loo mutation endpoints", () => {
       ["POST", (id: string) => `/api/loos/${id}/report`],
       ["POST", (id: string) => `/api/loos/${id}/restore`],
     ] as const;
+    // A caller who is not signed in is refused before the body is read
+    // (loos.contributor-access.spec.ts).
     const callers = [
-      ["anonymous", () => ({})],
+      ["queued for moderation", () => queuedBearer()],
       ["signed in", () => bearer()],
     ] as const;
 
@@ -227,7 +222,7 @@ describe("Loo mutation endpoints", () => {
     const body = JSON.stringify({ name: "Not JSON", location: { lat: 51.4, lng: -0.1 } });
 
     it.each([
-      ["anonymous", () => ({})],
+      ["queued for moderation", () => queuedBearer()],
       ["signed in", () => bearer()],
     ] as const)("POST /api/loos: a 415 that stores nothing (%s)", async (_label, auth) => {
       const prisma = getPrismaClient();

@@ -62,11 +62,7 @@ const change = (fields: Parameters<typeof pendingChange>[0]) =>
 /** The queue with these entries: a change on its own, or an array of changes to one toilet. */
 const queue = (
   items: Array<ReviewItem | ReviewItem[]>,
-  extra: {
-    readOnly?: boolean;
-    contributorAccess?: "account" | "anonymous";
-    siteLink?: (p: string) => string | null;
-  } = {},
+  extra: { readOnly?: boolean; siteLink?: (p: string) => string | null } = {},
 ) =>
   render(
     PendingPageView({
@@ -79,7 +75,6 @@ const queue = (
       },
       order: "oldest",
       readOnly: extra.readOnly ?? false,
-      contributorAccess: extra.contributorAccess ?? "account",
       now,
       siteLink: extra.siteLink ?? siteLink,
     }),
@@ -101,7 +96,7 @@ describe("review queue view", () => {
     );
     for (const reason of [
       "The sender is blocked, or their account could not be checked.",
-      "Contributing needs an account (contributor_access is account): changes from people who are not signed in are refused, not queued. Any queued before then are reviewed as usual.",
+      "It was sent without an account, before one was needed (&quot;Not signed in&quot;).",
       "It moves a toilet more than 50 m and the sender is not an admin.",
       "It is a removal, restore or move past the account&#39;s daily limit.",
       "Every change is queued while write_mode is queue.",
@@ -109,17 +104,6 @@ describe("review queue view", () => {
       expect(html).toContain(`<li>${reason}</li>`);
     }
     expect(html).not.toContain("/approve");
-  });
-
-  it("says when people who are not signed in can suggest changes", async () => {
-    const html = await queue([], { contributorAccess: "anonymous" });
-    for (const reason of [
-      "The sender is not signed in, is blocked, or their account could not be checked.",
-      "People who are not signed in can suggest changes (contributor_access is anonymous).",
-    ]) {
-      expect(html).toContain(`<li>${reason}</li>`);
-    }
-    expect(html).not.toContain("refused, not queued");
   });
 
   it("renders every kind of change with defined classes only, and no IP or sub", async () => {

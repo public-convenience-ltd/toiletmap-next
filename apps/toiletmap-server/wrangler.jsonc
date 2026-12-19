@@ -51,10 +51,8 @@
         // only ever a worker secret (docs/deployment.md).
         "SITE_PROXY_SECRET": "local-dev-only"
       },
-      // Operational settings that must survive deploys: key `write_mode` = open |
-      // queue | read-only (src/services/write-mode.ts), and key `contributor_access`
-      // = account (the default) | anonymous (src/services/contributor-access.ts).
-      // Local dev only: `wrangler dev`
+      // Operational settings that must survive deploys (src/services/write-mode.ts):
+      // key `write_mode` = open | queue | read-only. Local dev only: `wrangler dev`
       // keeps it in its local (Miniflare) store, and the id is a placeholder that
       // is never deployed. Toggle it with
       //   pnpm exec wrangler kv key put --env development --binding SETTINGS --local write_mode read-only
@@ -121,8 +119,7 @@
         // Per-account daily cap on direct removals and moves (src/services/loo-write/daily-cap.ts).
         "ACCOUNT_DAILY_CAP": "100"
       },
-      // The write kill switch (key `write_mode`) and `contributor_access`
-      // (docs/runbooks/kill-switch.md).
+      // The write kill switch (key `write_mode`; docs/runbooks/kill-switch.md).
       // KV namespace "toiletmap-server-settings", created 2026-12-02. Bindings
       // are not inherited from the top level, so this env needs its own entry,
       // and it must stay in this file: deploys replace dashboard bindings.
@@ -213,8 +210,7 @@
         // than sending admins to the production site and database.
         "ACCOUNT_DAILY_CAP": "100"
       },
-      // No SETTINGS KV namespace for preview workers (write_mode is `open`,
-      // contributor_access is `account`).
+      // No SETTINGS KV namespace for preview workers (write_mode is `open`).
       // TODO(owner): to rehearse the kill switch on previews, create a
       // separate namespace (never production's) and bind it here as SETTINGS.
       // Preview runtime database connection via Hyperdrive

@@ -1,11 +1,11 @@
 /**
  * The trust rule for direct writes (create, edit, report, restore): anyone
- * signed in writes directly unless Auth0 reports them blocked. Anonymous (where
- * contributor access allows them) and
- * blocked callers, and anyone whose block status cannot be confirmed, are
- * queued for moderation. Without Auth0 Management config (local dev) nobody
- * counts as blocked. Verification is never moderated, but callers who cannot
- * write directly verify under the queued-write limit.
+ * signed in writes directly unless Auth0 reports them blocked. Blocked callers,
+ * and anyone whose block status cannot be confirmed, are queued for moderation;
+ * a caller who is not signed in is refused (loos.contributor-access.spec.ts).
+ * Without Auth0 Management config (local dev) nobody counts as blocked.
+ * Verification is never moderated, but callers who cannot write directly
+ * verify under the queued-write limit.
  *
  * Kept apart from loos.report.spec.ts because every request opens its own
  * database pool: one file with all of these exhausts local Postgres slots.
@@ -24,11 +24,7 @@ import { cleanupManager } from "./utils/cleanup";
 import { createFixtureFactory, uniqueLocation } from "./utils/fixtures";
 import type { QueuedBody, SavedLooBody } from "./utils/response-types";
 import { bearer, TEST_ORIGIN } from "./utils/session";
-import { allowAnonymousContributions, callApi, jsonRequest, readJson } from "./utils/test-client";
-
-// Written when changes from callers who are not signed in were queued: they still are where
-// contributor access allows them. loos.contributor-access.spec.ts covers the default, account.
-allowAnonymousContributions();
+import { callApi, jsonRequest, readJson } from "./utils/test-client";
 
 const fixtures = createFixtureFactory();
 
@@ -249,7 +245,7 @@ describe("direct-write edge cases", () => {
     expect((await pendingRow(body.id))?.type).toBe("update");
   };
 
-  it("limits a blocked user to one queued change a minute, like an anonymous caller", async () => {
+  it("limits a blocked user to one queued change a minute", async () => {
     const limiter = countingLimiter(1);
     const env = { RATE_LIMIT_ANON_WRITE: limiter };
 
@@ -308,7 +304,7 @@ describe("direct-write edge cases", () => {
     },
   );
 
-  it("does not accept an id_token as a credential: the change is anonymous and queued", async () => {
+  it("does not accept an id_token as a credential: the edit is refused, nothing queued", async () => {
     const { issueToken } = getTestContext();
     const sub = "auth0|id-token-only";
     const cookie = [
@@ -320,13 +316,14 @@ describe("direct-write edge cases", () => {
       `/api/loos/${loo.id}`,
       jsonRequest("PUT", { notes: "Changed" }, { Cookie: cookie, Origin: TEST_ORIGIN }),
     );
-    // The broken session is cleared.
+    // The broken session is cleared, and the edit is refused as from a session that ended.
     expect(response.headers.get("set-cookie")).toContain("access_token=;");
-    await expectQueuedEdit(response);
-    const queued = await getPrismaClient().pending_change.findFirst({
-      where: { loo_id: loo.id },
-    });
-    expect(queued?.submitted_by).toBeNull();
+    expect(response.status).toBe(401);
+    expect(await readJson<{ error: string }>(response)).toMatchObject({ error: "session_expired" });
+    expect(await getPrismaClient().pending_change.count({ where: { loo_id: loo.id } })).toBe(0);
+    expect((await getPrismaClient().toilets.findUnique({ where: { id: loo.id } }))?.notes).toBe(
+      "Original",
+    );
     expect(isUserBlocked()).not.toHaveBeenCalled();
   });
 

@@ -3,18 +3,17 @@
  * (writeAccess in src/services/loo-write/write-pipeline.ts). The site asks it before showing
  * a form, so its answer must be what a write by the same caller then gets, and it is per
  * caller, so no cache may keep it. A caller who is not signed in is refused
- * (`sign_in_required`) unless contributor access allows anonymous changes.
+ * (`sign_in_required`).
  */
 import { WriteAccessResponseSchema } from "@toiletmap/api-contract";
 import { beforeEach, describe, expect, it } from "vitest";
 import { EDGE_CACHE_HEADER } from "../../src/middleware/cache";
-import { __contributorAccessTestUtils } from "../../src/services/contributor-access";
 import { __writeModeTestUtils } from "../../src/services/write-mode";
 import type { Env } from "../../src/types";
 import { BLOCKED_SUB, LOOKUP_FAILS_SUB, useAuth0ManagementStub } from "./utils/auth0-management";
 import { cleanupManager } from "./utils/cleanup";
 import { createFixtureFactory } from "./utils/fixtures";
-import { settingsAllowingAnonymous, settingsWithWriteMode } from "./utils/kv-fake";
+import { settingsWithWriteMode } from "./utils/kv-fake";
 import type { QueuedBody } from "./utils/response-types";
 import { bearer } from "./utils/session";
 import { callApi, jsonRequest, readContract, readJson } from "./utils/test-client";
@@ -25,7 +24,6 @@ useAuth0ManagementStub();
 
 beforeEach(() => {
   __writeModeTestUtils.reset();
-  __contributorAccessTestUtils.reset();
 });
 
 type Headers = Record<string, string>;
@@ -38,10 +36,7 @@ const unconfirmed = () => bearer({ sub: LOOKUP_FAILS_SUB });
 
 const LONDON = { lat: 51.5072, lng: -0.1276 };
 
-const withMode = (mode: string, contributorAccess?: string): Partial<Env> => ({
-  SETTINGS: settingsWithWriteMode(mode, contributorAccess),
-});
-const anonymousAllowed = (): Partial<Env> => ({ SETTINGS: settingsAllowingAnonymous() });
+const withMode = (mode: string): Partial<Env> => ({ SETTINGS: settingsWithWriteMode(mode) });
 
 const SIGN_IN_REQUIRED = { direct: false, reason: "sign_in_required", largeMovesDirect: false };
 
@@ -58,20 +53,8 @@ const expectAnswer = async (response: Response, expected: object) => {
 describe("GET /api/loos/write-access", () => {
   it.each([
     ["anonymous", anonymous, undefined, SIGN_IN_REQUIRED],
-    ["anonymous, account", anonymous, withMode("open", "account"), SIGN_IN_REQUIRED],
-    [
-      "anonymous, anonymous allowed",
-      anonymous,
-      anonymousAllowed(),
-      { direct: false, largeMovesDirect: false },
-    ],
+    ["anonymous, open", anonymous, withMode("open"), SIGN_IN_REQUIRED],
     ["signed in", contributor, undefined, { direct: true, largeMovesDirect: false }],
-    [
-      "signed in, anonymous allowed",
-      contributor,
-      anonymousAllowed(),
-      { direct: true, largeMovesDirect: false },
-    ],
     ["blocked in Auth0", blocked, undefined, { direct: false, largeMovesDirect: false }],
     ["block status unknown", unconfirmed, undefined, { direct: false, largeMovesDirect: false }],
     ["an admin", admin, undefined, { direct: true, largeMovesDirect: true }],
@@ -83,12 +66,6 @@ describe("GET /api/loos/write-access", () => {
     ],
     ["an admin, queue mode", admin, withMode("queue"), { direct: true, largeMovesDirect: true }],
     ["anonymous, queue mode", anonymous, withMode("queue"), SIGN_IN_REQUIRED],
-    [
-      "anonymous, queue mode, anonymous allowed",
-      anonymous,
-      withMode("queue", "anonymous"),
-      { direct: false, reason: "queue_mode", largeMovesDirect: false },
-    ],
     [
       "anonymous, read-only",
       anonymous,

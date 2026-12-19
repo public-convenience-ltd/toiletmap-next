@@ -28,9 +28,9 @@ const createAuthMiddleware = (mode: "optional" | "required", options?: AuthMiddl
     } catch (error) {
       // Auth0's signing keys could not be fetched, so the credential can be
       // neither accepted nor refused. Optional-auth routes carry on as
-      // anonymous, noting that credentials were sent: a write is then never
-      // applied directly, and in `account` contributor access it is refused
-      // with a 503 rather than a request to sign in (contributorRefusal).
+      // anonymous, noting that credentials were sent: an add, edit, report or
+      // restore is then refused with a 503 rather than a request to sign in
+      // (contributorRefusal), and a verify is never applied directly.
       if (mode === "optional" && error instanceof JwksUnavailableError) {
         logger.error("Auth0 signing keys unavailable; treating the request as anonymous", {
           path: c.req.path,

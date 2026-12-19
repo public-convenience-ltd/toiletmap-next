@@ -144,7 +144,7 @@ export const WriteAccessResponseSchema = z.object({
     .enum(["queue_mode", "read_only", "sign_in_required", "sign_in_unavailable"])
     .optional()
     .describe(
-      "Why writes are not applied straight away, when it is not about the caller's account: `queue_mode` while every non-admin write is queued, `read_only` while writes are paused, `sign_in_required` when the caller is not signed in and an add, edit, report or restore needs an account (it would be refused with 401, not queued; verify needs none), `sign_in_unavailable` when the caller sent credentials that cannot be checked just now (a write would get 503). Absent otherwise, including for a caller who is not signed in where anonymous changes are queued.",
+      "Why writes are not applied straight away, when it is not about the caller's account: `queue_mode` while every non-admin write is queued, `read_only` while writes are paused, `sign_in_required` when the caller is not signed in, so an add, edit, report or restore would be refused with 401 (verify needs no account), `sign_in_unavailable` when the caller sent credentials that cannot be checked just now (a write would get 503). Absent otherwise.",
     ),
   largeMovesDirect: z
     .boolean()

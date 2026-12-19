@@ -18,11 +18,7 @@ import type {
   updateMutationSchema,
 } from "../../routes/loos/schemas";
 import type { Env, RequestUser, UnverifiedCredentials } from "../../types";
-import {
-  type ContributorAccess,
-  type ContributorRefusal,
-  DEFAULT_CONTRIBUTOR_ACCESS,
-} from "../contributor-access";
+import type { ContributorRefusal } from "../contributor-access";
 import { generateLooId } from "../loo";
 import { isEmptyMutation, isStaleBase } from "../loo/diff";
 import {
@@ -69,11 +65,6 @@ export type WriteRequest = {
   user: RequestUser | null | undefined;
   /** The write kill switch's mode (writeModeGate). */
   writeMode: WriteMode | undefined;
-  /**
-   * Who may suggest changes (services/contributor-access.ts), as `readContributorAccess`
-   * read it. Unread counts as {@link DEFAULT_CONTRIBUTOR_ACCESS}.
-   */
-  contributorAccess: ContributorAccess | undefined;
   /** Why credentials the request sent did not count (`user` is then empty). */
   unverifiedCredentials: UnverifiedCredentials | undefined;
   env: Pick<Env, "AUTH0_PROFILE_KEY" | "ACCOUNT_DAILY_CAP">;
@@ -102,7 +93,8 @@ export type WriteRequest = {
  * - `daily_cap`: the account reached its daily cap of removals, restores and moves
  *   (daily-cap.ts);
  * - `queue_mode`: the write kill switch is in queue mode (services/write-mode.ts).
- * Writes queued because the caller is anonymous or blocked carry no reason.
+ * Writes queued because the caller is blocked, or their block status is unknown, carry no
+ * reason.
  */
 export type QueueReason = NonNullable<QueuedChangeResponse["reason"]>;
 
@@ -118,7 +110,7 @@ type Refused = { status: "refused"; refusal: WriteRefusal };
 /** The toilet changed since the caller's version: 409 with it as it is now. */
 type Conflict = { status: "conflict"; current: LooResponse };
 
-/** Not signed in, while contributing needs an account: 401 (or 503), nothing queued. */
+/** Not signed in: 401 (or 503), nothing queued. */
 type SignInRefused = { status: "sign_in"; refusal: ContributorRefusal };
 
 export type CreateResult =
@@ -154,9 +146,10 @@ export type RestoreResult =
 const MAX_UPDATE_ATTEMPTS = 3;
 
 /**
- * Who a direct write is attributed to: the caller's contributor name and
- * Auth0 sub (stored privately in `toilets.updated_by_sub`); both null when
- * anonymous.
+ * Who a write is attributed to: the caller's contributor name and Auth0 sub
+ * (stored privately in `toilets.updated_by_sub`, or on a queued change). Every
+ * caller who gets this far is signed in (decideWrite refuses anyone else); both
+ * are null only for a caller with no user.
  */
 const writeActor = (
   user: RequestUser | null | undefined,
@@ -168,14 +161,13 @@ const writeActor = (
 
 const refused = (refusal: WriteRefusal): Refused => ({ status: "refused", refusal });
 
-/** The inputs of {@link contributorRefusal}: the caller's credentials and the setting. */
-type ContributorInputs = Pick<WriteRequest, "user" | "contributorAccess" | "unverifiedCredentials">;
+/** The inputs of {@link contributorRefusal}: the caller's credentials. */
+type ContributorInputs = Pick<WriteRequest, "user" | "unverifiedCredentials">;
 
 /**
  * The first step of {@link decideWrite}: whether this caller may suggest a change at all.
- * Only a caller who is not signed in is ever refused, and only while contributing needs an
- * account (`contributorAccess` other than `anonymous`; unread counts as the default,
- * `account`). Then the refusal says why there is no user: no credentials
+ * Adding, editing, reporting and restoring need an account, so a caller who is not signed in
+ * is refused, and the refusal says why there is no user: no credentials
  * (`sign_in_required`), a cookie session that ended (`session_expired`), or credentials that
  * could not be checked because Auth0's signing keys are unavailable (`sign_in_unavailable`).
  *
@@ -185,7 +177,6 @@ type ContributorInputs = Pick<WriteRequest, "user" | "contributorAccess" | "unve
  */
 export const contributorRefusal = (req: ContributorInputs): ContributorRefusal | null => {
   if (req.user) return null;
-  if ((req.contributorAccess ?? DEFAULT_CONTRIBUTOR_ACCESS) === "anonymous") return null;
   if (req.unverifiedCredentials === "keys_unavailable") return "sign_in_unavailable";
   if (req.unverifiedCredentials === "session_ended") return "session_expired";
   return "sign_in_required";
@@ -199,8 +190,8 @@ export type WriteDecision =
 
 /**
  * Whether a write goes straight to the map, is queued, or is refused:
- * 1. a caller who is not signed in is refused while contributing needs an account
- *    ({@link contributorRefusal}), whatever the write mode;
+ * 1. a caller who is not signed in is refused ({@link contributorRefusal}), whatever the
+ *    write mode;
  * 2. in queue mode only confirmed admins (`admin`) write directly, and the trust rule is not
  *    asked;
  * 3. otherwise the trust rule decides (canWriteDirectly).
@@ -260,8 +251,7 @@ export const writeAccess = async (
  * Queues a change for moderation and alerts moderators (when configured),
  * unless the caller is over the queued-write limit: the limit is spent only on
  * a change that is actually queued, so a refused one can be fixed and resent.
- * Signed-in submitters are recorded (name and Auth0 sub) so approval credits
- * them. `reason` explains a queued write from a caller who could otherwise have
+ * The submitter is recorded (name and Auth0 sub) so approval credits them. `reason` explains a queued write from a caller who could otherwise have
  * written directly; a `daily_cap` one also posts the daily-cap alert, with the
  * cap the account reached (`dailyCap`).
  */
@@ -313,14 +303,14 @@ export const createLoo = async (req: WriteRequest, body: CreateBody): Promise<Cr
   const refusal = signInRefused(decision);
   if (refusal) return refusal;
   if (!decision.direct) {
-    // Anonymous (where allowed), blocked, block status unknown, or queue mode:
-    // queue for approval. Approval generates the id. The same create queued
-    // moments ago by the same submitter (a save repeated after a lost answer)
-    // is answered with that change, before the queued-write limit is spent.
+    // Blocked, block status unknown, or queue mode: queue for approval.
+    // Approval generates the id. The same create queued moments ago by the
+    // same account (a save repeated after a lost answer) is answered with that
+    // change, before the queued-write limit is spent.
     const reason = queueReason(decision);
     const repeat = await req.pendingChangeService.findPendingCreate(
       rest,
-      { ip: req.ip, submitterSub: user?.sub ?? null },
+      user?.sub ?? null,
       REPEAT_CREATE_WINDOW_MINUTES,
     );
     if (repeat) return { status: "queued", id: repeat.id, reason };
@@ -378,8 +368,8 @@ export const updateLoo = async (
     }
 
     if (!decision.direct) {
-      // Anonymous (where allowed), blocked, block status unknown, or queue
-      // mode: queue the diff for approval.
+      // Blocked, block status unknown, or queue mode: queue the diff for
+      // approval.
       if (isEmptyMutation(diff)) return { status: "unchanged" };
       return queueForModeration(
         req,
@@ -555,8 +545,8 @@ export const verifyLoo = async (
   const admin = req.writeMode === "queue" && (await req.isConfirmedAdmin());
 
   // In queue mode a non-admin still verifies, but under the queued-write limit;
-  // so does anyone refused other writes for want of an account: verifying a
-  // toilet needs none.
+  // so does anyone not signed in (refused other writes): verifying a toilet
+  // needs no account.
   if (!(await decideWrite(req, admin)).direct) {
     if (await req.queuedWriteLimited()) return { status: "rate_limited" };
   }

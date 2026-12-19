@@ -5,15 +5,17 @@ import type { LooMutationAttributes, LooResponse } from "../../src/services/loo/
 import { getPrismaClient } from "./setup";
 import { cleanupManager } from "./utils/cleanup";
 import { createFixtureFactory } from "./utils/fixtures";
-import { bearer } from "./utils/session";
-import { allowAnonymousContributions, callApi, jsonRequest } from "./utils/test-client";
+import { bearer, queuedBearer } from "./utils/session";
+import { callApi, jsonRequest } from "./utils/test-client";
 
 const fixtures = createFixtureFactory();
 
 const authedPut = (id: string, body: unknown) =>
   callApi(`/api/loos/${id}`, jsonRequest("PUT", body, bearer()));
 
-const anonPut = (id: string, body: unknown) => callApi(`/api/loos/${id}`, jsonRequest("PUT", body));
+/** A PUT from a signed-in caller whose writes are queued for moderation (see queuedBearer). */
+const queuedPut = (id: string, body: unknown) =>
+  callApi(`/api/loos/${id}`, jsonRequest("PUT", body, queuedBearer("mutation-semantics@clients")));
 
 const fullyPopulated: LooMutationAttributes = {
   name: "Semantics Loo",
@@ -206,16 +208,13 @@ describe("PUT /api/loos/:id mutation semantics (authenticated)", () => {
   });
 });
 
-describe("PUT /api/loos/:id mutation semantics (anonymous)", () => {
-  // Queued where contributor access allows anonymous changes (not the default, account).
-  allowAnonymousContributions();
-
+describe("PUT /api/loos/:id mutation semantics (queued for moderation)", () => {
   it("returns 404 for an unknown loo instead of queueing a phantom update", async () => {
     const id = generateLooId();
     const prisma = getPrismaClient();
     const queuedBefore = await prisma.pending_change.count({ where: { loo_id: id } });
 
-    const response = await anonPut(id, { notes: "Ghost" });
+    const response = await queuedPut(id, { notes: "Ghost" });
     expect(response.status).toBe(404);
     expect(await prisma.pending_change.count({ where: { loo_id: id } })).toBe(queuedBefore);
   });
@@ -224,7 +223,7 @@ describe("PUT /api/loos/:id mutation semantics (anonymous)", () => {
     const loo = await seedFullLoo();
     const prisma = getPrismaClient();
 
-    const response = await anonPut(loo.id, {
+    const response = await queuedPut(loo.id, {
       notes: fullyPopulated.notes,
       radar: fullyPopulated.radar,
     });
@@ -236,10 +235,10 @@ describe("PUT /api/loos/:id mutation semantics (anonymous)", () => {
   it("queues only the changed keys together with the base version", async () => {
     const loo = await seedFullLoo();
 
-    const response = await anonPut(loo.id, {
+    const response = await queuedPut(loo.id, {
       ...contributorFields,
       location: loo.location,
-      notes: "Anonymous correction",
+      notes: "Queued correction",
       babyChange: false,
     });
     expect(response.status).toBe(202);
@@ -250,13 +249,13 @@ describe("PUT /api/loos/:id mutation semantics (anonymous)", () => {
     const queued = await getPrismaClient().pending_change.findUnique({ where: { id: body.id } });
     expect(queued?.type).toBe("update");
     expect(queued?.loo_id).toBe(loo.id);
-    expect(queued?.payload).toEqual({ notes: "Anonymous correction", babyChange: false });
+    expect(queued?.payload).toEqual({ notes: "Queued correction", babyChange: false });
     expect(queued?.base_updated_at?.toISOString()).toBe(loo.updatedAt);
   });
 
   it("records the client's baseUpdatedAt when supplied", async () => {
     const loo = await seedFullLoo();
-    const response = await anonPut(loo.id, { radar: false, baseUpdatedAt: loo.updatedAt });
+    const response = await queuedPut(loo.id, { radar: false, baseUpdatedAt: loo.updatedAt });
     expect(response.status).toBe(202);
     const body = (await response.json()) as { id: string };
     cleanupManager.trackPendingChange(body.id);
@@ -266,11 +265,11 @@ describe("PUT /api/loos/:id mutation semantics (anonymous)", () => {
     expect(queued?.base_updated_at?.toISOString()).toBe(loo.updatedAt);
   });
 
-  it("returns 409 when the anonymous baseUpdatedAt is stale", async () => {
+  it("returns 409 when the queued baseUpdatedAt is stale", async () => {
     const loo = await seedFullLoo();
     const staleBase = new Date(Date.parse(loo.updatedAt ?? "") - 60_000).toISOString();
 
-    const response = await anonPut(loo.id, { notes: "Stale", baseUpdatedAt: staleBase });
+    const response = await queuedPut(loo.id, { notes: "Stale", baseUpdatedAt: staleBase });
     expect(response.status).toBe(409);
     const body = (await response.json()) as { error: string; current: LooResponse };
     expect(body.error).toBe("conflict");
@@ -280,7 +279,7 @@ describe("PUT /api/loos/:id mutation semantics (anonymous)", () => {
 
   it("rejects active: null", async () => {
     const loo = await seedFullLoo();
-    const response = await anonPut(loo.id, { active: null });
+    const response = await queuedPut(loo.id, { active: null });
     expect(response.status).toBe(400);
   });
 });

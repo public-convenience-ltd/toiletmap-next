@@ -39,7 +39,6 @@ const base = (updatedAt: string): LooMutationBase =>
 const writeRequest = (looService: Partial<LooService>): WriteRequest => ({
   user: { sub: "auth0|writer", nickname: "writer" } as RequestUser,
   writeMode: "open",
-  contributorAccess: "account",
   unverifiedCredentials: undefined,
   env: {} as WriteRequest["env"],
   ip: null,
@@ -53,40 +52,23 @@ const writeRequest = (looService: Partial<LooService>): WriteRequest => ({
 
 const signedIn = {
   user: { sub: "auth0|writer" } as RequestUser,
-  contributorAccess: "account",
   unverifiedCredentials: undefined,
 } as const;
 
 describe("contributorRefusal", () => {
-  // Only a caller with no user is ever refused, and only while contributing needs an account.
-  // Unread (undefined) counts as account: fail closed.
+  // Every caller with no user is refused; the refusal says why there is none.
   it.each([
-    ["account", undefined, "sign_in_required"],
-    [undefined, undefined, "sign_in_required"],
-    ["account", "session_ended", "session_expired"],
-    ["account", "keys_unavailable", "sign_in_unavailable"],
-    [undefined, "keys_unavailable", "sign_in_unavailable"],
-    ["anonymous", undefined, null],
-    ["anonymous", "session_ended", null],
-    ["anonymous", "keys_unavailable", null],
-  ] as const)(
-    "no user, contributor access %s, credentials %s: %s",
-    (contributorAccess, unverifiedCredentials, expected) => {
-      expect(
-        contributorRefusal({ user: undefined, contributorAccess, unverifiedCredentials }),
-      ).toBe(expected);
-      expect(contributorRefusal({ user: null, contributorAccess, unverifiedCredentials })).toBe(
-        expected,
-      );
-    },
-  );
+    [undefined, "sign_in_required"],
+    ["session_ended", "session_expired"],
+    ["keys_unavailable", "sign_in_unavailable"],
+  ] as const)("no user, credentials %s: %s", (unverifiedCredentials, expected) => {
+    expect(contributorRefusal({ user: undefined, unverifiedCredentials })).toBe(expected);
+    expect(contributorRefusal({ user: null, unverifiedCredentials })).toBe(expected);
+  });
 
-  it.each(["account", "anonymous", undefined] as const)(
-    "never refuses a signed-in caller (contributor access %s)",
-    (contributorAccess) => {
-      expect(contributorRefusal({ ...signedIn, contributorAccess })).toBeNull();
-    },
-  );
+  it("never refuses a signed-in caller", () => {
+    expect(contributorRefusal(signedIn)).toBeNull();
+  });
 });
 
 describe("decideWrite", () => {
@@ -127,35 +109,11 @@ describe("decideWrite", () => {
     async (writeMode) => {
       const canWriteDirectly = vi.fn(async () => false);
       const anonymous = { user: undefined, unverifiedCredentials: undefined };
-      expect(
-        await decideWrite(
-          { ...anonymous, contributorAccess: "account", writeMode, canWriteDirectly },
-          false,
-        ),
-      ).toEqual({ direct: false, refused: "sign_in_required" });
+      expect(await decideWrite({ ...anonymous, writeMode, canWriteDirectly }, false)).toEqual({
+        direct: false,
+        refused: "sign_in_required",
+      });
       expect(canWriteDirectly).not.toHaveBeenCalled();
-    },
-  );
-
-  it.each([
-    ["open", { direct: false }],
-    ["queue", { direct: false, reason: "queue_mode" }],
-  ] as const)(
-    "queues a caller who is not signed in where anonymous changes are allowed (%s)",
-    async (writeMode, expected) => {
-      const canWriteDirectly = vi.fn(async () => false);
-      expect(
-        await decideWrite(
-          {
-            user: undefined,
-            contributorAccess: "anonymous",
-            unverifiedCredentials: undefined,
-            writeMode,
-            canWriteDirectly,
-          },
-          false,
-        ),
-      ).toEqual(expected);
     },
   );
 });
@@ -168,7 +126,7 @@ describe("writeAccess", () => {
     ["open", true, false, { direct: true, largeMovesDirect: false }],
     // Admin.
     ["open", true, true, { direct: true, largeMovesDirect: true }],
-    // Blocked, block status unknown, or anonymous: the trust rule says no.
+    // Blocked, or block status unknown: the trust rule says no.
     ["open", false, false, { direct: false, largeMovesDirect: false }],
     ["open", false, true, { direct: false, largeMovesDirect: false }],
     // Queue mode: only an admin writes directly, big moves included.
@@ -188,22 +146,18 @@ describe("writeAccess", () => {
     },
   );
 
-  // Not signed in: refused for want of an account, queued where that is allowed. Read-only
-  // still answers first.
+  // Not signed in: refused for want of an account. Read-only still answers first.
   it.each([
-    ["open", "account", undefined, { reason: "sign_in_required" }],
-    ["queue", "account", undefined, { reason: "sign_in_required" }],
-    ["open", "account", "session_ended", { reason: "sign_in_required" }],
-    ["open", "account", "keys_unavailable", { reason: "sign_in_unavailable" }],
-    ["open", "anonymous", undefined, {}],
-    ["queue", "anonymous", undefined, { reason: "queue_mode" }],
-    ["read-only", "account", undefined, { reason: "read_only" }],
+    ["open", undefined, { reason: "sign_in_required" }],
+    ["queue", undefined, { reason: "sign_in_required" }],
+    ["open", "session_ended", { reason: "sign_in_required" }],
+    ["open", "keys_unavailable", { reason: "sign_in_unavailable" }],
+    ["read-only", undefined, { reason: "read_only" }],
   ] as const)(
-    "not signed in, write mode %s, contributor access %s, credentials %s: %j",
-    async (writeMode, contributorAccess, unverifiedCredentials, expected) => {
+    "not signed in, write mode %s, credentials %s: %j",
+    async (writeMode, unverifiedCredentials, expected) => {
       const answer = await writeAccess({
         user: undefined,
-        contributorAccess,
         unverifiedCredentials,
         writeMode,
         canWriteDirectly: async () => false,
@@ -215,7 +169,7 @@ describe("writeAccess", () => {
 });
 
 describe("verifyLoo", () => {
-  it("lets a caller who is not signed in verify, under the queued-write limit, in account mode", async () => {
+  it("lets a caller who is not signed in verify, under the queued-write limit", async () => {
     const looService = {
       verify: vi.fn(async () => ({ status: "verified" as const, verifiedAt: "2026-01-01" })),
     };
@@ -223,7 +177,6 @@ describe("verifyLoo", () => {
     const req = {
       ...writeRequest(looService),
       user: undefined,
-      contributorAccess: "account" as const,
       queuedWriteLimited,
     };
     expect(await verifyLoo(req, LOO_ID)).toEqual({ status: "verified", verifiedAt: "2026-01-01" });

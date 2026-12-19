@@ -34,11 +34,9 @@ import {
 } from "../../middleware/cloudflare-rate-limit";
 import {
   contributorRefusalResponse,
-  readContributorAccess,
   refuseWithoutAccount,
 } from "../../middleware/contributor-access";
 import { writeModeGate } from "../../middleware/write-mode";
-import { getContributorAccess } from "../../services/contributor-access";
 import type { StateChangeResult } from "../../services/loo/loo.service";
 import { toCompressedLoo, toSearchLoo } from "../../services/loo/mappers";
 import type { LooResponse } from "../../services/loo/types";
@@ -110,18 +108,15 @@ const loosRouter = new Hono<{ Variables: AppVariables; Bindings: Env }>();
 // POST/PUT here with a 503, whoever sends it; queue mode is applied by the
 // write pipeline through decideWrite. Reads never consult it.
 loosRouter.use("*", writeModeGate());
-// Who may suggest changes (services/contributor-access.ts): read here for every
-// POST/PUT; the add, edit, report and restore routes refuse a caller who may
-// not contribute before anything else (refuseWithoutAccount).
-loosRouter.use("*", readContributorAccess());
 
 const signedInWriteLimiters = every(rateLimiters.write, rateLimiters.writeIp);
 
 /**
  * Applies the write rate limiters to authenticated mutations: per user, and
  * per IP so one person cannot multiply the per-user budget by switching
- * accounts. Anonymous mutations are limited separately (see
- * queuedWriteRateLimitExceeded). Like every Cloudflare limiter here, a
+ * accounts. Only verify is open to anonymous callers (the other write routes
+ * refuse them first, refuseWithoutAccount); they are limited by
+ * queuedWriteRateLimitExceeded instead. Like every Cloudflare limiter here, a
  * missing binding fails open.
  */
 const authenticatedWriteRateLimit: MiddlewareHandler<{
@@ -194,11 +189,10 @@ const validated = (c: Context, target: "query" | "param"): Record<string, CacheK
   (c.req.valid as (target: "query" | "param") => Record<string, CacheKeyValue>)(target);
 
 /**
- * The 1/min submission limit for writes that are queued for moderation:
- * anonymous callers by IP, signed-in callers (blocked, or block status
- * unknown) by user, so a blocked account cannot fill the queue faster than
- * an anonymous caller can. Anonymous verifies share it too. True when the
- * caller is over it (answered with {@link tooManySubmissions}).
+ * The 1/min submission limit for writes that are queued for moderation, keyed
+ * by user (blocked, block status unknown, or queue mode), and for verifies
+ * that are not applied directly: by user when signed in, by IP when anonymous.
+ * True when the caller is over it (answered with {@link tooManySubmissions}).
  */
 const queuedWriteRateLimitExceeded = (c: AppContext): Promise<boolean> => {
   const user = c.get("user");
@@ -222,7 +216,6 @@ const writeRequest = (c: AppContext): WriteRequest => {
   return {
     user,
     writeMode: c.get("writeMode"),
-    contributorAccess: c.get("contributorAccess"),
     unverifiedCredentials: c.get("unverifiedCredentials"),
     env: c.env,
     ip: c.req.header("cf-connecting-ip") ?? null,
@@ -483,18 +476,14 @@ loosRouter.get(
  * GET /loos/write-access: whether this caller's loo writes would go live
  * straight away now, be queued, or be refused until they sign in (see
  * writeAccess). The site asks before showing a form, so its promise is the
- * server's. Per caller: never stored by any cache. Reads skip writeModeGate
- * and readContributorAccess, so both settings are read here.
+ * server's. Per caller: never stored by any cache. Reads skip writeModeGate,
+ * so the mode is read here.
  */
 loosRouter.get(
   "/write-access",
   validate("query", writeAccessQuerySchema, "Invalid write-access query"),
   async (c) => {
-    const [writeMode, contributorAccess] = await Promise.all([
-      getWriteMode(c.env),
-      getContributorAccess(c.env),
-    ]);
-    const access = await writeAccess({ ...writeRequest(c), writeMode, contributorAccess });
+    const access = await writeAccess({ ...writeRequest(c), writeMode: await getWriteMode(c.env) });
     return c.json(access satisfies WriteAccessResponse, 200, {
       "Cache-Control": PERSONAL_CACHE_CONTROL,
     });
@@ -633,9 +622,9 @@ loosRouter.put(
  * "Report a problem": the toilet is gone, never existed, is not public, or
  * duplicates another. Trusted callers (signed in, not blocked) remove it
  * from the map immediately (200, with `compressed: null`); other signed-in
- * callers, and anonymous ones where contributor access allows them, get a
- * 202 and a pending `remove` change; otherwise 401 `sign_in_required`. Refusals: 404 unknown, 409
- * `already_removed`, 409 `conflict` (stale `baseUpdatedAt`), 400 validation.
+ * callers get a 202 and a pending `remove` change. Refusals: 401
+ * `sign_in_required` (not signed in), 404 unknown, 409 `already_removed`,
+ * 409 `conflict` (stale `baseUpdatedAt`), 400 validation.
  */
 loosRouter.post(
   "/:id/report",
@@ -664,8 +653,8 @@ loosRouter.post(
  *
  * "It's still here": puts a removed toilet back on the map. Trusted callers
  * apply it (200 with the loo and its `compressed` tuple); other signed-in
- * callers, and anonymous ones where contributor access allows them, queue a
- * `restore` change (202); otherwise 401 `sign_in_required`. 409 `not_removed` when it is on the map.
+ * callers queue a `restore` change (202). 401 `sign_in_required` when not
+ * signed in, 409 `not_removed` when it is on the map.
  * `details` is a moderator note: kept on queued restores only. A trusted
  * restore does not store it and answers `detailsIgnored: true` when sent.
  */
@@ -704,7 +693,7 @@ loosRouter.post(
  * POST /loos/:id/verify
  *
  * "Yes, it's still here": anyone may confirm a toilet, which only sets
- * `verified_at` to now, whatever the contributor access: no account needed.
+ * `verified_at` to now: no account needed, so no refuseWithoutAccount.
  * It goes through the same decision as other writes: anonymous callers,
  * blocked users and users whose block status cannot be confirmed still
  * verify, but share the queued-write limiter (1/min, per user when signed

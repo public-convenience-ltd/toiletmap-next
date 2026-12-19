@@ -124,23 +124,22 @@ const authErrorResponse = {
 };
 
 /**
- * The 401 of an add, edit, report or restore: a bearer token that fails to verify, or, while
- * contributor access requires an account (services/contributor-access.ts), a caller who is
- * not signed in.
+ * The 401 of an add, edit, report or restore: a bearer token that fails to verify, or a caller
+ * who is not signed in (services/contributor-access.ts).
  */
 const contributorAuthErrorResponse = {
   description:
-    "Not signed in. A bearer token was sent and failed to verify (expired, wrong audience; no `error` code). Or contributing needs an account (`contributor_access` is `account`, the default) and the caller is not signed in: `error` is `sign_in_required` when no credentials were sent, `session_expired` when a session cookie had expired. Nothing is queued. Where anonymous changes are allowed, a caller without credentials is queued (202) instead.",
+    "Not signed in. A bearer token was sent and failed to verify (expired, wrong audience; no `error` code). Or the caller is not signed in, and adding, editing, reporting or restoring needs an account: `error` is `sign_in_required` when no credentials were sent, `session_expired` when a session cookie had expired. Nothing is queued.",
   content: jsonContent("ErrorResponse"),
 };
 
 /**
  * The 503 of an add, edit, report or restore: the kill switch's read-only mode, or credentials
- * that cannot be checked while contributing needs an account.
+ * that cannot be checked just now.
  */
 const contributorUnavailableResponse = {
   description:
-    "Editing is paused: the write kill switch is `read-only`, for every caller including admins (`error: read_only`). Or contributing needs an account and the caller sent credentials that cannot be checked just now, because Auth0's signing keys cannot be fetched (`error: sign_in_unavailable`). Nothing is written or queued; retry after the `Retry-After` header (seconds).",
+    "Editing is paused: the write kill switch is `read-only`, for every caller including admins (`error: read_only`). Or the caller sent credentials that cannot be checked just now, because Auth0's signing keys cannot be fetched (`error: sign_in_unavailable`). Nothing is written or queued; retry after the `Retry-After` header (seconds).",
   headers: { "Retry-After": { schema: { type: "integer", example: 300 } } },
   content: jsonContent("ErrorResponse"),
 };
@@ -474,7 +473,7 @@ export const buildOpenApiDocument = (): OpenAPIObject => {
         post: {
           tags: ["Loos"],
           summary: "Create a loo",
-          description: `Signed-in callers create the loo directly (201) unless they are blocked in Auth0. Blocked callers have the new loo queued for moderation (202), as does anyone whose block status cannot be confirmed. A caller who is not signed in is refused (401 \`sign_in_required\`) while contributing needs an account (the default), and queued where anonymous changes are allowed. Every new loo needs a \`location\`: without one (or with \`null\`) the request is a 400 for everyone and nothing is queued. Loos may be placed anywhere in the world. The id is always generated: a body that carries \`id\` is a 400 \`id_not_allowed\` for everyone, admins included. Only admins may send \`active\` or \`removalReason\`, or place a loo at exactly 0,0; anyone else gets 400 with an \`error\` code (\`admin_only_fields\`, \`location_invalid\`). The same request sent again by the same caller within ${REPEAT_CREATE_WINDOW_MINUTES} minutes (every field equal, the same place) adds nothing: it is answered with the loo the first one created, or the change it queued.`,
+          description: `Signed-in callers create the loo directly (201) unless they are blocked in Auth0. Blocked callers have the new loo queued for moderation (202), as does anyone whose block status cannot be confirmed. A caller who is not signed in is refused (401 \`sign_in_required\`). Every new loo needs a \`location\`: without one (or with \`null\`) the request is a 400 for everyone and nothing is queued. Loos may be placed anywhere in the world. The id is always generated: a body that carries \`id\` is a 400 \`id_not_allowed\` for everyone, admins included. Only admins may send \`active\` or \`removalReason\`, or place a loo at exactly 0,0; anyone else gets 400 with an \`error\` code (\`admin_only_fields\`, \`location_invalid\`). The same request sent again by the same caller within ${REPEAT_CREATE_WINDOW_MINUTES} minutes (every field equal, the same place) adds nothing: it is answered with the loo the first one created, or the change it queued.`,
           security: [{ bearerAuth: [] }, { cookieAuth: [] }, {}],
           requestBody: {
             required: true,
@@ -558,7 +557,7 @@ export const buildOpenApiDocument = (): OpenAPIObject => {
         put: {
           tags: ["Loos"],
           summary: "Update a loo",
-          description: `Updates a loo that exists: an unknown id is a 404 for everyone, admins included (create loos with \`POST /api/loos\`). Signed-in callers write directly unless they are blocked in Auth0. Only admins may send \`active\`, \`removalReason\` or \`location: null\` (400 \`admin_only_fields\` / \`location_required\`; use \`/report\` and \`/restore\`), or move a loo to exactly 0,0 (400 \`location_invalid\`); anywhere else in the world is accepted. A non-admin move of more than ${MAX_DIRECT_MOVE_METRES} m is queued even for a trusted caller (202, \`reason: large_move\`). Blocked callers (and anyone whose block status cannot be confirmed) can only suggest changes to existing loos: the changed fields are queued for moderation (202). A caller who is not signed in is refused (401 \`sign_in_required\`) while contributing needs an account (the default), and queued like a blocked caller where anonymous changes are allowed. Only fields that differ from the stored record are applied or queued. Reactivating a removed loo also clears its \`removalCategory\` and \`duplicateOf\`.`,
+          description: `Updates a loo that exists: an unknown id is a 404 for everyone, admins included (create loos with \`POST /api/loos\`). Signed-in callers write directly unless they are blocked in Auth0. Only admins may send \`active\`, \`removalReason\` or \`location: null\` (400 \`admin_only_fields\` / \`location_required\`; use \`/report\` and \`/restore\`), or move a loo to exactly 0,0 (400 \`location_invalid\`); anywhere else in the world is accepted. A non-admin move of more than ${MAX_DIRECT_MOVE_METRES} m is queued even for a trusted caller (202, \`reason: large_move\`). Blocked callers (and anyone whose block status cannot be confirmed) can only suggest changes to existing loos: the changed fields are queued for moderation (202). A caller who is not signed in is refused (401 \`sign_in_required\`). Only fields that differ from the stored record are applied or queued. Reactivating a removed loo also clears its \`removalCategory\` and \`duplicateOf\`.`,
           parameters: idPathParameters,
           security: [{ bearerAuth: [] }, { cookieAuth: [] }, {}],
           requestBody: {
@@ -570,7 +569,7 @@ export const buildOpenApiDocument = (): OpenAPIObject => {
             503: contributorUnavailableResponse,
             200: {
               description:
-                "Existing loo updated, or returned unchanged when nothing differed; both include the `compressed` map tuple. Anonymous or blocked callers' no-op submissions return `{ queued: false, unchanged: true }`.",
+                "Existing loo updated, or returned unchanged when nothing differed; both include the `compressed` map tuple. A no-op submission that would have been queued (blocked or unconfirmed callers, queue mode) returns `{ queued: false, unchanged: true }`.",
               content: {
                 "application/json": {
                   schema: {
@@ -580,7 +579,7 @@ export const buildOpenApiDocument = (): OpenAPIObject => {
               },
             },
             202: {
-              description: `Change queued for moderation (anonymous, blocked in Auth0, block status could not be confirmed, a non-admin move of more than ${MAX_DIRECT_MOVE_METRES} m, a move past the account's daily cap, or queue mode); see \`reason\`.`,
+              description: `Change queued for moderation (blocked in Auth0, block status could not be confirmed, a non-admin move of more than ${MAX_DIRECT_MOVE_METRES} m, a move past the account's daily cap, or queue mode); see \`reason\`.`,
               content: jsonContent("QueuedChangeResponse"),
             },
             400: {
@@ -608,7 +607,7 @@ export const buildOpenApiDocument = (): OpenAPIObject => {
         post: {
           tags: ["Loos"],
           summary: "Report a problem (remove a loo from the map)",
-          description: `Signed-in callers who are not blocked in Auth0 remove the loo immediately: \`active=false\`, \`removalCategory=reason\`, \`removalReason=details\` (or a default sentence) and, for duplicates, \`duplicateOf\`. Other signed-in callers queue a \`remove\` change for moderation, limited to one queued change a minute per caller; so do callers who are not signed in where anonymous changes are allowed, and otherwise they are refused (401 \`sign_in_required\`). A non-admin account that has already made its daily allowance of removals, restores and moves (default ${DEFAULT_ACCOUNT_DAILY_CAP} in any ${DAILY_CAP_WINDOW_HOURS} hours) is queued too (202, \`reason: daily_cap\`), and while the write kill switch is in queue mode every non-admin report is (\`reason: queue_mode\`).`,
+          description: `Signed-in callers who are not blocked in Auth0 remove the loo immediately: \`active=false\`, \`removalCategory=reason\`, \`removalReason=details\` (or a default sentence) and, for duplicates, \`duplicateOf\`. Other signed-in callers queue a \`remove\` change for moderation, limited to one queued change a minute per caller. Callers who are not signed in are refused (401 \`sign_in_required\`). A non-admin account that has already made its daily allowance of removals, restores and moves (default ${DEFAULT_ACCOUNT_DAILY_CAP} in any ${DAILY_CAP_WINDOW_HOURS} hours) is queued too (202, \`reason: daily_cap\`), and while the write kill switch is in queue mode every non-admin report is (\`reason: queue_mode\`).`,
           parameters: idPathParameters,
           security: [{ bearerAuth: [] }, { cookieAuth: [] }, {}],
           requestBody: { required: true, content: jsonContent("ReportLooRequest") },
@@ -650,7 +649,7 @@ export const buildOpenApiDocument = (): OpenAPIObject => {
         post: {
           tags: ["Loos"],
           summary: "Restore a removed loo",
-          description: `Signed-in callers who are not blocked in Auth0 put the loo back on the map and clear its removal category, reason and duplicate link (kept in the audit history). Other signed-in callers queue a \`restore\` change; so do callers who are not signed in where anonymous changes are allowed, and otherwise they are refused (401 \`sign_in_required\`). A non-admin account that has already made its daily allowance of removals, restores and moves (default ${DEFAULT_ACCOUNT_DAILY_CAP} in any ${DAILY_CAP_WINDOW_HOURS} hours) is queued too (202, \`reason: daily_cap\`). The body is optional.`,
+          description: `Signed-in callers who are not blocked in Auth0 put the loo back on the map and clear its removal category, reason and duplicate link (kept in the audit history). Other signed-in callers queue a \`restore\` change. Callers who are not signed in are refused (401 \`sign_in_required\`). A non-admin account that has already made its daily allowance of removals, restores and moves (default ${DEFAULT_ACCOUNT_DAILY_CAP} in any ${DAILY_CAP_WINDOW_HOURS} hours) is queued too (202, \`reason: daily_cap\`). The body is optional.`,
           parameters: idPathParameters,
           security: [{ bearerAuth: [] }, { cookieAuth: [] }, {}],
           requestBody: { required: false, content: jsonContent("RestoreLooRequest") },
@@ -693,7 +692,7 @@ export const buildOpenApiDocument = (): OpenAPIObject => {
           tags: ["Loos"],
           summary: "Confirm a loo is still there",
           description:
-            "Anyone may verify, whether or not contributing needs an account. Anonymous callers, and signed-in callers who are blocked or whose block status cannot be confirmed, share the 1/min queued-write limit. Sets `verifiedAt` to now and changes nothing else (`updatedAt` is unchanged). No request body.",
+            "Anyone may verify: no account is needed. Anonymous callers, and signed-in callers who are blocked or whose block status cannot be confirmed, share the 1/min queued-write limit. Sets `verifiedAt` to now and changes nothing else (`updatedAt` is unchanged). No request body.",
           parameters: idPathParameters,
           security: [{ bearerAuth: [] }, { cookieAuth: [] }, {}],
           responses: {
