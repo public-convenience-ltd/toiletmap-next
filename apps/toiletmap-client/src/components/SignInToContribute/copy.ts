@@ -62,7 +62,7 @@ export function signInLead(kind: ContributionKind, toilet?: ContributionToilet |
   }
 }
 
-/** Where "Feedback" goes: about this toilet when there is one. */
+/** Where "contact form" goes: about this toilet when there is one. */
 export const promptFeedbackHref = (toilet?: ContributionToilet | null): string =>
   feedbackHref(toilet?.id ?? null);
 

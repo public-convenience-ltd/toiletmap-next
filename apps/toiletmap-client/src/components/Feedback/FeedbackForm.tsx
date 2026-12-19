@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Button, InputField, Notice, TextArea } from "toiletmap-design-system";
 import {
+  CONTACT_PATH,
   FEEDBACK_EMAIL_MAX_LENGTH,
   FEEDBACK_FIELDS,
   FEEDBACK_LOO_PARAM,
-  FEEDBACK_PATH,
   FEEDBACK_TEXT_MAX_LENGTH,
   FEEDBACK_TOPIC_PARAM,
   type FeedbackErrors,
@@ -29,7 +29,7 @@ export interface FeedbackLoo {
 
 /**
  * Where the form starts. The page fills this in after a form post without JavaScript
- * (src/pages/feedback.astro): the values sent back, the errors, or the sent state.
+ * (src/pages/contact.astro): the values sent back, the errors, or the sent state.
  */
 export interface FeedbackFormInitial {
   text?: string;
@@ -59,24 +59,24 @@ const HINT_IDS: Record<FeedbackField, string> = {
 
 const errorId = (field: FeedbackField) => `${FIELD_IDS[field]}-error`;
 
-const SUBMIT_LABEL = "Send feedback";
+const SUBMIT_LABEL = "Send message";
 
-/** The page's titles, the same as src/pages/feedback.astro sets on the server. */
+/** The page's titles, the same as src/pages/contact.astro sets on the server. */
 export const FEEDBACK_TITLES = {
-  form: pageTitle("Feedback"),
-  failed: pageTitle("Error: Feedback"),
-  sent: pageTitle("Feedback sent"),
+  form: pageTitle("Contact us"),
+  failed: pageTitle("Error: Contact us"),
+  sent: pageTitle("Message sent"),
 } as const;
 
 /**
- * Marks the page's introduction (src/pages/feedback.astro), which is outside the island:
+ * Marks the page's introduction (src/pages/contact.astro), which is outside the island:
  * hidden once a message has been sent here, as the server leaves it out of the sent page.
  */
 export const FEEDBACK_INTRO_ATTRIBUTE = "data-feedback-intro";
 
 /**
- * The feedback form. Server-rendered and hydrated (client:load): without JavaScript it is a
- * plain form post to /feedback, which validates, sends and answers with this same component;
+ * The message form on /contact. Server-rendered and hydrated (client:load): without JavaScript it is a
+ * plain form post to /contact, which validates, sends and answers with this same component;
  * with JavaScript it validates here and posts JSON to /api/feedback.
  *
  * Errors follow the add and edit forms: a summary at the top ("There's a problem") linking
@@ -268,14 +268,14 @@ export default function FeedbackForm({
             <p class={styles.noticeText}>{submitError}</p>
             {submitError !== RATE_LIMITED_MESSAGE && (
               <p class={styles.noticeText}>
-                If it keeps happening, you can <a href="/contact">contact us another way</a>.
+                If it keeps happening, you can email us instead: the address is under the form.
               </p>
             )}
           </Notice>
         </div>
       )}
 
-      <form method="post" action={FEEDBACK_PATH} noValidate onSubmit={onSubmit}>
+      <form method="post" action={CONTACT_PATH} noValidate onSubmit={onSubmit}>
         {loo && <input type="hidden" name={FEEDBACK_LOO_PARAM} value={loo.id} />}
         {loo && topic && <input type="hidden" name={FEEDBACK_TOPIC_PARAM} value={topic} />}
 

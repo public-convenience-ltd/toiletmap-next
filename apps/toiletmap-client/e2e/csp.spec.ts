@@ -175,10 +175,10 @@ test.describe("Content Security Policy", () => {
     }
   });
 
-  test("/feedback", async ({ page }) => {
-    const response = await page.goto("/feedback");
+  test("/contact", async ({ page }) => {
+    const response = await page.goto("/contact");
     expectSitePolicy(response);
-    await expect(page.getByRole("heading", { level: 1 })).toHaveText("Send us feedback");
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("Contact us");
     await expectNoViolations(page);
   });
 
