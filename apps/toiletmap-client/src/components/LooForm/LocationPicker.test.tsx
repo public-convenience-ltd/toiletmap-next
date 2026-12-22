@@ -8,7 +8,7 @@ import { nextTask } from "../../test/timers.testutil";
 import { onTheWire } from "../../test/wire";
 import { MAP_VIEW_STORAGE_KEY } from "../LooMap/mapView";
 import type { LatLng } from "./geometry";
-import LocationPicker, {
+import Picker, {
   LOCKED_MAP_LABEL,
   LOCKED_MESSAGE,
   type LocationPickerHandle,
@@ -337,6 +337,12 @@ const nearbyDots = () => fake.groups.flatMap((g) => g.children);
 
 const button = (name: string | RegExp) => screen.getByRole("button", { name });
 const queryButton = (name: string | RegExp) => screen.queryByRole("button", { name });
+
+/** The picker, with the two handlers most tests don't look at. */
+const LocationPicker = (
+  props: Omit<LocationPickerProps, "onEditExisting" | "onRestoreExisting"> &
+    Partial<LocationPickerProps>,
+) => <Picker onEditExisting={vi.fn()} onRestoreExisting={vi.fn()} {...props} />;
 
 /**
  * Renders the picker with a real parent holding the location, as LooForm does, and the next
@@ -1215,17 +1221,6 @@ describe("LocationPicker: nearby toilets", () => {
     await screen.findByText(/There's already a toilet 20 m away/);
   });
 
-  it("links to the existing toilet when no callback is given", async () => {
-    const user = userEvent.setup();
-    proximityRows = [near(8, { id: "dup1" })];
-    renderAdd();
-    await user.click(button("Use this location"));
-    expect(await screen.findByRole("link", { name: "Edit that toilet" })).toHaveAttribute(
-      "href",
-      "/loos/dup1/edit",
-    );
-  });
-
   it("names an unnamed toilet sensibly", async () => {
     const user = userEvent.setup();
     proximityRows = [near(12, { name: null })];
@@ -1988,15 +1983,13 @@ describe("LocationPicker: search keyboard and feedback", () => {
 });
 
 describe("LocationPicker: map lifecycle", () => {
-  it("hands its map to onMapReady, and null on unmount", () => {
-    const onMapReady = vi.fn();
+  it("removes its map on unmount", () => {
     const { unmount } = render(
-      <LocationPicker mode="edit" location={ORIGINAL} onChange={vi.fn()} onMapReady={onMapReady} />,
+      <LocationPicker mode="edit" location={ORIGINAL} onChange={vi.fn()} />,
     );
-    expect(onMapReady).toHaveBeenLastCalledWith(theMap());
+    expect(theMap().remove).not.toHaveBeenCalled();
 
     unmount();
-    expect(onMapReady).toHaveBeenLastCalledWith(null);
     expect(theMap().remove).toHaveBeenCalled();
   });
 });

@@ -525,12 +525,11 @@ function FullDetails({
   const onRestore = async () => {
     if (restore.status === "sending") return;
     setRestore({ status: "sending" });
+    // The prompt opens only for someone signed in at load. If their session has ended since,
+    // nothing is sent and the outcome is `auth`.
     const result = await restoreLoo(toilet.id, {
       details: canWriteDirectly ? undefined : restoreDetails,
       baseUpdatedAt: current.updatedAt,
-      // The prompt opens only for someone signed in at load: a session that has ended since
-      // then isn't sent.
-      signedInAtLoad: true,
     });
     if (result.kind === "applied") {
       setLocal({ base: toilet, value: { ...current, ...result.loo } });
