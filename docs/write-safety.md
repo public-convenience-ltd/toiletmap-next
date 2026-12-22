@@ -55,24 +55,47 @@ confirmed) when the visitor had been told the change would go live (`queuedExpla
 `apps/toiletmap-client/src/api/writes.ts`). The "awaiting review" notice it keeps for a queued
 change is shown only to the account that made it ([client README](../apps/toiletmap-client/README.md#what-the-browser-keeps)).
 
-`GET /api/loos/write-access` (`writeAccess` in `write-pipeline.ts`) answers what
-`decideWrite` would decide for the caller now, asked as a write asks it: `{direct: true}`,
-`{direct: false}` (queued with no reason, as for a 202: a blocked or unconfirmed account, or a
-machine-to-machine token without `access:admin`), `{direct: false, reason: "queue_mode"}`,
-`{direct: false, reason: "sign_in_required"}` (not signed in: an add, edit, report or restore
-would be refused; a cookie session that has just ended answers this too),
-`{direct: false, reason: "sign_in_unavailable"}` (signing-in can't be checked just now), or in
-read-only mode `{direct: false, reason: "read_only"}`. `largeMovesDirect` says whether a move of
-more than `MAX_DIRECT_MOVE_METRES` would be applied too: `direct` and a confirmed admin, the
-same `admin` that `updateLoo` reads before queueing a `large_move`. It leaves out the daily
-cap. It is per caller and never cached by the server. The site asks it on every page that
-starts or describes a change (`loadWriteAccess` in
-`apps/toiletmap-client/src/server/writeAccess.ts`). For a signed-in visitor whose token is
-unexpired, it asks with that token, so what it promises before a save is the server's answer;
-if the server can't answer, or answers `read_only` or `sign_in_unavailable`, it goes by the
-access token alone (`canWriteDirectlyFromToken`), and promises no large move goes live. A
-visitor who is not signed in (or whose access token has expired) is not asked about: the add,
-edit and report pages show the sign-in prompt in place of their forms.
+### Why was my write queued?
+
+1. **Read `reason` in the 202 body**, and look it up in the table above.
+2. **No `reason`?** It is one of these:
+   - the account is blocked in Auth0 (check the user there; nothing is logged);
+   - its block status could not be checked. Search the server's logs for "Failed to check whether
+     user is blocked", "Auth0 Management API is not configured outside development" (logged once
+     per isolate) or "Failed to initialize Auth0 management client";
+   - the token is a machine-to-machine one without `access:admin`.
+3. **`daily_cap`, but the account has done little?** The count failed. Search for "Could not count
+   the account's recent removals and moves".
+
+The reason is only in that response. It is not stored, so it cannot be looked up later. In `queue`
+mode every non-admin gets `queue_mode`, blocked or not: the block is not checked
+(`test/unit/loo-write.test.ts`).
+
+### Asking before a save
+
+`GET /api/loos/write-access` (`writeAccess` in `write-pipeline.ts`) says what `decideWrite` would
+decide for the caller now:
+
+| `direct` | `reason` | An add, edit, report or restore would be |
+| --- | --- | --- |
+| `true` | | Applied |
+| `false` | (none) | Queued with no reason: a blocked or unconfirmed account, or a machine-to-machine token without `access:admin` |
+| `false` | `queue_mode` | Queued |
+| `false` | `sign_in_required` | Refused: not signed in, or a cookie session that has just ended |
+| `false` | `sign_in_unavailable` | Refused: sign-in cannot be checked just now |
+| `false` | `read_only` | Refused: the kill switch is in `read-only` mode |
+
+- `largeMovesDirect` says whether a move of more than `MAX_DIRECT_MOVE_METRES` would be applied
+  too: only for a confirmed admin who writes directly.
+- The daily cap is left out, so a `true` can still be followed by a `daily_cap` 202.
+- The answer is per caller and never cached by the server.
+
+The site asks on every page that starts or describes a change (`loadWriteAccess` in
+`apps/toiletmap-client/src/server/writeAccess.ts`), with the visitor's own token. If the server
+can't answer, or answers `read_only` or `sign_in_unavailable`, the site goes by the token alone
+(`canWriteDirectlyFromToken`) and promises no large move goes live. It does not ask for a visitor
+who is not signed in, or whose token has expired: the add, edit and report pages show the sign-in
+prompt in place of their forms.
 
 ## An account is needed
 
@@ -80,8 +103,7 @@ An add, edit, report or restore from someone not signed in is refused with 401
 (`src/services/contributor-access.ts`). Nothing is queued, the queued-write limiter is not
 spent and no alert is sent. Read-only still answers 503 first. `/verify` and feedback
 (`POST /api/feedback`) never need an account. Changes queued before an account was needed have
-no submitter (and an IP, when one was recorded); they are reviewed and approved as any other
-(credited as `Anonymous`).
+no submitter (and an IP, when one was recorded); they are reviewed and approved as any other.
 
 `decideWrite` checks it first (`contributorRefusal` in `write-pipeline.ts`), and
 `refuseWithoutAccount` (`src/middleware/contributor-access.ts`) runs the same check on each of
@@ -213,52 +235,71 @@ Reads, feedback and other admin actions are never affected. How to change it:
 
 ## Moderation
 
-Queued changes are reviewed at `/admin/pending`, oldest first: approve applies the change,
-reject closes it. Each card shows only what would change. A move says how far and which way
-it goes, and when that is more than `MAX_DIRECT_MOVE_METRES`; a new toilet lists the toilets
-already on the map within `REVIEW_NEARBY_RADIUS_METRES` (`src/common/constants.ts`); both link
-to the spot on the site's map when `PUBLIC_SITE_URL` is set. Under "Show on a map", collapsed,
-are OpenStreetMap embeds like the toilet page's: for a move, where it is now and where it would
-go, side by side with the same bounds; for a new toilet, where it would be. Why a change was
-queued is not stored, so the card does not say. When the toilet was saved after the change was
-sent, the card names the fields that differ from the toilet as it was then (its audit
-snapshot), marking those the change also sets, or only warns when the audit trail has no
-snapshot of that version. Approval is bound to the version the moderator saw
-(`reviewedUpdatedAt`): if the toilet changes in between, nothing is applied. A stored change
-is read with the current schemas
-(`src/services/pending-change/payloads.ts`); one they refuse is shown as unreadable and cannot
-be approved, so it stays in the queue until it is rejected or the reader is fixed. A new toilet queued without a location is one of these; its card says to reject
-it. The page shows the submitter's contributor name, or "Not signed in" for a change sent
-before an account was needed, never their IP or Auth0 sub. Approve and reject are refused
-while `write_mode` is `read-only`.
-Changes to one toilet are not merged: where two set the same field, the one approved last is
-kept. So every change waiting for one toilet is shown as one block, where the oldest of them
-sits in the queue and in the order they were sent (the page size counts blocks;
-`listForReview`). A block first lists its changes, one row each: its number, kind, when it was
-sent and by whom, whether an earlier change may share the sender ("same account", or, when
-neither was signed in and they came from one IP, as older changes may be, only "possibly the
-same sender", as people on one network share an address: a position only, never the value),
-what changed on the toilet since, and its own Reject. Removals, restores, new toilets and
-edits whose every field already matches the toilet keep their own Approve and are approved
-whole. A card and a block then show an edit the same way: each field it would change, with the
-value now and under it the proposed value, or in a block one line per edit that sets the field
-("Change 2"); where those differ the field says so once ("Changes 1 and 2 differ").
+Moderators review queued changes at `/admin/pending`, oldest first. **Approve** applies a change
+as its submitter; **Reject** closes it. Changes to one toilet are shown together as one block.
 
-An edit's fields can be approved one by one (`approveChosenFields`,
-`src/services/loo-write/approval.ts`, from `POST /admin/pending/approve-fields`). Each field
-of an edit has a box, ticked by default, so approving with every box ticked is the same as
-approving the whole change. In a block, a field two or more edits set is a choice between them
-or keeping it as it is, and Approve selected applies each edit's chosen fields oldest first,
-each as its own submitter, in one transaction that locks the toilet's row before it checks the
-version. A block's form also lists every edit in its fields, and Approve selected decides each
-of them: an edit with some fields applied is closed as approved and the rest of it is dropped,
-and one with none chosen is rejected as its own Reject would reject it, as the line beside the
-button says. With nothing ticked, every listed edit is rejected and the toilet is not written.
-A single card lists nothing, so its edit with nothing ticked stays pending. If the toilet
-changed since the page was shown, a change was already reviewed or cannot be read, or the
-choice does not fit (a field the change does not set, a listed change that is not an edit of
-this toilet, or a chosen change the form did not list), nothing is applied or rejected.
-Nothing new is stored: the audit trail holds what was written.
+Code: `src/admin/pages/pending/` (the page), `src/services/loo-write/approval.ts` (approving) and
+`src/services/pending-change/` (the queue).
+
+### What a card shows
+
+- **The change**: only the fields it would alter, each with the value now and the value proposed.
+  A new toilet lists all it sets, and the toilets already on the map within
+  `REVIEW_NEARBY_RADIUS_METRES`, which may be the same one. A move says how far and which way,
+  and whether that is over `MAX_DIRECT_MOVE_METRES` (both in `src/common/constants.ts`).
+- **Who sent it**: the contributor name, or "Not signed in" for an
+  [older change with no account](#an-account-is-needed). Never their IP or Auth0 sub.
+- **What changed since**: when the toilet was saved after the change was sent, the fields that
+  differ from the toilet as it was then, marking those the change also sets. If the audit trail
+  has no copy of that version, the card only warns.
+
+The card does not say why the change was queued, because that
+[is not stored](#why-was-my-write-queued).
+
+### Several changes to one toilet
+
+They appear as one block, where the oldest of them sits in the queue. They are not merged: each
+keeps its number (in the order sent), its sender and its own Reject. Under the list, each field
+shows the value now and every value proposed for it. Where two or more edits set a field, the
+moderator picks one of their values or keeps the field as it is. The latest is picked to start with.
+
+A block may say that two changes share a sender, by position only and never with the IP or sub
+that shows it: "Same account", or only "Possibly the same sender" when neither was signed in and
+they came from one IP, because people on one network share an address.
+
+### Choosing fields
+
+A moderator can take some fields of an edit and leave the rest. The boxes start ticked, so
+approving a single card as it is applies the whole edit.
+
+| | Some fields ticked | Nothing ticked |
+| --- | --- | --- |
+| **Single card**, "Approve" | The ticked fields are applied and the edit is closed as approved. The rest are dropped. | Nothing happens. The edit stays pending. |
+| **Block**, "Approve selected" | Each edit with a ticked field is approved with those fields, oldest first, as its own submitter. Edits with none are **rejected**. | **Every edit listed in the fields is rejected.** The toilet is not written. |
+
+Removals, restores, new toilets and edits that already match the toilet have no boxes. Each keeps
+its own Approve, applies whole, and is not touched by "Approve selected".
+
+### All or nothing
+
+An approval is one transaction, tied to the version of the toilet the moderator saw
+(`reviewedUpdatedAt`). Nothing is applied or rejected, and every change stays pending, if:
+
+- the toilet has changed since the page was shown;
+- one of the changes was already reviewed, or cannot be read;
+- a removal says the toilet is a duplicate of one that is no longer on the map;
+- the choice does not fit: a field the edit does not set, a change that is not an edit of this
+  toilet, or a chosen edit the form did not list.
+
+Approving a change whose toilet no longer exists rejects it. The choice of fields is not stored:
+the audit trail records what was written.
+
+### Changes that cannot be read
+
+A stored change is read with today's schemas (`src/services/pending-change/payloads.ts`). One they
+refuse is shown as unreadable and cannot be approved, alone or in a block. It stays in the queue
+until a moderator rejects it or the reader is fixed. An old new-toilet change with no location is
+one of these: reject it.
 
 ## Attribution
 
@@ -274,8 +315,8 @@ Nothing new is stored: the audit trail holds what was written.
   existed. Writes from before `updated_by_sub` existed are not listed.
 - The contributor name comes from `extractContributor` (`src/auth/contributor.ts`): the
   `nickname` inside the claim named by `AUTH0_PROFILE_KEY`, else `nickname`, `name`, then
-  `sub`. A change queued before an account was needed has no name; when approved it is
-  credited as `Anonymous` (`ANONYMOUS_CONTRIBUTOR`).
+  `sub`. A change with no submitter is credited as `Anonymous` (`ANONYMOUS_CONTRIBUTOR`) when
+  approved.
 
 ## Alerts
 
