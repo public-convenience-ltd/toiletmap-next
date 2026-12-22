@@ -415,6 +415,36 @@ describe("useMapData", () => {
     expect(calls().filter((u) => u.pathname === "/api/loos/dump")).toHaveLength(1);
   });
 
+  it("when the browser won't store the dump, polls merge in memory: no dump on every poll", async () => {
+    await saveSnapshot([A], SERVER_T0);
+    const respond = (input: RequestInfo | URL) => {
+      const url = new URL(String(input), "http://x");
+      if (url.pathname === "/api/loos/dump")
+        return jsonResponse(200, { data: [A, B], cursor: SERVER_T1 });
+      const since = url.searchParams.get("since");
+      if (since === SERVER_T0)
+        return jsonResponse(200, { upserted: [B], deleted: [], cursor: SERVER_T1 });
+      return jsonResponse(200, { upserted: [C], deleted: [], cursor: SERVER_T2 });
+    };
+    fetchMock.mockImplementation((input: RequestInfo | URL) => Promise.resolve(respond(input)));
+    // The saved record can be put back as it is, but nothing newer can be stored.
+    const put = IDBObjectStore.prototype.put;
+    vi.spyOn(IDBObjectStore.prototype, "put").mockImplementation(function (
+      this: IDBObjectStore,
+      value: { cursor?: string },
+      key?: IDBValidKey,
+    ) {
+      if (value.cursor !== SERVER_T0) throw new DOMException("quota", "QuotaExceededError");
+      return put.call(this, value, key);
+    });
+    const { result } = renderHook(() => useMapData({ pollIntervalMs: 10 }));
+
+    await waitFor(() => expect(fetchMock.mock.calls.length).toBeGreaterThanOrEqual(8));
+    expect(calls().filter((u) => u.pathname === "/api/loos/dump")).toHaveLength(1);
+    expect(result.current.data).toEqual([A, B, C]);
+    expect(result.current.status).toBe("ok");
+  });
+
   it("syncs when the tab becomes visible again", async () => {
     await saveSnapshot([A], SERVER_T0);
     fetchMock.mockImplementation(async () =>
