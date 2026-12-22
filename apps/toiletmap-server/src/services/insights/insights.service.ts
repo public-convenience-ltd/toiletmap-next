@@ -35,7 +35,6 @@ export const DAILY_ACTIVITY_HOURS = 24;
 export type WindowCount = { current: number; previous: number };
 
 export type InsightsOverview = {
-  generatedAt: string;
   todo: {
     /** Pending changes waiting for review. */
     waiting: number;
@@ -110,8 +109,8 @@ const outOfDate = (w: Windows) => Prisma.sql`(
 )`;
 
 /**
- * Opening hours are known when at least one day has times: a week of empty days means
- * "closed or unknown" (see AGENTS.md, Opening Hours).
+ * Opening hours count as known when at least one day has times. A week of closed days (`[]`)
+ * is left out along with unknown hours (null).
  */
 const hoursKnown = Prisma.sql`(
   jsonb_typeof(loo.opening_times) = 'array'
@@ -245,7 +244,6 @@ export class InsightsService {
     const reviews = reviewRows[0] as Record<string, number> | undefined;
 
     return {
-      generatedAt: now.toISOString(),
       todo: {
         waiting: Number(todo?.waiting ?? 0),
         oldestWaitingAt: todo?.oldest_waiting_at

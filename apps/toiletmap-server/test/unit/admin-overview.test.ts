@@ -13,7 +13,6 @@ import type { InsightsOverview } from "../../src/services/insights/insights.serv
 const now = new Date("2026-12-07T12:00:00.000Z");
 
 const overview: InsightsOverview = {
-  generatedAt: now.toISOString(),
   todo: { waiting: 12, oldestWaitingAt: "2026-12-04T12:00:00.000Z", feedback: 3 },
   health: {
     active: 1200,

@@ -18,7 +18,6 @@ import {
   mapPostcodeResult,
   normaliseQuery,
   OSM_ATTRIBUTION,
-  toBbox,
 } from "../../src/services/geocode/geocode";
 import type { Env } from "../../src/types";
 import { logger } from "../../src/utils/logger";
@@ -196,7 +195,6 @@ describe("GET /api/geocode: places", () => {
       format: "jsonv2",
       countrycodes: "gb",
       limit: "5",
-      addressdetails: "1",
       "accept-language": "en-GB",
     });
     const headers = calledHeaders();
@@ -619,6 +617,16 @@ describe("geocode helpers", () => {
     expect(normaliseQuery("  Trafalgar\t\n  SQUARE ")).toBe("trafalgar square");
     expect(normaliseQuery("ＳＷ１Ａ")).toBe("sw1a");
   });
+
+  /** The box a Nominatim result with this `boundingbox` maps to. */
+  const toBbox = (boundingbox: unknown) => {
+    const [result] = mapNominatimResults([
+      { lat: "51.5", lon: "-0.12", display_name: "Somewhere", boundingbox },
+    ]);
+    // An unusable box is left off, never the place itself.
+    expect(result?.label).toBe("Somewhere");
+    return result?.bbox;
+  };
 
   it("converts Nominatim boxes to [west, south, east, north] and rejects bad ones", () => {
     expect(toBbox(["50", "51", "-1", "0.5"])).toEqual([-1, 50, 0.5, 51]);
