@@ -160,37 +160,108 @@ export function removalSummary(toilet: LooDetail): string | null {
 }
 
 /** A feature's answer: yes, no, or not known (null, or missing from older records). */
-export type FeatureValue = boolean | null;
+type FeatureValue = boolean | null;
 
-export interface Feature {
+/** A known answer the panel shows: unknown ones get no row. */
+interface Feature {
   label: string;
   icon: IconName;
-  value: FeatureValue;
+  value: boolean;
 }
 
 const answer = (value: unknown): FeatureValue => (typeof value === "boolean" ? value : null);
 
+/** The heading of the group that says who the toilets are for. */
+export const WHO_FOR_HEADING = "These toilets are for…";
+export const FEATURES_HEADING = "Features";
+/** The line under the lists when an answer is missing, before its link. */
+export const KNOW_MORE_TEXT = "Know more?";
+export const ADD_DETAILS_LABEL = "Add details";
+
+export type WhoFor = "Everyone" | "Women only" | "Men only" | "Women" | "Men" | "Men (urinal only)";
+
 /**
- * The feature rows, in the legacy panel's order: RADAR key only for an accessible toilet,
- * and free (noPayment) last. Automatic is stored but not shown on the site.
+ * The signs beside the phrase, only where the toilets are known to be for one gender. "Women"
+ * and "Men" get none: the other answer is unknown.
  */
-export function getFeatures(toilet: LooDetail): Feature[] {
-  const row = (key: keyof typeof FEATURE_ICONS): Feature => ({
-    label: FEATURE_LABELS[key],
-    icon: FEATURE_ICONS[key],
-    value: answer(toilet[key]),
-  });
-  return [
-    row("women"),
-    row("men"),
-    row("accessible"),
-    ...(toilet.accessible === true ? [row("radar")] : []),
-    row("allGender"),
-    row("children"),
-    row("babyChange"),
-    row("urinalOnly"),
-    row("noPayment"),
+export const WHO_FOR_ICONS: Partial<Record<WhoFor, readonly IconName[]>> = {
+  "Women only": [FEATURE_ICONS.women],
+  "Men only": [FEATURE_ICONS.men],
+  "Men (urinal only)": [FEATURE_ICONS.men, FEATURE_ICONS.urinalOnly],
+};
+
+export interface WhoForAnswers {
+  women: FeatureValue;
+  men: FeatureValue;
+  allGender: FeatureValue;
+  urinalOnly: FeatureValue;
+}
+
+/**
+ * Who the toilets are for, saying only what is known: null when the answers can't tell (both
+ * unknown, both no, or one no and the other unknown). Urinal only makes it "Men (urinal only)"
+ * unless another answer contradicts that (for women, for everyone, or not for men).
+ * `foldsUrinal`: the phrase already says it, so Urinal only gets no row of its own.
+ */
+export function whoFor({ women, men, allGender, urinalOnly }: WhoForAnswers): {
+  phrase: WhoFor | null;
+  foldsUrinal: boolean;
+} {
+  if (urinalOnly === true && women !== true && men !== false && allGender !== true) {
+    return { phrase: "Men (urinal only)", foldsUrinal: true };
+  }
+  let phrase: WhoFor | null = null;
+  if (allGender === true || (women === true && men === true)) phrase = "Everyone";
+  else if (women === true && men === false) phrase = "Women only";
+  else if (men === true && women === false) phrase = "Men only";
+  else if (women === true && men === null) phrase = "Women";
+  else if (men === true && women === null) phrase = "Men";
+  return { phrase, foldsUrinal: false };
+}
+
+export interface FeatureGroups {
+  /** "These toilets are for…": null when it can't be told. */
+  whoFor: WhoFor | null;
+  /** "Features": the known answers, in the legacy panel's order. */
+  features: Feature[];
+  /** An answer the panel would show is unknown: it asks for more ("Know more?"). */
+  incomplete: boolean;
+}
+
+/**
+ * The panel's two groups: who the toilets are for (from Women, Men, Gender neutral and Urinal
+ * only: see {@link whoFor}), then the features in the legacy panel's order, RADAR key only for
+ * an accessible toilet and free (noPayment) last. Unknown answers get no row. Urinal only gets
+ * one only when it is yes, and then Gender neutral, Children's toilet and Baby changing get
+ * none, whatever their answers: they would hide that there are only urinals. Automatic is
+ * stored but not shown on the site.
+ */
+export function getFeatureGroups(toilet: LooDetail): FeatureGroups {
+  const women = answer(toilet.women);
+  const men = answer(toilet.men);
+  const urinalOnly = answer(toilet.urinalOnly);
+  const who = whoFor({ women, men, allGender: answer(toilet.allGender), urinalOnly });
+  const keys: (keyof typeof FEATURE_ICONS)[] = [
+    "accessible",
+    ...(toilet.accessible === true ? (["radar"] as const) : []),
+    ...(urinalOnly === true ? [] : (["allGender", "children", "babyChange"] as const)),
+    // A no says nothing useful, so it gets no row; an unknown is still asked for.
+    ...(who.foldsUrinal || urinalOnly === false ? [] : (["urinalOnly"] as const)),
+    "noPayment",
   ];
+  const features: Feature[] = [];
+  let incomplete = false;
+  for (const key of keys) {
+    const value = answer(toilet[key]);
+    if (value === null) incomplete = true;
+    else features.push({ label: FEATURE_LABELS[key], icon: FEATURE_ICONS[key], value });
+  }
+  // "Women" or "Men" leaves the other unknown; no phrase at all, unless both are no.
+  const whoKnown =
+    who.phrase === null
+      ? women === false && men === false
+      : who.phrase !== "Women" && who.phrase !== "Men";
+  return { whoFor: who.phrase, features, incomplete: incomplete || !whoKnown };
 }
 
 /**
@@ -206,13 +277,23 @@ const MASK_FEATURES: { bit: number; label: string; icon: IconName }[] = [
 ];
 
 /**
- * The features a map row's filter mask says a toilet has. An unset bit means "no" and "not
- * known" alike, so only the set ones are listed, each as a yes.
+ * What a map row's filter mask says a toilet has. An unset bit means "no" and "not known"
+ * alike, so only the set ones are listed, each as a yes; the Gender neutral bit also says it
+ * is for everyone, as the details would.
  */
-export function maskFeatures(mask: number): Feature[] {
-  return MASK_FEATURES.filter(({ bit }) => (mask & bit) === bit).map(({ label, icon }) => ({
-    label,
-    icon,
-    value: true,
-  }));
+export function maskFeatureGroups(mask: number): Omit<FeatureGroups, "incomplete"> {
+  const has = (bit: number) => (mask & bit) === bit;
+  return {
+    whoFor: whoFor({
+      women: null,
+      men: null,
+      allGender: has(FILTER_BITS.ALL_GENDER) ? true : null,
+      urinalOnly: null,
+    }).phrase,
+    features: MASK_FEATURES.filter(({ bit }) => has(bit)).map(({ label, icon }) => ({
+      label,
+      icon,
+      value: true,
+    })),
+  };
 }

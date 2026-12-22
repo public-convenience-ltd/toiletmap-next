@@ -2,7 +2,7 @@ import { Button, Center, Icon, Notice } from "toiletmap-design-system";
 import type { LatLng } from "../LooForm/geometry";
 import { TRY_AGAIN_LABEL } from "../LooMap/messages";
 import type { BasicToilet } from "../LooMap/selection";
-import { directionsUrl, distanceText, maskFeatures, UNNAMED_TOILET } from "./format";
+import { directionsUrl, distanceText, maskFeatureGroups, UNNAMED_TOILET } from "./format";
 import { DirectionsButton, PanelBody, type PanelFrame } from "./PanelBody";
 import { Features } from "./ToiletDetails";
 import styles from "./ToiletDetailsPanel.module.css";
@@ -23,7 +23,7 @@ export interface BasicDetailsProps {
  * A toilet's basic panel, for when its details couldn't be loaded and none are saved on the
  * device: what the map data knows. The name the panel gives a toilet with no name, why there
  * is nothing more (with "Try again"), the features its filter mask says it has (yes only: an
- * unset bit can't tell "no" from "not known") and Directions to its marker's position. Nothing
+ * unset bit can't tell "no" from "not known"; the ALL_GENDER bit also says it is for everyone) and Directions to its marker's position. Nothing
  * that would need the details (opening hours, fee, notes, dates, actions) is shown, not even
  * as unknown.
  */
@@ -35,7 +35,7 @@ export function BasicDetails({
   retrying = false,
   userLocation = null,
 }: BasicDetailsProps) {
-  const features = maskFeatures(toilet.filterMask);
+  const groups = maskFeatureGroups(toilet.filterMask);
   const notices = notice ? (
     <div className={styles.notices}>
       <Notice
@@ -71,7 +71,7 @@ export function BasicDetails({
         distance={distanceText(userLocation, toilet.location)}
         notices={notices}
         actions={<DirectionsButton href={directionsUrl(toilet.location)} />}
-        columns={features.length > 0 ? <Features features={features} /> : null}
+        columns={groups.whoFor || groups.features.length > 0 ? <Features groups={groups} /> : null}
       />
     </Center>
   );

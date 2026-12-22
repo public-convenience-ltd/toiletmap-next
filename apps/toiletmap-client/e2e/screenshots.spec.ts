@@ -44,7 +44,14 @@ const shot = async (page: Page, testInfo: TestInfo, name: string) => {
 test.describe("key-state screenshots @screenshots", () => {
   test("map and details panel", async ({ page, loos }, testInfo) => {
     const loo = await loos.create(
-      { accessible: true, babyChange: true, noPayment: true, notes: "Key from the café" },
+      {
+        women: true,
+        men: true,
+        accessible: true,
+        babyChange: true,
+        noPayment: true,
+        notes: "Key from the café",
+      },
       "screenshot panel",
     );
     await page.goto("/");

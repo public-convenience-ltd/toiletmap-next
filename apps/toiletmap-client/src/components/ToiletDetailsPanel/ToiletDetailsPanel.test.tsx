@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/preact";
 import userEvent from "@testing-library/user-event";
 import { decodeGeohash } from "@toiletmap/api-contract/geohash";
+import { FILTER_BITS } from "@toiletmap/api-contract/limits";
 import { toast } from "toiletmap-design-system";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { clearLooDetailCache, type LooDetail } from "../../api/loos";
@@ -155,7 +156,7 @@ describe("ToiletDetailsPanel", () => {
         within(details as HTMLElement)
           .getAllByRole("heading")
           .map((h) => h.textContent),
-      ).toEqual(["High Street toilets", "Features", "Opening Hours"]);
+      ).toEqual(["High Street toilets", "These toilets are for…", "Features", "Opening Hours"]);
       expect(details).toContainElement(screen.getByRole("link", { name: /directions/i }));
       expect(details).toContainElement(screen.getByText(VERIFY_PROMPT));
       // No Details button while expanded, and no notices by default.
@@ -312,7 +313,7 @@ describe("ToiletDetailsPanel", () => {
 
     describe("features", () => {
       const rows = () =>
-        within(screen.getByRole("heading", { name: "Features" }).parentElement as HTMLElement)
+        within(screen.getByRole("heading", { name: "Features" }).nextElementSibling as HTMLElement)
           .getAllByRole("listitem")
           .map((item) => {
             const [label, value] = Array.from(item.children);
@@ -325,53 +326,152 @@ describe("ToiletDetailsPanel", () => {
               value.querySelector("use")?.getAttribute("href")?.replace("/sprites/solid.svg#", ""),
             ];
           });
+      const whoFor = () =>
+        screen.queryByRole("heading", { level: 3, name: "These toilets are for…" })
+          ?.nextElementSibling?.textContent ?? null;
+      const known: LooDetail = {
+        ...toilet,
+        radar: true,
+        allGender: false,
+        children: false,
+        urinalOnly: false,
+        automatic: true,
+        noPayment: false,
+      };
+      const addDetails = () => screen.queryByRole("link", { name: "Add details" });
 
-      it("lists the legacy rows: icon and label, then a named tick, cross or question mark", () => {
-        renderExpanded({
-          toilet: {
-            ...toilet,
-            radar: true,
-            allGender: false,
-            urinalOnly: false,
-            automatic: true,
-            noPayment: false,
-          },
-        });
+      it("says who the toilets are for, then lists the known features: icon and label, then a named tick or cross", () => {
+        renderExpanded({ toilet: known });
+        const column = screen.getByRole("heading", { name: "Features" }).parentElement;
+        expect(
+          within(column as HTMLElement)
+            .getAllByRole("heading", { level: 3 })
+            .map((h) => h.textContent),
+        ).toEqual(["These toilets are for…", "Features"]);
+        expect(whoFor()).toBe("Everyone");
         expect(rows()).toEqual([
-          ["Women", "person-dress", "Available", "check"],
-          ["Men", "person", "Available", "check"],
           ["Accessible", "wheelchair-move", "Available", "check"],
           ["RADAR key", "key", "Available", "check"],
           ["Gender neutral", "toilet", "Unavailable", "xmark"],
-          ["Children's toilet", "child", "Unknown", "question"],
+          ["Children's toilet", "child", "Unavailable", "xmark"],
           ["Baby changing", "baby", "Unavailable", "xmark"],
-          ["Urinal only", "toilet", "Unavailable", "xmark"],
+          // No Urinal only row when it is a no.
           // No Automatic row, though this toilet is automatic: the site does not show it.
           ["Free", "sterling-sign", "Unavailable", "xmark"],
         ]);
+        // Every answer is known: nothing to ask for.
+        expect(addDetails()).toBeNull();
+        expect(screen.queryByText(/Know more\?/)).toBeNull();
       });
 
-      it("shows RADAR key only for an accessible toilet", () => {
-        renderExpanded({ toilet: { ...toilet, accessible: false, radar: true } });
+      it.each([
+        [{ women: true, men: false }, "Women only"],
+        [{ women: false, men: true }, "Men only"],
+        [{ women: true, men: null }, "Women"],
+        [{ women: null, men: true }, "Men"],
+        [{ women: null, men: null, allGender: true }, "Everyone"],
+      ] as const)("%o: for %s", (change, phrase) => {
+        renderExpanded({ toilet: { ...known, ...change } });
+        expect(whoFor()).toBe(phrase);
+      });
+
+      it.each([
+        [{ women: true, men: false }, ["person-dress"]],
+        [{ women: false, men: true }, ["person"]],
+        [{ women: false, men: true, urinalOnly: true }, ["person", "urinal"]],
+        // For everyone, or the other side unknown: no sign.
+        [{ women: true, men: true }, []],
+        [{ women: true, men: null }, []],
+        [{ women: null, men: true }, []],
+      ] as const)("%o: signs %j", (change, icons) => {
+        renderExpanded({ toilet: { ...known, ...change } });
+        const phrase = screen.getByRole("heading", { name: "These toilets are for…" })
+          .nextElementSibling as HTMLElement;
+        expect(
+          Array.from(phrase.querySelectorAll("use")).map((use) =>
+            use.getAttribute("href")?.replace("/sprites/solid.svg#", ""),
+          ),
+        ).toEqual(icons);
+      });
+
+      it("folds Urinal only into Men (urinal only)", () => {
+        renderExpanded({ toilet: { ...known, women: false, urinalOnly: true } });
+        expect(whoFor()).toBe("Men (urinal only)");
+        // Nor the rows that make no sense for urinals.
+        expect(rows().map(([label]) => label)).toEqual(["Accessible", "RADAR key", "Free"]);
+      });
+
+      it("ticks a contradictory Urinal only in its own row", () => {
+        renderExpanded({ toilet: { ...known, urinalOnly: true } });
+        expect(whoFor()).toBe("Everyone");
+        expect(rows()).toContainEqual(["Urinal only", "urinal", "Available", "check"]);
+      });
+
+      it("leaves out who it is for when that can't be told, and asks for it", () => {
+        renderExpanded({ toilet: { ...known, women: null, men: null } });
+        expect(
+          screen.queryByRole("heading", { name: "These toilets are for…" }),
+        ).not.toBeInTheDocument();
+        expect(screen.getByRole("heading", { level: 3, name: "Features" })).toBeInTheDocument();
+        expect(addDetails()).toHaveAttribute("href", `/loos/${ID}/edit`);
+      });
+
+      it("shows RADAR key only for an accessible toilet, and only when known", () => {
+        const { unmount } = renderExpanded({ toilet: { ...known, accessible: false } });
         expect(rows().map(([label]) => label)).not.toContain("RADAR key");
+        unmount();
+        renderExpanded({ toilet: { ...known, radar: null } });
+        expect(rows().map(([label]) => label)).not.toContain("RADAR key");
+        expect(addDetails()).toBeInTheDocument();
       });
 
-      it("marks unknown answers (null or missing) with a question mark", () => {
+      it("gives unknown answers (null or missing) no row, and offers to add them", () => {
         // A missing answer is off the contract (the API always sends the field), as an
         // older server might answer.
-        const { urinalOnly: _omitted, ...older } = toilet;
-        renderExpanded({ toilet: { ...older, women: null } as LooDetail });
-        const byLabel = Object.fromEntries(rows().map(([label, , name]) => [label, name]));
-        expect(byLabel.Women).toBe("Unknown");
-        expect(byLabel["Urinal only"]).toBe("Unknown");
+        const { urinalOnly: _omitted, ...older } = known;
+        renderExpanded({ toilet: { ...older, children: null } as LooDetail });
+        const labels = rows().map(([label]) => label);
+        expect(labels).not.toContain("Urinal only");
+        expect(labels).not.toContain("Children's toilet");
+        expect(
+          within(screen.getByRole("region", { name: "High Street toilets" })).queryByLabelText(
+            "Unknown",
+          ),
+        ).toBeNull();
+        expect(document.querySelector('[data-value="unknown"]')).toBeNull();
+        // One line under the lists, to the edit page.
+        const link = addDetails() as HTMLElement;
+        expect(link).toHaveAttribute("href", `/loos/${ID}/edit`);
+        expect(link.parentElement?.textContent).toBe("Know more? Add details");
+        expect(link.parentElement?.previousElementSibling?.tagName).toBe("UL");
       });
 
-      it("colours the cross and question mark apart from the tick", () => {
-        renderExpanded();
+      it("shows the Know more line alone when no answer is known", () => {
+        const none = Object.fromEntries(
+          [
+            "women",
+            "men",
+            "accessible",
+            "allGender",
+            "children",
+            "babyChange",
+            "urinalOnly",
+            "noPayment",
+            "radar",
+          ].map((key) => [key, null]),
+        );
+        renderExpanded({ toilet: { ...known, ...none } });
+        expect(screen.queryByRole("heading", { name: "Features" })).toBeNull();
+        expect(screen.queryByRole("heading", { name: "These toilets are for…" })).toBeNull();
+        expect(addDetails()).toBeInTheDocument();
+      });
+
+      it("colours the cross apart from the tick", () => {
+        renderExpanded({ toilet: known });
         const values = Array.from(document.querySelectorAll("[data-value]")).map((el) =>
           el.getAttribute("data-value"),
         );
-        expect(values).toEqual(expect.arrayContaining(["yes", "no", "unknown"]));
+        expect(new Set(values)).toEqual(new Set(["yes", "no"]));
       });
     });
 
@@ -671,6 +771,9 @@ describe("ToiletDetailsPanel", () => {
       expect(screen.queryByRole("link", { name: /report a problem/i })).not.toBeInTheDocument();
       expect(screen.queryByText(VERIFY_PROMPT)).not.toBeInTheDocument();
       expect(screen.queryByRole("heading", { name: "Features" })).toBeNull();
+      expect(screen.queryByRole("heading", { name: "These toilets are for…" })).toBeNull();
+      // No edit, so no "Know more? Add details", though this toilet has unknown answers.
+      expect(screen.queryByText(/Know more\?/)).toBeNull();
       expect(screen.queryByRole("heading", { name: "Opening Hours" })).toBeNull();
       // Their places stay (empty), so the heading column is as wide as any other toilet's.
       const details = document.getElementById(
@@ -1343,6 +1446,7 @@ describe("ToiletDetailsPanel", () => {
         "Report a problem",
         "Unknown",
         "Not known",
+        /Know more/,
       ]) {
         expect(within(panel()).queryByText(text)).not.toBeInTheDocument();
       }
@@ -1367,6 +1471,8 @@ describe("ToiletDetailsPanel", () => {
       expect(onRetry).toHaveBeenCalledTimes(1);
 
       expect(screen.getByRole("heading", { level: 3, name: "Features" })).toBeInTheDocument();
+      // No Gender neutral bit: who it is for can't be told.
+      expect(screen.queryByRole("heading", { name: "These toilets are for…" })).toBeNull();
       const rows = within(panel()).getAllByRole("listitem");
       expect(rows.map(visibleText)).toEqual(["Accessible", "RADAR key", "Free"]);
       for (const row of rows) expect(within(row).getByLabelText("Available")).toBeInTheDocument();
@@ -1374,6 +1480,20 @@ describe("ToiletDetailsPanel", () => {
       expect(screen.getByRole("link", { name: /directions/i }).getAttribute("href")).toContain(
         `${latitude},${longitude}`,
       );
+      expectNothingFromTheDetails();
+    });
+
+    it("says it is for everyone when the mask says Gender neutral, as the details would", () => {
+      renderBasic({ toilet: basicToilet([ID, "gcpvj0", FILTER_BITS.ALL_GENDER]) });
+      expect(
+        within(panel())
+          .getAllByRole("heading", { level: 3 })
+          .map((h) => h.textContent),
+      ).toEqual(["These toilets are for…", "Features"]);
+      expect(
+        screen.getByRole("heading", { name: "These toilets are for…" }).nextElementSibling,
+      ).toHaveTextContent("Everyone");
+      expect(within(panel()).getAllByRole("listitem").map(visibleText)).toEqual(["Gender neutral"]);
       expectNothingFromTheDetails();
     });
 
