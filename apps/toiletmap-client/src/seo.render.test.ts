@@ -110,7 +110,13 @@ const fetchBuilt = async (
     environment = "production",
     api = defaultApi,
     headers,
-  }: { environment?: string; api?: ApiHandler; headers?: Record<string, string> } = {},
+    origin = "http://localhost:4321",
+  }: {
+    environment?: string;
+    api?: ApiHandler;
+    headers?: Record<string, string>;
+    origin?: string;
+  } = {},
 ) => {
   const bindings = {
     ASSET: assets,
@@ -126,13 +132,9 @@ const fetchBuilt = async (
     },
   };
   Object.assign(workerEnv, bindings);
-  return (await builtWorker()).fetch(
-    new Request(`http://localhost:4321${path}`, { headers }),
-    bindings,
-    {
-      waitUntil: () => undefined,
-    },
-  );
+  return (await builtWorker()).fetch(new Request(`${origin}${path}`, { headers }), bindings, {
+    waitUntil: () => undefined,
+  });
 };
 
 /** The parsed JSON-LD blocks of a page. */
@@ -322,10 +324,66 @@ describe("/loos/:id in the built worker (needs dist/ from `astro build`; skipped
     const response = await fetchBuilt("/");
     expect(response.status).toBe(200);
     const html = await response.text();
+    expect(html).toContain("<title>Find public toilets near you – Toilet Map</title>");
+    expect(html).toMatch(/<h1 class="visually-hidden"[^>]*>Find public toilets near you<\/h1>/);
     expect(html).toContain('<link rel="apple-touch-icon" href="/apple-touch-icon.png">');
+    // No picture of its own: the logo, on a small card.
+    expect(html).toContain(`<meta property="og:image" content="${SITE}/apple-touch-icon.png">`);
+    expect(html).toContain('<meta name="twitter:card" content="summary">');
     const [outer] = jsonLd(html);
     const graph = outer["@graph"] as Record<string, unknown>[];
     expect(graph.map((node) => node["@type"])).toEqual(["WebSite", "Organization"]);
+  });
+});
+
+describe("the live site can be indexed (needs dist/; skipped without it)", () => {
+  // A stray noindex on the real domain would take the site out of search results.
+  it.skipIf(!built).each(["/", `/loos/${ID}`, "/explorer", "/contact"])(
+    "production on the real domain serves %s with no noindex, and itself as canonical",
+    async (path) => {
+      vi.spyOn(console, "error").mockImplementation(() => undefined);
+      const response = await fetchBuilt(path, { origin: SITE });
+      expect(response.status).toBe(200);
+      expect(response.headers.get("x-robots-tag")).toBeNull();
+      const html = await response.text();
+      expect(html).not.toContain('name="robots"');
+      expect(html).toContain(`<link rel="canonical" href="${SITE}${path}">`);
+    },
+  );
+
+  // Prerendered pages fix their robots tag at build time, and their headers come from _headers.
+  it
+    .skipIf(!built)
+    .each([
+      "about",
+      "privacy",
+      "app",
+      "app/privacy",
+      "posts",
+      "posts/loos-in-the-news",
+      "dataset/reference",
+      "developers",
+    ])("a production build's /%s has no noindex, and itself as canonical", (page) => {
+    const html = readFileSync(join(DIST_CLIENT, `${page}.html`), "utf8");
+    expect(html).not.toContain('name="robots"');
+    expect(html).toContain(`<link rel="canonical" href="${SITE}/${page}">`);
+  });
+
+  it.skipIf(!built)("_headers sends X-Robots-Tag for the CMS only", () => {
+    let rule = "";
+    const rules: string[] = [];
+    for (const line of readFileSync(join(DIST_CLIENT, "_headers"), "utf8").split("\n")) {
+      if (/^[^\s#]/.test(line)) rule = line.trim();
+      else if (/^\s+x-robots-tag:/i.test(line)) rules.push(rule);
+    }
+    expect(rules).toEqual(["/cms", "/cms/*"]);
+  });
+
+  it.skipIf(!built)("/explorer/ is a 301 to /explorer, with its query", async () => {
+    const response = await fetchBuilt("/explorer/?q=park");
+    expect(response.status).toBe(301);
+    expect(response.headers.get("location")).toBe("/explorer?q=park");
+    expect(apiCalls).toEqual([]);
   });
 });
 
@@ -359,6 +417,8 @@ describe("robots.txt, sitemap and RSS in the built worker (needs dist/; skipped 
     expect(response.headers.get("content-type")).toContain("text/plain");
     const text = await response.text();
     expect(text).toContain("Disallow: /loos/*/edit");
+    // Its noindex has to be seen (src/utils/robots.ts).
+    expect(text).not.toContain("Disallow: /loos/add");
     expect(text).toContain(`Sitemap: ${SITE}/sitemap.xml`);
   });
 

@@ -105,8 +105,8 @@ describe.each(Object.entries(mapPages))("map page %s", (_path, source) => {
   });
 
   it("has a visually hidden page heading", () => {
-    // "Toilet Map" on the home page; the toilet's name on /loos/:id (seo.render.test.ts).
-    expect(source).toMatch(/<h1 class="visually-hidden">(?:Toilet Map|\{heading\})<\/h1>/);
+    // What each says is in seo.render.test.ts.
+    expect(source).toContain('<h1 class="visually-hidden">{heading}</h1>');
   });
 });
 

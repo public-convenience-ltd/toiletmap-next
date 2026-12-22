@@ -10,7 +10,7 @@ import {
   APPLE_ITUNES_APP_META,
   GOOGLE_PLAY_URL,
 } from "./utils/appStores";
-import { pagePath, postPath } from "./utils/content";
+import { pagePath, postImage, postPath } from "./utils/content";
 import { pageSchema, postSchema } from "./utils/contentSchemas";
 import {
   API_BASE_URL,
@@ -44,10 +44,11 @@ function entries(collection: "posts" | "pages") {
       if (statSync(path).isDirectory()) return walk(path);
       return name.endsWith(".md") ? [path] : [];
     });
-  return walk(dir).map((file) => ({
-    id: relative(dir, file).replace(/\.md$/, "").split(sep).join("/"),
-    frontmatter: parseFrontmatter(readFileSync(file, "utf8")).frontmatter,
-  }));
+  return walk(dir).map((file) => {
+    const { frontmatter, content } = parseFrontmatter(readFileSync(file, "utf8"));
+    const id = relative(dir, file).replace(/\.md$/, "").split(sep).join("/");
+    return { id, frontmatter, body: content };
+  });
 }
 
 const pages = entries("pages").map((entry) => ({
@@ -165,6 +166,13 @@ describe.skipIf(!built)("built content pages (dist/client)", () => {
     expect(out).toContain(`<time datetime="${post.data.date.toISOString()}"`);
     expect(out).toContain('"@type":"BlogPosting"');
     expect(out).toContain('<meta property="og:type" content="article">');
+    // Its own picture on a large card, or the logo on a small one.
+    const image = postImage(post);
+    const imageUrl = new URL(image?.src ?? "/apple-touch-icon.png", SITE).href;
+    expect(text).toContain(`<meta property="og:image" content="${imageUrl}">`);
+    expect(out).toContain(
+      `<meta name="twitter:card" content="${image ? "summary_large_image" : "summary"}">`,
+    );
     for (const author of post.data.authors ?? []) expect(text).toContain(author.name);
     expectStaticShell(out);
     expect(mainLinks(out).filter((href) => !linkResolves(href))).toEqual([]);

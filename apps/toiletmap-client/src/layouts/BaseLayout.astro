@@ -13,6 +13,8 @@ import Analytics from "../components/Analytics.astro";
 import {
   absoluteUrl,
   DEFAULT_DESCRIPTION,
+  DEFAULT_SHARE_IMAGE,
+  DEFAULT_SHARE_IMAGE_ALT,
   robotsContent,
   SITE_NAME,
   serializeJsonLd,
@@ -29,7 +31,10 @@ export interface Props {
    * none unless one is passed.
    */
   canonical?: string | false;
-  /** Social-card image: a path under public/ or an absolute URL. */
+  /**
+   * Social-card image, shown large: a path under public/ or an absolute URL. Without one the
+   * card is a small one with the logo (DEFAULT_SHARE_IMAGE).
+   */
   image?: string;
   imageAlt?: string;
   /** og:type. "article" for blog posts. */
@@ -70,7 +75,8 @@ const canonicalUrl =
     ? null
     : absoluteUrl(canonical ?? Astro.url.pathname, site);
 const pageUrl = canonicalUrl ?? absoluteUrl(Astro.url.pathname, site);
-const imageUrl = image ? absoluteUrl(image, site) : null;
+const imageUrl = absoluteUrl(image ?? DEFAULT_SHARE_IMAGE, site);
+const imageAltText = image ? imageAlt : DEFAULT_SHARE_IMAGE_ALT;
 const structuredData = jsonLd ? serializeJsonLd(jsonLd) : null;
 ---
 
@@ -98,13 +104,13 @@ const structuredData = jsonLd ? serializeJsonLd(jsonLd) : null;
 		<meta property="og:title" content={title} />
 		<meta property="og:description" content={description} />
 		<meta property="og:url" content={pageUrl} />
-		{imageUrl && <meta property="og:image" content={imageUrl} />}
-		{imageUrl && imageAlt && <meta property="og:image:alt" content={imageAlt} />}
-		<meta name="twitter:card" content={imageUrl ? "summary_large_image" : "summary"} />
+		<meta property="og:image" content={imageUrl} />
+		{imageAltText && <meta property="og:image:alt" content={imageAltText} />}
+		<meta name="twitter:card" content={image ? "summary_large_image" : "summary"} />
 		<meta name="twitter:title" content={title} />
 		<meta name="twitter:description" content={description} />
-		{imageUrl && <meta name="twitter:image" content={imageUrl} />}
-		{imageUrl && imageAlt && <meta name="twitter:image:alt" content={imageAlt} />}
+		<meta name="twitter:image" content={imageUrl} />
+		{imageAltText && <meta name="twitter:image:alt" content={imageAltText} />}
 
 		{structuredData && <script is:inline type="application/ld+json" set:html={structuredData} />}
 		<!-- Extra head content from the page, e.g. <meta slot="head" property="article:published_time" …>. -->

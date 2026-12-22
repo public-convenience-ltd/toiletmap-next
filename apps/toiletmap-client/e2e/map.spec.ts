@@ -93,7 +93,7 @@ test.describe("map", () => {
 
   test("home page renders the map with markers or clusters", async ({ page }) => {
     await page.goto("/");
-    await expect(page).toHaveTitle("Toilet Map");
+    await expect(page).toHaveTitle("Find public toilets near you – Toilet Map");
     await waitForMap(page);
     await expect(page.locator("#map .loo-marker, #map .marker-cluster").first()).toBeVisible();
   });

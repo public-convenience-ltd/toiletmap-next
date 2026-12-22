@@ -9,6 +9,13 @@ export const DEFAULT_SITE_URL = "https://www.toiletmap.org.uk";
 
 export const SITE_NAME = "Toilet Map";
 
+/**
+ * The share image for pages without one of their own: the square logo, also the Organization's
+ * `logo`. Too small and square for a large card, so BaseLayout pairs it with a "summary" card.
+ */
+export const DEFAULT_SHARE_IMAGE = "/apple-touch-icon.png";
+export const DEFAULT_SHARE_IMAGE_ALT = "The Toilet Map logo: a pink map pin.";
+
 /** Used when a page passes no description of its own. */
 export const DEFAULT_DESCRIPTION =
   "Find public toilets near you across the UK, with opening hours, accessibility, baby changing and more. The Toilet Map is free, open data, kept up to date by people like you.";
@@ -97,7 +104,7 @@ export function siteJsonLd(site: URL | string | undefined | null): Record<string
         "@id": organizationId,
         name: SITE_NAME,
         url: home,
-        logo: absoluteUrl("/apple-touch-icon.png", site),
+        logo: absoluteUrl(DEFAULT_SHARE_IMAGE, site),
       },
     ],
   };

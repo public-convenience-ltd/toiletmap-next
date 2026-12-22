@@ -6,7 +6,7 @@ import { pendingAccountKey } from "../server/pendingAccount";
 import { getUpstreamApiUrl } from "../server/proxy";
 import { loadWriteAccess } from "../server/writeAccess";
 import { developerInfo } from "../utils/developerControls";
-import { siteJsonLd } from "../utils/seo";
+import { pageTitle, siteJsonLd } from "../utils/seo";
 import { hasSignedInFlag } from "../utils/session";
 
 // For the details panel: its copy ("goes live straight away" vs "a moderator will check"), and
@@ -28,10 +28,12 @@ const developer = developerInfo({
   serverUrl: getUpstreamApiUrl(env, Astro.url),
   signedIn: hasSignedInFlag(Astro.cookies),
 });
+// What the page is for, in the title and for screen readers: "Toilet Map" alone does not say.
+const heading = "Find public toilets near you";
 ---
 
-<MapLayout canonical="/" jsonLd={siteJsonLd(Astro.site)}>
-  <h1 class="visually-hidden">Toilet Map</h1>
+<MapLayout title={pageTitle(heading)} canonical="/" jsonLd={siteJsonLd(Astro.site)}>
+  <h1 class="visually-hidden">{heading}</h1>
   <LooMap
     client:only="preact"
     canWriteDirectly={writeAccess.direct}
