@@ -31,7 +31,6 @@ export const FEATURE_LABELS = {
  * Each feature's icon, beside its label wherever the site shows one: the map's filters, the
  * details panel and the explorer. Attended and Automatic have none because the site does not
  * show them with one (Automatic is not shown at all).
- * Urinal only shares Gender neutral's toilet icon: the sprite has no urinal icon.
  */
 export const FEATURE_ICONS = {
   women: "person-dress",
@@ -41,7 +40,7 @@ export const FEATURE_ICONS = {
   accessible: "wheelchair-move",
   radar: "key",
   babyChange: "baby",
-  urinalOnly: "toilet",
+  urinalOnly: "urinal",
   noPayment: "sterling-sign",
 } as const satisfies Record<Exclude<LooFeatureKey, "attended" | "automatic">, IconName>;
 

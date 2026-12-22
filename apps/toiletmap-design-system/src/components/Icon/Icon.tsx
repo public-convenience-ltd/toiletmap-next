@@ -26,6 +26,7 @@ export type IconName =
   | "wheelchair-move"
   | "key"
   | "toilet"
+  | "urinal"
   | "sterling-sign"
   | "child"
   | "baby"
