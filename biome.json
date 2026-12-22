@@ -18,16 +18,8 @@
       "**/apps/toiletmap-client/e2e/**/*.ts",
       "**/apps/**/*.config.ts",
       "**/packages/*/src/**/*.ts",
-      "**/packages/*/test/**/*.ts",
       "**/packages/*/*.config.ts",
-      "!**/node_modules",
-      "!**/dist",
-      "!**/.wrangler",
-      "!**/generated",
       "!**/.env*",
-      "!**/public/admin",
-      "!**/apps/toiletmap-server/src/generated",
-      "!**/apps/toiletmap-server/prisma/src/generated",
       "!**/apps/toiletmap-server/worker-configuration.d.ts"
     ]
   },
