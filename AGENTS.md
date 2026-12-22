@@ -73,6 +73,12 @@ paths.
   `/api/areas`, cron steps) uses `prismaClientFor`, or `withPrisma` to disconnect afterwards,
   from `src/with-prisma.ts`. Type-only imports from `src/generated/prisma/client` are fine.
   Never import from `node_modules/.prisma/`.
+- **Admin and account privacy**: never render a submitter's IP, Auth0 sub or `reviewed_by` in the
+  admin (the review queue compares them to say "possibly the same sender", and shows only that).
+  `/admin`, the Overview, shows aggregates only: never per-person data (names, emails, IPs, subs,
+  removal reasons, pending payloads). `/contributions` and `GET /api/contributions` list only the
+  verified caller's own changes: never a rejected change or a hint that one existed, and never a
+  parameter that names an account.
 - **Routes stay thin**: validate with `validate()` and Zod, call a service, return its result.
 - **Geocoding follows Nominatim's usage policy**: `mode=suggest` never reaches Nominatim,
   results with `attribution` show it, the User-Agent stays fixed, and the server may refuse
@@ -88,49 +94,24 @@ paths.
 
 ## Gotchas
 
-- Opening times: `null` is unknown, `[]` closed. An equal pair, or `00:00`–`24:00`, means
-  open 24 hours. Overnight ranges are allowed (`packages/opening-hours`).
-- Anonymous add, edit, report and restore answer 401 `sign_in_required`; `/verify` and
-  feedback stay open. A spec that needs a 202 sends the write as `queuedBearer()`
-  (`test/integration/utils/session.ts`) and must call `cleanupManager.trackPendingChange(id)`.
-- Seed or inspect `pending_change` with `getPrismaClient()` from `test/integration/setup.ts`.
+- Opening times: `null` is unknown, `[]` closed; equal pairs and overnight ranges are valid
+  ([data model](docs/architecture.md#data-model)).
+- Before writing a server spec, read [Writing a test](docs/testing.md#writing-a-test): anonymous
+  writes are refused, and a queued one needs `queuedBearer()` and tracking for cleanup.
+- Before adding a field to a toilet, read
+  [the list of places](apps/toiletmap-server/README.md#adding-a-field-to-a-toilet): the typecheck
+  misses several.
 - `pnpm deploy` is a pnpm built-in. Use `pnpm run deploy`.
-- Root `pnpm check` runs Biome. The server's `pnpm check` runs typechecks and a dry-run deploy.
-  `pnpm check:all` runs both.
 - The client pins TypeScript 6 because `@astrojs/check` needs the TypeScript 6 language
   service (`astro check` does not support TypeScript 7). The rest of the repo uses
   TypeScript 7. `renovate.json` points here.
-- The client pins `astro` to 7.4.7: later versions drop files
-  `apps/toiletmap-client/src/server/csp/inlineScripts.ts` imports (see [client security](apps/toiletmap-client/docs/security.md#csp-in-one-page)).
-- Server specs are flat: `test/integration/<area>.spec.ts`.
-- The edge cache (`caches.default`) is per Cloudflare location and best effort. It does work
-  on `workers.dev`; `X-Edge-Cache: hit` or `miss` on a response shows what it did.
-- Geohash prefix matches are case-sensitive. The REST route lower-cases the prefix first;
-  legacy GraphQL does not.
-- Admin pages live in `apps/toiletmap-server/src/admin/`; the route list is `index.tsx`.
-  The admin has no toilet forms: it links to the site through `PUBLIC_SITE_URL` (see the
-  [server README](apps/toiletmap-server/README.md#admin)).
-  It uses the design system's stylesheet and the Hono JSX copies of its components in
-  `src/admin/components/ds.tsx`; page layout goes in `src/admin/styles/admin.css` (tokens, and fixed sizes only as named `:root` properties),
-  never in a `<style>` block.
-  Admin pages run under a strict CSP (`test/admin/content-security-policy.spec.ts`): no inline
-  `<script>`, `style=""` or `on…=""` attributes. Put data in a `type="application/json"` block
-  and code in an island.
-- `/admin` is the Overview (`src/admin/pages/insights/`, `src/services/insights/`): to do, map
-  health, 30-day activity and areas needing attention, as aggregates only. Never add per-person
-  data to it (names, emails, IPs, subs, removal reasons, pending payloads). The toilet list is
-  `/admin/loos`.
-- `/admin/pending` (oldest first) and `/admin/feedback` are lists of cards. Never render a
-  submitter's IP, Auth0 sub or `reviewed_by` there (the queue compares them to say "possibly
-  the same sender", and shows only that). Feedback is deleted from the list (a
-  `<details>` form posting `confirm=delete` to `POST /admin/feedback/:id/delete`).
-- `/contributions` (`GET /api/contributions`, `ContributionsService`) lists only the verified
-  caller's own changes. Never list a rejected change or say one existed, and never add a
-  parameter that names an account.
-- Local dev needs no `.dev.vars`: both workers use `env.development` of their `wrangler.jsonc`
-  (local server, mock Auth0 on :44555), and the client's `astro.config.ts` sets
-  `CLOUDFLARE_ENV=development` for `astro dev`. Sign-in: [docs/auth.md](docs/auth.md#local-development).
-- Developer-only things in the client (the map's "Developer tools" button, its Shift+D
-  shortcut and `/dev/*` pages) all go through
-  `apps/toiletmap-client/src/utils/developerControls.ts`: dev builds and
-  `development`/`preview`/`local` only. Production never renders or loads them.
+- Do not upgrade `astro` in the client: the pin is deliberate
+  ([client security](apps/toiletmap-client/docs/security.md#csp-in-one-page)).
+- `GET /api/loos/geohash/:geohash` looks unused, but the live legacy site's map calls it
+  ([environments](docs/architecture.md#environments)).
+- Admin pages run under a strict CSP: no inline `<script>`, `<style>`, `style=""` or `on…=""`.
+  They have no toilet forms, and use Hono JSX copies of the design system's components
+  ([server README](apps/toiletmap-server/README.md#admin)).
+- Developer-only features on the site must go through
+  `apps/toiletmap-client/src/utils/developerControls.ts`, so production never renders or loads
+  them ([developer tools](apps/toiletmap-client/README.md#developer-tools)).
