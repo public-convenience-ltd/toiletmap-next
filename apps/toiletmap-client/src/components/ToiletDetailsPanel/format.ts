@@ -187,7 +187,7 @@ export type WhoFor = "Everyone" | "Women only" | "Men only" | "Women" | "Men" | 
 export const WHO_FOR_ICONS: Partial<Record<WhoFor, readonly IconName[]>> = {
   "Women only": [FEATURE_ICONS.women],
   "Men only": [FEATURE_ICONS.men],
-  "Men (urinal only)": [FEATURE_ICONS.men],
+  "Men (urinal only)": [FEATURE_ICONS.men, FEATURE_ICONS.urinalOnly],
 };
 
 export interface WhoForAnswers {

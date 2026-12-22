@@ -378,7 +378,7 @@ describe("ToiletDetailsPanel", () => {
       it.each([
         [{ women: true, men: false }, ["person-dress"]],
         [{ women: false, men: true }, ["person"]],
-        [{ women: false, men: true, urinalOnly: true }, ["person"]],
+        [{ women: false, men: true, urinalOnly: true }, ["person", "urinal"]],
         // For everyone, or the other side unknown: no sign.
         [{ women: true, men: true }, []],
         [{ women: true, men: null }, []],
@@ -404,7 +404,7 @@ describe("ToiletDetailsPanel", () => {
       it("ticks a contradictory Urinal only in its own row", () => {
         renderExpanded({ toilet: { ...known, urinalOnly: true } });
         expect(whoFor()).toBe("Everyone");
-        expect(rows()).toContainEqual(["Urinal only", "toilet", "Available", "check"]);
+        expect(rows()).toContainEqual(["Urinal only", "urinal", "Available", "check"]);
       });
 
       it("leaves out who it is for when that can't be told, and asks for it", () => {
