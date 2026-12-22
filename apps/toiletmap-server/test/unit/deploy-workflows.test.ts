@@ -157,6 +157,15 @@ describe("deploy-production.yml", () => {
     expect(smoke).toContain('has("errors") | not');
   });
 
+  it("smoke fails when a production page says noindex", () => {
+    const script = stepScript(
+      jobBlock(workflow, "smoke"),
+      "Client pages can be indexed by search engines",
+    );
+    expect(script).toContain("for path in / /about;");
+    expect(script).toContain('grep -qi noindex <<<"$page"');
+  });
+
   it("smoke checks the map's data through the client, with a floor on its rows", () => {
     const script = stepScript(
       jobBlock(workflow, "smoke"),

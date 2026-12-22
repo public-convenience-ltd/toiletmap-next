@@ -388,6 +388,23 @@ jobs:
             '(has("errors") | not) and (.data.loosByProximity | type == "array")' || failed=1
           exit "$failed"
 
+      # A preview build's pages say noindex. On production that takes the site out of search
+      # results. / is rendered by the worker, /about at build time.
+      - name: Client pages can be indexed by search engines
+        if: ${{ !cancelled() }}
+        env:
+          CLIENT_URL: ${{ vars.PRODUCTION_CLIENT_URL || 'https://toiletmap-client.gbtoiletmap.workers.dev' }}
+        run: |
+          set -euo pipefail
+          for path in / /about; do
+            page="$(curl -sS -i --fail --retry 5 --max-time 20 "${CLIENT_URL%/}${path}")"
+            if grep -qi noindex <<<"$page"; then
+              echo "::error::${path} says noindex: search engines would drop it"
+              exit 1
+            fi
+            echo "OK ${path}"
+          done
+
       # The pages above can pass while the client deploy failed: production then runs the
       # previous client (and maybe a new server). That is a failed deploy, whatever the
       # pages say.
