@@ -101,7 +101,7 @@ const numeric = z.union([z.number(), z.string().transform(Number)]);
 const latitude = numeric.pipe(z.number().min(-90).max(90));
 const longitude = numeric.pipe(z.number().min(-180).max(180));
 
-/** Nominatim's [south, north, west, east], every edge in range and none crossed. */
+/** Nominatim's [south, north, west, east], every edge in range and none crossed → [west, south, east, north]. */
 const nominatimBbox = z
   .tuple([latitude, latitude, longitude, longitude])
   .refine(([south, north, west, east]) => south <= north && west <= east)
@@ -111,9 +111,6 @@ const nominatimBbox = z
     east,
     north,
   ]);
-
-/** Nominatim's [south, north, west, east] strings → [west, south, east, north], or undefined. */
-export const toBbox = (box: unknown): GeocodeResult["bbox"] => nominatimBbox.safeParse(box).data;
 
 /** Every result is in Great Britain, so the country adds nothing to the label. */
 const shortenLabel = (label: string): string => label.replace(/,\s*United Kingdom$/, "");
@@ -284,7 +281,6 @@ export const createGeocoder = ({
       format: "jsonv2",
       countrycodes: "gb",
       limit: String(RESULT_LIMIT),
-      addressdetails: "1",
       "accept-language": "en-GB",
     });
     const { status, ok, body } = await getJson(

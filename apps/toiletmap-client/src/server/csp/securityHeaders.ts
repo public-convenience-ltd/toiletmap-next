@@ -341,11 +341,6 @@ export async function scriptHash(script: string): Promise<string> {
   return `'sha256-${btoa(binary)}'`;
 }
 
-/** Hashes of every inline script in `html` (deduplicated, sorted). For build checks only. */
-export async function inlineScriptHashes(html: string): Promise<string[]> {
-  return uniqueSorted(await Promise.all(inlineScripts(html).map(scriptHash)));
-}
-
 function uniqueSorted(values: readonly string[]): string[] {
   return [...new Set(values)].sort();
 }

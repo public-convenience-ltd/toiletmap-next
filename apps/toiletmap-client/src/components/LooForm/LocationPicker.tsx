@@ -144,15 +144,13 @@ export interface LocationPickerProps {
    * the user carries on with the form or saves, or reset to the original.
    */
   onChange: (lat: number, lng: number, source?: LocationChangeSource) => void;
-  /** Receives the picker's Leaflet map (and null on unmount). */
-  onMapReady?: (map: L.Map | null) => void;
   mode: "add" | "edit";
   /** The toilet being edited, left out of the nearby toilets and duplicate checks. */
   excludeId?: string;
-  /** "Edit that toilet" on the duplicate prompt. Without it, a link to its edit page is shown. */
-  onEditExisting?: (id: string) => void;
-  /** "Restore it" on the removed-toilet prompt. Without it, a link to its page is shown. */
-  onRestoreExisting?: (id: string) => void;
+  /** "Edit that toilet" on the duplicate prompt. */
+  onEditExisting: (id: string) => void;
+  /** "Restore it" on the removed-toilet prompt. */
+  onRestoreExisting: (id: string) => void;
   /**
    * Where the map opens when there is no pin yet. Defaults (add mode) to `?lat&lng&zoom` in the
    * page URL, then the main map's last view, then central London.
@@ -213,7 +211,6 @@ export default function LocationPicker({
   location,
   originalLocation,
   onChange,
-  onMapReady,
   mode,
   excludeId,
   onEditExisting,
@@ -264,8 +261,6 @@ export default function LocationPicker({
   /** A location kept since the last render (the prop catches up on the next one). */
   const committedRef = useRef<LatLng | null | undefined>(undefined);
   committedRef.current = undefined;
-  const onMapReadyRef = useRef(onMapReady);
-  onMapReadyRef.current = onMapReady;
   const onMovingChangeRef = useRef(onMovingChange);
   onMovingChangeRef.current = onMovingChange;
   const onPendingChangeRef = useRef(onPendingChange);
@@ -783,9 +778,7 @@ export default function LocationPicker({
     lastRawCentreRef.current = map.getCenter();
     lastZoomRef.current = map.getZoom();
     setSettled({ centre: at, zoom: map.getZoom() });
-    onMapReadyRef.current?.(map);
     return () => {
-      onMapReadyRef.current?.(null);
       if (nearbyTimerRef.current) clearTimeout(nearbyTimerRef.current);
       if (lockedTimerRef.current) clearTimeout(lockedTimerRef.current);
       nearbyAbortRef.current?.abort();

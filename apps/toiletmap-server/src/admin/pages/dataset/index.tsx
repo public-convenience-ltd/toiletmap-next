@@ -119,20 +119,11 @@ export const DatasetExportPanel = ({
 
 /**
  * POST /admin/dataset/regenerate: runs the same export job as the cron, now.
- * Admin-only (the admin router's requireAdminRole). The job's own guard
- * refuses a run within a few minutes of another starting or finishing.
+ * Admin-only (the admin router's requireAdminRole), and only from this site's own pages
+ * (requireSameOriginForCookieAuth). The job's own guard refuses a run within a few minutes of
+ * another starting or finishing.
  */
 export const datasetRegenerate = async (c: AppContext) => {
-  // Cookie-authenticated POST: refuse other sites' forms (SameSite=Lax alone
-  // does not cover sibling subdomains).
-  const origin = c.req.header("origin");
-  if (origin && origin !== new URL(c.req.url).origin) {
-    return c.text("Cross-origin request refused", 403);
-  }
-  if (c.req.header("sec-fetch-site") === "cross-site") {
-    return c.text("Cross-origin request refused", 403);
-  }
-
   logger.info("Dataset export requested from admin");
 
   const looService = c.get("looService");

@@ -325,16 +325,9 @@ loosRouter.get(
   cacheResponse(
     (c) => {
       const geohash = String(validated(c, "param").geohash);
-      const resultCount = c.get("resultCount");
-      const broad = geohash.length <= MIN_GEOHASH_PREFIX_LENGTH;
-
-      // If we have a result count, use it to decide caching
-      if (typeof resultCount === "number") {
-        return resultCount > 100 ? (broad ? 3600 : 300) : 0;
-      }
-
-      // Fallback for cases where resultCount might not be set (shouldn't happen in this route)
-      return broad ? 3600 : 300;
+      // Only a big result is worth caching: the handler below sets the count.
+      if ((c.get("resultCount") ?? 0) <= 100) return 0;
+      return geohash.length <= MIN_GEOHASH_PREFIX_LENGTH ? 3600 : 300;
     },
     (c) =>
       normalisedCacheKey(c, "loos/geohash", { ...validated(c, "param"), ...validated(c, "query") }),

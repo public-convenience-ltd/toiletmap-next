@@ -48,11 +48,6 @@ describe("getDatasetStatistics", () => {
     const row = {
       active: 10,
       removed: 1,
-      accessible: 4,
-      no_payment: 6,
-      baby_change: 2,
-      radar: 1,
-      all_gender: 3,
       verified_recently: 2,
       accessible_yes: 4,
       accessible_no: 5,
@@ -60,6 +55,9 @@ describe("getDatasetStatistics", () => {
       noPayment_yes: 6,
       noPayment_no: 0,
       noPayment_unknown: 4,
+      babyChange_yes: 2,
+      radar_yes: 1,
+      allGender_yes: 3,
     };
     const { prisma, statements } = fakePrisma(row);
     const body = await getDatasetStatistics(prisma, new Date("2026-12-01T00:00:00Z"));
@@ -68,7 +66,16 @@ describe("getDatasetStatistics", () => {
     expect(body.featureAnswers.accessible).toEqual({ yes: 4, no: 5, unknown: 1 });
     expect(body.featureAnswers.noPayment).toEqual({ yes: 6, no: 0, unknown: 4 });
     // Existing fields keep their meaning.
-    expect(body.totals.accessible).toBe(4);
+    expect(body.totals).toEqual({
+      active: 10,
+      removed: 1,
+      accessible: 4,
+      noPayment: 6,
+      babyChange: 2,
+      radar: 1,
+      allGender: 3,
+      verifiedRecently: 2,
+    });
 
     const [totals, areas] = statements.map((sql) => sql.sql);
     expect(statements).toHaveLength(2);
@@ -88,7 +95,6 @@ describe("getDatasetStatistics", () => {
   it("gives each area its answers, and unassigned the rest", async () => {
     const totals = {
       active: 10,
-      accessible: 4,
       accessible_yes: 4,
       accessible_no: 5,
       accessible_unknown: 1,
@@ -98,7 +104,6 @@ describe("getDatasetStatistics", () => {
       name: "Bath",
       type: "district",
       active: 7,
-      accessible: 3,
       accessible_yes: 3,
       accessible_no: 3,
       accessible_unknown: 1,
@@ -110,6 +115,8 @@ describe("getDatasetStatistics", () => {
     expect(StatisticsResponseSchema.parse(body)).toEqual(body);
     expect(body.areas[0].featureAnswers.accessible).toEqual({ yes: 3, no: 3, unknown: 1 });
     expect(body.areas[0].featureAnswers.allGender).toEqual({ yes: 0, no: 0, unknown: 7 });
+    expect(body.areas[0].accessible).toBe(3);
+    expect(body.unassigned.accessible).toBe(1);
     expect(body.unassigned.featureAnswers.accessible).toEqual({ yes: 1, no: 2, unknown: 0 });
     expect(body.unassigned.featureAnswers.allGender).toEqual({ yes: 0, no: 0, unknown: 3 });
     // The totals' answers are left alone.

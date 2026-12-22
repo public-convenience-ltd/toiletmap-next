@@ -443,7 +443,7 @@ export class PendingChangeService {
    * a reject) applies at most once. If `apply` throws, the transaction rolls
    * back and the change stays pending.
    *
-   * @param decision - The intended status. For `rejected`, `apply` is optional.
+   * @param decision - The intended status.
    * @param apply - Runs inside the transaction with the claimed change, read. Its
    *   returned status is what gets recorded, so an approval can turn itself
    *   into a rejection when it cannot be applied safely.
@@ -452,7 +452,7 @@ export class PendingChangeService {
     id: string,
     decision: "approved" | "rejected",
     reviewedBy: string,
-    apply?: (tx: Prisma.TransactionClient, change: PendingChange) => Promise<ReviewApplyOutcome<T>>,
+    apply: (tx: Prisma.TransactionClient, change: PendingChange) => Promise<ReviewApplyOutcome<T>>,
   ): Promise<ReviewResult<T>> {
     if (!isPendingChangeId(id)) return Promise.resolve({ status: "not_found" });
 
@@ -472,7 +472,7 @@ export class PendingChangeService {
     ids: string[],
     reviewedBy: string,
     apply: (tx: Prisma.TransactionClient, change: PendingChange) => Promise<ReviewApplyOutcome<T>>,
-    rejecting: ReadonlySet<string> = new Set(),
+    rejecting: ReadonlySet<string>,
   ): Promise<
     | { status: "not_found" | "already_reviewed" }
     | {
@@ -516,7 +516,7 @@ export class PendingChangeService {
     id: string,
     decision: "approved" | "rejected",
     reviewedBy: string,
-    apply?: (tx: Prisma.TransactionClient, change: PendingChange) => Promise<ReviewApplyOutcome<T>>,
+    apply: (tx: Prisma.TransactionClient, change: PendingChange) => Promise<ReviewApplyOutcome<T>>,
   ): Promise<ReviewResult<T>> {
     const reviewedAt = new Date();
     const claimed = await tx.pending_change.updateMany({
@@ -531,8 +531,6 @@ export class PendingChangeService {
       });
       return existing ? { status: "already_reviewed" } : { status: "not_found" };
     }
-
-    if (!apply) return { status: decision, detail: null };
 
     const claimedRow = await tx.pending_change.findUniqueOrThrow({ where: { id } });
     const outcome = await apply(tx, readPendingChange(claimedRow));

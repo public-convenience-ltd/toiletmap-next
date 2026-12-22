@@ -150,14 +150,33 @@ describe("idsFromDump / fetchActiveLooIds", () => {
         },
       },
     };
-    expect(await fetchActiveLooIds(env, new URL(`${SITE}/sitemap.xml`))).toEqual(["x"]);
+    expect(await fetchActiveLooIds(env, new URL(`${SITE}/sitemap.xml`), null)).toEqual(["x"]);
     expect(seen).toEqual(["/api/loos/dump"]);
 
     const down = {
       ...env,
       API: { fetch: () => Promise.resolve(new Response("no", { status: 500 })) },
     };
-    await expect(fetchActiveLooIds(down, new URL(`${SITE}/sitemap.xml`))).rejects.toThrow("500");
+    await expect(fetchActiveLooIds(down, new URL(`${SITE}/sitemap.xml`), null)).rejects.toThrow(
+      "500",
+    );
+  });
+
+  it("sends the caller's IP, so each has their own rate limit", async () => {
+    const seen: Headers[] = [];
+    const env = {
+      PUBLIC_API_URL: "https://api.example.test",
+      API: {
+        fetch: (request: Request) => {
+          seen.push(request.headers);
+          return Promise.resolve(Response.json({ data: [] }));
+        },
+      },
+    };
+    await fetchActiveLooIds(env, new URL(`${SITE}/sitemap.xml`), "203.0.113.7");
+    await fetchActiveLooIds(env, new URL(`${SITE}/sitemap.xml`), null);
+    expect(seen.map((headers) => headers.get("cf-connecting-ip"))).toEqual(["203.0.113.7", null]);
+    expect(seen.map((headers) => headers.get("x-forwarded-for"))).toEqual(["203.0.113.7", null]);
   });
 });
 

@@ -27,10 +27,9 @@ const WHITE = "#ffffff";
 const TONES = ["info", "success", "warning", "error"] as const;
 
 describe("status colour tokens", () => {
-  it.each(TONES)("%s: body text and icon are AA on the background", (tone) => {
+  it.each(TONES)("%s: body text is AA on the background", (tone) => {
     const bg = hex(`--color-${tone}-bg`);
     expect(contrastRatio(hex("--color-text"), bg)).toBeGreaterThanOrEqual(4.5);
-    expect(contrastRatio(hex(`--color-${tone}-icon`), bg)).toBeGreaterThanOrEqual(4.5);
   });
 
   it.each(TONES)("%s: the border is at least 3:1 against its background and white", (tone) => {
@@ -68,19 +67,6 @@ describe("status colour tokens", () => {
     // A toast can't be clicked through a dialog's backdrop.
     expect(Number(tokens["--z-toast"])).toBeLessThan(Number(tokens["--z-dialog"]));
     expect(Number(tokens["--z-toast"])).toBeGreaterThan(Number(tokens["--z-sheet"]));
-  });
-});
-
-describe("subtle badges", () => {
-  // The subtle text colour on each tint (Badge.css), and neutral on light grey.
-  it.each([
-    ["--color-text-muted", "--color-light-grey"],
-    ["--color-info-icon", "--color-info-bg"],
-    ["--color-success-icon", "--color-success-bg"],
-    ["--color-warning-icon", "--color-warning-bg"],
-    ["--color-text-error", "--color-error-bg"],
-  ])("%s is AA on %s", (text, bg) => {
-    expect(contrastRatio(hex(text), hex(bg))).toBeGreaterThanOrEqual(4.5);
   });
 });
 

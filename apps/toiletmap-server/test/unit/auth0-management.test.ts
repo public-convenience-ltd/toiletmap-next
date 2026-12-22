@@ -325,7 +325,10 @@ describe("admin access when the permissions answer has the wrong shape", () => {
       c.set("user", { sub: "auth0|admin", permissions: ["access:admin"] });
       await next();
     });
-    app.use("*", requireAdminRole());
+    app.use(
+      "*",
+      requireAdminRole({ unauthorizedResponse: (c, reason) => c.json({ reason }, 403) }),
+    );
     app.get("/", (c) => c.text("ok"));
 
     const permissionLookups = () =>
@@ -372,13 +375,11 @@ describe("admin access when the permissions answer has the wrong shape", () => {
     await request();
     expect(permissionLookups()).toBe(lookups + 1);
 
-    // Past the grace period: "could not be confirmed", and the session is kept.
+    // Past the grace period: access cannot be confirmed, and the session is kept.
     vi.setSystemTime(start + 10 * MINUTE);
     const afterGrace = await request();
     expect(afterGrace.status).toBe(403);
-    expect(await afterGrace.json()).toEqual({
-      message: "Forbidden: Admin access could not be confirmed",
-    });
+    expect(await afterGrace.json()).toEqual({ reason: "unreachable" });
     expect(clearsSession(afterGrace)).toBe(false);
 
     // The wrong shape never replaced the last good answer: a good one is believed again.
@@ -391,7 +392,7 @@ describe("admin access when the permissions answer has the wrong shape", () => {
     answer.body = [];
     const res = await request();
     expect(res.status).toBe(403);
-    expect(await res.json()).toEqual({ message: "Forbidden: Admin role required" });
+    expect(await res.json()).toEqual({ reason: "not_admin" });
     expect(clearsSession(res)).toBe(true);
   });
 });

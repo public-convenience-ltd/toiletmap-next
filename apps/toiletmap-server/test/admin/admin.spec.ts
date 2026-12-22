@@ -1160,7 +1160,7 @@ describe("Admin Routes", () => {
     });
   });
 
-  describe("requireAdminRole's JSON answer (no custom handler)", () => {
+  describe("requireAdminRole tells its handler why", () => {
     const adminUser: RequestUser = { sub: "auth0|json-admin", permissions: [ADMIN_PERMISSION] };
 
     const requestAs = (user: RequestUser, activeEnv: Env) => {
@@ -1169,7 +1169,11 @@ describe("Admin Routes", () => {
         c.set("user", user);
         await next();
       });
-      api.get("/check", requireAdminRole(), (c) => c.json({ ok: true }));
+      api.get(
+        "/check",
+        requireAdminRole({ unauthorizedResponse: (c, reason) => c.json({ reason }, 403) }),
+        (c) => c.json({ ok: true }),
+      );
       return api.request("/check", {}, activeEnv);
     };
 
@@ -1178,14 +1182,14 @@ describe("Admin Routes", () => {
       expect(res.status).toBe(200);
     });
 
-    it("says Admin role required when Auth0 confirms the user is not an admin", async () => {
+    it("says not_admin when Auth0 confirms the user is not an admin", async () => {
       mockGetUserPermissions.mockResolvedValue([]);
       const res = await requestAs(adminUser, env);
       expect(res.status).toBe(403);
-      expect(await res.json()).toEqual({ message: "Forbidden: Admin role required" });
+      expect(await res.json()).toEqual({ reason: "not_admin" });
     });
 
-    it("says admin access could not be confirmed when Auth0 cannot be asked", async () => {
+    it("says not_configured when Auth0 cannot be asked", async () => {
       const envWithoutMgmt: Env = {
         ...env,
         ENVIRONMENT: "preview",
@@ -1194,18 +1198,14 @@ describe("Admin Routes", () => {
       };
       const res = await requestAs(adminUser, envWithoutMgmt);
       expect(res.status).toBe(403);
-      expect(await res.json()).toEqual({
-        message: "Forbidden: Admin access could not be confirmed",
-      });
+      expect(await res.json()).toEqual({ reason: "not_configured" });
     });
 
-    it("says admin access could not be confirmed when Auth0 does not answer", async () => {
+    it("says unreachable when Auth0 does not answer", async () => {
       mockGetUserPermissions.mockRejectedValue(new Error("Auth0 Management API unavailable"));
       const res = await requestAs(adminUser, env);
       expect(res.status).toBe(403);
-      expect(await res.json()).toEqual({
-        message: "Forbidden: Admin access could not be confirmed",
-      });
+      expect(await res.json()).toEqual({ reason: "unreachable" });
     });
   });
 

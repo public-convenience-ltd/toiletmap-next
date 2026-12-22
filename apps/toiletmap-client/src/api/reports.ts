@@ -50,15 +50,11 @@ export interface ReportInput {
   duplicateOf?: string;
   /** The `updatedAt` the user saw, so the server can refuse a stale report (409). */
   baseUpdatedAt?: string | null;
-  /** The visitor was signed in when the page loaded (see {@link sessionEndedSinceLoad}). */
-  signedInAtLoad: boolean;
 }
 
 export interface RestoreInput {
   details?: string;
   baseUpdatedAt?: string | null;
-  /** The visitor was signed in when the page loaded (see {@link sessionEndedSinceLoad}). */
-  signedInAtLoad: boolean;
 }
 
 /** Outcome of a report or restore request. */
@@ -142,11 +138,10 @@ async function sendChange(
   id: string,
   action: "report" | "restore",
   payload: Record<string, unknown>,
-  signedInAtLoad: boolean,
 ): Promise<ChangeOutcome> {
   // Signed in at page load, but the session has ended since: sent now, the change would be
   // refused. Not sent: every caller asks the visitor to sign in again, as for a 401.
-  if (sessionEndedSinceLoad(signedInAtLoad)) return { kind: "auth" };
+  if (sessionEndedSinceLoad()) return { kind: "auth" };
   const result = await post(looPath(id, action), payload);
   if (!result) return { kind: "error", message: NETWORK_MESSAGE };
   const outcome = readWriteResponse(result.status, result.body);
@@ -173,21 +168,27 @@ async function sendChange(
   }
 }
 
-/** `POST /api/loos/:id/report` — remove a toilet from the map (or queue the report). */
+/**
+ * `POST /api/loos/:id/report` — remove a toilet from the map (or queue the report). For pages
+ * shown signed in only: `auth`, with nothing sent, once the session has ended.
+ */
 export function reportLoo(id: string, input: ReportInput): Promise<ChangeOutcome> {
   const payload: Record<string, unknown> = { reason: input.reason };
   if (input.reason === "duplicate" && input.duplicateOf) payload.duplicateOf = input.duplicateOf;
   if (input.baseUpdatedAt) payload.baseUpdatedAt = input.baseUpdatedAt;
-  return sendChange(id, "report", payload, input.signedInAtLoad);
+  return sendChange(id, "report", payload);
 }
 
-/** `POST /api/loos/:id/restore` — put a removed toilet back on the map (or queue the request). */
+/**
+ * `POST /api/loos/:id/restore` — put a removed toilet back on the map (or queue the request).
+ * For signed-in visitors, as {@link reportLoo}.
+ */
 export function restoreLoo(id: string, input: RestoreInput): Promise<ChangeOutcome> {
   const details = trimmedOrUndefined(input.details);
   const payload: Record<string, unknown> = {};
   if (details) payload.details = details;
   if (input.baseUpdatedAt) payload.baseUpdatedAt = input.baseUpdatedAt;
-  return sendChange(id, "restore", payload, input.signedInAtLoad);
+  return sendChange(id, "restore", payload);
 }
 
 /**

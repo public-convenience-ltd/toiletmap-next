@@ -38,15 +38,17 @@ import FeedbackForm, {
 } from "../components/Feedback/FeedbackForm";
 import ContentLayout from "../layouts/ContentLayout.astro";
 import { loadLoo } from "../server/loadLoo";
-import { fetchApi, PROXY_MAX_BODY_BYTES, readBodyWithLimit } from "../server/proxy";
+import {
+  fetchApi,
+  PROXY_MAX_BODY_BYTES,
+  readBodyWithLimit,
+  visitorIpHeaders,
+} from "../server/proxy";
 import { isPlausibleLooId } from "../utils/looPage";
 
 export const prerender = false;
 
 const clientIp = Astro.request.headers.get("cf-connecting-ip");
-const forwardedIp: Record<string, string> = clientIp
-  ? { "cf-connecting-ip": clientIp, "x-forwarded-for": clientIp }
-  : {};
 const field = (form: FormData | null, name: string) => {
   const value = form?.get(name);
   return typeof value === "string" ? value : "";
@@ -90,7 +92,7 @@ if (Astro.request.method === "POST") {
         headers: {
           accept: "application/json",
           "content-type": "application/json",
-          ...forwardedIp,
+          ...visitorIpHeaders(clientIp),
         },
         body: JSON.stringify(feedbackBody({ text, email, route: feedbackRoute(looId) })),
       });

@@ -1,4 +1,4 @@
-import type { Auth0User } from "../types";
+import type { Auth0User } from "@toiletmap/auth";
 
 /**
  * Safely extracts a string value from an object using a key.
