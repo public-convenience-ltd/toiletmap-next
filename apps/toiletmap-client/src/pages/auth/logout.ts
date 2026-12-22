@@ -7,6 +7,7 @@ const TOKEN_CLEAR_OPTS = { httpOnly: true, secure: true, sameSite: "lax" as cons
 const FLAG_CLEAR_OPTS = { httpOnly: false, secure: true, sameSite: "lax" as const, path: "/" };
 
 export const GET: APIRoute = ({ cookies, redirect, url }) => {
+  // Sign-in no longer sets this one, but on localhost the admin's sign-in shares the jar.
   cookies.delete("id_token", TOKEN_CLEAR_OPTS);
   cookies.delete("access_token", TOKEN_CLEAR_OPTS);
   cookies.delete(SIGNED_IN_COOKIE, FLAG_CLEAR_OPTS);

@@ -147,7 +147,7 @@ describe("GET /auth/callback", () => {
 
   it("sets the session cookies' maxAge from the access token's exp", async () => {
     const { cookies } = await callbackWith({});
-    for (const name of ["access_token", "id_token", "signed_in"]) {
+    for (const name of ["access_token", "signed_in"]) {
       const opts = cookies.set.mock.calls.find(([n]) => n === name)?.[2];
       expect(opts, name).toMatchObject({ maxAge: 5400, secure: true, path: "/" });
     }
@@ -194,6 +194,14 @@ describe("GET /auth/callback", () => {
     const { res, cookies } = await callbackWith({});
     expect(res.status).toBe(302);
     expect(cookies.jar.has("access_token")).toBe(true);
+  });
+
+  it("does not keep the id_token: nothing on the site reads it", async () => {
+    const { cookies } = await callbackWith({});
+    expect(cookies.set.mock.calls.map(([name]) => name).sort()).toEqual([
+      "access_token",
+      "signed_in",
+    ]);
   });
 
   it("keeps no profile in a readable cookie: the signed-in flag holds no data", async () => {

@@ -36,7 +36,7 @@ type WorkerFixtures = {
 
 /**
  * Signs in through the client's real flow: /auth/login → mock Auth0 login page
- * → "Continue as Test User" → /auth/callback (sets access_token, id_token, the
+ * → "Continue as Test User" → /auth/callback (sets access_token, the
  * signed_in flag and, as Test User is an admin, the admin_link flag) → /.
  */
 async function signInThroughMockAuth(page: Page): Promise<void> {
@@ -45,7 +45,7 @@ async function signInThroughMockAuth(page: Page): Promise<void> {
   await page.waitForURL(`${CLIENT_URL}/`);
   const names = (await page.context().cookies(CLIENT_URL)).map((c) => c.name);
   expect(names, "callback should set the session cookies").toEqual(
-    expect.arrayContaining(["access_token", "id_token", "signed_in", "admin_link"]),
+    expect.arrayContaining(["access_token", "signed_in", "admin_link"]),
   );
 }
 
