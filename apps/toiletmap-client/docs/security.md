@@ -213,7 +213,7 @@ kept (`src/pages/feedback.ts`).
   Pages that show "You suggested a change" notices get only `pendingAccountKey`
   (`src/server/pendingAccount.ts`), a truncated hash of a fixed prefix and the sub, to match
   those notices on this device.
-  The old `user_info` cookie is deleted at sign-in and sign-out. The session cookies all expire
+  The session cookies all expire
   with the access token, with no refresh. When the flag has gone since the page loaded, the contribution
   forms send nothing and ask the visitor to sign in again (`sessionEndedSinceLoad` in
   `src/utils/siteNav.ts`) rather than have it refused with the server's `sign_in_required`.

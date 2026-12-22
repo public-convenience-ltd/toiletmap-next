@@ -197,19 +197,16 @@ describe("GET /auth/callback", () => {
   });
 
   it("keeps no profile in a readable cookie: the signed-in flag holds no data", async () => {
-    const { cookies } = await callbackWith({ user_info: "eyJzdWIiOiJvbGQifQ==" });
+    const { cookies } = await callbackWith({});
     expect(cookies.jar.get("signed_in")).toBe("1");
-    // The legacy profile cookie is removed.
-    expect(cookies.jar.has("user_info")).toBe(false);
     for (const [, value] of cookies.set.mock.calls) {
       expect(value).not.toContain("ukasz");
     }
-    expect(cookies.set.mock.calls.map(([name]) => name)).not.toContain("user_info");
   });
 });
 
 describe("GET /auth/logout", () => {
-  const SESSION = ["id_token", "access_token", "signed_in", "admin_link", "user_info"];
+  const SESSION = ["id_token", "access_token", "signed_in", "admin_link"];
   const logoutWith = async () => {
     const cookies = makeCookies(Object.fromEntries(SESSION.map((name) => [name, "x"])));
     const res = (await call(logout, {
@@ -233,7 +230,7 @@ describe("GET /auth/logout", () => {
         path: "/",
       });
     }
-    for (const name of ["signed_in", "admin_link", "user_info"]) {
+    for (const name of ["signed_in", "admin_link"]) {
       expect(opts(name), name).toEqual({
         httpOnly: false,
         secure: true,
@@ -265,7 +262,7 @@ describe("GET /auth/logout", () => {
 /** No session cookie was written. */
 const expectNoSession = (cookies: ReturnType<typeof makeCookies>) => {
   const written = cookies.set.mock.calls.map(([name]) => name);
-  for (const name of ["access_token", "id_token", "signed_in", "admin_link", "user_info"]) {
+  for (const name of ["access_token", "id_token", "signed_in", "admin_link"]) {
     expect(written, name).not.toContain(name);
   }
 };

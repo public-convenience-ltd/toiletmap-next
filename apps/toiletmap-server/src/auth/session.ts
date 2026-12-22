@@ -14,9 +14,8 @@ export interface SessionData {
   idToken?: string;
 }
 
-/** Cookie names the admin session uses. `user_info` is the pre-2026-11 profile cookie. */
+/** Cookie names the admin session uses. */
 const SESSION_COOKIES = ["id_token", "access_token"] as const;
-const LEGACY_SESSION_COOKIES = ["user_info"] as const;
 
 const baseCookieOptions = {
   path: "/",
@@ -55,17 +54,13 @@ export function setSessionCookies(
 
   setCookie(c, "access_token", data.accessToken, { ...baseCookieOptions, maxAge: accessMaxAge });
   setCookie(c, "id_token", data.idToken, { ...baseCookieOptions, maxAge: idMaxAge });
-  // Earlier sessions also had a profile cookie; it is never read now.
-  for (const name of LEGACY_SESSION_COOKIES) {
-    if (getCookie(c, name) !== undefined) deleteCookie(c, name, baseCookieOptions);
-  }
 }
 
 /**
  * Clears all session cookies
  */
 export function clearSessionCookies(c: Context) {
-  for (const name of [...SESSION_COOKIES, ...LEGACY_SESSION_COOKIES]) {
+  for (const name of SESSION_COOKIES) {
     deleteCookie(c, name, baseCookieOptions);
   }
 }

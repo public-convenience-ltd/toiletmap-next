@@ -41,8 +41,7 @@ answered 401, never treated as anonymous. See
 **Session cookies** (`src/auth/session.ts`): `access_token` is the only credential. `id_token`
 only supplies `name`, `nickname` and `email`, after it is verified and only when its `sub`
 matches. A session whose access token fails to verify is cleared, and an add, edit, report or
-restore in it is refused with 401 `session_expired`. The old `user_info` cookie
-is never read and is deleted at sign-in.
+restore in it is refused with 401 `session_expired`.
 
 **CSRF**: a cookie-authenticated request under `/admin` or `/api` that is not GET, HEAD or
 OPTIONS must come from the same origin (`src/middleware/csrf.ts`). Bearer and anonymous

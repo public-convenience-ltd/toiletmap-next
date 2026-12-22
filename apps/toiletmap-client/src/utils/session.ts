@@ -19,9 +19,6 @@ export const SIGNED_IN_VALUE = "1";
  */
 export const ADMIN_LINK_COOKIE = "admin_link";
 
-/** The profile cookie sessions used to have (sub, email, name): deleted at sign-in and sign-out. */
-export const LEGACY_USER_INFO_COOKIE = "user_info";
-
 /** Reads the cookies an Astro page sees. */
 export interface CookieReader {
   get(name: string): { value: string } | undefined;

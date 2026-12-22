@@ -71,7 +71,6 @@ describe("hasSessionCookie", () => {
     expect(hasSessionCookie("a=1; signed_in=1; b=2")).toBe(true);
     expect(hasSessionCookie("signed_in=")).toBe(false);
     expect(hasSessionCookie("not_signed_in=1")).toBe(false);
-    expect(hasSessionCookie("user_info=%7B%7D")).toBe(false);
     expect(hasSessionCookie("")).toBe(false);
     expect(hasSessionCookie(undefined)).toBe(false);
   });

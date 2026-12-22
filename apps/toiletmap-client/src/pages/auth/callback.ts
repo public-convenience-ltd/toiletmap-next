@@ -13,12 +13,7 @@ import {
 } from "../../utils/authError";
 import { hasAdminPermission } from "../../utils/permissions";
 import { RETURN_TO_COOKIE, safeReturnTo, sessionMaxAge } from "../../utils/returnTo";
-import {
-  ADMIN_LINK_COOKIE,
-  LEGACY_USER_INFO_COOKIE,
-  SIGNED_IN_COOKIE,
-  SIGNED_IN_VALUE,
-} from "../../utils/session";
+import { ADMIN_LINK_COOKIE, SIGNED_IN_COOKIE, SIGNED_IN_VALUE } from "../../utils/session";
 
 const SESSION_COOKIE_OPTS = {
   httpOnly: true,
@@ -130,7 +125,6 @@ export const GET: APIRoute = async (context) => {
     } else {
       cookies.delete(ADMIN_LINK_COOKIE, { ...SESSION_COOKIE_OPTS, httpOnly: false });
     }
-    cookies.delete(LEGACY_USER_INFO_COOKIE, { path: "/" });
 
     return redirect(returnTo);
   } catch {
