@@ -21,7 +21,6 @@ import {
   summariseOpeningTimes,
   validateDay,
   validateOpeningTimes,
-  weekdaysAndWeekends,
 } from "./index";
 
 const week = (day: DayHours): OpeningTimes => DAYS.map(() => [...day] as DayHours);
@@ -31,6 +30,12 @@ const days = (...entries: DayHours[]): OpeningTimes => {
   if (entries.length !== 7) throw new Error("need 7 days");
   return entries;
 };
+
+/** One range Monday to Friday and another on Saturday and Sunday. */
+const weekdaysAndWeekends = (weekday: DayHours, weekend: DayHours): OpeningTimes => [
+  ...sameEveryDay(weekday).slice(0, 5),
+  ...sameEveryDay(weekend).slice(5),
+];
 
 describe("DAYS", () => {
   it("lists Monday to Sunday", () => {
@@ -211,25 +216,6 @@ describe("presets", () => {
     expect(value).toEqual(week(["08:00", "18:00"]));
     expect(value[0]).not.toBe(value[1]);
     expect(sameEveryDay([])).toEqual(week([]));
-  });
-
-  it("weekdaysAndWeekends splits Mon–Fri from Sat–Sun", () => {
-    expect(weekdaysAndWeekends(["09:00", "17:00"], ["10:00", "16:00"])).toEqual(
-      days(
-        ["09:00", "17:00"],
-        ["09:00", "17:00"],
-        ["09:00", "17:00"],
-        ["09:00", "17:00"],
-        ["09:00", "17:00"],
-        ["10:00", "16:00"],
-        ["10:00", "16:00"],
-      ),
-    );
-    expect(weekdaysAndWeekends(["07:00", "19:00"], [])).toEqual([
-      ...week(["07:00", "19:00"]).slice(0, 5),
-      [],
-      [],
-    ]);
   });
 
   it("allDay24 is 00:00–00:00 every day", () => {

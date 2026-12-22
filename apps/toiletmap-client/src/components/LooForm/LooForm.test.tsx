@@ -1616,6 +1616,18 @@ describe("LooForm layout", () => {
     expect(screen.queryByText(/customers only/)).toBeNull();
   });
 
+  it("asks about a RADAR key only when there is an accessible toilet", async () => {
+    const user = userEvent.setup();
+    renderAdd();
+    const accessible = "Is there a wheelchair-accessible toilet?";
+    const radar = () => screen.queryByRole("group", { name: "Does it need a RADAR key?" });
+    expect(radar()).toBeNull();
+    await user.click(facility(accessible).getByLabelText("Yes"));
+    expect(radar()).toBeInTheDocument();
+    await user.click(facility(accessible).getByLabelText("No"));
+    expect(radar()).toBeNull();
+  });
+
   it("asks for payment details only when the toilet isn't free", async () => {
     const user = userEvent.setup();
     renderEdit();

@@ -65,7 +65,6 @@ test.describe("edit (signed in)", () => {
     expect(await legends("Who can use it?")).toEqual(["Women", "Men"]);
     expect(await legends("Accessibility and facilities")).toEqual([
       "Is there a wheelchair-accessible toilet?",
-      "Does it need a RADAR key?",
       "Baby changing",
       "Children's toilet",
       "Gender neutral",
@@ -92,6 +91,24 @@ test.describe("edit (signed in)", () => {
 
     await waitForSaved(page, loo.id);
     await expect(page.getByText("Children's toilet", { exact: true })).toBeVisible();
+  });
+
+  test("RADAR key is asked once the toilet is accessible, and cleared when it is not", async ({
+    page,
+    loos,
+  }) => {
+    const loo = await loos.create({ accessible: true, radar: true }, "edit radar");
+    const form = await openEditForm(page, loo.id);
+    const radar = page.getByRole("group", { name: QUESTIONS.radar, exact: true });
+    await expect(radar).toBeVisible();
+
+    await form.facility(QUESTIONS.accessible, "No").click();
+    await expect(radar).toHaveCount(0);
+    const put = nextSave(page, "PUT");
+    await form.submit();
+    expect(jsonBody(await put)).toMatchObject({ accessible: false, radar: null });
+    await waitForSaved(page, loo.id);
+    expect(await getLoo(loo.id)).toMatchObject({ accessible: false, radar: null });
   });
 
   test("Automatic is neither asked nor shown, and an edit keeps its stored value", async ({

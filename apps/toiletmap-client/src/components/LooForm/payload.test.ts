@@ -87,6 +87,31 @@ describe("buildLooPatch (edit)", () => {
     expect(payload).toEqual({ accessible: null, baseUpdatedAt: UPDATED_AT });
   });
 
+  it.each(["false", ""] as const)(
+    "clears a stored RADAR key when accessible becomes %j",
+    (accessible) => {
+      const { payload } = editPatch(makeLoo({ radar: true }), (f) => ({ ...f, accessible }));
+      expect(payload).toEqual({
+        accessible: accessible === "false" ? false : null,
+        radar: null,
+        baseUpdatedAt: UPDATED_AT,
+      });
+    },
+  );
+
+  it("does not send a RADAR answer given before the toilet was marked not accessible", () => {
+    const { payload } = editPatch(makeLoo(), (f) => ({ ...f, radar: "true", accessible: "false" }));
+    expect(payload).toEqual({ accessible: false, baseUpdatedAt: UPDATED_AT });
+  });
+
+  it("leaves a stored RADAR answer alone unless accessible changes, or if it is No", () => {
+    const inconsistent = makeLoo({ accessible: null, radar: true });
+    expect(editPatch(inconsistent, (f) => f).payload).toEqual({});
+    expect(
+      editPatch(makeLoo({ radar: false }), (f) => ({ ...f, accessible: "false" })).payload,
+    ).toEqual({ accessible: false, baseUpdatedAt: UPDATED_AT });
+  });
+
   it("omits baseUpdatedAt when the record has no updatedAt", () => {
     const { payload } = editPatch(makeLoo({ updatedAt: null }), (f) => ({ ...f, radar: "true" }));
     expect(payload).toEqual({ radar: true });

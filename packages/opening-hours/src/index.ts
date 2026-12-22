@@ -142,11 +142,6 @@ export function sameEveryDay(range: DayLike): OpeningTimes {
   return DAYS.map(() => copyDay(range));
 }
 
-/** One range Monday to Friday and another on Saturday and Sunday. Pass `[]` for closed. */
-export function weekdaysAndWeekends(weekdayRange: DayLike, weekendRange: DayLike): OpeningTimes {
-  return DAYS.map((_, index) => copyDay(index < 5 ? weekdayRange : weekendRange));
-}
-
 /** Open 24 hours, every day. */
 export function allDay24(): OpeningTimes {
   return sameEveryDay(TWENTY_FOUR_HOURS);

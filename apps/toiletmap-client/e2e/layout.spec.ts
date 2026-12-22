@@ -57,7 +57,7 @@ authedTest.describe("layout of the forms", () => {
         .click();
       await page
         .getByRole("region", { name: "When is it open?" })
-        .getByText("Different each day", { exact: true })
+        .getByText("Different on some days", { exact: true })
         .click();
       await expectNoHorizontalOverflow(page);
 

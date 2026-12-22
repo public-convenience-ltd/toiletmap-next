@@ -67,6 +67,12 @@ export const FIELD_LABELS: Record<LooFormField, string> = {
   noPayment: FEATURE_LABELS.noPayment,
 };
 
+/**
+ * The RADAR key question is about the accessible toilet, so it is only asked (and its answer only
+ * sent) when there is one. The details panel shows the answer on the same condition.
+ */
+export const asksRadar = (form: LooFormState): boolean => form.accessible === "true";
+
 const boolToTri = (v: unknown): TriStateValue => (v === true ? "true" : v === false ? "false" : "");
 
 export const triToBool = (v: TriStateValue): boolean | null =>
@@ -161,6 +167,7 @@ function buildCreatePayload(form: LooFormState): LooPayload {
   const notes = toNullableString(form.notes);
   if (notes !== null) payload.notes = notes;
   for (const key of TRI_STATE_FIELDS) payload[key] = triToBool(form[key]);
+  if (!asksRadar(form)) payload.radar = null;
   if (form.noPayment === "false") {
     const details = toNullableString(form.paymentDetails);
     if (details !== null) payload.paymentDetails = details;
@@ -179,7 +186,16 @@ function buildEditPayload(initialForm: LooFormState, form: LooFormState): LooPay
   if (fieldChanged("notes", initialForm, form)) payload.notes = toNullableString(form.notes);
 
   for (const key of TRI_STATE_FIELDS) {
+    if (key === "radar" && !asksRadar(form)) continue;
     if (form[key] !== initialForm[key]) payload[key] = triToBool(form[key]);
+  }
+  // Marked as not (or not known to be) accessible: a stored Yes to `radar` no longer applies.
+  if (
+    !asksRadar(form) &&
+    form.accessible !== initialForm.accessible &&
+    initialForm.radar === "true"
+  ) {
+    payload.radar = null;
   }
 
   // Payment details only apply when the toilet is not free.

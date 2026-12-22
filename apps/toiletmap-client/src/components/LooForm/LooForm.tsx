@@ -42,6 +42,7 @@ import { BIG_MOVE_ACTION, JUMP_ACTION } from "./LocationPicker/line";
 import { describeMove } from "./LocationPicker/move";
 import styles from "./LooForm.module.css";
 import {
+  asksRadar,
   buildLooPatch,
   changedFormFields,
   conflictingFields,
@@ -1228,7 +1229,12 @@ export default function LooForm({
         <Question number={4} id="q-access" title="Accessibility and facilities">
           <div class={styles.triStack}>
             {tri("accessible", "Is there a wheelchair-accessible toilet?")}
-            {tri("radar", "Does it need a RADAR key?", "RADAR keys open locked accessible toilets")}
+            {asksRadar(form) &&
+              tri(
+                "radar",
+                "Does it need a RADAR key?",
+                "RADAR keys open locked accessible toilets",
+              )}
           </div>
           <div class={`${styles.triGrid} ${styles.triGridAfter}`}>
             {tri("babyChange", FIELD_LABELS.babyChange)}
