@@ -30,7 +30,7 @@ const CHANGE_LABELS: Record<ContributionKind, string> = {
   edited: "Edited",
   removed: "Removed",
   restored: "Restored",
-  confirmed: "Confirmed",
+  confirmed: "Verified",
 };
 
 /** The summary's lines, in this order; a kind with no changes is left out. */
@@ -39,7 +39,7 @@ const SUMMARY_LABELS: Record<ContributionKind, string> = {
   edited: "Edits",
   removed: "Toilets removed",
   restored: "Toilets restored",
-  confirmed: "Details confirmed",
+  confirmed: "Details verified",
 };
 
 /** Labels for a kind or type the server added after this page (contract strings are open). */

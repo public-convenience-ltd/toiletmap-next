@@ -5,7 +5,7 @@ import type { IconName } from "toiletmap-design-system";
 import { Icon, IconButton, InputField, Notice, Tag } from "toiletmap-design-system";
 import { FEATURE_ICONS, FEATURE_LABELS } from "../../api/looFeatures";
 import { usePlaceSearch } from "../../hooks/usePlaceSearch";
-import type { ActiveFilters, FilterKey } from "../../types/filters";
+import { type ActiveFilters, activeFilterCount, type FilterKey } from "../../types/filters";
 import PlaceSearchAttribution from "../PlaceSearchAttribution";
 import styles from "./MapControlsPanel.module.css";
 
@@ -31,7 +31,6 @@ const FILTER_OPTIONS: Array<{ key: FilterKey; label: string; icon: IconName }> =
   { key: "ALL_GENDER", label: FEATURE_LABELS.allGender, icon: FEATURE_ICONS.allGender },
   { key: "NO_PAYMENT", label: FEATURE_LABELS.noPayment, icon: FEATURE_ICONS.noPayment },
   { key: "RADAR", label: FEATURE_LABELS.radar, icon: FEATURE_ICONS.radar },
-  { key: "AUTOMATIC", label: FEATURE_LABELS.automatic, icon: FEATURE_ICONS.automatic },
 ];
 
 /** What the search box is doing, for the status line under it (empty when nothing to say). */
@@ -83,7 +82,7 @@ export default function MapControlsPanel({
   const suggestionsRef = useRef<HTMLDivElement>(null);
   const geoBtnRef = useRef<HTMLButtonElement>(null);
 
-  const activeCount = Object.values(activeFilters).filter(Boolean).length;
+  const activeCount = activeFilterCount(activeFilters);
 
   return (
     // Positioned by LooMap's floating chrome; data-map-control marks it as covering the map

@@ -19,7 +19,6 @@ import {
   TWENTY_FOUR_HOURS,
   validateDay,
   validateOpeningTimes,
-  weekdaysAndWeekends,
 } from "@toiletmap/opening-hours";
 
 export type { DayHours, OpeningTimes };
@@ -32,8 +31,8 @@ export interface OpeningHoursInputProps {
   label?: string;
   /**
    * Shown under the editor. When the hours themselves are invalid, the
-   * message is rewritten to name the row the user can see (e.g. "Monday to
-   * Friday" rather than "Monday"); any other message is shown as given.
+   * message is rewritten to name the row the user can see (e.g. "every
+   * day" rather than "Monday"); any other message is shown as given.
    */
   error?: string;
   /**
@@ -47,69 +46,44 @@ export interface OpeningHoursInputProps {
 }
 
 type Mode = "unknown" | "24h" | "set";
-export type OpeningHoursLayout = "same" | "weekdays" | "custom";
+export type OpeningHoursLayout = "same" | "custom";
 
 interface Row {
   key: string;
-  /** Full name, used for the legend and control labels ("Monday to Friday"). */
+  /** Full name, used for the legend and control labels ("Monday"). */
   name: string;
-  /** Short visible label ("Mon–Fri"). */
-  short: string;
   indexes: readonly number[];
 }
 
-const WEEKDAYS = [0, 1, 2, 3, 4] as const;
-const WEEKEND = [5, 6] as const;
-
 const ROWS: Record<OpeningHoursLayout, Row[]> = {
-  same: [{ key: "all", name: "Every day", short: "Every day", indexes: [0, 1, 2, 3, 4, 5, 6] }],
-  weekdays: [
-    { key: "weekdays", name: "Monday to Friday", short: "Mon–Fri", indexes: WEEKDAYS },
-    { key: "weekend", name: "Saturday and Sunday", short: "Sat–Sun", indexes: WEEKEND },
-  ],
-  custom: DAYS.map((day, index) => ({ key: day, name: day, short: day, indexes: [index] })),
+  same: [{ key: "all", name: "Every day", indexes: [0, 1, 2, 3, 4, 5, 6] }],
+  custom: DAYS.map((day, index) => ({ key: day, name: day, indexes: [index] })),
 };
-
-/** Simplest first. */
-const LAYOUT_ORDER: readonly OpeningHoursLayout[] = ["same", "weekdays", "custom"];
 
 const LAYOUT_OPTIONS: { value: OpeningHoursLayout; label: string }[] = [
   { value: "same", label: "Same every day" },
-  { value: "weekdays", label: "Weekdays + weekends" },
-  { value: "custom", label: "Different each day" },
+  { value: "custom", label: "Different on some days" },
 ];
 
-const allSame = (hours: OpeningTimes, indexes: readonly number[]) =>
-  indexes.every((index) => sameDay(hours[index], hours[indexes[0]]));
-
-/** Whether the rows of `layout` can show `hours` without hiding a difference. */
-function layoutFits(layout: OpeningHoursLayout, hours: OpeningTimes): boolean {
-  if (layout === "same") return allSame(hours, ROWS.same[0].indexes);
-  if (layout === "weekdays") return allSame(hours, WEEKDAYS) && allSame(hours, WEEKEND);
-  return true;
-}
+const allSame = (hours: OpeningTimes) => hours.every((day) => sameDay(day, hours[0]));
 
 /** The simplest layout that shows `hours` without hiding a difference. */
 const simplestLayout = (hours: OpeningTimes): OpeningHoursLayout =>
-  LAYOUT_ORDER.find((layout) => layoutFits(layout, hours)) ?? "custom";
+  allSame(hours) ? "same" : "custom";
 
 /**
- * How a message names each day in `layout`: its row's name, so "Monday to
- * Friday" (or "every day") rather than "Monday" when days are grouped.
+ * How a message names each day in `layout`: as its row does, so "every day"
+ * rather than "Monday" when one row stands for the week.
  */
 const dayLabelsFor = (layout: OpeningHoursLayout): string[] =>
-  DAYS.map((_, index) => {
-    const row = ROWS[layout].find((r) => r.indexes.includes(index));
-    return row?.key === "all" ? "every day" : (row?.name ?? "");
-  });
+  DAYS.map((day) => (layout === "same" ? "every day" : day));
 
 const copyWeek = (hours: OpeningTimes): OpeningTimes => hours.map((day) => [...day] as DayHours);
 
 const sameWeek = (a: OpeningTimes, b: OpeningTimes) => JSON.stringify(a) === JSON.stringify(b);
 
-/** The first open day among `indexes`, else the first of them. */
-const representative = (hours: OpeningTimes, indexes: readonly number[]): DayHours =>
-  hours[indexes.find((index) => hours[index].length === 2) ?? indexes[0]] ?? [];
+/** The first open day, else closed. */
+const firstOpenDay = (hours: OpeningTimes): DayHours => hours.find((day) => day.length === 2) ?? [];
 
 /** "24:00" is valid data but a time input can't show it; it is the same midnight as "00:00". */
 const displayTime = (time: string) => (time === "24:00" ? "00:00" : time);
@@ -141,16 +115,19 @@ const STATUS_OPTIONS: { value: DayStatus; label: string }[] = [
 
 /**
  * Opening hours editor in three steps: whether the hours are known, how they
- * vary through the week, then one row per day (or per group of days).
+ * vary through the week, then one row for every day or one per day.
  *
  * `value` is fully controlled. Local state is presentational (which layout of
- * rows to show, falling back to a finer one whenever the value would not fit
- * the chosen layout) plus memory that makes switches undoable: the last
+ * rows to show, falling back to one per day whenever the days differ) plus memory that makes switches undoable: the last
  * custom hours come back after "Don't know" or "Open 24/7", hours collapsed
- * by a simpler layout come back when switching back before editing, and a
+ * by "Same every day" come back when switching back before editing, and a
  * row set to Closed or 24 hours gets its last times back when set to Open.
  *
- * In "Different each day", the row last edited offers "Copy to all open
+ * Switching from "Same every day" to "Different on some days" keeps the hours
+ * on all seven rows, so the usual hours are typed once and the exceptions
+ * changed after; a hint under the single row says so.
+ *
+ * In "Different on some days", the row last edited offers "Copy to all open
  * days": a one-shot copy of its hours to every other Open day (Closed and 24
  * hour days are left alone), undoable until the next edit.
  */
@@ -177,7 +154,7 @@ export default function OpeningHoursInput({
   // The last hours that were neither unknown nor 24/7, restored by "Set the hours".
   const lastCustom = useRef<OpeningTimes | null>(null);
   if (hours && !isOpen24Every(hours)) lastCustom.current = hours;
-  // The hours before a simpler layout merged them, while nothing has been edited since.
+  // The hours before "Same every day" merged them, while nothing has been edited since.
   const collapsed = useRef<{ before: OpeningTimes; after: OpeningTimes } | null>(null);
   // Each row's last open range, restored when it goes from Closed or 24 hours back to Open.
   const lastRange = useRef<Record<string, [string, string]>>({});
@@ -195,10 +172,7 @@ export default function OpeningHoursInput({
 
   const mode: Mode =
     hours === null ? "unknown" : isOpen24Every(hours) && !preferSet ? "24h" : "set";
-  const effectiveLayout: OpeningHoursLayout = hours
-    ? (LAYOUT_ORDER.slice(LAYOUT_ORDER.indexOf(layout)).find((l) => layoutFits(l, hours)) ??
-      "custom")
-    : layout;
+  const effectiveLayout: OpeningHoursLayout = hours && !allSame(hours) ? "custom" : layout;
 
   const errorId = `${baseId}-error`;
   const summaryId = `${baseId}-summary`;
@@ -243,21 +217,16 @@ export default function OpeningHoursInput({
     setLayout(next);
     setKeepOpen(new Set());
     forgetCopy();
-    const stash =
-      collapsed.current && sameWeek(hours, collapsed.current.after) ? collapsed.current : null;
-    // Switching back before any edit undoes the merge.
-    if (stash && layoutFits(next, stash.before)) {
-      collapsed.current = null;
-      onChange(copyWeek(stash.before));
+    const merge = collapsed.current;
+    collapsed.current = null;
+    if (next === "custom") {
+      // Switching back before any edit undoes the merge.
+      if (merge && sameWeek(hours, merge.after)) onChange(copyWeek(merge.before));
       return;
     }
-    collapsed.current = stash;
-    if (layoutFits(next, hours)) return;
-    const merged =
-      next === "same"
-        ? sameEveryDay(representative(hours, ROWS.same[0].indexes))
-        : weekdaysAndWeekends(representative(hours, WEEKDAYS), representative(hours, WEEKEND));
-    collapsed.current = { before: stash?.before ?? hours, after: merged };
+    if (allSame(hours)) return;
+    const merged = sameEveryDay(firstOpenDay(hours));
+    collapsed.current = { before: hours, after: merged };
     onChange(merged);
   };
 
@@ -303,7 +272,7 @@ export default function OpeningHoursInput({
     const source = row.indexes[0];
     const targets = otherOpenDays(hours, source);
     const after = copyDayTo(hours, source, targets);
-    // Stay on one row per day, even if the copied hours would fit a simpler layout.
+    // Stay on one row per day, even if every day now matches.
     setLayout("custom");
     setPreferSet(true);
     setKeepOpen(new Set());
@@ -463,7 +432,7 @@ export default function OpeningHoursInput({
                   <legend class="oh-sr">{row.name}</legend>
                   <div class="oh-row">
                     <span class="oh-day" aria-hidden="true">
-                      {row.short}
+                      {row.name}
                     </span>
 
                     <div class="oh-segmented oh-status">
@@ -568,6 +537,13 @@ export default function OpeningHoursInput({
               );
             })}
           </div>
+
+          {effectiveLayout === "same" && (
+            <p class="oh-hint">
+              Some days different? Set the usual hours here, then choose "Different on some days" to
+              change just those days.
+            </p>
+          )}
         </>
       )}
 

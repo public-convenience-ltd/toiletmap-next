@@ -17,7 +17,7 @@ function hours(page: Page) {
     summary: section.getByRole("status").first(),
     choice: (label: "Don't know" | "Open 24/7" | "Set the hours") =>
       section.getByText(label, { exact: true }),
-    preset: (label: "Same every day" | "Weekdays + weekends" | "Different each day") =>
+    preset: (label: "Same every day" | "Different on some days") =>
       section.getByText(label, { exact: true }),
     row,
     status: (rowName: string, label: "Closed" | "Open" | "24 hours") =>
@@ -28,11 +28,11 @@ function hours(page: Page) {
 }
 
 test.describe("opening hours", () => {
-  test("Don't know → Set the hours → Weekdays + weekends saves the right openingTimes", async ({
+  test("Don't know → Set the hours → fill every day, then change some days, saves the right openingTimes", async ({
     page,
     loos,
   }) => {
-    const loo = await loos.create({}, "hours weekdays");
+    const loo = await loos.create({}, "hours fill then change");
     expect(loo.openingTimes).toBeNull();
     const form = await openEditForm(page, loo.id);
     const h = hours(page);
@@ -42,14 +42,16 @@ test.describe("opening hours", () => {
 
     await h.choice("Set the hours").click();
     await expect(h.summary).toHaveText("Every day 9am–5pm");
-    await h.preset("Weekdays + weekends").click();
-    await expect(h.row("Monday to Friday")).toBeVisible();
-    await expect(h.row("Saturday and Sunday")).toBeVisible();
+    await h.opens("Every day").fill("08:30");
+    await h.closes("Every day").fill("18:00");
 
-    await h.opens("Monday to Friday").fill("08:30");
-    await h.closes("Monday to Friday").fill("18:00");
-    await h.opens("Saturday and Sunday").fill("10:00");
-    await h.closes("Saturday and Sunday").fill("16:00");
+    // Every day keeps the usual hours; only the weekend is changed.
+    await h.preset("Different on some days").click();
+    await expect(h.opens("Monday")).toHaveValue("08:30");
+    for (const day of ["Saturday", "Sunday"]) {
+      await h.opens(day).fill("10:00");
+      await h.closes(day).fill("16:00");
+    }
     await expect(h.summary).toHaveText("Mon–Fri 8:30am–6pm · Sat–Sun 10am–4pm");
 
     await expect(form.save).toHaveText("Save 1 change");
@@ -106,7 +108,7 @@ test.describe("opening hours", () => {
     const h = hours(page);
     const copy = h.section.getByRole("button", { name: "Copy to all open days" });
 
-    await expect(h.section.getByRole("radio", { name: "Different each day" })).toBeChecked();
+    await expect(h.section.getByRole("radio", { name: "Different on some days" })).toBeChecked();
     // Quiet until a row is edited.
     await expect(copy).toHaveCount(0);
     await h.opens("Monday").fill("08:30");
@@ -120,7 +122,7 @@ test.describe("opening hours", () => {
     await expect(h.row("Monday").getByText("Copied to 5 other days.")).toBeVisible();
     await expect(undo).toBeFocused();
     await expect(h.summary).toHaveText("Mon–Sat 8:30am–5pm · Sun closed");
-    await expect(h.section.getByRole("radio", { name: "Different each day" })).toBeChecked();
+    await expect(h.section.getByRole("radio", { name: "Different on some days" })).toBeChecked();
     await expect(h.row("Sunday").getByRole("radio", { name: "Closed" })).toBeChecked();
 
     const put = nextSave(page, "PUT");

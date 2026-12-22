@@ -27,6 +27,8 @@ const ALLOWED: ReadonlyArray<readonly [string, string]> = [
   ["components/LooForm/LooForm.tsx", "RADAR keys open locked accessible toilets"],
   // The review sheet's full names (describeChanges.ts).
   ["components/ReviewChanges/describeChanges.ts", "Needs a RADAR key"],
+  // The details panel's "These toilets are for…" phrase (format.ts).
+  ["components/ToiletDetailsPanel/format.ts", "Men (urinal only)"],
   // A toilet page's description: the label as a compound adjective mid-sentence.
   ["utils/looSeo.ts", "gender-neutral"],
   // Page prose.

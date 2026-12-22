@@ -295,19 +295,12 @@ describe("MapControlsPanel", () => {
     const labels = within(panel)
       .getAllByRole("button")
       .map((b) => b.textContent);
-    expect(labels).toEqual([
-      "Accessible",
-      "Baby changing",
-      "Gender neutral",
-      "Free",
-      "RADAR key",
-      "Automatic",
-    ]);
+    expect(labels).toEqual(["Accessible", "Baby changing", "Gender neutral", "Free", "RADAR key"]);
     // One chip per key, so no bitmask filter is left without a way to switch it on.
     expect(labels).toHaveLength(Object.keys(DEFAULT_FILTERS).length);
 
-    await user.click(within(panel).getByRole("button", { name: "Automatic" }));
-    expect(props.onFilterChange).toHaveBeenCalledWith("AUTOMATIC", true);
+    await user.click(within(panel).getByRole("button", { name: "RADAR key" }));
+    expect(props.onFilterChange).toHaveBeenCalledWith("RADAR", true);
   });
 
   it("draws each filter chip with its feature's shared icon", async () => {
@@ -323,19 +316,28 @@ describe("MapControlsPanel", () => {
       ["Gender neutral", `/sprites/solid.svg#${FEATURE_ICONS.allGender}`],
       ["Free", `/sprites/solid.svg#${FEATURE_ICONS.noPayment}`],
       ["RADAR key", `/sprites/solid.svg#${FEATURE_ICONS.radar}`],
-      ["Automatic", `/sprites/solid.svg#${FEATURE_ICONS.automatic}`],
     ]);
   });
 
-  it("marks the Automatic chip active when that filter is on", async () => {
+  it("marks a chip active when that filter is on", async () => {
     const user = userEvent.setup();
-    setup({ activeFilters: { ...DEFAULT_FILTERS, AUTOMATIC: true } });
+    setup({ activeFilters: { ...DEFAULT_FILTERS, RADAR: true } });
     const button = screen.getByRole("button", { name: "Filters (1 active)" });
     await user.click(button);
-    expect(screen.getByRole("button", { name: "Automatic" })).toHaveAttribute(
+    expect(screen.getByRole("button", { name: "RADAR key" })).toHaveAttribute(
       "aria-pressed",
       "true",
     );
+  });
+
+  it("has no Automatic chip, and does not count a stale AUTOMATIC selection", async () => {
+    const user = userEvent.setup();
+    // A selection carrying the hidden key (the type no longer has it).
+    setup({ activeFilters: { ...DEFAULT_FILTERS, AUTOMATIC: true } as typeof DEFAULT_FILTERS });
+    const button = screen.getByRole("button", { name: "Filters" });
+    await user.click(button);
+    expect(screen.queryByRole("button", { name: "Automatic" })).toBeNull();
+    expect(within(screen.getByRole("list")).queryByText("Automatic")).toBeNull();
   });
 
   it("counts active filters in the button's name", () => {

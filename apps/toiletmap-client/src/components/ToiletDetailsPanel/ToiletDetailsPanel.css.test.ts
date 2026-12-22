@@ -97,9 +97,10 @@ describe("ToiletDetailsPanel.module.css (the original site's panel)", () => {
     expect(rule(".backToTop", ["@media (min-width: 768px)"])).toEqual({ display: "none" });
   });
 
-  it("draws unavailable and unknown answers in pink, at least 3:1 on white", () => {
+  it("draws unavailable answers in pink, at least 3:1 on white", () => {
     const pink = rules.find((r) => r.selectors.includes('.featureValue[data-value="no"]'));
-    expect(pink?.selectors).toContain('.featureValue[data-value="unknown"]');
+    // Unknown answers have no row, so no style.
+    expect(rules.some((r) => r.selectors.some((s) => s.includes('"unknown"')))).toBe(false);
     const colour = resolveToken(pink?.declarations.color ?? "");
     expect(contrastRatio(colour, "#ffffff")).toBeGreaterThanOrEqual(3);
   });

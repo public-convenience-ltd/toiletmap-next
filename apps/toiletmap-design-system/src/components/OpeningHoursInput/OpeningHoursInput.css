@@ -311,25 +311,16 @@
     width: auto;
   }
 
-  .oh-mode {
+  .oh-mode,
+  .oh-presets {
     display: flex;
     flex-wrap: nowrap;
   }
 
-  .oh-mode .oh-toggle-label {
+  .oh-mode .oh-toggle-label,
+  .oh-presets .oh-toggle-label {
     min-width: 0;
     padding-inline: var(--space-2xs);
     white-space: normal;
-  }
-
-  /* Presets stack so their longer labels never wrap mid-row */
-  .oh-presets {
-    display: flex;
-    flex-direction: column;
-  }
-
-  .oh-presets .oh-toggle-option:not(:first-child) {
-    border-left: 0;
-    border-top: 1px solid var(--color-primary-navy);
   }
 }

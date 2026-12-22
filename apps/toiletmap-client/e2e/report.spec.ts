@@ -16,13 +16,15 @@ import {
  * (any permissions, or none) remove a toilet straight away and can Undo. Signed out, the page
  * is the sign-in prompt instead (sign-in-to-contribute.spec.ts). A queued report (a blocked or
  * unconfirmed account, or queue mode) is not reachable here: the e2e server blocks nobody, and
- * ReportProblem.test.tsx covers it.
+ * ReportProblem.test.tsx covers it. A report sends no free text: the server stores its default
+ * removal reason.
  */
 
 const report = (page: Page) => ({
   heading: page.getByRole("heading", { level: 1 }),
   reason: (label: string) => page.getByText(label, { exact: true }),
-  details: page.getByRole("textbox", { name: /^(What's wrong\?|Anything else we should know\?)/ }),
+  /** Any free-text box: the report page has none. */
+  freeText: page.getByRole("textbox"),
   continue: page.getByRole("button", { name: "Continue" }),
   reportIt: page.getByRole("button", { name: /^(Report it|Remove it from the map)$/ }),
   undo: page.getByRole("button", { name: "Undo" }),
@@ -61,7 +63,7 @@ authedTest.describe("report a problem (trusted)", () => {
       const r = report(page);
       await expect(r.heading).toHaveText(`Report a problem with ${loo.name}`);
       await r.reason(PERMANENTLY_CLOSED).click();
-      await r.details.fill("Knocked down in October");
+      await expect(r.freeText).toHaveCount(0);
       await r.continue.click();
 
       await expect(page.getByRole("heading", { name: "Check your report" })).toBeFocused();
@@ -75,9 +77,9 @@ authedTest.describe("report a problem (trusted)", () => {
         (req) => req.method() === "POST" && new URL(req.url()).pathname.endsWith("/report"),
       );
       await r.reportIt.click();
-      expect(JSON.parse((await sent).postData() ?? "{}")).toMatchObject({
+      expect(JSON.parse((await sent).postData() ?? "{}")).toEqual({
         reason: "permanently_closed",
-        details: "Knocked down in October",
+        baseUpdatedAt: expect.any(String),
       });
       await expect(page.getByRole("heading", { name: "Removed — thanks." })).toBeVisible();
       await expect(r.undo).toBeVisible();
@@ -86,7 +88,7 @@ authedTest.describe("report a problem (trusted)", () => {
       expect(after).toMatchObject({
         active: false,
         removalCategory: "permanently_closed",
-        removalReason: "Knocked down in October",
+        removalReason: "Reported as permanently closed.",
         duplicateOf: null,
       });
       // This browser's map cache dropped the row on the 200, before any sync.
@@ -94,10 +96,9 @@ authedTest.describe("report a problem (trusted)", () => {
 
       // Same session: the map no longer draws it, and its panel says why.
       await page.goto(`/loos/${loo.id}`);
+      // The default reason only restates the category, so the panel shows the category alone.
       await expect(
-        page.getByText(
-          "Removed from the map: Permanently closed or demolished — Knocked down in October",
-        ),
+        page.getByText("Removed from the map: Permanently closed or demolished", { exact: true }),
       ).toBeVisible();
       await expect(selectedMarker(page)).toHaveCount(0);
       // Even with the details open (as the panel opens), a removed toilet offers no verify /
@@ -155,7 +156,7 @@ authedTest.describe("report a problem: something else", () => {
       await r.reason("Something else").click();
       // Not a report: no details box and no Continue. (Sending it: e2e/contact.spec.ts.)
       await expect(r.continue).toHaveCount(0);
-      await expect(r.details).toHaveCount(0);
+      await expect(r.freeText).toHaveCount(0);
       await expect(page.getByRole("link", { name: "Send us a message" })).toHaveAttribute(
         "href",
         `/contact?loo=${loo.id}`,

@@ -690,7 +690,7 @@ export const buildOpenApiDocument = (): OpenAPIObject => {
       "/api/loos/{id}/verify": {
         post: {
           tags: ["Loos"],
-          summary: "Confirm a loo is still there",
+          summary: "Verify a loo's details",
           description:
             "Anyone may verify: no account is needed. Anonymous callers, and signed-in callers who are blocked or whose block status cannot be confirmed, share the 1/min queued-write limit. Sets `verifiedAt` to now and changes nothing else (`updatedAt` is unchanged). No request body.",
           parameters: idPathParameters,
@@ -879,7 +879,7 @@ export const buildOpenApiDocument = (): OpenAPIObject => {
           tags: ["Loos"],
           summary: "Dataset statistics, overall and per area",
           description:
-            "Counts for the whole dataset and for every area: toilets on the map, removed, and active toilets with each feature. Aggregates only. Takes no parameters. Cached for 10 minutes.",
+            "Counts for the whole dataset and for every area: toilets on the map, removed, and active toilets with each feature, with each feature's active toilets split into yes, no and unknown. Aggregates only. Takes no parameters. Cached for 10 minutes.",
           responses: {
             200: {
               description: "Dataset statistics.",

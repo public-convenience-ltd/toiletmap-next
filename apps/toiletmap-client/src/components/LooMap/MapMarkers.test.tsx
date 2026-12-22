@@ -63,12 +63,13 @@ describe("filterLoos", () => {
     ).toEqual([C]);
   });
 
-  it("keeps only automatic toilets under the Automatic filter (the server's 0b100 bit)", () => {
+  it("ignores a stale AUTOMATIC selection: the site has no such filter (the server's 0b100 bit)", () => {
     const auto: CompressedLoo = ["d", "gcpvj3", 0b000100];
-    const autoAccessible: CompressedLoo = ["e", "gcpvj4", 0b001100];
-    expect(
-      filterLoos([A, B, C, auto, autoAccessible], { ...DEFAULT_FILTERS, AUTOMATIC: true }),
-    ).toEqual([auto, autoAccessible]);
+    const data = [A, B, C, auto];
+    // A selection saved before the filter was hidden, carrying the key the type no longer has.
+    const stale = { ...DEFAULT_FILTERS, AUTOMATIC: true } as typeof DEFAULT_FILTERS;
+    expect(filterLoos(data, stale)).toBe(data);
+    expect(filterLoos(data, { ...stale, ACCESSIBLE: true })).toEqual([A, C]);
   });
 });
 

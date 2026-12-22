@@ -181,15 +181,9 @@
   color: var(--color-primary-navy);
 }
 
-.field {
-  margin: 0 0 var(--space-m);
-}
-
-.label {
-  display: block;
-  font-weight: 700;
-  font-size: var(--text-0);
-  margin-bottom: var(--space-3xs);
+/* Under the duplicate list, just above Continue. */
+.duplicatePrompt {
+  margin: var(--space-s) 0 0;
 }
 
 .hint {
@@ -223,11 +217,6 @@
   color: var(--color-text-error);
 }
 
-/* Never below 16px, so iOS doesn't zoom on focus. */
-.textarea {
-  font-size: max(16px, var(--text-0));
-}
-
 .actions {
   display: flex;
   flex-wrap: wrap;
@@ -256,11 +245,6 @@
 
 .summary dd {
   margin: 0;
-}
-
-.detailsText {
-  white-space: pre-line;
-  overflow-wrap: anywhere;
 }
 
 .consequence,

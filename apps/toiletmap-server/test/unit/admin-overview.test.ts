@@ -112,7 +112,7 @@ describe("OverviewView", () => {
     expect(text).toContain('<rect class="admin-meter__fill" width="0.0%"'); // baby change: none
     // The admin's Content-Security-Policy allows no inline styles.
     expect(text).not.toMatch(/\sstyle=/);
-    expect(text).toMatch(/Checked in the last 12 months<\/p><p class="admin-stat__value">25%/);
+    expect(text).toMatch(/Verified in the last 12 months<\/p><p class="admin-stat__value">25%/);
     expect(text).toContain("300 of 1,200");
     expect(text).toMatch(/May be out of date<\/p><p class="admin-stat__value">450</);
   });
