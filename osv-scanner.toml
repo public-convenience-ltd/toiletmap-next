@@ -25,3 +25,47 @@ reason = "css-what, build tools only (svgo, node-html-parser), our own files. Fi
 id = "GHSA-9j36-46c5-8qff"
 effectiveUntil = 2027-01-15
 reason = "css-what, build tools only (svgo, node-html-parser), our own files. Fix 8.1.0 is a major its parents do not accept."
+
+# domutils 3.2.2: six advisories published on 2026-12-22, all denial of service from an untrusted
+# HTML, XML or feed document. It comes in through the same two build tools as css-what above
+# (css-select 5 and 6, under node-html-parser and svgo), on this repository's own files, and is
+# in no worker bundle. The only fix is 4.1.0, a major version those css-select versions do not
+# accept. When these expire, run `pnpm why domutils -r` and check the same things as for css-what.
+
+[[IgnoredVulns]]
+id = "GHSA-42h4-gpjh-8xhf"
+effectiveUntil = 2027-01-15
+reason = "domutils, build tools only (svgo, node-html-parser), our own files. Fix 4.1.0 is a major its parents do not accept."
+
+[[IgnoredVulns]]
+id = "GHSA-5pwf-qwq7-cwxj"
+effectiveUntil = 2027-01-15
+reason = "domutils, build tools only (svgo, node-html-parser), our own files. Fix 4.1.0 is a major its parents do not accept."
+
+[[IgnoredVulns]]
+id = "GHSA-67qx-9g9r-35qr"
+effectiveUntil = 2027-01-15
+reason = "domutils, build tools only (svgo, node-html-parser), our own files. Fix 4.1.0 is a major its parents do not accept."
+
+[[IgnoredVulns]]
+id = "GHSA-f3vc-4w2g-4762"
+effectiveUntil = 2027-01-15
+reason = "domutils, build tools only (svgo, node-html-parser), our own files. Fix 4.1.0 is a major its parents do not accept."
+
+[[IgnoredVulns]]
+id = "GHSA-pvqx-4ghw-x6gp"
+effectiveUntil = 2027-01-15
+reason = "domutils, build tools only (svgo, node-html-parser), our own files. Fix 4.1.0 is a major its parents do not accept."
+
+[[IgnoredVulns]]
+id = "GHSA-qx47-vpjg-465w"
+effectiveUntil = 2027-01-15
+reason = "domutils, build tools only (svgo, node-html-parser), our own files. Fix 4.1.0 is a major its parents do not accept."
+
+# hono 4.13.23: only the AWS Lambda and Lambda@Edge adapters are affected. The server runs on
+# Cloudflare Workers and imports neither. The fix, 4.13.26 (2026-12-12), is installable from
+# 2026-12-26: run `pnpm update hono -r` and delete this entry.
+[[IgnoredVulns]]
+id = "GHSA-fchq-xxfc-3c5m"
+effectiveUntil = 2027-01-02
+reason = "hono, AWS Lambda adapters only; we run on Cloudflare Workers. Fix 4.13.26 is installable from 2026-12-26."
