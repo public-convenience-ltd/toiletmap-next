@@ -157,6 +157,51 @@ describe("proxyPlausibleEvent", () => {
     expect(await forwarded.text()).toBe(eventBody());
   });
 
+  /** The event as forwarded, for a body with these fields beside the name and domain. */
+  const forwardedEvent = async (fields: Record<string, unknown>) => {
+    const fetchImpl = okFetch();
+    const body = JSON.stringify({ n: "pageview", d: "toiletmap.org.uk", ...fields });
+    const response = await proxyPlausibleEvent({
+      env: ON,
+      request: eventRequest({ body }),
+      clientIp: null,
+      fetchImpl,
+    });
+    const sent = fetchImpl.mock.calls[0]?.[0];
+    return { status: response.status, event: sent ? await sent.json() : null };
+  };
+
+  it.each([
+    ["u", "r"],
+    ["url", "referrer"],
+  ])("forwards our pages' addresses without query or fragment (%s, %s)", async (page, referrer) => {
+    const { event } = await forwardedEvent({
+      [page]: `${ORIGIN}/explorer?q=private+search&utm_source=x#top`,
+      [referrer]: `${ORIGIN}/?lat=51.5&lng=-0.1&zoom=16#map`,
+      w: 390,
+    });
+    expect(event).toEqual({
+      n: "pageview",
+      d: "toiletmap.org.uk",
+      [page]: `${ORIGIN}/explorer`,
+      [referrer]: `${ORIGIN}/`,
+      w: 390,
+    });
+  });
+
+  it("keeps another site's referrer and drops an unreadable one", async () => {
+    const u = `${ORIGIN}/`;
+    const other = "https://news.example/story?id=1";
+    expect((await forwardedEvent({ u, r: other })).event).toMatchObject({ r: other });
+    expect((await forwardedEvent({ u, r: "/?lat=51.5" })).event).toMatchObject({ r: null });
+  });
+
+  it("refuses an event whose page address is missing or unreadable", async () => {
+    for (const fields of [{}, { u: "/explorer?q=x" }, { u: 1 }, { u: `${ORIGIN}/`, url: "?q=x" }]) {
+      expect(await forwardedEvent(fields)).toEqual({ status: 400, event: null });
+    }
+  });
+
   it("stops reading an oversized body with no Content-Length", async () => {
     let pulled = 0;
     const body = new ReadableStream<Uint8Array>({

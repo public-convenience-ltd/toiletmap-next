@@ -18,6 +18,7 @@
  *
  * Nothing here may be imported by browser islands.
  */
+import { isRecord } from "../lib/guards";
 import { readBodyWithLimit } from "./proxy";
 
 /** Path of the proxied script on our origin. */
@@ -186,18 +187,50 @@ export interface EventProxyOptions {
   fetchImpl?: FetchLike;
 }
 
-/** The `d` (domain) field of a Plausible event body, or null if it isn't one. */
-const eventDomain = (body: string): string | null => {
+/** A Plausible event body, or null if it isn't a JSON object. */
+const parseEvent = (body: string): Record<string, unknown> | null => {
   try {
     const parsed: unknown = JSON.parse(body);
-    if (parsed && typeof parsed === "object" && "d" in parsed) {
-      const { d } = parsed as { d: unknown };
-      return typeof d === "string" ? d : null;
-    }
+    return isRecord(parsed) ? parsed : null;
   } catch {
-    // Not JSON.
+    return null;
   }
-  return null;
+};
+
+/** `value` without its query string and fragment, or null when it is not an absolute URL. */
+const withoutQuery = (value: unknown): URL | null => {
+  const url = typeof value === "string" ? URL.parse(value) : null;
+  if (!url) return null;
+  url.search = "";
+  url.hash = "";
+  return url;
+};
+
+/**
+ * The event with no query string or fragment in the page's address, nor in the referrer when
+ * that is another of our pages: they hold search terms and map positions. Plausible takes each
+ * field by a short or a long name, so both are cleaned. Null when the page's address is
+ * missing or unreadable. A referrer that cannot be read is dropped; another site's is kept.
+ */
+const withoutPrivateUrls = (
+  event: Record<string, unknown>,
+  ownOrigin: string,
+): Record<string, unknown> | null => {
+  const clean = { ...event };
+  if (clean.u === undefined && clean.url === undefined) return null;
+  for (const key of ["u", "url"]) {
+    if (clean[key] === undefined) continue;
+    const page = withoutQuery(clean[key]);
+    if (!page) return null;
+    clean[key] = page.href;
+  }
+  for (const key of ["r", "referrer"]) {
+    if (clean[key] === undefined || clean[key] === null) continue;
+    const referrer = withoutQuery(clean[key]);
+    if (!referrer) clean[key] = null;
+    else if (referrer.origin === ownOrigin) clean[key] = referrer.href;
+  }
+  return clean;
 };
 
 /**
@@ -207,6 +240,7 @@ const eventDomain = (body: string): string | null => {
  * - Only POST, only from our own origin (when the browser says where it came from),
  *   only small bodies, and only events for our own `PLAUSIBLE_DOMAIN`, so the route
  *   cannot be used to relay events for other sites.
+ * - Page addresses go without their query string and fragment (withoutPrivateUrls).
  * - Visitors sending GPC or DNT get a 202 and nothing is forwarded.
  * - Forwards only `User-Agent`, `Content-Type` and `X-Forwarded-For` (the visitor's IP
  *   from cf-connecting-ip, never the browser's own X-Forwarded-For). Cookies, Referer
@@ -225,21 +259,24 @@ export async function proxyPlausibleEvent({
     return textResponse(405, "Method Not Allowed", { allow: "POST" });
   }
 
+  const ownOrigin = new URL(request.url).origin;
   const origin = request.headers.get("origin");
-  if (origin !== null && origin !== new URL(request.url).origin) {
+  if (origin !== null && origin !== ownOrigin) {
     return textResponse(403, "Forbidden");
   }
 
   const declaredLength = Number(request.headers.get("content-length") ?? "0");
   if (declaredLength > PLAUSIBLE_MAX_EVENT_BYTES) return textResponse(413, "Payload Too Large");
   // Content-Length may be missing (chunked) or wrong: count while reading.
-  const bytes = await readBodyWithLimit(request, PLAUSIBLE_MAX_EVENT_BYTES);
-  if (!bytes) return textResponse(413, "Payload Too Large");
-  const body = new TextDecoder().decode(bytes);
+  const body = await readBodyWithLimit(request, PLAUSIBLE_MAX_EVENT_BYTES);
+  if (!body) return textResponse(413, "Payload Too Large");
 
   if (prefersNoTracking(request.headers)) return textResponse(202, "ok");
 
-  if (eventDomain(body) !== domain) return textResponse(400, "Bad Request");
+  const event = parseEvent(new TextDecoder().decode(body));
+  if (event?.d !== domain) return textResponse(400, "Bad Request");
+  const forwarded = withoutPrivateUrls(event, ownOrigin);
+  if (!forwarded) return textResponse(400, "Bad Request");
 
   const headers = new Headers();
   headers.set("content-type", request.headers.get("content-type") ?? "text/plain");
@@ -250,7 +287,11 @@ export async function proxyPlausibleEvent({
   let upstream: Response;
   try {
     upstream = await fetchImpl(
-      new Request(PLAUSIBLE_UPSTREAM_EVENT_URL, { method: "POST", headers, body }),
+      new Request(PLAUSIBLE_UPSTREAM_EVENT_URL, {
+        method: "POST",
+        headers,
+        body: JSON.stringify(forwarded),
+      }),
     );
   } catch (error) {
     console.error("Plausible event forward failed:", error);
