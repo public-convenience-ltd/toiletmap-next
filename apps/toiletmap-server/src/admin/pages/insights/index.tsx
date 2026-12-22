@@ -148,7 +148,7 @@ const MapHealth = ({ health }: { health: InsightsOverview["health"] }) => {
         </li>
         <li data-overview="confirmed">
           <StatTile
-            label="Checked in the last 12 months"
+            label="Verified in the last 12 months"
             value={formatShare(health.confirmedRecently, health.active)}
             meta={`${formatCount(health.confirmedRecently)} of ${formatCount(health.active)}`}
           />
@@ -157,7 +157,7 @@ const MapHealth = ({ health }: { health: InsightsOverview["health"] }) => {
           <StatTile
             label="May be out of date"
             value={formatCount(health.mayBeOutOfDate)}
-            meta={`Not checked or changed in ${years} years`}
+            meta={`Not verified or changed in ${years} years`}
           />
         </li>
       </ul>
@@ -177,7 +177,7 @@ const ACTIVITY_ROWS: Array<{ key: keyof InsightsOverview["activity"]; label: str
   { key: "edits", label: "Edits" },
   { key: "removals", label: "Removed from the map" },
   { key: "restores", label: "Put back on the map" },
-  { key: "confirmations", label: "Confirmed still there" },
+  { key: "confirmations", label: "Verified" },
   { key: "approved", label: "Changes approved" },
   { key: "rejected", label: "Changes rejected" },
 ];

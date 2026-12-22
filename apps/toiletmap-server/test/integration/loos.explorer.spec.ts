@@ -114,6 +114,15 @@ describe("GET /api/loos/statistics", () => {
       radar: 1,
       allGender: 1,
       verifiedRecently: 1,
+      // `checked` says yes to everything, `old` no to accessible and nothing else; the
+      // removed toilet is in none of them.
+      featureAnswers: {
+        accessible: { yes: 1, no: 1, unknown: 0 },
+        noPayment: { yes: 1, no: 0, unknown: 1 },
+        babyChange: { yes: 1, no: 0, unknown: 1 },
+        radar: { yes: 1, no: 0, unknown: 1 },
+        allGender: { yes: 1, no: 0, unknown: 1 },
+      },
     });
 
     const grew = Object.fromEntries(
@@ -130,10 +139,55 @@ describe("GET /api/loos/statistics", () => {
       verifiedRecently: 1,
     });
 
+    // Answers: `checked` says yes to everything, `old` no to accessible and nothing else;
+    // the removed toilet is in none of them.
+    const answersGrew = Object.fromEntries(
+      Object.entries(body.featureAnswers).map(([key, value]) => {
+        const was = before.featureAnswers[key as keyof typeof before.featureAnswers];
+        return [
+          key,
+          { yes: value.yes - was.yes, no: value.no - was.no, unknown: value.unknown - was.unknown },
+        ];
+      }),
+    );
+    expect(answersGrew).toEqual({
+      accessible: { yes: 1, no: 1, unknown: 0 },
+      noPayment: { yes: 1, no: 0, unknown: 1 },
+      babyChange: { yes: 1, no: 0, unknown: 1 },
+      radar: { yes: 1, no: 0, unknown: 1 },
+      allGender: { yes: 1, no: 0, unknown: 1 },
+    });
+    for (const [key, value] of Object.entries(body.featureAnswers)) {
+      // Yes is the feature's existing count, and the three answers cover every active toilet.
+      expect(value.yes, key).toBe(body.totals[key as keyof ToiletCounts]);
+      expect(value.yes + value.no + value.unknown, key).toBe(body.totals.active);
+    }
+
     // Every toilet is in exactly one area or unassigned.
     for (const key of COUNT_KEYS) {
       const inAreas = body.areas.reduce((sum, entry) => sum + entry[key], 0);
       expect(inAreas + body.unassigned[key], key).toBe(body.totals[key]);
+    }
+
+    // Each area's and unassigned's answers: yes is its feature count, the three its active
+    // toilets; and with the areas, unassigned makes up the totals' answers.
+    for (const group of [...body.areas, body.unassigned]) {
+      for (const [key, value] of Object.entries(group.featureAnswers)) {
+        expect(value.yes, key).toBe(group[key as keyof ToiletCounts]);
+        expect(value.yes + value.no + value.unknown, key).toBe(group.active);
+      }
+    }
+    for (const [key, value] of Object.entries(body.featureAnswers)) {
+      const feature = key as keyof typeof body.featureAnswers;
+      for (const answer of ["yes", "no", "unknown"] as const) {
+        const inAreas = body.areas.reduce(
+          (sum, entry) => sum + entry.featureAnswers[feature][answer],
+          0,
+        );
+        expect(inAreas + body.unassigned.featureAnswers[feature][answer], `${key} ${answer}`).toBe(
+          value[answer],
+        );
+      }
     }
   });
 
@@ -143,6 +197,10 @@ describe("GET /api/loos/statistics", () => {
     const { body } = await getStatistics();
     const area = body.areas.find((entry) => entry.name === name);
     expect(area).toMatchObject({ active: 0, removed: 0, accessible: 0, verifiedRecently: 0 });
+    for (const value of Object.values(area?.featureAnswers ?? {})) {
+      expect(value).toEqual({ yes: 0, no: 0, unknown: 0 });
+    }
+    expect(Object.keys(area?.featureAnswers ?? {})).toHaveLength(5);
   });
 
   it("carries only aggregate counts", async () => {
@@ -162,12 +220,25 @@ describe("GET /api/loos/statistics", () => {
     expect(text).not.toContain(reason);
     const body = JSON.parse(text) as StatisticsResponse;
     expect(Object.keys(body).sort()).toEqual(
-      ["areas", "generatedAt", "totals", "unassigned", "verifiedWindowDays"].sort(),
+      [
+        "areas",
+        "featureAnswers",
+        "generatedAt",
+        "totals",
+        "unassigned",
+        "verifiedWindowDays",
+      ].sort(),
     );
+    for (const value of Object.values(body.featureAnswers)) {
+      expect(Object.keys(value).sort()).toEqual(["no", "unknown", "yes"]);
+    }
     expect(Object.keys(body.totals).sort()).toEqual([...COUNT_KEYS].sort());
     for (const area of body.areas) {
-      expect(Object.keys(area).sort()).toEqual([...COUNT_KEYS, "name", "type"].sort());
+      expect(Object.keys(area).sort()).toEqual(
+        [...COUNT_KEYS, "featureAnswers", "name", "type"].sort(),
+      );
     }
+    expect(Object.keys(body.unassigned).sort()).toEqual([...COUNT_KEYS, "featureAnswers"].sort());
   });
 
   it("refuses query parameters", async () => {

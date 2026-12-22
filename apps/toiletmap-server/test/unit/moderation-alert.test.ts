@@ -198,7 +198,7 @@ describe("daily summary text", () => {
     expect(dailySummaryText(summary, ORIGIN)).toBe(
       [
         "*Toilet Map: the last 24 hours.*",
-        "• 4 toilets added, 12 edits, 2 removed, 1 put back, 31 confirmed still there",
+        "• 4 toilets added, 12 edits, 2 removed, 1 put back, 31 verified",
         "• 3 changes waiting for review (oldest 5 days) · 1 approved, 0 rejected",
         "• 2 feedback messages",
         "• Dataset export: published (14,203 toilets)",
@@ -217,7 +217,7 @@ describe("daily summary text", () => {
     expect(dailySummaryText(summaryOf({ edits: 12, confirmations: 3 }), ORIGIN)).toBe(
       [
         "*Toilet Map: the last 24 hours.*",
-        "• 12 edits, 3 confirmed still there",
+        "• 12 edits, 3 verified",
         "• Dataset export: published (14,203 toilets)",
         `<${ORIGIN}/admin|Open the admin>`,
       ].join("\n"),
@@ -250,7 +250,7 @@ describe("daily summary text", () => {
     expect(dailySummaryText(summary, ORIGIN)).toBe(
       [
         "*Toilet Map: the last 24 hours.*",
-        "• 1 toilet added, 1 edit, 1 removed, 1 put back, 1 confirmed still there",
+        "• 1 toilet added, 1 edit, 1 removed, 1 put back, 1 verified",
         "• 1 change waiting for review (for 1 hour) · 0 approved, 1 rejected",
         "• 1 feedback message",
         "• Dataset export: published (1 toilet)",

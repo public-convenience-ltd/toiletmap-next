@@ -16,6 +16,8 @@ export {
   type ContributionKind,
   type ContributionsResponse,
   ContributionsResponseSchema,
+  type FeatureAnswers,
+  FeatureAnswersSchema,
   type GeocodeResponse,
   GeocodeResponseSchema,
   type GeocodeResult,
