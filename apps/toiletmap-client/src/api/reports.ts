@@ -43,9 +43,9 @@ export function removalCategoryLabel(category: unknown): string | null {
   return (REMOVAL_CATEGORY_LABELS as Record<string, string>)[category] ?? null;
 }
 
+/** A report sends no free text: the server stores its default `removalReason` for the reason. */
 export interface ReportInput {
   reason: ReportReason;
-  details?: string;
   /** Required for `duplicate`: the id of the toilet this one duplicates. */
   duplicateOf?: string;
   /** The `updatedAt` the user saw, so the server can refuse a stale report (409). */
@@ -175,9 +175,7 @@ async function sendChange(
 
 /** `POST /api/loos/:id/report` — remove a toilet from the map (or queue the report). */
 export function reportLoo(id: string, input: ReportInput): Promise<ChangeOutcome> {
-  const details = trimmedOrUndefined(input.details);
   const payload: Record<string, unknown> = { reason: input.reason };
-  if (details) payload.details = details;
   if (input.reason === "duplicate" && input.duplicateOf) payload.duplicateOf = input.duplicateOf;
   if (input.baseUpdatedAt) payload.baseUpdatedAt = input.baseUpdatedAt;
   return sendChange(id, "report", payload, input.signedInAtLoad);
