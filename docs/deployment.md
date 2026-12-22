@@ -271,9 +271,12 @@ docker run --rm -v "$PWD:/repo:ro" --workdir /repo ghcr.io/zizmorcore/zizmor:1.3
   **Run workflow**) to scan all history on every branch. Findings are redacted in the log. A
   real secret must be rotated: removing the commit does not help once it is pushed. Add a
   false positive to `.gitleaksignore` by fingerprint, with a reason.
-- **Dependency Scan (OSV)** checks `pnpm-lock.yaml` and the app's `pubspec.lock`, and also runs
-  weekly, so it can start failing on a branch that changed no dependency: a new advisory was
-  published. See [When the dependency scan fails](#when-the-dependency-scan-fails).
+- **Dependency Scan (OSV)** checks `pnpm-lock.yaml` and the app's `pubspec.lock`. On a pull
+  request it fails only for advisories the pull request adds compared with its base
+  (`scripts/osv-new-advisories.sh`), and lists the ones already on the base as a warning. On
+  `main`, and weekly, it fails for every advisory `osv-scanner.toml` does not accept, so it can
+  start failing there with no change to a dependency: a new advisory was published. See
+  [When the dependency scan fails](#when-the-dependency-scan-fails).
 
 Bump the image digests by hand, as for the linters above. To run both scans locally, use a
 normal clone, not a git worktree:
@@ -286,8 +289,9 @@ docker run --rm -v "$PWD:/repo:ro" --workdir /repo ghcr.io/google/osv-scanner:v2
 
 ### When the dependency scan fails
 
-The job's log ends with a table: package, installed version, fixed version and a link to each
-advisory. For each package in it:
+The log ends with a table: package, installed version, fixed version and a link to each advisory.
+On a pull request it is a shorter list, of packages and links; the local command above prints the
+table. For each package in it:
 
 1. **Find who uses it**: `pnpm why <package> -r`. Read the advisory for what input it needs
    (often "untrusted input to function X"), and work out whether that can happen here: is the

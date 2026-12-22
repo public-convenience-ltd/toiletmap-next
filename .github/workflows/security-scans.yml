@@ -75,21 +75,31 @@ jobs:
           ghcr.io/gitleaks/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f
           git /repo --log-opts="$LOG_OPTS" --redact --no-banner --verbose
 
+  # On a pull request, fails only for advisories the pull request adds. On main and weekly, fails
+  # for every advisory osv-scanner.toml does not accept.
   osv:
     name: Dependency Scan (OSV)
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
       contents: read
+    env:
+      OSV_IMAGE: ghcr.io/google/osv-scanner:v2.7.1@sha256:a70ffffc2bfd33482953e5d6b64c6fcdb30239717a07b0f0d3ab2859ce3e4cde
     steps:
       - name: Checkout code
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
+          # A pull request is checked out as a merge commit: 2 also fetches its base, HEAD^1.
+          fetch-depth: 2
           persist-credentials: false
 
+      - name: OSV-Scanner (new advisories only)
+        if: github.event_name == 'pull_request'
+        run: bash scripts/osv-new-advisories.sh HEAD^1
+
       - name: OSV-Scanner
+        if: github.event_name != 'pull_request'
         run: >-
-          docker run --rm -v "$PWD:/repo:ro" --workdir /repo
-          ghcr.io/google/osv-scanner:v2.7.1@sha256:a70ffffc2bfd33482953e5d6b64c6fcdb30239717a07b0f0d3ab2859ce3e4cde
+          docker run --rm -v "$PWD:/repo:ro" --workdir /repo "$OSV_IMAGE"
           scan source --config osv-scanner.toml
           --lockfile pnpm-lock.yaml --lockfile apps/toiletmap-app/pubspec.lock
