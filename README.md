@@ -18,7 +18,7 @@ by Public Convenience Ltd. This monorepo holds:
 | `apps/toiletmap-design-system` | Shared Preact components and CSS tokens |
 | `apps/toiletmap-app` | Flutter app |
 | `packages/auth` | `@toiletmap/auth`: Auth0 RS256 token verification, used by both workers |
-| `packages/opening-hours` | `@toiletmap/opening-hours`: opening-times validation, formatting and open-now |
+| `packages/opening-hours` | `@toiletmap/opening-hours`: opening-times validation, formatting and summaries |
 | `packages/api-contract` | `@toiletmap/api-contract`: REST response schemas (Zod) and shared limits, used by both workers |
 
 The three packages export their TypeScript source (`exports` in each `package.json`), so they

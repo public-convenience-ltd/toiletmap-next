@@ -65,11 +65,6 @@ export function is24h(day: DayLike | null | undefined): boolean {
   return day[0] === day[1] || (day[0] === "00:00" && day[1] === "24:00");
 }
 
-/** True for a day marked closed (an empty array). */
-export function isClosedDay(day: DayLike | null | undefined): boolean {
-  return Array.isArray(day) && day.length === 0;
-}
-
 /** True for a valid open range that runs past midnight (close earlier than open). */
 export function isOvernight(day: DayLike | null | undefined): boolean {
   if (day?.length !== 2 || !isValidTime(day[0]) || !isValidTime(day[1])) return false;
@@ -251,20 +246,7 @@ export function summariseOpeningTimes(value: OpeningTimesLike | null | undefined
     .join(" · ");
 }
 
-// ── Open now ──────────────────────────────────────────────────────────────────
-
-export type OpenNowState = "open" | "closed" | "unknown";
-
-export interface OpenNow {
-  state: OpenNowState;
-  /** When open: the closing time, e.g. "5pm" or "midnight". Absent when open around the clock. */
-  closesAt?: string;
-  /**
-   * When closed: the next opening, e.g. "9am" (later today), "9am tomorrow"
-   * or "10am Saturday". Absent when there is no upcoming opening.
-   */
-  opensAt?: string;
-}
+// ── London time ───────────────────────────────────────────────────────────────
 
 const WEEKDAY_TO_INDEX: Record<string, number> = {
   Mon: 0,
@@ -294,64 +276,4 @@ export function londonClock(date: Date): { dayIndex: number; minutes: number } {
     dayIndex: WEEKDAY_TO_INDEX[get("weekday")] ?? 0,
     minutes: hours * 60 + Number(get("minute")),
   };
-}
-
-/** A day's open interval in minutes, with close > open (overnight closes after 1440). */
-function interval(day: DayHours): { open: number; close: number } | null {
-  if (day.length !== 2 || !isValidTime(day[0]) || !isValidTime(day[1])) return null;
-  const open = toMinutes(day[0]);
-  if (is24h(day)) return { open: 0, close: MINUTES_PER_DAY };
-  let close = toMinutes(day[1]);
-  if (close <= open) close += MINUTES_PER_DAY;
-  return { open, close };
-}
-
-/**
- * Whether the toilet is open at `date`, using Europe/London local time.
- * Handles overnight ranges (open late into the next morning) and 24-hour days.
- */
-export function isOpenNow(value: OpeningTimesLike | null | undefined, date: Date): OpenNow {
-  if (!Array.isArray(value) || value.length !== DAYS.length) return { state: "unknown" };
-  const week = normaliseOpeningTimes(value);
-  const { dayIndex, minutes } = londonClock(date);
-  const today = week[dayIndex];
-  const todayInterval = interval(today);
-
-  // Still open from yesterday's overnight range? Its close, in minutes since today's midnight.
-  const yesterdayDay = week[(dayIndex + 6) % 7];
-  const yesterday = interval(yesterdayDay);
-  const fromYesterday =
-    yesterday && !is24h(yesterdayDay) && minutes < yesterday.close - MINUTES_PER_DAY
-      ? yesterday.close - MINUTES_PER_DAY
-      : null;
-  const inToday =
-    todayInterval !== null && minutes >= todayInterval.open && minutes < todayInterval.close;
-
-  // When both ranges cover now (e.g. Mon 18:00–02:00 then Tue open 24 hours or
-  // from 00:00), the one that closes later decides the closing time.
-  if (inToday && (fromYesterday === null || todayInterval.close >= fromYesterday)) {
-    if (is24h(today)) {
-      const tomorrow = week[(dayIndex + 1) % 7];
-      const continues = is24h(tomorrow) || (tomorrow.length === 2 && tomorrow[0] === "00:00");
-      return continues ? { state: "open" } : { state: "open", closesAt: "midnight" };
-    }
-    return { state: "open", closesAt: formatTime(today[1] as string) };
-  }
-  if (fromYesterday !== null) {
-    return { state: "open", closesAt: formatTime(yesterdayDay[1] as string) };
-  }
-
-  // Closed: find the next opening, later today or on a following day.
-  if (todayInterval && minutes < todayInterval.open) {
-    return { state: "closed", opensAt: formatTime(today[0] as string) };
-  }
-  for (let offset = 1; offset <= 7; offset++) {
-    const index = (dayIndex + offset) % 7;
-    const day = week[index];
-    if (!interval(day)) continue;
-    const time = is24h(day) ? "midnight" : formatTime(day[0] as string);
-    const when = offset === 1 ? "tomorrow" : DAYS[index];
-    return { state: "closed", opensAt: `${time} ${when}` };
-  }
-  return { state: "closed" };
 }
