@@ -6,7 +6,7 @@ import { robotsTxt } from "./robots";
 const SITE = "https://www.toiletmap.org.uk";
 
 describe("robotsTxt", () => {
-  it("in production, keeps crawlers out of the CMS, auth, API, dev pages, forms and filtered explorer views", () => {
+  it("in production, keeps crawlers out of the CMS, auth, API, dev pages, per-toilet forms and filtered explorer views", () => {
     const text = robotsTxt({ environment: "production", site: SITE });
     const lines = text.split("\n");
     expect(lines[0]).toBe("User-agent: *");
@@ -15,13 +15,14 @@ describe("robotsTxt", () => {
       "/auth",
       "/api",
       "/dev/",
-      "/loos/add",
       "/loos/*/edit",
       "/loos/*/remove",
       "/explorer?",
     ]) {
       expect(lines, path).toContain(`Disallow: ${path}`);
     }
+    // Crawlable, so that its noindex is seen (robots.ts).
+    expect(lines).not.toContain("Disallow: /loos/add");
     // Toilet pages themselves stay crawlable.
     expect(lines).not.toContain("Disallow: /loos");
     // The plain explorer page stays crawlable.
