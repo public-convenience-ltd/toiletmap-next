@@ -1,24 +1,4 @@
-type Auth0UserProfile = {
-  sub?: string | null;
-  nickname?: string | null;
-  name?: string | null;
-  email?: string | null;
-  [key: string]: unknown;
-};
-
-export type Auth0User = {
-  sub?: string;
-  name?: string;
-  nickname?: string;
-  email?: string;
-  permissions?: string[];
-  [key: string]: unknown;
-};
-
-export type RequestUser = Auth0User & {
-  sub: string;
-  profile?: Auth0UserProfile;
-};
+import type { RequestUser } from "@toiletmap/auth";
 
 /**
  * Cloudflare Workers environment bindings
@@ -138,8 +118,8 @@ import type { LooService } from "./services/loo";
 import type { PendingChangeService } from "./services/pending-change/pending-change.service";
 import type { WriteMode } from "./services/write-mode";
 
-/** Which credential authenticated the request (see `src/auth/auth-context.ts`). */
-export type AuthSource = "authorization-header" | "session-access-token";
+/** A verified caller's claims. */
+export type { RequestUser };
 
 /**
  * Why a request that sent credentials carries on with no `user` (`optionalAuth` only):
@@ -151,8 +131,6 @@ export type UnverifiedCredentials = "session_ended" | "keys_unavailable";
 
 export type AppVariables = {
   user?: RequestUser;
-  /** Set with `user`. */
-  authSource?: AuthSource;
   looService: LooService;
   pendingChangeService: PendingChangeService;
   feedbackService: FeedbackService;
