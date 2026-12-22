@@ -142,8 +142,8 @@ CSS module into every map page. The code is in
 - **"You suggested a change"**: localStorage `PENDING_KEY_PREFIX` plus the toilet id, removed
   when read after `PENDING_TTL_MS` (`src/api/reports.ts`) or once the toilet's `updatedAt` is
   later than the time it was sent (a change has been written since). Each records whose it is, as
-  `pendingAccountKey` (`src/server/pendingAccount.ts`), and shows only to that account; one
-  sent signed out, before an account was needed, shows to anyone signed out in that browser.
+  `pendingAccountKey` (`src/server/pendingAccount.ts`), and shows only to that account. One with
+  no account shows to anyone signed out in that browser.
 - **Form drafts**: sessionStorage `draftKey()` (`loo-draft:<id>`), gone with the tab, and
   dropped after `DRAFT_MAX_AGE_MS` (`src/components/LooForm/draft.ts`).
 
@@ -169,7 +169,6 @@ The output should list `env.API`, `env.EXPORTS` and `env.CMS_OAUTH_RATE_LIMIT`.
 ## Troubleshooting
 
 - **Sign-in goes to the real Auth0, or the map shows production data**: something overrides
-  `env.development`: `CLOUDFLARE_ENV` set in your shell, or `.dev.vars` (delete an old copy of
-  `.dev.vars.example`).
+  `env.development`: `CLOUDFLARE_ENV` set in your shell, or a `.dev.vars` file.
 - **"Mock Auth0 already running" on start**: another `pnpm dev` already runs it, and this
   one uses it. Harmless. Something else on port 44555 stops the mock with a message saying so.

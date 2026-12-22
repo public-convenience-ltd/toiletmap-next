@@ -37,24 +37,8 @@ or in the browser at **`/cms`** (Sveltia CMS), which commits the same files thro
   baked into it.
 - A new page file appears at `/<id>` on the next deploy (`src/pages/[...slug].astro`). The CMS
   only edits the five existing pages; add a new one in git and list it in `config.yml`.
-
-### Differences from the legacy pages
-
-The pages were ported word for word, apart from these (recorded so nobody hunts for them):
-
-- **About:** the closing "The Explorer" section links to the new `/explorer` page. Its text
-  is new: the legacy sentence said the statistics were "calculated on-demand", but they are
-  cached for a few minutes now. The two PDF downloads were buttons; they are ordinary links
-  in the Markdown now (same files).
-- **Contact:** rewritten. `/contact` is the message form (`src/pages/contact.astro`) and this
-  file is the line under it, with the email address.
-- **Privacy pages:** same wording. Astro's smartypants turns straight quotes and apostrophes
-  into curly ones (`"App"` becomes “App”), and `/app/privacy`'s "Last updated" line is a
-  normal first paragraph rather than a subtitle. Set `markdown.smartypants: false` in
-  astro.config if a byte-exact copy is ever needed (it also affects posts).
-- **Footer:** links to `/dataset` and `/explorer`.
-- **App:** the legacy page said an app was coming soon. It now shows the app, with links to
-  the App Store and Google Play, the features, screenshots and the privacy policy.
+- The build turns straight quotes and apostrophes into curly ones, in pages and posts
+  (Astro's smartypants).
 
 ## The CMS
 

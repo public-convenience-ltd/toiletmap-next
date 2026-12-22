@@ -149,11 +149,7 @@ two commands instead. Previews get their own per-branch value
 ([previews](#previews)); local development uses `local-dev-only` from `env.development`.
 
 The Management app behind `AUTH0_MANAGEMENT_CLIENT_ID` needs only the `read:users` scope
-([admin access](auth.md#admin-access)). To trim an older, wider grant: Auth0 dashboard →
-Applications → APIs → **Auth0 Management API** → **Machine to Machine Applications** → that
-app. Untick every permission except `read:users` (in particular `update:users`) and save. Then
-check that `/admin` still works, that a signed-in edit goes live, and that Workers Logs show no
-"Failed to check whether user is blocked" errors.
+([admin access](auth.md#admin-access)).
 
 The production database password (role `toiletmap_web`) lives in the Hyperdrive config in
 Cloudflare, not in a secret. Rotate it there
@@ -220,10 +216,6 @@ live, as in production. Without them the deploy warns and removes any that an ea
 deploy set: `/admin` says admin access could not be checked, and every signed-in change is
 queued.
 
-A branch gets these secrets only once it contains this step of `deploy-preview.yml`. A push,
-or a re-run, uses the workflow file from that branch's own commit. So merge `main` into an
-older branch, then push, before you expect `/admin` to open on its preview.
-
 Previews share production's Auth0 tenant, so `read:users` lets any code deployed as a
 preview read the production Auth0 user directory (emails, names, last login). Previews
 deploy on push to this repository only (a fork's pushes run in the fork, without these
@@ -252,9 +244,10 @@ not redeploy: push a commit.
 ## Checking the workflows
 
 Every third-party action is pinned to a full commit SHA with its version in a comment
-(`uses: actions/checkout@<sha> # v4.4.0`). Renovate keeps those pins and comments up to date
-(`pinDigests: true`). The actionlint and zizmor images in the `Workflow Lint` job are pinned
-by digest inside `run:` lines. Renovate does not track those: bump them by hand. CI is
+(`uses: actions/checkout@<sha> # v4.4.0`). `renovate.json` is set up to update both
+(`pinDigests: true`), but the Renovate app is not running on this repository yet, so update them
+by hand until it is. The actionlint and zizmor images in the `Workflow Lint` job are pinned by
+digest inside `run:` lines, which `renovate.json` does not cover: always bump those by hand. CI is
 read-only (`contents: read`). The other workflows default to no permissions, and each job
 asks for what it needs. The `Workflow Lint` CI job runs both linters; locally:
 
