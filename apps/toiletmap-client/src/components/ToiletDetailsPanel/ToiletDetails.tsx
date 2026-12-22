@@ -8,6 +8,7 @@ import {
   timeRangeLabel,
   WEEKDAYS,
   WHO_FOR_HEADING,
+  WHO_FOR_ICONS,
 } from "./format";
 import styles from "./ToiletDetailsPanel.module.css";
 
@@ -34,7 +35,7 @@ export interface FeaturesProps {
 }
 
 /**
- * "These toilets are for…" (one phrase), then "Features": one row per known answer, its icon
+ * "These toilets are for…" (one phrase, with its WHO_FOR_ICONS), then "Features": one row per known answer, its icon
  * and label on the left, a tick or cross on the right (a toilet's: getFeatureGroups; a basic
  * panel's: maskFeatureGroups). A group with nothing to say is left out, and unknown answers
  * (and a no to Urinal only) get no row: "Know more? Add details" asks for them instead.
@@ -46,7 +47,12 @@ export function Features({ groups, addDetailsHref }: FeaturesProps) {
       {whoFor && (
         <>
           <h3 className={styles.sectionHeading}>{WHO_FOR_HEADING}</h3>
-          <p className={styles.whoFor}>{whoFor}</p>
+          <p className={`${styles.whoFor} ${styles.featureLabel}`}>
+            {WHO_FOR_ICONS[whoFor]?.map((icon) => (
+              <Icon key={icon} icon={icon} size="medium" />
+            ))}
+            {whoFor}
+          </p>
         </>
       )}
       {features.length > 0 && (

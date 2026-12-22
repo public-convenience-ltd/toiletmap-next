@@ -180,6 +180,16 @@ export const ADD_DETAILS_LABEL = "Add details";
 
 export type WhoFor = "Everyone" | "Women only" | "Men only" | "Women" | "Men" | "Men (urinal only)";
 
+/**
+ * The signs beside the phrase, only where the toilets are known to be for one gender. "Women"
+ * and "Men" get none: the other answer is unknown.
+ */
+export const WHO_FOR_ICONS: Partial<Record<WhoFor, readonly IconName[]>> = {
+  "Women only": [FEATURE_ICONS.women],
+  "Men only": [FEATURE_ICONS.men],
+  "Men (urinal only)": [FEATURE_ICONS.men],
+};
+
 export interface WhoForAnswers {
   women: FeatureValue;
   men: FeatureValue;

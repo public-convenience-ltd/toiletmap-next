@@ -375,6 +375,25 @@ describe("ToiletDetailsPanel", () => {
         expect(whoFor()).toBe(phrase);
       });
 
+      it.each([
+        [{ women: true, men: false }, ["person-dress"]],
+        [{ women: false, men: true }, ["person"]],
+        [{ women: false, men: true, urinalOnly: true }, ["person"]],
+        // For everyone, or the other side unknown: no sign.
+        [{ women: true, men: true }, []],
+        [{ women: true, men: null }, []],
+        [{ women: null, men: true }, []],
+      ] as const)("%o: signs %j", (change, icons) => {
+        renderExpanded({ toilet: { ...known, ...change } });
+        const phrase = screen.getByRole("heading", { name: "These toilets are for…" })
+          .nextElementSibling as HTMLElement;
+        expect(
+          Array.from(phrase.querySelectorAll("use")).map((use) =>
+            use.getAttribute("href")?.replace("/sprites/solid.svg#", ""),
+          ),
+        ).toEqual(icons);
+      });
+
       it("folds Urinal only into Men (urinal only)", () => {
         renderExpanded({ toilet: { ...known, women: false, urinalOnly: true } });
         expect(whoFor()).toBe("Men (urinal only)");
