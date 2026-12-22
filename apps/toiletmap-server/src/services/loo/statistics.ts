@@ -33,11 +33,6 @@ const COUNT_KEYS = [
 type RawCounts = {
   active: number;
   removed: number;
-  accessible: number;
-  no_payment: number;
-  baby_change: number;
-  radar: number;
-  all_gender: number;
   verified_recently: number;
 };
 
@@ -45,23 +40,19 @@ type RawCounts = {
 const countColumns = (since: Date) => Prisma.sql`
   (count(loo.id) FILTER (WHERE loo.active IS TRUE))::int AS active,
   (count(loo.id) FILTER (WHERE loo.active IS FALSE))::int AS removed,
-  (count(loo.id) FILTER (WHERE loo.active IS TRUE AND loo.accessible IS TRUE))::int AS accessible,
-  (count(loo.id) FILTER (WHERE loo.active IS TRUE AND loo.no_payment IS TRUE))::int AS no_payment,
-  (count(loo.id) FILTER (WHERE loo.active IS TRUE AND loo.baby_change IS TRUE))::int AS baby_change,
-  (count(loo.id) FILTER (WHERE loo.active IS TRUE AND loo.radar IS TRUE))::int AS radar,
-  (count(loo.id) FILTER (WHERE loo.active IS TRUE AND loo.all_gender IS TRUE))::int AS all_gender,
   (count(loo.id) FILTER (WHERE loo.active IS TRUE AND loo.verified_at >= ${since}))::int
     AS verified_recently
 `;
 
-const toCounts = (row: RawCounts | undefined): ToiletCounts => ({
+/** The feature counts are the toilets that answer yes. */
+const toCounts = (row: (RawCounts & RawAnswers) | undefined): ToiletCounts => ({
   active: Number(row?.active ?? 0),
   removed: Number(row?.removed ?? 0),
-  accessible: Number(row?.accessible ?? 0),
-  noPayment: Number(row?.no_payment ?? 0),
-  babyChange: Number(row?.baby_change ?? 0),
-  radar: Number(row?.radar ?? 0),
-  allGender: Number(row?.all_gender ?? 0),
+  accessible: Number(row?.accessible_yes ?? 0),
+  noPayment: Number(row?.noPayment_yes ?? 0),
+  babyChange: Number(row?.babyChange_yes ?? 0),
+  radar: Number(row?.radar_yes ?? 0),
+  allGender: Number(row?.allGender_yes ?? 0),
   verifiedRecently: Number(row?.verified_recently ?? 0),
 });
 
