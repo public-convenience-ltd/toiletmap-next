@@ -157,6 +157,28 @@ describe("proxyPlausibleEvent", () => {
     expect(await forwarded.text()).toBe(eventBody());
   });
 
+  it("stops reading an oversized body with no Content-Length", async () => {
+    let pulled = 0;
+    const body = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        pulled += 1;
+        if (pulled > 100) controller.close();
+        else controller.enqueue(new Uint8Array(1024));
+      },
+    });
+    const request = new Request(`${ORIGIN}${PLAUSIBLE_EVENT_PATH}`, {
+      method: "POST",
+      headers: { origin: ORIGIN },
+      body,
+      duplex: "half",
+    } as RequestInit);
+    const fetchImpl = okFetch();
+    const response = await proxyPlausibleEvent({ env: ON, request, clientIp: null, fetchImpl });
+    expect(response.status).toBe(413);
+    expect(pulled).toBeLessThan(10);
+    expect(fetchImpl).not.toHaveBeenCalled();
+  });
+
   it("drops events from GPC / DNT visitors without forwarding them", async () => {
     const optOuts: Record<string, string>[] = [{ "sec-gpc": "1" }, { dnt: "1" }];
     for (const headers of optOuts) {

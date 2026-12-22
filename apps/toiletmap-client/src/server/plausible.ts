@@ -18,6 +18,7 @@
  *
  * Nothing here may be imported by browser islands.
  */
+import { readBodyWithLimit } from "./proxy";
 
 /** Path of the proxied script on our origin. */
 export const PLAUSIBLE_SCRIPT_PATH = "/js/p.js";
@@ -231,10 +232,10 @@ export async function proxyPlausibleEvent({
 
   const declaredLength = Number(request.headers.get("content-length") ?? "0");
   if (declaredLength > PLAUSIBLE_MAX_EVENT_BYTES) return textResponse(413, "Payload Too Large");
-  const body = await request.text();
-  if (new TextEncoder().encode(body).byteLength > PLAUSIBLE_MAX_EVENT_BYTES) {
-    return textResponse(413, "Payload Too Large");
-  }
+  // Content-Length may be missing (chunked) or wrong: count while reading.
+  const bytes = await readBodyWithLimit(request, PLAUSIBLE_MAX_EVENT_BYTES);
+  if (!bytes) return textResponse(413, "Payload Too Large");
+  const body = new TextDecoder().decode(bytes);
 
   if (prefersNoTracking(request.headers)) return textResponse(202, "ok");
 

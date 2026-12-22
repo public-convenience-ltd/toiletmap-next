@@ -160,7 +160,7 @@ browser never calls toiletmap-server directly.
   the worker's `SITE_PROXY_SECRET`, which the server requires when it has it
   ([deployment](../../../docs/deployment.md#where-secrets-live)).
 - **Bodies** are capped at `PROXY_MAX_BODY_BYTES` while they are read; bigger ones get a 413
-  without calling upstream.
+  without calling upstream. `/contact`'s form post without JavaScript has the same cap.
 - **Headers**: the browser's `Cookie` is never forwarded. `cf-connecting-ip` and
   `x-forwarded-for` are both set to the visitor's `cf-connecting-ip`. From the response,
   `set-cookie`, `access-control-*` and the upstream CSP are removed. Every proxy response has
