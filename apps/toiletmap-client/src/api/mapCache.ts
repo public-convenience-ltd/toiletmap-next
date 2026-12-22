@@ -281,17 +281,19 @@ export interface ApplyDeltaResult {
 }
 
 /**
- * Atomically merges a `/updates` response into the cache and advances the
- * cursor. A delta whose cursor is older than the stored cursor is ignored
+ * Atomically merges a `/updates` response, asked for with `since`, into the cache and
+ * advances the cursor. A delta whose cursor is older than the stored cursor is ignored
  * (a slow response overtaken by a newer one). Rows for an id patched by a
  * local save are skipped while the delta's cursor is older than the save's
- * `updatedAt` (see {@link applyLocalMutation}). Returns null when there is no
- * cache to apply it to (caller should fetch a dump).
+ * `updatedAt` (see {@link applyLocalMutation}). Returns null when the caller should
+ * fetch a dump instead: there is no cache to apply it to, or the stored cursor is older
+ * than `since` (an earlier write failed), so it lacks the changes between the two and
+ * advancing its cursor would lose them for good.
  */
-export async function applyDelta(delta: MapDelta): Promise<ApplyDeltaResult | null> {
+export async function applyDelta(delta: MapDelta, since: string): Promise<ApplyDeltaResult | null> {
   let result: ApplyDeltaResult | null = null;
   await update<unknown>(MAP_CACHE_KEY, (current) => {
-    if (!isValidRecord(current)) {
+    if (!isValidRecord(current) || isCursorOlder(current.cursor, since)) {
       result = null;
       return current;
     }

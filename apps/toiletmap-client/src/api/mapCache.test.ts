@@ -113,34 +113,49 @@ describe("loadMapCache / saveSnapshot", () => {
 describe("applyDelta", () => {
   it("merges rows and advances to the server cursor", async () => {
     await saveSnapshot([A, B], T0);
-    const result = await applyDelta({ upserted: [C], deleted: ["a"], cursor: T1 });
+    const result = await applyDelta({ upserted: [C], deleted: ["a"], cursor: T1 }, T0);
     expect(result).toMatchObject({ changed: true, applied: true });
     expect(await loadMapCache()).toMatchObject({ cursor: T1, data: [B, C], rev: 2 });
   });
 
   it("advances the cursor without bumping rev when nothing changed", async () => {
     await saveSnapshot([A], T0);
-    const result = await applyDelta({ upserted: [A], deleted: [], cursor: T1 });
+    const result = await applyDelta({ upserted: [A], deleted: [], cursor: T1 }, T0);
     expect(result).toMatchObject({ changed: false, applied: true });
     expect(await loadMapCache()).toMatchObject({ cursor: T1, rev: 1 });
   });
 
   it("ignores a delta whose cursor is older than the stored one", async () => {
     await saveSnapshot([A], T2);
-    const result = await applyDelta({ upserted: [B], deleted: ["a"], cursor: T1 });
+    const result = await applyDelta({ upserted: [B], deleted: ["a"], cursor: T1 }, T0);
     expect(result).toMatchObject({ applied: false, changed: false });
     expect(await loadMapCache()).toMatchObject({ cursor: T2, data: [A] });
   });
 
+  it("refuses a delta that starts after the stored cursor, keeping the record", async () => {
+    await saveSnapshot([A], T0);
+    expect(await applyDelta({ upserted: [C], deleted: [], cursor: T2 }, T1)).toBeNull();
+    expect(await loadMapCache()).toMatchObject({ cursor: T0, data: [A], rev: 1 });
+  });
+
+  it("applies a delta that starts before the stored cursor (another tab got there first)", async () => {
+    await saveSnapshot([A, B], T1);
+    const result = await applyDelta({ upserted: [B, C], deleted: [], cursor: T2 }, T0);
+    expect(result).toMatchObject({ applied: true, changed: true });
+    expect(await loadMapCache()).toMatchObject({ cursor: T2, data: [A, B, C] });
+  });
+
   it("returns null when there is nothing to apply to", async () => {
-    expect(await applyDelta({ upserted: [A], deleted: [], cursor: T1 })).toBeNull();
+    expect(await applyDelta({ upserted: [A], deleted: [], cursor: T1 }, T0)).toBeNull();
     expect(await loadMapCache()).toBeNull();
   });
 
   it("does not lose rows when deltas are applied concurrently (atomic update)", async () => {
     await saveSnapshot([A], T0);
     const rows: CompressedLoo[] = Array.from({ length: 20 }, (_, i) => [`n${i}`, "gcpvj3", i]);
-    await Promise.all(rows.map((row) => applyDelta({ upserted: [row], deleted: [], cursor: T1 })));
+    await Promise.all(
+      rows.map((row) => applyDelta({ upserted: [row], deleted: [], cursor: T1 }, T0)),
+    );
     const record = await loadMapCache();
     expect(record?.data).toHaveLength(21);
     expect(new Set(record?.data.map((r) => r[0]))).toEqual(
@@ -189,7 +204,7 @@ describe("local save vs. an in-flight delta", () => {
     expect((await loadMapCache())?.patched).toEqual({ a: SAVED_AT });
 
     // Read before the save: re-delivers A's old row (and would delete nothing else).
-    const result = await applyDelta({ upserted: [A, C], deleted: [], cursor: BEFORE_SAVE });
+    const result = await applyDelta({ upserted: [A, C], deleted: [], cursor: BEFORE_SAVE }, T0);
     expect(result).toMatchObject({ applied: true, changed: true });
     expect(await loadMapCache()).toMatchObject({
       cursor: BEFORE_SAVE,
@@ -198,7 +213,7 @@ describe("local save vs. an in-flight delta", () => {
     });
 
     // An older delete for the patched id is skipped too.
-    await applyDelta({ upserted: [], deleted: ["a"], cursor: BEFORE_SAVE });
+    await applyDelta({ upserted: [], deleted: ["a"], cursor: BEFORE_SAVE }, T0);
     expect((await loadMapCache())?.data).toEqual([A_SAVED, B, C]);
   });
 
@@ -206,7 +221,7 @@ describe("local save vs. an in-flight delta", () => {
     await saveSnapshot([A, B], T0);
     await applyLocalMutation("a", A_SAVED, SAVED_AT);
     const later: CompressedLoo = ["a", "gcpvjy", 4];
-    await applyDelta({ upserted: [later], deleted: [], cursor: AFTER_SAVE });
+    await applyDelta({ upserted: [later], deleted: [], cursor: AFTER_SAVE }, T0);
     const record = await loadMapCache();
     expect(record).toMatchObject({ cursor: AFTER_SAVE, data: [later, B] });
     expect(record).not.toHaveProperty("patched");
@@ -270,7 +285,7 @@ describe("change notifications", () => {
     await flush();
     const listener = vi.fn();
     subscribe(listener);
-    await applyDelta({ upserted: [A], deleted: [], cursor: T1 });
+    await applyDelta({ upserted: [A], deleted: [], cursor: T1 }, T0);
     await flush();
     expect(listener).not.toHaveBeenCalled();
   });

@@ -383,6 +383,38 @@ describe("useMapData", () => {
     expect(result.current.status).toBe("ok");
   });
 
+  it("a delta that could not be stored is not lost: the next one is not merged over the gap", async () => {
+    await saveSnapshot([A], SERVER_T0);
+    const respond = (input: RequestInfo | URL) => {
+      const url = new URL(String(input), "http://x");
+      if (url.pathname === "/api/loos/dump")
+        return jsonResponse(200, { data: [A, B], cursor: SERVER_T1 });
+      // B changed between T0 and T1, C between T1 and T2.
+      const since = url.searchParams.get("since");
+      if (since === SERVER_T0)
+        return jsonResponse(200, { upserted: [B], deleted: [], cursor: SERVER_T1 });
+      return jsonResponse(200, {
+        upserted: since === SERVER_T1 ? [C] : [],
+        deleted: [],
+        cursor: SERVER_T2,
+      });
+    };
+    fetchMock.mockImplementation((input: RequestInfo | URL) => Promise.resolve(respond(input)));
+    // One failed write: the T0 to T1 delta is on screen but not in the cache.
+    vi.spyOn(IDBObjectStore.prototype, "put").mockImplementationOnce(() => {
+      throw new DOMException("quota", "QuotaExceededError");
+    });
+    const { result } = renderHook(() => useMapData({ pollIntervalMs: 10 }));
+
+    await waitFor(async () => expect((await loadMapCache())?.cursor).toBe(SERVER_T2));
+    expect((await loadMapCache())?.data).toEqual([A, B, C]);
+    await waitFor(() => expect(result.current.data).toEqual([A, B, C]));
+    expect(result.current.status).toBe("ok");
+    // Repaired with one dump, then back to deltas.
+    await waitFor(() => expect(fetchMock.mock.calls.length).toBeGreaterThanOrEqual(6));
+    expect(calls().filter((u) => u.pathname === "/api/loos/dump")).toHaveLength(1);
+  });
+
   it("syncs when the tab becomes visible again", async () => {
     await saveSnapshot([A], SERVER_T0);
     fetchMock.mockImplementation(async () =>

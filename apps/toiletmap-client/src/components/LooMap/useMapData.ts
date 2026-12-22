@@ -249,7 +249,7 @@ export function useMapData(options: UseMapDataOptions = {}): MapDataState {
       }
     };
 
-    /** `dumpOnFailure`: fetch a dump when the cursor is rejected or the cache vanished. */
+    /** `dumpOnFailure`: fetch a dump when the cursor is rejected or the cache can't take the delta. */
     const fetchUpdates = async (since: string, dumpOnFailure = true) => {
       let body: unknown;
       try {
@@ -267,7 +267,7 @@ export function useMapData(options: UseMapDataOptions = {}): MapDataState {
 
       let result: Awaited<ReturnType<typeof applyDelta>>;
       try {
-        result = await applyDelta(body);
+        result = await applyDelta(body, since);
       } catch (error) {
         console.error("Failed to persist map delta:", error);
         cursor = body.cursor;
@@ -276,7 +276,8 @@ export function useMapData(options: UseMapDataOptions = {}): MapDataState {
         return;
       }
       if (!result) {
-        // Cache vanished (cleared by another tab / DevTools): fetch a dump.
+        // Cache vanished (cleared by another tab / DevTools), or missed a delta this tab
+        // could not store: fetch a dump, now or on the next sync.
         cursor = null;
         if (dumpOnFailure) return fetchDump();
         return;
