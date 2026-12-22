@@ -1,10 +1,9 @@
-import { render, within } from "@testing-library/preact";
+import { fireEvent, render, within } from "@testing-library/preact";
 import { describe, expect, it, vi } from "vitest";
 import DuplicatePrompt, { type DuplicatePromptProps } from "./DuplicatePrompt";
 import { LOCATION_ERROR_ID } from "./ids";
 import type { NearbyMatch } from "./nearby";
 
-// The form's handlers (Edit, Restore, No) are covered by LocationPicker.test.tsx.
 const ACTIVE: NearbyMatch = {
   kind: "active",
   loo: { id: "abc/1", name: "Station toilets", active: true, location: { lat: 51.5, lng: -0.1 } },
@@ -22,6 +21,8 @@ const show = (props: Partial<DuplicatePromptProps> = {}) => {
       match={ACTIVE}
       blocked={false}
       labelId="p-prompt"
+      onEditExisting={vi.fn()}
+      onRestoreExisting={vi.fn()}
       onNotTheSame={vi.fn()}
       {...props}
     />,
@@ -32,7 +33,8 @@ const show = (props: Partial<DuplicatePromptProps> = {}) => {
 
 describe("DuplicatePrompt", () => {
   it("asks about an active toilet in a focusable group named by the question", () => {
-    const { group, view } = show();
+    const handlers = { onEditExisting: vi.fn(), onNotTheSame: vi.fn() };
+    const { group, view } = show(handlers);
     expect(group.getAttribute("aria-labelledby")).toBe("p-prompt");
     expect(group.tabIndex).toBe(-1);
     expect(group.dataset.focus).toBe("prompt");
@@ -42,10 +44,10 @@ describe("DuplicatePrompt", () => {
     );
     expect(group.querySelector(".notice")?.classList).toContain("notice--info");
     expect(group.querySelector(".notice")?.hasAttribute("role")).toBe(false);
-    expect(view.getByRole("link", { name: "Edit that toilet" }).getAttribute("href")).toBe(
-      "/loos/abc%2F1/edit",
-    );
-    expect(view.getByRole("button", { name: "No, this is a different toilet" })).toBeTruthy();
+    fireEvent.click(view.getByRole("button", { name: "Edit that toilet" }));
+    expect(handlers.onEditExisting).toHaveBeenCalledWith("abc/1");
+    fireEvent.click(view.getByRole("button", { name: "No, this is a different toilet" }));
+    expect(handlers.onNotTheSame).toHaveBeenCalledTimes(1);
   });
 
   it("is the location's inline error when Save was blocked by it", () => {
@@ -54,19 +56,13 @@ describe("DuplicatePrompt", () => {
     expect(group.querySelector(".notice")?.classList).toContain("notice--error");
   });
 
-  it("asks about a removed toilet, linking to its page", () => {
-    const { group, view } = show({ match: REMOVED });
+  it("asks about a removed toilet, offering to restore it", () => {
+    const onRestoreExisting = vi.fn();
+    const { group, view } = show({ match: REMOVED, onRestoreExisting });
     expect(group.querySelector("#p-prompt")?.textContent).toBe(
       "A removed toilet was recorded 8 m away. Is this the same toilet, back again?",
     );
-    expect(view.getByRole("link", { name: "Restore it" }).getAttribute("href")).toBe("/loos/gone");
-  });
-
-  it("uses buttons, not links, when the form has handlers", () => {
-    const handlers = { onEditExisting: vi.fn(), onRestoreExisting: vi.fn() };
-    expect(show(handlers).view.getByRole("button", { name: "Edit that toilet" })).toBeTruthy();
-    expect(
-      show({ ...handlers, match: REMOVED }).view.getByRole("button", { name: "Restore it" }),
-    ).toBeTruthy();
+    fireEvent.click(view.getByRole("button", { name: "Restore it" }));
+    expect(onRestoreExisting).toHaveBeenCalledWith("gone");
   });
 });

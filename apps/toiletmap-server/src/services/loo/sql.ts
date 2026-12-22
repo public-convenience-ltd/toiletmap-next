@@ -44,13 +44,10 @@ const BASE_COLUMNS: readonly Prisma.Sql[] = Object.values({
 
 const joinColumns = (columns: readonly Prisma.Sql[]) => Prisma.join(columns, ",\n      ");
 
-const buildSelectClause = (extraColumns?: Prisma.Sql | Prisma.Sql[]) => {
-  const extras = Array.isArray(extraColumns) ? extraColumns : extraColumns ? [extraColumns] : [];
-  return Prisma.sql`
+const buildSelectClause = (...extraColumns: Prisma.Sql[]) => Prisma.sql`
     SELECT
-      ${joinColumns([...BASE_COLUMNS, ...extras])}
+      ${joinColumns([...BASE_COLUMNS, ...extraColumns])}
   `;
-};
 
 const LOO_FROM_WITH_AREA = Prisma.sql`
   FROM toilets loo
@@ -70,74 +67,23 @@ const SORT_ORDER_SQL: Record<LooSearchSort, Prisma.Sql> = {
 
 const escapeForLike = (value: string) => value.replace(/[%_\\]/g, (char) => `\\${char}`);
 
-/**
- * Whitelist of allowed column names for LIKE queries
- * This prevents SQL injection by ensuring only valid columns can be queried
- */
-const ALLOWED_LIKE_COLUMNS = {
-  "loo.name": Prisma.sql`loo.name`,
-  "loo.geohash": Prisma.sql`loo.geohash`,
-  "loo.notes": Prisma.sql`loo.notes`,
-  "area.name": Prisma.sql`area.name`,
-  "area.type": Prisma.sql`area.type`,
-} as const;
+// Both builders take the column as a `Prisma.sql` fragment, never a string, so no caller input can
+// name a column.
+const likeCondition = (column: Prisma.Sql, term: string) =>
+  Prisma.sql`${column} ILIKE ${term} ESCAPE '\\'`;
 
-type AllowedLikeColumn = keyof typeof ALLOWED_LIKE_COLUMNS;
-
-/**
- * Safe LIKE condition builder using whitelisted columns
- */
-const likeCondition = (column: AllowedLikeColumn, term: string) =>
-  Prisma.sql`${ALLOWED_LIKE_COLUMNS[column]} ILIKE ${term} ESCAPE '\\'`;
-
-/**
- * Whitelist of allowed column names for boolean conditions
- */
-const ALLOWED_BOOLEAN_COLUMNS = {
-  "loo.active": Prisma.sql`loo.active`,
-  "loo.accessible": Prisma.sql`loo.accessible`,
-  "loo.all_gender": Prisma.sql`loo.all_gender`,
-  "loo.radar": Prisma.sql`loo.radar`,
-  "loo.baby_change": Prisma.sql`loo.baby_change`,
-  "loo.no_payment": Prisma.sql`loo.no_payment`,
-} as const;
-
-type AllowedBooleanColumn = keyof typeof ALLOWED_BOOLEAN_COLUMNS;
-
-/**
- * Safe boolean condition builder using whitelisted columns
- */
 const addNullableBooleanCondition = (
-  column: AllowedBooleanColumn,
+  column: Prisma.Sql,
   value: boolean | null | undefined,
   conditions: Prisma.Sql[],
 ) => {
   if (value === undefined) return;
-  const columnSql = ALLOWED_BOOLEAN_COLUMNS[column];
-  if (value === null) {
-    conditions.push(Prisma.sql`${columnSql} IS NULL`);
-    return;
-  }
-  conditions.push(Prisma.sql`${columnSql} = ${value}`);
+  conditions.push(
+    value === null ? Prisma.sql`${column} IS NULL` : Prisma.sql`${column} = ${value}`,
+  );
 };
 
-type SearchFilterParams = Pick<
-  SearchQuery,
-  | "search"
-  | "areaName"
-  | "area"
-  | "areaType"
-  | "active"
-  | "accessible"
-  | "allGender"
-  | "radar"
-  | "babyChange"
-  | "noPayment"
-  | "verified"
-  | "hasLocation"
->;
-
-const buildSearchFilterConditions = (params: SearchFilterParams) => {
+const buildSearchFilterConditions = (params: SearchQuery) => {
   const conditions: Prisma.Sql[] = [];
 
   if (params.search) {
@@ -145,16 +91,16 @@ const buildSearchFilterConditions = (params: SearchFilterParams) => {
     conditions.push(
       Prisma.sql`(
         LOWER(loo.id) = LOWER(${params.search}) OR
-        ${likeCondition("loo.name", likeTerm)} OR
-        ${likeCondition("loo.geohash", likeTerm)} OR
-        ${likeCondition("loo.notes", likeTerm)}
+        ${likeCondition(Prisma.sql`loo.name`, likeTerm)} OR
+        ${likeCondition(Prisma.sql`loo.geohash`, likeTerm)} OR
+        ${likeCondition(Prisma.sql`loo.notes`, likeTerm)}
       )`,
     );
   }
 
   if (params.areaName) {
     const likeTerm = `%${escapeForLike(params.areaName)}%`;
-    conditions.push(likeCondition("area.name", likeTerm));
+    conditions.push(likeCondition(Prisma.sql`area.name`, likeTerm));
   }
 
   if (params.area) {
@@ -163,15 +109,15 @@ const buildSearchFilterConditions = (params: SearchFilterParams) => {
 
   if (params.areaType) {
     const likeTerm = `%${escapeForLike(params.areaType)}%`;
-    conditions.push(likeCondition("area.type", likeTerm));
+    conditions.push(likeCondition(Prisma.sql`area.type`, likeTerm));
   }
 
-  addNullableBooleanCondition("loo.active", params.active, conditions);
-  addNullableBooleanCondition("loo.accessible", params.accessible, conditions);
-  addNullableBooleanCondition("loo.all_gender", params.allGender, conditions);
-  addNullableBooleanCondition("loo.radar", params.radar, conditions);
-  addNullableBooleanCondition("loo.baby_change", params.babyChange, conditions);
-  addNullableBooleanCondition("loo.no_payment", params.noPayment, conditions);
+  addNullableBooleanCondition(Prisma.sql`loo.active`, params.active, conditions);
+  addNullableBooleanCondition(Prisma.sql`loo.accessible`, params.accessible, conditions);
+  addNullableBooleanCondition(Prisma.sql`loo.all_gender`, params.allGender, conditions);
+  addNullableBooleanCondition(Prisma.sql`loo.radar`, params.radar, conditions);
+  addNullableBooleanCondition(Prisma.sql`loo.baby_change`, params.babyChange, conditions);
+  addNullableBooleanCondition(Prisma.sql`loo.no_payment`, params.noPayment, conditions);
 
   if (params.verified !== undefined) {
     conditions.push(
@@ -195,23 +141,8 @@ const buildSearchFilterConditions = (params: SearchFilterParams) => {
 const buildWhereClauseFromConditions = (conditions: Prisma.Sql[]) =>
   conditions.length ? Prisma.sql`WHERE ${Prisma.join(conditions, " AND ")}` : Prisma.sql``;
 
-const extractSearchFilters = (params: SearchQuery): SearchFilterParams => ({
-  search: params.search,
-  areaName: params.areaName,
-  area: params.area,
-  areaType: params.areaType,
-  active: params.active,
-  accessible: params.accessible,
-  allGender: params.allGender,
-  radar: params.radar,
-  babyChange: params.babyChange,
-  noPayment: params.noPayment,
-  verified: params.verified,
-  hasLocation: params.hasLocation,
-});
-
 const buildSearchWhereClause = (params: SearchQuery) =>
-  buildWhereClauseFromConditions(buildSearchFilterConditions(extractSearchFilters(params)));
+  buildWhereClauseFromConditions(buildSearchFilterConditions(params));
 
 type BuildSearchQueryArgs = {
   params: SearchQuery;

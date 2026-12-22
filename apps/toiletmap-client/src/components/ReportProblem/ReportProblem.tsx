@@ -247,7 +247,6 @@ export default function ReportProblem({
       reason: choice,
       duplicateOf: duplicateOf ?? undefined,
       baseUpdatedAt: loo.updatedAt,
-      signedInAtLoad: true,
     });
     setSubmitting(false);
     if (
@@ -272,7 +271,6 @@ export default function ReportProblem({
     const result = await restoreLoo(loo.id, {
       details: "Undone straight after reporting it by mistake.",
       baseUpdatedAt: outcome.loo.updatedAt,
-      signedInAtLoad: true,
     });
     if (result.kind === "queued") {
       rememberPendingChange(loo.id, "restore", result.pendingId, pendingAccount);

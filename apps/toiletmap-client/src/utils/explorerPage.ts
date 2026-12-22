@@ -18,7 +18,7 @@ import {
   STATISTICS_API_PATH,
   searchApiPath,
 } from "../api/explorer";
-import { type ApiEnv, fetchApi } from "../server/proxy";
+import { type ApiEnv, fetchApi, visitorIpHeaders } from "../server/proxy";
 
 /** How long the page waits for each call before rendering without it. */
 const EXPLORER_LOAD_TIMEOUT_MS = 3000;
@@ -42,7 +42,7 @@ async function load<T>(
     const response = await fetchApi(env, url, path, {
       headers: {
         accept: "application/json",
-        ...(clientIp ? { "cf-connecting-ip": clientIp, "x-forwarded-for": clientIp } : {}),
+        ...visitorIpHeaders(clientIp),
       },
       signal,
     });

@@ -3,7 +3,7 @@
   "version": "0.0.1",
   "private": true,
   "type": "module",
-  "description": "Framework-free helpers for Toilet Map opening hours: validation, formatting, summaries and open-now.",
+  "description": "Framework-free helpers for Toilet Map opening hours: validation, formatting and summaries.",
   "main": "./src/index.ts",
   "exports": {
     ".": "./src/index.ts"

@@ -10,10 +10,10 @@ export interface DuplicatePromptProps {
   blocked: boolean;
   /** The id of the question's text, which names the group. */
   labelId: string;
-  /** "Edit that toilet". Without it, a link to its edit page is shown. */
-  onEditExisting?: (id: string) => void;
-  /** "Restore it". Without it, a link to its page is shown. */
-  onRestoreExisting?: (id: string) => void;
+  /** "Edit that toilet". */
+  onEditExisting: (id: string) => void;
+  /** "Restore it". */
+  onRestoreExisting: (id: string) => void;
   /** "No, this is a different toilet". */
   onNotTheSame: () => void;
 }
@@ -63,29 +63,15 @@ export default function DuplicatePrompt({
         actions={
           <>
             {match.kind === "active" ? (
-              onEditExisting ? (
-                <Button
-                  type="button"
-                  variant="primary"
-                  onClick={() => onEditExisting(match.loo.id)}
-                >
-                  Edit that toilet
-                </Button>
-              ) : (
-                <Button variant="primary" href={`/loos/${encodeURIComponent(match.loo.id)}/edit`}>
-                  Edit that toilet
-                </Button>
-              )
-            ) : onRestoreExisting ? (
+              <Button type="button" variant="primary" onClick={() => onEditExisting(match.loo.id)}>
+                Edit that toilet
+              </Button>
+            ) : (
               <Button
                 type="button"
                 variant="primary"
                 onClick={() => onRestoreExisting(match.loo.id)}
               >
-                Restore it
-              </Button>
-            ) : (
-              <Button variant="primary" href={`/loos/${encodeURIComponent(match.loo.id)}`}>
                 Restore it
               </Button>
             )}

@@ -312,7 +312,6 @@ afterEach(async () => {
 const renderEdit = (
   loo: LooDetail = makeLoo(),
   extra: {
-    skipReview?: boolean;
     canWriteDirectly?: boolean;
     queueMode?: boolean;
     largeMovesDirect?: boolean;
@@ -1176,17 +1175,6 @@ describe("LooForm (edit)", () => {
       expect(locationStub.href).toBe(START_HREF);
     });
 
-    it("sends nothing when the review sheet is skipped either", async () => {
-      const user = userEvent.setup();
-      renderEdit(makeLoo(), { skipReview: true });
-      await changeName(user, "After expiry");
-      setSignedInCookie(false);
-      await user.click(saveButton());
-
-      expect(await screen.findByText("Your sign-in has expired")).toBeInTheDocument();
-      expect(fetchMock).not.toHaveBeenCalled();
-    });
-
     it("sends as before while the session lasts", async () => {
       const user = userEvent.setup();
       fetchMock.mockResolvedValue(jsonResponse(200, makeLoo({ name: "Still signed in" })));
@@ -1822,16 +1810,6 @@ describe("LooForm review sheet", () => {
       expect(applyLocalMutation).not.toHaveBeenCalled();
     },
   );
-
-  it("can be skipped (skipReview)", async () => {
-    const user = userEvent.setup();
-    fetchMock.mockResolvedValue(jsonResponse(200, makeLoo({ name: "Renamed" })));
-    renderEdit(makeLoo(), { skipReview: true });
-    await changeName(user, "Renamed");
-    await user.click(saveButton());
-    expect(screen.queryByRole("dialog")).toBeNull();
-    await waitFor(() => expect(locationStub.href).toBe(`/loos/${LOO_ID}?saved=1`));
-  });
 
   it("lists the answered questions for a new toilet", async () => {
     const user = userEvent.setup();

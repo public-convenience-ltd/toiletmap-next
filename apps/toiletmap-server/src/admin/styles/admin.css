@@ -242,11 +242,6 @@
   font-size: var(--text--1);
 }
 
-.admin-warning {
-  color: var(--color-text-error);
-  font-weight: 600;
-}
-
 /* Submitted text, kept as it was typed. */
 .admin-pre {
   margin-inline: 0;
@@ -264,28 +259,11 @@
   list-style: none;
 }
 
-/* A bordered row: text on the left, actions on the right, wrapping on small screens. */
-.admin-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-2xs) var(--space-s);
-  padding: var(--space-xs) var(--space-s);
-  border: var(--admin-hairline) solid var(--admin-rule);
-  border-radius: var(--radius-md);
-}
-
 /* A plain bordered box (a nested disclosure). */
 .admin-box {
   padding: var(--space-xs) var(--space-s);
   border: var(--admin-hairline) solid var(--admin-rule);
   border-radius: var(--radius-md);
-}
-
-.admin-row[aria-current="true"] {
-  border-color: var(--color-primary-navy);
-  background: var(--color-frost-ice);
 }
 
 /* ------------------------------------------------- Review queue and feedback */
@@ -754,23 +732,6 @@
 }
 
 /* Before and after values (pending changes, history). */
-.admin-diff-table {
-  border-collapse: collapse;
-  font-size: var(--text--1);
-}
-
-.admin-diff-table th,
-.admin-diff-table td {
-  padding: var(--space-3xs) var(--space-xs) var(--space-3xs) 0;
-  text-align: start;
-  vertical-align: top;
-}
-
-.admin-diff-table th {
-  color: var(--color-text-muted);
-  font-weight: 600;
-}
-
 .admin-diff__before {
   color: var(--color-text-muted);
   text-decoration: line-through;
@@ -1264,16 +1225,6 @@ select.input {
 
 .admin-chips .tag:not(.tag--active) {
   background: var(--color-base-white);
-}
-
-.admin-list--tight {
-  gap: var(--space-2xs);
-}
-
-@media (min-width: 768px) {
-  .admin-columns--even {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
 }
 
 .stack > .admin-page-header {

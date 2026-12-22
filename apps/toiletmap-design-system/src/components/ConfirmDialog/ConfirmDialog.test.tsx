@@ -83,12 +83,10 @@ describe("ConfirmDialog", () => {
     expect(dialog()?.getAttribute("role")).toBe("dialog");
   });
 
-  it("renders into document.body by default, or in place", () => {
+  it("renders into document.body, not in place", () => {
     renderDialog();
     expect(container.querySelector(".confirm-dialog")).toBeNull();
     expect(document.body.querySelector(":scope > .confirm-dialog")).not.toBeNull();
-    renderDialog({ portal: false });
-    expect(container.querySelector(".confirm-dialog")).not.toBeNull();
   });
 
   it("puts the primary first, then the secondary", () => {
@@ -172,18 +170,6 @@ describe("ConfirmDialog", () => {
     expect(closeButton().getAttribute("aria-label")).toBe("Close");
   });
 
-  it("can ignore Escape and the backdrop, and hide the close button", () => {
-    const { onCancel } = renderDialog({
-      closeOnEscape: false,
-      closeOnBackdrop: false,
-      showCloseButton: false,
-    });
-    key(confirmButton(), "Escape");
-    act(() => backdrop().click());
-    expect(onCancel).not.toHaveBeenCalled();
-    expect(document.querySelector(".confirm-dialog__close")).toBeNull();
-  });
-
   it("keeps Escape from reaching the page behind (e.g. a panel that collapses on Escape)", () => {
     const outer = vi.fn();
     document.addEventListener("keydown", outer);
@@ -195,7 +181,8 @@ describe("ConfirmDialog", () => {
   });
 
   it("keeps focus in the dialog when the backdrop is pressed and the dialog stays open", () => {
-    renderDialog({ closeOnBackdrop: false });
+    // The handlers here leave it open, as a caller may.
+    renderDialog();
     expect(document.activeElement).toBe(confirmButton());
     // A press on the backdrop would blur the focused button (focus to the body): it doesn't.
     const down = new MouseEvent("mousedown", { bubbles: true, cancelable: true });
@@ -243,11 +230,12 @@ describe("ConfirmDialog", () => {
   });
 
   it("keeps Tab inside the dialog", () => {
-    renderDialog({ showCloseButton: false });
+    renderDialog();
+    // The close button is the first stop and the secondary the last.
     cancelButton().focus();
     key(cancelButton(), "Tab");
-    expect(document.activeElement).toBe(confirmButton());
-    key(confirmButton(), "Tab", { shiftKey: true });
+    expect(document.activeElement).toBe(closeButton());
+    key(closeButton(), "Tab", { shiftKey: true });
     expect(document.activeElement).toBe(cancelButton());
   });
 

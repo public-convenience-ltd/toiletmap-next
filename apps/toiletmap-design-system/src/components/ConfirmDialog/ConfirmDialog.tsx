@@ -34,22 +34,12 @@ export interface ConfirmDialogProps {
    * is answered (a list of changes to check), so a second Enter can't confirm it unread.
    */
   initialFocus?: "confirm" | "cancel" | "title" | RefObject<HTMLElement>;
-  /** Defaults to true. */
-  closeOnEscape?: boolean;
-  /** Defaults to true. */
-  closeOnBackdrop?: boolean;
-  /** Shows a close (×) button that calls `onDismiss`. Defaults to true. */
-  showCloseButton?: boolean;
-  /** Accessible name of the close button. Defaults to "Close". */
-  closeLabel?: string;
   /** Busy from outside (e.g. a save already in flight), as well as while `onConfirm` runs. */
   busy?: boolean;
   /** The primary button's text while busy, e.g. "Saving…". Defaults to `confirmLabel`. */
   busyLabel?: string;
   /** "alertdialog" (the default) for questions that interrupt; "dialog" otherwise. */
   role?: "alertdialog" | "dialog";
-  /** Renders into document.body (the default), clear of any transformed or clipped parent. */
-  portal?: boolean;
   /** Extra content under the body, above the buttons (e.g. a field or a list). */
   extra?: ComponentChildren;
   id?: string;
@@ -94,19 +84,20 @@ const isThenable = (value: unknown): value is PromiseLike<unknown> =>
   !!value && typeof (value as PromiseLike<unknown>).then === "function";
 
 /**
- * An "are you sure?" dialog: a title, a sentence of explanation and two buttons.
+ * An "are you sure?" dialog: a title, a sentence of explanation and two buttons. It renders into
+ * document.body, clear of any transformed or clipped parent.
  *
  * - A centred modal on wide screens; a bottom sheet on narrow or touch screens.
  * - Modal: focus moves in on open and Tab stays inside; the page behind can't scroll; focus
  *   goes back to where it was on close (unless the action moved it somewhere on purpose).
- * - Escape, the backdrop and the × all dismiss (each can be turned off). Keys pressed inside
- *   don't reach the page, so an Escape here doesn't also close a panel behind it.
+ * - Escape, the backdrop and the × all dismiss. Keys pressed inside don't reach the page, so an
+ *   Escape here doesn't also close a panel behind it.
  * - Primary first in the DOM (and on top when stacked on a phone); on wide screens it sits
  *   on the right, with the secondary to its left.
  */
 export default function ConfirmDialog(props: ConfirmDialogProps) {
   if (!props.open) return null;
-  if (props.portal === false || typeof document === "undefined") return <OpenDialog {...props} />;
+  if (typeof document === "undefined") return <OpenDialog {...props} />;
   return createPortal(<OpenDialog {...props} />, document.body);
 }
 
@@ -120,10 +111,6 @@ function OpenDialog({
   onDismiss,
   tone = "default",
   initialFocus,
-  closeOnEscape = true,
-  closeOnBackdrop = true,
-  showCloseButton = true,
-  closeLabel = "Close",
   busy = false,
   busyLabel,
   role = "alertdialog",
@@ -144,8 +131,8 @@ function OpenDialog({
   const destructive = tone === "destructive";
 
   const dismiss = onDismiss ?? onCancel;
-  const latest = useRef({ dismiss, isBusy, closeOnEscape });
-  latest.current = { dismiss, isBusy, closeOnEscape };
+  const latest = useRef({ dismiss, isBusy });
+  latest.current = { dismiss, isBusy };
 
   // Focus in on open, back out on close; lock the page's scroll while open.
   // Runs once per opening (the dialog unmounts when closed); initialFocus is read on open only.
@@ -191,7 +178,7 @@ function OpenDialog({
       event.preventDefault();
       event.stopPropagation();
       panelRef.current?.focus();
-      if (latest.current.closeOnEscape) requestDismiss();
+      requestDismiss();
     };
     document.addEventListener("keydown", onDocumentKeyDown, true);
 
@@ -237,7 +224,7 @@ function OpenDialog({
     if (event.key === "Escape") {
       event.preventDefault();
       event.stopPropagation();
-      if (latest.current.closeOnEscape) requestDismiss();
+      requestDismiss();
       return;
     }
     if (event.key !== "Tab") return;
@@ -284,16 +271,14 @@ function OpenDialog({
         >
           {title}
         </h2>
-        {showCloseButton && (
-          <IconButton
-            class="confirm-dialog__close"
-            icon="xmark"
-            size="medium"
-            aria-label={closeLabel}
-            aria-disabled={isBusy || undefined}
-            onClick={requestDismiss}
-          />
-        )}
+        <IconButton
+          class="confirm-dialog__close"
+          icon="xmark"
+          size="medium"
+          aria-label="Close"
+          aria-disabled={isBusy || undefined}
+          onClick={requestDismiss}
+        />
       </div>
       {hasBody && (
         <div id={bodyId} class="confirm-dialog__body">
@@ -343,7 +328,7 @@ function OpenDialog({
         // Tab and Escape would go to the page behind), e.g. while it is busy and stays open.
         onMouseDown={(event) => event.preventDefault()}
         onClick={() => {
-          if (closeOnBackdrop) requestDismiss();
+          requestDismiss();
           const panel = panelRef.current;
           if (mounted.current && panel && !panel.contains(document.activeElement)) panel.focus();
         }}
