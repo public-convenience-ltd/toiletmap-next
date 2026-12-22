@@ -54,7 +54,7 @@ describe("Client Worker SSR HTML Render", () => {
 
       const flutter = await worker.fetch(
         new Request("https://www.toiletmap.org.uk/api/?query=%7B__typename%7D", {
-          headers: { cookie: "access_token=secret" },
+          headers: { cookie: "__Host-access_token=secret" },
         }),
         bindings,
         ctx,
@@ -67,7 +67,7 @@ describe("Client Worker SSR HTML Render", () => {
           headers: {
             origin: "https://explorer.toiletmap.org.uk",
             "content-type": "application/json",
-            cookie: "access_token=secret",
+            cookie: "__Host-access_token=secret",
           },
           body: '{"query":"{ __typename }"}',
         }),

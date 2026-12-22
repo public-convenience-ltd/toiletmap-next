@@ -227,7 +227,7 @@ describe("GET /auth/logout", () => {
 
   it("clears every session cookie: the tokens httpOnly, the flags readable, all secure on /", async () => {
     const { cookies } = await logoutWith();
-    expect(cookies.delete.mock.calls.map(([name]) => name).sort()).toEqual([...SESSION].sort());
+    expect(new Set(cookies.delete.mock.calls.map(([name]) => name))).toEqual(new Set(SESSION));
     expect(cookies.jar.size).toBe(0);
     const opts = (name: string) => cookies.delete.mock.calls.find(([n]) => n === name)?.[1];
     for (const name of ["id_token", "access_token"]) {
@@ -264,6 +264,107 @@ describe("GET /auth/logout", () => {
     const { res, cookies } = await logoutWith();
     expect(res.headers.get("Location")).toBe("/");
     expect(cookies.jar.size).toBe(0);
+  });
+});
+
+/**
+ * A deployed build (import.meta.env.DEV false), where the names have the `__Host-` prefix. The
+ * tests above run as `astro dev`, on plain names. Browsers ignore a `__Host-` Set-Cookie, a
+ * deletion included, without Secure and Path=/, or with a Domain.
+ */
+describe("a deployed build's cookies", () => {
+  const load = async () => {
+    vi.stubEnv("DEV", false);
+    vi.resetModules();
+    const [workers, { GET: login }, { GET: callback }, { GET: logout }] = await Promise.all([
+      import("cloudflare:workers"),
+      import("./login"),
+      import("./callback"),
+      import("./logout"),
+    ]);
+    Object.assign(workers.env, env);
+    return { login, callback, logout };
+  };
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.resetModules();
+  });
+
+  const expectAcceptable = (cookies: ReturnType<typeof makeCookies>) => {
+    const calls = [
+      ...cookies.set.mock.calls.map(([name, , opts]) => ({ name, opts })),
+      ...cookies.delete.mock.calls.map(([name, opts]) => ({ name, opts })),
+    ].filter(({ name }) => name.startsWith("__Host-"));
+    expect(calls.length).toBeGreaterThan(0);
+    for (const { name, opts } of calls) {
+      expect(opts, name).toMatchObject({ secure: true, path: "/" });
+      expect(opts, name).not.toHaveProperty("domain");
+    }
+  };
+
+  const signIn = async (jar: Record<string, string>) => {
+    const { callback } = await load();
+    const accessToken = jwt({ exp: 4_000_000_000, permissions: ["access:admin"] });
+    stubFetch(() => Response.json({ access_token: accessToken, id_token: "id.token.x" }));
+    const cookies = makeCookies(jar);
+    const rewrite = vi.fn();
+    await call(callback, {
+      cookies,
+      redirect,
+      locals: {},
+      rewrite,
+      url: new URL("https://site.example/auth/callback?code=abc&state=state-1"),
+    });
+    return { cookies, rewrite, accessToken };
+  };
+
+  it("sign-in starts with prefixed state, nonce and returnTo cookies", async () => {
+    const { login } = await load();
+    for (const query of ["?returnTo=%2Fabout", ""]) {
+      const cookies = makeCookies();
+      await call(login, {
+        cookies,
+        redirect,
+        url: new URL(`https://site.example/auth/login${query}`),
+      });
+      expect([...cookies.jar.keys()].sort()).toEqual([
+        "__Host-auth_nonce",
+        ...(query ? ["__Host-auth_return_to"] : []),
+        "__Host-auth_state",
+      ]);
+      expectAcceptable(cookies);
+    }
+  });
+
+  it("the callback reads those, clears them and sets a prefixed session", async () => {
+    const { cookies, accessToken } = await signIn({
+      "__Host-auth_state": "state-1",
+      "__Host-auth_nonce": "nonce-123",
+      "__Host-auth_return_to": "/about",
+    });
+    expect(Object.fromEntries(cookies.jar)).toEqual({
+      "__Host-access_token": accessToken,
+      "__Host-signed_in": "1",
+      "__Host-admin_link": "1",
+    });
+    expectAcceptable(cookies);
+  });
+
+  it("the callback ignores a state cookie with the plain name", async () => {
+    const { cookies, rewrite } = await signIn({ auth_state: "state-1", auth_nonce: "nonce-123" });
+    expect(rewrite).toHaveBeenCalledWith("/auth/error");
+    expect(cookies.set).not.toHaveBeenCalled();
+  });
+
+  it("sign-out clears the prefixed names, and the plain ones earlier sessions had", async () => {
+    const { logout } = await load();
+    const plain = ["access_token", "id_token", "signed_in", "admin_link"];
+    const prefixed = ["__Host-access_token", "__Host-signed_in", "__Host-admin_link"];
+    const cookies = makeCookies(Object.fromEntries([...plain, ...prefixed].map((n) => [n, "x"])));
+    await call(logout, { cookies, redirect, url: new URL("https://site.example/auth/logout") });
+    expect(cookies.jar.size).toBe(0);
+    expectAcceptable(cookies);
   });
 });
 

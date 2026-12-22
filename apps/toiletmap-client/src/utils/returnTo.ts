@@ -6,9 +6,10 @@
  */
 
 import { isRecord } from "../lib/guards";
+import { hostCookieName } from "./session";
 
 /** Name of the short-lived httpOnly cookie that carries `returnTo` through the Auth0 round trip. */
-export const RETURN_TO_COOKIE = "auth_return_to";
+export const RETURN_TO_COOKIE = hostCookieName("auth_return_to");
 
 /** Used when a token has no readable `exp` claim. */
 export const DEFAULT_SESSION_MAX_AGE_SECONDS = 3600;

@@ -43,6 +43,14 @@ only supplies `name`, `nickname` and `email`, after it is verified and only when
 matches. A session whose access token fails to verify is cleared, and an add, edit, report or
 restore in it is refused with 401 `session_expired`.
 
+**Cookie names**: outside local development every sign-in cookie of both workers, the
+short-lived `state` and `nonce` ones included, is named `__Host-<name>`, and only that name is
+read. Browsers accept such a cookie only from the exact host, over HTTPS, so another subdomain
+cannot plant a session. These docs leave the prefix out. `http://localhost` cannot use it and
+keeps the plain names. The server decides by `ENVIRONMENT` (`hostCookieName` in
+`src/auth/session.ts`), the site by whether it is a build or `astro dev` (`hostCookieName` in
+`apps/toiletmap-client/src/utils/session.ts`). Signing out clears both names.
+
 **CSRF**: a cookie-authenticated request under `/admin` or `/api` that is not GET, HEAD or
 OPTIONS must come from the same origin (`src/middleware/csrf.ts`). Bearer and anonymous
 requests are not affected.

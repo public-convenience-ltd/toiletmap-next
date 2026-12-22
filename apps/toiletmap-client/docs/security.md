@@ -210,7 +210,8 @@ kept (`src/pages/feedback.ts`).
   are value-less flags
   (`src/utils/session.ts`): `signed_in=1`, and `admin_link=1` when the access token's
   `permissions` claim has `access:admin` (deleted otherwise), which only shows the menu's
-  "Admin" link. Page scripts never see a name, email or sub.
+  "Admin" link. Page scripts never see a name, email or sub. Deployed, every one of these
+  cookies has the `__Host-` prefix ([cookie names](../../../docs/auth.md#server-middleware)).
   Pages that show "You suggested a change" notices get only `pendingAccountKey`
   (`src/server/pendingAccount.ts`), a truncated hash of a fixed prefix and the sub, to match
   those notices on this device.

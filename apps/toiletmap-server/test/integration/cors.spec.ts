@@ -37,7 +37,10 @@ describe("CORS", () => {
   it("never allows a *.workers.dev origin, even when the config still has the wildcard", async () => {
     const env = { ALLOWED_ORIGINS: WITH_WILDCARD, ENVIRONMENT: "production" as const };
     const origin = "https://attacker-toiletmap-client.gbtoiletmap.workers.dev";
-    for (const init of [{ headers: { Cookie: sessionCookie({ sub: "auth0|cors" }) } }, preflight]) {
+    for (const init of [
+      { headers: { Cookie: sessionCookie({ sub: "auth0|cors", deployed: true }) } },
+      preflight,
+    ]) {
       const response = await request("/api/areas", origin, env, init);
       expect(response.headers.get("access-control-allow-origin")).toBeNull();
       expect(response.headers.get("access-control-allow-credentials")).toBeNull();

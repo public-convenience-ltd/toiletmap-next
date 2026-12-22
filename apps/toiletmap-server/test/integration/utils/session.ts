@@ -10,6 +10,8 @@ export interface SessionCookieOptions {
   permissions?: string[] | null;
   /** Profile claims carried by the id_token (the server reads name and email from it). */
   profile?: { name?: string; nickname?: string; email?: string };
+  /** For a worker whose ENVIRONMENT is not `development`: the cookies' `__Host-` names. */
+  deployed?: boolean;
 }
 
 /** The claims to put in a test token (see auth-server.ts's `issueToken`). */
@@ -39,12 +41,18 @@ export const queuedBearer = (sub = "queued-writer@clients", claims: TokenClaims 
  * The cookies the admin sign-in sets (src/admin/auth.ts): an access token for
  * the API audience and an id_token for the client id, nothing else.
  */
-export const sessionCookie = ({ sub, permissions = [], profile = {} }: SessionCookieOptions) => {
+export const sessionCookie = ({
+  sub,
+  permissions = [],
+  profile = {},
+  deployed = false,
+}: SessionCookieOptions) => {
   const { issueToken } = getTestContext();
   const claims = permissions === null ? { sub } : { sub, permissions };
   const accessToken = issueToken(claims);
   const idToken = issueToken({ ...claims, ...profile, aud: process.env.AUTH0_CLIENT_ID });
-  return `id_token=${idToken}; access_token=${accessToken}`;
+  const prefix = deployed ? "__Host-" : "";
+  return `${prefix}id_token=${idToken}; ${prefix}access_token=${accessToken}`;
 };
 
 /**

@@ -1,6 +1,7 @@
 import { env } from "cloudflare:workers";
 import type { APIRoute } from "astro";
 import { RETURN_TO_COOKIE, safeReturnTo } from "../../utils/returnTo";
+import { AUTH_NONCE_COOKIE, AUTH_STATE_COOKIE } from "../../utils/session";
 
 const generateToken = () => {
   const bytes = crypto.getRandomValues(new Uint8Array(16));
@@ -19,8 +20,8 @@ export const GET: APIRoute = ({ cookies, redirect, url }) => {
   const state = generateToken();
   const nonce = generateToken();
 
-  cookies.set("auth_state", state, SHORT_LIVED_COOKIE_OPTS);
-  cookies.set("auth_nonce", nonce, SHORT_LIVED_COOKIE_OPTS);
+  cookies.set(AUTH_STATE_COOKIE, state, SHORT_LIVED_COOKIE_OPTS);
+  cookies.set(AUTH_NONCE_COOKIE, nonce, SHORT_LIVED_COOKIE_OPTS);
 
   // Where to go after signing in. Only same-origin relative paths are kept, so this can't
   // be used as an open redirect; anything else falls back to the home page.
@@ -28,7 +29,7 @@ export const GET: APIRoute = ({ cookies, redirect, url }) => {
   if (returnTo) {
     cookies.set(RETURN_TO_COOKIE, returnTo, SHORT_LIVED_COOKIE_OPTS);
   } else {
-    cookies.delete(RETURN_TO_COOKIE, { path: "/" });
+    cookies.delete(RETURN_TO_COOKIE, { path: "/", secure: true });
   }
 
   const authUrl = new URL(`${env.AUTH0_ISSUER_BASE_URL}authorize`);

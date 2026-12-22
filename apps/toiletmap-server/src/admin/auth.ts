@@ -3,7 +3,7 @@ import { fetchWithTimeout } from "@toiletmap/auth/fetch-timeout";
 import { auth0TokenResponseSchema } from "@toiletmap/auth/token-response";
 import type { Context } from "hono";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
-import { clearSessionCookies, setSessionCookies } from "../auth/session";
+import { clearSessionCookies, hostCookieName, setSessionCookies } from "../auth/session";
 import type { Env } from "../types";
 import { constantTimeEquals } from "../utils/constant-time";
 import { errorForLog, logger } from "../utils/logger";
@@ -43,14 +43,14 @@ const generateRandomToken = () => {
 };
 
 const setEphemeralCookie = (c: Context<{ Bindings: Env }>, name: string, value: string) => {
-  setCookie(c, name, value, {
+  setCookie(c, hostCookieName(c, name), value, {
     ...cookieOptions,
     maxAge: EPHEMERAL_COOKIE_TTL_SECONDS,
   });
 };
 
 const clearEphemeralCookie = (c: Context<{ Bindings: Env }>, name: string) => {
-  deleteCookie(c, name, cookieOptions);
+  deleteCookie(c, hostCookieName(c, name), cookieOptions);
 };
 
 export const login = (c: Context<{ Bindings: Env }>) => {
@@ -76,8 +76,8 @@ export const login = (c: Context<{ Bindings: Env }>) => {
 export const callback = async (c: Context<{ Bindings: Env }>) => {
   const code = c.req.query("code");
   const returnedState = c.req.query("state");
-  const storedState = getCookie(c, STATE_COOKIE_NAME);
-  const storedNonce = getCookie(c, NONCE_COOKIE_NAME);
+  const storedState = getCookie(c, hostCookieName(c, STATE_COOKIE_NAME));
+  const storedNonce = getCookie(c, hostCookieName(c, NONCE_COOKIE_NAME));
   const redirectUri = resolveRedirectUri(c);
 
   clearEphemeralCookie(c, STATE_COOKIE_NAME);

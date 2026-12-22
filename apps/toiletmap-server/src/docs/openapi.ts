@@ -205,9 +205,9 @@ export const buildOpenApiDocument = (): OpenAPIObject => {
         cookieAuth: {
           type: "apiKey",
           in: "cookie",
-          name: "access_token",
+          name: "__Host-access_token",
           description:
-            "Session cookie issued via `/admin/login`: the Auth0 access-token JWT, the session's only credential. The `id_token` cookie only supplies profile claims (name, email). A request other than GET, HEAD or OPTIONS that carries the session cookie must be same-origin, or it gets 403 `csrf`.",
+            "Session cookie issued via `/admin/login`: the Auth0 access-token JWT, the session's only credential. The `__Host-id_token` cookie only supplies profile claims (name, email). In local development the names have no `__Host-`. A request other than GET, HEAD or OPTIONS that carries the session cookie must be same-origin, or it gets 403 `csrf`.",
         },
       },
       // Every component is generated (./components.ts); none is written by hand here.
