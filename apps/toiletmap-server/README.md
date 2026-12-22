@@ -118,6 +118,65 @@ in a later pull request. If the `/dump` tuple changes, bump `MAP_CACHE_SCHEMA_VE
    against its schema), and a row in [read caching](../../docs/architecture.md#read-caching)
    for a GET.
 
+### Adding a field to a toilet
+
+A yes/no field, such as `babyChange`, touches the database, the server and the site. The typecheck
+finds most of the places to change, but **not** the ones marked ⚠: nothing fails if you forget
+those. Search the code for `babyChange` and `baby_change` to see a finished field.
+
+**Database**
+
+1. Add a nullable column in a migration and to `prisma/schema.prisma`
+   ([migrations](../../docs/deployment.md#migrations)), then run `pnpm prisma:generate`. `null`
+   means unknown.
+2. ⚠ Add the column to the list of columns put back in
+   [`revert-by-account.sql`](../../docs/runbooks/sql/revert-by-account.sql). Without it, a revert
+   leaves the vandal's value.
+
+**Server**
+
+3. Add the field to `LooCommonSchema` in `packages/api-contract/src/loo.ts` (what the API sends)
+   and to the write fields in `src/routes/loos/schemas.ts` (what it accepts).
+4. Run this package's `pnpm typecheck` and fix what it names, until it passes: in
+   `src/services/loo/`, `toiletsRowShape` (`types.ts`), `BASE_COLUMNS` (`sql.ts`),
+   `mapSharedLooFields` (`mappers.ts`) and `MUTATION_COLUMNS` (`mutation.ts`); and the review
+   queue's `FIELD_LABELS` (`src/admin/pages/pending/format.ts`). `pnpm typecheck:test` then names
+   the test fixtures.
+5. ⚠ Add it to `TRI_STATE_FIELDS` in that same `format.ts`. Without it, the queue shows `true`
+   and `None` instead of "Yes" and "Not known".
+6. ⚠ Show it on the admin's toilet page (`src/admin/pages/loos/detail.tsx`). For its history, add
+   a label to `diffLabelMap` (`src/admin/utils/diff-format.ts`) if the column name does not read
+   well.
+
+**Site**
+
+7. Run `pnpm --filter toiletmap-client typecheck` and fix what it names: the label, icon and
+   description in `apps/toiletmap-client/src/api/looFeatures.ts`, and `PageLooSchema` in
+   `apps/toiletmap-client/src/server/loadLoo.ts`.
+8. ⚠ To ask for it in the add and edit form, add it to `TRI_STATE_FIELDS` in
+   `apps/toiletmap-client/src/components/LooForm/payload.ts`. The typecheck then names
+   `FIELD_LABELS` and the review sheet's `FIELD_ORDER`. ⚠ It does not name the form's own
+   `FIELD_ORDER` or the question itself, both in `LooForm.tsx`: without the question, every new
+   toilet is sent with the field as `null`.
+   Two tests that list a new toilet's whole payload then need it too (`payload.test.ts` and
+   `LooForm.test.tsx`).
+9. ⚠ Show it in the details panel: `getFeatureGroups` in
+   `apps/toiletmap-client/src/components/ToiletDetailsPanel/format.ts`.
+
+**API documents**
+
+10. Run `pnpm docs:generate`, then `pnpm api:baseline`. Both diffs must only add lines
+    ([compatibility](#compatibility)).
+
+**Leave alone, or decide first**
+
+- Legacy GraphQL is frozen: never add the field there.
+- The dataset export is an allowlist, so the field is not in it. Adding it publishes it, and
+  changes a file format other people rely on: agree that first.
+- Search filters, the map's filter bits (`FILTER_BITS`), statistics and the explorer are each a
+  separate choice. Browsers keep saved map tuples, which would lack a new filter bit, so bump
+  `MAP_CACHE_SCHEMA_VERSION` with it.
+
 ### API input limits
 
 These apply to every caller. Constants are in `src/common/constants.ts`, or in
@@ -267,11 +326,13 @@ open it: [admin access](../../docs/auth.md#admin-access).
   fails if they do. Their types come from the server with `import type` (the page config
   from `loosPageConfig()`, search results from `@toiletmap/api-contract`).
   `tsconfig.island.json` checks them as the browser build sees them: DOM and ES2020 only,
-  no Node or Workers types, and `hono/jsx/dom` for every file they reach.
+  no Node or Workers types, and `hono/jsx/dom` for every file they reach. The admin's
+  [strict CSP](../toiletmap-client/docs/security.md#the-server-worker) allows no inline script, so
+  give an island its data in a `type="application/json"` block.
 - **Styling.** The admin looks like the site. `src/admin/styles.ts` imports the design
   system's `fonts.css` (Open Sans, built into `public/admin/fonts/` with its licence,
   `open-sans-LICENSE.txt`), its `stylesheet.css` and `src/admin/styles/admin.css` (page
-  layout). The font files keep fixed names, like `styles.css`, so they get Cloudflare's
+  layout; use the design tokens, and name any fixed size as a `:root` property). The font files keep fixed names, like `styles.css`, so they get Cloudflare's
   default static-asset caching (`public, max-age=0, must-revalidate` with an ETag): each
   admin page load revalidates them. The design system's components are Preact, so `src/admin/components/ds.tsx` holds Hono JSX copies of
   the ones the admin uses. `test/unit/admin-ds.test.ts` fails on a class the stylesheets do
@@ -287,7 +348,9 @@ open it: [admin access](../../docs/auth.md#admin-access).
   `deploy-preview.yml`) and the production client otherwise.
   Without a valid value the links are hidden. The two workers keep separate sessions, so an
   admin may need to sign in on the site too.
-- **Overview.** `/admin` opens on aggregate figures from `InsightsService`
+- **Feedback** is deleted from its list, `/admin/feedback`: a `<details>` form posts
+  `confirm=delete` to `POST /admin/feedback/:id/delete`.
+- **Overview.** The toilet list is `/admin/loos`. `/admin` opens on aggregate figures from `InsightsService`
   (`src/services/insights/`): what needs doing, map health, recent activity and the areas
   most likely to be out of date. It reads no per-person data, and
   `test/integration/insights.spec.ts` checks none reaches the page. To find what one person

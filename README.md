@@ -24,16 +24,34 @@ by Public Convenience Ltd. This monorepo holds:
 The three packages export their TypeScript source (`exports` in each `package.json`), so they
 have no build step.
 
+## New here?
+
+Read in this order. The first two are enough to start.
+
+1. [Architecture](docs/architecture.md): "In one minute", the diagram and "Words used below".
+2. [Run it locally](#run-it-locally), and click around the map and `/admin`.
+3. The README of the part you will change: the [website](apps/toiletmap-client/README.md), the
+   [API and admin](apps/toiletmap-server/README.md), the
+   [design system](apps/toiletmap-design-system/README.md) or the
+   [mobile app](apps/toiletmap-app/README.md).
+4. [Write safety](docs/write-safety.md), if your change touches adding, editing or reviewing
+   toilets.
+5. Before you open a pull request: [Contributing](#contributing) and
+   [Testing](docs/testing.md).
+
 ## Run it locally
 
-1. Install Docker. Run `nvm use` (Node version from `.nvmrc`) and `corepack enable` (the pnpm
-   version is pinned in `package.json`).
+1. Install Docker and start it: it must be running for steps 2 and 3. Run `nvm use` (Node
+   version from `.nvmrc`) and `corepack enable` (the pnpm version is pinned in `package.json`).
 2. `pnpm bootstrap`: installs dependencies, turns on the pre-commit hook, copies the server's
    `.env` from its example if missing, generates the Prisma clients, starts the local Supabase
    database and applies new migrations. Safe to re-run.
 3. `pnpm dev`: the API and `/admin` on http://localhost:8787, the site on
    http://localhost:4321 and a mock Auth0 on http://127.0.0.1:44555, in one terminal.
-4. Sign in on the mock Auth0 page: "Continue as Test User" (an admin) or "Sign in as Test
+4. Open the map. It starts in central London, where the local database has two toilets. The
+   database is seeded with about fifteen real-looking toilets around the UK
+   (`apps/toiletmap-server/supabase/seed.sql`), not the live data, so most of the map is empty.
+5. Sign in on the mock Auth0 page: "Continue as Test User" (an admin) or "Sign in as Test
    Contributor". For tokens and real Auth0, see [docs/auth.md](docs/auth.md#local-development).
 
 Notes:
