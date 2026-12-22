@@ -245,8 +245,8 @@ not redeploy: push a commit.
 
 Every third-party action is pinned to a full commit SHA with its version in a comment
 (`uses: actions/checkout@<sha> # v4.4.0`). `renovate.json` is set up to update both
-(`pinDigests: true`), but the Renovate app is not running on this repository yet, so update them
-by hand until it is. The actionlint and zizmor images in the `Workflow Lint` job are pinned by
+(`pinDigests: true`), but it has not opened a pull request here so far, so update them by hand
+until it does. The actionlint and zizmor images in the `Workflow Lint` job are pinned by
 digest inside `run:` lines, which `renovate.json` does not cover: always bump those by hand. CI is
 read-only (`contents: read`). The other workflows default to no permissions, and each job
 asks for what it needs. The `Workflow Lint` CI job runs both linters; locally:
