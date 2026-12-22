@@ -88,8 +88,6 @@ export interface LooFormProps {
   pendingAccount?: string | null;
   /** Where the add picker opens (from `?lat&lng&zoom`). The picker falls back to the URL itself. */
   initialView?: MapView | null;
-  /** Save straight away instead of showing the "Check your changes" sheet. */
-  skipReview?: boolean;
 }
 
 type FormErrors = Partial<Record<LooFormField, string>>;
@@ -293,7 +291,6 @@ export default function LooForm({
   largeMovesDirect = false,
   pendingAccount = null,
   initialView,
-  skipReview = false,
 }: LooFormProps) {
   const storageKey = draftKey(mode === "edit" ? looId : null);
   const trusted = canWriteDirectly;
@@ -432,15 +429,14 @@ export default function LooForm({
   const dirty = changedFields.length > 0;
   const changeCount = changedKeys.length;
   const canSave = mode === "add" ? dirty : changeCount > 0;
-  const reviewRequired = !skipReview;
   const requiresLocation = mode === "add" || !base.initialForm.location;
   /** A save is in flight, or has succeeded and the page is going. */
   const sending = status.kind === "submitting" || status.kind === "saved";
   /** Nothing more to keep or warn about: the save succeeded, or the outcome replaced the form. */
   const finished = status.kind === "saved" || status.kind === "done";
-  // When a review is required the sheet is the only way to send, so it stays up while the
-  // save runs (and says "Saved" once it has).
-  const reviewOpen = reviewRequired && (status.kind === "reviewing" || sending);
+  // The review sheet is the only way to send, so it stays up while the save runs (and says
+  // "Saved" once it has).
+  const reviewOpen = status.kind === "reviewing" || sending;
   // On a phone with the keyboard up, the action bar would sit on top of the field being typed
   // in: slide it away until the keyboard goes (never with a mouse, and never mid-save).
   const keyboardOpen = useSoftKeyboardOpen(formRef);
@@ -597,37 +593,25 @@ export default function LooForm({
   };
 
   /**
-   * Editing: `f` moves the toilet further than `BIG_MOVE_METERS` from its saved spot, and a
+   * Editing: the form moves the toilet further than `BIG_MOVE_METERS` from its saved spot, and a
    * moderator checks that even though the rest would go live (see `bigMovesChecked`).
    */
-  const moveChecked = (f: LooFormState) => {
-    const saved = base.initialForm.location;
-    return (
-      bigMovesChecked &&
-      mode === "edit" &&
-      !!saved &&
-      !!f.location &&
-      describeMove(saved, f.location).big
-    );
-  };
+  const savedLocation = base.initialForm.location;
+  const bigMoveToReview =
+    bigMovesChecked &&
+    mode === "edit" &&
+    !!savedLocation &&
+    !!form.location &&
+    describeMove(savedLocation, form.location).big;
   /** What the form says a save will do: go live straight away (see `saveNotice`). */
-  const promisesLive = (f: LooFormState) => trusted && !moveChecked(f);
+  const promisesLive = trusted && !bigMoveToReview;
 
-  const save = async (toSave: LooFormState = form) => {
+  const save = async () => {
     if (sending) return;
-    const requestBody =
-      toSave === form
-        ? payload
-        : buildLooPatch({
-            initial: base.initial,
-            initialForm: base.initialForm,
-            form: toSave,
-            mode,
-          }).payload;
     // Signed in at page load (the form is shown to no one else), but the session has ended
     // since (its cookies expire with the access token): sent now, the change would be refused.
     // Keep the draft and ask the visitor to sign in again instead.
-    if (sessionEndedSinceLoad(true)) {
+    if (sessionEndedSinceLoad()) {
       persistDraft();
       showSubmitError({ kind: "auth" }, alertsRef);
       return;
@@ -639,7 +623,7 @@ export default function LooForm({
     const method = mode === "edit" ? "PUT" : "POST";
 
     try {
-      const res = await sendWrite(url, { method, body: requestBody, accept: false });
+      const res = await sendWrite(url, { method, body: payload, accept: false });
       const body = await readJson(res);
       const action = interpretSaveResponse(res.status, body, mode);
 
@@ -655,7 +639,7 @@ export default function LooForm({
             kind: "done",
             outcome: "queued",
             // Told it would go live: say why a moderator checks it instead.
-            explanation: promisesLive(toSave)
+            explanation: promisesLive
               ? queuedExplanation(action.reason, mode === "add" ? "add" : "edit")
               : null,
           });
@@ -683,7 +667,7 @@ export default function LooForm({
               current: action.current,
               fields: conflictingFields({
                 initialForm: base.initialForm,
-                form: toSave,
+                form,
                 current: action.current,
               }),
             },
@@ -736,12 +720,6 @@ export default function LooForm({
     }
   };
 
-  /** The review sheet (or, when it is skipped, the save itself) for `next`. */
-  const proceed = (next: LooFormState) => {
-    if (reviewRequired) setStatus({ kind: "reviewing" });
-    else save(next);
-  };
-
   /**
    * Everything after the location is settled: nothing left to save, or the review sheet (the one
    * confirmation for a move: it lists "Location: Moved 23 m north-east").
@@ -755,7 +733,7 @@ export default function LooForm({
     }).changedKeys;
     // The pin went back where it was and nothing else changed: there is nothing to send.
     if (mode === "edit" && keys.length === 0) return;
-    proceed(next);
+    setStatus({ kind: "reviewing" });
   };
 
   const handleSubmit = async (e: Event) => {
@@ -949,7 +927,6 @@ export default function LooForm({
   // A move over 50 m (`BIG_MOVE_METERS`) checked by a moderator even when the rest goes live
   // (see `bigMovesChecked`): the review sheet says so instead of "Your change will go live
   // straight away".
-  const bigMoveToReview = moveChecked(form);
   // In queue mode, why a moderator checks a signed-in user's change, known before saving.
   const queueModeNote =
     queueMode && !canWriteDirectly
@@ -1363,7 +1340,7 @@ export default function LooForm({
         moderatorChecksMove={bigMoveToReview}
         moderatorNote={queueModeNote}
         onBack={() => setStatus(EDITING)}
-        onConfirm={() => save()}
+        onConfirm={save}
       />
 
       <ConfirmDialog

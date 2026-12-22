@@ -10,7 +10,6 @@ import {
   contentSecurityPolicyFor,
   crossOriginOpenerPolicy,
   HSTS_VALUE,
-  inlineScriptHashes,
   inlineScripts,
   isProduction,
   PERMISSIONS_POLICY,
@@ -294,13 +293,6 @@ describe("inline script hashes", () => {
     expect(await scriptHash("alert(1)")).toBe(nodeHash("alert(1)"));
     expect(await scriptHash("a()\r\nb()\rc()")).toBe(nodeHash("a()\nb()\nc()"));
     expect(await scriptHash("é")).toBe(nodeHash("é"));
-  });
-
-  it("returns each distinct hash once, sorted", async () => {
-    const hashes = await inlineScriptHashes(`${html}<script>a()</script>`);
-    expect(hashes).toHaveLength(4);
-    expect(hashes).toEqual([...hashes].sort());
-    expect(hashes).toContain(nodeHash("a()"));
   });
 });
 

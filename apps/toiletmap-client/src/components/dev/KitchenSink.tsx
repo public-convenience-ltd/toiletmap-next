@@ -89,13 +89,8 @@ const COLOUR_TOKENS = [
   "--color-neutral-grey",
   "--color-text-muted",
   "--color-text-error",
-  "--color-success",
   "--color-destructive",
-  ...TONES.flatMap((tone) => [
-    `--color-${tone}-bg`,
-    `--color-${tone}-border`,
-    `--color-${tone}-icon`,
-  ]),
+  ...TONES.flatMap((tone) => [`--color-${tone}-bg`, `--color-${tone}-border`]),
 ];
 
 const SPACES = ["3xs", "2xs", "xs", "s", "m", "l", "xl", "2xl", "3xl"];
@@ -133,7 +128,7 @@ function Example({ label, children }: { label: string; children: ComponentChildr
   );
 }
 
-type DialogDemo = "default" | "destructive" | "busy" | "locked" | null;
+type DialogDemo = "default" | "destructive" | "busy" | null;
 
 export default function KitchenSink({ logoSrc }: { logoSrc: string }) {
   const [dismissed, setDismissed] = useState<string[]>([]);
@@ -405,9 +400,6 @@ export default function KitchenSink({ logoSrc }: { logoSrc: string }) {
               <Button type="button" variant="secondary" onClick={() => setDialog("busy")}>
                 Busy while saving
               </Button>
-              <Button type="button" variant="secondary" onClick={() => setDialog("locked")}>
-                No Escape or backdrop
-              </Button>
             </div>
             <p class={styles.result} aria-live="polite">
               {dialogResult && `Last choice: ${dialogResult}`}
@@ -448,19 +440,6 @@ export default function KitchenSink({ logoSrc }: { logoSrc: string }) {
             onCancel={() => closeDialog("cancelled")}
           >
             <p>Restoring puts it back on the map for everyone.</p>
-          </ConfirmDialog>
-          <ConfirmDialog
-            open={dialog === "locked"}
-            title="Is the pin on the toilet?"
-            confirmLabel="Yes, it's on the toilet"
-            cancelLabel="Move the map"
-            closeOnEscape={false}
-            closeOnBackdrop={false}
-            showCloseButton={false}
-            onConfirm={() => closeDialog("confirmed the pin")}
-            onCancel={() => closeDialog("moving the map")}
-          >
-            <p>You haven't moved the map, so the pin is where the map opened.</p>
           </ConfirmDialog>
         </Section>
 

@@ -6,7 +6,7 @@ import type { ErrorResponse } from "../common/responses";
 import type { AppContext, AppEnv } from "../types";
 
 interface AdminRoleOptions {
-  unauthorizedResponse?: (c: AppContext, reason: AdminDenialReason) => Response | Promise<Response>;
+  unauthorizedResponse: (c: AppContext, reason: AdminDenialReason) => Response | Promise<Response>;
 }
 
 /**
@@ -16,7 +16,7 @@ interface AdminRoleOptions {
  * the session is kept, and the handler is told why so it does not tell an
  * admin they are not one.
  */
-export const requireAdminRole = (options?: AdminRoleOptions) =>
+export const requireAdminRole = ({ unauthorizedResponse }: AdminRoleOptions) =>
   createMiddleware<AppEnv>(async (c, next) => {
     const user = c.get("user");
     if (!user) return c.json({ message: "Unauthorized" } satisfies ErrorResponse, 401);
@@ -26,11 +26,5 @@ export const requireAdminRole = (options?: AdminRoleOptions) =>
 
     forgetPermissions(user.sub);
     if (access.confirmedDenied) clearSessionCookies(c);
-    const reason = adminDenialReason(c.env, access);
-    if (options?.unauthorizedResponse) return options.unauthorizedResponse(c, reason);
-    const message =
-      reason === "not_admin"
-        ? "Forbidden: Admin role required"
-        : "Forbidden: Admin access could not be confirmed";
-    return c.json({ message } satisfies ErrorResponse, 403);
+    return unauthorizedResponse(c, adminDenialReason(c.env, access));
   });

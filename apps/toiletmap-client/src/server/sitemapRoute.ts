@@ -11,7 +11,11 @@ import { fetchActiveLooIds, sitemapDocument, sitemapEntries, sitemapResponse } f
 export async function handleSitemap(context: APIContext, part: number | null): Promise<Response> {
   let looIds: string[];
   try {
-    looIds = await fetchActiveLooIds(env, context.url);
+    looIds = await fetchActiveLooIds(
+      env,
+      context.url,
+      context.request.headers.get("cf-connecting-ip"),
+    );
   } catch (error) {
     // Better no sitemap for ten minutes than one that silently drops every toilet.
     console.error("Sitemap: could not list toilets:", error);

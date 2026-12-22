@@ -1,20 +1,12 @@
 import { authenticateToken, JwksUnavailableError } from "@toiletmap/auth";
-import type { AppContext, AuthSource, RequestUser } from "../types";
+import type { AppContext, RequestUser } from "../types";
 import { errorForLog, logger } from "../utils/logger";
 import { clearSessionCookies, getSession, type SessionData } from "./session";
 import { fetchUserInfo } from "./userinfo";
 
-export interface AuthResult {
-  user: RequestUser;
-  token: string;
-  source: AuthSource;
-  session?: SessionData | null;
-}
-
-const getAuthorizationHeader = (c: AppContext) =>
-  c.req.header("authorization") ?? c.req.header("Authorization") ?? null;
-
-const extractBearerToken = (headerValue: string | null) => {
+/** The token of `Authorization: Bearer <token>`, or null. */
+const bearerToken = (c: AppContext): string | null => {
+  const headerValue = c.req.header("authorization");
   if (!headerValue?.startsWith("Bearer ")) {
     return null;
   }
@@ -23,8 +15,7 @@ const extractBearerToken = (headerValue: string | null) => {
 };
 
 /** Whether the request sends `Authorization: Bearer <token>`. */
-export const hasBearerToken = (c: AppContext): boolean =>
-  extractBearerToken(getAuthorizationHeader(c)) !== null;
+export const hasBearerToken = (c: AppContext): boolean => bearerToken(c) !== null;
 
 /**
  * The profile claims taken from a verified id_token or from Auth0's
@@ -47,10 +38,6 @@ const mergeProfile = (user: RequestUser, profile: Record<string, string>): Reque
   ...user,
   ...profile,
   sub: user.sub,
-  profile: {
-    ...(user.profile ?? {}),
-    ...profile,
-  },
 });
 
 /**
@@ -101,13 +88,9 @@ const enrichUser = async (
   return mergeProfile(user, pickProfile(userInfo));
 };
 
-const authenticateBearer = async (c: AppContext, token: string): Promise<AuthResult> => {
+const authenticateBearer = async (c: AppContext, token: string): Promise<RequestUser> => {
   const user = await authenticateToken(token, c.env, c.env.AUTH0_AUDIENCE);
-  return {
-    user: await enrichUser(c, user, { accessToken: token }),
-    token,
-    source: "authorization-header",
-  };
+  return enrichUser(c, user, { accessToken: token });
 };
 
 /**
@@ -120,7 +103,7 @@ const authenticateBearer = async (c: AppContext, token: string): Promise<AuthRes
 const authenticateWithSession = async (
   c: AppContext,
   session: SessionData,
-): Promise<AuthResult | null> => {
+): Promise<RequestUser | null> => {
   let user: RequestUser;
   try {
     user = await authenticateToken(session.accessToken, c.env, c.env.AUTH0_AUDIENCE);
@@ -136,19 +119,15 @@ const authenticateWithSession = async (
     return null;
   }
 
-  return {
-    user: await enrichUser(c, user, {
-      accessToken: session.accessToken,
-      idToken: session.idToken,
-    }),
-    token: session.accessToken,
-    source: "session-access-token",
-    session,
-  };
+  return enrichUser(c, user, {
+    accessToken: session.accessToken,
+    idToken: session.idToken,
+  });
 };
 
-export const authenticateRequest = (c: AppContext): Promise<AuthResult | null> => {
-  const headerToken = extractBearerToken(getAuthorizationHeader(c));
+/** The verified caller, or null when the request carries no credentials that count. */
+export const authenticateRequest = (c: AppContext): Promise<RequestUser | null> => {
+  const headerToken = bearerToken(c);
   if (headerToken) {
     return authenticateBearer(c, headerToken);
   }

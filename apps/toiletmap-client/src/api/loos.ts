@@ -36,7 +36,7 @@ const touch = (id: string, entry: DetailEntry) => {
 /**
  * Seeds the detail cache (tests, or a caller that already holds a server
  * response in this page), and saves it on the device. Without an `etag` the
- * next `getLooById` does a full (unconditional) fetch.
+ * next `getLooDetail` does a full (unconditional) fetch.
  */
 export function primeLooDetail(loo: LooDetail, etag: string | null = null): void {
   touch(loo.id, { loo, etag });
@@ -160,14 +160,4 @@ export async function getLooDetail(id: string): Promise<LooDetailResult> {
     console.error("Error getting loo details:", error);
     return await fallback(id, cached);
   }
-}
-
-/**
- * {@link getLooDetail} without the freshness flag: falls back to the cached
- * copy when the request fails, and returns null only on a 404 or when nothing
- * is cached and the request failed. Use getLooDetail where a stale copy must
- * not be mistaken for the server's answer.
- */
-export async function getLooById(id: string): Promise<LooDetail | null> {
-  return (await getLooDetail(id)).loo;
 }

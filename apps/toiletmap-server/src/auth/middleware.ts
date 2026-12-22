@@ -1,9 +1,9 @@
 import { JwksUnavailableError } from "@toiletmap/auth";
 import { createMiddleware } from "hono/factory";
 import type { ErrorResponse } from "../common/responses";
-import type { AppContext, AppEnv } from "../types";
+import type { AppContext, AppEnv, RequestUser } from "../types";
 import { errorForLog, logger } from "../utils/logger";
-import { type AuthResult, authenticateRequest } from "./auth-context";
+import { authenticateRequest } from "./auth-context";
 
 type UnauthorizedHandler = (c: AppContext) => Response | Promise<Response>;
 
@@ -21,10 +21,10 @@ const handleUnauthorized = (c: AppContext, options?: AuthMiddlewareOptions) => {
 
 const createAuthMiddleware = (mode: "optional" | "required", options?: AuthMiddlewareOptions) =>
   createMiddleware<AppEnv>(async (c, next) => {
-    let result: AuthResult | null;
+    let user: RequestUser | null;
 
     try {
-      result = await authenticateRequest(c);
+      user = await authenticateRequest(c);
     } catch (error) {
       // Auth0's signing keys could not be fetched, so the credential can be
       // neither accepted nor refused. Optional-auth routes carry on as
@@ -49,15 +49,14 @@ const createAuthMiddleware = (mode: "optional" | "required", options?: AuthMiddl
       return handleUnauthorized(c, options);
     }
 
-    if (!result) {
+    if (!user) {
       if (mode === "required") {
         return handleUnauthorized(c, options);
       }
       return next();
     }
 
-    c.set("user", result.user);
-    c.set("authSource", result.source);
+    c.set("user", user);
     return next();
   });
 
