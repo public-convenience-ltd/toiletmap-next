@@ -189,23 +189,23 @@ export interface WhoForAnswers {
 
 /**
  * Who the toilets are for, saying only what is known: null when the answers can't tell (both
- * unknown, both no, or one no and the other unknown). `foldsUrinal`: the phrase says "urinal
- * only", so Urinal only gets no row of its own.
+ * unknown, both no, or one no and the other unknown). Urinal only makes it "Men (urinal only)"
+ * unless another answer contradicts that (for women, for everyone, or not for men).
+ * `foldsUrinal`: the phrase already says it, so Urinal only gets no row of its own.
  */
 export function whoFor({ women, men, allGender, urinalOnly }: WhoForAnswers): {
   phrase: WhoFor | null;
   foldsUrinal: boolean;
 } {
+  if (urinalOnly === true && women !== true && men !== false && allGender !== true) {
+    return { phrase: "Men (urinal only)", foldsUrinal: true };
+  }
   let phrase: WhoFor | null = null;
   if (allGender === true || (women === true && men === true)) phrase = "Everyone";
   else if (women === true && men === false) phrase = "Women only";
   else if (men === true && women === false) phrase = "Men only";
   else if (women === true && men === null) phrase = "Women";
   else if (men === true && women === null) phrase = "Men";
-  const menOnly = phrase === "Men only" || phrase === "Men";
-  if (urinalOnly === true && (menOnly || (women === null && men === null && phrase === null))) {
-    return { phrase: "Men (urinal only)", foldsUrinal: true };
-  }
   return { phrase, foldsUrinal: false };
 }
 
@@ -221,25 +221,22 @@ export interface FeatureGroups {
 /**
  * The panel's two groups: who the toilets are for (from Women, Men, Gender neutral and Urinal
  * only: see {@link whoFor}), then the features in the legacy panel's order, RADAR key only for
- * an accessible toilet and free (noPayment) last. Unknown answers get no row. Automatic is
+ * an accessible toilet and free (noPayment) last. Unknown answers get no row. Urinal only gets
+ * one only when it is yes, and then Gender neutral, Children's toilet and Baby changing get
+ * none, whatever their answers: they would hide that there are only urinals. Automatic is
  * stored but not shown on the site.
  */
 export function getFeatureGroups(toilet: LooDetail): FeatureGroups {
   const women = answer(toilet.women);
   const men = answer(toilet.men);
-  const who = whoFor({
-    women,
-    men,
-    allGender: answer(toilet.allGender),
-    urinalOnly: answer(toilet.urinalOnly),
-  });
+  const urinalOnly = answer(toilet.urinalOnly);
+  const who = whoFor({ women, men, allGender: answer(toilet.allGender), urinalOnly });
   const keys: (keyof typeof FEATURE_ICONS)[] = [
     "accessible",
     ...(toilet.accessible === true ? (["radar"] as const) : []),
-    "allGender",
-    "children",
-    "babyChange",
-    ...(who.foldsUrinal ? [] : (["urinalOnly"] as const)),
+    ...(urinalOnly === true ? [] : (["allGender", "children", "babyChange"] as const)),
+    // A no says nothing useful, so it gets no row; an unknown is still asked for.
+    ...(who.foldsUrinal || urinalOnly === false ? [] : (["urinalOnly"] as const)),
     "noPayment",
   ];
   const features: Feature[] = [];

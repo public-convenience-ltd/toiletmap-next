@@ -355,7 +355,7 @@ describe("ToiletDetailsPanel", () => {
           ["Gender neutral", "toilet", "Unavailable", "xmark"],
           ["Children's toilet", "child", "Unavailable", "xmark"],
           ["Baby changing", "baby", "Unavailable", "xmark"],
-          ["Urinal only", "toilet", "Unavailable", "xmark"],
+          // No Urinal only row when it is a no.
           // No Automatic row, though this toilet is automatic: the site does not show it.
           ["Free", "sterling-sign", "Unavailable", "xmark"],
         ]);
@@ -378,7 +378,14 @@ describe("ToiletDetailsPanel", () => {
       it("folds Urinal only into Men (urinal only)", () => {
         renderExpanded({ toilet: { ...known, women: false, urinalOnly: true } });
         expect(whoFor()).toBe("Men (urinal only)");
-        expect(rows().map(([label]) => label)).not.toContain("Urinal only");
+        // Nor the rows that make no sense for urinals.
+        expect(rows().map(([label]) => label)).toEqual(["Accessible", "RADAR key", "Free"]);
+      });
+
+      it("ticks a contradictory Urinal only in its own row", () => {
+        renderExpanded({ toilet: { ...known, urinalOnly: true } });
+        expect(whoFor()).toBe("Everyone");
+        expect(rows()).toContainEqual(["Urinal only", "toilet", "Available", "check"]);
       });
 
       it("leaves out who it is for when that can't be told, and asks for it", () => {

@@ -37,7 +37,7 @@ export interface FeaturesProps {
  * "These toilets are for…" (one phrase), then "Features": one row per known answer, its icon
  * and label on the left, a tick or cross on the right (a toilet's: getFeatureGroups; a basic
  * panel's: maskFeatureGroups). A group with nothing to say is left out, and unknown answers
- * get no row: "Know more? Add details" asks for them instead.
+ * (and a no to Urinal only) get no row: "Know more? Add details" asks for them instead.
  */
 export function Features({ groups, addDetailsHref }: FeaturesProps) {
   const { whoFor, features } = groups;

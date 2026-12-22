@@ -469,7 +469,7 @@ test.describe("details panel", () => {
       `/loos/${women.id}/edit`,
     );
 
-    // Every answer known; urinal only for men: one phrase, no Urinal only row, nothing to ask.
+    // Every answer known; urinal only for men: one phrase, only the rows that fit, nothing to ask.
     const known = {
       women: false,
       men: true,
@@ -483,7 +483,7 @@ test.describe("details panel", () => {
     const urinal = await loos.create(known, "panel urinal");
     panel = await groups(urinal);
     await expect(panel.getByText("Men (urinal only)", { exact: true })).toBeVisible();
-    await expect(panel.getByRole("listitem").filter({ hasText: "Urinal only" })).toHaveCount(0);
+    await expect(features).toHaveText([/^Accessible/, /^Free/]);
     await expect(panel.getByText(/Know more\?/)).toHaveCount(0);
 
     // Removed: no features, and no Add details (there is no edit).

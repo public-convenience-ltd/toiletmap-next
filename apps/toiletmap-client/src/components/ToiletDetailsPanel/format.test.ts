@@ -162,23 +162,23 @@ describe("whoFor", () => {
     [N, N, N, N, null, false],
     [N, U, U, U, null, false],
     [U, N, U, U, null, false],
-    // Urinal only folds into men only, men, or nothing known.
+    // Urinal only folds in unless another answer contradicts it.
     [N, Y, U, Y, "Men (urinal only)", true],
     [U, Y, U, Y, "Men (urinal only)", true],
     [U, U, U, Y, "Men (urinal only)", true],
     [U, U, N, Y, "Men (urinal only)", true],
+    [N, U, U, Y, "Men (urinal only)", true],
     // Urinal only no or unknown: the table as it is.
     [N, Y, U, N, "Men only", false],
     [U, Y, U, N, "Men", false],
     [U, U, U, N, null, false],
-    // Contradictory: urinal only alongside Everyone or women, or with both sides no. The
+    // Contradictory: urinal only alongside Everyone or women, or with men no. The
     // phrase follows the table and Urinal only keeps its own row.
     [Y, Y, U, Y, "Everyone", false],
     [U, U, Y, Y, "Everyone", false],
     [Y, N, U, Y, "Women only", false],
     [Y, U, U, Y, "Women", false],
     [N, N, U, Y, null, false],
-    [N, U, U, Y, null, false],
     [U, N, U, Y, null, false],
   ] as const)(
     "women %s, men %s, gender neutral %s, urinal only %s: %s",
@@ -218,7 +218,6 @@ describe("getFeatureGroups", () => {
       ["Gender neutral", "toilet", false],
       ["Children's toilet", "child", false],
       ["Baby changing", "baby", true],
-      ["Urinal only", "toilet", false],
       ["Free", "sterling-sign", false],
     ]);
     // Every answer known: nothing to ask for.
@@ -276,14 +275,13 @@ describe("getFeatureGroups", () => {
     expect(groups.incomplete).toBe(true);
   });
 
-  it("keeps known no answers", () => {
+  it("keeps known no answers, except Urinal only", () => {
     const groups = getFeatureGroups({ ...base, accessible: false, babyChange: false });
     expect(groups.features.filter((f) => !f.value).map((f) => f.label)).toEqual([
       "Accessible",
       "Gender neutral",
       "Children's toilet",
       "Baby changing",
-      "Urinal only",
       "Free",
     ]);
   });
@@ -291,8 +289,35 @@ describe("getFeatureGroups", () => {
   it("folds Urinal only into Men (urinal only)", () => {
     const groups = getFeatureGroups({ ...base, women: false, urinalOnly: true });
     expect(groups.whoFor).toBe("Men (urinal only)");
-    expect(groups.features.map((f) => f.label)).not.toContain("Urinal only");
+    expect(groups.features.map((f) => f.label)).toEqual(["Accessible", "RADAR key", "Free"]);
     expect(groups.incomplete).toBe(false);
+  });
+
+  it.each([true, false, null])(
+    "leaves out Gender neutral, Children's toilet and Baby changing (all %s) when Urinal only",
+    (value) => {
+      const groups = getFeatureGroups({
+        ...base,
+        urinalOnly: true,
+        allGender: value,
+        children: value,
+        babyChange: value,
+      });
+      expect(groups.features.map((f) => f.label)).toEqual([
+        "Accessible",
+        "RADAR key",
+        "Urinal only",
+        "Free",
+      ]);
+      // Not shown, so not asked for.
+      expect(groups.incomplete).toBe(false);
+    },
+  );
+
+  it("gives Urinal only no row when it is no, and asks for it when unknown", () => {
+    expect(labels({ ...base, urinalOnly: false })).not.toContain("Urinal only");
+    expect(getFeatureGroups({ ...base, urinalOnly: false }).incomplete).toBe(false);
+    expect(getFeatureGroups({ ...base, urinalOnly: null }).incomplete).toBe(true);
   });
 
   it("keeps a contradictory Urinal only as its own row", () => {
@@ -314,6 +339,7 @@ describe("getFeatureGroups", () => {
     [{ women: false, men: false }, null, false],
     [{ women: null, men: null, allGender: true }, "Everyone", false],
     [{ women: null, men: null, urinalOnly: true }, "Men (urinal only)", false],
+    [{ women: false, men: null, urinalOnly: true }, "Men (urinal only)", false],
   ] as const)("%o: %s, incomplete %s", (change, phrase, incomplete) => {
     const groups = getFeatureGroups({ ...base, ...change });
     expect(groups.whoFor).toBe(phrase);
