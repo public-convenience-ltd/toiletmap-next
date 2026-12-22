@@ -4045,7 +4045,7 @@
           "Loos"
         ],
         "summary": "Verify a loo's details",
-        "description": "Internal: serves the Toilet Map site and may change without notice. Anyone may verify. Anonymous callers, and signed-in callers who are blocked or whose block status cannot be confirmed, share the 1/min queued-write limit. Sets `verifiedAt` to now and changes nothing else (`updatedAt` is unchanged). No request body.",
+        "description": "Internal: serves the Toilet Map site and may change without notice. Anyone may verify: no account is needed. Anonymous callers, and signed-in callers who are blocked or whose block status cannot be confirmed, share the 1/min queued-write limit. Sets `verifiedAt` to now and changes nothing else (`updatedAt` is unchanged). No request body.",
         "parameters": [
           {
             "name": "id",
