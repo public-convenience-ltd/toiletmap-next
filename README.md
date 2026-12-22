@@ -65,6 +65,7 @@ server's typechecks and a Wrangler dry-run deploy. More in [docs/testing.md](doc
 | Topic | Where |
 | --- | --- |
 | How the system fits together | [docs/architecture.md](docs/architecture.md) |
+| Rules for any change, migrations | [AGENTS.md](AGENTS.md#hard-rules); [migrations](docs/deployment.md#migrations) |
 | Who can write, queueing, caps, kill switch | [docs/write-safety.md](docs/write-safety.md) |
 | Sign-in, tokens, admin access | [docs/auth.md](docs/auth.md) |
 | Running tests | [docs/testing.md](docs/testing.md); Playwright: [apps/toiletmap-client/e2e/README.md](apps/toiletmap-client/e2e/README.md) |
@@ -72,7 +73,7 @@ server's typechecks and a Wrangler dry-run deploy. More in [docs/testing.md](doc
 | Rate limits | [rate-limiting.md](apps/toiletmap-server/docs/operations/rate-limiting.md) |
 | Logs and health checks | [monitoring.md](apps/toiletmap-server/docs/operations/monitoring.md) |
 | Daily dataset export | [dataset-export.md](apps/toiletmap-server/docs/operations/dataset-export.md) |
-| REST API reference | `/api/docs` on a running server; [openapi.json](apps/toiletmap-server/docs/openapi.json) |
+| REST API reference | `/api/docs` on a running server; [openapi.json](apps/toiletmap-server/docs/openapi.json); for third parties, the site's `/developers` page and the [compatibility policy](apps/toiletmap-server/README.md#compatibility) |
 | API worker, input limits, legacy GraphQL | [apps/toiletmap-server/README.md](apps/toiletmap-server/README.md) |
 | Website worker | [apps/toiletmap-client/README.md](apps/toiletmap-client/README.md) |
 | Client headers, CSP, API proxy, redirects | [apps/toiletmap-client/docs/security.md](apps/toiletmap-client/docs/security.md) |
@@ -80,6 +81,7 @@ server's typechecks and a Wrangler dry-run deploy. More in [docs/testing.md](doc
 | Analytics | [apps/toiletmap-client/docs/analytics.md](apps/toiletmap-client/docs/analytics.md) |
 | Design system | [apps/toiletmap-design-system/README.md](apps/toiletmap-design-system/README.md) |
 | Mobile app | [apps/toiletmap-app/README.md](apps/toiletmap-app/README.md) |
+| Reporting a vulnerability | [SECURITY.md](SECURITY.md) |
 | Runbooks | [incidents](docs/runbooks/incident.md) (start here), [kill switch](docs/runbooks/kill-switch.md), [revert an account](docs/runbooks/revert-by-account.md), [erase a contributor](docs/runbooks/erase-contributor.md), [restore](docs/runbooks/restore.md), [rotate credentials](docs/runbooks/credential-rotation.md), [cutover and rollback](docs/runbooks/cutover-checklist.md) |
 
 ## Contributing

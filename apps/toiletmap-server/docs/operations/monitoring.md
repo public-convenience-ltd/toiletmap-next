@@ -64,5 +64,17 @@ The client worker logs CSP reports as `[csp] ...` lines
 
 ## Incidents
 
-Start with the [incident runbook](../../../../docs/runbooks/incident.md). It links the
-others in `docs/runbooks/`.
+First checks:
+
+1. `GET /health/ready` on the server and the site's home page, as the deploy's `smoke` job
+   does.
+2. Workers Logs for "Unhandled error" and the lines above.
+3. If a deploy just ran, [roll back](../../../../docs/deployment.md#rolling-back).
+4. If Auth0 is down, reads go on, signed-in writes are queued (or refused with 503
+   `sign_in_unavailable` once its signing keys can't be fetched) and `/admin` closes after
+   `PERMISSION_GRACE_MS` ([admin access](../../../../docs/auth.md#admin-access)).
+5. If bad data is arriving, use the [kill switch](../../../../docs/runbooks/kill-switch.md),
+   then [revert one account](../../../../docs/runbooks/revert-by-account.md).
+
+Then follow the [incident runbook](../../../../docs/runbooks/incident.md): severity, roles,
+containment, the log and the 72-hour personal-data breach steps.
