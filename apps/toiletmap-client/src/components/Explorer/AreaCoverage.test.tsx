@@ -83,7 +83,7 @@ describe("AreaCoverage", () => {
       "3",
     );
     expect(document.querySelector("[data-explorer-area-note]")).toHaveTextContent(
-      /^Shares include toilets we have no answer for\. Verified means someone confirmed the details in the last year\. 3 toilets are outside every area we know\.$/,
+      /^Percentages include toilets for which we have no data\. Verified means someone confirmed the details in the last 12 months\. 3 toilets are outside every area we know\.$/,
     );
   });
 
@@ -93,7 +93,7 @@ describe("AreaCoverage", () => {
     ]);
     const [groups, columns] = within(screen.getByRole("table")).getAllByRole("row");
     const features = within(groups).getByRole("columnheader", {
-      name: "% yes, of toilets with an answer",
+      name: "% yes, of toilets with data",
     });
     expect(features).toHaveAttribute("scope", "colgroup");
     expect(features).toHaveAttribute("colspan", "3");
@@ -163,12 +163,12 @@ describe("AreaCoverage", () => {
 
     it("gives a quiet dash, labelled for screen readers, when there are no answers", () => {
       setup(true, withAnswers);
-      expect(accessibleCell("None")).toBe("–No answers");
+      expect(accessibleCell("None")).toBe("–No data");
       const cell = within(
         screen.getByRole("rowheader", { name: "None" }).closest("tr") as HTMLElement,
       ).getAllByRole("cell")[1];
       expect(within(cell).getByText("–")).toHaveAttribute("aria-hidden", "true");
-      expect(within(cell).getByText("No answers")).toHaveClass("visually-hidden");
+      expect(within(cell).getByText("No data")).toHaveClass("visually-hidden");
     });
 
     it("sorts by the share shown, only no answers last either way", async () => {
@@ -215,7 +215,7 @@ describe("AreaCoverage", () => {
     it("says what the dash means, leaving what the shares are of to the header", () => {
       setup(true, withAnswers);
       expect(document.querySelector("[data-explorer-area-note]")).toHaveTextContent(
-        /^"–" means no answers yet\. Verified means someone confirmed the details in the last year\. 3 toilets/,
+        /^"–" means no data yet\. Verified means someone confirmed the details in the last 12 months\. 3 toilets/,
       );
       expect(screen.queryByText(/count instead/)).toBeNull();
       expect(screen.queryByText(/lower than the Overview/)).toBeNull();

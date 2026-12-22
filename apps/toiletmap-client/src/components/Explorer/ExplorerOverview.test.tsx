@@ -76,12 +76,12 @@ describe("ExplorerOverview", () => {
       .getAllByRole("listitem")
       .map((item) => item.textContent);
     expect(rows).toEqual([
-      "Accessible75% yes, of toilets we have an answer for6,000 yes · 2,000 no · 4,000 not known",
-      "Free90% yes, of toilets we have an answer for9,000 yes · 1,000 no · 2,000 not known",
-      "Baby changing100% yes, of toilets we have an answer for3,000 yes · 0 no · 9,000 not known",
-      "RADAR key17% yes, of toilets we have an answer for1,200 yes · 6,000 no · 4,800 not known",
-      "Gender neutral82% yes, of toilets we have an answer for9 yes · 2 no · 11,989 not known",
-      "Verified20%2,400 of all 12,000 toilets, in the last year",
+      "Accessible75% yes, of toilets for which we have data6,000 yes · 2,000 no · 4,000 not known",
+      "Free90% yes, of toilets for which we have data9,000 yes · 1,000 no · 2,000 not known",
+      "Baby changing100% yes, of toilets for which we have data3,000 yes · 0 no · 9,000 not known",
+      "RADAR key17% yes, of toilets for which we have data1,200 yes · 6,000 no · 4,800 not known",
+      "Gender neutral82% yes, of toilets for which we have data9 yes · 2 no · 11,989 not known",
+      "Verified20%2,400 of all 12,000 toilets, in the last 12 months",
     ]);
     // Hidden from screen readers: only the bars.
     const hiddenText = [...list.querySelectorAll("span[aria-hidden='true']")]
@@ -103,17 +103,19 @@ describe("ExplorerOverview", () => {
 
   it("says once what the figures are of, with no colour key", () => {
     render(<ExplorerOverview statistics={statistics} />);
-    expect(screen.getByText("Shares are of the toilets we have an answer for")).toBeInTheDocument();
+    expect(
+      screen.getByText("Percentages are of toilets for which we have data"),
+    ).toBeInTheDocument();
     expect(screen.queryByText("Yes")).toBeNull();
     expect(screen.queryByText("No")).toBeNull();
     // Each figure reads "75% yes"; what it is of is for screen readers only.
     const [figure] = document.querySelectorAll(
       "[data-explorer-meter='feature'] [class*='meterFigure']",
     );
-    expect(figure).toHaveTextContent(/^75% yes, of toilets we have an answer for$/);
+    expect(figure).toHaveTextContent(/^75% yes, of toilets for which we have data$/);
     expect(figure.querySelector("strong")).toHaveTextContent(/^75%$/);
     expect(
-      within(figure as HTMLElement).getByText(", of toilets we have an answer for"),
+      within(figure as HTMLElement).getByText(", of toilets for which we have data"),
     ).toHaveClass("visually-hidden");
   });
 
@@ -130,11 +132,11 @@ describe("ExplorerOverview", () => {
       "82%",
       "20%",
     ]);
-    expect(screen.getAllByRole("link", { name: "Find the toilet" })).toHaveLength(1);
+    expect(screen.getAllByRole("link", { name: "the map" })).toHaveLength(1);
     expect(document.querySelector("[data-explorer-contribute]")).toHaveTextContent(
-      "Know an answer we're missing? Find the toilet and add it on its page.",
+      "Do you have data to contribute? Click on a toilet on the map to edit.",
     );
-    expect(screen.getByRole("link", { name: "Find the toilet" })).toHaveAttribute("href", "#find");
+    expect(screen.getByRole("link", { name: "the map" })).toHaveAttribute("href", "/");
   });
 
   it("leaves out the prompt when no feature has more toilets without an answer than with one", () => {
@@ -213,10 +215,10 @@ describe("ExplorerOverview", () => {
       <ExplorerOverview statistics={withAnswers({ radar: { yes: 0, no: 0, unknown: 12000 } })} />,
     );
     const radar = rowFor("RADAR key");
-    expect(radar).toHaveTextContent(/^RADAR key–No answers12,000 not known$/);
+    expect(radar).toHaveTextContent(/^RADAR key–No data12,000 not known$/);
     expect(radar.querySelectorAll("strong")).toHaveLength(0);
     expect(radar.querySelectorAll("[aria-hidden='true'] > span")).toHaveLength(0);
-    expect(within(radar).getByText("No answers")).toHaveClass("visually-hidden");
+    expect(within(radar).getByText("No data")).toHaveClass("visually-hidden");
   });
 
   it("ends the list with Verified, a share of all toilets on an empty track", () => {
@@ -237,7 +239,7 @@ describe("ExplorerOverview", () => {
     expect(screen.getByText("How to read these figures").tagName).toBe("SUMMARY");
     const note = document.querySelector("[data-explorer-overview-note]");
     expect(note).toHaveTextContent(
-      `A feature's share counts only toilets where someone has told us yes or no; "not known" is the rest. Verified means someone confirmed a toilet's details in the last year.`,
+      `Percentages are only for toilets for which we have data, except Verified, which is a percentage of all toilets. "Verified" means someone has clicked "Yes" to "Is this information correct?" on that toilet's page in the last 12 months.`,
     );
     expect(note?.textContent).not.toMatch(/edit|change|update/i);
   });
@@ -263,10 +265,10 @@ describe("ExplorerOverview", () => {
     expect(first.querySelectorAll("[aria-hidden='true'] > span")).toHaveLength(1);
     expect(first.querySelector("span[aria-hidden='true']")?.className).toMatch(/meterOutlined/);
     expect(list).not.toHaveTextContent(/% yes/);
-    expect(screen.getByText("Shares are of all toilets")).toBeInTheDocument();
+    expect(screen.getByText("Percentages are of all toilets")).toBeInTheDocument();
     expect(document.querySelector("[data-explorer-contribute]")).toBeNull();
     expect(document.querySelector("[data-explorer-overview-note]")).toHaveTextContent(
-      /^Verified means someone confirmed a toilet's details in the last year\.$/,
+      /^"Verified" means someone has clicked "Yes" to "Is this information correct\?" on that toilet's page in the last 12 months\.$/,
     );
   });
 

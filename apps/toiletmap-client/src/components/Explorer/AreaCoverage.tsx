@@ -203,8 +203,8 @@ export default function AreaCoverage({
           <table class={`${styles.table} ${styles.areaTable}`}>
             <caption class="visually-hidden">
               {byAnswers
-                ? "Toilets on the map in each area, and each feature's share of the toilets we have an answer for."
-                : "Toilets on the map in each area, and the share of them with each feature."}{" "}
+                ? "Toilets on the map in each area, and each feature's percentage of the toilets for which we have data."
+                : "Toilets on the map in each area, and the percentage of them with each feature."}{" "}
               Column headers sort the table.
             </caption>
             {/* The groups the header row above the column headers names. */}
@@ -217,7 +217,7 @@ export default function AreaCoverage({
                 <td class={styles.nameCol} />
                 <td />
                 <th scope="colgroup" colSpan={3} class={styles.groupHead}>
-                  {byAnswers ? "% yes, of toilets with an answer" : "% of all toilets"}
+                  {byAnswers ? "% yes, of toilets with data" : "% of all toilets"}
                 </th>
                 <th scope="colgroup" class={styles.groupHead}>
                   % of all
@@ -280,8 +280,8 @@ export default function AreaCoverage({
 
       <p class={styles.footnote} data-explorer-area-note>
         {byAnswers
-          ? `"–" means no answers yet. Verified means someone confirmed the details in ${windowLabel(verifiedWindowDays)}.`
-          : `Shares include toilets we have no answer for. Verified means someone confirmed the details in ${windowLabel(verifiedWindowDays)}.`}
+          ? `"–" means no data yet. Verified means someone confirmed the details in ${windowLabel(verifiedWindowDays)}.`
+          : `Percentages include toilets for which we have no data. Verified means someone confirmed the details in ${windowLabel(verifiedWindowDays)}.`}
         {unassigned.active > 0 &&
           ` ${formatCount(unassigned.active)} ${unassigned.active === 1 ? "toilet is" : "toilets are"} outside every area we know.`}
       </p>

@@ -16,15 +16,15 @@ interface ExplorerOverviewProps {
   statistics: ExplorerStatistics;
 }
 
-/** "the last year" for 365 days; "the last N days" otherwise. */
+/** "the last 12 months" for 365 days; "the last N days" otherwise. */
 export const windowLabel = (days: number): string =>
-  days === 365 ? "the last year" : `the last ${formatCount(days)} days`;
+  days === 365 ? "the last 12 months" : `the last ${formatCount(days)} days`;
 
-/** The page's "Find toilets" section (src/pages/explorer/index.astro), where a toilet's page is a click away. */
-const FIND_HREF = "#find";
+/** The map, where choosing a toilet opens its details and their Edit button. */
+const MAP_HREF = "/";
 
 /** What a feature's share is of, said after the figure to screen readers only. */
-const OF_ANSWERED = ", of toilets we have an answer for";
+const OF_ANSWERED = ", of toilets for which we have data";
 const OF_ALL = " of all toilets";
 
 /**
@@ -42,12 +42,12 @@ export function Share({ value }: { value: string }) {
   );
 }
 
-/** In place of a share when no toilet has an answer: a quiet dash, "No answers" to screen readers. */
+/** In place of a share when no toilet has an answer: a quiet dash, "No data" to screen readers. */
 export function NoAnswers() {
   return (
     <span class={styles.noAnswers}>
       <span aria-hidden="true">–</span>
-      <span class="visually-hidden">No answers</span>
+      <span class="visually-hidden">No data</span>
     </span>
   );
 }
@@ -194,8 +194,8 @@ export default function ExplorerOverview({ statistics }: ExplorerOverviewProps) 
       <div class={styles.meterPanel}>
         <p class={styles.meterCaption}>
           {featureAnswers
-            ? "Shares are of the toilets we have an answer for"
-            : "Shares are of all toilets"}
+            ? "Percentages are of toilets for which we have data"
+            : "Percentages are of all toilets"}
         </p>
         <ul class={styles.meters} aria-label="Toilets on the map: features and verification">
           {ANSWER_FEATURES.map((key) =>
@@ -232,16 +232,16 @@ export default function ExplorerOverview({ statistics }: ExplorerOverviewProps) 
         <div class={styles.overviewFooter}>
           {askForAnswers && (
             <p class={styles.overviewNote} data-explorer-contribute>
-              Know an answer we're missing? <a href={FIND_HREF}>Find the toilet</a> and add it on
-              its page.
+              Do you have data to contribute? Click on a toilet on <a href={MAP_HREF}>the map</a> to
+              edit.
             </p>
           )}
           <details class={styles.overviewHelp}>
             <summary>How to read these figures</summary>
             <p class={styles.overviewNote} data-explorer-overview-note>
               {featureAnswers &&
-                `A feature's share counts only toilets where someone has told us yes or no; "not known" is the rest. `}
-              Verified means someone confirmed a toilet's details in {period}.
+                "Percentages are only for toilets for which we have data, except Verified, which is a percentage of all toilets. "}
+              {`"Verified" means someone has clicked "Yes" to "Is this information correct?" on that toilet's page in ${period}.`}
             </p>
           </details>
         </div>
