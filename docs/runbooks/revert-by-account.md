@@ -22,11 +22,13 @@ It also rejects the account's pending changes (`pending_change.submitter_sub`). 
 bumps `updated_at` (map clients pick it up through `/api/loos/updates`) and is attributed to
 `ops:revert-by-account` in `updated_by_sub`.
 
-Limits: changes the legacy app made (no sub) and changes sent without an account (before one
-was needed) are not covered: those only reached the map through a moderator, so reject any
-still in the queue.
-Writes made before `toilets.updated_by_sub` existed (migration `20261125000000`) carry no
-sub either.
+Not covered, because they carry no sub:
+
+- Changes made on the legacy site. Until the cutover it writes straight to the same tables, with
+  no moderator in between. Find them in the history by contributor name and undo them by hand.
+- Queued changes sent with no account. Those reach the map only through a moderator, so reject any
+  still in the queue.
+- Writes made before `toilets.updated_by_sub` existed (migration `20261125000000`).
 
 ## Steps
 
