@@ -9,7 +9,7 @@ import { LooResponseSchema } from "@toiletmap/api-contract";
 import type { z } from "zod";
 import type { LooDetail } from "../api/loos";
 import { isPlausibleLooId } from "../utils/looPage";
-import { type ApiEnv, fetchApi } from "./proxy";
+import { type ApiEnv, fetchApi, visitorIpHeaders } from "./proxy";
 
 type LooField = Exclude<keyof LooDetail, "id">;
 
@@ -150,7 +150,7 @@ export async function loadLoo({
       fetchApi(env, url, `/api/loos/${encodeURIComponent(id)}`, {
         headers: {
           accept: "application/json",
-          ...(clientIp ? { "cf-connecting-ip": clientIp, "x-forwarded-for": clientIp } : {}),
+          ...visitorIpHeaders(clientIp),
         },
         signal,
       }),

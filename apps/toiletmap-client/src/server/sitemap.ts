@@ -13,7 +13,7 @@ import { DATASET_REFERENCE_PATH } from "../utils/legacyRedirects";
 import { absoluteUrl } from "../utils/seo";
 import { BLOG_PATH } from "../utils/siteNav";
 import { escapeXml, XML_DECLARATION } from "../utils/xml";
-import { type ApiEnv, fetchApi } from "./proxy";
+import { type ApiEnv, fetchApi, visitorIpHeaders } from "./proxy";
 
 /** Google allows 50,000 URLs (and 50 MB) per file; stay well under it. */
 const SITEMAP_URL_LIMIT = 45_000;
@@ -152,9 +152,13 @@ export function sitemapDocument(
 }
 
 /** The active toilets' ids, from the API (service binding or PUBLIC_API_URL). */
-export async function fetchActiveLooIds(env: ApiEnv, url: URL): Promise<string[]> {
+export async function fetchActiveLooIds(
+  env: ApiEnv,
+  url: URL,
+  clientIp: string | null,
+): Promise<string[]> {
   const res = await fetchApi(env, url, "/api/loos/dump", {
-    headers: { accept: "application/json" },
+    headers: { accept: "application/json", ...visitorIpHeaders(clientIp) },
   });
   if (!res.ok) throw new Error(`/api/loos/dump answered HTTP ${res.status}`);
   return idsFromDump(await res.json());

@@ -74,6 +74,14 @@ export function fetchApi(
 }
 
 /**
+ * The visitor's IP address (`cf-connecting-ip` on the request to this worker) as the headers the
+ * API's rate limits read, so they count the visitor, not the worker. Never pass on an
+ * `x-forwarded-for` the caller sent: they control it.
+ */
+export const visitorIpHeaders = (clientIp: string | null | undefined): Record<string, string> =>
+  clientIp ? { "cf-connecting-ip": clientIp, "x-forwarded-for": clientIp } : {};
+
+/**
  * A page's own read upstream as the signed-in visitor: their access token as a bearer token
  * (never the cookie) and their IP, so the API's rate limits see them, not the worker. For the
  * pages that ask what only the visitor's account can see (`loadWriteAccess`,
@@ -89,7 +97,7 @@ export function fetchApiAsVisitor(
     headers: {
       accept: "application/json",
       authorization: `Bearer ${token}`,
-      ...(clientIp ? { "cf-connecting-ip": clientIp, "x-forwarded-for": clientIp } : {}),
+      ...visitorIpHeaders(clientIp),
     },
     signal,
   });
@@ -345,11 +353,7 @@ export async function proxyApiRequest({
   // copied from FORWARDED_REQUEST_HEADERS, so one it sent never gets through.
   const siteProxySecret = env.SITE_PROXY_SECRET?.trim();
   if (siteOnly && siteProxySecret) headers.set(SITE_PROXY_HEADER, siteProxySecret);
-  if (clientIp) {
-    headers.set("cf-connecting-ip", clientIp);
-    // Do not trust any incoming X-Forwarded-For: the browser controls it.
-    headers.set("x-forwarded-for", clientIp);
-  }
+  for (const [name, value] of Object.entries(visitorIpHeaders(clientIp))) headers.set(name, value);
 
   const hasBody = method !== "GET" && method !== "HEAD";
   let body: ArrayBuffer | undefined;
@@ -529,11 +533,7 @@ export async function proxyLegacyGraphqlRequest({
     const value = request.headers.get(name);
     if (value !== null) headers.set(name, value);
   }
-  if (clientIp) {
-    headers.set("cf-connecting-ip", clientIp);
-    // Do not trust any incoming X-Forwarded-For: the caller controls it.
-    headers.set("x-forwarded-for", clientIp);
-  }
+  for (const [name, value] of Object.entries(visitorIpHeaders(clientIp))) headers.set(name, value);
 
   let body: ArrayBuffer | undefined;
   if (method === "POST") {
