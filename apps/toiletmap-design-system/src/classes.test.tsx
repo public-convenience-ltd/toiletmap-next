@@ -152,15 +152,7 @@ const VARIANTS: [string, ComponentChild][] = [
   ),
   ...(["default", "destructive"] as const).map((tone): [string, ComponentChild] => [
     `ConfirmDialog ${tone}`,
-    <ConfirmDialog
-      open
-      tone={tone}
-      title="T"
-      confirmLabel="OK"
-      onConfirm={noop}
-      onCancel={noop}
-      showCloseButton
-    >
+    <ConfirmDialog open tone={tone} title="T" confirmLabel="OK" onConfirm={noop} onCancel={noop}>
       Body
     </ConfirmDialog>,
   ]),

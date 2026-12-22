@@ -7,7 +7,6 @@
   --color-base-white: #ffffff;
   --color-light-grey: #f4f4f4;
   --color-neutral-grey: #807f7f;
-  --color-success: #1b9c85;
 
   /*
    * Text. --color-neutral-grey (#807f7f, 3.99:1 on white) is too light for text:
@@ -22,25 +21,20 @@
 
   /*
    * Status tones, used by Notice, Toast and anything else that reports a
-   * state. Each tone has a tinted background, a border of at least 3:1
-   * against both that background and white, and an icon colour of at least
-   * 4.5:1 against the background. Body text stays --color-text on every tone.
+   * state. Each tone has a tinted background and a border of at least 3:1
+   * against both that background and white. Body text stays --color-text on every tone.
    */
   --color-info-bg: #eef1fb;
   --color-info-border: #3d4a9e;
-  --color-info-icon: var(--color-primary-navy);
 
   --color-success-bg: #e7f6f2;
   --color-success-border: #137a68;
-  --color-success-icon: #0e6b5a;
 
   --color-warning-bg: #fff4dc;
   --color-warning-border: #b45f00;
-  --color-warning-icon: #8a4b00;
 
   --color-error-bg: #fdecef;
   --color-error-border: var(--color-accent-pink);
-  --color-error-icon: var(--color-text-error);
 
   /*
    * Notice plates ("sign plate"): brand tints with a full outline, and a round tone disc
