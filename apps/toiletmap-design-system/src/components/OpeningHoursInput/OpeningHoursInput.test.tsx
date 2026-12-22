@@ -19,14 +19,14 @@ afterEach(() => {
 
 const week = (day: DayHours): OpeningTimes => Array.from({ length: 7 }, () => [...day] as DayHours);
 
-/** Mon–Fri 08:00–18:00, Sat–Sun 10:00–16:00: fits "Weekdays + weekends". */
+/** Mon–Fri 08:00–18:00, Sat–Sun 10:00–16:00: two groups of matching days. */
 const weekdaysWeekend: OpeningTimes = [
   ...week(["08:00", "18:00"]).slice(0, 5),
   ["10:00", "16:00"],
   ["10:00", "16:00"],
 ];
 
-/** Different hours on most days: fits only "Different each day". */
+/** Different hours on most days: one row per day. */
 const variedWeek = (): OpeningTimes => [
   ["09:00", "17:00"],
   ["08:00", "18:00"],
@@ -109,7 +109,7 @@ const typeTime = (input: HTMLInputElement, time: string) => {
 };
 
 /** Switches to one row per day (no value change when the hours already fit). */
-const showEachDay = () => click(radio("Different each day"));
+const showEachDay = () => click(radio("Different on some days"));
 
 /** Moves focus out of a row, as tabbing to the next row would. */
 const leave = (el: HTMLElement) => {
@@ -189,22 +189,22 @@ describe("OpeningHoursInput: step 2 (presets)", () => {
 
     act(() => render(null, container));
     renderInput(weekdaysWeekend);
-    expect(radio("Weekdays + weekends").checked).toBe(true);
-    expect(rows().map((r) => r.dataset.day)).toEqual(["Monday to Friday", "Saturday and Sunday"]);
-    expect(byLabel("Saturday and Sunday opening time")?.value).toBe("10:00");
+    expect(radio("Different on some days").checked).toBe(true);
+    expect(rows().map((r) => r.dataset.day)).toEqual(DAY_NAMES);
+    expect(byLabel("Saturday opening time")?.value).toBe("10:00");
   });
 
-  it("falls back to the next simplest layout when new hours no longer fit", () => {
+  it("falls back to one row per day when new hours no longer fit", () => {
     renderInput(week(["09:00", "17:00"]));
     expect(rows()).toHaveLength(1);
     renderInput(weekdaysWeekend);
-    expect(radio("Weekdays + weekends").checked).toBe(true);
-    expect(rows()).toHaveLength(2);
+    expect(radio("Different on some days").checked).toBe(true);
+    expect(rows()).toHaveLength(7);
   });
 
   it("opens differing hours with one row per day", () => {
     renderInput(variedWeek());
-    expect(radio("Different each day").checked).toBe(true);
+    expect(radio("Different on some days").checked).toBe(true);
     expect(rows().map((r) => r.dataset.day)).toEqual(DAY_NAMES);
     expect(byLabel("Monday opening time")?.value).toBe("09:00");
   });
@@ -233,46 +233,10 @@ describe("OpeningHoursInput: step 2 (presets)", () => {
     expect(summary()).toBe("Every day 9am–8:30pm");
   });
 
-  it("Weekdays + weekends shows two rows and edits each group", () => {
+  it("Different on some days shows seven rows without changing the value", () => {
     const changes = renderControlled(null);
     click(radio("Set the hours"));
-    click(radio("Weekdays + weekends"));
-    // Already fits (every day the same), so nothing new is emitted.
-    expect(changes).toHaveLength(1);
-    expect(rows().map((r) => r.dataset.day)).toEqual(["Monday to Friday", "Saturday and Sunday"]);
-
-    const weekend = row("Saturday and Sunday") as HTMLFieldSetElement;
-    click(radio("Closed", weekend));
-    expect(changes.at(-1)).toEqual([...week(["09:00", "17:00"]).slice(0, 5), [], []]);
-    expect(summary()).toBe("Mon–Fri 9am–5pm · Sat–Sun closed");
-
-    typeTime(byLabel("Monday to Friday opening time") as HTMLInputElement, "07:30");
-    expect(changes.at(-1)).toEqual([...week(["07:30", "17:00"]).slice(0, 5), [], []]);
-  });
-
-  it("Weekdays + weekends merges differing days into the two groups", () => {
-    const value: OpeningTimes = [
-      ["09:00", "17:00"],
-      ["08:00", "18:00"],
-      ["09:00", "17:00"],
-      ["09:00", "17:00"],
-      ["09:00", "17:00"],
-      [],
-      ["10:00", "16:00"],
-    ];
-    const onChange = renderInput(value);
-    click(radio("Weekdays + weekends"));
-    expect(onChange).toHaveBeenCalledWith([
-      ...week(["09:00", "17:00"]).slice(0, 5),
-      ["10:00", "16:00"],
-      ["10:00", "16:00"],
-    ]);
-  });
-
-  it("Different each day shows seven rows without changing the value", () => {
-    const changes = renderControlled(null);
-    click(radio("Set the hours"));
-    click(radio("Different each day"));
+    click(radio("Different on some days"));
     expect(changes).toHaveLength(1);
     expect(rows()).toHaveLength(7);
     typeTime(byLabel("Wednesday opening time") as HTMLInputElement, "11:00");
@@ -282,7 +246,27 @@ describe("OpeningHoursInput: step 2 (presets)", () => {
     expect(summary()).toBe("Mon–Tue 9am–5pm · Wed 11am–5pm · Thu–Sun 9am–5pm");
   });
 
-  it("making the days match in Different each day keeps the seven rows", () => {
+  it("fills every day from Same every day, then changes only the days that differ", () => {
+    const changes = renderControlled(null);
+    const hint = () => container.textContent?.includes("Some days different?");
+    click(radio("Set the hours"));
+    expect(hint()).toBe(true);
+    typeTime(byLabel("Every day opening time") as HTMLInputElement, "08:00");
+    click(radio("Different on some days"));
+    expect(hint()).toBe(false);
+    expect(rows()).toHaveLength(7);
+    typeTime(byLabel("Friday closing time") as HTMLInputElement, "20:00");
+    typeTime(byLabel("Saturday closing time") as HTMLInputElement, "20:00");
+    click(radio("Closed", row("Sunday") as HTMLFieldSetElement));
+    expect(changes.at(-1)).toEqual([
+      ...week(["08:00", "17:00"]).slice(0, 4),
+      ["08:00", "20:00"],
+      ["08:00", "20:00"],
+      [],
+    ]);
+  });
+
+  it("making the days match in Different on some days keeps the seven rows", () => {
     const value = week(["09:00", "17:00"]);
     value[0] = ["10:00", "17:00"];
     renderControlled(value);
@@ -423,7 +407,7 @@ describe("OpeningHoursInput: controlled", () => {
     // Parent replaces them with differing days: every day is shown.
     renderInput([...week(["09:00", "17:00"]).slice(0, 6), []], onChange);
     expect(rows()).toHaveLength(7);
-    expect(radio("Different each day").checked).toBe(true);
+    expect(radio("Different on some days").checked).toBe(true);
     expect(onChange).not.toHaveBeenCalled();
   });
 
@@ -523,7 +507,7 @@ describe("OpeningHoursInput: undoable switches", () => {
     expect(changes.at(-1)).toBeNull();
     click(radio("Set the hours"));
     expect(changes.at(-1)).toEqual(variedWeek());
-    expect(radio("Different each day").checked).toBe(true);
+    expect(radio("Different on some days").checked).toBe(true);
     expect(rows()).toHaveLength(7);
 
     click(radio("Open 24/7"));
@@ -536,28 +520,22 @@ describe("OpeningHoursInput: undoable switches", () => {
   it("restores edited hours on the layout that fits them", () => {
     const changes = renderControlled(null);
     click(radio("Set the hours"));
-    click(radio("Weekdays + weekends"));
-    click(radio("Closed", row("Saturday and Sunday") as HTMLFieldSetElement));
+    click(radio("Different on some days"));
+    click(radio("Closed", row("Sunday") as HTMLFieldSetElement));
     const edited = changes.at(-1);
     click(radio("Don't know"));
     click(radio("Set the hours"));
     expect(changes.at(-1)).toEqual(edited);
-    expect(radio("Weekdays + weekends").checked).toBe(true);
+    expect(radio("Different on some days").checked).toBe(true);
   });
 
-  it("switching back to Different each day undoes a merge made by a simpler layout", () => {
+  it("switching back to Different on some days undoes the merge made by Same every day", () => {
     const changes = renderControlled(variedWeek());
     click(radio("Same every day"));
     expect(changes.at(-1)).toEqual(week(["09:00", "17:00"]));
-    click(radio("Different each day"));
+    click(radio("Different on some days"));
     expect(changes.at(-1)).toEqual(variedWeek());
     expect(rows()).toHaveLength(7);
-
-    // Through two merges in a row.
-    click(radio("Weekdays + weekends"));
-    click(radio("Same every day"));
-    click(radio("Different each day"));
-    expect(changes.at(-1)).toEqual(variedWeek());
   });
 
   it("does not undo a merge once the merged hours have been edited", () => {
@@ -565,7 +543,7 @@ describe("OpeningHoursInput: undoable switches", () => {
     click(radio("Same every day"));
     typeTime(byLabel("Every day closing time") as HTMLInputElement, "18:00");
     const count = changes.length;
-    click(radio("Different each day"));
+    click(radio("Different on some days"));
     expect(changes).toHaveLength(count);
     expect(rows()).toHaveLength(7);
     expect(byLabel("Friday closing time")?.value).toBe("18:00");
@@ -630,19 +608,7 @@ describe("OpeningHoursInput: matching times while typing", () => {
 });
 
 describe("OpeningHoursInput: errors", () => {
-  it("names the visible row in the message when days are grouped", () => {
-    const value: OpeningTimes = [
-      ...week(["08:00", ""]).slice(0, 5),
-      ["10:00", "16:00"],
-      ["10:00", "16:00"],
-    ];
-    renderInput(value, vi.fn(), { error: "Enter both opening and closing times for Monday." });
-    expect(radio("Weekdays + weekends").checked).toBe(true);
-    expect(container.querySelector('[role="alert"]')?.textContent).toBe(
-      "Enter both opening and closing times for Monday to Friday.",
-    );
-
-    act(() => render(null, container));
+  it("names the visible row in the message when one row stands for every day", () => {
     renderInput(week(["08:00", ""]), vi.fn(), {
       error: "Enter both opening and closing times for Monday.",
     });
@@ -730,7 +696,7 @@ describe("OpeningHoursInput: copy to all open days", () => {
       ["08:30", "17:00"],
       [],
     ]);
-    expect(radio("Different each day").checked).toBe(true);
+    expect(radio("Different on some days").checked).toBe(true);
     expect(rows()).toHaveLength(7);
     expect(radio("Closed", row("Sunday") as HTMLFieldSetElement).checked).toBe(true);
     expect(radio("24 hours", row("Thursday") as HTMLFieldSetElement).checked).toBe(true);
@@ -773,13 +739,10 @@ describe("OpeningHoursInput: copy to all open days", () => {
     expect(copyButtons()).toHaveLength(0);
   });
 
-  it("never shows the button in Same every day or Weekdays + weekends", () => {
+  it("never shows the button in Same every day", () => {
     renderControlled(null);
     click(radio("Set the hours"));
     typeTime(byLabel("Every day opening time") as HTMLInputElement, "08:00");
-    expect(copyButtons()).toHaveLength(0);
-    click(radio("Weekdays + weekends"));
-    typeTime(byLabel("Monday to Friday opening time") as HTMLInputElement, "07:00");
     expect(copyButtons()).toHaveLength(0);
   });
 
@@ -835,12 +798,12 @@ describe("OpeningHoursInput: copy to all open days", () => {
 
     typeTime(byLabel("Monday opening time") as HTMLInputElement, "07:00");
     click(copyButtons()[0]);
-    click(radio("Weekdays + weekends"));
+    click(radio("Same every day"));
     expect(undoButton()).toBeUndefined();
     expect(copyButtons()).toHaveLength(0);
   });
 
-  it("stays on Different each day when the copied hours would fit a simpler layout", () => {
+  it("stays on Different on some days when every day then matches", () => {
     const changes = renderControlled([
       ["09:00", "17:00"],
       ["08:00", "18:00"],
@@ -853,7 +816,7 @@ describe("OpeningHoursInput: copy to all open days", () => {
     typeTime(byLabel("Monday opening time") as HTMLInputElement, "08:00");
     click(copyButtons()[0]);
     expect(changes.at(-1)).toEqual(week(["08:00", "17:00"]));
-    expect(radio("Different each day").checked).toBe(true);
+    expect(radio("Different on some days").checked).toBe(true);
     expect(rows()).toHaveLength(7);
     expect(copiedLine()).toBe("Copied to 6 other days.");
   });

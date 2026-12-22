@@ -80,7 +80,11 @@ export function looDescription(loo: LooDetail): string {
     );
   }
 
-  const features = AMENITIES.filter(({ key }) => loo[key] === true).map(({ summary }) => summary);
+  // Automatic is not shown on the site, so the description does not say it either (the
+  // structured data still lists it as an amenity).
+  const features = AMENITIES.filter(({ key }) => key !== "automatic" && loo[key] === true).map(
+    ({ summary }) => summary,
+  );
   if (loo.noPayment === true) features.push("free to use");
   else if (loo.noPayment === false) features.push("charges a fee");
 

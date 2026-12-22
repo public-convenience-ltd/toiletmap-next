@@ -42,6 +42,7 @@ import { BIG_MOVE_ACTION, JUMP_ACTION } from "./LocationPicker/line";
 import { describeMove } from "./LocationPicker/move";
 import styles from "./LooForm.module.css";
 import {
+  asksRadar,
   buildLooPatch,
   changedFormFields,
   conflictingFields,
@@ -190,13 +191,12 @@ const FIELD_ORDER: LooFormField[] = [
   "location",
   "women",
   "men",
-  "allGender",
-  "children",
   "accessible",
   "radar",
   "babyChange",
+  "children",
+  "allGender",
   "urinalOnly",
-  "automatic",
   "noPayment",
   "paymentDetails",
   "openingTimes",
@@ -1223,26 +1223,28 @@ export default function LooForm({
           <div class={styles.triGrid}>
             {tri("women", FIELD_LABELS.women)}
             {tri("men", FIELD_LABELS.men)}
-            {tri("allGender", FIELD_LABELS.allGender, "One toilet anyone can use")}
-            {tri("children", FIELD_LABELS.children)}
           </div>
         </Question>
 
         <Question number={4} id="q-access" title="Accessibility and facilities">
           <div class={styles.triStack}>
             {tri("accessible", "Is there a wheelchair-accessible toilet?")}
-            {tri("radar", "Does it need a RADAR key?", "RADAR keys open locked accessible toilets")}
+            {asksRadar(form) &&
+              tri(
+                "radar",
+                "Does it need a RADAR key?",
+                "RADAR keys open locked accessible toilets",
+              )}
           </div>
           <div class={`${styles.triGrid} ${styles.triGridAfter}`}>
             {tri("babyChange", FIELD_LABELS.babyChange)}
+            {tri("children", FIELD_LABELS.children)}
+            {tri("allGender", FIELD_LABELS.allGender, "One toilet anyone can use")}
             {tri("urinalOnly", FIELD_LABELS.urinalOnly, "There are urinals but no cubicles")}
-          </div>
-          <div class={styles.triStack}>
-            {tri("automatic", "Is it an automatic (self-cleaning) toilet?")}
           </div>
         </Question>
 
-        <Question number={5} id="q-cost" title="Does it cost money?">
+        <Question number={5} id="q-cost" title="Payment">
           <div class={styles.triStack}>
             {tri("noPayment", "Is it free to use?")}
             {form.noPayment === "false" && (
@@ -1281,7 +1283,7 @@ export default function LooForm({
           anchor="notes"
           title="Anything else people should know?"
           titleFor={fieldId("notes")}
-          hint="For example: how to find it, if it's for customers only, or if it's closed for repairs."
+          hint="For example: how to find it, if it's part of a community toilet scheme, if there's a Changing Places toilet, or if it's closed for repairs."
         >
           <TextArea
             id={fieldId("notes")}

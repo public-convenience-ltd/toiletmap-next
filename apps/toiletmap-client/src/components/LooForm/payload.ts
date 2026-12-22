@@ -8,6 +8,11 @@ export type LooFormMode = "edit" | "add";
 /** Location changes smaller than this are treated as map/rounding jitter. */
 const LOCATION_CHANGE_THRESHOLD_METERS = 0.5;
 
+/**
+ * The yes / no / don't know questions the form asks. `automatic` and `attended` are stored but
+ * not asked: an edit never sends them (the server keeps what is stored) and an add leaves
+ * them unset.
+ */
 export const TRI_STATE_FIELDS = [
   "accessible",
   "allGender",
@@ -17,7 +22,6 @@ export const TRI_STATE_FIELDS = [
   "urinalOnly",
   "babyChange",
   "radar",
-  "automatic",
   "noPayment",
 ] as const;
 
@@ -60,9 +64,14 @@ export const FIELD_LABELS: Record<LooFormField, string> = {
   urinalOnly: FEATURE_LABELS.urinalOnly,
   babyChange: FEATURE_LABELS.babyChange,
   radar: FEATURE_LABELS.radar,
-  automatic: FEATURE_LABELS.automatic,
   noPayment: FEATURE_LABELS.noPayment,
 };
+
+/**
+ * The RADAR key question is about the accessible toilet, so it is only asked (and its answer only
+ * sent) when there is one. The details panel shows the answer on the same condition.
+ */
+export const asksRadar = (form: LooFormState): boolean => form.accessible === "true";
 
 const boolToTri = (v: unknown): TriStateValue => (v === true ? "true" : v === false ? "false" : "");
 
@@ -158,6 +167,7 @@ function buildCreatePayload(form: LooFormState): LooPayload {
   const notes = toNullableString(form.notes);
   if (notes !== null) payload.notes = notes;
   for (const key of TRI_STATE_FIELDS) payload[key] = triToBool(form[key]);
+  if (!asksRadar(form)) payload.radar = null;
   if (form.noPayment === "false") {
     const details = toNullableString(form.paymentDetails);
     if (details !== null) payload.paymentDetails = details;
@@ -176,7 +186,16 @@ function buildEditPayload(initialForm: LooFormState, form: LooFormState): LooPay
   if (fieldChanged("notes", initialForm, form)) payload.notes = toNullableString(form.notes);
 
   for (const key of TRI_STATE_FIELDS) {
+    if (key === "radar" && !asksRadar(form)) continue;
     if (form[key] !== initialForm[key]) payload[key] = triToBool(form[key]);
+  }
+  // Marked as not (or not known to be) accessible: a stored Yes to `radar` no longer applies.
+  if (
+    !asksRadar(form) &&
+    form.accessible !== initialForm.accessible &&
+    initialForm.radar === "true"
+  ) {
+    payload.radar = null;
   }
 
   // Payment details only apply when the toilet is not free.

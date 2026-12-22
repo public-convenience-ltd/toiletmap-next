@@ -111,6 +111,38 @@ describe("saveDraft / loadDraft / clearDraft", () => {
     expect(loadDraft("k")?.baseUpdatedAt).toBeNull();
   });
 
+  it("drops an automatic answer from a draft saved when the form still asked it", () => {
+    const initialForm = { ...formStateFromLoo(loo, "edit"), automatic: "" };
+    sessionStorage.setItem(
+      "k",
+      JSON.stringify({
+        v: 1,
+        initialForm,
+        form: { ...initialForm, automatic: "true" },
+        savedAt: new Date().toISOString(),
+      }),
+    );
+    const draft = loadDraft("k");
+    // Still readable, but without the field: there is nothing to re-apply.
+    expect(draft).not.toBeNull();
+    expect(draft?.form).not.toHaveProperty("automatic");
+    expect(draft && applyDraft(draft, formStateFromLoo(loo, "edit"))).toBeNull();
+
+    // Alongside a real change, only that change comes back.
+    sessionStorage.setItem(
+      "k",
+      JSON.stringify({
+        v: 1,
+        initialForm,
+        form: { ...initialForm, name: "Mine", automatic: "true" },
+        savedAt: new Date().toISOString(),
+      }),
+    );
+    const current = formStateFromLoo(loo, "edit");
+    const withName = loadDraft("k");
+    expect(withName && applyDraft(withName, current)?.form).toEqual({ ...current, name: "Mine" });
+  });
+
   it("drops (and removes) a draft older than a day, or with no readable timestamp", () => {
     const initialForm = formStateFromLoo(loo, "edit");
     saveDraft("k", initialForm, { ...initialForm, name: "Old" });

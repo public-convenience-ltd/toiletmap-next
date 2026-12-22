@@ -1,5 +1,5 @@
 import type { Locator, Page, TestInfo } from "@playwright/test";
-import type { OpeningTimes } from "./support/api";
+import { type OpeningTimes, reportLooViaApi } from "./support/api";
 import { expect, test } from "./support/fixtures";
 import { SAVED_BANNER_TEXT, toasts } from "./support/form";
 import { expectNoHorizontalOverflow, isOnTop } from "./support/layout";
@@ -431,6 +431,68 @@ test.describe("details panel", () => {
     await expect(actions[1]).toHaveAttribute("href", `/loos/${loo.id}/edit`);
     await expect(actions[2]).toHaveAttribute("href", `/loos/${loo.id}/remove`);
     await expect(actions[3]).toHaveAttribute("href", `/loos/${loo.id}/edit`);
+  });
+
+  test("the features say who the toilets are for, then the known facilities, and ask for the rest", async ({
+    page,
+    loos,
+    apiToken,
+  }) => {
+    const groups = async (loo: { id: string; name: string | null }) => {
+      await page.goto(`/loos/${loo.id}`);
+      await expect(detailsPanelHeading(page)).toHaveText(loo.name ?? "");
+      return detailsPanel(page);
+    };
+
+    // Women only, a known no, and two unknown answers (RADAR key, Children's toilet).
+    const women = await loos.create(
+      { women: true, men: false, accessible: true, babyChange: false, noPayment: true },
+      "panel groups",
+    );
+    let panel = await groups(women);
+    await expect(panel.getByRole("heading", { level: 3 })).toHaveText([
+      "These toilets are for…",
+      "Features",
+      "Opening Hours",
+    ]);
+    await expect(panel.getByText("Women only", { exact: true })).toBeVisible();
+    const features = panel
+      .getByRole("heading", { name: "Features" })
+      .locator("xpath=following-sibling::ul[1]")
+      .getByRole("listitem");
+    await expect(features).toHaveText([/^Accessible/, /^Baby changing/, /^Free/]);
+    await expect(features.nth(1).getByLabel("Unavailable")).toBeVisible();
+    await expect(panel.getByLabel("Unknown")).toHaveCount(0);
+    await expect(panel.getByText("Know more? Add details")).toBeVisible();
+    await expect(panel.getByRole("link", { name: "Add details" })).toHaveAttribute(
+      "href",
+      `/loos/${women.id}/edit`,
+    );
+
+    // Every answer known; urinal only for men: one phrase, only the rows that fit, nothing to ask.
+    const known = {
+      women: false,
+      men: true,
+      urinalOnly: true,
+      allGender: false,
+      accessible: false,
+      children: false,
+      babyChange: false,
+      noPayment: true,
+    };
+    const urinal = await loos.create(known, "panel urinal");
+    panel = await groups(urinal);
+    await expect(panel.getByText("Men (urinal only)", { exact: true })).toBeVisible();
+    await expect(features).toHaveText([/^Accessible/, /^Free/]);
+    await expect(panel.getByText(/Know more\?/)).toHaveCount(0);
+
+    // Removed: no features, and no Add details (there is no edit).
+    await reportLooViaApi(apiToken, urinal.id, { reason: "permanently_closed" });
+    panel = await groups(urinal);
+    await expect(panel.getByText(/^Removed from the map/)).toBeVisible();
+    await expect(panel.getByRole("heading", { name: "Features" })).toHaveCount(0);
+    await expect(panel.getByRole("heading", { name: "These toilets are for…" })).toHaveCount(0);
+    await expect(panel.getByText(/Know more\?/)).toHaveCount(0);
   });
 
   // The links themselves are pinned in ToiletDetailsPanel.test.tsx; what only a browser shows
