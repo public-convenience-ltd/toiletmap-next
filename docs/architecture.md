@@ -285,8 +285,9 @@ Facts that matter when you change them:
   `toiletmap.actor_sub`, which `src/services/loo/persistence.ts` sets with
   `set_config(..., true)` inside the write transaction. The column is left out of the Prisma
   model so no read can return it. Public contributor names are in `toilets.contributors`.
-- **Retention**: `scheduled()` clears `pending_change.ip` `PENDING_CHANGE_IP_DAYS` after a
-  change was sent (`src/services/retention.ts`). Nothing else expires: feedback, rejected
+- **Retention**: a queued change no longer stores the sender's IP. `scheduled()` clears those
+  older rows still have, `PENDING_CHANGE_IP_DAYS` after the change was sent
+  (`src/services/retention.ts`). Nothing else expires: feedback, rejected
   changes and history are kept.
 
 ## Database connection
@@ -350,7 +351,7 @@ are built, styled and linked to the site is in the
 - **Database role.** The workers connect as `toiletmap_web`, which can read and write
   toilets but not delete them. `test/integration/db-grants.spec.ts` pins its grants.
 - **Personal data** lives in `toilets.contributors` and `updated_by_sub`, the snapshots in
-  `audit.record_version`, `pending_change` (`ip`, `submitted_by`, `submitter_sub`,
+  `audit.record_version`, `pending_change` (`ip` on older rows, `submitted_by`, `submitter_sub`,
   `reviewed_by` and the text typed into `payload`) and `feedback` (`email`, and its text).
   Logs and Slack never carry it (`PERSONAL_DATA_KEYS` in
   `src/utils/logger.ts`). To remove a person's data, use the

@@ -68,8 +68,6 @@ export type WriteRequest = {
   /** Why credentials the request sent did not count (`user` is then empty). */
   unverifiedCredentials: UnverifiedCredentials | undefined;
   env: Pick<Env, "AUTH0_PROFILE_KEY" | "ACCOUNT_DAILY_CAP">;
-  /** The caller's IP, stored on a queued change only. */
-  ip: string | null;
   looService: LooService;
   pendingChangeService: PendingChangeService;
   /** `canWriteDirectly` (auth/access.ts) for the caller. */
@@ -272,7 +270,6 @@ const queueForModeration = async <T extends PendingChangeType>(
   const submitter = writeActor(user, req.env);
   const { id } = await req.pendingChangeService.queue(type, payload, {
     looId,
-    ip: req.ip,
     baseUpdatedAt: baseUpdatedAt ? new Date(baseUpdatedAt) : null,
     submittedBy: submitter.contributor,
     submitterSub: submitter.sub,
