@@ -76,4 +76,5 @@ First checks:
 5. If bad data is arriving, use the [kill switch](../../../../docs/runbooks/kill-switch.md),
    then [revert one account](../../../../docs/runbooks/revert-by-account.md).
 
-The other runbook is [erase a contributor](../../../../docs/runbooks/erase-contributor.md).
+Then follow the [incident runbook](../../../../docs/runbooks/incident.md): severity, roles,
+containment, the log and the 72-hour personal-data breach steps.
