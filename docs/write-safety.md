@@ -13,7 +13,8 @@ under `apps/toiletmap-server/`.
 Loo writes are `POST /api/loos`, `PUT /api/loos/:id`, and `POST /api/loos/:id/report`,
 `/restore` and `/verify`. No permission is needed to write. Anyone signed in writes directly
 unless Auth0 says they are blocked. Adding, editing, reporting and restoring
-[need an account](#an-account-is-needed); anyone may verify.
+[need an account](#an-account-is-needed); anyone may verify, which only records that the
+toilet's details are still right (`verifiedAt`).
 
 | Caller | Add, edit, report, restore | Verify |
 | --- | --- | --- |

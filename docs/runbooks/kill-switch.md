@@ -106,5 +106,6 @@ The integration tests use an in-memory KV (`test/integration/loos.write-mode.spe
 
 ## See also
 
-Block the account in the Auth0 dashboard first: its changes are then queued in any mode. To
-undo one account's changes: [revert-by-account.md](revert-by-account.md).
+Block the account in the Auth0 dashboard first: its changes are then queued in `open` and
+`queue` mode (`read-only` refuses them). To undo one account's changes:
+[revert-by-account.md](revert-by-account.md).

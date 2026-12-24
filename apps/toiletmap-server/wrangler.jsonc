@@ -104,7 +104,8 @@
       // PUBLIC_API_URL fallback and Flutter testing use it).
       "preview_urls": false,
       "workers_dev": true,
-      // AUTH0_CLIENT_ID and AUTH0_CLIENT_SECRET set as Cloudflare secrets
+      // AUTH0_CLIENT_ID, AUTH0_CLIENT_SECRET, AUTH0_MANAGEMENT_CLIENT_ID and
+      // AUTH0_MANAGEMENT_CLIENT_SECRET are set as Cloudflare secrets
       "vars": {
         "ENVIRONMENT": "production",
         "AUTH0_REDIRECT_URI": "https://toiletmap-server.gbtoiletmap.workers.dev/admin/callback",

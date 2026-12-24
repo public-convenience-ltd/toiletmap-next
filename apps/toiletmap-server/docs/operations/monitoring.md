@@ -58,6 +58,10 @@ Lines worth searching for:
 | "Blocked a cookie-authenticated request from another origin" | A CSRF 403. |
 | "SITE_PROXY_SECRET is not set: place search answers any caller" | Once per isolate in a public environment: `/api/geocode` answers callers other than the site. |
 | "Nominatim budget used up" | The shared Nominatim budget is spent: place searches that need Nominatim answer 503 `geocoder_busy`. |
+| "Geocoding failed" | postcodes.io or Nominatim failed, so a place search got 502 `geocoder_unavailable`. |
+| "Database health check failed on root endpoint" | `GET /` was called while the database check was failing. Has the error, which `/health/ready` does not log. |
+| "Admin access denied: user is blocked or their block status is unknown" | Someone with `access:admin` was refused `/admin`. `blocked` is `true` when Auth0 says so, or `null` when it could not be asked. |
+| "Turnstile secret rejected by siteverify" | `TURNSTILE_SECRET_KEY` is wrong, so all feedback is refused with 503 `turnstile_unavailable`. |
 | "Retention failed" | The cron's retention step failed, so old IPs were not cleared. The cron run shows as failed. |
 | "Dataset export refused" / "Dataset export failed" | See [dataset export](dataset-export.md#monitoring-and-failures). |
 | "Slack alert failed" / "Slack alert skipped" | A Slack message was not delivered, or not sent because building it failed (a count query, say). Has the alert and the HTTP status or error name. See [alerts](../../../../docs/write-safety.md#alerts). |
@@ -70,16 +74,25 @@ when it cannot reach the server; the visitor gets a 502. It logs CSP reports as 
 
 ## Incidents
 
+Nothing alerts anyone to an outage: Slack carries moderation and dataset-export messages only.
+
 First checks:
 
-1. `GET /health/ready` on the server and the site's home page, as the deploy's `smoke` job
-   does.
+1. Open the site, and ask the server whether it can reach the database:
+
+   ```bash
+   curl -s https://toiletmap-server.gbtoiletmap.workers.dev/health/ready
+   ```
+
+   If the database check fails, `curl` the same host's `/`. That logs "Database health check
+   failed on root endpoint" with the error.
 2. Workers Logs for "Unhandled error" and the lines above.
 3. Many database errors at once with Prisma code `P2039` and `sqlState` `XX000`: Supabase's
    connection pooler refused a connection, because its session pool was full. Look for
    `EMAXCONNSESSION` in the project's Supavisor logs (Supabase dashboard, Logs). Then compare the
-   connection limit of the Hyperdrive config (Cloudflare) with the pool size (Supabase, Database
-   settings). The limit must leave room in the pool for everything else that connects.
+   connection limit of the Hyperdrive config (Cloudflare; 10 on 2026-12-22) with the pool size
+   (Supabase, Database settings; 15 on 2026-12-22). The limit must stay
+   [below the pool size](../../../../docs/architecture.md#database-connection).
 4. If a deploy just ran, [roll back](../../../../docs/deployment.md#rolling-back).
 5. If Auth0 is down, reads go on, signed-in writes are queued (or refused with 503
    `sign_in_unavailable` once its signing keys can't be fetched) and `/admin` closes after
