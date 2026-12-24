@@ -166,12 +166,20 @@
       "groupName": "Astro"
     },
     {
-      "description": "Prisma client, adapter and CLI must match.",
+      "description": "Prisma client, adapter and CLI must match. The CLI runs in the production deploy job, so a person merges them.",
       "matchPackageNames": [
         "prisma",
         "@prisma/**"
       ],
-      "groupName": "Prisma"
+      "groupName": "Prisma",
+      "automerge": false
+    },
+    {
+      "description": "Vite, like Prisma above, is a devDependency that runs in the production deploy job, so a person merges it, even for a patch.",
+      "matchPackageNames": [
+        "vite"
+      ],
+      "automerge": false
     },
     {
       "description": "Zod is in the server, the client's worker and @toiletmap/api-contract, which parse each other's output. Move it in one PR, and run `pnpm docs:generate` in apps/toiletmap-server: the OpenAPI document is generated with `z.toJSONSchema`, and `openapi-json.test.ts` fails until it is regenerated.",
