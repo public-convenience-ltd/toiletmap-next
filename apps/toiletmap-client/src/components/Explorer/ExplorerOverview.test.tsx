@@ -16,8 +16,9 @@ const counts = (change: Partial<ExplorerCounts> = {}): ExplorerCounts => ({
   ...change,
 });
 
+const answered = { accessible: 0, noPayment: 0, babyChange: 0 };
+
 const statistics: ExplorerStatistics = {
-  generatedAt: "2026-12-01T00:00:00.000Z",
   verifiedWindowDays: 365,
   totals: counts({
     active: 12000,
@@ -37,20 +38,20 @@ const statistics: ExplorerStatistics = {
     allGender: { yes: 9, no: 2, unknown: 11989 },
   },
   areas: [
-    { name: "Bath", ...counts({ active: 3 }), answered: null },
-    { name: "Leeds", ...counts({ active: 9 }), answered: null },
-    { name: "Empty", ...counts(), answered: null },
+    { name: "Bath", ...counts({ active: 3 }), answered },
+    { name: "Leeds", ...counts({ active: 9 }), answered },
+    { name: "Empty", ...counts(), answered },
   ],
   unassigned: counts(),
 };
 
 describe("ExplorerOverview", () => {
   const withAnswers = (
-    change: Partial<NonNullable<ExplorerStatistics["featureAnswers"]>>,
+    change: Partial<ExplorerStatistics["featureAnswers"]>,
   ): ExplorerStatistics => ({
     ...statistics,
     featureAnswers: {
-      ...(statistics.featureAnswers as NonNullable<ExplorerStatistics["featureAnswers"]>),
+      ...statistics.featureAnswers,
       ...change,
     },
   });
@@ -242,34 +243,6 @@ describe("ExplorerOverview", () => {
       `Percentages are only for toilets for which we have data, except Verified, which is a percentage of all toilets. "Verified" means someone has clicked "Yes" to "Is this information correct?" on that toilet's page in the last 12 months.`,
     );
     expect(note?.textContent).not.toMatch(/edit|change|update/i);
-  });
-
-  it("falls back to shares of all toilets for a response without answers", () => {
-    render(<ExplorerOverview statistics={{ ...statistics, featureAnswers: null }} />);
-    const list = screen.getByRole("list", {
-      name: "Toilets on the map: features and verification",
-    });
-    const rows = within(list)
-      .getAllByRole("listitem")
-      .map((item) => item.textContent);
-    expect(rows.slice(0, 5)).toEqual([
-      "Accessible50% of all toilets6,000 toilets",
-      "Free75% of all toilets9,000 toilets",
-      "Baby changing25% of all toilets3,000 toilets",
-      "RADAR key10% of all toilets1,200 toilets",
-      // "<1%" on screen, "less than 1%" to screen readers.
-      "Gender neutral<1%less than 1% of all toilets5 toilets",
-    ]);
-    // One segment per feature bar, outlined so the empty rest shows, and no "yes".
-    const first = within(list).getAllByRole("listitem")[0];
-    expect(first.querySelectorAll("[aria-hidden='true'] > span")).toHaveLength(1);
-    expect(first.querySelector("span[aria-hidden='true']")?.className).toMatch(/meterOutlined/);
-    expect(list).not.toHaveTextContent(/% yes/);
-    expect(screen.getByText("Percentages are of all toilets")).toBeInTheDocument();
-    expect(document.querySelector("[data-explorer-contribute]")).toBeNull();
-    expect(document.querySelector("[data-explorer-overview-note]")).toHaveTextContent(
-      /^"Verified" means someone has clicked "Yes" to "Is this information correct\?" on that toilet's page in the last 12 months\.$/,
-    );
   });
 
   it("draws each feature with its shared icon", () => {

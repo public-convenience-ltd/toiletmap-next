@@ -60,7 +60,7 @@ afterEach(() => {
 
 const firstPage: ExplorerFetch<ExplorerResults> = {
   kind: "ok",
-  data: { loos: Array.from({ length: 25 }, (_, n) => loo(n + 1)), total: 51, page: 1 },
+  data: { loos: Array.from({ length: 25 }, (_, n) => loo(n + 1)), total: 51 },
 };
 
 const setup = (
@@ -129,7 +129,7 @@ describe("ExplorerSearch — first render", () => {
     setup({
       initialResults: {
         kind: "ok",
-        data: { loos: [loo(1, { active: false })], total: 1, page: 1 },
+        data: { loos: [loo(1, { active: false })], total: 1 },
       },
     });
     expect(screen.getByRole("rowheader", { name: /Toilet 1/ })).toHaveTextContent("Removed");
@@ -260,7 +260,7 @@ describe("ExplorerSearch — filters", () => {
   });
 
   it("says when nothing matches", () => {
-    setup({ initialResults: { kind: "ok", data: { loos: [], total: 0, page: 1 } } });
+    setup({ initialResults: { kind: "ok", data: { loos: [], total: 0 } } });
     expect(screen.getByRole("heading", { name: "No toilets match." })).toBeInTheDocument();
     expect(screen.getByText(/Removed toilets are left out/)).toBeInTheDocument();
     expect(screen.queryByRole("table")).not.toBeInTheDocument();

@@ -203,9 +203,9 @@ describe("toExplorerLoo", () => {
 });
 
 describe("parseSearchResponse", () => {
-  it("reads the list, the total and the page", () => {
+  it("reads the list and the total", () => {
     expect(parseSearchResponse({ data: [apiLoo, null], total: 51, page: 2, pageSize: 25 })).toEqual(
-      { loos: [toExplorerLoo(apiLoo)], total: 51, page: 2 },
+      { loos: [toExplorerLoo(apiLoo)], total: 51 },
     );
   });
 
@@ -226,37 +226,6 @@ describe("parseStatistics", () => {
     allGender: 2,
     verifiedRecently: 4,
   };
-
-  it("keeps counts and named areas, A to Z", () => {
-    const parsed = parseStatistics({
-      generatedAt: "2026-12-01T00:00:00.000Z",
-      verifiedWindowDays: 365,
-      totals: { ...counts, secret: "x" },
-      areas: [
-        { name: "York", type: "Unitary", ...counts },
-        { name: null, ...counts },
-        { name: "Bath", ...counts, contributors: ["Jo"] },
-      ],
-      unassigned: counts,
-    });
-    expect(parsed?.areas.map((area) => area.name)).toEqual(["Bath", "York"]);
-    expect(parsed?.areas[0]).toEqual({ name: "Bath", ...counts, answered: null });
-    expect(parsed?.totals).toEqual(counts);
-    expect(JSON.stringify(parsed)).not.toContain("Jo");
-    expect(JSON.stringify(parsed)).not.toContain("secret");
-  });
-
-  it("turns broken counts into zero", () => {
-    const parsed = parseStatistics({ totals: { active: "12", removed: -1 }, areas: [] });
-    expect(parsed?.totals.active).toBe(0);
-    expect(parsed?.totals.removed).toBe(0);
-    expect(parsed?.verifiedWindowDays).toBe(365);
-  });
-
-  it("is null for anything else", () => {
-    expect(parseStatistics({ totals: counts })).toBeNull();
-  });
-
   const featureAnswers = {
     accessible: { yes: 5, no: 3, unknown: 2 },
     noPayment: { yes: 7, no: 0, unknown: 3 },
@@ -265,17 +234,56 @@ describe("parseStatistics", () => {
     allGender: { yes: 2, no: 6, unknown: 2 },
   };
 
-  it("keeps only each area's answered count for the table's features", () => {
+  it("keeps counts and named areas, A to Z", () => {
+    const parsed = parseStatistics({
+      verifiedWindowDays: 365,
+      totals: { ...counts, secret: "x" },
+      featureAnswers,
+      areas: [
+        { name: "York", type: "Unitary", ...counts, featureAnswers },
+        { name: null, ...counts, featureAnswers },
+        { name: "Bath", ...counts, featureAnswers, contributors: ["Jo"] },
+      ],
+      unassigned: counts,
+    });
+    expect(parsed?.areas.map((area) => area.name)).toEqual(["Bath", "York"]);
+    expect(parsed?.areas[0]).toEqual({
+      name: "Bath",
+      ...counts,
+      answered: { accessible: 8, noPayment: 7, babyChange: 6 },
+    });
+    expect(parsed?.totals).toEqual(counts);
+    expect(JSON.stringify(parsed)).not.toContain("Jo");
+    expect(JSON.stringify(parsed)).not.toContain("secret");
+  });
+
+  it("turns broken counts into zero", () => {
+    const parsed = parseStatistics({
+      totals: { active: "12", removed: -1 },
+      featureAnswers,
+      areas: [],
+    });
+    expect(parsed?.totals.active).toBe(0);
+    expect(parsed?.totals.removed).toBe(0);
+    expect(parsed?.verifiedWindowDays).toBe(365);
+  });
+
+  it("is null for anything else", () => {
+    expect(parseStatistics({ totals: counts, featureAnswers })).toBeNull();
+  });
+
+  it("keeps only each area's answered count for the table's features, and leaves out an area with broken answers", () => {
     const parsed = parseStatistics({
       totals: counts,
+      featureAnswers,
       areas: [
         { name: "Bath", ...counts, featureAnswers },
         { name: "York", ...counts, featureAnswers: { ...featureAnswers, radar: null } },
       ],
     });
-    expect(parsed?.areas[0].answered).toEqual({ accessible: 8, noPayment: 7, babyChange: 6 });
-    // Broken answers: as for an older response.
-    expect(parsed?.areas[1].answered).toBeNull();
+    expect(parsed?.areas.map(({ name, answered }) => ({ name, answered }))).toEqual([
+      { name: "Bath", answered: { accessible: 8, noPayment: 7, babyChange: 6 } },
+    ]);
   });
 
   it("keeps each feature's yes, no and unknown counts", () => {
@@ -287,17 +295,15 @@ describe("parseStatistics", () => {
     expect(parsed?.featureAnswers).toEqual(featureAnswers);
   });
 
-  it("has no answers for an older response, or a broken one", () => {
-    expect(parseStatistics({ totals: counts, areas: [] })?.featureAnswers).toBeNull();
+  it("is null without every feature's answers", () => {
+    expect(parseStatistics({ totals: counts, areas: [] })).toBeNull();
     for (const broken of [
       { ...featureAnswers, radar: undefined },
       { ...featureAnswers, radar: { yes: 1, no: "1", unknown: 8 } },
       { ...featureAnswers, radar: { yes: -1, no: 1, unknown: 8 } },
       "answers",
     ]) {
-      expect(
-        parseStatistics({ totals: counts, featureAnswers: broken, areas: [] })?.featureAnswers,
-      ).toBeNull();
+      expect(parseStatistics({ totals: counts, featureAnswers: broken, areas: [] })).toBeNull();
     }
   });
 });

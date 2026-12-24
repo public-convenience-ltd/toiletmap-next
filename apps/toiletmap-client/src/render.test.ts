@@ -378,11 +378,20 @@ describe("Client Worker SSR HTML Render", () => {
       allGender: 600,
       verifiedRecently: 2_400,
     };
+    const answers = { yes: 6_000, no: 3_000, unknown: 3_000 };
+    const featureAnswers = {
+      accessible: answers,
+      noPayment: answers,
+      babyChange: answers,
+      radar: answers,
+      allGender: answers,
+    };
     const statistics = {
       generatedAt: "2026-12-01T00:00:00.000Z",
       verifiedWindowDays: 365,
       totals: counts,
-      areas: [{ name: "Leeds", type: "Metropolitan District", ...counts }],
+      featureAnswers,
+      areas: [{ name: "Leeds", type: "Metropolitan District", ...counts, featureAnswers }],
       unassigned: { ...counts, active: 0 },
     };
     const search = {

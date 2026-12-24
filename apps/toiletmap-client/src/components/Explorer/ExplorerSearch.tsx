@@ -281,28 +281,26 @@ export default function ExplorerSearch({
         aria-label="Filter toilets"
         onSubmit={onSubmit}
       >
-        <div class={styles.searchRow}>
-          <div class={styles.field}>
-            <label for={ids.q} class={styles.label}>
-              Search by name or notes
-            </label>
-            <div class={styles.searchBox}>
-              <InputField
-                id={ids.q}
-                name="q"
-                type="search"
-                value={draft}
-                maxLength={SEARCH_TEXT_MAX_LENGTH}
-                autoComplete="off"
-                enterKeyHint="search"
-                class={styles.input}
-                onInput={(event) => onType(event.currentTarget.value)}
-              />
-              <Button type="submit" variant="primary">
-                <Icon icon="magnifying-glass" size="small" />
-                <span>Search</span>
-              </Button>
-            </div>
+        <div class={styles.field}>
+          <label for={ids.q} class={styles.label}>
+            Search by name or notes
+          </label>
+          <div class={styles.searchBox}>
+            <InputField
+              id={ids.q}
+              name="q"
+              type="search"
+              value={draft}
+              maxLength={SEARCH_TEXT_MAX_LENGTH}
+              autoComplete="off"
+              enterKeyHint="search"
+              class={styles.input}
+              onInput={(event) => onType(event.currentTarget.value)}
+            />
+            <Button type="submit" variant="primary">
+              <Icon icon="magnifying-glass" size="small" />
+              <span>Search</span>
+            </Button>
           </div>
         </div>
 
