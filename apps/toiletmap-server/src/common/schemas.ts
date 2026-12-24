@@ -5,11 +5,18 @@ import { z } from "zod";
 // This schema gracefully falls back to null instead of throwing so searches don't explode.
 export const openingTimesFromDbSchema = OpeningTimesSchema.catch(null);
 
+/** For free text that reaches the database: Postgres cannot store or compare a NUL (error 22021). */
+export const noNul = z.refine<string>(
+  (value) => !value.includes("\u0000"),
+  "must not contain a NUL character",
+);
+
 export const nullableTrimmed = (max: number) =>
   z
     .string()
     .trim()
     .max(max)
+    .check(noNul)
     .transform((s) => (s.length ? s : null))
     .nullable()
     .optional();
@@ -39,6 +46,7 @@ export const optionalTrimmedFilter = (max: number) =>
     .string()
     .trim()
     .max(max)
+    .check(noNul)
     .optional()
     .transform((value) => (value === undefined || value.length === 0 ? undefined : value));
 

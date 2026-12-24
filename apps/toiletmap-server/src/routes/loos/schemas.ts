@@ -30,6 +30,7 @@ import {
   booleanField,
   booleanFilterSchema,
   createNumberParam,
+  noNul,
   normalizeOptionalOption,
   nullableTrimmed,
   optionalTrimmedFilter,
@@ -181,6 +182,7 @@ const optionalDetails = z
   .string()
   .trim()
   .max(REPORT_DETAILS_MAX_LENGTH, `details must be at most ${REPORT_DETAILS_MAX_LENGTH} characters`)
+  .check(noNul)
   .optional()
   .transform((value) => (value ? value : undefined));
 
