@@ -16,7 +16,7 @@ The Toilet Map is two Cloudflare Workers and one Postgres database.
   retention step.
 - **Postgres with PostGIS** (hosted by Supabase) holds the toilets, their edit history and
   the changes waiting for review. The server connects to it through Hyperdrive
-  (Cloudflare's connection pool). Until the cutover the legacy site does too.
+  (Cloudflare's connection pool). Until the cutover the legacy site uses the same database.
 - **Auth0** signs people in. Each worker has its own sign-in and its own session cookies.
 
 ```mermaid
@@ -31,6 +31,7 @@ flowchart LR
   C -- "service binding in production<br/>(elsewhere HTTP)" --> S
   S --> H["Hyperdrive"] --> DB[("Postgres + PostGIS<br/>(Supabase)")]
   L -. "until cutover" .-> DB
+  LB["Browser on the legacy site's map"] -. "until cutover:<br/>/api/loos/geohash" .-> S
   S -- "writes" --> R2[("R2: dataset files")]
   C -- "reads" --> R2
   S -- "reads" --> KV[("KV: write_mode")]
@@ -167,7 +168,13 @@ The server has no `/auth/*` routes. Website sign-in lives in the client.
 `development` as public (`isPublicEnvironment` in `src/utils/environment.ts`).
 
 **Until the cutover**, production runs on the `workers.dev` hosts above, and the legacy site
-at www.toiletmap.org.uk still reads and writes the same production database. See the
+at www.toiletmap.org.uk still reads and writes the same production database.
+
+**The legacy site's map also depends on this server.** Its pages call
+`GET /api/loos/geohash/{geohash}?compressed=true` on `toiletmap-server.gbtoiletmap.workers.dev`
+straight from the visitor's browser, and fall back to the legacy site's own GraphQL when that
+fails. Nothing in this repository calls the route that way, so it can look unused. Keep it, and
+the server's `workers.dev` address, until the legacy site is off. See the
 [cutover checklist](runbooks/cutover-checklist.md).
 
 ## Bindings
@@ -225,6 +232,7 @@ them.
 | `GET /api/loos?ids=` | `private`, 60 s | No | None |
 | `GET /api/loos/search` | `SEARCH_CACHE_SECONDS`, anonymous callers only | Same | None |
 | `GET /api/loos/statistics` | `STATISTICS_CACHE_SECONDS` | Yes | None |
+| `GET /api/areas` | No cache headers | No | None |
 | `GET /api/graphql?query=` | 60 s on success | Yes, keyed by the parsed operation | None |
 | `GET /api/geocode` | `GEOCODE_CACHE_CONTROL` | Yes | None |
 | `/admin/*`, `GET /api/loos/:id/reports` with contributor names, `GET /api/loos/write-access`, `GET /api/contributions` | `PERSONAL_CACHE_CONTROL` | No | None |

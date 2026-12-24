@@ -6,8 +6,8 @@ the cutover is complete.
 
 ## Before DNS moves
 
-1. **Dataset export, first run.** Press the admin's "Regenerate dataset now" on the
-   server's `workers.dev` host, or wait for 00:17 UTC. Check the run logged "Dataset export
+1. **Dataset export, first run.** On the server's `workers.dev` host, open `/admin/loos` and press
+   "Regenerate dataset now" in the "Public dataset" panel, or wait for 00:17 UTC. Check the run logged "Dataset export
    published", and that `latest/manifest.json` has today's `date` and a sensible `rowCount`:
 
    ```bash
@@ -72,6 +72,11 @@ search answers only the site ([where secrets live](../deployment.md#where-secret
       `apps/toiletmap-client/src/utils/developerApi.ts` (the `/developers` page) with it, then
       `pnpm --filter toiletmap-server docs:generate`.
     - The URL in the kill-switch runbook's [check](kill-switch.md#check-it-took-effect).
+
+    The legacy site's map calls the server's `workers.dev` address too, from visitors' browsers
+    (`GET /api/loos/geohash/{geohash}?compressed=true`,
+    [environments](../architecture.md#environments)). Keep that address and that route until the
+    legacy site is off for good, rollback included.
 13. Remove the legacy export cron (`0 0 * * *` → `/api/cron/daily_export` in the legacy
     repository's `vercel.json`). Delete the legacy Blob files under `exports/` once they are a
     couple of weeks stale.

@@ -165,8 +165,7 @@ values in `apps/toiletmap-client/wrangler.jsonc`. Secrets are set with `wrangler
   like Auth0 it exchanges a code once, for the client and `redirect_uri` that asked for it.
 - Both workers' `env.development` in `wrangler.jsonc` point at it, so nothing needs copying.
   `astro dev`, however it is started, uses that environment: `astro.config.ts` sets
-  `CLOUDFLARE_ENV=development` when nothing else chose one. A client `.dev.vars` copied from the
-  old `.dev.vars.example` is no longer needed: delete it.
+  `CLOUDFLARE_ENV=development` when nothing else chose one.
 - Sign in at http://localhost:4321/auth/login (site) or http://localhost:8787/admin.
   "Continue as Test User" is an admin (`access:admin`, so the site's menu has "Admin"),
   "Sign in as Test Contributor" has no permissions, and "Someone else" signs in any name and email (the subject comes from the

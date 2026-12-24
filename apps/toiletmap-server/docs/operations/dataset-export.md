@@ -12,7 +12,7 @@ CSV to an R2 bucket. The client serves the files at `/dataset/latest/*` and
 | Schedule | `17 0 * * *` (00:17 UTC), `env.production.triggers.crons` in `wrangler.jsonc` |
 | Bucket | `toiletmap-exports`, binding `EXPORTS`, in `env.production` of both workers. The server writes, the client reads. |
 | Limits | Workers Paid defaults: 30 s CPU, 128 MB memory per isolate. No `limits` block. |
-| Admin | `POST /admin/dataset/regenerate`, a button in the admin |
+| Admin | "Regenerate dataset now", in the "Public dataset" panel on `/admin/loos` (`POST /admin/dataset/regenerate`) |
 
 Preview and local workers have no bucket and no cron. There the run skips with "not
 configured" and the admin button is disabled. The client's `/dataset` page says downloads are
@@ -52,7 +52,7 @@ The guards read only the latest manifest's header: `schemaVersion` 1, `generated
 `rowCount`, and `files` and `archives` as lists. A manifest with that header guards the run
 even if the rest is off the schema; the run logs the schema's issue paths and codes. Without
 that header (not JSON, or another `schemaVersion`) it counts as no previous manifest: cron
-does not skip, and only the empty check applies. The admin's dataset page needs the whole
+does not skip, and only the empty check applies. The "Public dataset" panel needs the whole
 schema and shows a manifest that fails it as not published.
 
 To publish a genuine drop beyond the guard (a bulk removal, say), delete the latest manifest

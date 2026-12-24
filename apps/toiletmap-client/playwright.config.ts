@@ -167,8 +167,8 @@ export default defineConfig({
       grepInvert: ONLY_ELSEWHERE.mobileWebkit,
     },
     {
-      // A phone on its side: ≥768px wide but only 360px tall, so the panel is the card
-      // (scrolling as a whole) and the map is a short strip.
+      // A phone on its side: ≥768px wide but only 360px tall. The collapsed panel is one row
+      // across the bottom of the map; expanded, it covers most of the map.
       name: "mobile-landscape",
       use: { ...devices["Pixel 7 landscape"] },
       // Banner screenshots on one phone on its side too.
@@ -176,7 +176,8 @@ export default defineConfig({
       grepInvert: ONLY_ELSEWHERE.landscape,
     },
     {
-      // An iPhone on its side: under 768px wide (750×342) but short, so it gets the card too.
+      // An iPhone on its side: under 768px wide (750×342), and as short, so the panel is
+      // the same.
       name: "mobile-landscape-webkit",
       use: { ...devices["iPhone 13 landscape"] },
       testMatch: LANDSCAPE_SPECS,

@@ -46,10 +46,15 @@ Lines worth searching for:
 | "Unhandled error" | A 500. Has method, path and the error. |
 | "Rate limit exceeded" | A 429, with the limiter name. |
 | "Rate limiter binding not found" | A limiter is unbound, so it fails open. |
+| "Rate limiting error" | A limiter call failed, so that request was let through. Has the limiter name. |
 | "Auth0 Management API is not configured outside development" | Missing Management secrets: every signed-in write is queued and admin access is denied. |
 | "Failed to check whether user is blocked" | An Auth0 lookup failed; that user's writes are queued. |
 | "Could not read write_mode from SETTINGS" | KV is unreadable; the last known mode is used. |
+| "Unrecognised write_mode in SETTINGS" | Someone set a value that is not a mode, so every toilet write is refused as `read-only`. Has the value. See the [kill switch](../../../../docs/runbooks/kill-switch.md). |
+| "Could not count the account's recent removals and moves" | The daily cap could not be checked, so a removal, restore or move was queued with `reason: "daily_cap"`. |
 | "Auth0 signing keys unavailable; treating the request as anonymous" | Auth0's JWKS could not be fetched: signed-in callers' adds, edits, reports and restores get 503 `sign_in_unavailable`, and their verifies count as anonymous. |
+| "Auth0 token exchange failed" | A sign-in to `/admin` failed: Auth0 refused the code. Has the HTTP status and Auth0's error code. |
+| "Storing feedback failed" | A feedback message was not saved, and its sender got a 500. |
 | "Blocked a cookie-authenticated request from another origin" | A CSRF 403. |
 | "SITE_PROXY_SECRET is not set: place search answers any caller" | Once per isolate in a public environment: `/api/geocode` answers callers other than the site. |
 | "Nominatim budget used up" | The shared Nominatim budget is spent: place searches that need Nominatim answer 503 `geocoder_busy`. |
@@ -59,7 +64,8 @@ Lines worth searching for:
 | "Legacy GraphQL request" | One per GraphQL call, with the operation name. |
 | "Left a queued change pending: its payload could not be read" / "Rejected a queued change whose payload could not be read" | An approve or reject of a change the current schema refuses. Has the change id, type and the failing field paths and Zod codes. |
 
-The client worker logs CSP reports as `[csp] ...` lines
+The client worker (`toiletmap-client`, its own logs) writes "API proxy upstream request failed"
+when it cannot reach the server; the visitor gets a 502. It logs CSP reports as `[csp] ...` lines
 ([client security](../../../toiletmap-client/docs/security.md#report-only)).
 
 ## Incidents
@@ -69,11 +75,16 @@ First checks:
 1. `GET /health/ready` on the server and the site's home page, as the deploy's `smoke` job
    does.
 2. Workers Logs for "Unhandled error" and the lines above.
-3. If a deploy just ran, [roll back](../../../../docs/deployment.md#rolling-back).
-4. If Auth0 is down, reads go on, signed-in writes are queued (or refused with 503
+3. Many database errors at once with Prisma code `P2039` and `sqlState` `XX000`: Supabase's
+   connection pooler refused a connection, because its session pool was full. Look for
+   `EMAXCONNSESSION` in the project's Supavisor logs (Supabase dashboard, Logs). Then compare the
+   connection limit of the Hyperdrive config (Cloudflare) with the pool size (Supabase, Database
+   settings). The limit must leave room in the pool for everything else that connects.
+4. If a deploy just ran, [roll back](../../../../docs/deployment.md#rolling-back).
+5. If Auth0 is down, reads go on, signed-in writes are queued (or refused with 503
    `sign_in_unavailable` once its signing keys can't be fetched) and `/admin` closes after
    `PERMISSION_GRACE_MS` ([admin access](../../../../docs/auth.md#admin-access)).
-5. If bad data is arriving, use the [kill switch](../../../../docs/runbooks/kill-switch.md),
+6. If bad data is arriving, use the [kill switch](../../../../docs/runbooks/kill-switch.md),
    then [revert one account](../../../../docs/runbooks/revert-by-account.md).
 
 The other runbook is [erase a contributor](../../../../docs/runbooks/erase-contributor.md).
