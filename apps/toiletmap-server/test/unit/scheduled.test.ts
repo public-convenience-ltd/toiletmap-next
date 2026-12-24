@@ -13,7 +13,11 @@ import {
   type ExportOutcome,
   handleScheduled,
 } from "../../src/services/export";
-import { type DailySummary, dailySummaryText } from "../../src/services/moderation-alert";
+import {
+  type DailySummary,
+  dailySummaryText,
+  exportAlertText,
+} from "../../src/services/moderation-alert";
 import type { Env } from "../../src/types";
 import { createCapturingExecutionContext } from "../helpers/worker";
 import { buildTestEnv } from "../integration/utils/env";
@@ -21,9 +25,8 @@ import { FakeR2Bucket } from "../integration/utils/r2-fake";
 
 const WEBHOOK = "https://hooks.example/abc";
 const ORIGIN = "https://toiletmap-server.gbtoiletmap.workers.dev";
-const PANEL = `<${ORIGIN}/admin/loos|Check the dataset panel>`;
-const FAILED = `*The daily dataset export failed.* The previous files are still published. ${PANEL}`;
-const REFUSED = `*The daily dataset export was refused.* Its row count looked wrong, so the previous files are still published. ${PANEL}`;
+const FAILED = exportAlertText({ status: "failed" }, ORIGIN);
+const REFUSED = exportAlertText({ status: "refused", rowCount: 10, previousRowCount: 100 }, ORIGIN);
 
 const controller = { cron: DATASET_EXPORT_CRON, scheduledTime: Date.UTC(2026, 11, 7, 0, 17) };
 
@@ -78,7 +81,6 @@ describe("handleScheduled: the export alert", () => {
     await expect(
       handleScheduled(controller, env(), { exportDataset: async () => refused, fetchImpl }),
     ).rejects.toThrow(`Dataset export refused: ${refused.message}`);
-    // The row counts stay in the logs and the error.
     expect(posted(fetchImpl)).toEqual([REFUSED]);
   });
 
@@ -135,9 +137,7 @@ describe("handleScheduled: the export alert", () => {
     await expect(
       handleScheduled(controller, preview, { exportDataset: async () => failed, fetchImpl }),
     ).rejects.toThrow(/failed/);
-    expect(posted(fetchImpl)).toEqual([
-      "*The daily dataset export failed.* The previous files are still published.",
-    ]);
+    expect(posted(fetchImpl)).toEqual([exportAlertText({ status: "failed" }, null)]);
   });
 
   it("posts nothing, and still throws, when MODERATION_SLACK_WEBHOOK is unset", async () => {
@@ -181,7 +181,11 @@ describe("handleScheduled: the daily summary", () => {
       rejected: 0,
       feedback: 0,
     },
-    queue: { count: 3, oldestAgeSeconds: 2 * 24 * 60 * 60 },
+    queue: {
+      count: 3,
+      byType: { create: 0, update: 3, remove: 0, restore: 0 },
+      oldestAgeSeconds: 2 * 24 * 60 * 60,
+    },
   };
   const quiet: Omit<DailySummary, "dataset"> = {
     activity: {
@@ -194,7 +198,11 @@ describe("handleScheduled: the daily summary", () => {
       rejected: 0,
       feedback: 0,
     },
-    queue: { count: 0, oldestAgeSeconds: null },
+    queue: {
+      count: 0,
+      byType: { create: 0, update: 0, remove: 0, restore: 0 },
+      oldestAgeSeconds: null,
+    },
   };
   const summary = (dataset: DailySummary["dataset"]) =>
     dailySummaryText({ ...numbers, dataset }, ORIGIN);
@@ -215,10 +223,10 @@ describe("handleScheduled: the daily summary", () => {
     ).resolves.toBe(published);
     expect(posted(fetchImpl)).toEqual([
       [
-        "*Toilet Map: the last 24 hours.*",
-        "• 2 toilets added, 5 edits, 1 verified",
-        "• 3 changes waiting for review (oldest 2 days)",
-        "• Dataset export: published (14,203 toilets)",
+        "*Toilet Map: the last 24 hours*",
+        `• *To review:* 3 edits (oldest has waited 2 days) · <${ORIGIN}/admin/pending|Review them>`,
+        "• *Map:* 2 toilets added, 5 edits, 1 verified",
+        "• *Dataset:* published, 14,203 toilets",
         `<${ORIGIN}/admin|Open the admin>`,
       ].join("\n"),
     ]);
@@ -234,7 +242,7 @@ describe("handleScheduled: the daily summary", () => {
       }),
     ).rejects.toThrow("Dataset export failed: R2 put failed");
     expect(posted(fetchImpl)).toEqual([FAILED, summary({ status: "failed" })]);
-    expect(posted(fetchImpl)[1]).toContain("• Dataset export: failed (see the alert above)");
+    expect(posted(fetchImpl)[1]).toContain("• *Dataset:* not published (see the alert above)");
   });
 
   it("still posts the summary when the export refuses or throws before an outcome", async () => {

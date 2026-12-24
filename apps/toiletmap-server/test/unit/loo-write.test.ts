@@ -46,7 +46,7 @@ const writeRequest = (looService: Partial<LooService>): WriteRequest => ({
   canWriteDirectly: async () => true,
   isConfirmedAdmin: async () => false,
   queuedWriteLimited: async () => false,
-  alerts: { queued: vi.fn(), dailyCap: vi.fn(), removal: vi.fn() },
+  alerts: { queued: vi.fn(), dailyCap: vi.fn(), removal: vi.fn(), accountChange: vi.fn() },
 });
 
 const signedIn = {

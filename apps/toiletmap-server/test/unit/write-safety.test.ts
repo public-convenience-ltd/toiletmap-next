@@ -7,7 +7,6 @@ import {
   writeUnderDailyCap,
 } from "../../src/services/loo-write/daily-cap";
 import { isMove } from "../../src/services/loo-write/write-guards";
-import { dailyCapAlertText, removalAlertText } from "../../src/services/moderation-alert";
 import {
   __writeModeTestUtils,
   getWriteMode,
@@ -111,24 +110,6 @@ describe("isMove", () => {
   it("is not placing a toilet that had no location, or leaving it unchanged", () => {
     expect(isMove(null, here)).toBe(false);
     expect(isMove(here, undefined)).toBe(false);
-  });
-});
-
-describe("alert texts", () => {
-  const origin = "https://api.example";
-  const id = "0123456789abcdef01234567";
-  it("removal alert: a count and a link", () => {
-    expect(removalAlertText(1, origin, id)).toBe(
-      `*1 toilet was removed from the map in the last 24 hours.* <${origin}/admin/loos/${id}|See it>`,
-    );
-    expect(removalAlertText(3, origin, id)).toBe(
-      `*3 toilets were removed from the map in the last 24 hours.* <${origin}/admin/loos/${id}|See the latest>`,
-    );
-  });
-  it("daily-cap alert: the cap and links to the toilet and the queue", () => {
-    expect(dailyCapAlertText(10, origin, id)).toBe(
-      `*An account reached its daily limit of 10 removals, restores and moves.* Its change to <${origin}/admin/loos/${id}|this toilet> was queued. <${origin}/admin/pending|Review the queue>`,
-    );
   });
 });
 

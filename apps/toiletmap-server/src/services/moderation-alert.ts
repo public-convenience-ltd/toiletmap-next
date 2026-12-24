@@ -1,23 +1,31 @@
 /**
  * Every Slack message the server sends. They all go to the incoming webhook
  * in the optional secret `MODERATION_SLACK_WEBHOOK` (unset: nothing is sent),
- * as Slack mrkdwn in `text`: a bold sentence that says what happened, an
- * optional plain one (the daily summary has a short list), then a link into
- * the admin. The list is in docs/write-safety.md, "Alerts".
+ * as Slack mrkdwn in `text`, laid out by {@link slackMessage}: what happened,
+ * then where to go next. The list is in docs/write-safety.md, "Alerts".
  *
- * Messages hold counts and admin links only: never submission text, names,
- * emails, IPs, subs, removal reasons or pending payloads. Apart from numbers,
- * the only dynamic text is a toilet id inside a link (URL-encoded), which is
- * why nothing here needs Slack escaping. Keep it that way.
+ * Messages hold counts and links to the admin and the runbooks only: never
+ * submission text, names, emails, IPs, subs, removal reasons or pending
+ * payloads. Apart from numbers, the only dynamic text is a toilet id inside a
+ * link (URL-encoded), which is why nothing here needs Slack escaping. Keep it
+ * that way.
  */
 import type { AppContext, Env, FetchLike } from "../types";
 import { errorForLog, logger } from "../utils/logger";
 import { runInBackground } from "../utils/run-in-background";
+import type { ExportOutcome } from "./export/export.service";
 import { DAILY_ACTIVITY_HOURS, type DailyActivity } from "./insights/insights.service";
 import type { PendingQueueSummary } from "./pending-change/pending-change.service";
 
 /** Names the alert in the log lines, never in Slack. */
-type AlertName = "queue" | "feedback" | "removal" | "daily-cap" | "export" | "summary";
+type AlertName =
+  | "queue"
+  | "feedback"
+  | "removal"
+  | "daily-cap"
+  | "account-changes"
+  | "export"
+  | "summary";
 
 /** A post that takes longer than this is abandoned. */
 const SLACK_TIMEOUT_MS = 10_000;
@@ -60,15 +68,47 @@ export const sendSlackText = async ({
 
 const plural = (count: number, one: string, many: string): string => (count === 1 ? one : many);
 
-/** The one message format: a bold sentence, then whichever other parts there are. */
-const slackMessage = (headline: string, ...rest: string[]): string =>
-  [`*${headline}*`, ...rest.filter((part) => part !== "")].join(" ");
+const present = (parts: string[]): string[] => parts.filter((part) => part !== "");
+
+/** `3 things`, or nothing for none. */
+const counted = (count: number, one: string, many: string = one): string =>
+  count > 0 ? `${count} ${plural(count, one, many)}` : "";
+
+/**
+ * The layout of every alert. The first line says what happened: a bold sentence, then any
+ * detail. The second is where to go next. `urgent` puts a warning sign in front: someone
+ * should look today, not when they next clear the queue.
+ */
+const slackMessage = ({
+  headline,
+  detail = "",
+  links,
+  urgent = false,
+}: {
+  headline: string;
+  detail?: string;
+  links: string[];
+  urgent?: boolean;
+}): string =>
+  present([
+    present([urgent ? ":warning:" : "", `*${headline}*`, detail]).join(" "),
+    present(links).join(" · "),
+  ]).join("\n");
 
 /** A Slack link to an admin page on `origin`, or nothing when the origin is not known. */
 const adminLink = (origin: string | null, path: string, label: string): string =>
   origin ? `<${origin}${path}|${label}>` : "";
 
 const looPath = (looId: string): string => `/admin/loos/${encodeURIComponent(looId)}`;
+
+/** Pages in this repository that say what to do about an alert, by their path in it. */
+export const ALERT_GUIDES = {
+  revertAccount: "docs/runbooks/revert-by-account.md",
+  datasetExport: "apps/toiletmap-server/docs/operations/dataset-export.md",
+} as const;
+
+const guideLink = (guide: keyof typeof ALERT_GUIDES, label: string): string =>
+  `<https://github.com/public-convenience-ltd/toiletmap-next/blob/main/${ALERT_GUIDES[guide]}|${label}>`;
 
 /** The origin of the request that raised the alert: the server's own, where /admin lives. */
 const requestOrigin = (c: AppContext): string => new URL(c.req.url).origin;
@@ -107,18 +147,34 @@ export const waitPhrase = (seconds: number): string => {
   return `${days} ${plural(days, "day", "days")}`;
 };
 
-/** The queue alert: how many changes are waiting and for how long. */
-export const moderationAlertText = (
-  { count, oldestAgeSeconds }: PendingQueueSummary,
-  origin: string,
-): string =>
-  slackMessage(
-    `${count} ${plural(count, "change is", "changes are")} waiting for review.`,
-    oldestAgeSeconds === null
-      ? ""
-      : `${plural(count, "It has", "The oldest has")} waited ${waitPhrase(oldestAgeSeconds)}.`,
-    adminLink(origin, "/admin/pending", plural(count, "Review it", "Review them")),
-  );
+/** What is waiting, by kind: `["2 edits", "1 removal"]`. */
+const queueKinds = ({ byType }: PendingQueueSummary): string[] =>
+  present([
+    counted(byType.create, "new toilet", "new toilets"),
+    counted(byType.update, "edit", "edits"),
+    counted(byType.remove, "removal", "removals"),
+    counted(byType.restore, "restore", "restores"),
+  ]);
+
+/** The queue alert: what is waiting and for how long. */
+export const moderationAlertText = (queue: PendingQueueSummary, origin: string): string => {
+  const { count, oldestAgeSeconds } = queue;
+  const kinds = queueKinds(queue);
+  const waiting = `${plural(count, "is", "are")} waiting for review`;
+  const mixed = kinds.length > 1;
+  return slackMessage({
+    headline: mixed
+      ? `${count} changes ${waiting}:`
+      : `${kinds[0] ?? counted(count, "change", "changes")} ${waiting}.`,
+    detail: present([
+      mixed ? `${kinds.join(", ")}.` : "",
+      oldestAgeSeconds === null
+        ? ""
+        : `${plural(count, "It has", "The oldest has")} waited ${waitPhrase(oldestAgeSeconds)}.`,
+    ]).join(" "),
+    links: [adminLink(origin, "/admin/pending", plural(count, "Review it", "Review them"))],
+  });
+};
 
 /** The window the feedback alert counts over. */
 const FEEDBACK_ALERT_WINDOW_HOURS = 24;
@@ -128,43 +184,82 @@ const FEEDBACK_ALERT_WINDOW_HOURS = 24;
  * megaphone. Moderators read the messages in the admin inbox.
  */
 export const feedbackAlertText = (count: number, origin: string): string =>
-  slackMessage(
-    `${count} feedback ${plural(count, "message", "messages")} in the last ${FEEDBACK_ALERT_WINDOW_HOURS} hours.`,
-    adminLink(origin, "/admin/feedback", plural(count, "Read it", "Read them")),
-  );
+  slackMessage({
+    headline: `${count} feedback ${plural(count, "message", "messages")} in the last ${FEEDBACK_ALERT_WINDOW_HOURS} hours.`,
+    links: [adminLink(origin, "/admin/feedback", plural(count, "Read it", "Read them"))],
+  });
 
 /** The window the removal alert counts over. */
 const REMOVAL_ALERT_WINDOW_HOURS = 24;
 
-/** The removal alert: a count and the admin page of the toilet removed last. */
+/** The removal alert: a count, the toilet removed last, and the list of removed ones. */
 export const removalAlertText = (count: number, origin: string, looId: string): string =>
-  slackMessage(
-    `${count} ${plural(count, "toilet was", "toilets were")} removed from the map in the last ${REMOVAL_ALERT_WINDOW_HOURS} hours.`,
-    adminLink(origin, looPath(looId), plural(count, "See it", "See the latest")),
-  );
+  slackMessage({
+    headline: `${count} ${plural(count, "toilet was", "toilets were")} removed from the map in the last ${REMOVAL_ALERT_WINDOW_HOURS} hours.`,
+    links: [
+      adminLink(origin, looPath(looId), plural(count, "See it", "See the latest")),
+      // Newest first: the list's default order.
+      adminLink(origin, "/admin/loos?status=inactive", "See all removed toilets"),
+    ],
+  });
 
 /** The daily-cap alert: the cap and the toilet. Moderators see the submitter in /admin/pending. */
 export const dailyCapAlertText = (cap: number, origin: string, looId: string): string =>
-  slackMessage(
-    `An account reached its daily limit of ${cap} removals, restores and moves.`,
-    `Its change to ${adminLink(origin, looPath(looId), "this toilet")} was queued.`,
-    adminLink(origin, "/admin/pending", "Review the queue"),
-  );
+  slackMessage({
+    urgent: true,
+    headline: `An account reached its daily limit of ${cap} removals, restores and moves.`,
+    detail: "Any more now wait for review.",
+    links: [
+      adminLink(origin, "/admin/pending", "Review the queue"),
+      adminLink(origin, looPath(looId), "See the latest toilet"),
+      guideLink("revertAccount", "Undo an account's changes"),
+    ],
+  });
 
-/**
- * The export alert, for a scheduled run that published nothing. Only the row
- * count check refuses a run. The "Public dataset" panel is on /admin/loos.
- */
-export const exportAlertText = (status: "failed" | "refused", origin: string | null): string =>
-  slackMessage(
-    status === "failed"
-      ? "The daily dataset export failed."
-      : "The daily dataset export was refused.",
-    status === "failed"
-      ? "The previous files are still published."
-      : "Its row count looked wrong, so the previous files are still published.",
-    adminLink(origin, "/admin/loos", "Check the dataset panel"),
-  );
+/** The window the account-changes alert counts over. */
+const ACCOUNT_CHANGES_WINDOW_HOURS = 24;
+
+/** The fewest changes by one account in the window that are worth an alert. */
+export const ACCOUNT_CHANGES_ALERT_FROM = 50;
+
+/** The account-changes alert: a count and the toilet. Its history in the admin names who. */
+export const accountChangesAlertText = (count: number, origin: string, looId: string): string =>
+  slackMessage({
+    urgent: true,
+    headline: `One account has made ${count} changes to the map in the last ${ACCOUNT_CHANGES_WINDOW_HOURS} hours.`,
+    detail: "They are already live. The latest toilet's history shows who made them.",
+    links: [
+      adminLink(origin, looPath(looId), "See the latest toilet"),
+      guideLink("revertAccount", "Undo an account's changes"),
+    ],
+  });
+
+/** A scheduled export that published nothing. A refused one says what its row count check saw. */
+export type ExportProblem =
+  | { status: "failed" }
+  | Pick<Extract<ExportOutcome, { status: "refused" }>, "status" | "rowCount" | "previousRowCount">;
+
+const toilets = (count: number): string =>
+  `${count.toLocaleString("en-GB")} ${plural(count, "toilet", "toilets")}`;
+
+/** The export alert. The "Public dataset" panel is on /admin/loos. */
+export const exportAlertText = (problem: ExportProblem, origin: string | null): string => {
+  const why =
+    problem.status === "failed"
+      ? "The export failed."
+      : problem.previousRowCount === null
+        ? `The export found ${toilets(problem.rowCount)}.`
+        : `The export found ${toilets(problem.rowCount)}, against ${problem.previousRowCount.toLocaleString("en-GB")} last time.`;
+  return slackMessage({
+    urgent: true,
+    headline: "Today's dataset was not published.",
+    detail: `${why} The previous files are still up.`,
+    links: [
+      adminLink(origin, "/admin/loos", "Check the dataset panel"),
+      guideLink("datasetExport", "What to do"),
+    ],
+  });
+};
 
 /** What the daily summary reports. `dataset` is how the same run's export ended. */
 export type DailySummary = {
@@ -173,23 +268,34 @@ export type DailySummary = {
   dataset: { status: "published"; rowCount: number } | { status: "failed" | "refused" | "skipped" };
 };
 
-/** `3 things`, or nothing for none. */
-const counted = (count: number, one: string, many: string = one): string =>
-  count > 0 ? `${count} ${plural(count, one, many)}` : "";
-
-const present = (parts: string[]): string[] => parts.filter((part) => part !== "");
-
 /**
- * The daily summary: the Overview's activity counts for the last
- * {@link DAILY_ACTIVITY_HOURS} hours, the queue as it stands, and the export.
- * Zero counts and empty lines are left out. Null (post nothing) when nothing
- * happened and nothing is waiting: a routine export is not news by itself,
- * and a failed one has its own alert.
+ * The daily summary for the last {@link DAILY_ACTIVITY_HOURS} hours: what needs doing (the queue
+ * as it stands, and feedback), then what happened (the Overview's activity counts, and the
+ * export). Zero counts and empty lines are left out. Null (post nothing) when nothing happened
+ * and nothing is waiting: a routine export is not news by itself, and a failed one has its own
+ * alert.
  */
 export const dailySummaryText = (
   { activity, queue, dataset }: DailySummary,
   origin: string | null,
 ): string | null => {
+  const reviewed = present([
+    counted(activity.approved, "approved"),
+    counted(activity.rejected, "rejected"),
+  ]).join(", ");
+
+  const wait =
+    queue.oldestAgeSeconds === null
+      ? ""
+      : ` (${plural(queue.count, "has", "oldest has")} waited ${waitPhrase(queue.oldestAgeSeconds)})`;
+  const waiting =
+    queue.count > 0
+      ? `${queueKinds(queue).join(", ") || counted(queue.count, "change", "changes")}${wait}`
+      : reviewed === ""
+        ? ""
+        : "nothing waiting";
+
+  const feedback = counted(activity.feedback, "message", "messages");
   const map = present([
     counted(activity.added, "toilet added", "toilets added"),
     counted(activity.edits, "edit", "edits"),
@@ -197,36 +303,37 @@ export const dailySummaryText = (
     counted(activity.restores, "put back"),
     counted(activity.confirmations, "verified"),
   ]).join(", ");
-
-  const wait =
-    queue.oldestAgeSeconds === null
-      ? ""
-      : ` (${plural(queue.count, "for", "oldest")} ${waitPhrase(queue.oldestAgeSeconds)})`;
-  const reviewed = activity.approved + activity.rejected > 0;
-  const review = present([
-    queue.count > 0
-      ? `${counted(queue.count, "change", "changes")} waiting for review${wait}`
-      : reviewed
-        ? "Nothing waiting for review"
-        : "",
-    reviewed ? `${activity.approved} approved, ${activity.rejected} rejected` : "",
-  ]).join(" · ");
-
-  const feedback = counted(activity.feedback, "feedback message", "feedback messages");
-  if (map === "" && review === "" && feedback === "") return null;
+  if (waiting === "" && feedback === "" && map === "") return null;
 
   const exported =
     dataset.status === "published"
-      ? `published (${dataset.rowCount.toLocaleString("en-GB")} ${plural(dataset.rowCount, "toilet", "toilets")})`
+      ? `published, ${toilets(dataset.rowCount)}`
       : dataset.status === "skipped"
         ? "skipped"
-        : `${dataset.status} (see the alert above)`;
+        : "not published (see the alert above)";
 
-  return [
-    `*Toilet Map: the last ${DAILY_ACTIVITY_HOURS} hours.*`,
-    ...present([map, review, feedback, `Dataset export: ${exported}`]).map((line) => `• ${line}`),
-    ...present([adminLink(origin, "/admin", "Open the admin")]),
-  ].join("\n");
+  const line = (label: string, text: string, link = ""): string =>
+    text === "" ? "" : `• *${label}:* ${present([text, link]).join(" · ")}`;
+
+  return present([
+    `*Toilet Map: the last ${DAILY_ACTIVITY_HOURS} hours*`,
+    line(
+      "To review",
+      waiting,
+      queue.count > 0
+        ? adminLink(origin, "/admin/pending", plural(queue.count, "Review it", "Review them"))
+        : "",
+    ),
+    line(
+      "Feedback",
+      feedback,
+      adminLink(origin, "/admin/feedback", plural(activity.feedback, "Read it", "Read them")),
+    ),
+    line("Map", map),
+    line("Reviewed", reviewed),
+    line("Dataset", exported),
+    adminLink(origin, "/admin", "Open the admin"),
+  ]).join("\n");
 };
 
 /** Counts that always alert when reached: 1, 5, 10, 25, 50, 100, 250, 500, 1000, ... */
@@ -241,6 +348,25 @@ export const isModerationAlertThreshold = (count: number): boolean => {
     scale *= 10;
   }
   return false;
+};
+
+/**
+ * How far past a step the account-changes alert is still due. Changes saved at the same moment
+ * can carry the count over a step before any of them reads it, and an account may save 20 a
+ * minute (`RATE_LIMIT_WRITE` in wrangler.jsonc).
+ */
+const ACCOUNT_STEP_MARGIN = 20;
+
+/**
+ * The step ({@link isModerationAlertThreshold}, from {@link ACCOUNT_CHANGES_ALERT_FROM}) that an
+ * account with `count` changes has just reached, or null.
+ */
+export const accountChangesStep = (count: number): number | null => {
+  const lowest = Math.max(ACCOUNT_CHANGES_ALERT_FROM, count - ACCOUNT_STEP_MARGIN + 1);
+  for (let step = count; step >= lowest; step--) {
+    if (isModerationAlertThreshold(step)) return step;
+  }
+  return null;
 };
 
 /** Between thresholds, at most one alert of a kind per isolate in this window. */
@@ -278,26 +404,28 @@ type Windows = Map<string, number>;
 /** When this isolate last posted each counted alert (queue, feedback, removal). */
 const countedWindows: Windows = new Map();
 
-/** When this isolate last posted a daily-cap alert, per account (by sub, never posted or logged). */
-const capWindows: Windows = new Map();
+/**
+ * When this isolate last posted a daily-cap alert, per account, and an account-changes alert, per
+ * account and step (by sub, never posted or logged).
+ */
+const accountWindows: Windows = new Map();
 const MAX_WINDOW_ENTRIES = 1000;
 
 /**
- * Posts `text` if the window `key` allows it. With a `count` the rule is
- * {@link shouldSendModerationAlert}; without one, only the interval. Claims
- * the window before the request, so concurrent tasks do not all post, and
- * gives it back if the post fails.
+ * Posts `text` if `due` says so, given when this isolate last posted for `key`. Claims the
+ * window before the request, so concurrent tasks do not all post, and gives it back if the post
+ * fails.
  */
 const postThrottled = async ({
   windows,
   key,
-  count,
+  due,
   at,
   ...message
 }: {
   windows: Windows;
   key: string;
-  count?: number;
+  due: (lastSentAt: number | null) => boolean;
   at: number;
   webhookUrl: string;
   alert: AlertName;
@@ -305,11 +433,7 @@ const postThrottled = async ({
   fetchImpl?: FetchLike;
 }): Promise<void> => {
   const previous = windows.get(key) ?? null;
-  const due =
-    count === undefined
-      ? intervalElapsed(previous, at)
-      : shouldSendModerationAlert(count, previous, at);
-  if (!due) return;
+  if (!due(previous)) return;
   if (windows.size >= MAX_WINDOW_ENTRIES) windows.clear();
   windows.set(key, at);
   const sent = await sendSlackText(message);
@@ -346,11 +470,12 @@ export const scheduleModerationAlert = (
 ): void =>
   inBackground(c, "queue", async (webhookUrl) => {
     const summary = await c.get("pendingChangeService").queueSummary();
+    const at = now();
     await postThrottled({
       windows: countedWindows,
       key: "queue",
-      count: summary.count,
-      at: now(),
+      due: (last) => shouldSendModerationAlert(summary.count, last, at),
+      at,
       webhookUrl,
       alert: "queue",
       text: moderationAlertText(summary, requestOrigin(c)),
@@ -370,11 +495,12 @@ export const scheduleFeedbackNotification = (
   inBackground(c, "feedback", async (webhookUrl) => {
     const since = new Date(now() - FEEDBACK_ALERT_WINDOW_HOURS * HOUR_SECONDS * 1000);
     const count = await c.get("feedbackService").countSince(since);
+    const at = now();
     await postThrottled({
       windows: countedWindows,
       key: "feedback",
-      count,
-      at: now(),
+      due: (last) => shouldSendModerationAlert(count, last, at),
+      at,
       webhookUrl,
       alert: "feedback",
       text: feedbackAlertText(count, requestOrigin(c)),
@@ -395,11 +521,12 @@ export const scheduleRemovalAlert = (
 ): void =>
   inBackground(c, "removal", async (webhookUrl) => {
     const count = await c.get("looService").countRecentRemovals(REMOVAL_ALERT_WINDOW_HOURS);
+    const at = now();
     await postThrottled({
       windows: countedWindows,
       key: "removal",
-      count,
-      at: now(),
+      due: (last) => shouldSendModerationAlert(count, last, at),
+      at,
       webhookUrl,
       alert: "removal",
       text: removalAlertText(count, requestOrigin(c), looId),
@@ -418,17 +545,50 @@ export const scheduleDailyCapAlert = (
   fetchImpl?: FetchLike,
   now: () => number = Date.now,
 ): void =>
-  inBackground(c, "daily-cap", async (webhookUrl) =>
-    postThrottled({
-      windows: capWindows,
-      key: sub,
-      at: now(),
+  inBackground(c, "daily-cap", async (webhookUrl) => {
+    const at = now();
+    await postThrottled({
+      windows: accountWindows,
+      key: `cap ${sub}`,
+      due: (last) => intervalElapsed(last, at),
+      at,
       webhookUrl,
       alert: "daily-cap",
       text: dailyCapAlertText(cap, requestOrigin(c), looId),
       fetchImpl,
-    }),
-  );
+    });
+  });
+
+/**
+ * After an account's change goes straight to the map: posts {@link accountChangesAlertText} when
+ * its changes in the last {@link ACCOUNT_CHANGES_WINDOW_HOURS} hours reach a step
+ * ({@link accountChangesStep}), once a step per isolate in that time.
+ */
+export const scheduleAccountChangesAlert = (
+  c: AppContext,
+  { sub, looId }: { sub: string; looId: string },
+  fetchImpl?: FetchLike,
+  now: () => number = Date.now,
+): void =>
+  inBackground(c, "account-changes", async (webhookUrl) => {
+    const count = await c
+      .get("looService")
+      .countRecentChangesByAccount(sub, ACCOUNT_CHANGES_WINDOW_HOURS);
+    const step = accountChangesStep(count);
+    if (step === null) return;
+    const at = now();
+    await postThrottled({
+      windows: accountWindows,
+      key: `changes ${step} ${sub}`,
+      due: (last) =>
+        last === null || at - last >= ACCOUNT_CHANGES_WINDOW_HOURS * HOUR_SECONDS * 1000,
+      at,
+      webhookUrl,
+      alert: "account-changes",
+      text: accountChangesAlertText(count, requestOrigin(c), looId),
+      fetchImpl,
+    });
+  });
 
 /**
  * When the scheduled dataset export failed or refused to publish: posts
@@ -438,13 +598,13 @@ export const scheduleDailyCapAlert = (
  */
 export const sendExportAlert = async (
   env: Env,
-  status: "failed" | "refused",
+  problem: ExportProblem,
   fetchImpl?: FetchLike,
 ): Promise<void> => {
   try {
     const webhookUrl = env.MODERATION_SLACK_WEBHOOK?.trim();
     if (!webhookUrl) return;
-    const text = exportAlertText(status, adminOriginFromEnv(env));
+    const text = exportAlertText(problem, adminOriginFromEnv(env));
     await sendSlackText({ webhookUrl, alert: "export", text, fetchImpl });
   } catch (error) {
     logger.warn("Slack alert skipped", {
@@ -483,6 +643,6 @@ export const sendDailySummary = async (
 export const __moderationAlertTestUtils = {
   reset: () => {
     countedWindows.clear();
-    capWindows.clear();
+    accountWindows.clear();
   },
 };

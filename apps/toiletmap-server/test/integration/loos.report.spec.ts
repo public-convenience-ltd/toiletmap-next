@@ -832,7 +832,7 @@ describe("moderation alerts", () => {
     expect(calls).toHaveLength(1);
     const text = (JSON.parse(calls[0]?.body ?? "{}") as { text: string }).text;
     expect(text).toMatch(
-      /^\*\d+ changes? (is|are) waiting for review\.\* (It|The oldest) has waited (less than an hour|\d+ (hours?|days?))\. <https:\/\/integration\.test\/admin\/pending\|Review (it|them)>$/,
+      /^\*\d+ (changes?|removals?) (is|are) waiting for review[.:]\*( (\d+ (new toilets?|edits?|removals?|restores?)(, )?)+\.)? (It|The oldest) has waited (less than an hour|\d+ (hours?|days?))\.\n<https:\/\/integration\.test\/admin\/pending\|Review (it|them)>$/,
     );
     expect(calls[0]?.body).not.toContain("Secret details");
     expect(calls[0]?.body).not.toContain("198.51.100.7");

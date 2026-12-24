@@ -1,5 +1,11 @@
 import { Prisma, type PrismaClientInstance } from "../../prisma";
-import { auditRemoval, auditToiletUpdate } from "./audit-predicates";
+import {
+  auditEdit,
+  auditRemoval,
+  auditRestore,
+  auditToiletInsert,
+  auditToiletUpdate,
+} from "./audit-predicates";
 import { isLegacyLocationSnapshot } from "./legacy-location-report";
 import { mapAuditRecordToReport, UNNAMED_CONTRIBUTOR_LABEL } from "./mappers";
 import { buildAuditHistoryQuery } from "./sql";
@@ -106,6 +112,30 @@ export async function countRecentRemovals(
       WHERE rv.ts >= now() - make_interval(hours => ${windowHours}::int)
         AND ${auditToiletUpdate}
         AND ${auditRemoval}
+    `);
+  return row?.count ?? 0;
+}
+
+/**
+ * How many changes the account `sub` made to toilets in the last `windowHours` (database clock):
+ * additions, edits, removals and restores, but not "still here" confirmations. Includes its
+ * queued changes that a moderator approved (approval records the submitter's sub). Uses the
+ * partial index record_version_updated_by_sub_ts.
+ */
+export async function countRecentChangesByAccount(
+  prisma: PrismaClientInstance,
+  sub: string,
+  windowHours: number,
+): Promise<number> {
+  const [row] = await prisma.$queryRaw<Array<{ count: number }>>(Prisma.sql`
+      SELECT count(*)::int AS count
+      FROM audit.record_version rv
+      WHERE rv.record ->> 'updated_by_sub' = ${sub}
+        AND rv.ts >= now() - make_interval(hours => ${windowHours}::int)
+        AND (
+          ${auditToiletInsert}
+          OR (${auditToiletUpdate} AND (${auditEdit} OR ${auditRemoval} OR ${auditRestore}))
+        )
     `);
   return row?.count ?? 0;
 }

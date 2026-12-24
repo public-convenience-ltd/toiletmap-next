@@ -326,18 +326,24 @@ With the optional secret `MODERATION_SLACK_WEBHOOK` set, the server posts to Sla
 
 | Alert | Sent when | Says |
 | --- | --- | --- |
-| Queue | A change is queued | How many changes are waiting and how long the oldest has waited |
+| Queue | A change is queued | How many changes of each kind are waiting and how long the oldest has waited |
 | Feedback | Feedback is sent | How many messages arrived in the last `FEEDBACK_ALERT_WINDOW_HOURS` hours |
 | Removal | A toilet is removed directly | How many toilets were removed in the last `REMOVAL_ALERT_WINDOW_HOURS` hours, and the latest one |
-| Daily cap | An account reaches `ACCOUNT_DAILY_CAP` and its change is queued | The cap and the toilet |
-| Export | The scheduled [dataset export](../apps/toiletmap-server/docs/operations/dataset-export.md) fails or refuses to publish | That it failed or was refused |
-| Daily summary | The daily cron runs, unless nothing happened and nothing is waiting | The Overview's activity counts for the last `DAILY_ACTIVITY_HOURS` hours, the queue and its oldest wait, and the export's result |
+| ⚠️ Daily cap | An account reaches `ACCOUNT_DAILY_CAP` and its change is queued | The cap and the toilet |
+| ⚠️ Account changes | An account that is not an admin makes `ACCOUNT_CHANGES_ALERT_FROM` direct changes in `ACCOUNT_CHANGES_WINDOW_HOURS` hours, and at each later step | How many, and the latest toilet, whose history in the admin shows who made them |
+| ⚠️ Export | The scheduled [dataset export](../apps/toiletmap-server/docs/operations/dataset-export.md) fails or refuses to publish | Why, with the toilet counts a refused run compared |
+| Daily summary | The daily cron runs, unless nothing happened and nothing is waiting | What is waiting for review, feedback, the Overview's activity counts for the last `DAILY_ACTIVITY_HOURS` hours, and the export's result |
+
+⚠️ marks the ones someone should look at the same day. Every message has one layout
+(`slackMessage`): what happened on the first line, links to act on it on the second.
 
 The queue, feedback and removal alerts post when their count reaches a step
 (`isModerationAlertThreshold`) and otherwise at most once per worker isolate every
-`MODERATION_ALERT_INTERVAL_MS`; the daily-cap alert posts once per account in that time.
-Messages hold counts and admin links only, never names, emails, IPs, subs, removal reasons or
-anything a person typed.
+`MODERATION_ALERT_INTERVAL_MS`. The daily-cap alert posts once per account in that time, and the
+account-changes alert once per account at each step; it only tells people, and queues nothing.
+
+Messages hold counts and links to the admin and the runbooks only, never names, emails, IPs, subs,
+removal reasons or anything a person typed.
 
 ## Tests
 

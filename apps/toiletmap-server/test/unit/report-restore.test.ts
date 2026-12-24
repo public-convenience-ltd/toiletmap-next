@@ -349,16 +349,21 @@ describe("isConfirmedAdmin", () => {
 describe("moderation alerts", () => {
   beforeEach(() => __moderationAlertTestUtils.reset());
 
+  const queueOfEdits = (count: number) => ({
+    count,
+    byType: { create: 0, update: count, remove: 0, restore: 0 },
+    oldestAgeSeconds: 60,
+  });
+
   /** What `runSchedule` posts for a queue of `count`: `app.request` serves http://localhost. */
-  const queueText = (count: number) =>
-    moderationAlertText({ count, oldestAgeSeconds: 60 }, "http://localhost");
+  const queueText = (count: number) => moderationAlertText(queueOfEdits(count), "http://localhost");
 
   it("says how many changes are waiting, for how long, and links to the queue", () => {
     expect(queueText(1)).toBe(
-      "*1 change is waiting for review.* It has waited less than an hour. <http://localhost/admin/pending|Review it>",
+      "*1 edit is waiting for review.* It has waited less than an hour.\n<http://localhost/admin/pending|Review it>",
     );
     expect(queueText(3)).toBe(
-      "*3 changes are waiting for review.* The oldest has waited less than an hour. <http://localhost/admin/pending|Review them>",
+      "*3 edits are waiting for review.* The oldest has waited less than an hour.\n<http://localhost/admin/pending|Review them>",
     );
   });
 
@@ -402,7 +407,7 @@ describe("moderation alerts", () => {
     const app = new Hono<{ Variables: AppVariables; Bindings: Env }>();
     app.get("/", (c) => {
       c.set("pendingChangeService", {
-        queueSummary: async () => ({ count: await countPending(), oldestAgeSeconds: 60 }),
+        queueSummary: async () => queueOfEdits(await countPending()),
       } as AppVariables["pendingChangeService"]);
       scheduleModerationAlert(c, fetchImpl, now);
       return c.text("ok");
