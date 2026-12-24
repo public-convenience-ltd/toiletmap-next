@@ -30,6 +30,7 @@ export const createTestHyperdrive = (connectionString = getTestDatabaseUrl()): H
   return {
     connectionString,
     host: url.hostname,
+    ip: url.hostname,
     port: Number(url.port || 5432),
     user: decodeURIComponent(url.username),
     password: decodeURIComponent(url.password),
