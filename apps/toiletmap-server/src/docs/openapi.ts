@@ -10,6 +10,7 @@ import {
   HEAVY_SEARCH_OFFSET,
   LOO_ID_LENGTH,
   MAX_DIRECT_MOVE_METRES,
+  MAX_HISTORY_ROWS,
   MAX_IDS_PER_REQUEST,
   SEARCH_CACHE_SECONDS,
 } from "../common/constants";
@@ -742,8 +743,7 @@ export const buildOpenApiDocument = (): OpenAPIObject => {
         get: {
           tags: ["Loos"],
           summary: "List reports for a loo",
-          description:
-            "Contributor identifiers are redacted unless the caller is a confirmed admin (by bearer token or session cookie).",
+          description: `At most the newest ${MAX_HISTORY_ROWS} reports, oldest first. Contributor identifiers are redacted unless the caller is a confirmed admin (by bearer token or session cookie).`,
           parameters: [...idPathParameters, ...parametersFrom(reportsQuerySchema, "query")],
           responses: {
             200: {

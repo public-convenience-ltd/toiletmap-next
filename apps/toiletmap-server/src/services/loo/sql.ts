@@ -1,4 +1,5 @@
 import type { LooSearchSort } from "@toiletmap/api-contract/limits";
+import { MAX_HISTORY_ROWS } from "../../common/constants";
 import { Prisma } from "../../prisma";
 import type { SearchQuery } from "../../routes/loos/schemas";
 import type { RawLooRow } from "./types";
@@ -192,19 +193,41 @@ export const buildSelectByIdsQuery = (ids: readonly string[]) => {
 };
 
 /**
- * One toilet's audit rows in recording order (`ts`, then `id`): `id` and
- * `record`, plus `old_record` on request. The filter is `record ->> 'id' = $1`
- * so that it matches the expression index record_version_toilet_id_ts;
- * `record: { path: ["id"], equals }` in Prisma compiles to a different
- * expression and reads the whole table. The plan is pinned by
+ * An audit snapshot with only its last two `contributors`, the most any reader needs
+ * (`isLegacyLocationReport` compares them). Every edit adds a name and every snapshot stores the
+ * whole list, so untrimmed, a history grows with the square of its edits.
+ */
+const withLastContributors = (column: "record" | "old_record") => {
+  const snapshot = Prisma.raw(`newest.${column}`);
+  return Prisma.sql`
+    CASE WHEN jsonb_typeof(${snapshot} -> 'contributors') = 'array'
+      THEN jsonb_set(${snapshot}, '{contributors}',
+        jsonb_path_query_array(${snapshot} -> 'contributors', '$[last-1 to last]'))
+      ELSE ${snapshot}
+    END AS ${Prisma.raw(column)}`;
+};
+
+/**
+ * One toilet's newest {@link MAX_HISTORY_ROWS} audit rows, in recording order (`ts`, then
+ * `id`): `id` and `record`, plus `old_record` on request, each with only its last two
+ * contributors. The filter is `record ->> 'id' = $1` so that it matches the expression index
+ * record_version_toilet_id_ts; `record: { path: ["id"], equals }` in Prisma compiles to a
+ * different expression and reads the whole table. The plan is pinned by
  * test/integration/loos.history.spec.ts.
  */
 export const buildAuditHistoryQuery = (id: string, options: { oldRecord?: boolean } = {}) =>
   Prisma.sql`
-    SELECT rv.id, rv.record${options.oldRecord ? Prisma.sql`, rv.old_record` : Prisma.empty}
-    FROM audit.record_version rv
-    WHERE rv.record ->> 'id' = ${id}
-    ORDER BY rv.ts ASC, rv.id ASC
+    SELECT newest.id, ${withLastContributors("record")}${
+      options.oldRecord ? Prisma.sql`, ${withLastContributors("old_record")}` : Prisma.empty
+    }
+    FROM (
+      SELECT rv.id, rv.ts, rv.record, rv.old_record
+      FROM audit.record_version rv
+      WHERE rv.record ->> 'id' = ${id}
+      ORDER BY rv.ts DESC, rv.id DESC
+      LIMIT ${MAX_HISTORY_ROWS}
+    ) newest
+    ORDER BY newest.ts ASC, newest.id ASC
   `;
 
 export type ProximityOptions = {
@@ -216,8 +239,11 @@ export type ProximityOptions = {
 
 /**
  * Builds a SQL query to find loos within a certain radius of a point, nearest
- * first. Uses PostGIS `ST_DistanceSphere` for calculation. Only active loos are
- * returned unless `includeInactive` is set.
+ * first. Only active loos are returned unless `includeInactive` is set.
+ *
+ * `ST_DistanceSphere` decides, but no index serves it, so `ST_DWithin` narrows the rows first
+ * (idx_toilets_geography). It measures on the spheroid, up to about 0.6% further than the
+ * sphere, so it reaches 1% and 1 m past the radius to lose no row.
  */
 export const buildProximityQuery = (
   lat: number,
@@ -230,7 +256,14 @@ export const buildProximityQuery = (
     ST_MakePoint(${lng}, ${lat})
   )`;
 
-  const conditions: Prisma.Sql[] = [Prisma.sql`${distanceSql} <= ${radius}`];
+  const conditions: Prisma.Sql[] = [
+    Prisma.sql`ST_DWithin(
+      loo.geography,
+      ST_SetSRID(ST_MakePoint(${lng}, ${lat}), 4326)::geography,
+      ${radius * 1.01 + 1}
+    )`,
+    Prisma.sql`${distanceSql} <= ${radius}`,
+  ];
   if (!includeInactive) conditions.push(Prisma.sql`loo.active = TRUE`);
   if (excludeId) conditions.push(Prisma.sql`loo.id <> ${excludeId}`);
 

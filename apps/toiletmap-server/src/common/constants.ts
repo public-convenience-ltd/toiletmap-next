@@ -17,6 +17,12 @@ export const MAX_SEARCH_LIMIT = 200;
 export const MIN_SEARCH_LIMIT = 1;
 
 /**
+ * Most history rows read for one toilet, the newest ones: each holds the whole toilet twice, so
+ * reading a much-edited toilet's whole history could exhaust the Worker's memory.
+ */
+export const MAX_HISTORY_ROWS = 500;
+
+/**
  * Default proximity radius in meters when searching for nearby loos
  */
 export const DEFAULT_PROXIMITY_RADIUS = 1000;
