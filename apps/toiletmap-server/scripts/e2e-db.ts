@@ -18,9 +18,9 @@
 import { fileURLToPath } from "node:url";
 import pg from "pg";
 
-export const E2E_NAME_PREFIX = "[e2e";
+const E2E_NAME_PREFIX = "[e2e";
 
-export const DEFAULT_E2E_DATABASE_URL = "postgresql://postgres:postgres@127.0.0.1:54322/postgres";
+const DEFAULT_E2E_DATABASE_URL = "postgresql://postgres:postgres@127.0.0.1:54322/postgres";
 
 export const e2eDatabaseUrl = (): string =>
   process.env.E2E_DATABASE_URL || DEFAULT_E2E_DATABASE_URL;

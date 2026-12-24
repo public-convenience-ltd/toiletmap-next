@@ -63,7 +63,6 @@ export const loosPageConfig = (params: URLSearchParams) => ({
   },
   currentPath: CURRENT_PATH,
   query: parseLoosListQuery(params),
-  pageSizeOptions: PAGE_SIZE_OPTIONS,
 });
 export type LoosPageConfig = ReturnType<typeof loosPageConfig>;
 

@@ -59,14 +59,7 @@ function LoosListAppContent({
   searchEndpoint,
   initialState,
 }: LoosListAppContentProps) {
-  const {
-    state,
-    updateSearch,
-    updatePage: _updatePage,
-    updateFilter,
-    clearArea,
-    resetFilters,
-  } = useLoosState(initialState);
+  const { state, updateSearch, updateFilter, clearArea, resetFilters } = useLoosState(initialState);
 
   const { searchData, loading, error, refetch } = useLoosData({ state, searchEndpoint });
 

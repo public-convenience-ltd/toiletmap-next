@@ -17,8 +17,6 @@ export type ScriptState = Omit<LoosPageConfig["query"], "filters"> & {
   filters: { [Key in FilterKey]?: string };
 };
 
-export type SortOrder = ScriptState["sortOrder"];
-
 /** `GET /api/loos/search`: one page of results. */
 export type SearchResponse = LooSearchResponse;
 
