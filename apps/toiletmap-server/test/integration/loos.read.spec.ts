@@ -474,6 +474,13 @@ describe("Loo read endpoints", () => {
   });
 
   describe("GET /api/loos/search", () => {
+    it("answers 400 for a NUL character, which Postgres would refuse", async () => {
+      const response = await callApi("/api/loos/search?search=%00");
+      expect(response.status).toBe(400);
+      const error = await readJson<ErrorBody<Record<string, unknown>>>(response);
+      expect(error.issues).toHaveProperty("search");
+    });
+
     it("supports pagination, sorting, and hasLocation filters", async () => {
       const suffix = Date.now().toString(36);
       const makeName = (label: string) => `${label} ${suffix}`;

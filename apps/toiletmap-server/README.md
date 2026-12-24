@@ -302,6 +302,7 @@ proxies exactly `/api` and `/api/` to it, with no cookies and no token. Code:
     the field for those rows), so `["00:00","24:00"]` becomes `["00:00","00:00"]`, which
     legacy clients read as open 24 hours. A stored value that fails the current schema is
     `null`.
+  - `reportsForLoo` returns at most the newest `MAX_HISTORY_ROWS` reports (legacy returned all).
   - `loosByProximity` drops a loo whose area has a null name and type, and
     `statistics.areaToiletCount` has one entry per area id (legacy keyed by name).
 - **Not GraphQL:** the Flutter app also posts feedback to `www.toiletmap.org.uk/api/feedback`.

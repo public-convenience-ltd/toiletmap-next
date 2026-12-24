@@ -273,9 +273,9 @@ Facts that matter when you change them:
 - **Geohash queries** are case-sensitive prefix matches. The REST route lower-cases the prefix
   first (`geohashParamSchema`); legacy GraphQL passes it through unchanged. The shortest REST
   prefix is `MIN_GEOHASH_PREFIX_LENGTH`.
-- **Proximity** uses `ST_DistanceSphere` (`src/services/loo/sql.ts`), which no index serves.
-  `ST_DWithin` queries (the review queue's nearby toilets, a repeated new-toilet save) use the
-  GiST index `idx_toilets_geography`.
+- **Distance queries** (proximity, the review queue's nearby toilets, a repeated new-toilet
+  save) filter with `ST_DWithin`, which uses the GiST index `idx_toilets_geography`. No index
+  serves `ST_DistanceSphere`, so never filter on it alone.
 - **Features** (`accessible`, `radar`, `baby_change` and the rest) are nullable booleans:
   `null` means unknown.
 - **Removal** is a soft delete: `active = false`, with `removal_category`, `removal_reason` and

@@ -20,6 +20,7 @@ import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { z } from "zod";
 import type { ErrorResponse, ValidationErrorResponse } from "../../common/responses";
+import { noNul } from "../../common/schemas";
 import { rateLimiters } from "../../middleware/cloudflare-rate-limit";
 import {
   FEEDBACK_EMAIL_MAX_LENGTH,
@@ -53,6 +54,7 @@ export const feedbackBodySchema = z
         FEEDBACK_TEXT_MAX_LENGTH,
         `Feedback must be ${FEEDBACK_TEXT_MAX_LENGTH} characters or fewer`,
       )
+      .check(noNul)
       .describe("The message (trimmed)."),
     /** Optional; "" (what the Flutter app sends when the field is empty) means none. */
     email: z
@@ -76,6 +78,7 @@ export const feedbackBodySchema = z
           .slice(0, FEEDBACK_ROUTE_MAX_LENGTH)
           .join(""),
       )
+      .check(noNul)
       .describe(
         `Page path or app version the message was sent from. Longer values are truncated (to ${FEEDBACK_ROUTE_MAX_LENGTH} characters, after trimming).`,
       ),

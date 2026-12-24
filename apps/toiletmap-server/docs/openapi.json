@@ -4238,7 +4238,7 @@
           "Loos"
         ],
         "summary": "List reports for a loo",
-        "description": "Internal: serves the Toilet Map site and may change without notice. Contributor identifiers are redacted unless the caller is a confirmed admin (by bearer token or session cookie).",
+        "description": "Internal: serves the Toilet Map site and may change without notice. At most the newest 500 reports, oldest first. Contributor identifiers are redacted unless the caller is a confirmed admin (by bearer token or session cookie).",
         "parameters": [
           {
             "name": "id",

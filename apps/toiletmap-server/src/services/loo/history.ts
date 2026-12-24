@@ -16,7 +16,7 @@ const recordedSub = (record: unknown): string | null => {
 };
 
 /**
- * Retrieves the audit history (reports) for a specific loo.
+ * Retrieves the audit history (reports) for a specific loo: the newest MAX_HISTORY_ROWS.
  *
  * @param id - The ID of the loo.
  * @param options.hydrate - If true, fully hydrates the report with diffs.
@@ -75,7 +75,7 @@ export async function getReports(
 }
 
 /**
- * Every audit snapshot recorded for a loo, unfiltered and unmapped, in
+ * The newest MAX_HISTORY_ROWS audit snapshots recorded for a loo, unfiltered and unmapped, in
  * recording order: the record_version id plus the toilets row as stored
  * (timestamps stay the Postgres JSON strings). For the legacy GraphQL
  * `reportsForLoo` adapter, which must reproduce the old mapping, including
