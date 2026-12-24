@@ -38,13 +38,7 @@ function Harness({ onClose, modal }: { onClose?: () => void; modal?: boolean }) 
       <button type="button" onClick={() => setOpen(true)}>
         Open
       </button>
-      <Sheet
-        visible={open}
-        side="right"
-        onClose={close}
-        modal={modal}
-        aria-labelledby="sheet-title"
-      >
+      <Sheet visible={open} onClose={close} modal={modal} aria-labelledby="sheet-title">
         <h2 id="sheet-title">Tools</h2>
         <button type="button" onClick={close}>
           Close
@@ -62,13 +56,13 @@ describe("Sheet", () => {
     expect(dialog().hasAttribute("aria-modal")).toBe(false);
     expect(dialog().getAttribute("aria-hidden")).toBe("true");
     expect(dialog().inert).toBe(true);
-    expect(dialog().className).toBe("sheet sheet--right");
+    expect(dialog().className).toBe("sheet");
 
     act(() => button("Open")?.click());
     expect(dialog().getAttribute("aria-modal")).toBe("true");
     expect(dialog().hasAttribute("aria-hidden")).toBe(false);
     expect(dialog().inert).toBe(false);
-    expect(dialog().className).toBe("sheet sheet--right sheet--visible");
+    expect(dialog().className).toBe("sheet sheet--visible");
   });
 
   it("moves focus in on open and back to the opener on close", () => {
@@ -138,7 +132,7 @@ describe("Sheet", () => {
     const onClose = vi.fn();
     // Rendered outside act: plain effects wait for a frame, layout effects have run.
     render(
-      <Sheet visible side="right" onClose={onClose} aria-label="Tools">
+      <Sheet visible onClose={onClose} aria-label="Tools">
         <button type="button">Inside</button>
       </Sheet>,
       container,

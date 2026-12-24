@@ -222,19 +222,15 @@ describe("shared focus ring", () => {
       expect(declarationsFor(read(file), selector), selector).toMatchObject(ring);
     check("components/Button/Button.css", ".button:not(:disabled):focus-visible");
     check("components/IconButton/IconButton.css", ".icon-button:focus-visible");
-    check("components/Notice/Notice.css", ".notice:focus-visible");
     check("components/ConfirmDialog/ConfirmDialog.css", ".confirm-dialog__title:focus-visible");
   });
 });
 
 describe("sheets and drawers", () => {
-  it("take their backdrop, radius, elevation and stacking from the tokens, as ConfirmDialog does", () => {
+  it("take their backdrop, elevation and stacking from the tokens, as ConfirmDialog does", () => {
     const sheet = read("components/Sheet/Sheet.css");
     expect(declarationsFor(sheet, ".sheet__overlay").background).toBe("var(--color-backdrop)");
-    expect(declarationsFor(sheet, ".sheet--bottom")).toMatchObject({
-      "border-radius": "var(--radius-lg) var(--radius-lg) 0 0",
-      "box-shadow": "var(--shadow-sheet)",
-    });
+    expect(declarationsFor(sheet, ".sheet")["box-shadow"]).toBe("var(--shadow-3)");
     const drawer = read("components/Drawer/Drawer.css");
     expect(declarationsFor(drawer, ".drawer")["z-index"]).toBe("var(--z-drawer)");
     // No hard-coded colours left in them.

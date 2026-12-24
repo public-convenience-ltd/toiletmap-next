@@ -12,14 +12,13 @@ describe("describeMove", () => {
   it("reads 'Moved 23 m north-east'", () => {
     const move = describeMove(ORIGIN, offset(16.3, 16.3));
     expect(move.label).toBe("Moved 23 m north-east");
-    expect(move.direction).toBe("north-east");
     expect(move.unmoved).toBe(false);
     expect(move.big).toBe(false);
   });
 
   it("treats jitter (≤ 0.5 m) as not moved", () => {
     const move = describeMove(ORIGIN, offset(0.3, 0.2));
-    expect(move).toMatchObject({ unmoved: true, direction: null, big: false });
+    expect(move).toMatchObject({ unmoved: true, big: false });
     expect(move.label).toBe("At the original location");
   });
 

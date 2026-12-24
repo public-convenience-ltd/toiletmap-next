@@ -1560,9 +1560,7 @@ export default function LocationPicker({
   const nearbyCount = nearbyShown.active + nearbyShown.removed;
 
   const promptBlocked = blocked && liveIssue === "duplicate";
-  const mapWrapClass = [styles.mapWrap, moving ? styles.mapWrapMoving : styles.mapWrapLocked]
-    .filter(Boolean)
-    .join(" ");
+  const mapWrapClass = [styles.mapWrap, !moving && styles.mapWrapLocked].filter(Boolean).join(" ");
   const showKey = moving && nearbyCount > 0;
   const describedBy = line ? LINE_ID : undefined;
 

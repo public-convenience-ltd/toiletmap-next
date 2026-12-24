@@ -134,14 +134,12 @@ const VARIANTS: [string, ComponentChild][] = [
     `ToastRegion ${placement}`,
     <ToastRegion store={createToastStore()} placement={placement} />,
   ]),
-  ...(["bottom", "left", "right"] as const).flatMap((side) =>
-    [false, true].map((visible): [string, ComponentChild] => [
-      `Sheet ${side} ${visible ? "open" : "closed"}`,
-      <Sheet side={side} visible={visible} onClose={noop} aria-label="S">
-        S
-      </Sheet>,
-    ]),
-  ),
+  ...[false, true].map((visible): [string, ComponentChild] => [
+    `Sheet ${visible ? "open" : "closed"}`,
+    <Sheet visible={visible} onClose={noop} aria-label="S">
+      S
+    </Sheet>,
+  ]),
   ...(["left", "right"] as const).flatMap((from) =>
     [false, true].map((visible): [string, ComponentChild] => [
       `Drawer ${from} ${visible ? "open" : "closed"}`,

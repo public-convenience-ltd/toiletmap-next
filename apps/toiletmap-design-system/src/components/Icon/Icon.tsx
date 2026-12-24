@@ -1,22 +1,17 @@
 import type { JSX } from "preact";
 
 export type IconName =
-  | "asterisk"
   | "comments"
   | "bars"
   | "filter"
   | "angle-right"
-  | "circle-plus"
   | "map-location-dot"
   | "spinner"
   | "diamond-turn-right"
   | "xmark"
-  | "note-sticky"
   | "plus"
   | "minus"
   | "pen-to-square"
-  | "chevron-down"
-  | "circle-xmark"
   | "clock"
   | "list"
   | "question"
