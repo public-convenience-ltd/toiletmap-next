@@ -7,17 +7,27 @@
 import { Hono } from "hono";
 import type { AppVariables, Env } from "../../src/types";
 
-/** A no-op ExecutionContext: background work passed to `waitUntil` is not awaited. */
-export const createTestExecutionContext = (): ExecutionContext => ({
-  waitUntil: () => {
-    // No-op: tests do not wait on background work.
+const unavailable = (what: string): never => {
+  throw new Error(`${what} is not available in tests.`);
+};
+
+/**
+ * An ExecutionContext. By default background work passed to `waitUntil` is not awaited. What the
+ * worker never uses throws.
+ */
+export const createTestExecutionContext = (
+  waitUntil: ExecutionContext["waitUntil"] = () => undefined,
+): ExecutionContext => ({
+  waitUntil,
+  passThroughOnException: () => undefined,
+  get exports() {
+    return unavailable("ctx.exports");
   },
-  passThroughOnException: () => {
-    // No-op: there is no origin to fall back to.
+  get tracing() {
+    return unavailable("ctx.tracing");
   },
-  get exports(): Cloudflare.Exports {
-    throw new Error("ctx.exports (loopback bindings) is not available in tests.");
-  },
+  mapVirtualHost: () => unavailable("ctx.mapVirtualHost()"),
+  abort: () => unavailable("ctx.abort()"),
   props: undefined,
 });
 
@@ -27,16 +37,9 @@ export const createTestExecutionContext = (): ExecutionContext => ({
  */
 export const createCapturingExecutionContext = () => {
   const tasks: Promise<unknown>[] = [];
-  const ctx: ExecutionContext = {
-    waitUntil: (promise: Promise<unknown>) => {
-      tasks.push(promise);
-    },
-    passThroughOnException: () => undefined,
-    get exports(): Cloudflare.Exports {
-      throw new Error("ctx.exports (loopback bindings) is not available in tests.");
-    },
-    props: undefined,
-  };
+  const ctx = createTestExecutionContext((promise) => {
+    tasks.push(promise);
+  });
   return { ctx, tasks, settle: () => Promise.allSettled(tasks) };
 };
 
