@@ -114,21 +114,21 @@ describe("applyDelta", () => {
   it("merges rows and advances to the server cursor", async () => {
     await saveSnapshot([A, B], T0);
     const result = await applyDelta({ upserted: [C], deleted: ["a"], cursor: T1 }, T0);
-    expect(result).toMatchObject({ changed: true, applied: true });
+    expect(result).toMatchObject({ changed: true });
     expect(await loadMapCache()).toMatchObject({ cursor: T1, data: [B, C], rev: 2 });
   });
 
   it("advances the cursor without bumping rev when nothing changed", async () => {
     await saveSnapshot([A], T0);
     const result = await applyDelta({ upserted: [A], deleted: [], cursor: T1 }, T0);
-    expect(result).toMatchObject({ changed: false, applied: true });
+    expect(result).toMatchObject({ changed: false });
     expect(await loadMapCache()).toMatchObject({ cursor: T1, rev: 1 });
   });
 
   it("ignores a delta whose cursor is older than the stored one", async () => {
     await saveSnapshot([A], T2);
     const result = await applyDelta({ upserted: [B], deleted: ["a"], cursor: T1 }, T0);
-    expect(result).toMatchObject({ applied: false, changed: false });
+    expect(result).toMatchObject({ changed: false });
     expect(await loadMapCache()).toMatchObject({ cursor: T2, data: [A] });
   });
 
@@ -141,7 +141,7 @@ describe("applyDelta", () => {
   it("applies a delta that starts before the stored cursor (another tab got there first)", async () => {
     await saveSnapshot([A, B], T1);
     const result = await applyDelta({ upserted: [B, C], deleted: [], cursor: T2 }, T0);
-    expect(result).toMatchObject({ applied: true, changed: true });
+    expect(result).toMatchObject({ changed: true });
     expect(await loadMapCache()).toMatchObject({ cursor: T2, data: [A, B, C] });
   });
 
@@ -205,7 +205,7 @@ describe("local save vs. an in-flight delta", () => {
 
     // Read before the save: re-delivers A's old row (and would delete nothing else).
     const result = await applyDelta({ upserted: [A, C], deleted: [], cursor: BEFORE_SAVE }, T0);
-    expect(result).toMatchObject({ applied: true, changed: true });
+    expect(result).toMatchObject({ changed: true });
     expect(await loadMapCache()).toMatchObject({
       cursor: BEFORE_SAVE,
       data: [A_SAVED, B, C],

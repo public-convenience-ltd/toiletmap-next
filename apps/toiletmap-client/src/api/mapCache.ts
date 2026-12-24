@@ -276,8 +276,6 @@ export interface ApplyDeltaResult {
   record: MapCacheRecord;
   /** True when `data` changed (rev incremented). */
   changed: boolean;
-  /** False when the delta was ignored because its cursor is older than the stored one. */
-  applied: boolean;
 }
 
 /**
@@ -298,7 +296,7 @@ export async function applyDelta(delta: MapDelta, since: string): Promise<ApplyD
       return current;
     }
     if (isCursorOlder(delta.cursor, current.cursor)) {
-      result = { record: current, changed: false, applied: false };
+      result = { record: current, changed: false };
       return current;
     }
     const { upserted, deleted, patched } = filterPatched(current.patched, delta);
@@ -312,7 +310,7 @@ export async function applyDelta(delta: MapDelta, since: string): Promise<ApplyD
       rev: merged.changed ? current.rev + 1 : current.rev,
       syncedAt: Date.now(),
     };
-    result = { record, changed: merged.changed, applied: true };
+    result = { record, changed: merged.changed };
     return record;
   });
   const outcome = result as ApplyDeltaResult | null;
