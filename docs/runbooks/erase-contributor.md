@@ -38,7 +38,7 @@ map never shows contributors). The rewrite of `toilets` adds history rows of its
 are scrubbed in the same transaction.
 
 Not covered, check by hand (step 4): free text that names the person (notes, removal
-reasons, pending payloads), `pending_change.ip` on their queued changes, the `feedback` table
+reasons, pending payloads), `pending_change.ip` on their older queued changes, the `feedback` table
 (emails and messages), `reviewed_by` if the person was a moderator, and anything outside this
 database (Auth0, Slack, email).
 

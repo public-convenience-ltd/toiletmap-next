@@ -11,7 +11,7 @@
  */
 import { WriteAccessResponseSchema } from "@toiletmap/api-contract";
 import { canWriteDirectlyFromToken } from "../utils/permissions";
-import { type CookieReader, hasSignedInFlag } from "../utils/session";
+import { ACCESS_TOKEN_COOKIE, type CookieReader, hasSignedInFlag } from "../utils/session";
 import { untilAborted } from "./loadLoo";
 import { type ApiEnv, fetchApiAsVisitor } from "./proxy";
 
@@ -71,7 +71,7 @@ export async function loadWriteAccess({
   clientIp,
   timeoutMs = WRITE_ACCESS_TIMEOUT_MS,
 }: LoadWriteAccessOptions): Promise<WriteAccess> {
-  const token = cookies.get("access_token")?.value;
+  const token = cookies.get(ACCESS_TOKEN_COOKIE)?.value;
   if (!hasSignedInFlag(cookies) || !token || !canWriteDirectlyFromToken(token)) {
     return SIGN_IN_REQUIRED;
   }

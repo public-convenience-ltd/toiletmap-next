@@ -218,7 +218,6 @@ const writeRequest = (c: AppContext): WriteRequest => {
     writeMode: c.get("writeMode"),
     unverifiedCredentials: c.get("unverifiedCredentials"),
     env: c.env,
-    ip: c.req.header("cf-connecting-ip") ?? null,
     looService: c.get("looService"),
     pendingChangeService: c.get("pendingChangeService"),
     canWriteDirectly: () => canWriteDirectly(c, user),

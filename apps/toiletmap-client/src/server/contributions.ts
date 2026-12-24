@@ -7,7 +7,7 @@
  */
 import { type ContributionsResponse, ContributionsResponseSchema } from "@toiletmap/api-contract";
 import { jwtExpiry } from "../utils/returnTo";
-import { type CookieReader, hasSignedInFlag } from "../utils/session";
+import { ACCESS_TOKEN_COOKIE, type CookieReader, hasSignedInFlag } from "../utils/session";
 import { untilAborted } from "./loadLoo";
 import { type ApiEnv, fetchApiAsVisitor } from "./proxy";
 
@@ -45,7 +45,7 @@ export async function loadContributions({
   clientIp,
   timeoutMs = CONTRIBUTIONS_TIMEOUT_MS,
 }: LoadContributionsOptions): Promise<ContributionsLoad> {
-  const token = cookies.get("access_token")?.value;
+  const token = cookies.get(ACCESS_TOKEN_COOKIE)?.value;
   const exp = jwtExpiry(token);
   if (!hasSignedInFlag(cookies) || !token || exp === null || exp * 1000 <= Date.now()) {
     return { kind: "sign-in" };

@@ -404,7 +404,7 @@ describe("/contributions in the built worker (needs dist/; skipped without it)",
     `${b64url({ alg: "RS256" })}.${b64url({ sub: "auth0|someone", exp })}.signature`;
   const LIVE = token(Math.floor(Date.now() / 1000) + 3600);
   const signedIn = (accessToken = LIVE) => ({
-    cookie: `signed_in=1; access_token=${accessToken}`,
+    cookie: `__Host-signed_in=1; __Host-access_token=${accessToken}`,
   });
   const SIGN_IN = `/auth/login?returnTo=${encodeURIComponent("/contributions")}`;
 
@@ -489,7 +489,7 @@ describe("the sign-in prompt in place of the add, edit and report forms (built w
       : defaultApi(request);
   const b64url = (value: unknown) => Buffer.from(JSON.stringify(value)).toString("base64url");
   const signedIn = () => ({
-    cookie: `signed_in=1; access_token=${b64url({ alg: "RS256" })}.${b64url({
+    cookie: `__Host-signed_in=1; __Host-access_token=${b64url({ alg: "RS256" })}.${b64url({
       sub: "auth0|someone",
       exp: Math.floor(Date.now() / 1000) + 3600,
     })}.signature`,
@@ -566,7 +566,7 @@ describe("the sign-in prompt in place of the add, edit and report forms (built w
     const html = await (
       await fetchBuilt(`/loos/${ID}/edit`, {
         api: apiForSignedIn,
-        headers: { cookie: `signed_in=1; access_token=${expired}` },
+        headers: { cookie: `__Host-signed_in=1; __Host-access_token=${expired}` },
       })
     ).text();
     expect(html).toContain("Want to contribute toilet data?");

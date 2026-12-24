@@ -1,5 +1,6 @@
 import type { Context } from "hono";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
+import { isPublicEnvironment } from "../utils/environment";
 
 /**
  * Admin session: the Auth0 tokens from the sign-in, each in its own httpOnly
@@ -14,9 +15,17 @@ export interface SessionData {
   idToken?: string;
 }
 
-/** Cookie names the admin session uses. `user_info` is the pre-2026-11 profile cookie. */
+/**
+ * The name a sign-in cookie has in this environment: `__Host-<name>`, which a browser accepts
+ * only from this exact host (Secure, Path=/, no Domain), so no other subdomain can plant one.
+ * Development runs on http://localhost, where browsers refuse the prefix, and keeps the plain
+ * name. Read a cookie by this name only: the plain one is worth nothing outside development.
+ */
+export const hostCookieName = (c: Context, name: string): string =>
+  isPublicEnvironment(c.env) ? `__Host-${name}` : name;
+
+/** The session's cookies, before {@link hostCookieName}. */
 const SESSION_COOKIES = ["id_token", "access_token"] as const;
-const LEGACY_SESSION_COOKIES = ["user_info"] as const;
 
 const baseCookieOptions = {
   path: "/",
@@ -53,20 +62,25 @@ export function setSessionCookies(
   const accessMaxAge = secondsUntil(data.accessTokenExp, nowMs);
   const idMaxAge = Math.min(accessMaxAge, secondsUntil(data.idTokenExp, nowMs));
 
-  setCookie(c, "access_token", data.accessToken, { ...baseCookieOptions, maxAge: accessMaxAge });
-  setCookie(c, "id_token", data.idToken, { ...baseCookieOptions, maxAge: idMaxAge });
-  // Earlier sessions also had a profile cookie; it is never read now.
-  for (const name of LEGACY_SESSION_COOKIES) {
-    if (getCookie(c, name) !== undefined) deleteCookie(c, name, baseCookieOptions);
-  }
+  setCookie(c, hostCookieName(c, "access_token"), data.accessToken, {
+    ...baseCookieOptions,
+    maxAge: accessMaxAge,
+  });
+  setCookie(c, hostCookieName(c, "id_token"), data.idToken, {
+    ...baseCookieOptions,
+    maxAge: idMaxAge,
+  });
 }
 
 /**
- * Clears all session cookies
+ * Clears all session cookies, by their plain names too: sessions from before the `__Host-`
+ * prefix had those.
  */
 export function clearSessionCookies(c: Context) {
-  for (const name of [...SESSION_COOKIES, ...LEGACY_SESSION_COOKIES]) {
-    deleteCookie(c, name, baseCookieOptions);
+  for (const name of SESSION_COOKIES) {
+    for (const each of new Set([hostCookieName(c, name), name])) {
+      deleteCookie(c, each, baseCookieOptions);
+    }
   }
 }
 
@@ -74,15 +88,15 @@ export function clearSessionCookies(c: Context) {
  * Gets session data from request cookies: `null` without an access token.
  */
 export function getSession(c: Context): SessionData | null {
-  const accessToken = getCookie(c, "access_token");
+  const accessToken = getCookie(c, hostCookieName(c, "access_token"));
   if (!accessToken) {
     return null;
   }
-  const idToken = getCookie(c, "id_token");
+  const idToken = getCookie(c, hostCookieName(c, "id_token"));
   return idToken ? { accessToken, idToken } : { accessToken };
 }
 
 /** Whether the request carries any session cookie (used by the CSRF check). */
 export function hasSessionCookie(c: Context): boolean {
-  return SESSION_COOKIES.some((name) => Boolean(getCookie(c, name)));
+  return SESSION_COOKIES.some((name) => Boolean(getCookie(c, hostCookieName(c, name))));
 }

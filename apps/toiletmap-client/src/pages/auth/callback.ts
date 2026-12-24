@@ -14,8 +14,10 @@ import {
 import { hasAdminPermission } from "../../utils/permissions";
 import { RETURN_TO_COOKIE, safeReturnTo, sessionMaxAge } from "../../utils/returnTo";
 import {
+  ACCESS_TOKEN_COOKIE,
   ADMIN_LINK_COOKIE,
-  LEGACY_USER_INFO_COOKIE,
+  AUTH_NONCE_COOKIE,
+  AUTH_STATE_COOKIE,
   SIGNED_IN_COOKIE,
   SIGNED_IN_VALUE,
 } from "../../utils/session";
@@ -44,15 +46,15 @@ export const GET: APIRoute = async (context) => {
   const { cookies, redirect, url } = context;
   const code = url.searchParams.get("code");
   const returnedState = url.searchParams.get("state");
-  const storedState = cookies.get("auth_state")?.value;
-  const storedNonce = cookies.get("auth_nonce")?.value;
+  const storedState = cookies.get(AUTH_STATE_COOKIE)?.value;
+  const storedNonce = cookies.get(AUTH_NONCE_COOKIE)?.value;
   // Re-validated here too: the cookie is httpOnly, but never trust a redirect target blindly.
   const savedReturnTo = safeReturnTo(cookies.get(RETURN_TO_COOKIE)?.value);
   const returnTo = savedReturnTo ?? "/";
 
-  cookies.delete("auth_state", { path: "/" });
-  cookies.delete("auth_nonce", { path: "/" });
-  cookies.delete(RETURN_TO_COOKIE, { path: "/" });
+  for (const name of [AUTH_STATE_COOKIE, AUTH_NONCE_COOKIE, RETURN_TO_COOKIE]) {
+    cookies.delete(name, { path: "/", secure: true });
+  }
 
   const stateMatches =
     !!returnedState && !!storedState && constantTimeEquals(returnedState, storedState);
@@ -114,12 +116,12 @@ export const GET: APIRoute = async (context) => {
     // shows the error page) never leaves a half-session behind.
     // The session lasts as long as the access token: once it expires the API rejects it, so
     // keeping the cookies longer would only make the site look signed in when it isn't.
+    // The id_token is not kept: it has done its job once its nonce is checked above.
     const sessionCookieOpts = {
       ...SESSION_COOKIE_OPTS,
       maxAge: sessionMaxAge(tokenData.access_token),
     };
-    cookies.set("id_token", tokenData.id_token, sessionCookieOpts);
-    cookies.set("access_token", tokenData.access_token, sessionCookieOpts);
+    cookies.set(ACCESS_TOKEN_COOKIE, tokenData.access_token, sessionCookieOpts);
     // A value-less flag for "Sign out" in the header; the profile is never in a readable cookie.
     const flagCookieOpts = { ...sessionCookieOpts, httpOnly: false };
     cookies.set(SIGNED_IN_COOKIE, SIGNED_IN_VALUE, flagCookieOpts);
@@ -130,7 +132,6 @@ export const GET: APIRoute = async (context) => {
     } else {
       cookies.delete(ADMIN_LINK_COOKIE, { ...SESSION_COOKIE_OPTS, httpOnly: false });
     }
-    cookies.delete(LEGACY_USER_INFO_COOKIE, { path: "/" });
 
     return redirect(returnTo);
   } catch {

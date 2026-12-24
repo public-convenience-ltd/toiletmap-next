@@ -144,7 +144,7 @@ describe("a rejected token is never logged", () => {
     const output = await logsOf(async () => {
       const response = await app().request(
         "/optional",
-        { headers: { cookie: `access_token=${token}; id_token=${token}` } },
+        { headers: { cookie: `__Host-access_token=${token}; __Host-id_token=${token}` } },
         env,
       );
       expect(await response.text()).toBe("anonymous");
@@ -159,7 +159,7 @@ describe("a rejected token is never logged", () => {
     const output = await logsOf(async () => {
       const response = await app().request(
         "/optional",
-        { headers: { cookie: `access_token=${sign({})}; id_token=${idToken}` } },
+        { headers: { cookie: `__Host-access_token=${sign({})}; __Host-id_token=${idToken}` } },
         env,
       );
       expect(await response.text()).toBe("user");

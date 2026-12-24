@@ -41,7 +41,6 @@ const writeRequest = (looService: Partial<LooService>): WriteRequest => ({
   writeMode: "open",
   unverifiedCredentials: undefined,
   env: {} as WriteRequest["env"],
-  ip: null,
   looService: looService as LooService,
   pendingChangeService: {} as PendingChangeService,
   canWriteDirectly: async () => true,

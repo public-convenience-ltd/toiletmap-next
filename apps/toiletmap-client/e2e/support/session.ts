@@ -8,7 +8,6 @@ export type StorageState = Awaited<ReturnType<BrowserContext["storageState"]>>;
  * The cookies /auth/callback would set (src/pages/auth/callback.ts), built from
  * a token issued by the mock Auth0 server (for `user`, or the default trusted
  * "Test User"), minus the `Secure` flag.
- * `id_token` is omitted: nothing in the client reads it after sign-in.
  */
 export async function injectedSessionState(user?: MockUser): Promise<StorageState> {
   const accessToken = await issueAccessToken(user);

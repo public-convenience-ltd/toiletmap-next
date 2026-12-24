@@ -143,7 +143,6 @@ describe.each([
     const development = config.env.development;
     const vars = development?.vars ?? {};
     expect(vars.AUTH0_ISSUER_BASE_URL).toBe("http://127.0.0.1:44555/");
-    // The same id in both: on localhost the workers share cookies, id_token included.
     expect(vars.AUTH0_CLIENT_ID).toBe("test_client_id");
     expect(vars.ENVIRONMENT).toBe("development");
     // Never deployed, and no URL to reach it by if someone tried.

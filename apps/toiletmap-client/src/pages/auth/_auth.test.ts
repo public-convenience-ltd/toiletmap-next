@@ -147,7 +147,7 @@ describe("GET /auth/callback", () => {
 
   it("sets the session cookies' maxAge from the access token's exp", async () => {
     const { cookies } = await callbackWith({});
-    for (const name of ["access_token", "id_token", "signed_in"]) {
+    for (const name of ["access_token", "signed_in"]) {
       const opts = cookies.set.mock.calls.find(([n]) => n === name)?.[2];
       expect(opts, name).toMatchObject({ maxAge: 5400, secure: true, path: "/" });
     }
@@ -196,20 +196,25 @@ describe("GET /auth/callback", () => {
     expect(cookies.jar.has("access_token")).toBe(true);
   });
 
+  it("does not keep the id_token: nothing on the site reads it", async () => {
+    const { cookies } = await callbackWith({});
+    expect(cookies.set.mock.calls.map(([name]) => name).sort()).toEqual([
+      "access_token",
+      "signed_in",
+    ]);
+  });
+
   it("keeps no profile in a readable cookie: the signed-in flag holds no data", async () => {
-    const { cookies } = await callbackWith({ user_info: "eyJzdWIiOiJvbGQifQ==" });
+    const { cookies } = await callbackWith({});
     expect(cookies.jar.get("signed_in")).toBe("1");
-    // The legacy profile cookie is removed.
-    expect(cookies.jar.has("user_info")).toBe(false);
     for (const [, value] of cookies.set.mock.calls) {
       expect(value).not.toContain("ukasz");
     }
-    expect(cookies.set.mock.calls.map(([name]) => name)).not.toContain("user_info");
   });
 });
 
 describe("GET /auth/logout", () => {
-  const SESSION = ["id_token", "access_token", "signed_in", "admin_link", "user_info"];
+  const SESSION = ["id_token", "access_token", "signed_in", "admin_link"];
   const logoutWith = async () => {
     const cookies = makeCookies(Object.fromEntries(SESSION.map((name) => [name, "x"])));
     const res = (await call(logout, {
@@ -222,7 +227,7 @@ describe("GET /auth/logout", () => {
 
   it("clears every session cookie: the tokens httpOnly, the flags readable, all secure on /", async () => {
     const { cookies } = await logoutWith();
-    expect(cookies.delete.mock.calls.map(([name]) => name).sort()).toEqual([...SESSION].sort());
+    expect(new Set(cookies.delete.mock.calls.map(([name]) => name))).toEqual(new Set(SESSION));
     expect(cookies.jar.size).toBe(0);
     const opts = (name: string) => cookies.delete.mock.calls.find(([n]) => n === name)?.[1];
     for (const name of ["id_token", "access_token"]) {
@@ -233,7 +238,7 @@ describe("GET /auth/logout", () => {
         path: "/",
       });
     }
-    for (const name of ["signed_in", "admin_link", "user_info"]) {
+    for (const name of ["signed_in", "admin_link"]) {
       expect(opts(name), name).toEqual({
         httpOnly: false,
         secure: true,
@@ -262,10 +267,111 @@ describe("GET /auth/logout", () => {
   });
 });
 
+/**
+ * A deployed build (import.meta.env.DEV false), where the names have the `__Host-` prefix. The
+ * tests above run as `astro dev`, on plain names. Browsers ignore a `__Host-` Set-Cookie, a
+ * deletion included, without Secure and Path=/, or with a Domain.
+ */
+describe("a deployed build's cookies", () => {
+  const load = async () => {
+    vi.stubEnv("DEV", false);
+    vi.resetModules();
+    const [workers, { GET: login }, { GET: callback }, { GET: logout }] = await Promise.all([
+      import("cloudflare:workers"),
+      import("./login"),
+      import("./callback"),
+      import("./logout"),
+    ]);
+    Object.assign(workers.env, env);
+    return { login, callback, logout };
+  };
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.resetModules();
+  });
+
+  const expectAcceptable = (cookies: ReturnType<typeof makeCookies>) => {
+    const calls = [
+      ...cookies.set.mock.calls.map(([name, , opts]) => ({ name, opts })),
+      ...cookies.delete.mock.calls.map(([name, opts]) => ({ name, opts })),
+    ].filter(({ name }) => name.startsWith("__Host-"));
+    expect(calls.length).toBeGreaterThan(0);
+    for (const { name, opts } of calls) {
+      expect(opts, name).toMatchObject({ secure: true, path: "/" });
+      expect(opts, name).not.toHaveProperty("domain");
+    }
+  };
+
+  const signIn = async (jar: Record<string, string>) => {
+    const { callback } = await load();
+    const accessToken = jwt({ exp: 4_000_000_000, permissions: ["access:admin"] });
+    stubFetch(() => Response.json({ access_token: accessToken, id_token: "id.token.x" }));
+    const cookies = makeCookies(jar);
+    const rewrite = vi.fn();
+    await call(callback, {
+      cookies,
+      redirect,
+      locals: {},
+      rewrite,
+      url: new URL("https://site.example/auth/callback?code=abc&state=state-1"),
+    });
+    return { cookies, rewrite, accessToken };
+  };
+
+  it("sign-in starts with prefixed state, nonce and returnTo cookies", async () => {
+    const { login } = await load();
+    for (const query of ["?returnTo=%2Fabout", ""]) {
+      const cookies = makeCookies();
+      await call(login, {
+        cookies,
+        redirect,
+        url: new URL(`https://site.example/auth/login${query}`),
+      });
+      expect([...cookies.jar.keys()].sort()).toEqual([
+        "__Host-auth_nonce",
+        ...(query ? ["__Host-auth_return_to"] : []),
+        "__Host-auth_state",
+      ]);
+      expectAcceptable(cookies);
+    }
+  });
+
+  it("the callback reads those, clears them and sets a prefixed session", async () => {
+    const { cookies, accessToken } = await signIn({
+      "__Host-auth_state": "state-1",
+      "__Host-auth_nonce": "nonce-123",
+      "__Host-auth_return_to": "/about",
+    });
+    expect(Object.fromEntries(cookies.jar)).toEqual({
+      "__Host-access_token": accessToken,
+      "__Host-signed_in": "1",
+      "__Host-admin_link": "1",
+    });
+    expectAcceptable(cookies);
+  });
+
+  it("the callback ignores a state cookie with the plain name", async () => {
+    const { cookies, rewrite } = await signIn({ auth_state: "state-1", auth_nonce: "nonce-123" });
+    expect(rewrite).toHaveBeenCalledWith("/auth/error");
+    expect(cookies.set).not.toHaveBeenCalled();
+  });
+
+  it("sign-out clears the prefixed names, and the plain ones earlier sessions had", async () => {
+    const { logout } = await load();
+    const plain = ["access_token", "id_token", "signed_in", "admin_link"];
+    const prefixed = ["__Host-access_token", "__Host-signed_in", "__Host-admin_link"];
+    const cookies = makeCookies(Object.fromEntries([...plain, ...prefixed].map((n) => [n, "x"])));
+    await call(logout, { cookies, redirect, url: new URL("https://site.example/auth/logout") });
+    expect(cookies.jar.size).toBe(0);
+    expectAcceptable(cookies);
+  });
+});
+
 /** No session cookie was written. */
 const expectNoSession = (cookies: ReturnType<typeof makeCookies>) => {
   const written = cookies.set.mock.calls.map(([name]) => name);
-  for (const name of ["access_token", "id_token", "signed_in", "admin_link", "user_info"]) {
+  for (const name of ["access_token", "id_token", "signed_in", "admin_link"]) {
     expect(written, name).not.toContain(name);
   }
 };

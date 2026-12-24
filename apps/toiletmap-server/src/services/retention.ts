@@ -4,8 +4,10 @@ import { errorForLog, logger } from "../utils/logger";
 import { withPrisma } from "../with-prisma";
 
 /**
- * How long the IP address of a queued change is kept after it was sent. It is
- * only there to help moderators spot abuse while the change is fresh.
+ * How long the IP address of a queued change is kept after it was sent. New
+ * changes store none (they name an account instead); older ones may have one, to
+ * help moderators spot abuse. Once no row has an `ip`, this step can go, with
+ * the column and the "address" match in pending-change.service.ts.
  *
  * Nothing else expires: feedback, rejected changes and edit history
  * (audit.record_version) are kept, and this step never deletes a row.

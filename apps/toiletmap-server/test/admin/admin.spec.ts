@@ -65,6 +65,8 @@ const sessionOptions = (options?: SessionOptions) => {
     permissions: hasCustomPermissions ? (options?.permissions ?? null) : [ADMIN_PERMISSION],
     // The profile (name, email) comes from the verified id_token.
     profile: { email: "admin@example.com", name: "Test Admin", nickname: "Testy" },
+    // `buildEnv` sets no ENVIRONMENT, which counts as deployed.
+    deployed: true,
   };
 };
 
@@ -362,7 +364,7 @@ describe("Admin Routes", () => {
   it("GET / runs no auth: a bad token is not refused and a broken session is not cleared", async () => {
     for (const headers of [
       { Authorization: "Bearer not-a-token" } as Record<string, string>,
-      { Cookie: "id_token=not-a-token; access_token=not-a-token" },
+      { Cookie: "__Host-id_token=not-a-token; __Host-access_token=not-a-token" },
     ]) {
       const res = await app.request("/", { headers }, env);
       expect(res.status).toBe(200);
@@ -407,7 +409,7 @@ describe("Admin Routes", () => {
       const state = "state-123";
       const missingNonce = await app.request(
         `/admin/callback?code=abc&state=${state}`,
-        { headers: { Cookie: `auth_state=${state}` } },
+        { headers: { Cookie: `__Host-auth_state=${state}` } },
         env,
       );
       expect(missingNonce.status).toBe(400);
@@ -415,7 +417,7 @@ describe("Admin Routes", () => {
 
       const missingCode = await app.request(
         `/admin/callback?state=${state}`,
-        { headers: { Cookie: `auth_state=${state}; auth_nonce=nonce-123` } },
+        { headers: { Cookie: `__Host-auth_state=${state}; __Host-auth_nonce=nonce-123` } },
         env,
       );
       expect(missingCode.status).toBe(400);
@@ -440,7 +442,7 @@ describe("Admin Routes", () => {
       const lines = captureLogs();
       const res = await app.request(
         "/admin/callback?code=abc&state=state-123",
-        { headers: { Cookie: "auth_state=state-123; auth_nonce=nonce-123" } },
+        { headers: { Cookie: "__Host-auth_state=state-123; __Host-auth_nonce=nonce-123" } },
         env,
       );
       return { res, logs: lines.join("\n") };
@@ -457,7 +459,7 @@ describe("Admin Routes", () => {
       });
       expect(res.status).toBe(302);
       expect(res.headers.get("location")).toBe("/admin");
-      expect(res.headers.get("set-cookie")).toContain("access_token=");
+      expect(res.headers.get("set-cookie")).toContain("__Host-access_token=");
     });
 
     it.each([
@@ -509,7 +511,7 @@ describe("Admin Routes", () => {
         const lines = captureLogs();
         const pending = app.request(
           "/admin/callback?code=abc&state=state-123",
-          { headers: { Cookie: "auth_state=state-123; auth_nonce=nonce-123" } },
+          { headers: { Cookie: "__Host-auth_state=state-123; __Host-auth_nonce=nonce-123" } },
           env,
         );
         await vi.waitFor(() => expect(fetchMock).toHaveBeenCalled());
@@ -872,7 +874,7 @@ describe("Admin Routes", () => {
       expect(res.status).toBe(302);
       expect(res.headers.get("Location")).toBe("/admin/signed-out");
       const cleared = res.headers.getSetCookie();
-      for (const name of ["access_token", "id_token"]) {
+      for (const name of ["__Host-access_token", "__Host-id_token", "access_token", "id_token"]) {
         expect(cleared.find((cookie) => cookie.startsWith(`${name}=;`))).toMatch(/Max-Age=0/);
       }
     });

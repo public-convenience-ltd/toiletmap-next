@@ -18,6 +18,7 @@ import { getEntry, render } from "astro:content";
 import { env } from "cloudflare:workers";
 import {
   CONTACT_PATH,
+  ERROR_MESSAGES,
   FEEDBACK_LOO_PARAM,
   FEEDBACK_TOPIC_PARAM,
   type FeedbackOutcome,
@@ -37,7 +38,12 @@ import FeedbackForm, {
 } from "../components/Feedback/FeedbackForm";
 import ContentLayout from "../layouts/ContentLayout.astro";
 import { loadLoo } from "../server/loadLoo";
-import { fetchApi, visitorIpHeaders } from "../server/proxy";
+import {
+  fetchApi,
+  PROXY_MAX_BODY_BYTES,
+  readBodyWithLimit,
+  visitorIpHeaders,
+} from "../server/proxy";
 import { isPlausibleLooId } from "../utils/looPage";
 
 export const prerender = false;
@@ -56,8 +62,13 @@ if (Astro.request.method === "POST") {
   // The no-JavaScript path. (Astro's checkOrigin has already refused cross-site form posts.)
   Astro.response.headers.set("cache-control", "no-store");
   let form: FormData | null = null;
+  let tooLarge = false;
   try {
-    form = await Astro.request.formData();
+    // Read with the /api proxy's cap: formData() on the request itself has none.
+    const body = await readBodyWithLimit(Astro.request, PROXY_MAX_BODY_BYTES);
+    tooLarge = body === null;
+    const contentType = Astro.request.headers.get("content-type") ?? "";
+    form = await new Response(body, { headers: { "content-type": contentType } }).formData();
   } catch {
     form = null;
   }
@@ -67,7 +78,10 @@ if (Astro.request.method === "POST") {
   topic = feedbackTopic(field(form, FEEDBACK_TOPIC_PARAM));
   if (!isPlausibleLooId(looId)) looId = null;
 
-  const errors = validateFeedback({ text, email });
+  // Only a message far over the length limit makes the body that big.
+  const errors = tooLarge
+    ? { text: ERROR_MESSAGES.textTooLong }
+    : validateFeedback({ text, email });
   let outcome: FeedbackOutcome;
   if (hasErrors(errors)) {
     outcome = { kind: "invalid", errors };
@@ -96,7 +110,7 @@ if (Astro.request.method === "POST") {
     return Astro.redirect(`${CONTACT_PATH}?${params}`, 303);
   }
   if (outcome.kind === "invalid") {
-    Astro.response.status = 400;
+    Astro.response.status = tooLarge ? 413 : 400;
     initial = { text, email, errors: outcome.errors };
   } else if (outcome.kind === "rateLimited") {
     Astro.response.status = 429;

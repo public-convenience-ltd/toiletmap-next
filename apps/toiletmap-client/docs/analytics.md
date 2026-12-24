@@ -42,9 +42,11 @@ plausible.io and ad blockers' third-party lists don't apply. The code is in
   event to `https://plausible.io/api/event` with only `Content-Type`, the visitor's
   `User-Agent` and `X-Forwarded-For` set to the visitor's IP (from `cf-connecting-ip`; the
   browser's own `X-Forwarded-For` is ignored). Plausible needs the IP and User-Agent to count
-  unique visitors. Cookies, `Referer` and all other headers are dropped. The route only
-  accepts small same-origin POSTs for our own domain, so it can't relay events for other
-  sites. It is a static route, so Astro routes it ahead of the generic `/api/[...path]`
+  unique visitors. Cookies, `Referer` and all other headers are dropped. The page's address,
+  and the referrer when it is another of our pages, are sent without their query string and
+  fragment, which hold search terms and map positions; so campaign tags (`utm_…`) are not
+  counted. The route only accepts small same-origin POSTs for our own domain, so it can't
+  relay events for other sites. It is a static route, so Astro routes it ahead of the generic `/api/[...path]`
   proxy (which doesn't allow `/api/event` anyway).
 - Both routes are a plain 404 while `PLAUSIBLE_DOMAIN` is unset.
 
@@ -67,8 +69,8 @@ Add something like this to the privacy policy before turning analytics on:
 > **Analytics.** We use Plausible Analytics to count visits to the Toilet Map and see which
 > pages are used, so we can improve the site. Plausible does not use cookies or store
 > anything on your device, and does not track you across other websites. When you load a
-> page, our server passes Plausible the page address, the address of the site that linked
-> you to us (if any), your browser's user-agent string, your screen width and your IP
+> page, our server passes Plausible the page address (without anything you searched for or
+> where you were on the map), the address of the site that linked you to us (if any), your browser's user-agent string, your screen width and your IP
 > address. Plausible uses your IP address and user agent only to work out your country and
 > to count unique visitors, through a code that changes every day, and does not store
 > either. We do not count visits to the pages for adding, editing or reporting toilets, or

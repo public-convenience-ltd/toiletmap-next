@@ -160,7 +160,7 @@ browser never calls toiletmap-server directly.
   the worker's `SITE_PROXY_SECRET`, which the server requires when it has it
   ([deployment](../../../docs/deployment.md#where-secrets-live)).
 - **Bodies** are capped at `PROXY_MAX_BODY_BYTES` while they are read; bigger ones get a 413
-  without calling upstream.
+  without calling upstream. `/contact`'s form post without JavaScript has the same cap.
 - **Headers**: the browser's `Cookie` is never forwarded. `cf-connecting-ip` and
   `x-forwarded-for` are both set to the visitor's `cf-connecting-ip`. From the response,
   `set-cookie`, `access-control-*` and the upstream CSP are removed. Every proxy response has
@@ -206,16 +206,17 @@ kept (`src/pages/feedback.ts`).
 - `/auth/login` keeps `returnTo` in a short-lived httpOnly cookie next to `state` and `nonce`.
   `/auth/callback` checks it again before redirecting.
 - `/auth/callback` writes the session cookies only after every step that can fail.
-  `access_token` and `id_token` are httpOnly. The only readable cookies are value-less flags
+  `access_token` is httpOnly. The id_token is verified, then dropped. The only readable cookies
+  are value-less flags
   (`src/utils/session.ts`): `signed_in=1`, and `admin_link=1` when the access token's
   `permissions` claim has `access:admin` (deleted otherwise), which only shows the menu's
-  "Admin" link. Page scripts never see a name, email or sub.
+  "Admin" link. Page scripts never see a name, email or sub. Deployed, every one of these
+  cookies has the `__Host-` prefix ([cookie names](../../../docs/auth.md#server-middleware)).
   Pages that show "You suggested a change" notices get only `pendingAccountKey`
   (`src/server/pendingAccount.ts`), a truncated hash of a fixed prefix and the sub, to match
   those notices on this device.
-  The old `user_info` cookie is deleted at sign-in and sign-out. The session cookies all expire
-  with the access token, with no refresh. When the flag has gone since the page loaded, the contribution
-  forms send nothing and ask the visitor to sign in again (`sessionEndedSinceLoad` in
+  The session cookies all expire with the access token, with no refresh. When the flag has gone
+  since the page loaded, the contribution forms send nothing and ask the visitor to sign in again (`sessionEndedSinceLoad` in
   `src/utils/siteNav.ts`) rather than have it refused with the server's `sign_in_required`.
   The draft is kept for when they come back.
 - **`safeReturnTo`** (`src/utils/returnTo.ts`) accepts only a same-origin path. It refuses

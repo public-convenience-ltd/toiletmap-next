@@ -12,7 +12,6 @@ export type PendingChangeType = keyof PendingPayloads;
 
 export type QueueOptions = {
   looId: string | null;
-  ip: string | null;
   /** updated_at of the toilet the change was computed against. */
   baseUpdatedAt?: Date | null;
   /** Contributor name of the submitter. */
@@ -92,7 +91,8 @@ type SameSenderBy = "account" | "address";
 /**
  * Whether two changes may come from the same sender: "account" for the same account, or, when
  * neither was signed in, "address" for the same IP; null otherwise. Unknown (no account and no
- * IP) is never the same.
+ * IP) is never the same. Only changes from before an account was needed have an IP, until the
+ * retention step (services/retention.ts) clears it.
  */
 const sameSender = (a: PendingChange, b: PendingChange): SameSenderBy | null => {
   if (a.submitter_sub || b.submitter_sub) {
@@ -149,14 +149,13 @@ export class PendingChangeService {
   async queue<T extends PendingChangeType>(
     type: T,
     payload: PendingPayloads[T],
-    { looId, ip, baseUpdatedAt = null, submittedBy = null, submitterSub = null }: QueueOptions,
+    { looId, baseUpdatedAt = null, submittedBy = null, submitterSub = null }: QueueOptions,
   ): Promise<{ id: string }> {
     const result = await this.prisma.pending_change.create({
       data: {
         type,
         loo_id: looId,
         payload: payload as Prisma.InputJsonValue,
-        ip,
         base_updated_at: baseUpdatedAt,
         submitted_by: submittedBy,
         submitter_sub: submitterSub,

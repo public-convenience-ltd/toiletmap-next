@@ -185,6 +185,8 @@ export function useMapData(options: UseMapDataOptions = {}): MapDataState {
     let current: CompressedLoo[] = [];
     let cursor: string | null = null;
     let rev = -1;
+    // The last dump could not be stored, so only `current` is complete up to `cursor`.
+    let memoryOnly = false;
     let cacheReady: Promise<void> = Promise.resolve();
 
     /** Shows `next`; `change` is what a server delta named (null: unknown / not a delta). */
@@ -207,6 +209,7 @@ export function useMapData(options: UseMapDataOptions = {}): MapDataState {
       else if (change) show(current, change);
       rev = record.rev;
       cursor = record.cursor;
+      memoryOnly = false;
     };
 
     const changeOf = (delta: MapDelta): MapDataChange | null =>
@@ -236,6 +239,7 @@ export function useMapData(options: UseMapDataOptions = {}): MapDataState {
         // IndexedDB unavailable (private mode, quota): keep it in memory only.
         console.error("Failed to persist map dump:", error);
         cursor = serverCursor;
+        memoryOnly = true;
         show(body.data);
       }
       markSynced(Date.now());
@@ -249,7 +253,7 @@ export function useMapData(options: UseMapDataOptions = {}): MapDataState {
       }
     };
 
-    /** `dumpOnFailure`: fetch a dump when the cursor is rejected or the cache vanished. */
+    /** `dumpOnFailure`: fetch a dump when the cursor is rejected or the cache can't take the delta. */
     const fetchUpdates = async (since: string, dumpOnFailure = true) => {
       let body: unknown;
       try {
@@ -265,18 +269,24 @@ export function useMapData(options: UseMapDataOptions = {}): MapDataState {
       }
       if (!isDeltaBody(body)) throw new SyncError("Invalid updates payload", "stale");
 
-      let result: Awaited<ReturnType<typeof applyDelta>>;
-      try {
-        result = await applyDelta(body);
-      } catch (error) {
-        console.error("Failed to persist map delta:", error);
+      const mergeInMemory = () => {
         cursor = body.cursor;
         show(mergeRows(current, body.upserted, body.deleted).data, changeOf(body));
         markSynced(Date.now());
-        return;
+      };
+
+      let result: Awaited<ReturnType<typeof applyDelta>>;
+      try {
+        result = await applyDelta(body, since);
+      } catch (error) {
+        console.error("Failed to persist map delta:", error);
+        return mergeInMemory();
       }
+      // Another dump would not be stored either: don't download one on every poll.
+      if (!result && memoryOnly) return mergeInMemory();
       if (!result) {
-        // Cache vanished (cleared by another tab / DevTools): fetch a dump.
+        // Cache vanished (cleared by another tab / DevTools), or missed a delta this tab
+        // could not store: fetch a dump, now or on the next sync.
         cursor = null;
         if (dumpOnFailure) return fetchDump();
         return;

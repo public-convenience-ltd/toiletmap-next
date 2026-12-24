@@ -19,7 +19,7 @@ declare namespace Cloudflare {
 		AUTH0_ISSUER_BASE_URL: "https://gbptm.eu.auth0.com/";
 		AUTH0_AUDIENCE: "https://www.toiletmap.org.uk/api";
 		AUTH0_PROFILE_KEY: "https://toiletmap.org.uk/profile";
-		AUTH0_SCOPE: "openid profile email offline_access roles";
+		AUTH0_SCOPE: "openid profile email roles";
 		ALLOWED_ORIGINS: "https://www.toiletmap.org.uk,https://toiletmap.org.uk,https://toiletmap-client.gbtoiletmap.workers.dev";
 	}
 	interface PreviewEnv {
@@ -35,7 +35,7 @@ declare namespace Cloudflare {
 		AUTH0_ISSUER_BASE_URL: "https://gbptm.eu.auth0.com/";
 		AUTH0_AUDIENCE: "https://www.toiletmap.org.uk/api";
 		AUTH0_PROFILE_KEY: "https://toiletmap.org.uk/profile";
-		AUTH0_SCOPE: "openid profile email offline_access roles";
+		AUTH0_SCOPE: "openid profile email roles";
 		ALLOWED_ORIGINS: "https://toiletmap-client.gbtoiletmap.workers.dev";
 	}
 	interface Env {
@@ -52,7 +52,7 @@ declare namespace Cloudflare {
 		AUTH0_ISSUER_BASE_URL: "https://gbptm.eu.auth0.com/" | "http://127.0.0.1:44555/";
 		AUTH0_AUDIENCE: "https://www.toiletmap.org.uk/api" | "https://toiletmap.org.uk";
 		AUTH0_PROFILE_KEY: "https://toiletmap.org.uk/profile" | "name";
-		AUTH0_SCOPE: "openid profile email offline_access roles";
+		AUTH0_SCOPE: "openid profile email roles";
 		ALLOWED_ORIGINS: "https://www.toiletmap.org.uk,https://toiletmap.org.uk,https://toiletmap-client.gbtoiletmap.workers.dev" | "https://toiletmap-client.gbtoiletmap.workers.dev" | "http://localhost:8787,http://localhost:4321";
 		AUTH0_CLIENT_ID?: string;
 		AUTH0_CLIENT_SECRET?: string;

@@ -5,6 +5,7 @@ import {
   proxyApiRequest,
   proxyLegacyGraphqlRequest,
 } from "../../server/proxy";
+import { ACCESS_TOKEN_COOKIE } from "../../utils/session";
 
 /**
  * Same-origin API proxy: the browser calls `/api/*` on this worker and we
@@ -38,7 +39,7 @@ export const ALL: APIRoute = (context) => {
   return proxyApiRequest({
     request,
     env,
-    accessToken: cookies.get("access_token")?.value ?? null,
+    accessToken: cookies.get(ACCESS_TOKEN_COOKIE)?.value ?? null,
     clientIp,
   });
 };

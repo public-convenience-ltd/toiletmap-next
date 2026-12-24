@@ -462,7 +462,7 @@ describe("POST /api/loos/:id/report", () => {
       });
     });
 
-    it("stores the caller's full IPv6 address with the queued change", async () => {
+    it("stores the account with the queued change, never the caller's IP", async () => {
       const loo = await fixtures.loos.create();
       const response = await callApi(
         `/api/loos/${loo.id}/report`,
@@ -474,7 +474,7 @@ describe("POST /api/loos/:id/report", () => {
       );
       expect(response.status).toBe(202);
       const row = await pendingRow((await readJson<QueuedBody>(response)).id);
-      expect(row?.ip).toBe("2001:db8:1:2::1");
+      expect(row).toMatchObject({ submitter_sub: BLOCKED_SUB, ip: null });
     });
 
     it("fails open when the limiter binding throws: the report is still queued", async () => {

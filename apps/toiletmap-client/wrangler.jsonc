@@ -24,8 +24,7 @@
     // Local development: `astro dev` runs with CLOUDFLARE_ENV=development (the dev
     // scripts set it; astro.config.ts defaults to it). Never deployed. The local server and the mock Auth0 that `pnpm dev` starts
     // (apps/toiletmap-server/scripts/start-auth-server.ts); the client id and secret
-    // are the server's development ones, so on localhost, where both workers share
-    // cookies, either worker accepts the other's id_token.
+    // are the server's development ones.
     "development": {
       "workers_dev": false,
       "preview_urls": false,

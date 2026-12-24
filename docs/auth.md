@@ -41,8 +41,15 @@ answered 401, never treated as anonymous. See
 **Session cookies** (`src/auth/session.ts`): `access_token` is the only credential. `id_token`
 only supplies `name`, `nickname` and `email`, after it is verified and only when its `sub`
 matches. A session whose access token fails to verify is cleared, and an add, edit, report or
-restore in it is refused with 401 `session_expired`. The old `user_info` cookie
-is never read and is deleted at sign-in.
+restore in it is refused with 401 `session_expired`.
+
+**Cookie names**: outside local development every sign-in cookie of both workers, the
+short-lived `state` and `nonce` ones included, is named `__Host-<name>`, and only that name is
+read. Browsers accept such a cookie only from the exact host, over HTTPS, so another subdomain
+cannot plant a session. These docs leave the prefix out. `http://localhost` cannot use it and
+keeps the plain names. The server decides by `ENVIRONMENT` (`hostCookieName` in
+`src/auth/session.ts`), the site by whether it is a build or `astro dev` (`hostCookieName` in
+`apps/toiletmap-client/src/utils/session.ts`). Signing out clears both names.
 
 **CSRF**: a cookie-authenticated request under `/admin` or `/api` that is not GET, HEAD or
 OPTIONS must come from the same origin (`src/middleware/csrf.ts`). Bearer and anonymous
@@ -127,7 +134,7 @@ sequenceDiagram
   A-->>B: Redirect to /auth/callback with a code
   B->>C: GET /auth/callback
   C->>A: Exchange the code, with the client secret
-  C-->>B: httpOnly access_token and id_token cookies, readable signed_in=1 (and admin_link=1 with access:admin)
+  C-->>B: httpOnly access_token cookie, readable signed_in=1 (and admin_link=1 with access:admin)
   B->>C: PUT /api/loos/:id with cookies, from the same origin
   C->>S: The same request with a Bearer token, and no cookies
   S->>A: Signing keys, and whether the user is blocked (both cached)
@@ -171,9 +178,8 @@ values in `apps/toiletmap-client/wrangler.jsonc`. Secrets are set with `wrangler
   "Sign in as Test Contributor" has no permissions, and "Someone else" signs in any name and email (the subject comes from the
   email), with `access:admin` if ticked. Locally the development config trusts the
   token's permissions (see [admin access](#admin-access)); a blocked user cannot be tried.
-- The workers share cookies on `localhost` (cookies ignore the port) and use the same client
-  id there, so signing in on the site signs you in to `/admin` too, and signing out of the
-  site signs you out of both. `/admin`'s own sign-in and sign-out, and the 403 that clears a
+- The workers share cookies on `localhost` (cookies ignore the port), so signing in on the site
+  signs you in to `/admin` too, and signing out of the site signs you out of both. `/admin`'s own sign-in and sign-out, and the 403 that clears a
   non-admin's session there, do not touch the site's `signed_in` and `admin_link` flags, so the
   site's header can say "Sign out" with no session until you sign in or out on the site.
 - The mock keeps its signing key in the server's node_modules/.cache/mock-auth folder (never
