@@ -162,10 +162,12 @@ those. Search the code for `babyChange` and `baby_change` to see a finished fiel
    `LooForm.test.tsx`).
 9. ⚠ Show it in the details panel: `getFeatureGroups` in
    `apps/toiletmap-client/src/components/ToiletDetailsPanel/format.ts`.
+10. ⚠ Add it to `AMENITIES` in `apps/toiletmap-client/src/utils/looSeo.ts`, which feeds the
+    toilet page's description and structured data for search engines.
 
 **API documents**
 
-10. Run `pnpm docs:generate`, then `pnpm api:baseline`. Both diffs must only add lines
+11. Run `pnpm docs:generate`, then `pnpm api:baseline`. Both diffs must only add lines
     ([compatibility](#compatibility)).
 
 **Leave alone, or decide first**
@@ -203,11 +205,7 @@ These apply to every caller. Constants are in `src/common/constants.ts`, or in
   `STATISTICS_CACHE_SECONDS` (`src/routes/loos/index.ts`). Not a heavy read.
 - `/proximity`: `radius` at most `MAX_PROXIMITY_RADIUS`. Coordinates are rounded to
   `PROXIMITY_COORDINATE_DECIMALS` places (about 1 m) first.
-- **Heavy reads** take a stricter per-IP limit on top of the read limit: `/search` with
-  `limit` over `HEAVY_SEARCH_LIMIT` or skipping more than `HEAVY_SEARCH_OFFSET` rows, the
-  shortest geohash prefixes and `/proximity` beyond
-  `HEAVY_PROXIMITY_RADIUS`. Wide legacy GraphQL queries share it. Confirmed admins skip it on
-  REST routes.
+- [Heavy reads](docs/operations/rate-limiting.md#limits) take a stricter per-IP limit as well.
 - Loo write bodies are capped at `LOO_WRITE_BODY_MAX_BYTES` (`src/routes/loos/index.ts`).
 - Text lengths: `LOO_NAME_MAX_LENGTH`, `LOO_TEXT_MAX_LENGTH`, `REPORT_DETAILS_MAX_LENGTH`,
   `SEARCH_TEXT_MAX_LENGTH`, `GEOCODE_QUERY_MIN_LENGTH` and `GEOCODE_QUERY_MAX_LENGTH`, and the

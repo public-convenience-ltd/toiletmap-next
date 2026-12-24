@@ -119,7 +119,7 @@ To reproduce a failed job locally:
 | --- | --- |
 | `Biome (Lint & Format)` | `pnpm ci:check` (`pnpm check:fix` fixes most) |
 | `Type Check` | `pnpm typecheck` |
-| `Integration Tests` | `pnpm --filter toiletmap-server test`, with the database running |
+| `Integration Tests` | `pnpm --filter @toiletmap/auth test`, `pnpm --filter @toiletmap/api-contract test`, then `pnpm --filter toiletmap-server test` with the database running |
 | `Client Checks` | In `apps/toiletmap-client`: `pnpm build`, `pnpm check:assets`, then `pnpm test` (the SSR render test needs the build) and `pnpm typecheck`; and `typecheck` and `test` in the design system and `packages/opening-hours` |
 | `Cloudflare Build Check` | The two "Build & Dry-Run Deploy" steps in `ci.yml`, in each worker |
 | `E2E (Playwright)` | `pnpm test:e2e`; the job uploads the report, traces and server logs |

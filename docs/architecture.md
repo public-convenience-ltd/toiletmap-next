@@ -14,9 +14,10 @@ The Toilet Map is two Cloudflare Workers and one Postgres database.
 - **`toiletmap-server`** (Hono, `apps/toiletmap-server`) owns the data. It is the REST API,
   the frozen legacy GraphQL endpoint, the `/admin` pages, and the daily dataset export and
   retention step.
-- **Postgres with PostGIS** (hosted by Supabase) holds the toilets, their edit history and
-  the changes waiting for review. The server connects to it through Hyperdrive
-  (Cloudflare's connection pool). Until the cutover the legacy site uses the same database.
+- **Postgres with PostGIS** (its extension for maps and distances; hosted by Supabase) holds
+  the toilets, their edit history and the changes waiting for review. The server connects to it
+  through Hyperdrive (Cloudflare's connection pool). Until the cutover the legacy site uses
+  the same database.
 - **Auth0** signs people in. Each worker has its own sign-in and its own session cookies.
 
 ```mermaid
@@ -52,6 +53,7 @@ Other services, none of them on the main path:
 
 Words used below:
 
+- A **loo** is a toilet, in the code and the API. A **sub** is Auth0's id for a user.
 - An **island** is a Preact component that runs in the browser on an otherwise
   server-rendered page.
 - An **isolate** is one running copy of a worker. Its memory is not shared with other copies
@@ -311,6 +313,10 @@ Facts that matter when you change them:
 - Hyperdrive pools connections per transaction. Session state does not survive between
   transactions, so anything that must reach a trigger is set transaction-local. That is why
   `actor_sub` uses `set_config(..., true)`.
+- Hyperdrive reaches Postgres through Supabase's session pooler, which holds one Postgres
+  connection for each client and refuses clients past its pool size (15 on 2026-12-22). Keep
+  Hyperdrive's connection limit (10 on that date) below it, so migrations and the legacy site
+  can still connect.
 - Each Hyperdrive config holds its own origin credentials. Production's points at the
   production database and connects as `toiletmap_web`; preview's (`76495702…` in
   `wrangler.jsonc`) points at the staging database. To rotate the password, change it in

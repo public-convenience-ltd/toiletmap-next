@@ -41,8 +41,9 @@ Read in this order. The first two are enough to start.
 
 ## Run it locally
 
-1. Install Docker and start it: it must be running for steps 2 and 3. Run `nvm use` (Node
-   version from `.nvmrc`) and `corepack enable` (the pnpm version is pinned in `package.json`).
+1. Install Docker and start it: it must be running for steps 2 and 3. Run `nvm install`
+   (installs and selects the Node version in `.nvmrc`) and `corepack enable` (the pnpm version
+   is pinned in `package.json`).
 2. `pnpm bootstrap`: installs dependencies, turns on the pre-commit hook, copies the server's
    `.env` from its example if missing, generates the Prisma clients, starts the local Supabase
    database and applies new migrations. Safe to re-run.
@@ -51,8 +52,10 @@ Read in this order. The first two are enough to start.
 4. Open the map. It starts in central London, where the local database has two toilets. The
    database is seeded with about fifteen real-looking toilets around the UK
    (`apps/toiletmap-server/supabase/seed.sql`), not the live data, so most of the map is empty.
-5. Sign in on the mock Auth0 page: "Continue as Test User" (an admin) or "Sign in as Test
-   Contributor". For tokens and real Auth0, see [docs/auth.md](docs/auth.md#local-development).
+5. Sign in at http://localhost:4321/auth/login. The mock Auth0 page has two buttons: "Continue
+   as Test User (admin)" and "Sign in as Test Contributor (no permissions)". The admin can then
+   open http://localhost:8787/admin. For tokens and real Auth0, see
+   [docs/auth.md](docs/auth.md#local-development).
 
 Notes:
 

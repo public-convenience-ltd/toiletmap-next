@@ -54,8 +54,8 @@ Not covered, because they carry no sub:
 
 3. **Connect.** Use `psql` with the production database's direct connection string
    (Supabase dashboard, Project Settings, Database; the `postgres` role), in a shell that
-   does not log it. The script uses `psql` variables, so the Supabase SQL editor cannot run
-   it as is.
+   does not log it. If it does not connect, use the session pooler string (port 5432). The
+   script uses `psql` variables, so the Supabase SQL editor cannot run it as is.
 4. **Dry run.** Nothing is changed (it ends with `ROLLBACK`):
 
    ```bash

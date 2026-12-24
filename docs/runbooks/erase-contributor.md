@@ -56,7 +56,8 @@ database (Auth0, Slack, email).
    ```
 
 3. **Connect** with `psql` and the production database's direct connection string
-   (`postgres` role), in a shell that does not log it.
+   (`postgres` role), in a shell that does not log it. If it does not connect, use the session
+   pooler string (port 5432).
 4. **Look for free text** that names the person, and decide with the requester what to do
    with it (afterwards, edit those toilets on the site: open each one at `/admin/loos/<id>` and
    choose "Edit on the site"; a removal reason cannot be edited there, so change it in SQL):

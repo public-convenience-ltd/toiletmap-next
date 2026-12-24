@@ -35,16 +35,13 @@ the cutover is complete.
    web origin to the Auth0 application.
 4. **CMS sign-in.** Point the GitHub OAuth app's callback at
    `https://www.toiletmap.org.uk/api/cms-oauth/callback` (the legacy `/api/decap-oauth/*` URLs
-   redirect there), and set its secrets on the client worker ([cms.md](../../apps/toiletmap-client/docs/cms.md)).
+   redirect there; [cms.md](../../apps/toiletmap-client/docs/cms.md)).
 5. **Auth0 branding.** Check the Universal Login background still loads from
    `https://www.toiletmap.org.uk/auth0-bg.png` (served from the client's `public/`).
 6. **HTTPS.** Confirm every `toiletmap.org.uk` subdomain serves HTTPS: the client sends HSTS
    with `includeSubDomains`.
 7. **Freeze the legacy site.** Put it into read-only mode so it stops writing to the shared
    tables.
-
-Any time before or after: set `SITE_PROXY_SECRET` on both workers, client first, so place
-search answers only the site ([where secrets live](../deployment.md#where-secrets-live)).
 
 ## Cutover
 

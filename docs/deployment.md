@@ -75,8 +75,8 @@ built-asset check (`pnpm check:assets`) that CI and the workflow run after the b
 ### Migrations
 
 Write migrations as described in [AGENTS.md](../AGENTS.md#hard-rules). Production applies them
-in the `migrate` job above. Staging: `supabase-migrations-stage.yml` pushes them to the staging
-project on every push to `postgres-staging`, or by hand from any branch.
+in the `migrate` job above. Staging gets them from `supabase-migrations-stage.yml`, on every push
+to `postgres-staging` or by hand.
 
 To add one, in `apps/toiletmap-server`:
 
@@ -89,8 +89,12 @@ To add one, in `apps/toiletmap-server`:
 4. Until the cutover the legacy site writes to the same tables, as `toiletmap_web`, so a new
    column must be nullable or have a default, and no new constraint or trigger may reject its
    writes.
-5. Apply it locally with `pnpm exec supabase migration up --local`, and run the integration
-   tests.
+5. Apply it locally with `pnpm exec supabase migration up --local`, run `pnpm prisma:generate`,
+   then the integration tests.
+6. Previews do not run migrations. To try it on one, first apply it to the staging database:
+   Actions, "Deploy Staging Supabase Migrations", Run workflow, with your branch selected.
+7. Merge. Production applies it before the new code deploys. If the `migrate` job fails, nothing
+   deploys and the old code keeps running: fix it in a new pull request.
 
 ## After a deploy
 
@@ -128,10 +132,11 @@ and `GITHUB_OAUTH_CLIENT_SECRET` (set in production; they turn on CMS sign-in,
 [cms.md](../apps/toiletmap-client/docs/cms.md)). Plain vars live in each
 `wrangler.jsonc`; a deploy replaces any var set in the dashboard, so change vars in the file.
 
-`SITE_PROXY_SECRET` (optional, on **both** workers, the same value) limits place search
-(`GET /api/geocode`) to the site's own worker. Unset, the server answers anyone and logs a
-warning once per isolate; deploys do not check for it. To turn it on, set it on the client first
-(the server ignores the header until it has the secret), then on the server:
+`SITE_PROXY_SECRET` (set in production on **both** workers, the same value) limits place search
+(`GET /api/geocode`) to the site's own worker. Without it the server answers anyone and logs a
+warning once per isolate; deploys do not check for it. In an environment that has none, set it
+on the client first (the server ignores the header until it has the secret), then on the server.
+For production:
 
 ```bash
 SECRET=$(openssl rand -hex 32)
@@ -143,10 +148,9 @@ unset SECRET
 Then search for a place on the site: it should still find it. To rotate, delete the server's
 copy first (`pnpm exec wrangler secret delete SITE_PROXY_SECRET --env production` in
 `apps/toiletmap-server`), then run the commands above. Search keeps working throughout; from
-the delete to the last command the server answers anyone, as it does when unset. Changing the
-two values without the delete, in either order, refuses the site's searches (403) between the
-two commands instead. Previews get their own per-branch value
-([previews](#previews)); local development uses `local-dev-only` from `env.development`.
+the delete to the last command the server answers anyone. Replacing a live value without the
+delete stops place search (403) until both workers match. Previews get their own per-branch
+value ([previews](#previews)); local development uses `local-dev-only` from `env.development`.
 
 The Management app behind `AUTH0_MANAGEMENT_CLIENT_ID` needs only the `read:users` scope
 ([admin access](auth.md#admin-access)).
@@ -232,8 +236,8 @@ What a preview lacks:
 - No `SETTINGS` KV (always `open`), no R2 bucket and no cron.
 - No service binding: the preview client calls its server over `PUBLIC_API_URL`.
 - Its own Hyperdrive, which points at the staging database, not production
-  ([database connection](architecture.md#database-connection)). Previews run no migrations:
-  to try a branch's new migration there, run `supabase-migrations-stage.yml` by hand from it.
+  ([database connection](architecture.md#database-connection)). Previews run no
+  [migrations](#migrations).
 - Its own rate-limit namespaces
   ([rate limiting](../apps/toiletmap-server/docs/operations/rate-limiting.md#namespaces)).
 
