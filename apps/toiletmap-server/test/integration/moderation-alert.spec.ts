@@ -1,5 +1,5 @@
 /**
- * The Slack alerts' database side: the queue's size and oldest wait
+ * The Slack alerts' database side: the queue's size, kinds and oldest wait
  * (`PendingChangeService.queueSummary`), and the cron's daily summary read
  * from a real database. The messages themselves are covered in
  * test/unit/moderation-alert.test.ts, the cron's paths in
@@ -9,7 +9,10 @@
 import { describe, expect, it, vi } from "vitest";
 import type { PrismaClientInstance } from "../../src/prisma";
 import { DATASET_EXPORT_CRON, handleScheduled } from "../../src/services/export";
-import { PendingChangeService } from "../../src/services/pending-change/pending-change.service";
+import {
+  PendingChangeService,
+  type PendingChangeType,
+} from "../../src/services/pending-change/pending-change.service";
 import { getPrismaClient } from "./setup";
 import { buildTestEnv } from "./utils/env";
 import { createFixtureFactory } from "./utils/fixtures";
@@ -25,10 +28,14 @@ const fixtures = createFixtureFactory();
  * Queues a change that was submitted `ageSeconds` ago by the database's
  * clock, the one `queueSummary` measures against.
  */
-const seedChange = async (ageSeconds: number, status: "pending" | "rejected" = "pending") => {
+const seedChange = async (
+  ageSeconds: number,
+  status: "pending" | "rejected" = "pending",
+  type: PendingChangeType = "create",
+) => {
   const prisma = getPrismaClient();
   const record = await fixtures.pendingChanges.create({
-    type: "create",
+    type,
     loo_id: null,
     payload: {},
     ip: null,
@@ -53,6 +60,23 @@ describe("PendingChangeService.queueSummary", () => {
     const after = await summary();
     expect(after.count).toBe(before.count + 2);
     expect(after.count).toBe(await new PendingChangeService(getPrismaClient()).countPending());
+  });
+
+  it("counts each kind of pending change", async () => {
+    const { byType: before } = await summary();
+    await seedChange(HOUR, "pending", "create");
+    await seedChange(HOUR, "pending", "update");
+    await seedChange(HOUR, "pending", "update");
+    await seedChange(HOUR, "pending", "remove");
+    await seedChange(HOUR, "pending", "restore");
+    await seedChange(HOUR, "rejected", "remove");
+
+    expect((await summary()).byType).toEqual({
+      create: before.create + 1,
+      update: before.update + 2,
+      remove: before.remove + 1,
+      restore: before.restore + 1,
+    });
   });
 
   it("gives the age of the oldest pending change, by the database's clock", async () => {
@@ -90,7 +114,11 @@ describe("PendingChangeService.queueSummary", () => {
       .catch((error: unknown) => {
         if (error !== rollback) throw error;
       });
-    expect(empty).toEqual({ count: 0, oldestAgeSeconds: null });
+    expect(empty).toEqual({
+      count: 0,
+      byType: { create: 0, update: 0, remove: 0, restore: 0 },
+      oldestAgeSeconds: null,
+    });
   });
 });
 
@@ -116,17 +144,17 @@ describe("scheduled(): the daily summary", () => {
     expect(fetchImpl.mock.calls[0]?.[0]).toBe(WEBHOOK);
     const { text } = JSON.parse(String(fetchImpl.mock.calls[0]?.[1]?.body)) as { text: string };
     const lines = text.split("\n");
-    expect(lines[0]).toBe("*Toilet Map: the last 24 hours.*");
-    expect(
-      lines.some((line) =>
-        /^• \d+ changes? waiting for review \((for|oldest) 5000 days\)/.test(line),
-      ),
-    ).toBe(true);
-    expect(lines.at(-2)).toBe("• Dataset export: skipped");
+    expect(lines[0]).toBe("*Toilet Map: the last 24 hours*");
+    expect(lines[1]).toMatch(
+      /^• \*To review:\* .*\d+ new toilets?.* \((oldest )?has waited 5000 days\) · <https:\/\/integration\.test\/admin\/pending\|Review (it|them)>$/,
+    );
+    expect(lines.at(-2)).toBe("• *Dataset:* skipped");
     expect(lines.at(-1)).toBe("<https://integration.test/admin|Open the admin>");
-    // Every line is fixed words and numbers.
+    // Every line is fixed words and numbers, then at most one admin link.
     for (const line of lines.slice(1, -1)) {
-      expect(line).toMatch(/^• [A-Za-z0-9 ,·():]+$/);
+      expect(line).toMatch(
+        /^• \*[A-Za-z ]+:\* [A-Za-z0-9 ,()]+( · <https:\/\/integration\.test\/admin\/[a-z]+\|[A-Za-z ]+>)?$/,
+      );
     }
   });
 });

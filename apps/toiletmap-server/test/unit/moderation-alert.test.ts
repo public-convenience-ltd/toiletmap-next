@@ -3,10 +3,13 @@
  * sender logs, and the throttle the alerts share. The queue alert's throttle
  * is covered in report-restore.test.ts.
  */
+import { existsSync } from "node:fs";
 import { Hono } from "hono";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   __moderationAlertTestUtils,
+  ALERT_GUIDES,
+  accountChangesStep,
   adminOriginFromEnv,
   type DailySummary,
   dailySummaryText,
@@ -14,6 +17,8 @@ import {
   feedbackAlertText,
   MODERATION_ALERT_INTERVAL_MS,
   moderationAlertText,
+  removalAlertText,
+  scheduleAccountChangesAlert,
   scheduleDailyCapAlert,
   scheduleFeedbackNotification,
   scheduleModerationAlert,
@@ -31,6 +36,19 @@ const LOO_ID = "0123456789abcdef01234567";
 
 const HOUR = 60 * 60;
 const DAY = 24 * HOUR;
+
+const GITHUB = "https://github.com/public-convenience-ltd/toiletmap-next/blob/main";
+const UNDO = `<${GITHUB}/docs/runbooks/revert-by-account.md|Undo an account's changes>`;
+
+type Queue = DailySummary["queue"];
+const queueOf = (byType: Partial<Queue["byType"]>, oldestAgeSeconds: number | null): Queue => {
+  const all = { create: 0, update: 0, remove: 0, restore: 0, ...byType };
+  return {
+    count: all.create + all.update + all.remove + all.restore,
+    byType: all,
+    oldestAgeSeconds,
+  };
+};
 
 type FetchMock = ReturnType<typeof vi.fn<(url: string, init?: RequestInit) => Promise<Response>>>;
 
@@ -85,18 +103,25 @@ describe("waitPhrase", () => {
 });
 
 describe("queue alert text", () => {
-  it("says how long the oldest change has waited", () => {
-    expect(moderationAlertText({ count: 3, oldestAgeSeconds: 2 * DAY }, ORIGIN)).toBe(
-      `*3 changes are waiting for review.* The oldest has waited 2 days. <${ORIGIN}/admin/pending|Review them>`,
+  it("names one kind of change in the sentence, and how long the oldest has waited", () => {
+    expect(moderationAlertText(queueOf({ update: 3 }, 2 * DAY), ORIGIN)).toBe(
+      `*3 edits are waiting for review.* The oldest has waited 2 days.\n<${ORIGIN}/admin/pending|Review them>`,
     );
-    expect(moderationAlertText({ count: 1, oldestAgeSeconds: 5 * HOUR }, ORIGIN)).toBe(
-      `*1 change is waiting for review.* It has waited 5 hours. <${ORIGIN}/admin/pending|Review it>`,
+    expect(moderationAlertText(queueOf({ remove: 1 }, 5 * HOUR), ORIGIN)).toBe(
+      `*1 removal is waiting for review.* It has waited 5 hours.\n<${ORIGIN}/admin/pending|Review it>`,
+    );
+  });
+
+  it("lists the kinds when there are several", () => {
+    const queue = queueOf({ create: 1, update: 2, remove: 1, restore: 2 }, 2 * DAY);
+    expect(moderationAlertText(queue, ORIGIN)).toBe(
+      `*6 changes are waiting for review:* 1 new toilet, 2 edits, 1 removal, 2 restores. The oldest has waited 2 days.\n<${ORIGIN}/admin/pending|Review them>`,
     );
   });
 
   it("leaves the wait out when it is not known", () => {
-    expect(moderationAlertText({ count: 2, oldestAgeSeconds: null }, ORIGIN)).toBe(
-      `*2 changes are waiting for review.* <${ORIGIN}/admin/pending|Review them>`,
+    expect(moderationAlertText(queueOf({ create: 2 }, null), ORIGIN)).toBe(
+      `*2 new toilets are waiting for review.*\n<${ORIGIN}/admin/pending|Review them>`,
     );
   });
 });
@@ -104,11 +129,29 @@ describe("queue alert text", () => {
 describe("feedback alert text", () => {
   it("is a count and a link to the inbox", () => {
     expect(feedbackAlertText(1, ORIGIN)).toBe(
-      `*1 feedback message in the last 24 hours.* <${ORIGIN}/admin/feedback|Read it>`,
+      `*1 feedback message in the last 24 hours.*\n<${ORIGIN}/admin/feedback|Read it>`,
     );
     expect(feedbackAlertText(2, ORIGIN)).toBe(
-      `*2 feedback messages in the last 24 hours.* <${ORIGIN}/admin/feedback|Read them>`,
+      `*2 feedback messages in the last 24 hours.*\n<${ORIGIN}/admin/feedback|Read them>`,
     );
+  });
+});
+
+describe("removal alert text", () => {
+  it("links to the toilet removed last and to the removed toilets", () => {
+    const all = `<${ORIGIN}/admin/loos?status=inactive|See all removed toilets>`;
+    expect(removalAlertText(1, ORIGIN, LOO_ID)).toBe(
+      `*1 toilet was removed from the map in the last 24 hours.*\n<${ORIGIN}/admin/loos/${LOO_ID}|See it> · ${all}`,
+    );
+    expect(removalAlertText(7, ORIGIN, LOO_ID)).toBe(
+      `*7 toilets were removed from the map in the last 24 hours.*\n<${ORIGIN}/admin/loos/${LOO_ID}|See the latest> · ${all}`,
+    );
+  });
+});
+
+describe("the guides alerts link to", () => {
+  it.each(Object.values(ALERT_GUIDES))("%s is in the repository", (path) => {
+    expect(existsSync(new URL(`../../../../${path}`, import.meta.url))).toBe(true);
   });
 });
 
@@ -142,21 +185,26 @@ describe("adminOriginFromEnv", () => {
 });
 
 describe("export alert text", () => {
-  it("says the run failed or was refused, and links to the dataset panel", () => {
-    expect(exportAlertText("failed", ORIGIN)).toBe(
-      `*The daily dataset export failed.* The previous files are still published. <${ORIGIN}/admin/loos|Check the dataset panel>`,
+  const whatToDo = `<${GITHUB}/apps/toiletmap-server/docs/operations/dataset-export.md|What to do>`;
+  const links = `<${ORIGIN}/admin/loos|Check the dataset panel> · ${whatToDo}`;
+
+  it("says why nothing was published, with the numbers a refused run saw", () => {
+    expect(exportAlertText({ status: "failed" }, ORIGIN)).toBe(
+      `:warning: *Today's dataset was not published.* The export failed. The previous files are still up.\n${links}`,
     );
-    expect(exportAlertText("refused", ORIGIN)).toBe(
-      `*The daily dataset export was refused.* Its row count looked wrong, so the previous files are still published. <${ORIGIN}/admin/loos|Check the dataset panel>`,
+    expect(
+      exportAlertText({ status: "refused", rowCount: 9800, previousRowCount: 14203 }, ORIGIN),
+    ).toBe(
+      `:warning: *Today's dataset was not published.* The export found 9,800 toilets, against 14,203 last time. The previous files are still up.\n${links}`,
     );
+    expect(
+      exportAlertText({ status: "refused", rowCount: 0, previousRowCount: null }, ORIGIN),
+    ).toContain(" The export found 0 toilets. ");
   });
 
-  it("has no link when the admin's origin is not known", () => {
-    expect(exportAlertText("failed", null)).toBe(
-      "*The daily dataset export failed.* The previous files are still published.",
-    );
-    expect(exportAlertText("refused", null)).toBe(
-      "*The daily dataset export was refused.* Its row count looked wrong, so the previous files are still published.",
+  it("has no admin link when the admin's origin is not known", () => {
+    expect(exportAlertText({ status: "failed" }, null)).toBe(
+      `:warning: *Today's dataset was not published.* The export failed. The previous files are still up.\n${whatToDo}`,
     );
   });
 });
@@ -171,7 +219,7 @@ const NO_ACTIVITY: DailySummary["activity"] = {
   rejected: 0,
   feedback: 0,
 };
-const EMPTY_QUEUE: DailySummary["queue"] = { count: 0, oldestAgeSeconds: null };
+const EMPTY_QUEUE = queueOf({}, null);
 const PUBLISHED: DailySummary["dataset"] = { status: "published", rowCount: 14203 };
 
 const summaryOf = (
@@ -181,7 +229,11 @@ const summaryOf = (
 ): DailySummary => ({ activity: { ...NO_ACTIVITY, ...activity }, queue, dataset });
 
 describe("daily summary text", () => {
-  it("lists the day's counts, the queue, feedback and the export, then one link", () => {
+  const HEADING = "*Toilet Map: the last 24 hours*";
+  const DATASET = "• *Dataset:* published, 14,203 toilets";
+  const ADMIN = `<${ORIGIN}/admin|Open the admin>`;
+
+  it("says what needs doing, then what happened, with a link to each to-do", () => {
     const summary = summaryOf(
       {
         added: 4,
@@ -189,22 +241,21 @@ describe("daily summary text", () => {
         removals: 2,
         restores: 1,
         confirmations: 31,
-        approved: 1,
-        rejected: 0,
+        approved: 3,
+        rejected: 1,
         feedback: 2,
       },
-      { count: 3, oldestAgeSeconds: 5 * DAY + HOUR },
+      queueOf({ update: 2, remove: 1 }, 5 * DAY + HOUR),
     );
-    expect(dailySummaryText(summary, ORIGIN)).toBe(
-      [
-        "*Toilet Map: the last 24 hours.*",
-        "• 4 toilets added, 12 edits, 2 removed, 1 put back, 31 verified",
-        "• 3 changes waiting for review (oldest 5 days) · 1 approved, 0 rejected",
-        "• 2 feedback messages",
-        "• Dataset export: published (14,203 toilets)",
-        `<${ORIGIN}/admin|Open the admin>`,
-      ].join("\n"),
-    );
+    expect(dailySummaryText(summary, ORIGIN)?.split("\n")).toEqual([
+      HEADING,
+      `• *To review:* 2 edits, 1 removal (oldest has waited 5 days) · <${ORIGIN}/admin/pending|Review them>`,
+      `• *Feedback:* 2 messages · <${ORIGIN}/admin/feedback|Read them>`,
+      "• *Map:* 4 toilets added, 12 edits, 2 removed, 1 put back, 31 verified",
+      "• *Reviewed:* 3 approved, 1 rejected",
+      DATASET,
+      ADMIN,
+    ]);
   });
 
   it("is nothing when nothing happened and nothing is waiting, whatever the export did", () => {
@@ -214,93 +265,72 @@ describe("daily summary text", () => {
   });
 
   it("leaves out zero counts and lines with nothing on them", () => {
-    expect(dailySummaryText(summaryOf({ edits: 12, confirmations: 3 }), ORIGIN)).toBe(
-      [
-        "*Toilet Map: the last 24 hours.*",
-        "• 12 edits, 3 verified",
-        "• Dataset export: published (14,203 toilets)",
-        `<${ORIGIN}/admin|Open the admin>`,
-      ].join("\n"),
-    );
-    expect(dailySummaryText(summaryOf({ feedback: 5 }), ORIGIN)).toBe(
-      [
-        "*Toilet Map: the last 24 hours.*",
-        "• 5 feedback messages",
-        "• Dataset export: published (14,203 toilets)",
-        `<${ORIGIN}/admin|Open the admin>`,
-      ].join("\n"),
-    );
+    expect(
+      dailySummaryText(summaryOf({ edits: 12, confirmations: 3 }), ORIGIN)?.split("\n"),
+    ).toEqual([HEADING, "• *Map:* 12 edits, 3 verified", DATASET, ADMIN]);
+    expect(dailySummaryText(summaryOf({ feedback: 5 }), ORIGIN)?.split("\n")).toEqual([
+      HEADING,
+      `• *Feedback:* 5 messages · <${ORIGIN}/admin/feedback|Read them>`,
+      DATASET,
+      ADMIN,
+    ]);
   });
 
   it("uses the singular for one of anything", () => {
     const summary = summaryOf(
-      {
-        added: 1,
-        edits: 1,
-        removals: 1,
-        restores: 1,
-        confirmations: 1,
-        approved: 0,
-        rejected: 1,
-        feedback: 1,
-      },
-      { count: 1, oldestAgeSeconds: HOUR },
+      { added: 1, edits: 1, removals: 1, restores: 1, confirmations: 1, rejected: 1, feedback: 1 },
+      queueOf({ create: 1 }, HOUR),
       { status: "published", rowCount: 1 },
     );
-    expect(dailySummaryText(summary, ORIGIN)).toBe(
-      [
-        "*Toilet Map: the last 24 hours.*",
-        "• 1 toilet added, 1 edit, 1 removed, 1 put back, 1 verified",
-        "• 1 change waiting for review (for 1 hour) · 0 approved, 1 rejected",
-        "• 1 feedback message",
-        "• Dataset export: published (1 toilet)",
-        `<${ORIGIN}/admin|Open the admin>`,
-      ].join("\n"),
-    );
+    expect(dailySummaryText(summary, ORIGIN)?.split("\n")).toEqual([
+      HEADING,
+      `• *To review:* 1 new toilet (has waited 1 hour) · <${ORIGIN}/admin/pending|Review it>`,
+      `• *Feedback:* 1 message · <${ORIGIN}/admin/feedback|Read it>`,
+      "• *Map:* 1 toilet added, 1 edit, 1 removed, 1 put back, 1 verified",
+      "• *Reviewed:* 1 rejected",
+      "• *Dataset:* published, 1 toilet",
+      ADMIN,
+    ]);
   });
 
   it("posts for a queue alone: the reminder that changes are still waiting", () => {
-    expect(dailySummaryText(summaryOf({}, { count: 2, oldestAgeSeconds: 30 * 60 }), ORIGIN)).toBe(
-      [
-        "*Toilet Map: the last 24 hours.*",
-        "• 2 changes waiting for review (oldest less than an hour)",
-        "• Dataset export: published (14,203 toilets)",
-        `<${ORIGIN}/admin|Open the admin>`,
-      ].join("\n"),
-    );
-    expect(dailySummaryText(summaryOf({}, { count: 2, oldestAgeSeconds: null }), ORIGIN)).toContain(
-      "• 2 changes waiting for review\n",
+    expect(
+      dailySummaryText(summaryOf({}, queueOf({ update: 2 }, 30 * 60)), ORIGIN)?.split("\n"),
+    ).toEqual([
+      HEADING,
+      `• *To review:* 2 edits (oldest has waited less than an hour) · <${ORIGIN}/admin/pending|Review them>`,
+      DATASET,
+      ADMIN,
+    ]);
+    expect(dailySummaryText(summaryOf({}, queueOf({ update: 2 }, null)), ORIGIN)).toContain(
+      "• *To review:* 2 edits · <",
     );
   });
 
   it("says when reviews emptied the queue", () => {
     expect(dailySummaryText(summaryOf({ approved: 3, rejected: 1 }), ORIGIN)).toContain(
-      "\n• Nothing waiting for review · 3 approved, 1 rejected\n",
+      "\n• *To review:* nothing waiting\n• *Reviewed:* 3 approved, 1 rejected\n",
     );
   });
 
   it.each([
-    [{ status: "failed" }, "• Dataset export: failed (see the alert above)"],
-    [{ status: "refused" }, "• Dataset export: refused (see the alert above)"],
-    [{ status: "skipped" }, "• Dataset export: skipped"],
+    [{ status: "failed" }, "• *Dataset:* not published (see the alert above)"],
+    [{ status: "refused" }, "• *Dataset:* not published (see the alert above)"],
+    [{ status: "skipped" }, "• *Dataset:* skipped"],
   ] as const)("reports an export that ended %j", (dataset, line) => {
     const text = dailySummaryText(summaryOf({ added: 1 }, EMPTY_QUEUE, dataset), ORIGIN);
-    expect(text?.split("\n")).toEqual([
-      "*Toilet Map: the last 24 hours.*",
-      "• 1 toilet added",
-      line,
-      `<${ORIGIN}/admin|Open the admin>`,
-    ]);
+    expect(text?.split("\n")).toEqual([HEADING, "• *Map:* 1 toilet added", line, ADMIN]);
   });
 
-  it("has no link when the admin's origin is not known", () => {
-    expect(dailySummaryText(summaryOf({ added: 2 }), null)).toBe(
-      [
-        "*Toilet Map: the last 24 hours.*",
-        "• 2 toilets added",
-        "• Dataset export: published (14,203 toilets)",
-      ].join("\n"),
-    );
+  it("has no links when the admin's origin is not known", () => {
+    const summary = summaryOf({ added: 2, feedback: 1 }, queueOf({ restore: 1 }, DAY));
+    expect(dailySummaryText(summary, null)?.split("\n")).toEqual([
+      HEADING,
+      "• *To review:* 1 restore (has waited 1 day)",
+      "• *Feedback:* 1 message",
+      "• *Map:* 2 toilets added",
+      DATASET,
+    ]);
   });
 });
 
@@ -418,10 +448,8 @@ describe("sendSlackText logging", () => {
 });
 
 describe("the shared throttle", () => {
-  const queueOf = (count: number) =>
-    ({
-      queueSummary: async () => ({ count, oldestAgeSeconds: 60 }),
-    }) as unknown as AppVariables["pendingChangeService"];
+  const queueServiceOf = (queue: Queue) =>
+    ({ queueSummary: async () => queue }) as unknown as AppVariables["pendingChangeService"];
   const feedbackOf = (count: number) =>
     ({ countSince: async () => count }) as unknown as AppVariables["feedbackService"];
 
@@ -453,7 +481,11 @@ describe("the shared throttle", () => {
   it("keeps a window per kind of alert", async () => {
     const fetchImpl = okFetch();
     const now = () => 1_000_000;
-    const services = { pendingChangeService: queueOf(2), feedbackService: feedbackOf(2) };
+    const queue = queueOf({ update: 2 }, 60);
+    const services = {
+      pendingChangeService: queueServiceOf(queue),
+      feedbackService: feedbackOf(2),
+    };
 
     // Neither 2 is a threshold, so each kind posts once in the interval.
     for (let round = 0; round < 3; round++) {
@@ -463,7 +495,7 @@ describe("the shared throttle", () => {
       }, services);
     }
     expect(posted(fetchImpl)).toEqual([
-      moderationAlertText({ count: 2, oldestAgeSeconds: 60 }, ORIGIN),
+      moderationAlertText(queue, ORIGIN),
       feedbackAlertText(2, ORIGIN),
     ]);
   });
@@ -486,7 +518,7 @@ describe("the shared throttle", () => {
     expect(fetchImpl).toHaveBeenCalledTimes(3);
     for (const text of posted(fetchImpl)) {
       expect(text).toBe(
-        `*An account reached its daily limit of 100 removals, restores and moves.* Its change to <${ORIGIN}/admin/loos/${LOO_ID}|this toilet> was queued. <${ORIGIN}/admin/pending|Review the queue>`,
+        `:warning: *An account reached its daily limit of 100 removals, restores and moves.* Any more now wait for review.\n<${ORIGIN}/admin/pending|Review the queue> · <${ORIGIN}/admin/loos/${LOO_ID}|See the latest toilet> · ${UNDO}`,
       );
       expect(text).not.toContain("auth0|");
     }
@@ -502,6 +534,74 @@ describe("the shared throttle", () => {
 
     await cap(failing);
     await cap(ok);
+    expect(ok).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("the account-changes alert", () => {
+  it("is due at 50, 100, 250, ... and just past them, in case changes landed together", () => {
+    expect([1, 25, 49].map(accountChangesStep)).toEqual([null, null, null]);
+    expect([50, 69, 70, 99].map(accountChangesStep)).toEqual([50, 50, null, null]);
+    expect([100, 119, 120].map(accountChangesStep)).toEqual([100, 100, null]);
+    expect([250, 500, 1000].map(accountChangesStep)).toEqual([250, 500, 1000]);
+  });
+
+  /** An account's changes one after another, each read as `counts` says. */
+  const change = async (
+    counts: number[],
+    fetchImpl: FetchMock,
+    { sub = "auth0|busy", now = () => 1 }: { sub?: string; now?: () => number } = {},
+  ) => {
+    const count = vi.fn(async (_sub: string, _hours: number) => 0);
+    for (const value of counts) count.mockResolvedValueOnce(value);
+    for (const _ of counts) {
+      await inRequest(
+        (c) => scheduleAccountChangesAlert(c, { sub, looId: LOO_ID }, fetchImpl, now),
+        {
+          looService: {
+            countRecentChangesByAccount: count,
+          } as unknown as AppVariables["looService"],
+        },
+      );
+    }
+    return count;
+  };
+
+  it("posts once a step, with a count and links but never the account", async () => {
+    const fetchImpl = okFetch();
+    const count = await change([48, 49, 50, 51, 52, 99, 100, 101], fetchImpl);
+    expect(count).toHaveBeenCalledWith("auth0|busy", 24);
+    expect(posted(fetchImpl)).toEqual(
+      [50, 100].map(
+        (changes) =>
+          `:warning: *One account has made ${changes} changes to the map in the last 24 hours.* They are already live. The latest toilet's history shows who made them.\n<${ORIGIN}/admin/loos/${LOO_ID}|See the latest toilet> · ${UNDO}`,
+      ),
+    );
+  });
+
+  it("still posts when changes saved together step over the threshold", async () => {
+    const fetchImpl = okFetch();
+    await change([47, 53, 53, 54], fetchImpl);
+    expect(posted(fetchImpl)).toHaveLength(1);
+    expect(posted(fetchImpl)[0]).toContain("made 53 changes");
+  });
+
+  it("counts each account apart, and posts the same step again a day later", async () => {
+    const fetchImpl = okFetch();
+    await change([50], fetchImpl);
+    await change([50], fetchImpl, { sub: "auth0|other" });
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
+    await change([51], fetchImpl, { now: () => DAY * 1000 });
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
+    await change([50], fetchImpl, { now: () => DAY * 1000 + 1 });
+    expect(fetchImpl).toHaveBeenCalledTimes(3);
+  });
+
+  it("does not use up the step when the webhook fails", async () => {
+    const failing: FetchMock = vi.fn(async () => new Response("no", { status: 500 }));
+    const ok = okFetch();
+    await change([50], failing);
+    await change([51], ok);
     expect(ok).toHaveBeenCalledTimes(1);
   });
 });

@@ -83,6 +83,7 @@ export type WriteRequest = {
     queued: () => void;
     dailyCap: (details: { sub: string; looId: string; cap: number }) => void;
     removal: (looId: string) => void;
+    accountChange: (details: { sub: string; looId: string }) => void;
   };
 };
 
@@ -159,6 +160,14 @@ const writeActor = (
   contributor: user ? extractContributor(user, env.AUTH0_PROFILE_KEY) : null,
   sub: user?.sub ?? null,
 });
+
+/**
+ * After a write that went straight to the map: tells the alerts whose it was, so an account that
+ * changes a lot of toilets is noticed. Confirmed admins are left out, as they are of the daily cap.
+ */
+const directChange = (req: WriteRequest, admin: boolean, looId: string): void => {
+  if (!admin && req.user) req.alerts.accountChange({ sub: req.user.sub, looId });
+};
 
 const refused = (refusal: WriteRefusal): Refused => ({ status: "refused", refusal });
 
@@ -324,6 +333,7 @@ export const createLoo = async (req: WriteRequest, body: CreateBody): Promise<Cr
   const id = generateLooId();
   const created = await looService.create(id, rest, writeActor(user, req.env));
   if (!created) throw new Error(`Failed to reload loo ${id} after creation`);
+  directChange(req, admin, created.id);
   return { status: "created", loo: created };
 };
 
@@ -424,6 +434,7 @@ export const updateLoo = async (
       if (!result.loo) throw new Error(`Failed to reload loo ${id} after update`);
       // Only an admin can take a toilet off the map with PUT.
       if (changes.active === false && existing.active !== false) req.alerts.removal(id);
+      directChange(req, admin, id);
       return { status: "saved", loo: result.loo };
     }
 
@@ -462,7 +473,10 @@ export const reportLoo = async (
       looService.report(id, input, actor, { baseUpdatedAt, tx }),
     );
     if (!capped.overCap) {
-      if (capped.result.status === "updated") req.alerts.removal(id);
+      if (capped.result.status === "updated") {
+        req.alerts.removal(id);
+        directChange(req, admin, id);
+      }
       return capped.result;
     }
     reason = "daily_cap";
@@ -511,6 +525,7 @@ export const restoreLoo = async (
     );
     if (!capped.overCap) {
       const result = capped.result;
+      if (result.status === "updated") directChange(req, admin, id);
       // `details` is a note for moderators; a direct restore has no
       // moderator and no field to store it in, so it is not kept. Say so
       // rather than drop it silently.

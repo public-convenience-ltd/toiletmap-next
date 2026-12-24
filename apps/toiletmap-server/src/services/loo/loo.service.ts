@@ -118,6 +118,10 @@ export class LooService {
     return auditHistory.countRecentRemovals(this.prisma, windowHours);
   }
 
+  countRecentChangesByAccount(sub: string, windowHours: number) {
+    return auditHistory.countRecentChangesByAccount(this.prisma, sub, windowHours);
+  }
+
   // Writes (writes.ts)
 
   /**

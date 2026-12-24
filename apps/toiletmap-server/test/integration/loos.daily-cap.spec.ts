@@ -4,8 +4,9 @@
  * toilet that had one), counted together from the audit trail by Auth0 sub
  * over the last 24 hours. At the cap, the next one is queued (202, `reason:
  * "daily_cap"`) instead of applied; other edits still apply. Confirmed admins
- * are exempt. Also the Slack alerts: one on every direct removal and one when
- * an account reaches its cap, with counts and admin links only.
+ * are exempt. Also the Slack alerts: one on every direct removal, one when an
+ * account reaches its cap and one when it makes many changes, with counts and
+ * links only.
  *
  * Each test uses a fresh sub, because the audit history it counts outlives
  * the test's cleanup. Without the Auth0 Management API (local dev) nobody is
@@ -15,8 +16,14 @@ import { randomBytes } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { __adminRoleTestUtils } from "../../src/auth/auth0-lookups";
 import { InsightsService } from "../../src/services/insights/insights.service";
+import { LooService } from "../../src/services/loo";
 import { DEFAULT_ACCOUNT_DAILY_CAP } from "../../src/services/loo-write/daily-cap";
-import { __moderationAlertTestUtils } from "../../src/services/moderation-alert";
+import {
+  __moderationAlertTestUtils,
+  ACCOUNT_CHANGES_ALERT_FROM,
+  accountChangesAlertText,
+  dailyCapAlertText,
+} from "../../src/services/moderation-alert";
 import type { Env } from "../../src/types";
 import { createCapturingExecutionContext } from "../helpers/worker";
 import { getPrismaClient } from "./setup";
@@ -277,7 +284,7 @@ describe("per-account daily cap on removals, restores and moves", () => {
   });
 });
 
-describe("removal and daily-cap alerts", () => {
+describe("removal, daily-cap and account-changes alerts", () => {
   const WEBHOOK = "https://hooks.slack.test/services/T000/B000/REMOVALS";
   const realFetch = globalThis.fetch;
 
@@ -314,7 +321,7 @@ describe("removal and daily-cap alerts", () => {
     expect(texts).toHaveLength(1);
     expect(texts[0]).toMatch(
       new RegExp(
-        `^\\*\\d+ toilets? (was|were) removed from the map in the last 24 hours\\.\\* <https://integration\\.test/admin/loos/${loo.id}\\|See (it|the latest)>$`,
+        `^\\*\\d+ toilets? (was|were) removed from the map in the last 24 hours\\.\\*\\n<https://integration\\.test/admin/loos/${loo.id}\\|See (it|the latest)> · <https://integration\\.test/admin/loos\\?status=inactive\\|See all removed toilets>$`,
       ),
     );
     expect(texts[0]).not.toContain("Secret removal details");
@@ -337,12 +344,10 @@ describe("removal and daily-cap alerts", () => {
     await settle();
 
     const capAlert = texts.find((text) => text.includes("daily limit"));
-    expect(capAlert).toBe(
-      `*An account reached its daily limit of 2 removals, restores and moves.* Its change to <https://integration.test/admin/loos/${capped.loo.id}|this toilet> was queued. <https://integration.test/admin/pending|Review the queue>`,
-    );
+    expect(capAlert).toBe(dailyCapAlertText(2, "https://integration.test", capped.loo.id));
     // The queue alert is the usual counts-only one; no removal alert (nothing was removed).
     expect(texts.filter((text) => !text.includes("daily limit"))).toEqual([
-      expect.stringMatching(/^\*\d+ changes? (is|are) waiting for review\.\* /),
+      expect.stringMatching(/^\*\d+ [a-z ]+ (is|are) waiting for review[.:]\* /),
     ]);
     for (const text of texts) expect(text).not.toContain(sub);
   });
@@ -363,8 +368,87 @@ describe("removal and daily-cap alerts", () => {
     await settle();
 
     expect(texts.find((text) => text.includes("daily limit"))).toBe(
-      `*An account reached its daily limit of 2 removals, restores and moves.* Its change to <https://integration.test/admin/loos/${capped.loo.id}|this toilet> was queued. <https://integration.test/admin/pending|Review the queue>`,
+      dailyCapAlertText(2, "https://integration.test", capped.loo.id),
     );
     for (const text of texts) expect(text).not.toContain(sub);
+  });
+
+  /** `count` past edits by `sub` in the audit trail, copied from one toilet's. */
+  const seedChanges = async (sub: string, count: number) => {
+    const loo = await fixtures.loos.create();
+    await getPrismaClient().$executeRaw`
+      INSERT INTO audit.record_version
+        (record_id, old_record_id, op, ts, table_oid, table_schema, table_name, record, old_record)
+      SELECT rv.record_id, rv.record_id, 'UPDATE', now() - interval '1 hour',
+        rv.table_oid, rv.table_schema, rv.table_name,
+        rv.record || jsonb_build_object('updated_by_sub', ${sub}::text, 'updated_at', now()), rv.record
+      FROM audit.record_version rv, generate_series(1, ${count}::int)
+      WHERE rv.record ->> 'id' = ${loo.id}
+    `;
+  };
+
+  const edit = async (headers: Record<string, string>) => {
+    const loo = await fixtures.loos.create();
+    const { ctx, settle } = createCapturingExecutionContext();
+    const response = await callApi(
+      `/api/loos/${loo.id}`,
+      jsonRequest("PUT", { notes: "Secret notes" }, headers),
+      { env: { MODERATION_SLACK_WEBHOOK: WEBHOOK }, ctx },
+    );
+    expect(response.status).toBe(200);
+    await settle();
+    return loo;
+  };
+
+  it("counts an account's additions, edits, removals and restores, not its confirmations", async () => {
+    const sub = freshSub();
+    const headers = bearerFor(sub);
+    const count = () => new LooService(getPrismaClient()).countRecentChangesByAccount(sub, 24);
+
+    const created = await callApi(
+      "/api/loos",
+      jsonRequest("POST", { name: "Counted", location: uniqueLocation() }, headers),
+    );
+    expect(created.status).toBe(201);
+    const { id } = await readJson<{ id: string }>(created);
+    cleanupManager.trackLoo(id);
+    expect(await count()).toBe(1);
+
+    const act = async (path: string, method: string, body: object) => {
+      const response = await callApi(`/api/loos/${id}${path}`, jsonRequest(method, body, headers));
+      expect(response.status).toBe(200);
+    };
+    await act("", "PUT", { notes: "Edited" });
+    await act("/report", "POST", { reason: "not_public" });
+    await act("/restore", "POST", {});
+    expect(await count()).toBe(4);
+    await act("/verify", "POST", {});
+    expect(await count()).toBe(4);
+    expect(
+      await new LooService(getPrismaClient()).countRecentChangesByAccount(freshSub(), 24),
+    ).toBe(0);
+  });
+
+  it("posts when an account's changes reach the first step, without naming it", async () => {
+    const texts = interceptWebhook();
+    const sub = freshSub();
+    await seedChanges(sub, ACCOUNT_CHANGES_ALERT_FROM - 2);
+
+    await edit(bearerFor(sub));
+    expect(texts).toEqual([]);
+    const loo = await edit(bearerFor(sub));
+    expect(texts).toEqual([
+      accountChangesAlertText(ACCOUNT_CHANGES_ALERT_FROM, "https://integration.test", loo.id),
+    ]);
+    expect(texts[0]).not.toContain(sub);
+    expect(texts[0]).not.toContain("Secret notes");
+  });
+
+  it("posts nothing for a confirmed admin's changes", async () => {
+    const texts = interceptWebhook();
+    const sub = freshSub();
+    await seedChanges(sub, ACCOUNT_CHANGES_ALERT_FROM - 1);
+    await edit(bearerFor(sub, ["access:admin"]));
+    expect(texts).toEqual([]);
   });
 });

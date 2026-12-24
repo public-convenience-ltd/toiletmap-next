@@ -117,7 +117,11 @@ export type ReviewPage = {
 };
 
 /** `oldestAgeSeconds` is null when nothing is waiting. */
-export type PendingQueueSummary = { count: number; oldestAgeSeconds: number | null };
+export type PendingQueueSummary = {
+  count: number;
+  byType: Record<PendingChangeType, number>;
+  oldestAgeSeconds: number | null;
+};
 
 /**
  * What the review callback decided to do with a claimed change. `rejected`
@@ -198,21 +202,34 @@ export class PendingChangeService {
   }
 
   /**
-   * The queue's size and how long its oldest change has waited, for the Slack
+   * The queue's size, by type, and how long its oldest change has waited, for the Slack
    * alerts. The age is worked out by the database, whose clock set
    * `submitted_at`. Reads no other column.
    */
   async queueSummary(): Promise<PendingQueueSummary> {
     const [row] = await this.prisma.$queryRaw<
-      Array<{ count: number; oldest_age_seconds: number | null }>
+      Array<Record<PendingChangeType | "count", number> & { oldest_age_seconds: number | null }>
     >`
       SELECT
         count(*)::int AS count,
+        (count(*) FILTER (WHERE type = 'create'))::int AS create,
+        (count(*) FILTER (WHERE type = 'update'))::int AS update,
+        (count(*) FILTER (WHERE type = 'remove'))::int AS remove,
+        (count(*) FILTER (WHERE type = 'restore'))::int AS restore,
         floor(extract(epoch FROM now() - min(submitted_at)))::int AS oldest_age_seconds
       FROM pending_change
       WHERE status = 'pending'
     `;
-    return { count: row?.count ?? 0, oldestAgeSeconds: row?.oldest_age_seconds ?? null };
+    return {
+      count: row?.count ?? 0,
+      byType: {
+        create: row?.create ?? 0,
+        update: row?.update ?? 0,
+        remove: row?.remove ?? 0,
+        restore: row?.restore ?? 0,
+      },
+      oldestAgeSeconds: row?.oldest_age_seconds ?? null,
+    };
   }
 
   /**

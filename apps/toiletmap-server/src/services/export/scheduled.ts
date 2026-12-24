@@ -56,7 +56,7 @@ export const handleScheduled = async (
     try {
       outcome = await exportDataset(env, logger);
     } catch (error) {
-      await sendExportAlert(env, "failed", fetchImpl);
+      await sendExportAlert(env, { status: "failed" }, fetchImpl);
       throw error;
     }
     dataset =
@@ -64,7 +64,7 @@ export const handleScheduled = async (
         ? { status: "published", rowCount: outcome.manifest.rowCount }
         : { status: outcome.status };
     if (outcome.status === "failed" || outcome.status === "refused") {
-      await sendExportAlert(env, outcome.status, fetchImpl);
+      await sendExportAlert(env, outcome, fetchImpl);
       throw new Error(`Dataset export ${outcome.status}: ${outcome.message}`);
     }
     return outcome;

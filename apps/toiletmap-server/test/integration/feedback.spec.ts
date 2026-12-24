@@ -296,7 +296,7 @@ describe("POST /api/feedback: Slack", () => {
     expect(calls).toHaveLength(1);
     const message = (JSON.parse(calls[0]?.body ?? "{}") as { text: string }).text;
     expect(message).toMatch(
-      /^\*\d+ feedback messages? in the last 24 hours\.\* <https:\/\/integration\.test\/admin\/feedback\|Read (it|them)>$/,
+      /^\*\d+ feedback messages? in the last 24 hours\.\*\n<https:\/\/integration\.test\/admin\/feedback\|Read (it|them)>$/,
     );
     for (const secret of [tag, "<!channel>", "evil.example", "spam-route", EMAIL, IP]) {
       expect(calls[0]?.body).not.toContain(secret);

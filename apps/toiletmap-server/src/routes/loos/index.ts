@@ -52,6 +52,7 @@ import {
   writeAccess,
 } from "../../services/loo-write/write-pipeline";
 import {
+  scheduleAccountChangesAlert,
   scheduleDailyCapAlert,
   scheduleModerationAlert,
   scheduleRemovalAlert,
@@ -228,6 +229,7 @@ const writeRequest = (c: AppContext): WriteRequest => {
       queued: () => scheduleModerationAlert(c),
       dailyCap: (details) => scheduleDailyCapAlert(c, details),
       removal: (looId) => scheduleRemovalAlert(c, looId),
+      accountChange: (details) => scheduleAccountChangesAlert(c, details),
     },
   };
 };
