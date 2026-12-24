@@ -64,15 +64,6 @@
   --notice-on-accent: var(--notice-error-on-accent);
 }
 
-.notice:focus {
-  outline: none;
-}
-
-.notice:focus-visible {
-  outline: var(--focus-ring);
-  outline-offset: var(--focus-ring-offset);
-}
-
 /*
  * The tone disc: the accent colour with the glyph in the on-accent colour, centred on the
  * first line of text (1.5 × the font size) as far as its size allows.

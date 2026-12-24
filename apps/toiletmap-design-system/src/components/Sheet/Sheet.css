@@ -14,10 +14,22 @@
   pointer-events: auto;
 }
 
-/* ── Panel base ───────────────────────────────────────────── */
+/* ── Panel ────────────────────────────────────────────────── */
 
 .sheet {
   position: fixed;
+  top: 0;
+  right: 0;
+  height: var(--app-height, 100vh);
+  width: min(100%, 320px);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  /* Keep the content clear of the notches. */
+  padding-top: var(--safe-top, 0px);
+  padding-right: var(--safe-right, 0px);
+  box-shadow: var(--shadow-3);
+  transform: translateX(100%);
   background: var(--color-base-white);
   visibility: hidden;
   transition:
@@ -31,75 +43,10 @@
 
 .sheet--visible {
   visibility: visible;
+  transform: translateX(0);
   transition:
     transform 0.25s ease,
     visibility 0s 0s;
-}
-
-/* ── Bottom sheet ─────────────────────────────────────────── */
-
-.sheet--bottom {
-  bottom: 0;
-  left: 0;
-  right: 0;
-  border-radius: var(--radius-lg) var(--radius-lg) 0 0;
-  box-shadow: var(--shadow-sheet);
-  transform: translateY(100%);
-}
-
-.sheet--bottom.sheet--visible {
-  transform: translateY(0);
-}
-
-/* ── Left sheet ───────────────────────────────────────────── */
-
-.sheet--left {
-  top: 0;
-  left: 0;
-  height: var(--app-height, 100vh);
-  width: min(85vw, 320px);
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-  box-shadow: var(--shadow-3);
-  transform: translateX(-100%);
-}
-
-.sheet--left.sheet--visible {
-  transform: translateX(0);
-}
-
-/* ── Right sheet ──────────────────────────────────────────── */
-
-.sheet--right {
-  top: 0;
-  right: 0;
-  height: var(--app-height, 100vh);
-  width: min(100%, 320px);
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-  box-shadow: var(--shadow-3);
-  transform: translateX(100%);
-}
-
-.sheet--right.sheet--visible {
-  transform: translateX(0);
-}
-
-/* Keep sheet content clear of the home indicator and notches. */
-.sheet--bottom {
-  padding-bottom: var(--safe-bottom, 0px);
-}
-
-.sheet--left {
-  padding-top: var(--safe-top, 0px);
-  padding-left: var(--safe-left, 0px);
-}
-
-.sheet--right {
-  padding-top: var(--safe-top, 0px);
-  padding-right: var(--safe-right, 0px);
 }
 
 @media (prefers-reduced-motion: reduce) {

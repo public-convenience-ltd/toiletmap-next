@@ -23,7 +23,7 @@ import { formatDateTime } from "../../utils/time";
 const formatDate = (dateString: string | null | undefined) =>
   dateString ? formatDateTime(new Date(dateString)) : "Unknown";
 
-const Section = (props: { title: string; children: unknown; flush?: boolean }) => (
+const Section = (props: { title: string; children: unknown }) => (
   <section class="admin-card">
     <h2 class="admin-card__title">{props.title}</h2>
     {props.children}

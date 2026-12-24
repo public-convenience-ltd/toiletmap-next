@@ -4,25 +4,13 @@
 
 import { useState } from "hono/jsx";
 import type { FilterKey } from "../../constants";
-import type { ScriptState, SortOrder } from "../utils/types";
+import type { ScriptState } from "../utils/types";
 
 export function useLoosState(initialState: ScriptState) {
   const [state, setState] = useState<ScriptState>(initialState);
 
   const updateSearch = (search: string) => {
     setState({ ...state, search, page: 1 });
-  };
-
-  const updatePage = (page: number) => {
-    setState({ ...state, page });
-  };
-
-  const updatePageSize = (pageSize: ScriptState["pageSize"]) => {
-    setState({ ...state, pageSize, page: 1 });
-  };
-
-  const updateSort = (sortBy: ScriptState["sortBy"], sortOrder: SortOrder) => {
-    setState({ ...state, sortBy, sortOrder, hasCustomSort: true });
   };
 
   const updateFilter = (filterKey: FilterKey, filterValue: string) => {
@@ -43,11 +31,7 @@ export function useLoosState(initialState: ScriptState) {
 
   return {
     state,
-    setState,
     updateSearch,
-    updatePage,
-    updatePageSize,
-    updateSort,
     updateFilter,
     clearArea,
     resetFilters,

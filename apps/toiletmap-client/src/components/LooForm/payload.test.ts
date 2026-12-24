@@ -355,7 +355,6 @@ describe("automatic (stored, not asked)", () => {
 
     expect(conflictingFields({ initialForm, form, current })).toEqual([]);
     const rebased = rebaseOnCurrent({ current, initialForm, form, mode: "edit" });
-    expect(rebased.reapplied).toEqual(["name"]);
     const { payload } = buildLooPatch({
       initial: rebased.initial,
       initialForm: rebased.initialForm,
@@ -383,7 +382,6 @@ describe("rebaseOnCurrent / conflictingFields", () => {
 
     const rebased = rebaseOnCurrent({ current, initialForm, form, mode: "edit" });
     expect(rebased.initial).toBe(current);
-    expect(rebased.reapplied.sort()).toEqual(["notes", "radar"]);
     // Someone else's changes are kept...
     expect(rebased.form.babyChange).toBe("true");
     expect(rebased.form.name).toBe("High St toilets");

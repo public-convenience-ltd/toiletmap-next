@@ -11,7 +11,7 @@
   "ignoreBinaries": ["flutter"],
   "workspaces": {
     "apps/toiletmap-server": {
-      "entry": ["scripts/**/*.ts", "test/fixtures/legacy-graphql/capture.mjs"],
+      "entry": ["test/fixtures/legacy-graphql/capture.mjs"],
       "ignoreDependencies": ["@prisma/client"]
     },
     "apps/toiletmap-client": {

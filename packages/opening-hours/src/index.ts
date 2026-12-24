@@ -260,20 +260,11 @@ const WEEKDAY_TO_INDEX: Record<string, number> = {
 
 let londonFormatter: Intl.DateTimeFormat | null = null;
 
-/** The Europe/London weekday (Monday = 0) and minutes since local midnight. */
-export function londonClock(date: Date): { dayIndex: number; minutes: number } {
+/** The Europe/London weekday (Monday = 0). */
+export function londonClock(date: Date): { dayIndex: number } {
   londonFormatter ??= new Intl.DateTimeFormat("en-GB", {
     timeZone: TIME_ZONE,
     weekday: "short",
-    hour: "2-digit",
-    minute: "2-digit",
-    hourCycle: "h23",
   });
-  const parts = londonFormatter.formatToParts(date);
-  const get = (type: string) => parts.find((part) => part.type === type)?.value ?? "";
-  const hours = Number(get("hour")) % 24;
-  return {
-    dayIndex: WEEKDAY_TO_INDEX[get("weekday")] ?? 0,
-    minutes: hours * 60 + Number(get("minute")),
-  };
+  return { dayIndex: WEEKDAY_TO_INDEX[londonFormatter.format(date)] ?? 0 };
 }

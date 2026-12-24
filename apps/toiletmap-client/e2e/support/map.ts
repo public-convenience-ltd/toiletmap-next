@@ -115,17 +115,6 @@ export async function closeDetailsWithEscape(page: Page): Promise<void> {
 }
 
 /**
- * Closes the details panel with its buttons: Close (collapses), then Close again (closes).
- * No spec calls it today; `e2e/README.md` lists it with the other panel helpers.
- * @public
- */
-export async function closeDetails(page: Page): Promise<void> {
-  await collapseDetails(page);
-  await closeButton(page).click();
-  await expect(detailsPanel(page)).toHaveCount(0);
-}
-
-/**
  * Returns the first map marker whose centre is not covered by other UI (the
  * floating search bar, buttons, …), so clicking it really hits the marker.
  */

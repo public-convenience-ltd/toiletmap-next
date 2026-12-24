@@ -1,5 +1,4 @@
 import type { ComponentChildren, JSX } from "preact";
-import { useEffect, useId, useRef } from "preact/hooks";
 import Button from "../Button/Button";
 import Icon, { type IconName } from "../Icon/Icon";
 import IconButton from "../IconButton/IconButton";
@@ -47,12 +46,6 @@ export interface NoticeProps {
   dismissLabel?: string;
   /** Defaults to "assertive" for errors and "polite" for every other tone. */
   announce?: NoticeAnnounce;
-  /**
-   * Moves keyboard focus to the notice when it mounts (e.g. an error summary after a failed
-   * submit). A focused notice is never also a live region, so it is read once, not twice:
-   * `announce` is ignored and the notice becomes a labelled group.
-   */
-  autoFocus?: boolean;
   /** "compact" is smaller and tighter, for notices inside panels and cards. */
   size?: "default" | "compact";
   /**
@@ -102,22 +95,14 @@ export default function Notice({
   onDismiss,
   dismissLabel = "Dismiss",
   announce,
-  autoFocus = false,
   size = "default",
   icon,
   id,
   class: className,
   style,
 }: NoticeProps) {
-  const titleId = useId();
-  const ref = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    if (autoFocus) ref.current?.focus();
-  }, [autoFocus]);
-
-  const live = autoFocus ? "off" : (announce ?? (tone === "error" ? "assertive" : "polite"));
-  const role = autoFocus ? "group" : live === "off" ? undefined : ROLES[live];
+  const live = announce ?? (tone === "error" ? "assertive" : "polite");
+  const role = live === "off" ? undefined : ROLES[live];
   const glyph = icon === undefined ? TONE_GLYPHS[tone] : icon;
   const hasLabel = label !== undefined && label !== null && label !== "";
   const hasTitle = title !== undefined && title !== null && title !== "";
@@ -134,16 +119,7 @@ export default function Notice({
     .join(" ");
 
   return (
-    // biome-ignore lint/a11y/useAriaPropsSupportedByRole: aria-labelledby is only set with role="group" (autoFocus).
-    <div
-      ref={ref}
-      id={id}
-      class={classes}
-      style={style}
-      role={role}
-      aria-labelledby={autoFocus && hasTitle ? titleId : undefined}
-      tabIndex={autoFocus ? -1 : undefined}
-    >
+    <div id={id} class={classes} style={style} role={role}>
       {glyph && (
         <span class="notice__icon notice__disc" aria-hidden="true">
           {glyph === "i" || glyph === "!" ? (
@@ -156,11 +132,7 @@ export default function Notice({
       )}
       <div class="notice__body">
         {hasLabel && <p class="notice__label">{label}</p>}
-        {hasTitle && (
-          <TitleTag id={titleId} class="notice__title">
-            {title}
-          </TitleTag>
-        )}
+        {hasTitle && <TitleTag class="notice__title">{title}</TitleTag>}
         {children !== undefined && children !== null && (
           <div class="notice__content">{children}</div>
         )}

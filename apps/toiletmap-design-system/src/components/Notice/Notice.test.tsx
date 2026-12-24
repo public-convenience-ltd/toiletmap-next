@@ -169,23 +169,6 @@ describe("Notice", () => {
     expect(notice().querySelector(".notice__actions")).toBeNull();
   });
 
-  it("when focused on mount it is a labelled group, not a live region", () => {
-    act(() =>
-      render(
-        <Notice tone="error" title="There's a problem" autoFocus>
-          Body
-        </Notice>,
-        container,
-      ),
-    );
-    const el = notice();
-    expect(document.activeElement).toBe(el);
-    expect(el.getAttribute("role")).toBe("group");
-    expect(el.getAttribute("tabindex")).toBe("-1");
-    const title = el.querySelector(".notice__title") as HTMLElement;
-    expect(el.getAttribute("aria-labelledby")).toBe(title.id);
-  });
-
   it("adds the compact size and any extra class", () => {
     act(() =>
       render(

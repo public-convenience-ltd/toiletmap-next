@@ -212,7 +212,6 @@ export default function DeveloperToolsPanel({
     <Sheet
       id={id}
       class={styles.panel}
-      side="right"
       visible={open}
       modal={modal}
       onClose={onClose}

@@ -4,18 +4,15 @@ import { useLayoutEffect, useRef } from "preact/hooks";
 export interface SheetProps {
   children: ComponentChildren;
   visible: boolean;
-  side: "bottom" | "left" | "right";
   /** Escape and the backdrop call this. The caller closes the sheet (sets `visible` false). */
   onClose?: () => void;
-  /** Show semi-transparent backdrop (default true; never shown when `modal` is false) */
-  overlay?: boolean;
   /**
    * A modal dialog (default true). False makes it a panel beside the page: no backdrop, no
    * `aria-modal`, Tab can leave it and the page behind stays usable. Escape inside it still
    * closes it.
    */
   modal?: boolean;
-  /** CSS z-index for the panel; overlay sits at zIndex - 1 */
+  /** CSS z-index for the panel; the backdrop sits at zIndex - 1 */
   zIndex?: number;
   /** Names the dialog: the id of its heading. */
   "aria-labelledby"?: string;
@@ -29,7 +26,7 @@ const FOCUSABLE =
   'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
 /**
- * A panel that slides in from one side (or up from the bottom).
+ * A panel that slides in from the right.
  *
  * While visible it is a modal dialog: focus moves to its first control on open and Tab stays
  * inside; Escape and the backdrop call `onClose`; on close, focus goes back to where it was
@@ -41,9 +38,7 @@ const FOCUSABLE =
 const Sheet = ({
   children,
   visible,
-  side,
   onClose,
-  overlay = true,
   modal = true,
   zIndex = 1500,
   "aria-labelledby": labelledBy,
@@ -124,7 +119,7 @@ const Sheet = ({
 
   return (
     <>
-      {overlay && modal && (
+      {modal && (
         <div
           class={`sheet__overlay${visible ? " sheet__overlay--visible" : ""}`}
           style={{ zIndex: zIndex - 1 }}
@@ -135,9 +130,7 @@ const Sheet = ({
       <div
         ref={panelRef}
         id={id}
-        class={[`sheet sheet--${side}`, visible ? "sheet--visible" : "", className]
-          .filter(Boolean)
-          .join(" ")}
+        class={["sheet", visible ? "sheet--visible" : "", className].filter(Boolean).join(" ")}
         style={{ zIndex }}
         role="dialog"
         aria-modal={(visible && modal) || undefined}

@@ -41,22 +41,17 @@ const TONES: NoticeTone[] = ["info", "success", "warning", "error"];
 export const withArticle = (tone: string) => `${/^[aeiou]/i.test(tone) ? "An" : "A"} ${tone}`;
 
 const ICONS: IconName[] = [
-  "asterisk",
   "comments",
   "bars",
   "filter",
   "angle-right",
-  "circle-plus",
   "map-location-dot",
   "spinner",
   "diamond-turn-right",
   "xmark",
-  "note-sticky",
   "plus",
   "minus",
   "pen-to-square",
-  "chevron-down",
-  "circle-xmark",
   "clock",
   "list",
   "question",
@@ -138,7 +133,7 @@ export default function KitchenSink({ logoSrc }: { logoSrc: string }) {
   const [toggle, setToggle] = useState<TriStateValue>("");
   const [activeTag, setActiveTag] = useState(true);
   const [hours, setHours] = useState<OpeningTimes | null>(createDefaultOpeningTimes());
-  const [sheet, setSheet] = useState<"bottom" | "left" | "right" | null>(null);
+  const [sheetOpen, setSheetOpen] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
 
   const closeDialog = (result: string) => {
@@ -568,13 +563,11 @@ export default function KitchenSink({ logoSrc }: { logoSrc: string }) {
         </Section>
 
         <Section id="sheets" title="Sheets and drawers">
-          <Example label="Sheet (modal side or bottom panel)">
+          <Example label="Sheet (modal side panel)">
             <div class={styles.row}>
-              {(["bottom", "left", "right"] as const).map((side) => (
-                <Button key={side} type="button" variant="secondary" onClick={() => setSheet(side)}>
-                  Open {side} sheet
-                </Button>
-              ))}
+              <Button type="button" variant="secondary" onClick={() => setSheetOpen(true)}>
+                Open sheet
+              </Button>
               <Button
                 type="button"
                 variant="secondary"
@@ -585,17 +578,16 @@ export default function KitchenSink({ logoSrc }: { logoSrc: string }) {
             </div>
           </Example>
           <Sheet
-            visible={sheet !== null}
-            side={sheet ?? "bottom"}
-            onClose={() => setSheet(null)}
+            visible={sheetOpen}
+            onClose={() => setSheetOpen(false)}
             aria-labelledby="ks-side-sheet-title"
           >
             <div class={styles.sheetBody}>
               <h3 id="ks-side-sheet-title" class={styles.sheetTitle}>
-                A {sheet} sheet
+                A sheet
               </h3>
               <p>Escape or the backdrop closes it; focus goes back to the button that opened it.</p>
-              <Button type="button" variant="primary" onClick={() => setSheet(null)}>
+              <Button type="button" variant="primary" onClick={() => setSheetOpen(false)}>
                 Close
               </Button>
             </div>

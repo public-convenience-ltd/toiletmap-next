@@ -366,19 +366,10 @@ describe("summariseOpeningTimes", () => {
 const gmt = (isoLocal: string) => new Date(`${isoLocal}Z`);
 
 describe("londonClock", () => {
-  it("reads Europe/London wall time in GMT and BST", () => {
-    expect(londonClock(gmt("2026-11-16T09:30:00"))).toEqual({ dayIndex: 0, minutes: 570 });
-    expect(londonClock(new Date("2026-07-06T08:30:00Z"))).toEqual({ dayIndex: 0, minutes: 570 });
+  it("gives the Europe/London weekday in GMT and BST", () => {
+    expect(londonClock(gmt("2026-11-16T09:30:00"))).toEqual({ dayIndex: 0 });
+    expect(londonClock(new Date("2026-07-06T08:30:00Z"))).toEqual({ dayIndex: 0 });
     // 23:30 UTC on Sunday 5 July is 00:30 on Monday in London.
-    expect(londonClock(new Date("2026-07-05T23:30:00Z"))).toEqual({ dayIndex: 0, minutes: 30 });
-  });
-
-  it("follows the clock changes", () => {
-    // Clocks go forward at 01:00 UTC on Sunday 29 March 2026.
-    expect(londonClock(new Date("2026-03-29T00:59:00Z")).minutes).toBe(59);
-    expect(londonClock(new Date("2026-03-29T01:00:00Z")).minutes).toBe(120);
-    // Clocks go back at 01:00 UTC on Sunday 25 October 2026.
-    expect(londonClock(new Date("2026-10-25T00:30:00Z")).minutes).toBe(90);
-    expect(londonClock(new Date("2026-10-25T01:30:00Z")).minutes).toBe(90);
+    expect(londonClock(new Date("2026-07-05T23:30:00Z"))).toEqual({ dayIndex: 0 });
   });
 });

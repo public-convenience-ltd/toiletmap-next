@@ -25,7 +25,6 @@ const MAP_HREF = "/";
 
 /** What a feature's share is of, said after the figure to screen readers only. */
 const OF_ANSWERED = ", of toilets for which we have data";
-const OF_ALL = " of all toilets";
 
 /**
  * A share from `formatShare`, with "<1%" and ">99%" read out in words ("less than 1%"), as
@@ -165,9 +164,9 @@ export default function ExplorerOverview({ statistics }: ExplorerOverviewProps) 
   const covered = areas.filter((area) => area.active > 0).length;
   const period = windowLabel(verifiedWindowDays);
   // Ask for answers while any feature has more toilets without one than with one.
-  const askForAnswers =
-    featureAnswers !== null &&
-    ANSWER_FEATURES.some((key) => summariseAnswers(featureAnswers[key]).mostlyUnknown);
+  const askForAnswers = ANSWER_FEATURES.some(
+    (key) => summariseAnswers(featureAnswers[key]).mostlyUnknown,
+  );
   const widthOfAll = (part: number) => (totals.active > 0 ? (part / totals.active) * 100 : 0);
 
   return (
@@ -192,33 +191,16 @@ export default function ExplorerOverview({ statistics }: ExplorerOverviewProps) 
       </div>
 
       <div class={styles.meterPanel}>
-        <p class={styles.meterCaption}>
-          {featureAnswers
-            ? "Percentages are of toilets for which we have data"
-            : "Percentages are of all toilets"}
-        </p>
+        <p class={styles.meterCaption}>Percentages are of toilets for which we have data</p>
         <ul class={styles.meters} aria-label="Toilets on the map: features and verification">
-          {ANSWER_FEATURES.map((key) =>
-            featureAnswers ? (
-              <FeatureRow
-                key={key}
-                label={FEATURE_LABELS[key]}
-                icon={FEATURE_ICONS[key]}
-                answers={featureAnswers[key]}
-              />
-            ) : (
-              // An older response without answers: the share of all toilets only.
-              <Row
-                key={key}
-                kind="feature"
-                label={FEATURE_LABELS[key]}
-                icon={FEATURE_ICONS[key]}
-                bar={<Bar width={widthOfAll(totals[key])} />}
-                figure={{ value: formatShare(totals[key], totals.active), hidden: OF_ALL }}
-                detail={`${formatCount(totals[key])} toilets`}
-              />
-            ),
-          )}
+          {ANSWER_FEATURES.map((key) => (
+            <FeatureRow
+              key={key}
+              label={FEATURE_LABELS[key]}
+              icon={FEATURE_ICONS[key]}
+              answers={featureAnswers[key]}
+            />
+          ))}
           {/* The line under it says what the share is of, so screen readers need no more. */}
           <Row
             kind="all"
@@ -239,9 +221,7 @@ export default function ExplorerOverview({ statistics }: ExplorerOverviewProps) 
           <details class={styles.overviewHelp}>
             <summary>How to read these figures</summary>
             <p class={styles.overviewNote} data-explorer-overview-note>
-              {featureAnswers &&
-                "Percentages are only for toilets for which we have data, except Verified, which is a percentage of all toilets. "}
-              {`"Verified" means someone has clicked "Yes" to "Is this information correct?" on that toilet's page in ${period}.`}
+              {`Percentages are only for toilets for which we have data, except Verified, which is a percentage of all toilets. "Verified" means someone has clicked "Yes" to "Is this information correct?" on that toilet's page in ${period}.`}
             </p>
           </details>
         </div>

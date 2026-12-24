@@ -169,23 +169,12 @@ time), and `serverFetch`'s retry while the server restarts (`support/api.ts`).
 `offline.spec.ts` covers toilets opened with no connection and reads the saved details from
 IndexedDB.
 
-**Details panel.** The panel is a strip along the bottom of the map, as on the original site.
-Expanded, its Close collapses it; collapsed, its Close closes it. `panel.spec.ts` covers
-opening, expanding, collapsing, closing, focus, the marker staying clear on every project, and
-the feature groups ("These toilets are for…", "Features", "Know more? Add details").
-Every open is expanded: assert it with `expectDetailsExpanded` (`support/map.ts`).
-`expandDetails` and `collapseDetails` click only when the panel is in the other state;
-`closeDetails` clicks Close twice and `closeDetailsWithEscape` presses Escape twice. The spec
-also checks that the map's buttons and attribution sit above the strip. On a phone on its side
-(the `mobile-landscape` projects) the expanded panel covers most of the map, so the marker is
-checked once it is collapsed.
+**Details panel.** It opens expanded; Close or Escape collapses it, then closes it. Use the
+helpers in `support/map.ts`: `expectDetailsExpanded`, `expandDetails` and `collapseDetails`
+(which click only when needed), and `closeDetailsWithEscape`.
 
-**Banners.** `banners.spec.ts` drives the site into each kind of `Notice` and `Toast` (the
-map's toasts and notices, the panel's, the forms', the kitchen sink's), checks their geometry
-(a dismiss button tap-sized and centred on the first line, a map toast below the header, inside
-the side insets and, from 768px, below the search bar and centred in the map; after "Yes", its
-thanks a toast clear of the panel and the button where it was, showing a tick for a while) and
-saves screenshots next to `screenshots.spec.ts`'s (`banners-*.png`).
+**Banners.** `toasts(page)` (`support/form.ts`) finds the map's toasts. A new kind of `Notice`
+or `Toast` gets a case in `banners.spec.ts`, which checks its position and saves a screenshot.
 
 **Headers, redirects and sign-in.** `csp.spec.ts` fails on any CSP violation on the main pages
 ([security](../docs/security.md#report-only)). `redirects.spec.ts` checks the legacy

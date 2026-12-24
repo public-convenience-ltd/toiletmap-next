@@ -79,10 +79,8 @@ describe("Drawer.css", () => {
 });
 
 describe("Sheet.css", () => {
-  it("uses --app-height for full-height sheets", () => {
+  it("uses --app-height for its height", () => {
     const sheet = read("components/Sheet/Sheet.css");
-    for (const side of [".sheet--left", ".sheet--right"]) {
-      expect(declarationsFor(sheet, side).height, side).toMatch(/^var\(--app-height\b/);
-    }
+    expect(declarationsFor(sheet, ".sheet").height).toMatch(/^var\(--app-height\b/);
   });
 });

@@ -23,25 +23,20 @@ type Attributes<Tag extends keyof JSX.IntrinsicElements> = Omit<
 export const cx = (...names: Array<string | false | null | undefined>) =>
   names.filter(Boolean).join(" ");
 
-/** Every icon in the shared sprite (`apps/toiletmap-client/public/sprites/solid.svg`). */
+/** The icons the admin may use, all in the shared sprite (`apps/toiletmap-client/public/sprites/solid.svg`). */
 export const ICON_NAMES = [
   "share",
-  "asterisk",
   "comments",
   "bars",
   "filter",
   "angle-right",
-  "circle-plus",
   "spinner",
   "map-location-dot",
   "diamond-turn-right",
   "xmark",
-  "note-sticky",
   "plus",
   "minus",
   "pen-to-square",
-  "chevron-down",
-  "circle-xmark",
   "clock",
   "list",
   "question",

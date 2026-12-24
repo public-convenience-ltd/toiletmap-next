@@ -47,18 +47,15 @@ const shareOfAll = (part: keyof ExplorerCounts) => ({
 
 /**
  * A feature as the Overview gives it: yes as a share of the area's toilets we have an answer
- * for, however few, and {@link NoAnswers} for none. Without per-area answers (an older
- * response), a share of all the area's toilets.
+ * for, however few, and {@link NoAnswers} for none.
  */
 const shareOfAnswered = (part: AreaFeature) => ({
-  base: (area: ExplorerArea) => (area.answered ? area.answered[part] : area.active),
+  base: (area: ExplorerArea) => area.answered[part],
   value: (area: ExplorerArea) => {
-    if (!area.answered) return shareOfAll(part).value(area);
     const answered = area.answered[part];
     return answered > 0 ? area[part] / answered : null;
   },
   cell: (area: ExplorerArea) => {
-    if (!area.answered) return shareOfAll(part).cell(area);
     const answered = area.answered[part];
     return answered > 0 ? <Share value={formatShare(area[part], answered)} /> : <NoAnswers />;
   },
@@ -137,9 +134,6 @@ export default function AreaCoverage({
     return rows;
   }, [areas, sort]);
 
-  // Older responses have no per-area answers: then every share is of all the area's toilets.
-  const byAnswers = areas.length > 0 && areas.every((area) => area.answered !== null);
-
   const needle = filter.trim().toLocaleLowerCase("en-GB");
   const matching = needle
     ? sorted.filter((area) => area.name.toLocaleLowerCase("en-GB").includes(needle))
@@ -202,10 +196,8 @@ export default function AreaCoverage({
         >
           <table class={`${styles.table} ${styles.areaTable}`}>
             <caption class="visually-hidden">
-              {byAnswers
-                ? "Toilets on the map in each area, and each feature's percentage of the toilets for which we have data."
-                : "Toilets on the map in each area, and the percentage of them with each feature."}{" "}
-              Column headers sort the table.
+              Toilets on the map in each area, and each feature's percentage of the toilets for
+              which we have data. Column headers sort the table.
             </caption>
             {/* The groups the header row above the column headers names. */}
             <colgroup span={2} />
@@ -217,7 +209,7 @@ export default function AreaCoverage({
                 <td class={styles.nameCol} />
                 <td />
                 <th scope="colgroup" colSpan={3} class={styles.groupHead}>
-                  {byAnswers ? "% yes, of toilets with data" : "% of all toilets"}
+                  % yes, of toilets with data
                 </th>
                 <th scope="colgroup" class={styles.groupHead}>
                   % of all
@@ -279,9 +271,7 @@ export default function AreaCoverage({
       )}
 
       <p class={styles.footnote} data-explorer-area-note>
-        {byAnswers
-          ? `"–" means no data yet. Verified means someone confirmed the details in ${windowLabel(verifiedWindowDays)}.`
-          : `Percentages include toilets for which we have no data. Verified means someone confirmed the details in ${windowLabel(verifiedWindowDays)}.`}
+        {`"–" means no data yet. Verified means someone confirmed the details in ${windowLabel(verifiedWindowDays)}.`}
         {unassigned.active > 0 &&
           ` ${formatCount(unassigned.active)} ${unassigned.active === 1 ? "toilet is" : "toilets are"} outside every area we know.`}
       </p>

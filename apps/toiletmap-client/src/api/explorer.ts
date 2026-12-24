@@ -193,7 +193,6 @@ export interface ExplorerLoo {
 export interface ExplorerResults {
   loos: ExplorerLoo[];
   total: number;
-  page: number;
 }
 
 const stringOrNull = (value: unknown): string | null =>
@@ -226,7 +225,6 @@ export function parseSearchResponse(body: unknown): ExplorerResults | null {
   return {
     loos: body.data.map(toExplorerLoo).filter((loo): loo is ExplorerLoo => loo !== null),
     total: count(body.total),
-    page: count(body.page) || 1,
   };
 }
 
@@ -252,10 +250,9 @@ export interface ExplorerArea extends ExplorerCounts {
   name: string;
   /**
    * For each of the table's features, the area's toilets with an answer (yes + no); yes is
-   * the feature's count. Only these numbers reach the page's island, to keep it small. Null
-   * when the response has no per-area answers (one from before the API added them).
+   * the feature's count. Only these numbers reach the page's island, to keep it small.
    */
-  answered: Record<AreaFeature, number> | null;
+  answered: Record<AreaFeature, number>;
 }
 
 /** One feature's active toilets by answer: `yes + no + unknown` is every active toilet. */
@@ -277,15 +274,10 @@ type AnswerFeature = (typeof ANSWER_FEATURES)[number];
 type ExplorerFeatureAnswers = Record<AnswerFeature, ExplorerAnswers>;
 
 export interface ExplorerStatistics {
-  generatedAt: string | null;
   verifiedWindowDays: number;
   totals: ExplorerCounts;
-  /**
-   * Each feature's yes, no and unknown counts. Null when the response has none (one from
-   * before the API added them, still in a cache): the overview then shows shares of all
-   * toilets.
-   */
-  featureAnswers: ExplorerFeatureAnswers | null;
+  /** Each feature's yes, no and unknown counts. */
+  featureAnswers: ExplorerFeatureAnswers;
   /** Named areas, A to Z. */
   areas: ExplorerArea[];
   /** Toilets in no known area. */
@@ -332,21 +324,23 @@ const toAnswered = (raw: unknown): Record<AreaFeature, number> | null => {
   return answered;
 };
 
-/** The statistics API's body, or null when it isn't one. */
+/** The statistics API's body, or null when it isn't one. An area without a name or answers is left out. */
 export function parseStatistics(body: unknown): ExplorerStatistics | null {
   if (!isRecord(body) || !isRecord(body.totals) || !Array.isArray(body.areas)) return null;
+  const featureAnswers = toFeatureAnswers(body.featureAnswers);
+  if (!featureAnswers) return null;
   const areas: ExplorerArea[] = [];
   for (const raw of body.areas) {
     if (!isRecord(raw)) continue;
     const name = stringOrNull(raw.name)?.trim();
-    if (name) areas.push({ name, ...toCounts(raw), answered: toAnswered(raw.featureAnswers) });
+    const answered = toAnswered(raw.featureAnswers);
+    if (name && answered) areas.push({ name, ...toCounts(raw), answered });
   }
   areas.sort((a, b) => a.name.localeCompare(b.name, "en-GB"));
   return {
-    generatedAt: stringOrNull(body.generatedAt),
     verifiedWindowDays: count(body.verifiedWindowDays) || 365,
     totals: toCounts(body.totals),
-    featureAnswers: toFeatureAnswers(body.featureAnswers),
+    featureAnswers,
     areas,
     unassigned: toCounts(body.unassigned),
   };

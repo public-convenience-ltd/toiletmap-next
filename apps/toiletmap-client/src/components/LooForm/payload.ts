@@ -240,8 +240,6 @@ export interface RebaseResult {
   initial: LooDetail;
   initialForm: LooFormState;
   form: LooFormState;
-  /** Form fields the user changed that are re-applied on top of `current`. */
-  reapplied: LooFormField[];
 }
 
 /**
@@ -259,14 +257,13 @@ export function rebaseOnCurrent({
   form: LooFormState;
   mode: LooFormMode;
 }): RebaseResult {
-  const reapplied = changedFormFields(initialForm, form);
   const nextInitialForm = formStateFromLoo(current, mode);
   const nextForm: LooFormState = { ...nextInitialForm };
-  for (const field of reapplied) {
+  for (const field of changedFormFields(initialForm, form)) {
     (nextForm as Record<LooFormField, unknown>)[field] =
       field === "openingTimes" ? cloneOpeningTimes(form.openingTimes) : form[field];
   }
-  return { initial: current, initialForm: nextInitialForm, form: nextForm, reapplied };
+  return { initial: current, initialForm: nextInitialForm, form: nextForm };
 }
 
 /**

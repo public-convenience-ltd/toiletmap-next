@@ -294,7 +294,7 @@ table. For each package in it:
    - A fix inside the range its parents ask for: `pnpm update <package> -r --depth Infinity`.
      Only `pnpm-lock.yaml` changes.
    - A fix its parents' ranges exclude, but that is compatible: add it to `pnpm.overrides` in
-     the root `package.json` (as for `ws`), run `pnpm install`, and remove the override once
+     the root `package.json` (as for `mysql2`), run `pnpm install`, and remove the override once
      the parents ask for the fixed version themselves.
    - A direct dependency: update it in its `package.json`.
 3. **Otherwise accept it for a while**: when the fix is younger than 14 days, is a major
