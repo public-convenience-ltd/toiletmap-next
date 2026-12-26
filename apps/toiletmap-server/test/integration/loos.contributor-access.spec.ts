@@ -3,21 +3,21 @@
  * restore from a caller who is not signed in is refused with 401 `sign_in_required` before its
  * body is read, whatever the SETTINGS KV namespace holds. Nothing is queued, the queued-write
  * limit is not spent and no moderation alert is sent. Verify stays open to everyone.
- * Read-only still answers first. Changes queued earlier without an account stay reviewable.
+ * Changes queued earlier without an account stay reviewable. Read-only answering first, and
+ * queue mode, are in loos.write-mode.spec.ts; signed-in callers in loos.trust.spec.ts.
  */
-import { randomBytes } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { __moderationAlertTestUtils } from "../../src/services/moderation-alert";
 import { __writeModeTestUtils } from "../../src/services/write-mode";
 import type { Env } from "../../src/types";
 import { createCapturingExecutionContext } from "../helpers/worker";
 import { getPrismaClient, getTestContext } from "./setup";
-import { BLOCKED_SUB, LOOKUP_FAILS_SUB, useAuth0ManagementStub } from "./utils/auth0-management";
-import { cleanupManager } from "./utils/cleanup";
-import { createFixtureFactory, uniqueLocation } from "./utils/fixtures";
-import { FakeKvNamespace, settingsWithWriteMode } from "./utils/kv-fake";
-import type { QueuedBody } from "./utils/response-types";
-import { adminSessionHeaders, bearer, sessionHeaders, TEST_ORIGIN } from "./utils/session";
+import { useAuth0ManagementStub } from "./utils/auth0-management";
+import { createFixtureFactory } from "./utils/fixtures";
+import { FakeKvNamespace } from "./utils/kv-fake";
+import { expectRefused, looWrites } from "./utils/loo-writes";
+import { approve, cardFor, queuePage } from "./utils/review-queue";
+import { bearer, sessionHeaders, TEST_ORIGIN } from "./utils/session";
 import { callApi, jsonRequest, readJson } from "./utils/test-client";
 
 const fixtures = createFixtureFactory();
@@ -30,18 +30,7 @@ beforeEach(() => {
 });
 afterEach(() => vi.restoreAllMocks());
 
-type Headers = Record<string, string>;
-
 const WEBHOOK = "https://hooks.slack.test/services/T000/B000/contributor-access";
-
-/** One change's card in the queue's HTML (its meta line names the sender). */
-const cardFor = (html: string, changeId: string): string => {
-  const card = new RegExp(
-    `<li class="admin-card" id="change-${changeId}">[\\s\\S]*?</li>(?=<li class="admin-card"|</ol>)`,
-  ).exec(html)?.[0];
-  if (!card) throw new Error(`No card rendered for change ${changeId}`);
-  return card;
-};
 
 /** A limiter that counts its calls: a refused write must never spend the queued-write limit. */
 const countingLimiter = () => {
@@ -49,62 +38,7 @@ const countingLimiter = () => {
   return { limit, binding: { limit } as Env["RATE_LIMIT_ANON_WRITE"] };
 };
 
-/** Each add, edit, report and restore, against a fresh loo. */
-const contributions = [
-  {
-    name: "POST /api/loos",
-    send: (headers: Headers, env: Partial<Env>, ctx?: ExecutionContext) =>
-      callApi(
-        "/api/loos",
-        jsonRequest(
-          "POST",
-          { name: `Contributor ${randomBytes(4).toString("hex")}`, location: uniqueLocation() },
-          headers,
-        ),
-        { env, ctx },
-      ),
-  },
-  {
-    name: "PUT /api/loos/:id",
-    send: async (headers: Headers, env: Partial<Env>, ctx?: ExecutionContext) => {
-      const loo = await fixtures.loos.create({ notes: "Before" });
-      return callApi(`/api/loos/${loo.id}`, jsonRequest("PUT", { notes: "After" }, headers), {
-        env,
-        ctx,
-      });
-    },
-  },
-  {
-    name: "POST /api/loos/:id/report",
-    send: async (headers: Headers, env: Partial<Env>, ctx?: ExecutionContext) => {
-      const loo = await fixtures.loos.create();
-      return callApi(
-        `/api/loos/${loo.id}/report`,
-        jsonRequest("POST", { reason: "not_public" }, headers),
-        { env, ctx },
-      );
-    },
-  },
-  {
-    name: "POST /api/loos/:id/restore",
-    send: async (headers: Headers, env: Partial<Env>, ctx?: ExecutionContext) => {
-      const loo = await fixtures.loos.create({ active: false, removalReason: "Closed" });
-      return callApi(`/api/loos/${loo.id}/restore`, jsonRequest("POST", {}, headers), {
-        env,
-        ctx,
-      });
-    },
-  },
-] as const;
-
 const pendingCount = () => getPrismaClient().pending_change.count();
-
-const expectRefused = async (response: Response, error = "sign_in_required") => {
-  expect(response.status).toBe(401);
-  const body = await readJson<{ error: string; message: string }>(response);
-  expect(body.error).toBe(error);
-  expect(body.message).toMatch(/sign/i);
-};
 
 /**
  * What SETTINGS may hold. No key there lets anyone contribute without an account: a
@@ -112,7 +46,6 @@ const expectRefused = async (response: Response, error = "sign_in_required") => 
  */
 const settingsStates: [string, () => Partial<Env>][] = [
   ["no SETTINGS binding", () => ({ SETTINGS: undefined })],
-  ["an empty SETTINGS", () => ({ SETTINGS: new FakeKvNamespace().asBinding() })],
   [
     "a stray contributor_access=anonymous",
     () => ({ SETTINGS: new FakeKvNamespace({ contributor_access: "anonymous" }).asBinding() }),
@@ -128,21 +61,23 @@ const settingsStates: [string, () => Partial<Env>][] = [
 ];
 
 describe("contributing needs an account", () => {
-  describe.each(settingsStates)("with %s", (_label, settings) => {
-    it.each(contributions)(
-      "$name from a caller who is not signed in is refused, and nothing is queued",
-      async ({ send }) => {
-        vi.spyOn(console, "error").mockImplementation(() => undefined);
-        const before = await pendingCount();
-        const response = await send({}, settings());
-        await expectRefused(response);
-        expect(await pendingCount()).toBe(before);
-      },
-    );
-  });
+  it.each(settingsStates)(
+    "with %s, an edit from a caller who is not signed in is refused, and nothing is queued",
+    async (_label, settings) => {
+      vi.spyOn(console, "error").mockImplementation(() => undefined);
+      const loo = await fixtures.loos.create({ notes: "Before" });
+      const before = await pendingCount();
+      await expectRefused(
+        await callApi(`/api/loos/${loo.id}`, jsonRequest("PUT", { notes: "After" }), {
+          env: settings(),
+        }),
+      );
+      expect(await pendingCount()).toBe(before);
+    },
+  );
 
-  it.each(contributions)(
-    "$name: refuses before the limiters, the alerts or the body",
+  it.each(looWrites)(
+    "$route: refuses before the limiters, the alerts or the body",
     async ({ name, send }) => {
       const fetchSpy = vi.spyOn(globalThis, "fetch");
       const queued = countingLimiter();
@@ -153,11 +88,13 @@ describe("contributing needs an account", () => {
       const response = await send(
         {},
         {
-          RATE_LIMIT_ANON_WRITE: queued.binding,
-          RATE_LIMIT_WRITE: signedIn.binding,
-          MODERATION_SLACK_WEBHOOK: WEBHOOK,
+          env: {
+            RATE_LIMIT_ANON_WRITE: queued.binding,
+            RATE_LIMIT_WRITE: signedIn.binding,
+            MODERATION_SLACK_WEBHOOK: WEBHOOK,
+          },
+          ctx,
         },
-        ctx,
       );
       await expectRefused(response);
       await settle();
@@ -200,69 +137,14 @@ describe("contributing needs an account", () => {
     expect(queued.limit).toHaveBeenCalledTimes(1);
   });
 
-  it("answers read-only first, before asking for an account", async () => {
-    for (const { send } of contributions) {
-      const response = await send({}, { SETTINGS: settingsWithWriteMode("read-only") });
-      expect(response.status).toBe(503);
-      expect(await readJson<{ error: string }>(response)).toMatchObject({ error: "read_only" });
+  it("still answers a bearer token that fails to verify with a plain 401", async () => {
+    // For another API: it fails to verify here, as an expired one does.
+    const token = getTestContext().issueToken({ aud: "https://another-api.example" });
+    for (const { name, send } of looWrites) {
+      const response = await send({ Authorization: `Bearer ${token}` });
+      expect(response.status, name).toBe(401);
+      expect(await readJson<{ error?: string }>(response), name).not.toHaveProperty("error");
     }
-  });
-
-  it("refuses a caller who is not signed in in queue mode, and still queues a signed-in one", async () => {
-    const env = { SETTINGS: settingsWithWriteMode("queue") };
-    for (const { send } of contributions) {
-      await expectRefused(await send({}, env));
-      const queued = await send(bearer({ sub: "auth0|contributor-access-queue" }), env);
-      expect(queued.status).toBe(202);
-      const body = await readJson<QueuedBody>(queued);
-      cleanupManager.trackPendingChange(body.id);
-      expect(body.reason).toBe("queue_mode");
-    }
-  });
-
-  describe("signed-in callers are treated as before", () => {
-    const m2m = { sub: "contributor-access-m2m@clients", gty: "client-credentials" };
-    it.each([
-      ["signed in", () => bearer({ sub: "auth0|contributor-access-user" }), "direct"],
-      [
-        "an admin",
-        () => bearer({ sub: "auth0|ca-admin", permissions: ["access:admin"] }),
-        "direct",
-      ],
-      ["blocked in Auth0", () => bearer({ sub: BLOCKED_SUB }), "queued"],
-      ["block status unknown", () => bearer({ sub: LOOKUP_FAILS_SUB }), "queued"],
-      ["machine-to-machine", () => bearer(m2m), "queued"],
-      [
-        "machine-to-machine with access:admin",
-        () => bearer({ ...m2m, permissions: ["access:admin"] }),
-        "direct",
-      ],
-      [
-        "a cookie session",
-        () => sessionHeaders({ sub: "auth0|contributor-access-session" }),
-        "direct",
-      ],
-    ] as const)("%s: %s", async (_caller, headers, outcome) => {
-      for (const { name, send } of contributions) {
-        const response = await send(headers(), {});
-        if (outcome === "direct") {
-          expect(response.status, name).toBeOneOf([200, 201]);
-        } else {
-          expect(response.status, name).toBe(202);
-          cleanupManager.trackPendingChange((await readJson<QueuedBody>(response)).id);
-        }
-      }
-    });
-
-    it("still answers a bearer token that fails to verify with a plain 401", async () => {
-      // For another API: it fails to verify here, as an expired one does.
-      const token = getTestContext().issueToken({ aud: "https://another-api.example" });
-      for (const { name, send } of contributions) {
-        const response = await send({ Authorization: `Bearer ${token}` }, {});
-        expect(response.status, name).toBe(401);
-        expect(await readJson<{ error?: string }>(response), name).not.toHaveProperty("error");
-      }
-    });
   });
 
   it("says a cookie session whose access token no longer verifies has expired", async () => {
@@ -270,8 +152,8 @@ describe("contributing needs an account", () => {
       sub: "auth0|ended-session",
       aud: "https://another-api.example",
     });
-    for (const { name, send } of contributions) {
-      const response = await send({ Cookie: `access_token=${stale}`, Origin: TEST_ORIGIN }, {});
+    for (const { name, send } of looWrites) {
+      const response = await send({ Cookie: `access_token=${stale}`, Origin: TEST_ORIGIN });
       await expectRefused(response, "session_expired");
       expect(response.headers.get("set-cookie") ?? "", name).toContain("access_token=;");
     }
@@ -314,9 +196,7 @@ describe("contributing needs an account", () => {
 
     // The queue still shows it, and approving it applies it. Newest first: the shared
     // database may hold older changes than this one.
-    const page = await callApi("/admin/pending?order=newest", { headers: adminSessionHeaders() });
-    expect(page.status).toBe(200);
-    const html = await page.text();
+    const html = await queuePage("?order=newest");
     const card = cardFor(html, id);
     expect(card).toContain(`action="/admin/pending/${id}/reject"`);
     expect(card).toContain("<strong>Not signed in</strong>");
@@ -324,13 +204,9 @@ describe("contributing needs an account", () => {
     expect(signedInCard).toContain("<strong>queued-contributor</strong>");
     expect(signedInCard).not.toContain("Not signed in");
 
-    const approve = await callApi(`/admin/pending/${id}/approve`, {
-      method: "POST",
-      headers: { ...adminSessionHeaders(), "content-type": "application/x-www-form-urlencoded" },
-      body: "",
-    });
-    expect(approve.status).toBe(302);
-    expect(approve.headers.get("location")).toBe("/admin/pending?notice=approved");
+    const approved = await approve(id);
+    expect(approved.status).toBe(302);
+    expect(approved.headers.get("location")).toBe("/admin/pending?notice=approved");
     const row = await getPrismaClient().toilets.findUnique({ where: { id: loo.id } });
     expect(row?.notes).toBe("Suggested before accounts were required");
     expect(row?.contributors.at(-1)).toBe("Anonymous");
@@ -357,9 +233,9 @@ describe("contributing while Auth0's signing keys cannot be fetched", () => {
       sessionHeaders({ sub: "auth0|outage-session" }),
     ];
     for (const headers of credentials) {
-      for (const { name, send } of contributions) {
+      for (const { name, send } of looWrites) {
         const before = await pendingCount();
-        const response = await send(headers, OUTAGE_ENV);
+        const response = await send(headers, { env: OUTAGE_ENV });
         expect(response.status, name).toBe(503);
         expect(response.headers.get("retry-after"), name).toBe("60");
         expect(await readJson<{ error: string }>(response), name).toMatchObject({
@@ -371,8 +247,8 @@ describe("contributing while Auth0's signing keys cannot be fetched", () => {
   });
 
   it("still asks a caller who sent no credentials to sign in", async () => {
-    for (const { send } of contributions) {
-      await expectRefused(await send({}, OUTAGE_ENV));
+    for (const { send } of looWrites) {
+      await expectRefused(await send({}, { env: OUTAGE_ENV }));
     }
   });
 

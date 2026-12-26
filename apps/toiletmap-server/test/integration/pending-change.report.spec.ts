@@ -10,12 +10,17 @@ import { getPrismaClient } from "./setup";
 import { cleanupManager } from "./utils/cleanup";
 import { createFixtureFactory } from "./utils/fixtures";
 import type { LooResponse } from "./utils/response-types";
+import {
+  approve,
+  queuePage,
+  reject,
+  renderedReviewedVersion,
+  statusOf,
+} from "./utils/review-queue";
 import { adminSessionHeaders, bearer, queuedBearer } from "./utils/session";
 import { callApi, jsonRequest, readJson } from "./utils/test-client";
 
 const fixtures = createFixtureFactory();
-
-const adminHeaders = () => adminSessionHeaders();
 
 /**
  * Seeds a pending change straight into the queue. Without `submittedBy` it has no submitter,
@@ -38,35 +43,7 @@ const seedPending = async (
   return record;
 };
 
-const pendingPage = async (query = "") => {
-  const response = await callApi(`/admin/pending${query}`, { headers: adminHeaders() });
-  expect(response.status).toBe(200);
-  return response.text();
-};
-
-/** The reviewed-version token rendered into a change's approve form. */
-const renderedReviewedVersion = async (changeId: string) => {
-  const html = await pendingPage();
-  const match = new RegExp(
-    `action="/admin/pending/${changeId}/approve">[\\s\\S]*?name="reviewedUpdatedAt"[\\s\\S]*?value="([^"]*)"`,
-  ).exec(html);
-  if (!match) throw new Error(`No reviewed version rendered for change ${changeId}`);
-  return match[1] ?? "";
-};
-
-const approve = (id: string, reviewedUpdatedAt?: string) =>
-  callApi(`/admin/pending/${id}/approve`, {
-    method: "POST",
-    headers: { ...adminHeaders(), "content-type": "application/x-www-form-urlencoded" },
-    body: new URLSearchParams(
-      reviewedUpdatedAt === undefined ? {} : { reviewedUpdatedAt },
-    ).toString(),
-  });
-
 const noticeOf = (response: Response) => response.headers.get("location");
-
-const statusOf = async (id: string) =>
-  (await getPrismaClient().pending_change.findUnique({ where: { id } }))?.status;
 
 const looRow = (id: string) => getPrismaClient().toilets.findUnique({ where: { id } });
 
@@ -87,7 +64,7 @@ describe("moderating removal requests", () => {
     const loo = await fixtures.loos.create({ name: "Labelled Loo" });
     await seedPending("remove", loo.id, { reason: "permanently_closed", details: "Boarded up" });
 
-    const html = await pendingPage();
+    const html = await queuePage();
     expect(html).toContain('<span class="tag">Removal</span>');
     expect(html).toContain(`href="/admin/loos/${loo.id}">Labelled Loo</a>`);
     expect(html).toContain("<dt>Reason</dt><dd>Permanently closed</dd>");
@@ -124,7 +101,7 @@ describe("moderating removal requests", () => {
       duplicateOf: survivor.id,
     });
 
-    const html = await pendingPage();
+    const html = await queuePage();
     expect(html).toContain("<dt>Duplicate of</dt>");
     expect(html).toContain(`href="/admin/loos/${survivor.id}"`);
 
@@ -174,7 +151,7 @@ describe("moderating removal requests", () => {
     await removeLoo(loo);
     const before = await looRow(loo.id);
 
-    const html = await pendingPage();
+    const html = await queuePage();
     expect(html).toContain("Already removed");
 
     const response = await approve(change.id);
@@ -203,7 +180,7 @@ describe("moderating removal requests", () => {
     const loo = await fixtures.loos.create();
     const change = await seedPending("remove", loo.id, { reason: "because" });
 
-    const html = await pendingPage();
+    const html = await queuePage();
     expect(html).toContain("This change could not be read, so it cannot be applied.");
     expect(html).toContain("Where it failed: reason (invalid_value)");
 
@@ -253,7 +230,7 @@ describe("moderating restore requests", () => {
     await removeLoo(loo, "Demolished in 2024");
     const change = await seedPending("restore", loo.id, { details: "Reopened in May" });
 
-    const html = await pendingPage();
+    const html = await queuePage();
     expect(html).toContain('<span class="tag">Restore</span>');
     expect(html).toContain("Reopened in May");
     expect(html).toContain("Removed (Permanently closed)");
@@ -310,7 +287,7 @@ describe("moderating restore requests", () => {
     await removeLoo(loo);
     const change = await seedPending("restore", loo.id, { details: 5 });
 
-    const html = await pendingPage();
+    const html = await queuePage();
     expect(html).toContain("This change could not be read, so it cannot be applied.");
     expect(html).toContain("Where it failed: details (invalid_type)");
 
@@ -319,10 +296,7 @@ describe("moderating restore requests", () => {
     expect(await statusOf(change.id)).toBe("pending");
     expect((await looRow(loo.id))?.active).toBe(false);
 
-    const rejected = await callApi(`/admin/pending/${change.id}/reject`, {
-      method: "POST",
-      headers: adminHeaders(),
-    });
+    const rejected = await reject(change.id);
     expect(noticeOf(rejected)).toBe("/admin/pending?notice=rejected");
     expect(await statusOf(change.id)).toBe("rejected");
     expect((await looRow(loo.id))?.active).toBe(false);
@@ -360,32 +334,32 @@ describe("pending queue pagination and count", () => {
     const { pageCount } = await service.listForReview();
     expect(pageCount).toBeGreaterThan(1);
 
-    const first = await pendingPage();
+    const first = await queuePage();
     expect(entriesOnPage(first)).toBe(25);
     expect(first).toContain(`${total} pending changes · Page 1 of ${pageCount}`);
     expect(first).not.toContain(`/admin/pending/${newest?.id}/reject`);
     expect(first).toContain('rel="next" href="/admin/pending?page=2"');
 
-    const newestFirst = await pendingPage("?order=newest");
+    const newestFirst = await queuePage("?order=newest");
     expect(newestFirst).toContain(`/admin/pending/${newest?.id}/reject`);
     expect(newestFirst).toContain('rel="next" href="/admin/pending?page=2&amp;order=newest"');
     // A decision on this page comes back to it.
     expect(newestFirst).toContain('<input type="hidden" name="order" value="newest"/>');
 
-    const second = await pendingPage("?page=2");
+    const second = await queuePage("?page=2");
     expect(second).toContain(`Page 2 of ${pageCount}`);
     expect(second).toContain('rel="prev" href="/admin/pending"');
     expect(second).toContain('<input type="hidden" name="page" value="2"/>');
 
     // Past the end clamps to the last page.
-    const beyond = await pendingPage("?page=9999");
+    const beyond = await queuePage("?page=9999");
     expect(beyond).toContain(`Page ${pageCount} of ${pageCount}`);
   });
 
   it("shows page 1, oldest first, for a junk page or order", async () => {
     await seedMany(1);
     for (const query of ["?page=abc&order=random", "?page=0&order=NEWEST", "?page=-4&order="]) {
-      const html = await pendingPage(query);
+      const html = await queuePage(query);
       expect(html, query).toMatch(/pending changes? · Page 1 of/);
       expect(html, query).not.toContain('name="order" value="newest"');
     }
@@ -405,7 +379,7 @@ describe("pending queue pagination and count", () => {
   it("shows the pending count as a nav badge on admin pages", async () => {
     await seedMany(1);
     const count = await new PendingChangeService(getPrismaClient()).countPending();
-    const response = await callApi("/admin/loos", { headers: adminHeaders() });
+    const response = await callApi("/admin/loos", { headers: adminSessionHeaders() });
     const html = await response.text();
     expect(html).toMatch(
       /<span class="badge badge--warning" aria-hidden="true" data-nav-count="">/,

@@ -1,7 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { mapViewPath } from "../../src/admin/pages/pending/format";
-import { __adminRoleTestUtils } from "../../src/auth/auth0-lookups";
 import type { Prisma } from "../../src/prisma";
 import { readPendingChange } from "../../src/services/pending-change/payloads";
 import {
@@ -13,14 +12,18 @@ import { getPrismaClient, getTestContext } from "./setup";
 import { cleanupManager } from "./utils/cleanup";
 import { createFixtureFactory, uniqueLocation } from "./utils/fixtures";
 import type { QueuedBody } from "./utils/response-types";
+import {
+  approve,
+  cardFor,
+  queuePage,
+  reject,
+  renderedReviewedVersion,
+  statusOf,
+} from "./utils/review-queue";
 import { adminSessionHeaders, bearer, queuedBearer } from "./utils/session";
 import { callApi, jsonRequest, readJson } from "./utils/test-client";
 
 const fixtures = createFixtureFactory();
-
-// access_token: verified against AUTH0_AUDIENCE, carries the admin permission;
-// id_token: verified against AUTH0_CLIENT_ID, supplies only the profile.
-const adminHeaders = () => adminSessionHeaders();
 
 // The seeded changes below have no submitter, only an IP, as changes queued before an account
 // was needed do: they stay in the queue, reviewable as any other.
@@ -54,15 +57,6 @@ const seedPendingUpdate = async (looId: string, payload = {}) => {
 
 const STALE_WARNING = "This toilet has changed since this was sent. Check before approving.";
 
-/** One change's card in the queue's HTML. */
-const cardFor = (html: string, changeId: string): string => {
-  const card = new RegExp(
-    `<li class="admin-card" id="change-${changeId}">[\\s\\S]*?</li>(?=<li class="admin-card"|</ol>)`,
-  ).exec(html)?.[0];
-  if (!card) throw new Error(`No card rendered for change ${changeId}`);
-  return card;
-};
-
 /** The block of every change waiting for one toilet, from the queue's HTML. */
 const blockFor = (html: string, looId: string): string => {
   const block = new RegExp(
@@ -75,8 +69,7 @@ const blockFor = (html: string, looId: string): string => {
 describe("Admin pending-change review", () => {
   describe("GET /admin/pending", () => {
     it("shows the pending list page for an admin", async () => {
-      __adminRoleTestUtils.clearPermissionCache();
-      const response = await callApi("/admin/pending", { headers: adminHeaders() });
+      const response = await callApi("/admin/pending", { headers: adminSessionHeaders() });
       expect(response.status).toBe(200);
       const html = await response.text();
       expect(html).toContain("Pending changes");
@@ -91,12 +84,11 @@ describe("Admin pending-change review", () => {
 
   describe("POST /admin/pending/:id/approve — create", () => {
     it("creates a loo from a pending create change and redirects", async () => {
-      __adminRoleTestUtils.clearPermissionCache();
       const change = await seedPendingCreate({ name: "Approved New Loo" });
 
       const response = await callApi(`/admin/pending/${change.id}/approve`, {
         method: "POST",
-        headers: adminHeaders(),
+        headers: adminSessionHeaders(),
       });
 
       expect(response.status).toBe(302);
@@ -125,9 +117,7 @@ describe("Admin pending-change review", () => {
       ];
       const toiletsBefore = await prisma.toilets.count();
 
-      __adminRoleTestUtils.clearPermissionCache();
-      const list = await callApi("/admin/pending?order=newest", { headers: adminHeaders() });
-      const html = await list.text();
+      const html = await queuePage("?order=newest");
       for (const change of changes) {
         expect(cardFor(html, change.id)).toContain(
           "This new toilet has no location, so it cannot be added.",
@@ -135,10 +125,9 @@ describe("Admin pending-change review", () => {
       }
 
       for (const change of changes) {
-        __adminRoleTestUtils.clearPermissionCache();
         const response = await callApi(`/admin/pending/${change.id}/approve`, {
           method: "POST",
-          headers: adminHeaders(),
+          headers: adminSessionHeaders(),
         });
         expect(response.headers.get("location")).toBe("/admin/pending?notice=unreadable");
         const row = await prisma.pending_change.findUnique({ where: { id: change.id } });
@@ -148,24 +137,19 @@ describe("Admin pending-change review", () => {
       expect(await prisma.toilets.count()).toBe(toiletsBefore);
 
       // The moderator rejects it instead.
-      __adminRoleTestUtils.clearPermissionCache();
-      const rejected = await callApi(`/admin/pending/${changes[0]?.id}/reject`, {
-        method: "POST",
-        headers: adminHeaders(),
-      });
+      const rejected = await reject(changes[0]?.id);
       expect(rejected.headers.get("location")).toBe("/admin/pending?notice=rejected");
     });
   });
 
   describe("POST /admin/pending/:id/approve — update", () => {
     it("updates an existing loo from a pending update change and redirects", async () => {
-      __adminRoleTestUtils.clearPermissionCache();
       const existingLoo = await fixtures.loos.create({ notes: "Before approval" });
       const change = await seedPendingUpdate(existingLoo.id, { notes: "After approval" });
 
       const response = await callApi(`/admin/pending/${change.id}/approve`, {
         method: "POST",
-        headers: adminHeaders(),
+        headers: adminSessionHeaders(),
       });
 
       expect(response.status).toBe(302);
@@ -181,14 +165,10 @@ describe("Admin pending-change review", () => {
 
   describe("POST /admin/pending/:id/reject", () => {
     it("marks the change as rejected without touching any loos", async () => {
-      __adminRoleTestUtils.clearPermissionCache();
       const change = await seedPendingCreate({ name: "Should Not Be Created" });
       const looCountBefore = await getPrismaClient().toilets.count();
 
-      const response = await callApi(`/admin/pending/${change.id}/reject`, {
-        method: "POST",
-        headers: adminHeaders(),
-      });
+      const response = await reject(change.id);
 
       expect(response.status).toBe(302);
       expect(response.headers.get("location")).toBe("/admin/pending?notice=rejected");
@@ -204,16 +184,6 @@ describe("Admin pending-change review", () => {
 });
 
 describe("Admin pending-change integrity", () => {
-  const approve = (id: string) => {
-    __adminRoleTestUtils.clearPermissionCache();
-    return callApi(`/admin/pending/${id}/approve`, { method: "POST", headers: adminHeaders() });
-  };
-
-  const reject = (id: string) => {
-    __adminRoleTestUtils.clearPermissionCache();
-    return callApi(`/admin/pending/${id}/reject`, { method: "POST", headers: adminHeaders() });
-  };
-
   it("applies a double-submitted approval exactly once", async () => {
     const existingLoo = await fixtures.loos.create({ notes: "Before approval" });
     const change = await seedPendingUpdate(existingLoo.id, { notes: "Approved once" });
@@ -331,30 +301,6 @@ describe("Admin pending-change integrity", () => {
   });
 
   describe("approval is bound to the version the moderator reviewed", () => {
-    /**
-     * Reads the reviewed-version token rendered into a change's approve form: an edit's
-     * approve-fields form, or another change's approve form.
-     */
-    const renderedReviewedVersion = async (changeId: string): Promise<string> => {
-      __adminRoleTestUtils.clearPermissionCache();
-      const response = await callApi("/admin/pending", { headers: adminHeaders() });
-      const html = await response.text();
-      const form = new RegExp(
-        `(?:action="/admin/pending/${changeId}/approve"|id="approve-fields-${changeId}")>[\\s\\S]*?name="reviewedUpdatedAt"[\\s\\S]*?value="([^"]*)"`,
-      ).exec(html);
-      if (!form) throw new Error(`No reviewed version rendered for change ${changeId}`);
-      return form[1] ?? "";
-    };
-
-    const approveReviewed = (id: string, reviewedUpdatedAt: string) => {
-      __adminRoleTestUtils.clearPermissionCache();
-      return callApi(`/admin/pending/${id}/approve`, {
-        method: "POST",
-        headers: { ...adminHeaders(), "content-type": "application/x-www-form-urlencoded" },
-        body: new URLSearchParams({ reviewedUpdatedAt }).toString(),
-      });
-    };
-
     it("renders the previewed record's updatedAt into the approve form", async () => {
       const existingLoo = await fixtures.loos.create({ notes: "Rendered version" });
       const change = await seedPendingUpdate(existingLoo.id, { notes: "Proposed" });
@@ -379,7 +325,7 @@ describe("Admin pending-change integrity", () => {
       const prisma = getPrismaClient();
       const beforeApprove = await prisma.toilets.findUnique({ where: { id: existingLoo.id } });
 
-      const response = await approveReviewed(change.id, reviewed);
+      const response = await approve(change.id, reviewed);
       expect(response.status).toBe(302);
       expect(response.headers.get("location")).toBe("/admin/pending?notice=conflict");
 
@@ -401,7 +347,7 @@ describe("Admin pending-change integrity", () => {
       const change = await seedPendingUpdate(existingLoo.id, { notes: "Approved after review" });
       const reviewed = await renderedReviewedVersion(change.id);
 
-      const response = await approveReviewed(change.id, reviewed);
+      const response = await approve(change.id, reviewed);
       expect(response.headers.get("location")).toBe("/admin/pending?notice=approved");
 
       const prisma = getPrismaClient();
@@ -430,9 +376,7 @@ describe("Admin pending-change integrity", () => {
         name: "Diff Preview Loo",
       });
 
-      __adminRoleTestUtils.clearPermissionCache();
-      const response = await callApi("/admin/pending", { headers: adminHeaders() });
-      const card = cardFor(await response.text(), change.id);
+      const card = cardFor(await queuePage(), change.id);
       expect(card).toContain("Old notes");
       expect(card).toContain("New notes");
       expect(card).toContain("<dt>Now</dt>");
@@ -451,9 +395,7 @@ describe("Admin pending-change integrity", () => {
       const existingLoo = await fixtures.loos.create();
       await seedPendingUpdate(existingLoo.id, { active: false, removalReason: "Demolished" });
 
-      __adminRoleTestUtils.clearPermissionCache();
-      const response = await callApi("/admin/pending", { headers: adminHeaders() });
-      const html = await response.text();
+      const html = await queuePage();
       expect(html).toContain('<span class="tag">Removal</span>');
       expect(html).toContain("Demolished");
     });
@@ -468,9 +410,7 @@ describe("Admin pending-change integrity", () => {
         base_updated_at: new Date(Date.parse(existingLoo.updatedAt ?? "") - 60_000),
       });
 
-      __adminRoleTestUtils.clearPermissionCache();
-      const response = await callApi("/admin/pending", { headers: adminHeaders() });
-      const html = await response.text();
+      const html = await queuePage();
       expect(cardFor(html, record.id)).toContain(STALE_WARNING);
     });
 
@@ -484,8 +424,7 @@ describe("Admin pending-change integrity", () => {
         base_updated_at: new Date(existingLoo.updatedAt ?? ""),
       });
 
-      __adminRoleTestUtils.clearPermissionCache();
-      const html = await (await callApi("/admin/pending", { headers: adminHeaders() })).text();
+      const html = await queuePage();
       const card = cardFor(html, record.id);
       expect(card).toContain("Based on the current version");
       expect(card).not.toContain(STALE_WARNING);
@@ -509,8 +448,7 @@ describe("Admin pending-change integrity", () => {
         areaId: area.id,
       });
 
-      __adminRoleTestUtils.clearPermissionCache();
-      const html = await (await callApi("/admin/pending", { headers: adminHeaders() })).text();
+      const html = await queuePage();
       expect(cardFor(html, same.id)).toContain("Every field already matches the toilet.");
       const card = cardFor(html, moved.id);
       expect(card).toContain(`<span class="admin-pre">${area.name}</span>`);
@@ -531,8 +469,7 @@ describe("Admin pending-change integrity", () => {
         data: { submitted_at: new Date(now - 60_000) },
       });
 
-      __adminRoleTestUtils.clearPermissionCache();
-      const html = await (await callApi("/admin/pending", { headers: adminHeaders() })).text();
+      const html = await queuePage();
       expect(html.indexOf("Queue Oldest Loo")).toBeGreaterThan(-1);
       expect(html.indexOf("Queue Oldest Loo")).toBeLessThan(html.indexOf("Queue Newest Loo"));
       expect(html).toContain('href="/admin/pending?order=newest">Newest first</a>');
@@ -540,10 +477,7 @@ describe("Admin pending-change integrity", () => {
       expect(html).toMatch(/<time datetime="[^"]+" title="[^"]+">3 hours ago<\/time>/);
       expect(html).toContain('<span class="tag">New toilet</span>');
 
-      __adminRoleTestUtils.clearPermissionCache();
-      const newest = await (
-        await callApi("/admin/pending?order=newest", { headers: adminHeaders() })
-      ).text();
+      const newest = await queuePage("?order=newest");
       expect(newest.indexOf("Queue Newest Loo")).toBeLessThan(newest.indexOf("Queue Oldest Loo"));
       expect(newest).toContain('href="/admin/pending">Oldest first</a>');
     });
@@ -569,8 +503,7 @@ describe("Admin pending-change integrity", () => {
       // Not signed in: sent before an account was needed.
       const anonymous = await seedPendingUpdate(existingLoo.id, { notes: "Sent anonymously" });
 
-      __adminRoleTestUtils.clearPermissionCache();
-      const html = await (await callApi("/admin/pending", { headers: adminHeaders() })).text();
+      const html = await queuePage();
       // What is shown, in this toilet's block; what is never shown, nowhere on the page.
       const block = blockFor(html, existingLoo.id);
       expect(block).toContain("visible-contributor");
@@ -588,27 +521,20 @@ describe("Admin pending-change integrity", () => {
 
     it("returns to the same page and order after a decision", async () => {
       const change = await seedPendingCreate({ name: "Return To Page" });
-      __adminRoleTestUtils.clearPermissionCache();
       const response = await callApi(`/admin/pending/${change.id}/reject`, {
         method: "POST",
-        headers: { ...adminHeaders(), "content-type": "application/x-www-form-urlencoded" },
+        headers: { ...adminSessionHeaders(), "content-type": "application/x-www-form-urlencoded" },
         body: new URLSearchParams({ page: "2", order: "newest" }).toString(),
       });
       expect(response.headers.get("location")).toBe(
         "/admin/pending?page=2&order=newest&notice=rejected",
       );
 
-      __adminRoleTestUtils.clearPermissionCache();
-      const notice = await callApi("/admin/pending?notice=rejected", { headers: adminHeaders() });
-      expect(await notice.text()).toContain("Rejected.");
+      expect(await queuePage("?notice=rejected")).toContain("Rejected.");
     });
 
     it("shows the notice for a completed review", async () => {
-      __adminRoleTestUtils.clearPermissionCache();
-      const response = await callApi("/admin/pending?notice=already-reviewed", {
-        headers: adminHeaders(),
-      });
-      const html = await response.text();
+      const html = await queuePage("?notice=already-reviewed");
       expect(html).toContain("already been reviewed");
     });
   });
@@ -661,12 +587,6 @@ describe("Admin pending-change: changes to one toilet, together", () => {
     page.entries
       .map((entry) => entry.map(({ change }) => change.id).filter((id) => seeded.includes(id)))
       .filter((entry) => entry.length > 0);
-
-  /** A toilet's block in the queue's HTML. */
-  const queuePage = async () => {
-    __adminRoleTestUtils.clearPermissionCache();
-    return (await callApi("/admin/pending", { headers: adminHeaders() })).text();
-  };
 
   describe("listForReview", () => {
     it("puts every change to a toilet where its oldest sits, in sent order, never a new toilet", async () => {
@@ -873,16 +793,12 @@ describe("Admin pending-change: approving chosen fields", () => {
     for (const [key, value] of Object.entries(fields)) {
       for (const one of [value].flat()) body.append(key, one);
     }
-    __adminRoleTestUtils.clearPermissionCache();
     return callApi("/admin/pending/approve-fields", {
       method: "POST",
-      headers: { ...adminHeaders(), "content-type": "application/x-www-form-urlencoded" },
+      headers: { ...adminSessionHeaders(), "content-type": "application/x-www-form-urlencoded" },
       body: body.toString(),
     });
   };
-
-  const statusOf = async (id: string) =>
-    (await getPrismaClient().pending_change.findUniqueOrThrow({ where: { id } })).status;
 
   /** The toilet's columns a test compares, as stored. */
   const stored = async (id: string) => {
@@ -918,11 +834,7 @@ describe("Admin pending-change: approving chosen fields", () => {
     const before = await snapshots(loo.id);
 
     // The card offers a ticked box per field, and the toilet's version, on one form.
-    __adminRoleTestUtils.clearPermissionCache();
-    const card = cardFor(
-      await (await callApi("/admin/pending", { headers: adminHeaders() })).text(),
-      change.id,
-    );
+    const card = cardFor(await queuePage(), change.id);
     const form = `form="approve-fields-${change.id}"`;
     for (const field of ["name", "notes", "radar"]) {
       expect(card).toContain(
@@ -965,12 +877,7 @@ describe("Admin pending-change: approving chosen fields", () => {
     const whole = await make();
     const fields = await make();
 
-    __adminRoleTestUtils.clearPermissionCache();
-    const wholeResponse = await callApi(`/admin/pending/${whole.change.id}/approve`, {
-      method: "POST",
-      headers: { ...adminHeaders(), "content-type": "application/x-www-form-urlencoded" },
-      body: new URLSearchParams({ reviewedUpdatedAt: whole.loo.updatedAt ?? "" }).toString(),
-    });
+    const wholeResponse = await approve(whole.change.id, whole.loo.updatedAt ?? "");
     const fieldsResponse = await postFields({
       reviewedUpdatedAt: fields.loo.updatedAt ?? "",
       "take-name": fields.change.id,
@@ -1001,11 +908,7 @@ describe("Admin pending-change: approving chosen fields", () => {
     expect(await stored(loo.id)).toEqual(before);
     expect(await statusOf(change.id)).toBe("pending");
 
-    __adminRoleTestUtils.clearPermissionCache();
-    const notice = await callApi("/admin/pending?notice=nothing-chosen", {
-      headers: adminHeaders(),
-    });
-    expect(await notice.text()).toContain(
+    expect(await queuePage("?notice=nothing-chosen")).toContain(
       "Nothing was applied. Tick at least one field, or reject.",
     );
   });
@@ -1075,8 +978,7 @@ describe("Admin pending-change: approving chosen fields", () => {
     const before = await snapshots(loo.id);
 
     // The block's form: name and notes are set by two changes each, so they are radio buttons.
-    __adminRoleTestUtils.clearPermissionCache();
-    const html = await (await callApi("/admin/pending", { headers: adminHeaders() })).text();
+    const html = await queuePage();
     const form = `form="approve-fields-toilet-${loo.id}"`;
     expect(html).toContain(
       `<input type="radio" ${form} name="take-name" value="${third.id}" checked=""/>`,
@@ -1096,11 +998,9 @@ describe("Admin pending-change: approving chosen fields", () => {
       "take-radar": "",
     });
     expect(response.headers.get("location")).toBe("/admin/pending?notice=approved-fields");
-    __adminRoleTestUtils.clearPermissionCache();
-    const notice = await callApi("/admin/pending?notice=approved-fields", {
-      headers: adminHeaders(),
-    });
-    expect(await notice.text()).toContain("Approved. The ticked fields are live.");
+    expect(await queuePage("?notice=approved-fields")).toContain(
+      "Approved. The ticked fields are live.",
+    );
     expect(await stored(loo.id)).toMatchObject({
       name: "From first",
       notes: "Second notes",
@@ -1162,11 +1062,7 @@ describe("Admin pending-change: approving chosen fields", () => {
 
     // Exactly what the browser sends: the form's hidden fields, and every checked box and
     // radio button that names the form.
-    __adminRoleTestUtils.clearPermissionCache();
-    const block = blockFor(
-      await (await callApi("/admin/pending", { headers: adminHeaders() })).text(),
-      loo.id,
-    );
+    const block = blockFor(await queuePage(), loo.id);
     const formId = `approve-fields-toilet-${loo.id}`;
     const form = new RegExp(`<form [^>]*id="${formId}">([\\s\\S]*?)</form>`).exec(block)?.[1] ?? "";
     const attribute = (input: string, name: string) =>
@@ -1298,8 +1194,7 @@ describe("Admin pending-change: approving chosen fields", () => {
     const loo = await fixtures.loos.create({ notes: "Now" });
     const one = await seed("update", loo.id, { notes: "One" }, 0);
     const two = await seed("update", loo.id, { notes: "Two" }, 1);
-    __adminRoleTestUtils.clearPermissionCache();
-    await callApi(`/admin/pending/${one.id}/reject`, { method: "POST", headers: adminHeaders() });
+    await reject(one.id);
     const before = await stored(loo.id);
 
     const response = await postFields({
@@ -1353,11 +1248,7 @@ describe("Admin pending-change: approving chosen fields", () => {
     const loo = await fixtures.loos.create({ notes: "Now", radar: false });
     const first = await seed("update", loo.id, { notes: "First" }, 0);
     const second = await seed("update", loo.id, { radar: true }, 1);
-    __adminRoleTestUtils.clearPermissionCache();
-    await callApi(`/admin/pending/${second.id}/reject`, {
-      method: "POST",
-      headers: adminHeaders(),
-    });
+    await reject(second.id);
     const before = await stored(loo.id);
 
     const response = await postFields({
@@ -1415,10 +1306,8 @@ describe("Admin pending-change: what a card says", () => {
     return record;
   };
 
-  const queuePage = async (env: { PUBLIC_SITE_URL?: string } = { PUBLIC_SITE_URL: SITE }) => {
-    __adminRoleTestUtils.clearPermissionCache();
-    return (await callApi("/admin/pending", { headers: adminHeaders() }, { env })).text();
-  };
+  /** The queue as an admin sees it on a server that knows the site's URL. */
+  const sitePage = () => queuePage("", { PUBLIC_SITE_URL: SITE });
 
   /** The site map link as it appears in an attribute. */
   const mapHref = (point: { lat: number; lng: number }) =>
@@ -1431,7 +1320,7 @@ describe("Admin pending-change: what a card says", () => {
   });
 
   it("says what the queue holds, with why a change is queued collapsed under it", async () => {
-    const html = await queuePage();
+    const html = await sitePage();
     expect(html).toContain(
       '<p class="admin-page-header__description">Changes waiting for a moderator. Approve one to put it live.</p>',
     );
@@ -1481,7 +1370,7 @@ describe("Admin pending-change: what a card says", () => {
       2,
     );
 
-    const html = await queuePage();
+    const html = await sitePage();
     const signedInCard = cardFor(html, signedIn.id);
     expect(signedInCard).toContain("Moved 111 m north (more than 50 m)");
     // Why it was queued is not stored: the distance is a fact of the change, not a reason.
@@ -1500,7 +1389,7 @@ describe("Admin pending-change: what a card says", () => {
     expect(smallCard).not.toContain("Queued as");
 
     // Without the site's URL there is no map link, and the rest still reads.
-    const siteless = cardFor(await queuePage({}), signedIn.id);
+    const siteless = cardFor(await queuePage(), signedIn.id);
     expect(siteless).toContain("Moved 111 m north (more than 50 m)");
     expect(siteless).not.toContain("Open on the map");
   });
@@ -1520,7 +1409,7 @@ describe("Admin pending-change: what a card says", () => {
       1,
     );
 
-    const html = await queuePage();
+    const html = await sitePage();
     const card = cardFor(html, create.id);
     expect(card).toContain("2 toilets on the map within 30 m:");
     expect(card).toContain(`<a href="/admin/loos/${closest.id}">Closest Loo</a>, 10 m away`);
@@ -1542,7 +1431,7 @@ describe("Admin pending-change: what a card says", () => {
       0,
     );
 
-    const card = cardFor(await queuePage(), create.id);
+    const card = cardFor(await sitePage(), create.id);
     expect(card).toContain("6 toilets on the map within 30 m:");
     expect(card).toContain("Crowded 10</a>");
     expect(card).not.toContain("Crowded 12</a>");
@@ -1578,7 +1467,7 @@ describe("Admin pending-change: what a card says", () => {
       1,
     );
 
-    const html = await queuePage();
+    const html = await sitePage();
     expect(cardFor(html, change.id)).toContain(
       "Changed on the toilet since this was sent: Name (this change sets it too), Notes. Check before approving.",
     );
@@ -1612,11 +1501,6 @@ describe("Admin pending-change stored payloads", () => {
     const { id } = await readJson<QueuedBody>(response);
     cleanupManager.trackPendingChange(id);
     return getPrismaClient().pending_change.findUniqueOrThrow({ where: { id } });
-  };
-
-  const approve = (id: string) => {
-    __adminRoleTestUtils.clearPermissionCache();
-    return callApi(`/admin/pending/${id}/approve`, { method: "POST", headers: adminHeaders() });
   };
 
   /** A stored row's fields as the reader gives them back, or null when it cannot read them. */
@@ -1826,10 +1710,7 @@ describe("Admin pending-change stored payloads", () => {
       await seedPendingUpdate(otherLoo.id, { notes: 5 }),
     ];
 
-    __adminRoleTestUtils.clearPermissionCache();
-    const list = await callApi("/admin/pending?order=newest", { headers: adminHeaders() });
-    expect(list.status).toBe(200);
-    const html = await list.text();
+    const html = await queuePage("?order=newest");
     for (const change of changes) {
       expect(cardFor(html, change.id)).toContain(UNREADABLE);
     }
@@ -1863,19 +1744,13 @@ describe("Admin pending-change stored payloads", () => {
     expect(after.updated_at?.getTime()).toBe(before.updated_at?.getTime());
     expect(await auditRows()).toBe(auditBefore);
 
-    __adminRoleTestUtils.clearPermissionCache();
-    const notice = await callApi("/admin/pending?notice=unreadable", { headers: adminHeaders() });
-    expect(await notice.text()).toContain(
+    expect(await queuePage("?notice=unreadable")).toContain(
       "The change could not be read, so nothing was applied. It has been left in the queue.",
     );
 
     // A moderator can still close it by hand.
     for (const change of changes) {
-      __adminRoleTestUtils.clearPermissionCache();
-      const response = await callApi(`/admin/pending/${change.id}/reject`, {
-        method: "POST",
-        headers: adminHeaders(),
-      });
+      const response = await reject(change.id);
       expect(response.headers.get("location")).toBe("/admin/pending?notice=rejected");
       const row = await prisma.pending_change.findUnique({ where: { id: change.id } });
       expect(row?.status).toBe("rejected");

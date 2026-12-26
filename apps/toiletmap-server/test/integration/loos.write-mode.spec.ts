@@ -19,9 +19,10 @@ import { __writeModeTestUtils } from "../../src/services/write-mode";
 import type { Env } from "../../src/types";
 import { getPrismaClient } from "./setup";
 import { cleanupManager } from "./utils/cleanup";
-import { createFixtureFactory, uniqueLocation } from "./utils/fixtures";
+import { createFixtureFactory } from "./utils/fixtures";
 import { FakeKvNamespace, settingsWithWriteMode } from "./utils/kv-fake";
-import type { QueuedBody, SavedLooBody } from "./utils/response-types";
+import { expectDirect, expectQueued, expectRefused, looWrites } from "./utils/loo-writes";
+import type { SavedLooBody } from "./utils/response-types";
 import { bearer, sessionHeaders } from "./utils/session";
 import { callApi, jsonRequest, readJson } from "./utils/test-client";
 
@@ -48,50 +49,9 @@ const expectReadOnly = async (response: Response) => {
 
 /** Each loo write route, against a fresh loo. */
 const writes = [
+  ...looWrites,
   {
-    name: "POST /api/loos",
-    send: (headers: Headers, options: { env: Partial<Env> }) =>
-      callApi(
-        "/api/loos",
-        jsonRequest(
-          "POST",
-          { name: `Write mode ${randomBytes(4).toString("hex")}`, location: uniqueLocation() },
-          headers,
-        ),
-        options,
-      ),
-  },
-  {
-    name: "PUT /api/loos/:id",
-    send: async (headers: Headers, options: { env: Partial<Env> }) => {
-      const loo = await fixtures.loos.create({ notes: "Before" });
-      return callApi(
-        `/api/loos/${loo.id}`,
-        jsonRequest("PUT", { notes: "After" }, headers),
-        options,
-      );
-    },
-  },
-  {
-    name: "POST /api/loos/:id/report",
-    send: async (headers: Headers, options: { env: Partial<Env> }) => {
-      const loo = await fixtures.loos.create();
-      return callApi(
-        `/api/loos/${loo.id}/report`,
-        jsonRequest("POST", { reason: "not_public" }, headers),
-        options,
-      );
-    },
-  },
-  {
-    name: "POST /api/loos/:id/restore",
-    send: async (headers: Headers, options: { env: Partial<Env> }) => {
-      const loo = await fixtures.loos.create({ active: false });
-      return callApi(`/api/loos/${loo.id}/restore`, jsonRequest("POST", {}, headers), options);
-    },
-  },
-  {
-    name: "POST /api/loos/:id/verify",
+    route: "POST /api/loos/:id/verify",
     send: async (headers: Headers, options: { env: Partial<Env> }) => {
       const loo = await fixtures.loos.create();
       return callApi(`/api/loos/${loo.id}/verify`, { method: "POST", headers }, options);
@@ -105,15 +65,15 @@ beforeEach(() => {
 });
 
 describe("write_mode = read-only", () => {
-  it.each(writes)("$name: refused for anonymous callers", async (write) => {
+  it.each(writes)("$route: refused for anonymous callers", async (write) => {
     await expectReadOnly(await write.send({}, withMode("read-only")));
   });
 
-  it.each(writes)("$name: refused for signed-in contributors", async (write) => {
+  it.each(writes)("$route: refused for signed-in contributors", async (write) => {
     await expectReadOnly(await write.send(contributor(), withMode("read-only")));
   });
 
-  it.each(writes)("$name: refused for admins too", async (write) => {
+  it.each(writes)("$route: refused for admins too", async (write) => {
     await expectReadOnly(await write.send(admin(), withMode("read-only")));
   });
 
@@ -223,25 +183,21 @@ describe("write_mode = read-only", () => {
 });
 
 describe("write_mode = queue", () => {
-  const queuedWrites = writes.filter((write) => write.name !== "POST /api/loos/:id/verify");
-
-  it.each(queuedWrites)("$name: a signed-in contributor is queued", async (write) => {
-    const response = await write.send(contributor(), withMode("queue"));
-    expect(response.status).toBe(202);
-    const body = await readJson<QueuedBody & { reason?: string }>(response);
-    cleanupManager.trackPendingChange(body.id);
-    expect(body.queued).toBe(true);
+  it.each(looWrites)("$route: a signed-in contributor is queued", async (write) => {
+    const { body, row } = await expectQueued(
+      await write.send(contributor(), withMode("queue")),
+      write.queuedType,
+    );
     expect(body.reason).toBe("queue_mode");
-    const row = await getPrismaClient().pending_change.findUnique({ where: { id: body.id } });
     expect(row?.submitter_sub).toBe("auth0|write-mode-contributor");
   });
 
-  it.each(queuedWrites)("$name: an admin still writes directly", async (write) => {
-    const response = await write.send(admin(), withMode("queue"));
-    expect([200, 201]).toContain(response.status);
-    const body = await readJson<SavedLooBody & { queued?: boolean }>(response);
-    expect(body.queued).toBeUndefined();
-    if (response.status === 201) cleanupManager.trackLoo(body.id);
+  it.each(looWrites)("$route: an admin still writes directly", async (write) => {
+    await expectDirect(await write.send(admin(), withMode("queue")), write.direct);
+  });
+
+  it.each(looWrites)("$route: a caller who is not signed in is still refused", async (write) => {
+    await expectRefused(await write.send({}, withMode("queue")));
   });
 
   it("still lets anyone verify", async () => {

@@ -46,6 +46,8 @@ worker import and `setup.ts` again. Helpers in `test/integration/utils/`:
 | `createFixtureFactory()`, `uniqueLocation()` (`fixtures.ts`) | Seeds toilets, areas, `pending_change` and feedback rows, each tracked for cleanup; a random point away from other tests' toilets |
 | `cleanupManager` (`cleanup.ts`) | Deletes tracked rows (toilets, areas, queued changes, feedback) after the file |
 | `getPrismaClient()` (`setup.ts`) | Seed or inspect rows directly, such as `pending_change` |
+| `looWrites`, `expectDirect`, `expectQueued`, `expectRefused` (`loo-writes.ts`) | A create, edit, report and restore, each against a fresh toilet, and checks of what became of it |
+| `queuePage()`, `cardFor`, `approve`, `reject` (`review-queue.ts`) | The moderation queue as an admin reads and decides it |
 | `settingsWithWriteMode(mode)` (`kv-fake.ts`) | A fake `SETTINGS` KV for kill-switch tests |
 | `useAuth0ManagementStub()` (`auth0-management.ts`) | Blocked, failing and revoked users |
 | `r2-fake.ts` | In-memory R2 for the dataset export |
