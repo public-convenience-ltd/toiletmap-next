@@ -66,7 +66,7 @@ export function LoosSearchControls({
   return (
     <section class="admin-filters" aria-label="Search and filters">
       <div class="admin-split admin-split--end">
-        <div class="admin-field admin-grow">
+        <div class="admin-control admin-grow">
           <label class="admin-label" for="loos-search">
             Search
           </label>
@@ -100,7 +100,7 @@ export function LoosSearchControls({
       <fieldset class="admin-filters__row admin-fieldset">
         <legend class="visually-hidden">Filters</legend>
         {TABLE_FILTERS.map((filter) => (
-          <div class="admin-field">
+          <div class="admin-control">
             <label class="admin-label" for={`filter-${filter.key}`}>
               {filter.label}
             </label>
