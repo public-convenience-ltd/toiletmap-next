@@ -20,10 +20,10 @@ import {
   useAuth0ManagementStub,
   WITHOUT_MANAGEMENT_ENV,
 } from "./utils/auth0-management";
-import { cleanupManager } from "./utils/cleanup";
 import { createFixtureFactory, uniqueLocation } from "./utils/fixtures";
-import type { QueuedBody, SavedLooBody } from "./utils/response-types";
-import { bearer, TEST_ORIGIN } from "./utils/session";
+import { expectDirect, expectQueued, looWrites } from "./utils/loo-writes";
+import type { SavedLooBody } from "./utils/response-types";
+import { bearer, sessionHeaders, TEST_ORIGIN } from "./utils/session";
 import { callApi, jsonRequest, readJson } from "./utils/test-client";
 
 const fixtures = createFixtureFactory();
@@ -39,102 +39,27 @@ const blockedHeaders = () =>
   bearer({ sub: BLOCKED_SUB, app_metadata: { nickname: BLOCKED_NICKNAME } });
 const lookupFailsHeaders = () => bearer({ sub: LOOKUP_FAILS_SUB });
 
-const pendingRow = (id: string) => {
-  cleanupManager.trackPendingChange(id);
-  return getPrismaClient().pending_change.findUnique({ where: { id } });
-};
-
 describe("direct writes: anyone signed in, unless blocked in Auth0", () => {
-  type Headers = Record<string, string>;
-  type Options = { env?: Partial<Env> };
-
-  /** Each moderated write, sent against a fresh loo. */
-  const writes = [
-    {
-      name: "create",
-      direct: 201,
-      queuedType: "create",
-      send: (headers: Headers, options: Options = {}) =>
-        callApi(
-          "/api/loos",
-          jsonRequest(
-            "POST",
-            { name: `Trust rule ${randomBytes(4).toString("hex")}`, location: uniqueLocation() },
-            headers,
-          ),
-          options,
-        ),
+  it.each(looWrites)(
+    "$name: a signed-in user with no permissions writes directly",
+    async (write) => {
+      await expectDirect(await write.send(signedInHeaders()), write.direct);
+      expect(isUserBlocked()).toHaveBeenCalledWith("auth0|integration-test-user");
     },
-    {
-      name: "edit",
-      direct: 200,
-      queuedType: "update",
-      send: async (headers: Headers, options: Options = {}) => {
-        const loo = await fixtures.loos.create({ notes: "Original" });
-        return callApi(
-          `/api/loos/${loo.id}`,
-          jsonRequest("PUT", { notes: "Changed" }, headers),
-          options,
-        );
-      },
-    },
-    {
-      name: "report",
-      direct: 200,
-      queuedType: "remove",
-      send: async (headers: Headers, options: Options = {}) => {
-        const loo = await fixtures.loos.create();
-        return callApi(
-          `/api/loos/${loo.id}/report`,
-          jsonRequest("POST", { reason: "not_public" }, headers),
-          options,
-        );
-      },
-    },
-    {
-      name: "restore",
-      direct: 200,
-      queuedType: "restore",
-      send: async (headers: Headers, options: Options = {}) => {
-        const loo = await fixtures.loos.create({ active: false });
-        return callApi(`/api/loos/${loo.id}/restore`, jsonRequest("POST", {}, headers), options);
-      },
-    },
-  ] as const;
+  );
 
-  /** Asserts a direct write and tracks a created loo for cleanup. */
-  const expectDirect = async (response: Response, status: number) => {
-    expect(response.status).toBe(status);
-    const body = await readJson<SavedLooBody & { queued?: boolean }>(response);
-    expect(body.queued).toBeUndefined();
-    if (status === 201) cleanupManager.trackLoo(body.id);
-  };
-
-  /** Asserts a queued write of `type` and tracks it for cleanup. */
-  const expectQueued = async (response: Response, type: string) => {
-    expect(response.status).toBe(202);
-    const body = await readJson<QueuedBody>(response);
-    expect(body.queued).toBe(true);
-    expect((await pendingRow(body.id))?.type).toBe(type);
-  };
-
-  it.each(writes)("$name: a signed-in user with no permissions writes directly", async (write) => {
-    await expectDirect(await write.send(signedInHeaders()), write.direct);
-    expect(isUserBlocked()).toHaveBeenCalledWith("auth0|integration-test-user");
-  });
-
-  it.each(writes)("$name: a blocked user is queued", async (write) => {
+  it.each(looWrites)("$name: a blocked user is queued", async (write) => {
     await expectQueued(await write.send(blockedHeaders()), write.queuedType);
   });
 
-  it.each(writes)(
+  it.each(looWrites)(
     "$name: a user whose block status cannot be confirmed is queued",
     async (write) => {
       await expectQueued(await write.send(lookupFailsHeaders()), write.queuedType);
     },
   );
 
-  it.each(writes)(
+  it.each(looWrites)(
     "$name: in local development without Auth0 Management config, signed-in users write directly",
     async (write) => {
       await expectDirect(
@@ -144,6 +69,23 @@ describe("direct writes: anyone signed in, unless blocked in Auth0", () => {
       expect(isUserBlocked()).not.toHaveBeenCalled();
     },
   );
+
+  it.each([
+    ["a cookie session", () => sessionHeaders({ sub: "auth0|trust-session" })],
+    [
+      "a machine-to-machine token with access:admin",
+      () =>
+        bearer({
+          sub: "trust-m2m@clients",
+          gty: "client-credentials",
+          permissions: ["access:admin"],
+        }),
+    ],
+  ] as const)("every write from %s is direct", async (_caller, headers) => {
+    for (const write of looWrites) {
+      await expectDirect(await write.send(headers()), write.direct);
+    }
+  });
 
   it("verify is never moderated: signed-in, blocked and unconfirmed users all verify", async () => {
     for (const headers of [signedInHeaders(), blockedHeaders(), lookupFailsHeaders()]) {
@@ -170,8 +112,8 @@ describe("direct writes: anyone signed in, unless blocked in Auth0", () => {
   });
 
   it("asks Auth0 about a user at most once a minute", async () => {
-    await expectQueued(await writes[1].send(blockedHeaders()), "update");
-    await expectQueued(await writes[2].send(blockedHeaders()), "remove");
+    await expectQueued(await looWrites[1].send(blockedHeaders()), "update");
+    await expectQueued(await looWrites[2].send(blockedHeaders()), "remove");
     expect(isUserBlocked()).toHaveBeenCalledTimes(1);
   });
 
@@ -194,8 +136,7 @@ describe("direct writes: anyone signed in, unless blocked in Auth0", () => {
       `/api/loos/${loo.id}`,
       jsonRequest("PUT", { notes: "Suggested" }, blockedHeaders()),
     );
-    expect(response.status).toBe(202);
-    const row = await pendingRow((await readJson<QueuedBody>(response)).id);
+    const { row } = await expectQueued(response, "update");
     expect(row?.payload).toEqual({ notes: "Suggested" });
     expect(row?.submitted_by).toBe(BLOCKED_NICKNAME);
     const live = await getPrismaClient().toilets.findUnique({ where: { id: loo.id } });
@@ -238,18 +179,11 @@ describe("direct-write edge cases", () => {
     );
   };
 
-  const expectQueuedEdit = async (response: Response) => {
-    expect(response.status).toBe(202);
-    const body = await readJson<QueuedBody>(response);
-    expect(body.queued).toBe(true);
-    expect((await pendingRow(body.id))?.type).toBe("update");
-  };
-
   it("limits a blocked user to one queued change a minute", async () => {
     const limiter = countingLimiter(1);
     const env = { RATE_LIMIT_ANON_WRITE: limiter };
 
-    await expectQueuedEdit(await editRequest(blockedHeaders(), { env }));
+    await expectQueued(await editRequest(blockedHeaders(), { env }), "update");
     const loo = await fixtures.loos.create();
     const second = await callApi(
       `/api/loos/${loo.id}/report`,
@@ -287,18 +221,19 @@ describe("direct-write edge cases", () => {
   });
 
   it("remembers a failed block lookup briefly instead of asking Auth0 on every write", async () => {
-    await expectQueuedEdit(await editRequest(lookupFailsHeaders()));
-    await expectQueuedEdit(await editRequest(lookupFailsHeaders()));
+    await expectQueued(await editRequest(lookupFailsHeaders()), "update");
+    await expectQueued(await editRequest(lookupFailsHeaders()), "update");
     expect(isUserBlocked()).toHaveBeenCalledTimes(1);
   });
 
   it.each(["production", "preview", undefined] as const)(
     "queues signed-in writes (ENVIRONMENT=%s) when the Management API is not configured",
     async (ENVIRONMENT) => {
-      await expectQueuedEdit(
+      await expectQueued(
         await editRequest(signedInHeaders(), {
           env: { ...WITHOUT_MANAGEMENT_ENV, ENVIRONMENT },
         }),
+        "update",
       );
       expect(isUserBlocked()).not.toHaveBeenCalled();
     },
@@ -329,7 +264,7 @@ describe("direct-write edge cases", () => {
 
   it("queues a machine-to-machine token without asking Auth0, unless it carries access:admin", async () => {
     const m2m = { sub: "integration-m2m-client@clients", gty: "client-credentials" };
-    await expectQueuedEdit(await editRequest(bearer(m2m)));
+    await expectQueued(await editRequest(bearer(m2m)), "update");
 
     const asAdmin = await editRequest(bearer({ ...m2m, permissions: ["access:admin"] }));
     expect(asAdmin.status).toBe(200);
