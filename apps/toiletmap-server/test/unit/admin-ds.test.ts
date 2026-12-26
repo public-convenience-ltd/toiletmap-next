@@ -199,6 +199,13 @@ describe("admin styles", () => {
     expect(lengths.map((match) => match[0])).toEqual([]);
   });
 
+  it("admin.css styles each class in one top-level rule, so two components cannot share a name", () => {
+    // Leaves out rules in an @media block (indented) and the last line of a selector list.
+    const names = [...adminCss.matchAll(/(?<!,\n)^\.([\w-]+) \{/gm)].map((match) => match[1]);
+    expect(names.length).toBeGreaterThan(50);
+    expect(names.filter((name, index) => names.indexOf(name) !== index)).toEqual([]);
+  });
+
   it("no admin page has an inline <style> block or Font Awesome", () => {
     for (const file of sourceFiles(path.join(root, "src/admin"))) {
       const source = readFileSync(file, "utf8");
