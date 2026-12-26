@@ -538,6 +538,19 @@ describe("OpeningHoursInput: undoable switches", () => {
     expect(rows()).toHaveLength(7);
   });
 
+  it("stays on Set the hours when Same every day merges to 24 hours, and can still be undone", () => {
+    const mixed: OpeningTimes = [["00:00", "00:00"], ...week(["09:00", "17:00"]).slice(1)];
+    const changes = renderControlled(mixed);
+    click(radio("Same every day"));
+    expect(changes.at(-1)).toEqual(week(["00:00", "00:00"]));
+    expect(radio("Set the hours").checked).toBe(true);
+    expect(rows()).toHaveLength(1);
+    expect(radio("24 hours").checked).toBe(true);
+    click(radio("Different on some days"));
+    expect(changes.at(-1)).toEqual(mixed);
+    expect(rows()).toHaveLength(7);
+  });
+
   it("does not undo a merge once the merged hours have been edited", () => {
     const changes = renderControlled(variedWeek());
     click(radio("Same every day"));
