@@ -62,17 +62,16 @@ const settingsStates: [string, () => Partial<Env>][] = [
 
 describe("contributing needs an account", () => {
   it.each(settingsStates)(
-    "with %s, an edit from a caller who is not signed in is refused, and nothing is queued",
+    "with %s, every write from a caller who is not signed in is refused, and nothing is queued",
     async (_label, settings) => {
       vi.spyOn(console, "error").mockImplementation(() => undefined);
-      const loo = await fixtures.loos.create({ notes: "Before" });
-      const before = await pendingCount();
-      await expectRefused(
-        await callApi(`/api/loos/${loo.id}`, jsonRequest("PUT", { notes: "After" }), {
-          env: settings(),
-        }),
-      );
-      expect(await pendingCount()).toBe(before);
+      for (const { route, send } of looWrites) {
+        const before = await pendingCount();
+        const response = await send({}, { env: settings() });
+        expect(response.status, route).toBe(401);
+        await expectRefused(response);
+        expect(await pendingCount(), route).toBe(before);
+      }
     },
   );
 
