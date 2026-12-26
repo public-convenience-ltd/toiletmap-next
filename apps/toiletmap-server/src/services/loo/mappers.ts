@@ -130,32 +130,13 @@ export const genLooFilterBitmask = (loo: {
   accessible?: boolean | null;
   babyChange?: boolean | null;
   radar?: boolean | null;
-}) => {
-  const {
-    noPayment = false,
-    allGender = false,
-    automatic = false,
-    accessible = false,
-    babyChange = false,
-    radar = false,
-  } = loo;
-
-  const noPaymentValue = noPayment ? FILTER_BITS.NO_PAYMENT : 0;
-  const allGenderValue = allGender ? FILTER_BITS.ALL_GENDER : 0;
-  const automaticValue = automatic ? FILTER_BITS.AUTOMATIC : 0;
-  const accessibleValue = accessible ? FILTER_BITS.ACCESSIBLE : 0;
-  const babyChangeValue = babyChange ? FILTER_BITS.BABY_CHNG : 0;
-  const radarValue = radar ? FILTER_BITS.RADAR : 0;
-
-  return (
-    noPaymentValue |
-    allGenderValue |
-    automaticValue |
-    accessibleValue |
-    babyChangeValue |
-    radarValue
-  );
-};
+}) =>
+  (loo.noPayment ? FILTER_BITS.NO_PAYMENT : 0) |
+  (loo.allGender ? FILTER_BITS.ALL_GENDER : 0) |
+  (loo.automatic ? FILTER_BITS.AUTOMATIC : 0) |
+  (loo.accessible ? FILTER_BITS.ACCESSIBLE : 0) |
+  (loo.babyChange ? FILTER_BITS.BABY_CHNG : 0) |
+  (loo.radar ? FILTER_BITS.RADAR : 0);
 
 /** The `toilets` columns needed to build a {@link CompressedLoo}. */
 export const compressedLooSelect = {
