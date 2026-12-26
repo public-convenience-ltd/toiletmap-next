@@ -189,6 +189,8 @@ describe("approving a removal or restore while the toilet is being edited", () =
           "auth0|moderator",
           loo.updatedAt ?? "",
         );
+        // Awaited below; if the wait here fails first, its rejection must not go unhandled.
+        approval.catch(() => undefined);
         await untilBlockedBy(pid);
         // In an object, so that the transaction does not wait for it.
         return { approval };

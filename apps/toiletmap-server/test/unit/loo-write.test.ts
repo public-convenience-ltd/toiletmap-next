@@ -386,24 +386,27 @@ describe("approvePendingChange", () => {
     },
   );
 
-  it("locks a removal's toilet and its duplicate target in ascending id order", async () => {
+  it("locks a removal's toilet and its duplicate target, in ascending id order, before reading", async () => {
     const duplicateOf = "0".repeat(24);
-    const locked: unknown[] = [];
+    const calls: unknown[] = [];
     const tx = {
       $queryRaw: (sql: Prisma.Sql) => {
-        locked.push(sql.values[0]);
+        calls.push(sql.values[0]);
         return Promise.resolve([]);
       },
       toilets: { findUnique: async () => ({ active: true }) },
     };
-    const { looService } = stateChanges(() => base("2026-01-01T00:00:00.000Z"));
+    const { looService } = stateChanges(() => {
+      calls.push("read");
+      return base("2026-01-01T00:00:00.000Z");
+    });
     const change = row({ type: "remove", payload: { reason: "duplicate", duplicateOf } });
 
     expect(await approve(change, looService, tx)).toEqual({
       status: "approved",
       detail: "approved",
     });
-    expect(locked.slice(0, 2)).toEqual([duplicateOf, LOO_ID]);
+    expect(calls.slice(0, 3)).toEqual([duplicateOf, LOO_ID, "read"]);
   });
 
   it("leaves a create without a location pending and creates nothing", async () => {
