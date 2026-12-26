@@ -21,8 +21,9 @@
  * every failed sign-in logs one "[cms-oauth] …" line with its error code. Logs never hold a
  * token, a code, a state or an IP.
  */
+
+import { rateLimitIpKey } from "@toiletmap/auth/rate-limit-ip";
 import { serializeJsonLd } from "../utils/seo";
-import { rateLimitIpKey } from "./rateLimitIpKey";
 
 export const CMS_OAUTH_PROVIDER = "github";
 export const CMS_OAUTH_BASE_PATH = "/api/cms-oauth";
@@ -171,13 +172,6 @@ export const CMS_OAUTH_RATE_LIMITED_RESULT = {
   error: "Too many sign-in attempts. Please wait a minute and try again.",
   errorCode: "RATE_LIMITED",
 } as const;
-
-/** 32 random bytes as hex: the OAuth `state`, also used for script nonces. */
-export function randomToken(bytes = 32): string {
-  return Array.from(crypto.getRandomValues(new Uint8Array(bytes)), (b) =>
-    b.toString(16).padStart(2, "0"),
-  ).join("");
-}
 
 /** Where GitHub sends the editor back to: always this site's own callback. */
 export function cmsOAuthRedirectUri(origin: string): string {

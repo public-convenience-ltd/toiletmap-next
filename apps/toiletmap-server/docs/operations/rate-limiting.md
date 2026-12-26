@@ -72,4 +72,4 @@ Two effects of the split:
 simulates locally. Their limits are far above production's, so Playwright never hits them.
 Lower one for a while to see a 429. A missing binding logs "Rate limiter binding not found"
 once per isolate. Tests use allow-all limiters (`buildTestEnv`). Limiter keys are tested in
-`test/unit/rate-limit-keys.test.ts` and `test/unit/rate-limit-ip.test.ts`.
+`test/unit/rate-limit-keys.test.ts` and `packages/auth/src/rate-limit-ip.test.ts`.

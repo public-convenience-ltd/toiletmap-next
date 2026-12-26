@@ -1,8 +1,8 @@
+import { rateLimitIpKey } from "@toiletmap/auth/rate-limit-ip";
 import type { Context, MiddlewareHandler } from "hono";
 import type { ErrorResponse } from "../common/responses";
 import type { AppContext, AppVariables, Env } from "../types";
 import { errorForLog, logger } from "../utils/logger";
-import { rateLimitIpKey } from "../utils/rate-limit-ip";
 
 type RateLimitBinding =
   | "RATE_LIMIT_READ"

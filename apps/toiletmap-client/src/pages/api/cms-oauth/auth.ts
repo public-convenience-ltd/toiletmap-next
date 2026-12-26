@@ -1,4 +1,5 @@
 import { env } from "cloudflare:workers";
+import { randomToken } from "@toiletmap/auth/random-token";
 import type { APIRoute } from "astro";
 import {
   CMS_OAUTH_BASE_PATH,
@@ -14,7 +15,6 @@ import {
   cmsOAuthRedirectUri,
   githubAuthorizeUrl,
   logCmsOAuthFailure,
-  randomToken,
 } from "../../../server/cmsOAuth";
 
 /**
@@ -54,7 +54,7 @@ export const GET: APIRoute = async ({ url, cookies, request }) => {
     });
   }
 
-  const state = randomToken();
+  const state = randomToken(32);
   cookies.set(CMS_OAUTH_STATE_COOKIE, state, {
     httpOnly: true,
     secure: true,

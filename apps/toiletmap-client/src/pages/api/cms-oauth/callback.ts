@@ -1,4 +1,6 @@
 import { env } from "cloudflare:workers";
+import { constantTimeEquals } from "@toiletmap/auth/constant-time";
+import { randomToken } from "@toiletmap/auth/random-token";
 import type { APIRoute } from "astro";
 import {
   CMS_OAUTH_BASE_PATH,
@@ -14,9 +16,7 @@ import {
   cmsOAuthRedirectUri,
   exchangeGitHubCode,
   logCmsOAuthFailure,
-  randomToken,
 } from "../../../server/cmsOAuth";
-import { constantTimeEquals } from "../../../server/crypto";
 
 /**
  * GET /api/cms-oauth/callback: GitHub's "Authorization callback URL". Checks the state
