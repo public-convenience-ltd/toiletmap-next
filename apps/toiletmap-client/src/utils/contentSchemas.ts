@@ -33,7 +33,7 @@ export const postSchema = z.object({
 });
 
 export const pageSchema = z.object({
-  /** The page's name in the document title ("About – Toilet Map") and the sitemap. */
+  /** The page's name in the document title ("Toilet Map: About") and the sitemap. */
   title: z.string().min(1),
   /** The page's <h1>. Defaults to the title. */
   heading: z.string().optional(),

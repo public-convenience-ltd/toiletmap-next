@@ -20,10 +20,10 @@ export const DEFAULT_SHARE_IMAGE_ALT = "The Toilet Map logo: a pink map pin.";
 export const DEFAULT_DESCRIPTION =
   "Find public toilets near you across the UK, with opening hours, accessibility, baby changing and more. The Toilet Map is free, open data, kept up to date by people like you.";
 
-/** "About" → "About – Toilet Map"; nothing → "Toilet Map". */
+/** "About" → "Toilet Map: About"; nothing → "Toilet Map". */
 export function pageTitle(part?: string | null): string {
   const trimmed = part?.trim();
-  return trimmed ? `${trimmed} – ${SITE_NAME}` : SITE_NAME;
+  return trimmed ? `${SITE_NAME}: ${trimmed}` : SITE_NAME;
 }
 
 /**

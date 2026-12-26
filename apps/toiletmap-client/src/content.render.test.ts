@@ -111,7 +111,7 @@ describe.skipIf(!built)("built content pages (dist/client)", () => {
     "%s renders",
     (path, page) => {
       const out = html(path);
-      expect(decode(out)).toContain(`<title>${page.data.title} – Toilet Map</title>`);
+      expect(decode(out)).toContain(`<title>Toilet Map: ${page.data.title}</title>`);
       expect(decode(out)).toMatch(
         new RegExp(
           `<h1[^>]*>${(page.data.heading ?? page.data.title).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}</h1>`,
@@ -160,7 +160,7 @@ describe.skipIf(!built)("built content pages (dist/client)", () => {
   it.each(posts.map((post) => [postPath(post.id), post] as const))("%s renders", (path, post) => {
     const out = html(path);
     const text = decode(out);
-    expect(text).toContain(`<title>${post.data.title} – Toilet Map</title>`);
+    expect(text).toContain(`<title>Toilet Map: ${post.data.title}</title>`);
     expect(text).toContain(`>${post.data.title}</h1>`);
     expect(out).toContain(`<link rel="canonical" href="${SITE}${path}">`);
     expect(out).toContain(`<time datetime="${post.data.date.toISOString()}"`);
@@ -184,7 +184,7 @@ describe.skipIf(!built)("built content pages (dist/client)", () => {
       const out = html(DEVELOPERS_PATH);
       const text = decode(out);
       const main = out.match(/<main\b[\s\S]*<\/main>/)?.[0] ?? "";
-      expect(text).toContain("<title>Developers – Toilet Map</title>");
+      expect(text).toContain("<title>Toilet Map: Developers</title>");
       expect(main.match(/<h1\b/g)).toHaveLength(1);
       expect(main).toMatch(/<h1[^>]*>Toilet Map API<\/h1>/);
       expect(out).toContain(`<link rel="canonical" href="${SITE}${DEVELOPERS_PATH}">`);
@@ -277,7 +277,7 @@ describe.skipIf(!built)("built content pages (dist/client)", () => {
 
   it("lists every published post on /posts, newest first", () => {
     const out = html("/posts");
-    expect(decode(out)).toContain("<title>Blog – Toilet Map</title>");
+    expect(decode(out)).toContain("<title>Toilet Map: Blog</title>");
     const order = [
       ...out.matchAll(/<h2 class="post-list__title[^"]*"[^>]*><a href="([^"]+)"/g),
     ].map((m) => m[1]);

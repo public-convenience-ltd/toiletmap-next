@@ -32,7 +32,7 @@ describe("/contact in the built worker (needs dist/)", () => {
     const response = await get("/contact");
     expect(response.status).toBe(200);
     const html = await response.text();
-    expect(html).toContain("<title>Contact us – Toilet Map</title>");
+    expect(html).toContain("<title>Toilet Map: Contact us</title>");
     expect(html).toMatch(/<h1[^>]*>Contact us<\/h1>/);
     expect(html).toContain('<link rel="canonical" href="https://www.toiletmap.org.uk/contact">');
     expect(html).not.toContain("noindex");

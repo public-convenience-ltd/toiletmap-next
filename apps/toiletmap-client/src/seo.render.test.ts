@@ -158,7 +158,7 @@ describe("/loos/:id in the built worker (needs dist/ from `astro build`; skipped
     expect(response.status).toBe(404);
     const html = await response.text();
     expect(html).toContain("We can't find that page");
-    expect(html).toContain("<title>Page not found – Toilet Map</title>");
+    expect(html).toContain("<title>Toilet Map: Page not found</title>");
     expect(html).toMatch(/<meta name="robots" content="noindex, follow">/);
     expect(apiCalls).toEqual([`/api/loos/${UNKNOWN_ID}`]);
   });
@@ -178,11 +178,11 @@ describe("/loos/:id in the built worker (needs dist/ from `astro build`; skipped
       expect(response.status).toBe(200);
       expect(warn).not.toHaveBeenCalled();
       const html = await response.text();
-      expect(html).toContain("<title>Victoria Park, Tower Hamlets – Toilet Map</title>");
+      expect(html).toContain("<title>Toilet Map: Victoria Park, Tower Hamlets</title>");
       expect(html).toContain(`<link rel="canonical" href="${SITE}/loos/${ID}">`);
       expect(html).toContain(`<meta property="og:url" content="${SITE}/loos/${ID}">`);
       expect(html).toContain(
-        '<meta property="og:title" content="Victoria Park, Tower Hamlets – Toilet Map">',
+        '<meta property="og:title" content="Toilet Map: Victoria Park, Tower Hamlets">',
       );
       expect(html).toMatch(
         /<meta name="description" content="Public toilet in Tower Hamlets: [^"]+">/,
@@ -214,7 +214,7 @@ describe("/loos/:id in the built worker (needs dist/ from `astro build`; skipped
     expect(response.status).toBe(200);
     const html = await response.text();
     expect(html).toContain('<meta name="robots" content="noindex, follow">');
-    expect(html).toContain("<title>Removed: Victoria Park, Tower Hamlets – Toilet Map</title>");
+    expect(html).toContain("<title>Toilet Map: Removed: Victoria Park, Tower Hamlets</title>");
     expect(jsonLd(html)).toEqual([]);
     // noindex, so no canonical (mixed signals otherwise).
     expect(html).not.toContain('rel="canonical"');
@@ -238,7 +238,7 @@ describe("/loos/:id in the built worker (needs dist/ from `astro build`; skipped
       const response = await fetchBuilt(path);
       expect(response.status).toBe(404);
       expect(response.headers.get("location")).toBeNull();
-      expect(await response.text()).toContain("<title>Page not found – Toilet Map</title>");
+      expect(await response.text()).toContain("<title>Toilet Map: Page not found</title>");
       expect(apiCalls).toEqual([]);
     },
   );
@@ -257,7 +257,7 @@ describe("/loos/:id in the built worker (needs dist/ from `astro build`; skipped
       expect(response.status).toBe(500);
       const html = await response.text();
       expect(html).toContain("Something went wrong");
-      expect(html).toContain("<title>Something went wrong – Toilet Map</title>");
+      expect(html).toContain("<title>Toilet Map: Something went wrong</title>");
     },
   );
 
@@ -270,7 +270,7 @@ describe("/loos/:id in the built worker (needs dist/ from `astro build`; skipped
       });
       expect(response.status).toBe(200);
       const html = await response.text();
-      expect(html).toContain("<title>Victoria Park, Tower Hamlets – Toilet Map</title>");
+      expect(html).toContain("<title>Toilet Map: Victoria Park, Tower Hamlets</title>");
       // Fields read as unknown aren't handed to the island: it fetches the toilet itself.
       expect(islandHandsOverToilet(html)).toBe(false);
       expect(warn).toHaveBeenCalledTimes(1);
@@ -324,7 +324,7 @@ describe("/loos/:id in the built worker (needs dist/ from `astro build`; skipped
     const response = await fetchBuilt("/");
     expect(response.status).toBe(200);
     const html = await response.text();
-    expect(html).toContain("<title>Find public toilets near you – Toilet Map</title>");
+    expect(html).toContain("<title>Toilet Map: Find public toilets near you</title>");
     expect(html).toMatch(/<h1 class="visually-hidden"[^>]*>Find public toilets near you<\/h1>/);
     expect(html).toContain('<link rel="apple-touch-icon" href="/apple-touch-icon.png">');
     // No picture of its own: the logo, on a small card.
@@ -527,7 +527,7 @@ describe("/contributions in the built worker (needs dist/; skipped without it)",
       expect(response.status).toBe(200);
       expect(response.headers.get("cache-control")).toBe("no-store");
       const html = await response.text();
-      expect(html).toContain("<title>Your contributions – Toilet Map</title>");
+      expect(html).toContain("<title>Toilet Map: Your contributions</title>");
       expect(html).toContain('<meta name="robots" content="noindex, follow">');
       expect(html.match(/<h1[\s>]/g)).toHaveLength(1);
       expect(html).toMatch(/<h1[^>]*>Your contributions<\/h1>/);
@@ -568,7 +568,7 @@ describe("the sign-in prompt in place of the add, edit and report forms (built w
       const response = await fetchBuilt(path, { api: apiForSignedIn });
       expect(response.status).toBe(200);
       const html = await response.text();
-      expect(html).toContain("<title>Sign in to contribute – Toilet Map</title>");
+      expect(html).toContain("<title>Toilet Map: Sign in to contribute</title>");
       expect(html).toContain('<meta name="robots" content="noindex, follow">');
       expect(h1s(html)).toBe(1);
       expect(html).toMatch(/<h1[^>]*>Want to contribute toilet data\?<\/h1>/);

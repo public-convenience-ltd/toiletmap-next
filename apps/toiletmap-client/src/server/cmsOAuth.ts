@@ -345,7 +345,7 @@ const pageShell = ({
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
-<title>${escapeHtml(title)} – Toilet Map</title>
+<title>Toilet Map: ${escapeHtml(title)}</title>
 <style>body{font-family:system-ui,sans-serif;max-width:40rem;margin:2rem auto;padding:0 1rem;line-height:1.5;color:#0a165e}code{font-size:.95em}</style>
 </head>
 <body>
