@@ -1,13 +1,11 @@
 // @vitest-environment node
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { escapeXml } from "../utils/xml";
 import {
   buildUrlset,
-  chunk,
   fetchActiveLooIds,
   idsFromDump,
   SITEMAP_CACHE_CONTROL,
-  sitemapDocument,
   sitemapEntries,
   sitemapResponse,
 } from "./sitemap";
@@ -90,39 +88,18 @@ describe("buildUrlset", () => {
     expect(xml).toContain("<lastmod>2025-06-01</lastmod>");
     expect(xml.trim().endsWith("</urlset>")).toBe(true);
   });
-});
 
-describe("sitemapDocument", () => {
-  const entries = Array.from({ length: 5 }, (_, i) => ({ loc: `${SITE}/loos/${i}` }));
+  it("past the limit, warns once and lists the first URLs only", () => {
+    const warn = vi.spyOn(console, "warn").mockReturnValue(undefined);
+    const entries = Array.from({ length: 5 }, (_, i) => ({ loc: `${SITE}/loos/${i}` }));
 
-  it("is one urlset while it fits", () => {
-    const doc = sitemapDocument(entries, null, SITE, 10);
-    expect(doc.status).toBe(200);
-    expect(doc.body).toContain("<urlset");
-    expect(doc.body?.match(/<url>/g)).toHaveLength(5);
-  });
+    expect(buildUrlset(entries, 5).match(/<url>/g)).toHaveLength(5);
+    expect(warn).not.toHaveBeenCalled();
 
-  it("becomes an index of numbered chunks past the limit", () => {
-    const index = sitemapDocument(entries, null, SITE, 2);
-    expect(index.body).toContain("<sitemapindex");
-    expect(index.body?.match(/<sitemap>/g)).toHaveLength(3);
-    expect(index.body).toContain(`<loc>${SITE}/sitemap-1.xml</loc>`);
-    expect(index.body).toContain(`<loc>${SITE}/sitemap-3.xml</loc>`);
-
-    const last = sitemapDocument(entries, 3, SITE, 2);
-    expect(last.body?.match(/<url>/g)).toHaveLength(1);
-    expect(last.body).toContain(`${SITE}/loos/4`);
-  });
-
-  it("404s a chunk that doesn't exist", () => {
-    expect(sitemapDocument(entries, 4, SITE, 2).status).toBe(404);
-    expect(sitemapDocument(entries, 0, SITE, 2).status).toBe(404);
-    // A single-file sitemap still answers /sitemap-1.xml.
-    expect(sitemapDocument(entries, 1, SITE, 10).status).toBe(200);
-  });
-
-  it("chunks evenly", () => {
-    expect(chunk([1, 2, 3, 4, 5], 2)).toEqual([[1, 2], [3, 4], [5]]);
+    const xml = buildUrlset(entries, 2);
+    expect(xml).toBe(buildUrlset(entries.slice(0, 2)));
+    expect(warn).toHaveBeenCalledExactlyOnceWith("Sitemap: 5 URLs, only the first 2 are listed");
+    warn.mockRestore();
   });
 });
 
@@ -182,7 +159,7 @@ describe("idsFromDump / fetchActiveLooIds", () => {
 
 describe("sitemapResponse", () => {
   it("serves XML with cache headers", async () => {
-    const response = sitemapResponse({ status: 200, body: "<urlset/>" });
+    const response = sitemapResponse("<urlset/>");
     expect(response.status).toBe(200);
     expect(response.headers.get("content-type")).toBe("application/xml; charset=utf-8");
     expect(response.headers.get("cache-control")).toBe(SITEMAP_CACHE_CONTROL);
@@ -194,9 +171,5 @@ describe("sitemapResponse", () => {
     expect(response.status).toBe(503);
     expect(response.headers.get("retry-after")).toBe("600");
     expect(response.headers.get("cache-control")).toBe("no-store");
-  });
-
-  it("passes a 404 through", () => {
-    expect(sitemapResponse({ status: 404, body: null }).status).toBe(404);
   });
 });

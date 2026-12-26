@@ -67,7 +67,7 @@ Auth0 and `astro dev` on http://localhost:4321, with `env.development` of `wrang
 | `/api`, `/api/` | Legacy GraphQL, proxied to the server |
 | `/js/p.js`, `/api/event` | Plausible, only when `PLAUSIBLE_DOMAIN` is set ([docs/analytics.md](docs/analytics.md)) |
 | `/api/csp-report` | CSP violation reports |
-| `/sitemap.xml`, `/sitemap-<n>.xml`, `/robots.txt`, `/posts/rss.xml` | SEO. The numbered parts split a sitemap too big for one file. What crawlers may not fetch, and why, is in `src/utils/robots.ts`. |
+| `/sitemap.xml`, `/robots.txt`, `/posts/rss.xml` | SEO. What crawlers may not fetch, and why, is in `src/utils/robots.ts`. |
 | `/dev/components` | Design-system kitchen sink, dev and preview only ([developer tools](#developer-tools)) |
 | `/map/*`, `/explorer/*`, `/login`, `/api/auth/*`, `/api/admin`, `/api/decap-oauth/*` | Legacy URLs, 301-redirected ([docs/security.md](docs/security.md#legacy-url-redirects)) |
 

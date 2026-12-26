@@ -1,6 +1,6 @@
 /**
- * The hand-rolled sitemap (/sitemap.xml, and /sitemap-<n>.xml chunks when it grows past
- * SITEMAP_URL_LIMIT): the fixed pages, the content collections and every active toilet.
+ * The hand-rolled sitemap (/sitemap.xml): the fixed pages, the content collections and every
+ * active toilet.
  *
  * Toilets come from the API's compressed dump (`GET /api/loos/dump`: active, located toilets
  * only), so removed toilets are never listed. Nothing in this module may be imported by
@@ -15,8 +15,8 @@ import { BLOG_PATH } from "../utils/siteNav";
 import { escapeXml, XML_DECLARATION } from "../utils/xml";
 import { type ApiEnv, fetchApi, visitorIpHeaders } from "./proxy";
 
-/** Google allows 50,000 URLs (and 50 MB) per file; stay well under it. */
-const SITEMAP_URL_LIMIT = 45_000;
+/** The most URLs the sitemap protocol allows in one file. */
+const SITEMAP_URL_LIMIT = 50_000;
 
 /**
  * Pages that are always there (content pages come from the `pages` collection). `/dataset`
@@ -50,37 +50,23 @@ const lastmodText = (value: Date | string | null | undefined): string | null => 
   return Number.isNaN(date.getTime()) ? null : date.toISOString().slice(0, 10);
 };
 
-const urlElement = (tag: "url" | "sitemap", { loc, lastmod }: SitemapEntry) => {
+const urlElement = ({ loc, lastmod }: SitemapEntry) => {
   const mod = lastmodText(lastmod);
-  return `<${tag}><loc>${escapeXml(loc)}</loc>${mod ? `<lastmod>${mod}</lastmod>` : ""}</${tag}>`;
+  return `<url><loc>${escapeXml(loc)}</loc>${mod ? `<lastmod>${mod}</lastmod>` : ""}</url>`;
 };
 
-/** A `<urlset>` document. */
-export function buildUrlset(entries: readonly SitemapEntry[]): string {
+/** The `<urlset>` document. Past `limit` URLs it warns and leaves out the last ones (toilets). */
+export function buildUrlset(entries: readonly SitemapEntry[], limit = SITEMAP_URL_LIMIT): string {
+  if (entries.length > limit) {
+    console.warn(`Sitemap: ${entries.length} URLs, only the first ${limit} are listed`);
+  }
   return [
     XML_DECLARATION,
     '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">',
-    ...entries.map((entry) => urlElement("url", entry)),
+    ...entries.slice(0, limit).map(urlElement),
     "</urlset>",
     "",
   ].join("\n");
-}
-
-/** A `<sitemapindex>` document listing the chunk files. */
-function buildSitemapIndex(sitemaps: readonly SitemapEntry[]): string {
-  return [
-    XML_DECLARATION,
-    '<sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">',
-    ...sitemaps.map((entry) => urlElement("sitemap", entry)),
-    "</sitemapindex>",
-    "",
-  ].join("\n");
-}
-
-export function chunk<T>(items: readonly T[], size: number): T[][] {
-  const chunks: T[][] = [];
-  for (let i = 0; i < items.length; i += size) chunks.push(items.slice(i, i + size));
-  return chunks;
 }
 
 /** Toilet ids from a `/api/loos/dump` body (`{ data: [id, geohash, mask][] }`). */
@@ -119,38 +105,6 @@ export function sitemapEntries({ site, pages, posts, looIds }: SitemapSources): 
   return entries;
 }
 
-export interface SitemapDocument {
-  status: number;
-  body: string | null;
-}
-
-/**
- * The document for /sitemap.xml (`part` null) or /sitemap-<part>.xml: one urlset while
- * everything fits in SITEMAP_URL_LIMIT, otherwise an index at /sitemap.xml pointing at
- * numbered chunks (from 1). An unknown chunk is a 404.
- */
-export function sitemapDocument(
-  entries: readonly SitemapEntry[],
-  part: number | null,
-  site: URL | string | undefined | null,
-  limit = SITEMAP_URL_LIMIT,
-): SitemapDocument {
-  const chunks = chunk(entries, limit);
-  if (part === null) {
-    if (chunks.length <= 1) return { status: 200, body: buildUrlset(entries) };
-    return {
-      status: 200,
-      body: buildSitemapIndex(
-        chunks.map((_, i) => ({ loc: absoluteUrl(`/sitemap-${i + 1}.xml`, site) })),
-      ),
-    };
-  }
-  if (!Number.isInteger(part) || part < 1 || part > Math.max(chunks.length, 1)) {
-    return { status: 404, body: null };
-  }
-  return { status: 200, body: buildUrlset(chunks[part - 1] ?? []) };
-}
-
 /** The active toilets' ids, from the API (service binding or PUBLIC_API_URL). */
 export async function fetchActiveLooIds(
   env: ApiEnv,
@@ -164,9 +118,9 @@ export async function fetchActiveLooIds(
   return idsFromDump(await res.json());
 }
 
-/** The Response for a sitemap document (503 with Retry-After when the API is down). */
-export function sitemapResponse(document: SitemapDocument | null): Response {
-  if (!document) {
+/** The Response for the sitemap's XML (503 with Retry-After when the API is down). */
+export function sitemapResponse(xml: string | null): Response {
+  if (xml === null) {
     return new Response("The sitemap is temporarily unavailable.", {
       status: 503,
       headers: {
@@ -176,13 +130,7 @@ export function sitemapResponse(document: SitemapDocument | null): Response {
       },
     });
   }
-  if (document.status !== 200 || document.body === null) {
-    return new Response("Not found", {
-      status: document.status,
-      headers: { "content-type": "text/plain; charset=utf-8" },
-    });
-  }
-  return new Response(document.body, {
+  return new Response(xml, {
     status: 200,
     headers: {
       "content-type": "application/xml; charset=utf-8",
