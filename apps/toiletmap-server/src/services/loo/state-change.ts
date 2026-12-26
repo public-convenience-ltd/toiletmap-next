@@ -188,7 +188,7 @@ export function restore(
  * depends on (`FOR SHARE`, e.g. a duplicate target), in ascending id order
  * so two state changes naming each other wait rather than deadlock.
  */
-async function lockForStateChange(
+export async function lockForStateChange(
   tx: Prisma.TransactionClient,
   id: string,
   dependsOn: string | null,
