@@ -60,7 +60,7 @@ test.describe("dataset reference", () => {
     await page.goto("/dataset");
     await page.getByRole("link", { name: "dataset reference", exact: true }).click();
     await expect(page).toHaveURL(/\/dataset\/reference$/);
-    await expect(page).toHaveTitle("Dataset Reference – Toilet Map");
+    await expect(page).toHaveTitle("Toilet Map: Dataset Reference");
     await expect(page.getByRole("heading", { level: 1 })).toHaveText("Dataset Reference");
     await expectNoHorizontalOverflow(page);
 
@@ -89,7 +89,7 @@ test.describe("app page", () => {
     await page.goto("/about");
     await page.getByRole("contentinfo").getByRole("link", { name: "App", exact: true }).click();
     await expect(page).toHaveURL(/\/app$/);
-    await expect(page).toHaveTitle("Get the App – Toilet Map");
+    await expect(page).toHaveTitle("Toilet Map: Get the App");
     await expect(page.getByRole("heading", { level: 1 })).toHaveText("Toilet Map app");
 
     const stores = page.getByRole("list", { name: "Get the app" });
@@ -133,7 +133,7 @@ test.describe("developers page", () => {
       .getByRole("link", { name: "Developers", exact: true })
       .click();
     await expect(page).toHaveURL(/\/developers$/);
-    await expect(page).toHaveTitle("Developers – Toilet Map");
+    await expect(page).toHaveTitle("Toilet Map: Developers");
     await expect(page.getByRole("heading", { level: 1 })).toHaveText("Toilet Map API");
 
     // The page never scrolls sideways; only the code samples do.

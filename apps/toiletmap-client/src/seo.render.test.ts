@@ -110,7 +110,13 @@ const fetchBuilt = async (
     environment = "production",
     api = defaultApi,
     headers,
-  }: { environment?: string; api?: ApiHandler; headers?: Record<string, string> } = {},
+    origin = "http://localhost:4321",
+  }: {
+    environment?: string;
+    api?: ApiHandler;
+    headers?: Record<string, string>;
+    origin?: string;
+  } = {},
 ) => {
   const bindings = {
     ASSET: assets,
@@ -126,13 +132,9 @@ const fetchBuilt = async (
     },
   };
   Object.assign(workerEnv, bindings);
-  return (await builtWorker()).fetch(
-    new Request(`http://localhost:4321${path}`, { headers }),
-    bindings,
-    {
-      waitUntil: () => undefined,
-    },
-  );
+  return (await builtWorker()).fetch(new Request(`${origin}${path}`, { headers }), bindings, {
+    waitUntil: () => undefined,
+  });
 };
 
 /** The parsed JSON-LD blocks of a page. */
@@ -156,7 +158,7 @@ describe("/loos/:id in the built worker (needs dist/ from `astro build`; skipped
     expect(response.status).toBe(404);
     const html = await response.text();
     expect(html).toContain("We can't find that page");
-    expect(html).toContain("<title>Page not found – Toilet Map</title>");
+    expect(html).toContain("<title>Toilet Map: Page not found</title>");
     expect(html).toMatch(/<meta name="robots" content="noindex, follow">/);
     expect(apiCalls).toEqual([`/api/loos/${UNKNOWN_ID}`]);
   });
@@ -176,11 +178,11 @@ describe("/loos/:id in the built worker (needs dist/ from `astro build`; skipped
       expect(response.status).toBe(200);
       expect(warn).not.toHaveBeenCalled();
       const html = await response.text();
-      expect(html).toContain("<title>Victoria Park, Tower Hamlets – Toilet Map</title>");
+      expect(html).toContain("<title>Toilet Map: Victoria Park, Tower Hamlets</title>");
       expect(html).toContain(`<link rel="canonical" href="${SITE}/loos/${ID}">`);
       expect(html).toContain(`<meta property="og:url" content="${SITE}/loos/${ID}">`);
       expect(html).toContain(
-        '<meta property="og:title" content="Victoria Park, Tower Hamlets – Toilet Map">',
+        '<meta property="og:title" content="Toilet Map: Victoria Park, Tower Hamlets">',
       );
       expect(html).toMatch(
         /<meta name="description" content="Public toilet in Tower Hamlets: [^"]+">/,
@@ -212,7 +214,7 @@ describe("/loos/:id in the built worker (needs dist/ from `astro build`; skipped
     expect(response.status).toBe(200);
     const html = await response.text();
     expect(html).toContain('<meta name="robots" content="noindex, follow">');
-    expect(html).toContain("<title>Removed: Victoria Park, Tower Hamlets – Toilet Map</title>");
+    expect(html).toContain("<title>Toilet Map: Removed: Victoria Park, Tower Hamlets</title>");
     expect(jsonLd(html)).toEqual([]);
     // noindex, so no canonical (mixed signals otherwise).
     expect(html).not.toContain('rel="canonical"');
@@ -236,7 +238,7 @@ describe("/loos/:id in the built worker (needs dist/ from `astro build`; skipped
       const response = await fetchBuilt(path);
       expect(response.status).toBe(404);
       expect(response.headers.get("location")).toBeNull();
-      expect(await response.text()).toContain("<title>Page not found – Toilet Map</title>");
+      expect(await response.text()).toContain("<title>Toilet Map: Page not found</title>");
       expect(apiCalls).toEqual([]);
     },
   );
@@ -255,7 +257,7 @@ describe("/loos/:id in the built worker (needs dist/ from `astro build`; skipped
       expect(response.status).toBe(500);
       const html = await response.text();
       expect(html).toContain("Something went wrong");
-      expect(html).toContain("<title>Something went wrong – Toilet Map</title>");
+      expect(html).toContain("<title>Toilet Map: Something went wrong</title>");
     },
   );
 
@@ -268,7 +270,7 @@ describe("/loos/:id in the built worker (needs dist/ from `astro build`; skipped
       });
       expect(response.status).toBe(200);
       const html = await response.text();
-      expect(html).toContain("<title>Victoria Park, Tower Hamlets – Toilet Map</title>");
+      expect(html).toContain("<title>Toilet Map: Victoria Park, Tower Hamlets</title>");
       // Fields read as unknown aren't handed to the island: it fetches the toilet itself.
       expect(islandHandsOverToilet(html)).toBe(false);
       expect(warn).toHaveBeenCalledTimes(1);
@@ -322,10 +324,66 @@ describe("/loos/:id in the built worker (needs dist/ from `astro build`; skipped
     const response = await fetchBuilt("/");
     expect(response.status).toBe(200);
     const html = await response.text();
+    expect(html).toContain("<title>Toilet Map: Find public toilets near you</title>");
+    expect(html).toMatch(/<h1 class="visually-hidden"[^>]*>Find public toilets near you<\/h1>/);
     expect(html).toContain('<link rel="apple-touch-icon" href="/apple-touch-icon.png">');
+    // No picture of its own: the logo, on a small card.
+    expect(html).toContain(`<meta property="og:image" content="${SITE}/apple-touch-icon.png">`);
+    expect(html).toContain('<meta name="twitter:card" content="summary">');
     const [outer] = jsonLd(html);
     const graph = outer["@graph"] as Record<string, unknown>[];
     expect(graph.map((node) => node["@type"])).toEqual(["WebSite", "Organization"]);
+  });
+});
+
+describe("the live site can be indexed (needs dist/; skipped without it)", () => {
+  // A stray noindex on the real domain would take the site out of search results.
+  it.skipIf(!built).each(["/", `/loos/${ID}`, "/explorer", "/contact"])(
+    "production on the real domain serves %s with no noindex, and itself as canonical",
+    async (path) => {
+      vi.spyOn(console, "error").mockImplementation(() => undefined);
+      const response = await fetchBuilt(path, { origin: SITE });
+      expect(response.status).toBe(200);
+      expect(response.headers.get("x-robots-tag")).toBeNull();
+      const html = await response.text();
+      expect(html).not.toContain('name="robots"');
+      expect(html).toContain(`<link rel="canonical" href="${SITE}${path}">`);
+    },
+  );
+
+  // Prerendered pages fix their robots tag at build time, and their headers come from _headers.
+  it
+    .skipIf(!built)
+    .each([
+      "about",
+      "privacy",
+      "app",
+      "app/privacy",
+      "posts",
+      "posts/loos-in-the-news",
+      "dataset/reference",
+      "developers",
+    ])("a production build's /%s has no noindex, and itself as canonical", (page) => {
+    const html = readFileSync(join(DIST_CLIENT, `${page}.html`), "utf8");
+    expect(html).not.toContain('name="robots"');
+    expect(html).toContain(`<link rel="canonical" href="${SITE}/${page}">`);
+  });
+
+  it.skipIf(!built)("_headers sends X-Robots-Tag for the CMS only", () => {
+    let rule = "";
+    const rules: string[] = [];
+    for (const line of readFileSync(join(DIST_CLIENT, "_headers"), "utf8").split("\n")) {
+      if (/^[^\s#]/.test(line)) rule = line.trim();
+      else if (/^\s+x-robots-tag:/i.test(line)) rules.push(rule);
+    }
+    expect(rules).toEqual(["/cms", "/cms/*"]);
+  });
+
+  it.skipIf(!built)("/explorer/ is a 301 to /explorer, with its query", async () => {
+    const response = await fetchBuilt("/explorer/?q=park");
+    expect(response.status).toBe(301);
+    expect(response.headers.get("location")).toBe("/explorer?q=park");
+    expect(apiCalls).toEqual([]);
   });
 });
 
@@ -359,6 +417,8 @@ describe("robots.txt, sitemap and RSS in the built worker (needs dist/; skipped 
     expect(response.headers.get("content-type")).toContain("text/plain");
     const text = await response.text();
     expect(text).toContain("Disallow: /loos/*/edit");
+    // Its noindex has to be seen (src/utils/robots.ts).
+    expect(text).not.toContain("Disallow: /loos/add");
     expect(text).toContain(`Sitemap: ${SITE}/sitemap.xml`);
   });
 
@@ -467,7 +527,7 @@ describe("/contributions in the built worker (needs dist/; skipped without it)",
       expect(response.status).toBe(200);
       expect(response.headers.get("cache-control")).toBe("no-store");
       const html = await response.text();
-      expect(html).toContain("<title>Your contributions – Toilet Map</title>");
+      expect(html).toContain("<title>Toilet Map: Your contributions</title>");
       expect(html).toContain('<meta name="robots" content="noindex, follow">');
       expect(html.match(/<h1[\s>]/g)).toHaveLength(1);
       expect(html).toMatch(/<h1[^>]*>Your contributions<\/h1>/);
@@ -508,7 +568,7 @@ describe("the sign-in prompt in place of the add, edit and report forms (built w
       const response = await fetchBuilt(path, { api: apiForSignedIn });
       expect(response.status).toBe(200);
       const html = await response.text();
-      expect(html).toContain("<title>Sign in to contribute – Toilet Map</title>");
+      expect(html).toContain("<title>Toilet Map: Sign in to contribute</title>");
       expect(html).toContain('<meta name="robots" content="noindex, follow">');
       expect(h1s(html)).toBe(1);
       expect(html).toMatch(/<h1[^>]*>Want to contribute toilet data\?<\/h1>/);

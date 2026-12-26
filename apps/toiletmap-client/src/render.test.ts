@@ -96,7 +96,7 @@ describe("Client Worker SSR HTML Render", () => {
       "lists every field, keeps the header row in a closed <details> and links back",
       () => {
         const html = readFileSync(file, "utf8");
-        expect(html).toContain("<title>Dataset Reference – Toilet Map</title>");
+        expect(html).toContain("<title>Toilet Map: Dataset Reference</title>");
         expect(html).toMatch(/<h1[^>]*>Dataset Reference<\/h1>/);
         expect(html).toContain(
           '<link rel="canonical" href="https://www.toiletmap.org.uk/dataset/reference">',
@@ -192,7 +192,7 @@ describe("Client Worker SSR HTML Render", () => {
         expect(html).toContain("18/11/2026, 00:17");
         expect(html).toContain("15,432");
         expect(html).toContain('href="/dataset/archive/2026-11-17/toilets.csv"');
-        expect(html).toContain("<title>Our Data – Toilet Map</title>");
+        expect(html).toContain("<title>Toilet Map: Our Data</title>");
         expect(html).toContain(
           '<link rel="canonical" href="https://www.toiletmap.org.uk/dataset">',
         );
@@ -447,7 +447,7 @@ describe("Client Worker SSR HTML Render", () => {
         jsonResponse(200, url.pathname === "/api/loos/statistics" ? statistics : search),
       );
       expect(res.status).toBe(200);
-      expect(html).toContain("<title>Explore the data – Toilet Map</title>");
+      expect(html).toContain("<title>Toilet Map: Explore the data</title>");
       expect(html).toContain('<link rel="canonical" href="https://www.toiletmap.org.uk/explorer"');
       expect(html).not.toContain("noindex");
       expect(html).toContain("12,000");
@@ -511,7 +511,7 @@ describe("Client Worker SSR HTML Render", () => {
       expect(response.status).toBe(404);
       const html = await response.text();
       expect(html).toContain("We can't find that page");
-      expect(html).toContain("<title>Page not found – Toilet Map</title>");
+      expect(html).toContain("<title>Toilet Map: Page not found</title>");
       expect(html).toContain('href="/"');
       // Not Astro's development 404.
       expect(html).not.toContain("astro-logo");

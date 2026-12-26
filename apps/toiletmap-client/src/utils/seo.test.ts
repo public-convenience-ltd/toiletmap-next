@@ -13,8 +13,8 @@ import {
 } from "./seo";
 
 describe("pageTitle", () => {
-  it("appends the site name, or is just the site name", () => {
-    expect(pageTitle("About")).toBe("About – Toilet Map");
+  it("starts with the site name, or is just the site name", () => {
+    expect(pageTitle("About")).toBe("Toilet Map: About");
     expect(pageTitle("  ")).toBe("Toilet Map");
     expect(pageTitle()).toBe("Toilet Map");
   });

@@ -47,18 +47,18 @@ const loo = (overrides: Partial<LooDetail> = {}): LooDetail => ({
 
 describe("looTitle / looDescription", () => {
   it("names the toilet and its area", () => {
-    expect(looTitle(loo())).toBe("Victoria Park, Tower Hamlets – Toilet Map");
+    expect(looTitle(loo())).toBe("Toilet Map: Victoria Park, Tower Hamlets");
   });
 
   it("doesn't repeat an area already in the name", () => {
     expect(looTitle(loo({ name: "Tower Hamlets Library" }))).toBe(
-      "Tower Hamlets Library – Toilet Map",
+      "Toilet Map: Tower Hamlets Library",
     );
   });
 
   it("gives an unnamed toilet a generic name", () => {
     expect(looDisplayName({ name: "  " })).toBe("Public toilet");
-    expect(looTitle(loo({ name: null, area: [] }))).toBe("Public toilet – Toilet Map");
+    expect(looTitle(loo({ name: null, area: [] }))).toBe("Toilet Map: Public toilet");
   });
 
   it("describes the known facilities, whether it's free and the hours", () => {
@@ -93,7 +93,7 @@ describe("looTitle / looDescription", () => {
 
   it("marks a removed toilet as removed", () => {
     const removed = loo({ active: false });
-    expect(looTitle(removed)).toBe("Removed: Victoria Park, Tower Hamlets – Toilet Map");
+    expect(looTitle(removed)).toBe("Toilet Map: Removed: Victoria Park, Tower Hamlets");
     expect(looDescription(removed)).toContain("has been removed from the Toilet Map");
   });
 });
@@ -257,7 +257,7 @@ describe("looJsonLd", () => {
     const page = node(outer, "WebPage");
     expect(page["@id"]).toBe(url);
     expect(page.url).toBe(url);
-    expect(page.name).toBe("Victoria Park, Tower Hamlets – Toilet Map");
+    expect(page.name).toBe("Toilet Map: Victoria Park, Tower Hamlets");
     expect(page.dateModified).toBe("2026-10-01T12:00:00.000Z");
     expect(page.isPartOf).toEqual({ "@type": "WebSite", name: "Toilet Map", url: `${SITE}/` });
     expect(page.mainEntity).toEqual({ "@id": `${url}#toilet` });

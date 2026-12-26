@@ -72,7 +72,7 @@ test.describe("feedback", () => {
     await expect(f.thanks).toBeVisible();
     await expect(page.getByRole("link", { name: "Back to the map" })).toBeVisible();
     // As the no-JavaScript sent page: its own title, and no introduction above the notice.
-    await expect(page).toHaveTitle(/^Message sent/);
+    await expect(page).toHaveTitle(/^Toilet Map: Message sent/);
     await expect(intro).toBeHidden();
 
     const [row] = await stored(text);
@@ -178,7 +178,7 @@ test.describe("feedback without JavaScript", () => {
       // Empty: the server answers with the form again, the errors and an "Error:" title.
       await f.send.click();
       await expect(f.summary).toBeVisible();
-      await expect(page).toHaveTitle(/^Error: /);
+      await expect(page).toHaveTitle(/^Toilet Map: Error: /);
       await expect(page.getByRole("link", { name: "Enter your message." })).toHaveAttribute(
         "href",
         "#feedback-text",

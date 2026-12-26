@@ -45,7 +45,9 @@ the cutover is complete.
 
 ## Cutover
 
-8. Point DNS for www and the apex at the client worker, and redirect the apex to www.
+8. Point DNS for www and the apex at the client worker. In the Cloudflare zone, redirect the apex
+   to www with a 301 that keeps the path and query, and turn on Always Use HTTPS: the worker
+   does neither.
 9. Deploy the client only with `pnpm run deploy` or the workflow, never a plain build: a
    plain build has no `API` binding and no production `_headers` HSTS.
 
@@ -82,6 +84,20 @@ the cutover is complete.
     keep the zone features that inject scripts off, and enforce the CMS policy after a clean
     signed-in session ([client security](../../apps/toiletmap-client/docs/security.md#report-only)).
 16. Consider HSTS `preload` only once every subdomain is HTTPS-only for good.
+17. **Search engines, on the day of the cutover.**
+    - This must print nothing. Any output means the live site is asking to be left out of
+      search results:
+
+      ```bash
+      for path in / /about /explorer /posts; do
+        curl -si "https://www.toiletmap.org.uk$path" | grep -i noindex
+      done
+      ```
+    - Check `https://www.toiletmap.org.uk/robots.txt` has no `Disallow: /` line on its own.
+    - In [Google Search Console](https://search.google.com/search-console), verify
+      `toiletmap.org.uk` as a domain property (a DNS record), submit
+      `https://www.toiletmap.org.uk/sitemap.xml` (the legacy site had none), and inspect the home
+      page and one toilet page. Look at the Pages report again after a week or two.
 
 **Rollback**: point DNS back at the legacy site and take it out of read-only. Its export
 cron keeps running until step 13.

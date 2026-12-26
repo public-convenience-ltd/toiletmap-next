@@ -20,10 +20,13 @@ import ExplorerSearch from "../../components/Explorer/ExplorerSearch";
 import SiteChrome from "../../components/SiteChrome/SiteChrome.astro";
 import BaseLayout from "../../layouts/BaseLayout.astro";
 import { loadExplorerResults, loadExplorerStatistics } from "../../utils/explorerPage";
-import { DATASET_PATH } from "../../utils/legacyRedirects";
+import { DATASET_PATH, legacyRedirectResponse } from "../../utils/legacyRedirects";
 import { pageTitle } from "../../utils/seo";
 
 export const prerender = false;
+
+// Astro serves this page at `/explorer/` too: send that to the one address (301, query kept).
+if (Astro.url.pathname !== EXPLORER_PATH) return legacyRedirectResponse(Astro.url);
 
 const query = parseExplorerQuery(Astro.url.searchParams);
 const options = {

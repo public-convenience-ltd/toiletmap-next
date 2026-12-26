@@ -183,7 +183,8 @@ prerendered catch-all). The table is tested in `src/utils/legacyRedirects.test.t
 | `/map/:lng/:lat[/:zoom]` (longitude first) | `/?lat=:lat&lng=:lng&zoom=:zoom` (default 16, clamped to 0–19) | `src/pages/map/[...path].ts` |
 | `/map`, or unreadable coordinates | `/` | same |
 | `/explorer/search?text=…&areaName=…` | `/explorer?q=…&area=…` (`sort=OLDEST_FIRST` becomes `sort=updated-oldest`; other legacy parameters dropped) | `src/pages/explorer/[...path].ts` |
-| `/explorer/`, `/explorer/*` | `/explorer` | same |
+| `/explorer/*` | `/explorer` | same |
+| `/explorer/` | `/explorer`, query kept | `src/pages/explorer/index.astro` |
 | `/explorer/loos/:id` | `/loos/:id` | same |
 | `/login` | `/auth/login`, keeping a same-origin `returnTo` | `src/pages/login.ts` |
 | `/api/auth/login`, `/logout`, `/callback` | `/auth/login`, `/auth/logout`, `/auth/callback` | `src/pages/api/auth/[...path].ts` |
