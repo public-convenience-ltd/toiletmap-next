@@ -1810,11 +1810,16 @@ describe("LocationPicker: search keyboard and feedback", () => {
       "https://www.openstreetmap.org/copyright",
     );
 
-    geocode([{ label: "LS1 4DY, Leeds", lat: 53.7951, lng: -1.5481, kind: "postcode" }], null);
+    const calls = geocode(
+      [{ label: "LS1 4DY, Leeds", lat: 53.7951, lng: -1.5481, kind: "postcode" }],
+      null,
+    );
     await user.clear(searchbox());
     await user.type(searchbox(), "LS1 4DY");
     await advance(SEARCH_DEBOUNCE_MS);
     screen.getByRole("button", { name: "LS1 4DY, Leeds" });
+    // Typing only ever suggests postcodes: it never runs a full search.
+    expect(calls).toEqual(["/api/geocode?q=LS1+4DY&mode=suggest"]);
     expect(screen.queryByRole("link", { name: "OpenStreetMap" })).toBeNull();
   });
 
