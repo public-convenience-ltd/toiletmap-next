@@ -17,7 +17,7 @@ by Public Convenience Ltd. This monorepo holds:
 | `apps/toiletmap-client` | Public site worker: Astro and Preact, map, add/edit forms, sign-in, `/dataset`, `/cms` |
 | `apps/toiletmap-design-system` | Shared Preact components and CSS tokens |
 | `apps/toiletmap-app` | Flutter app |
-| `packages/auth` | `@toiletmap/auth`: Auth0 RS256 token verification, used by both workers |
+| `packages/auth` | `@toiletmap/auth`: Auth0 RS256 token verification and small security helpers, used by both workers |
 | `packages/opening-hours` | `@toiletmap/opening-hours`: opening-times validation, formatting and summaries |
 | `packages/api-contract` | `@toiletmap/api-contract`: REST response schemas (Zod) and shared limits, used by both workers |
 

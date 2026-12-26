@@ -1,12 +1,8 @@
 import { env } from "cloudflare:workers";
+import { randomToken } from "@toiletmap/auth/random-token";
 import type { APIRoute } from "astro";
 import { RETURN_TO_COOKIE, safeReturnTo } from "../../utils/returnTo";
 import { AUTH_NONCE_COOKIE, AUTH_STATE_COOKIE } from "../../utils/session";
-
-const generateToken = () => {
-  const bytes = crypto.getRandomValues(new Uint8Array(16));
-  return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
-};
 
 const SHORT_LIVED_COOKIE_OPTS = {
   httpOnly: true,
@@ -17,8 +13,8 @@ const SHORT_LIVED_COOKIE_OPTS = {
 };
 
 export const GET: APIRoute = ({ cookies, redirect, url }) => {
-  const state = generateToken();
-  const nonce = generateToken();
+  const state = randomToken(16);
+  const nonce = randomToken(16);
 
   cookies.set(AUTH_STATE_COOKIE, state, SHORT_LIVED_COOKIE_OPTS);
   cookies.set(AUTH_NONCE_COOKIE, nonce, SHORT_LIVED_COOKIE_OPTS);

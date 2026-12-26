@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { constantTimeEquals } from "./crypto";
+import { constantTimeEquals } from "./constant-time";
 
 describe("constantTimeEquals", () => {
   it("compares exactly", () => {

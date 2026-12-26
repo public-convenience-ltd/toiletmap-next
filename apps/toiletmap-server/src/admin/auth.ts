@@ -1,11 +1,12 @@
 import { authenticateToken } from "@toiletmap/auth";
+import { constantTimeEquals } from "@toiletmap/auth/constant-time";
 import { fetchWithTimeout } from "@toiletmap/auth/fetch-timeout";
+import { randomToken } from "@toiletmap/auth/random-token";
 import { auth0TokenResponseSchema } from "@toiletmap/auth/token-response";
 import type { Context } from "hono";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import { clearSessionCookies, hostCookieName, setSessionCookies } from "../auth/session";
 import type { Env } from "../types";
-import { constantTimeEquals } from "../utils/constant-time";
 import { errorForLog, logger } from "../utils/logger";
 import { renderSignInError } from "./pages/errors/sign-in-error";
 
@@ -37,11 +38,6 @@ const oauthErrorCode = async (response: Response): Promise<string> => {
   }
 };
 
-const generateRandomToken = () => {
-  const bytes = crypto.getRandomValues(new Uint8Array(16));
-  return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
-};
-
 const setEphemeralCookie = (c: Context<{ Bindings: Env }>, name: string, value: string) => {
   setCookie(c, hostCookieName(c, name), value, {
     ...cookieOptions,
@@ -55,8 +51,8 @@ const clearEphemeralCookie = (c: Context<{ Bindings: Env }>, name: string) => {
 
 export const login = (c: Context<{ Bindings: Env }>) => {
   const authorizationUrl = new URL(`${c.env.AUTH0_ISSUER_BASE_URL}authorize`);
-  const state = generateRandomToken();
-  const nonce = generateRandomToken();
+  const state = randomToken(16);
+  const nonce = randomToken(16);
   const redirectUri = resolveRedirectUri(c);
 
   setEphemeralCookie(c, STATE_COOKIE_NAME, state);

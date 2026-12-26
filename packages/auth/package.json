@@ -5,7 +5,10 @@
   "main": "./src/index.ts",
   "exports": {
     ".": "./src/index.ts",
+    "./constant-time": "./src/constant-time.ts",
     "./fetch-timeout": "./src/fetch-timeout.ts",
+    "./random-token": "./src/random-token.ts",
+    "./rate-limit-ip": "./src/rate-limit-ip.ts",
     "./token-response": "./src/token-response.ts"
   },
   "scripts": {

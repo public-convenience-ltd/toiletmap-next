@@ -12,7 +12,6 @@ import {
   GITHUB_TOKEN_URL,
   githubAuthorizeUrl,
   logCmsOAuthFailure,
-  randomToken,
   resetCmsOAuthLogRepeats,
 } from "./cmsOAuth";
 
@@ -61,15 +60,6 @@ describe("cmsOAuthConfig", () => {
       clientId: "id",
       clientSecret: "s",
     });
-  });
-});
-
-describe("randomToken", () => {
-  it("makes long, unpredictable hex tokens", () => {
-    const a = randomToken();
-    expect(a).toMatch(/^[0-9a-f]{64}$/);
-    expect(randomToken()).not.toBe(a);
-    expect(randomToken(16)).toHaveLength(32);
   });
 });
 

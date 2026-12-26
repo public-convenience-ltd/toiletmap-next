@@ -1,8 +1,8 @@
 import { SITE_PROXY_HEADER } from "@toiletmap/api-contract/limits";
+import { constantTimeEquals } from "@toiletmap/auth/constant-time";
 import { createMiddleware } from "hono/factory";
 import type { ErrorResponse } from "../common/responses";
 import type { AppEnv } from "../types";
-import { constantTimeEquals } from "../utils/constant-time";
 import { isPublicEnvironment } from "../utils/environment";
 import { logger } from "../utils/logger";
 

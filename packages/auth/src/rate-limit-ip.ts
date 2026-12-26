@@ -10,9 +10,6 @@
  * - A zone id (`%eth0`) and square brackets are ignored.
  * - Anything else (missing, or not an IP address) keys as `unknown`, one
  *   shared bucket.
- *
- * A copy of apps/toiletmap-server/src/utils/rate-limit-ip.ts (the client
- * cannot import server code): change both together.
  */
 export function rateLimitIpKey(ip: string | null | undefined): string {
   let address = (ip ?? "").trim().toLowerCase();

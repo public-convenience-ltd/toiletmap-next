@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { rateLimitIpKey } from "../../src/utils/rate-limit-ip";
+import { rateLimitIpKey } from "./rate-limit-ip";
 
 describe("rateLimitIpKey", () => {
   it("keeps an IPv4 address as it is", () => {

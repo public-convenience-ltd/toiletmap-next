@@ -1,9 +1,9 @@
 import { env } from "cloudflare:workers";
 import { authenticateToken } from "@toiletmap/auth";
+import { constantTimeEquals } from "@toiletmap/auth/constant-time";
 import { fetchWithTimeout } from "@toiletmap/auth/fetch-timeout";
 import { auth0TokenResponseSchema } from "@toiletmap/auth/token-response";
 import type { APIContext, APIRoute } from "astro";
-import { constantTimeEquals } from "../../server/crypto";
 import {
   AUTH_ERROR_PATH,
   type AuthErrorInfo,
