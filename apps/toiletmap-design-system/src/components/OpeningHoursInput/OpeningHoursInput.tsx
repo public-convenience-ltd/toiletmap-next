@@ -145,8 +145,8 @@ export default function OpeningHoursInput({
   const [layout, setLayout] = useState<OpeningHoursLayout>(() =>
     value === null || isOpen24Every(value) ? "same" : simplestLayout(normaliseOpeningTimes(value)),
   );
-  // Remembers that "Set the hours" was chosen (or a row edited), so making
-  // every day 24 hours doesn't snap the rows away into "Open 24/7".
+  // Remembers that "Set the hours" was chosen (or a row edited, or the days merged),
+  // so making every day 24 hours doesn't snap the rows away into "Open 24/7".
   const [preferSet, setPreferSet] = useState(false);
   // Rows kept "Open" while their times match mid-edit (see `statusOf`).
   const [keepOpen, setKeepOpen] = useState<ReadonlySet<string>>(() => new Set());
@@ -227,6 +227,7 @@ export default function OpeningHoursInput({
     if (allSame(hours)) return;
     const merged = sameEveryDay(firstOpenDay(hours));
     collapsed.current = { before: hours, after: merged };
+    setPreferSet(true);
     onChange(merged);
   };
 
