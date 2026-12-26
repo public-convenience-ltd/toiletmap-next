@@ -54,6 +54,14 @@ describe("resolveStartView", () => {
     });
   });
 
+  it("ignores an unusable view and clamps its zoom", () => {
+    expect(resolveStartView("add", { lat: Number.NaN, lng: 0, zoom: 17 })).toEqual(
+      DEFAULT_MAP_VIEW,
+    );
+    // Clamped to 19, which (like any view at 15 or closer) opens at 17.
+    expect(resolveStartView("add", { lat: 51.5, lng: -0.12, zoom: 42 }).zoom).toBe(17);
+  });
+
   it("adding: then the page URL, then the main map's last view, then the default", () => {
     window.history.replaceState(null, "", "/loos/add?lat=53&lng=-2&zoom=14");
     expect(resolveStartView("add")).toEqual({ lat: 53, lng: -2, zoom: 14 });

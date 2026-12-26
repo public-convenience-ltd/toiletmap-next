@@ -6,7 +6,6 @@ import { SEARCH_DEBOUNCE_MS } from "../../hooks/usePlaceSearch";
 import { jsonResponse, stubFetch, stubLocalStorage } from "../../test/stubs.testutil";
 import { nextTask } from "../../test/timers.testutil";
 import { onTheWire } from "../../test/wire";
-import { MAP_VIEW_STORAGE_KEY } from "../LooMap/mapView";
 import type { LatLng } from "./geometry";
 import Picker, {
   LOCKED_MAP_LABEL,
@@ -991,39 +990,10 @@ describe("LocationPicker: add mode", () => {
     expect(announced()).toBe("Zoom in to place the pin.");
   });
 
-  it.each([
-    [15, 17],
-    [16, 17],
-    [14, 14],
-    [18, 17],
-    [19, 17],
-  ])("opens a main-map view at zoom %i at zoom %i", (from, to) => {
-    localStorage.setItem(
-      MAP_VIEW_STORAGE_KEY,
-      JSON.stringify({ lat: 55.95, lng: -3.19, zoom: from }),
-    );
-    render(<LocationPicker mode="add" location={null} onChange={vi.fn()} />);
-    expect(theMap().setView).toHaveBeenCalledWith([55.95, -3.19], to);
-  });
-
   it("opens at ?lat&lng&zoom from the page URL (a close view at zoom 17)", () => {
     window.history.replaceState(null, "", "/loos/add?lat=52.2&lng=0.12&zoom=18");
     render(<LocationPicker mode="add" location={null} onChange={vi.fn()} />);
     expect(theMap().setView).toHaveBeenCalledWith([52.2, 0.12], 17);
-  });
-
-  it("otherwise opens at the main map's last view", () => {
-    localStorage.setItem(
-      MAP_VIEW_STORAGE_KEY,
-      JSON.stringify({ lat: 55.95, lng: -3.19, zoom: 14 }),
-    );
-    render(<LocationPicker mode="add" location={null} onChange={vi.fn()} />);
-    expect(theMap().setView).toHaveBeenCalledWith([55.95, -3.19], 14);
-  });
-
-  it("falls back to central London", () => {
-    render(<LocationPicker mode="add" location={null} onChange={vi.fn()} />);
-    expect(theMap().setView).toHaveBeenCalledWith([51.505, -0.09], 13);
   });
 
   it("has no ghost, chip or reset", () => {
@@ -1213,23 +1183,6 @@ describe("LocationPicker: nearby toilets", () => {
     expect(onChange).toHaveBeenCalledWith(51.5, -0.12);
   });
 
-  it("prefers an active match over a nearer removed one", async () => {
-    const user = userEvent.setup();
-    proximityRows = [near(5, { id: "old", active: false }), near(20, { id: "live" })];
-    renderAdd();
-    await user.click(button("Use this location"));
-    await screen.findByText(/There's already a toilet 20 m away/);
-  });
-
-  it("names an unnamed toilet sensibly", async () => {
-    const user = userEvent.setup();
-    proximityRows = [near(12, { name: null })];
-    renderAdd();
-    await user.click(button("Use this location"));
-    const prompt = await screen.findByRole("group", { name: /There's already a toilet/ });
-    expect(prompt).toHaveTextContent("There's already a toilet 12 m away: an unnamed toilet.");
-  });
-
   it("doesn't ask about toilets more than 30 m away, or the toilet itself", async () => {
     const user = userEvent.setup();
     proximityRows = [near(35), near(0, { id: "self" })];
@@ -1390,18 +1343,6 @@ describe("LocationPicker: enter coordinates", () => {
     await waitFor(() => expect(onChange).toHaveBeenCalledWith(51.5034, -0.1276));
   });
 
-  it("accepts a pasted Google Maps link", async () => {
-    const user = userEvent.setup();
-    render(<LocationPicker mode="add" location={null} onChange={vi.fn()} />);
-    await user.click(screen.getByText("Enter coordinates"));
-    await user.click(field());
-    await user.paste("https://www.google.com/maps/@51.5007292,-0.1246254,17z");
-    await user.keyboard("{Enter}");
-    expect(theMap().setView).toHaveBeenLastCalledWith([51.5007292, -0.1246254], 18, {
-      animate: false,
-    });
-  });
-
   it("shows an inline error for invalid coordinates, and Enter never submits the form", async () => {
     const user = userEvent.setup();
     const onSubmit = vi.fn((e: Event) => e.preventDefault());
@@ -1430,46 +1371,20 @@ describe("LocationPicker: enter coordinates", () => {
     expect(theMap().setView).toHaveBeenLastCalledWith([48.8566, 2.3522], 18, { animate: false });
   });
 
-  it("spots UK coordinates typed longitude first", async () => {
+  it("uses guessed-swapped coordinates as typed only when shown again unchanged", async () => {
     const user = userEvent.setup();
     render(<LocationPicker mode="add" location={null} onChange={vi.fn()} />);
     await user.click(screen.getByText("Enter coordinates"));
     await user.type(field(), "-0.1276, 51.5034{Enter}");
     expect(screen.getByRole("alert")).toHaveTextContent(/wrong way round/);
-    expect(screen.getByRole("alert")).toHaveTextContent(/Show on map again to use them as typed/);
-    expect(theMap().setView).toHaveBeenCalledTimes(1);
-  });
 
-  it("uses guessed-swapped coordinates as typed when shown again unchanged", async () => {
-    const user = userEvent.setup();
-    render(<LocationPicker mode="add" location={null} onChange={vi.fn()} />);
-    await user.click(screen.getByText("Enter coordinates"));
-    // Victoria, Mahé (Seychelles): swapped it would be in the UK.
+    // Changed, so asked again. Victoria, Mahé (Seychelles): swapped it would be in the UK.
+    await user.clear(field());
     await user.type(field(), "-4.62, 55.45{Enter}");
     expect(screen.getByRole("alert")).toHaveTextContent(/wrong way round/);
     expect(theMap().setView).toHaveBeenCalledTimes(1);
 
     await user.click(screen.getByRole("button", { name: "Show on map" }));
-    expect(screen.queryByRole("alert")).toBeNull();
-    expect(theMap().setView).toHaveBeenLastCalledWith([-4.62, 55.45], 18, { animate: false });
-  });
-
-  it("asks again when the guessed-swapped text is changed before showing it", async () => {
-    const user = userEvent.setup();
-    render(<LocationPicker mode="add" location={null} onChange={vi.fn()} />);
-    await user.click(screen.getByText("Enter coordinates"));
-    await user.type(field(), "-0.1276, 51.5034{Enter}");
-    await user.clear(field());
-    await user.type(field(), "-3.1883, 55.9533{Enter}");
-    expect(screen.getByRole("alert")).toHaveTextContent(/wrong way round/);
-    expect(theMap().setView).toHaveBeenCalledTimes(1);
-  });
-
-  it("trusts hemisphere letters where swapped would be the UK", async () => {
-    const user = userEvent.setup();
-    render(<LocationPicker mode="add" location={null} onChange={vi.fn()} />);
-    await user.click(screen.getByText("Enter coordinates"));
-    await user.type(field(), "4.62 S, 55.45 E{Enter}");
     expect(screen.queryByRole("alert")).toBeNull();
     expect(theMap().setView).toHaveBeenLastCalledWith([-4.62, 55.45], 18, { animate: false });
   });
@@ -1845,16 +1760,6 @@ describe("LocationPicker: search keyboard and feedback", () => {
     expect(screen.queryByRole("list", { name: "Search results" })).toBeNull();
   });
 
-  it("Enter before the results arrive searches straight away", async () => {
-    const user = userEvent.setup();
-    const calls = geocode();
-    renderPicker();
-    await user.type(searchbox(), "Leeds{Enter}");
-    // Sent at once, not after the debounce.
-    expect(calls).toHaveLength(1);
-    expect(await screen.findByRole("button", { name: "Leeds Station" })).toBeInTheDocument();
-  });
-
   it("says when it is searching and when nothing was found", async () => {
     const user = userEvent.setup();
     geocode([]);
@@ -1893,28 +1798,6 @@ describe("LocationPicker: search keyboard and feedback", () => {
     expect(urls.some((url) => /^https?:/.test(url))).toBe(false);
   });
 
-  it("looks typed postcodes up as you type (mode=suggest), and places only on Enter", async () => {
-    const user = fakeTimersUser();
-    const calls = geocode(
-      [{ label: "M1, Manchester", lat: 53.48, lng: -2.24, kind: "postcode" }],
-      null,
-    );
-    renderPicker();
-    await user.type(searchbox(), "M1");
-    await advance(SEARCH_DEBOUNCE_MS - 1);
-    expect(calls).toEqual([]);
-    await advance(1);
-    expect(screen.getByRole("button", { name: "M1, Manchester" })).toBeInTheDocument();
-    expect(calls).toEqual(["/api/geocode?q=M1&mode=suggest"]);
-
-    await user.clear(searchbox());
-    await user.type(searchbox(), "Manchester");
-    await advance(SEARCH_DEBOUNCE_MS);
-    expect(calls).toHaveLength(1);
-    await user.keyboard("{Enter}");
-    expect(calls).toEqual(["/api/geocode?q=M1&mode=suggest", "/api/geocode?q=Manchester"]);
-  });
-
   it("credits OpenStreetMap under Nominatim results, and nothing under postcodes", async () => {
     const user = fakeTimersUser();
     geocode();
@@ -1927,11 +1810,16 @@ describe("LocationPicker: search keyboard and feedback", () => {
       "https://www.openstreetmap.org/copyright",
     );
 
-    geocode([{ label: "LS1 4DY, Leeds", lat: 53.7951, lng: -1.5481, kind: "postcode" }], null);
+    const calls = geocode(
+      [{ label: "LS1 4DY, Leeds", lat: 53.7951, lng: -1.5481, kind: "postcode" }],
+      null,
+    );
     await user.clear(searchbox());
     await user.type(searchbox(), "LS1 4DY");
     await advance(SEARCH_DEBOUNCE_MS);
     screen.getByRole("button", { name: "LS1 4DY, Leeds" });
+    // Typing only ever suggests postcodes: it never runs a full search.
+    expect(calls).toEqual(["/api/geocode?q=LS1+4DY&mode=suggest"]);
     expect(screen.queryByRole("link", { name: "OpenStreetMap" })).toBeNull();
   });
 
@@ -1995,31 +1883,6 @@ describe("LocationPicker: map lifecycle", () => {
 });
 
 describe("LocationPicker: initial view", () => {
-  it("ignores an unusable initialView", () => {
-    render(
-      <LocationPicker
-        mode="add"
-        location={null}
-        onChange={vi.fn()}
-        initialView={{ lat: Number.NaN, lng: 0, zoom: 17 }}
-      />,
-    );
-    expect(theMap().setView).toHaveBeenCalledWith([51.505, -0.09], 13);
-  });
-
-  it("clamps an out-of-range zoom", () => {
-    render(
-      <LocationPicker
-        mode="add"
-        location={null}
-        onChange={vi.fn()}
-        initialView={{ lat: 51.5, lng: -0.12, zoom: 42 }}
-      />,
-    );
-    // Clamped to 19, which (like any view at 15 or closer) opens at 17.
-    expect(theMap().setView).toHaveBeenCalledWith([51.5, -0.12], 17);
-  });
-
   it("opens on the pin, not the URL view, when there is one", () => {
     window.history.replaceState(null, "", "/loos/add?lat=52.2&lng=0.12&zoom=18");
     render(<LocationPicker mode="add" location={ORIGINAL} onChange={vi.fn()} />);

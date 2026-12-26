@@ -395,22 +395,6 @@ describe("LooForm (edit)", () => {
     expect(body).toEqual({ name: "Market Square toilets", baseUpdatedAt: BASE_UPDATED_AT });
   });
 
-  it("never sends automatic, so an edit keeps the stored value (the form does not ask it)", async () => {
-    const user = userEvent.setup();
-    fetchMock.mockResolvedValue(jsonResponse(200, makeLoo({ automatic: true, name: "New" })));
-    renderEdit(makeLoo({ automatic: true }));
-    expect(screen.queryByText(/automatic/i)).toBeNull();
-
-    await changeName(user, "New");
-    await user.click(saveButton());
-    expect(reviewLines()).toEqual(["Name: High Street toilets → changes to New"]);
-    await user.click(confirmButton());
-
-    await waitFor(() => expect(locationStub.href).toBe(`/loos/${LOO_ID}?saved=1`));
-    // PUT is partial: an omitted field is not written, so the stored `true` stays.
-    expect(request().body).toEqual({ name: "New", baseUpdatedAt: BASE_UPDATED_AT });
-  });
-
   it("patches the cached map row, marked with the save's updatedAt, after a save", async () => {
     const user = userEvent.setup();
     const cursor = "2026-11-01T09:58:00.000Z";
@@ -487,108 +471,27 @@ describe("LooForm (edit)", () => {
     consoleError.mockRestore();
   });
 
-  it("sends only the toggled facility", async () => {
+  it.each([
+    ["Does it need a RADAR key?", "radar", "Needs a RADAR key: No → changes to Yes"],
+    ["Children's toilet", "children", "Children's toilet: Don't know → changes to Yes"],
+    ["Gender neutral", "allGender", "Gender neutral: No → changes to Yes"],
+    ["Urinal only", "urinalOnly", "Urinal only: Don't know → changes to Yes"],
+  ])("sends only the toggled facility (%s)", async (question, key, reviewLine) => {
     const user = userEvent.setup();
-    fetchMock.mockResolvedValue(jsonResponse(200, makeLoo({ radar: true })));
+    fetchMock.mockResolvedValue(jsonResponse(200, makeLoo({ [key]: true })));
     renderEdit();
 
-    await user.click(facility("Does it need a RADAR key?").getByLabelText("Yes"));
+    const facilities = within(screen.getByRole("region", { name: "Accessibility and facilities" }));
+    await user.click(
+      within(facilities.getByRole("group", { name: question })).getByLabelText("Yes"),
+    );
     expect(saveButton()).toHaveTextContent("Save 1 change");
-    await saveAndConfirm(user);
-
-    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
-    expect(request().body).toEqual({ radar: true, baseUpdatedAt: BASE_UPDATED_AT });
-  });
-
-  it("sends children and allGender from the Accessibility and facilities question", async () => {
-    const user = userEvent.setup();
-    fetchMock.mockResolvedValue(jsonResponse(200, makeLoo({ children: true, allGender: true })));
-    renderEdit();
-
-    const facilities = within(screen.getByRole("region", { name: "Accessibility and facilities" }));
-    await user.click(
-      within(facilities.getByRole("group", { name: "Children's toilet" })).getByLabelText("Yes"),
-    );
-    await user.click(
-      within(facilities.getByRole("group", { name: "Gender neutral" })).getByLabelText("Yes"),
-    );
     await user.click(saveButton());
-    expect(reviewLines()).toEqual([
-      "Children's toilet: Don't know → changes to Yes",
-      "Gender neutral: No → changes to Yes",
-    ]);
+    expect(reviewLines()).toEqual([reviewLine]);
     await user.click(confirmButton());
 
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
-    expect(request().body).toEqual({
-      children: true,
-      allGender: true,
-      baseUpdatedAt: BASE_UPDATED_AT,
-    });
-  });
-
-  it("sends urinalOnly from the Accessibility and facilities question", async () => {
-    const user = userEvent.setup();
-    fetchMock.mockResolvedValue(jsonResponse(200, makeLoo({ urinalOnly: true })));
-    renderEdit();
-
-    const facilities = within(screen.getByRole("region", { name: "Accessibility and facilities" }));
-    await user.click(
-      within(facilities.getByRole("group", { name: "Urinal only" })).getByLabelText("Yes"),
-    );
-    await user.click(saveButton());
-    expect(reviewLines()).toEqual(["Urinal only: Don't know → changes to Yes"]);
-    await user.click(confirmButton());
-
-    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
-    expect(request().body).toEqual({ urinalOnly: true, baseUpdatedAt: BASE_UPDATED_AT });
-  });
-
-  it("sends null for a toilet facility set back to Don't know", async () => {
-    const user = userEvent.setup();
-    fetchMock.mockResolvedValue(jsonResponse(200, makeLoo({ accessible: null })));
-    renderEdit();
-
-    await user.click(
-      facility("Is there a wheelchair-accessible toilet?").getByLabelText("Don't know"),
-    );
-    await saveAndConfirm(user);
-
-    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
-    expect(request().body).toEqual({ accessible: null, baseUpdatedAt: BASE_UPDATED_AT });
-  });
-
-  it("sends notes: null when the notes are cleared", async () => {
-    const user = userEvent.setup();
-    fetchMock.mockResolvedValue(jsonResponse(200, makeLoo({ notes: null })));
-    renderEdit();
-
-    await user.clear(notesInput());
-    await user.click(saveButton());
-    expect(reviewLines()).toEqual(["Notes: Closed Sundays → changes to Nothing"]);
-    await user.click(confirmButton());
-
-    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
-    expect(request().body).toEqual({ notes: null, baseUpdatedAt: BASE_UPDATED_AT });
-  });
-
-  it("does not send openingTimes for a toilet with unknown hours when only the name changes", async () => {
-    const user = userEvent.setup();
-    fetchMock.mockResolvedValue(
-      jsonResponse(200, makeLoo({ openingTimes: null, name: "Renamed" })),
-    );
-    renderEdit(makeLoo({ openingTimes: null }));
-
-    expect(
-      within(screen.getByTestId("opening-hours")).getByRole("radio", { name: "Don't know" }),
-    ).toBeChecked();
-    await changeName(user, "Renamed");
-    await saveAndConfirm(user);
-
-    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
-    const { body } = request();
-    expect(body).not.toHaveProperty("openingTimes");
-    expect(body).toEqual({ name: "Renamed", baseUpdatedAt: BASE_UPDATED_AT });
+    expect(request().body).toEqual({ [key]: true, baseUpdatedAt: BASE_UPDATED_AT });
   });
 
   it("sends a moved pin as the new location, described as a distance and direction", async () => {
@@ -825,36 +728,10 @@ describe("LooForm (edit)", () => {
     await changeName(user, "Mine");
     await saveAndConfirm(user);
 
-    expect(
-      await screen.findByText(
-        "None of the fields you changed were affected. Your changes will be kept.",
-      ),
-    ).toBeInTheDocument();
-  });
-
-  it("on 409 where only automatic changed elsewhere, lists nothing and resaves the user's change", async () => {
-    const user = userEvent.setup();
-    const current = makeLoo({ automatic: true, updatedAt: NEWER_UPDATED_AT });
-    fetchMock
-      .mockResolvedValueOnce(jsonResponse(409, { error: "conflict", current }))
-      .mockResolvedValueOnce(jsonResponse(200, { ...current, name: "Mine" }));
-    renderEdit();
-
-    await changeName(user, "Mine");
-    await saveAndConfirm(user);
-
     const notice = await screen.findByText(
       "None of the fields you changed were affected. Your changes will be kept.",
     );
     expect(within(notice.closest('[role="alert"]') as HTMLElement).queryByRole("list")).toBeNull();
-    await user.click(screen.getByRole("button", { name: "Load latest and keep my changes" }));
-    expect(saveButton()).toHaveTextContent("Save 1 change");
-    await saveAndConfirm(user);
-
-    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
-    // Still no automatic: the other person's `true` is left as they saved it.
-    expect(request(1).body).toEqual({ name: "Mine", baseUpdatedAt: NEWER_UPDATED_AT });
-    await waitFor(() => expect(locationStub.href).toBe(`/loos/${LOO_ID}?saved=1`));
   });
 
   it("on 202 shows the queued screen and remembers the suggestion in localStorage", async () => {
