@@ -1,7 +1,9 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/preact";
 import L from "leaflet";
+import { useState } from "preact/hooks";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { jsonResponse, stubFetch, stubLocalStorage } from "../../test/stubs.testutil";
+import { nextTask } from "../../test/timers.testutil";
 import LocationPicker from "./LocationPicker";
 
 /**
@@ -91,4 +93,43 @@ it.each([
   await waitFor(() => expect(announced()).toMatch(/^Pin placed at /));
   fireEvent.click(screen.getByRole("button", { name: "Use this location" }));
   await waitFor(() => expect(onChange).toHaveBeenCalledWith(TARGET.lat, TARGET.lng, "confirmed"));
+});
+
+it("a jump still waiting for the zoom is dropped once the pin is kept", async () => {
+  const createMap = vi.spyOn(L, "map");
+  const onChange = vi.fn();
+  const start = { lat: 51.5, lng: -0.12 };
+  const Form = () => {
+    const [location, setLocation] = useState<typeof start | null>(null);
+    return (
+      <LocationPicker
+        mode="add"
+        location={location}
+        originalLocation={null}
+        initialView={{ ...start, zoom: 17 }}
+        onChange={(lat, lng, source) => {
+          onChange(lat, lng, source);
+          setLocation({ lat, lng });
+        }}
+        onEditExisting={vi.fn()}
+        onRestoreExisting={vi.fn()}
+      />
+    );
+  };
+  render(<Form />);
+  fireEvent.click(screen.getByRole("button", { name: "Zoom in" }));
+  await waitFor(() => expect(zoomAnimating()).toBe(true));
+
+  showCoordinates();
+  fireEvent.click(screen.getByRole("button", { name: "Use this location" }));
+  await waitFor(() => expect(announced()).toBe("Location set."));
+  expect(zoomAnimating()).toBe(true);
+  await waitFor(() => expect(zoomAnimating()).toBe(false));
+  await nextTask();
+
+  expect(onChange.mock.calls).toEqual([[start.lat, start.lng, "confirmed"]]);
+  expect(announced()).toBe("Location set.");
+  const centre = (createMap.mock.results[0].value as L.Map).getCenter();
+  expect(centre.lat).toBeCloseTo(start.lat, 5);
+  expect(centre.lng).toBeCloseTo(start.lng, 5);
 });

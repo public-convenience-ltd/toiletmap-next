@@ -131,6 +131,9 @@ export type {
 /** A jump the picker made for the user: search, "Use my location" or typed coordinates. */
 export type { JumpKind };
 
+const isJump = (source: MoveSource): source is JumpKind | "gpsApprox" =>
+  source === "search" || source === "gps" || source === "gpsApprox" || source === "coords";
+
 /** How a new toilet's pin was placed (add flow). */
 type Placement = "pan" | JumpKind;
 
@@ -417,7 +420,14 @@ export default function LocationPicker({
     const map = mapRef.current;
     if (map && isZooming(map)) {
       // As a microtask, so the zoom's own moveend (just after its zoomend) settles first.
-      map.once("zoomend", () => queueMicrotask(() => moveMap(source, fn, after)));
+      map.once("zoomend", () =>
+        queueMicrotask(() => {
+          if (mapRef.current !== map) return;
+          // The pin was kept, or the move cancelled, meanwhile: the locked map stays on the pin.
+          if (isJump(source) && phaseRef.current !== "moving") return;
+          moveMap(source, fn, after);
+        }),
+      );
       return;
     }
     const previous = moveSourceRef.current;
@@ -622,12 +632,7 @@ export default function LocationPicker({
       if (jumpRef.current) setJump(null);
       jumpPrefixRef.current = null;
       clearSearchLabel();
-    } else if (
-      source === "search" ||
-      source === "gps" ||
-      source === "gpsApprox" ||
-      source === "coords"
-    ) {
+    } else if (isJump(source)) {
       // Any jump replaces an earlier rough fix, a geolocation error and (unless it is the
       // search) the place the search box names.
       if (source !== "gpsApprox" && approximateRef.current !== null) setApproximate(null);
