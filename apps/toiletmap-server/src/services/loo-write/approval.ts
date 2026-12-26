@@ -14,6 +14,7 @@ import { generateLooId } from "../loo";
 import { isEmptyMutation, isStaleBase } from "../loo/diff";
 import type { LooService, StateChangeResult } from "../loo/loo.service";
 import { ANONYMOUS_CONTRIBUTOR, type WriteActor } from "../loo/persistence";
+import { lockForStateChange } from "../loo/state-change";
 import type { LooMutationAttributes } from "../loo/types";
 import type { PayloadIssue, PendingChange } from "../pending-change/payloads";
 import type {
@@ -140,6 +141,13 @@ const applyClaimed = async (
   }
 
   if (!change.loo_id) return { status: "rejected", detail: "loo-missing" };
+
+  // Lock before the read, so the version checked below is the one a removal or restore changes.
+  // (An edit's write is guarded by the version it was diffed against.)
+  if (change.type !== "update") {
+    const duplicateOf = change.type === "remove" ? change.fields.duplicateOf : undefined;
+    await lockForStateChange(tx, change.loo_id, duplicateOf ?? null);
+  }
 
   // Re-read the record as it is now, inside the claim's transaction.
   const current = await looService.getMutationBase(change.loo_id, tx);

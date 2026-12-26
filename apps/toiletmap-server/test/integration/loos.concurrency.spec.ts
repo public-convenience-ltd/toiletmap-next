@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import type { toilets } from "../../src/prisma";
 import { generateLooId, LooService } from "../../src/services/loo";
 import type { LooResponse } from "../../src/services/loo/types";
+import { approvePendingChange } from "../../src/services/loo-write/approval";
+import { PendingChangeService } from "../../src/services/pending-change/pending-change.service";
 import { getPrismaClient } from "./setup";
 import { createFixtureFactory } from "./utils/fixtures";
 import { sessionHeaders } from "./utils/session";
@@ -146,4 +148,59 @@ describe("LooService.updateExisting optimistic-concurrency guard", () => {
     expect(result).toEqual({ status: "not_found" });
     expect(await fixtures.loos.getRawById(missingId)).toBeNull();
   });
+});
+
+describe("approving a removal or restore while the toilet is being edited", () => {
+  /** Waits until some other connection is blocked by `pid`'s locks. */
+  const untilBlockedBy = async (pid: number) => {
+    await expect
+      .poll(
+        async () => {
+          const [{ blocked }] = await getPrismaClient().$queryRaw<[{ blocked: boolean }]>`
+            SELECT EXISTS (
+              SELECT 1 FROM pg_stat_activity WHERE ${pid}::int = ANY(pg_blocking_pids(pid))
+            ) AS blocked
+          `;
+          return blocked;
+        },
+        { timeout: 4_000 },
+      )
+      .toBe(true);
+  };
+
+  it.each([
+    ["remove", true, { reason: "not_public" }],
+    ["restore", false, {}],
+  ] as const)(
+    "keeps a %s pending when the edit it waited for commits",
+    async (type, active, payload) => {
+      const prisma = getPrismaClient();
+      const loo = await fixtures.loos.create({ active, notes: "As reviewed" });
+      const change = await fixtures.pendingChanges.create({ type, loo_id: loo.id, payload });
+
+      // The edit holds the row until the approval is waiting for it, then commits.
+      const { approval } = await prisma.$transaction(async (tx) => {
+        const [{ pid }] = await tx.$queryRaw<[{ pid: number }]>`SELECT pg_backend_pid() AS pid`;
+        const edit = await service().updateExisting(loo.id, { notes: "Edited" }, TESTER, { tx });
+        expect(edit.status).toBe("updated");
+        const approval = approvePendingChange(
+          { looService: service(), pendingChangeService: new PendingChangeService(prisma) },
+          change.id,
+          "auth0|moderator",
+          loo.updatedAt ?? "",
+        );
+        // Awaited below; if the wait here fails first, its rejection must not go unhandled.
+        approval.catch(() => undefined);
+        await untilBlockedBy(pid);
+        // In an object, so that the transaction does not wait for it.
+        return { approval };
+      });
+
+      expect(await approval).toEqual({ status: "conflict" });
+      expect(await getRaw(loo.id)).toMatchObject({ active, notes: "Edited" });
+      expect(await prisma.pending_change.findUnique({ where: { id: change.id } })).toMatchObject({
+        status: "pending",
+      });
+    },
+  );
 });

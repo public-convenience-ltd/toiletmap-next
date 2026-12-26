@@ -6,7 +6,8 @@
  * seeded row, but no spec seeds one. Fake services, no database.
  */
 import { describe, expect, it, vi } from "vitest";
-import type { LooMutationBase, LooService } from "../../src/services/loo/loo.service";
+import type { Prisma, PrismaClientInstance } from "../../src/prisma";
+import { type LooMutationBase, LooService } from "../../src/services/loo/loo.service";
 import { approveChosenFields, approvePendingChange } from "../../src/services/loo-write/approval";
 import {
   contributorRefusal,
@@ -290,7 +291,7 @@ describe("approvePendingChange", () => {
     pendingChange({ loo_id: LOO_ID, payload: { notes: "Edited" }, ...fields });
 
   /** A review that claims `change` and runs `apply` on it, as the real one does in its transaction. */
-  const reviewing = (change: PendingChange) =>
+  const reviewing = (change: PendingChange, tx: unknown) =>
     ({
       review: async (
         _id: string,
@@ -298,17 +299,22 @@ describe("approvePendingChange", () => {
         _by: string,
         apply: (tx: unknown, row: PendingChange) => Promise<{ status: string; detail: unknown }>,
       ) => {
-        const outcome = await apply({}, change);
+        const outcome = await apply(tx, change);
         return { status: outcome.status, detail: outcome.detail };
       },
     }) as unknown as PendingChangeService;
 
-  const approve = (change: PendingChange, looService: Partial<LooService>) =>
+  const approve = (
+    change: PendingChange,
+    looService: Partial<LooService>,
+    tx: unknown = { $queryRaw: async () => [] },
+    reviewedUpdatedAt?: string,
+  ) =>
     approvePendingChange(
-      { looService: looService as LooService, pendingChangeService: reviewing(change) },
+      { looService: looService as LooService, pendingChangeService: reviewing(change, tx) },
       change.id,
       "auth0|moderator",
-      undefined,
+      reviewedUpdatedAt,
     );
 
   it("rejects an edit that has no toilet id", async () => {
@@ -345,6 +351,62 @@ describe("approvePendingChange", () => {
     };
     const change = row({ type: "remove", payload: { reason: "not_public" } });
     expect(await approve(change, looService)).toEqual({ status: "conflict" });
+  });
+
+  // The real report and restore, over a fake transaction and faked reads and writes.
+  const stateChanges = (read: () => LooMutationBase) => {
+    const looService = new LooService({} as PrismaClientInstance);
+    vi.spyOn(looService, "getMutationBase").mockImplementation(async () => read());
+    const write = vi
+      .spyOn(looService, "updateExisting")
+      .mockResolvedValue({ status: "updated", loo: null });
+    return { looService, write };
+  };
+
+  it.each([
+    ["remove", true, { reason: "not_public" }],
+    ["restore", false, {}],
+  ] as const)(
+    "leaves a %s pending when an edit lands while it waits for the toilet's lock",
+    async (type, active, payload) => {
+      const reviewed = "2026-01-01T00:00:00.000Z";
+      let version = reviewed;
+      const tx = {
+        $queryRaw: () => {
+          version = "2026-01-02T00:00:00.000Z";
+          return Promise.resolve([]);
+        },
+      };
+      const { looService, write } = stateChanges(() => ({ ...base(version), active }));
+
+      expect(await approve(row({ type, payload }), looService, tx, reviewed)).toEqual({
+        status: "conflict",
+      });
+      expect(write).not.toHaveBeenCalled();
+    },
+  );
+
+  it("locks a removal's toilet and its duplicate target, in ascending id order, before reading", async () => {
+    const duplicateOf = "0".repeat(24);
+    const calls: unknown[] = [];
+    const tx = {
+      $queryRaw: (sql: Prisma.Sql) => {
+        calls.push(sql.values[0]);
+        return Promise.resolve([]);
+      },
+      toilets: { findUnique: async () => ({ active: true }) },
+    };
+    const { looService } = stateChanges(() => {
+      calls.push("read");
+      return base("2026-01-01T00:00:00.000Z");
+    });
+    const change = row({ type: "remove", payload: { reason: "duplicate", duplicateOf } });
+
+    expect(await approve(change, looService, tx)).toEqual({
+      status: "approved",
+      detail: "approved",
+    });
+    expect(calls.slice(0, 3)).toEqual([duplicateOf, LOO_ID, "read"]);
   });
 
   it("leaves a create without a location pending and creates nothing", async () => {
