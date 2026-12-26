@@ -45,8 +45,8 @@ Read in this order. The first two are enough to start.
    (installs and selects the Node version in `.nvmrc`) and `corepack enable` (the pnpm version
    is pinned in `package.json`).
 2. `pnpm bootstrap`: installs dependencies, turns on the pre-commit hook, copies the server's
-   `.env` from its example if missing, generates the Prisma clients, starts the local Supabase
-   database and applies new migrations. Safe to re-run.
+   `.env` from its example if missing, generates the Prisma clients and Worker types, starts the
+   local Supabase database and applies new migrations. Safe to re-run.
 3. `pnpm dev`: the API and `/admin` on http://localhost:8787, the site on
    http://localhost:4321 and a mock Auth0 on http://127.0.0.1:44555, in one terminal.
 4. Open the map. It starts in central London, where the local database has two toilets. The

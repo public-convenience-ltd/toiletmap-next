@@ -11,7 +11,7 @@
     "check:assets": "node scripts/check-build-assets.mjs",
     "preview": "astro preview",
     "deploy": "pnpm build:production && wrangler deploy --env production",
-    "cf-typegen": "wrangler types",
+    "cf-typegen": "wrangler types --env-file /dev/null",
     "astro": "astro",
     "test": "vitest run",
     "test:e2e": "playwright test",

@@ -23,12 +23,12 @@ and a mock Auth0 on http://127.0.0.1:44555. Full steps:
 | `pnpm test:unit [file]` | Unit tests (`test/unit/`); no database or Docker |
 | `pnpm test:integration [file]` | Integration and admin tests (`test/integration/`, `test/admin/`); need the local database |
 | `pnpm typecheck`, `pnpm typecheck:test` | Type checks for `src/` (the admin island with `tsconfig.island.json`), and for tests and scripts |
-| `pnpm check` | `prisma:generate` and `build:client`, then both type checks and a dry-run deploy |
+| `pnpm check` | `prisma:generate`, `cf-typegen` and `build:client`, then both type checks and a dry-run deploy |
 | `pnpm auth:server` | The mock Auth0 alone ([local sign-in](../../docs/auth.md#local-development)) |
 | `pnpm token:issue` | A bearer token from the running mock Auth0 (`pnpm -s` keeps pnpm's banner out of `$(…)`) |
 | `pnpm docs:generate` | Regenerates `docs/openapi.json` from `src/docs/` (`test/unit/openapi-json.test.ts` fails while it is stale, including after a change to a schema it documents) |
 | `pnpm api:baseline` | Rewrites the stable API baseline ([compatibility](#compatibility)); only for a deliberate change |
-| `pnpm cf-typegen` | Regenerates `worker-configuration.d.ts` |
+| `pnpm cf-typegen` | Writes `worker-configuration.d.ts` (gitignored) from `wrangler.jsonc`, ignoring `.env` and `.dev.vars` so it matches CI. The type checks need it: `pnpm bootstrap` and the root `pnpm typecheck` run it; run it yourself after changing `wrangler.jsonc` |
 | `pnpm run deploy` | `wrangler deploy --env production`. Normally CI does this ([deployment](../../docs/deployment.md)). |
 
 ## API

@@ -19,8 +19,7 @@
       "**/apps/**/*.config.ts",
       "**/packages/*/src/**/*.ts",
       "**/packages/*/*.config.ts",
-      "!**/.env*",
-      "!**/apps/toiletmap-server/worker-configuration.d.ts"
+      "!**/.env*"
     ]
   },
   "formatter": {
