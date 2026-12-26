@@ -128,6 +128,9 @@ jobs:
       - name: Generate Prisma client
         run: pnpm prisma:generate
 
+      - name: Generate Worker types
+        run: pnpm cf-typegen
+
       - name: Run type check
         run: pnpm typecheck
 
@@ -257,6 +260,9 @@ jobs:
 
       - name: Design system tests
         run: pnpm --filter toiletmap-design-system test
+
+      - name: Generate the client's Worker types
+        run: pnpm --filter toiletmap-client cf-typegen
 
       - name: Client type check (tsc + astro check)
         run: pnpm --filter toiletmap-client typecheck

@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # One-time local setup (`pnpm bootstrap`): installs dependencies, turns on the
 # git pre-commit hook, copies the server's .env.example if .env is missing (never
-# overwrites), generates the Prisma clients and starts local Supabase (Docker must
-# be running). Safe to re-run. Both workers' local settings are in env.development
-# of their wrangler.jsonc, so no .dev.vars is needed.
+# overwrites), generates the Prisma clients and the Worker types and starts local
+# Supabase (Docker must be running). Safe to re-run. Both workers' local settings are
+# in env.development of their wrangler.jsonc, so no .dev.vars is needed.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -23,6 +23,7 @@ else
 fi
 
 pnpm --filter toiletmap-server prisma:generate
+pnpm -r run cf-typegen
 pnpm --filter toiletmap-server supabase:start
 # A stack that was already running may predate newer migrations (non-destructive).
 pnpm --filter toiletmap-server exec supabase migration up --local

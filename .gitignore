@@ -1,5 +1,7 @@
 node_modules
 generated
+# Written by `pnpm cf-typegen`
+worker-configuration.d.ts
 **/public/admin
 dist
 .env

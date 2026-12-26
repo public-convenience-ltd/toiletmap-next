@@ -25,7 +25,7 @@ Auth0 and `astro dev` on http://localhost:4321, with `env.development` of `wrang
 | `pnpm test` | Vitest: unit, component and SSR render (the render test needs a build) |
 | `pnpm typecheck` | `tsc` and `astro check` (TypeScript 6; see [AGENTS.md](../../AGENTS.md)) |
 | `pnpm test:e2e`, `pnpm test:e2e:ui` | Playwright (`:ui` opens its UI); see [e2e/README.md](e2e/README.md) |
-| `pnpm cf-typegen` | Regenerates `worker-configuration.d.ts` |
+| `pnpm cf-typegen` | Writes `worker-configuration.d.ts` (gitignored) from `wrangler.jsonc`, ignoring `.env` and `.dev.vars` so it matches CI. The type checks need it: `pnpm bootstrap` and the root `pnpm typecheck` run it; run it yourself after changing `wrangler.jsonc` |
 
 ## Folders
 
