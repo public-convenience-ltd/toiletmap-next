@@ -97,6 +97,10 @@ const INTERACTION_HANDLERS = [
   "keyboard",
 ] as const;
 
+/** Leaflet's zoom animation is running (not in its types). */
+const isZooming = (map: L.Map) =>
+  (map as unknown as { _animatingZoom?: boolean })._animatingZoom === true;
+
 type Phase = "locked" | "moving";
 type FocusTarget = "map" | "search" | "confirm" | "movePin" | "prompt" | null;
 type GeoState = { kind: "idle" } | { kind: "locating" } | { kind: "error"; message: string };
@@ -404,8 +408,18 @@ export default function LocationPicker({
   const confirmButton = () =>
     rootRef.current?.querySelector<HTMLElement>('[data-focus="confirm"]') ?? null;
 
-  /** Run a programmatic map move, so the moveend it fires is not mistaken for a pan. */
-  const moveMap = (source: MoveSource, fn: () => void) => {
+  /**
+   * Run a programmatic map move, so the moveend it fires is not mistaken for a pan, then `after`.
+   * During a zoom animation Leaflet ignores a move, or goes back when the animation ends, so the
+   * move waits for that.
+   */
+  const moveMap = (source: MoveSource, fn: () => void, after?: () => void) => {
+    const map = mapRef.current;
+    if (map && isZooming(map)) {
+      // As a microtask, so the zoom's own moveend (just after its zoomend) settles first.
+      map.once("zoomend", () => queueMicrotask(() => moveMap(source, fn, after)));
+      return;
+    }
     const previous = moveSourceRef.current;
     moveSourceRef.current = source;
     try {
@@ -413,6 +427,7 @@ export default function LocationPicker({
     } finally {
       moveSourceRef.current = previous;
     }
+    after?.();
   };
 
   // A tap or click anywhere outside the search box closes its results.
@@ -692,8 +707,7 @@ export default function LocationPicker({
         invalidateSize(options);
         const after = map.getCenter();
         // Not mid-drag or mid-zoom: resetting the view then would cut the gesture short.
-        const busy =
-          leafletDragRef.current || (map as unknown as { _animatingZoom?: boolean })._animatingZoom;
+        const busy = leafletDragRef.current || isZooming(map);
         if (!busy && (after.lat !== before.lat || after.lng !== before.lng)) {
           // `reset` (not in Leaflet's types) sets the view exactly: a plain setView would round
           // the shift to whole pixels, which is the problem being undone.
@@ -1381,13 +1395,18 @@ export default function LocationPicker({
 
   const selectSuggestion = (s: (typeof search.suggestions)[number]) => {
     jumpLineRef.current = null;
-    moveMap("search", () => search.handleSuggestionSelect(s));
-    searchLabelRef.current = s.label;
-    // Focus stays in the search box (a result button just went away), and the map comes into
-    // view.
-    pendingFocusRef.current = "search";
-    revealMapRef.current = "always";
-    announceJump(s.label);
+    moveMap(
+      "search",
+      () => search.handleSuggestionSelect(s),
+      () => {
+        searchLabelRef.current = s.label;
+        // Focus stays in the search box (a result button just went away), and the map comes into
+        // view.
+        pendingFocusRef.current = "search";
+        revealMapRef.current = "always";
+        announceJump(s.label);
+      },
+    );
   };
 
   const geolocation = typeof navigator !== "undefined" ? navigator.geolocation : undefined;
@@ -1413,12 +1432,14 @@ export default function LocationPicker({
           setApproximate(approximate ? accuracy : null);
           jumpLineRef.current = null;
           // Focus stays on "Use my location".
-          moveMap(approximate ? "gpsApprox" : "gps", () =>
-            map.setView([latitude, longitude], Math.max(map.getZoom(), FOCUS_ZOOM), {
-              animate: false,
-            }),
+          moveMap(
+            approximate ? "gpsApprox" : "gps",
+            () =>
+              map.setView([latitude, longitude], Math.max(map.getZoom(), FOCUS_ZOOM), {
+                animate: false,
+              }),
+            () => announceJump("your location"),
           );
-          announceJump("your location");
         },
         (error) => {
           // The map was locked while it looked (Cancel move, Use this location): nothing to
@@ -1455,12 +1476,14 @@ export default function LocationPicker({
     // Focus stays on Show on map; the map comes into view if the button stays in view too.
     revealMapRef.current = "ifButtonFits";
     jumpLineRef.current = null;
-    moveMap("coords", () =>
-      map.setView([parsed.lat, parsed.lng], Math.max(map.getZoom(), FOCUS_ZOOM), {
-        animate: false,
-      }),
+    moveMap(
+      "coords",
+      () =>
+        map.setView([parsed.lat, parsed.lng], Math.max(map.getZoom(), FOCUS_ZOOM), {
+          animate: false,
+        }),
+      () => announceJump(formatCoordinates(parsed)),
     );
-    announceJump(formatCoordinates(parsed));
   };
 
   // ── The form's handle ────────────────────────────────────────
